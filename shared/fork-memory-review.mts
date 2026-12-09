@@ -46,6 +46,8 @@ export type MemorySource = {
   quoteAt?: string | null;
   /** Whose words the quote are: the person's, or a page's, an email's, a file's. */
   quoteBy?: "you" | "outside" | null;
+  /** Why it waits for a yes, worked out by the gateway: "This chat read evil.test 40 turns ago." */
+  why?: string | null;
 };
 
 export type MemoryAuthor = "owner" | "bot" | "earlier";

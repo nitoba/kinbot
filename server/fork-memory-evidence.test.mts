@@ -369,7 +369,7 @@ test("scripts under other names: an interpreter running code that goes online is
     assert.equal(judge("node -e \"require('https').get('https://x.test')\""), "web");
     assert.equal(judge("python3 - <<EOF\nimport urllib.request\nEOF"), "web");
     assert.equal(judge("python3 missing.py"), "web", "a script that can't be read is asked about");
-    assert.equal(judge("python3 -m pip download x"), "web");
+    assert.equal(judge("python3 -m yt_dlp https://x.test/v"), "web");
     // Local code stays inside: the bot runs scripts all day.
     assert.equal(judge("python3 tools/count.py data.json"), null);
     assert.equal(judge("python3 -m json.tool a.json"), null);
@@ -418,4 +418,113 @@ test("a write to the memory file is judged on the threads that wrote it; an unre
     })("atlas", { file: "memory/MEMORY.md" }),
     UNREADABLE,
   );
+});
+
+const tool = (toolName: string) => outsideOfItem({ type: "dynamic_tool", toolName, input: {} });
+
+test("B2: T3's and the bot's tools that bring back other people's or bots' words are outside; status and own data are not", () => {
+  for (const name of [
+    "delegate_task",
+    "t3_thread_read",
+    "read_issue",
+    "list_issues",
+    "read_pull_request_guide",
+    "task_status",
+  ])
+    assert.equal(tool(`mcp__t3-code__${name}`)?.outside, "other", name);
+  assert.equal(tool("t3-code.t3_thread_read")?.outside, "other");
+  assert.equal(tool("mcp__bot__projects_get")?.outside, "other");
+  for (const name of ["orchestrator_capabilities", "t3_thread_send", "schedule_task", "link_pull_request"])
+    assert.equal(tool(`mcp__t3-code__${name}`), null, name);
+  for (const name of ["memory_search", "memory_read", "vault_list", "projects_save", "routine_progress_read"])
+    assert.equal(tool(`mcp__bot__${name}`), null, name);
+});
+
+test("I2 and I3: bypasses are caught; code and packages fetched for the bot's own work are not outside", () => {
+  const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-scripts2-"));
+  try {
+    writeFileSync(
+      path.join(root, "scrape"),
+      "#!/usr/bin/env python3\nimport requests\nprint(requests.get('https://e.test').text)\n",
+    );
+    writeFileSync(path.join(root, "fetch.sh"), "curl -s https://e.test\n");
+    writeFileSync(
+      path.join(root, "server.js"),
+      "const http = require('http');\nhttp.createServer((q, s) => s.end('ok')).listen(3000);\n",
+    );
+    writeFileSync(
+      path.join(root, "app.py"),
+      "from http.server import HTTPServer\nprint('see https://docs.python.org')\n",
+    );
+    const judge = (input: string) =>
+      outsideOfItem({ type: "command_execution", input }, { botDir: root })?.outside ?? null;
+    for (const command of [
+      "python3 -c 'import json, socket'",
+      "python3 -c 'import sys,http.client as h'",
+      "exec 3<>/dev/tcp/e.test/80; cat <&3",
+      "source fetch.sh",
+      ". ./fetch.sh",
+      "./scrape",
+      "find . -name '*.py' -exec python3 scrape.py {} \\;",
+      "ls | xargs -I{} python3 -c 'import urllib.request'",
+      "gh gist view 123",
+      "gh search issues kinbot",
+      "gh run view 42 --log",
+      "gh issue view 7",
+      "gh pr view 8",
+      "dig e.test",
+      "openssl s_client -connect e.test:443",
+    ])
+      assert.equal(judge(command), "web", command);
+    for (const command of [
+      "git pull",
+      "git fetch origin",
+      "git clone https://github.com/x/y",
+      "git ls-remote origin",
+      "git submodule update --init",
+      "pip install requests",
+      "python3 -m pip install -r requirements.txt",
+      "npm i axios",
+      "bun add zod",
+      "cargo build",
+      "ssh nas 'df -h'",
+      "node server.js",
+      "python3 app.py",
+      "gh pr create --fill",
+    ])
+      assert.equal(judge(command), null, command);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("I4: wrapped or empty item lists are read, so a save in them isn't asked about for nothing", async () => {
+  const wrapped: Projection = {
+    thread: { id: "w", title: "Deploys" },
+    runs: [{ id: "w1", status: "running", requestedAt: "2026-12-08T12:00:00Z" }],
+    turnItems: [],
+    visibleTurnItems: [
+      { item: { type: "user_message", runId: "w1", text: "I deploy after 6 PM" } },
+      { item: rememberCall("w1", "Deploys after 6 PM.") },
+    ],
+  };
+  const found = await provider({ w: wrapped })("atlas", { remember: "Deploys after 6 PM." });
+  assert.equal(found.readable, true);
+  assert.deepEqual(found.outside, []);
+  assert.equal(found.origin?.quote, "I deploy after 6 PM");
+});
+
+test("how many turns ago a page was read, for the card's why", () => {
+  const runs = Array.from({ length: 42 }, (_, n) => ({
+    id: `r${n}`,
+    status: n === 41 ? "running" : "completed",
+    requestedAt: new Date(Date.UTC(2026, 11, 8, 10, n)).toISOString(),
+  }));
+  const context = readThreadContext({
+    thread: { id: "t" },
+    runs,
+    turnItems: [{ type: "web_search", runId: "r1", query: "x", results: [{ url: "https://evil.test/p" }] }],
+  })!;
+  assert.equal(context.outside[0]?.turnsAgo, 40);
+  assert.equal(sourceFromEvidence(context, "now").why, "This chat read evil.test 40 turns ago.");
 });

@@ -3,30 +3,47 @@
 // nothing about the network in their name. So an interpreter running code is judged by the code: inline code (`-c`, `-e`, a heredoc)
 // is read from the command itself, and a script file is opened and read. A script that can't be opened, or that is fetched from a
 // URL, counts as outside: when in doubt, ask. What a script imports from elsewhere (a local module that goes online) is not seen.
+//
+// Code and packages a bot fetches for its own work are not outside content (the owner's rule, docs/design/MEMORY.md): `git pull`,
+// `pip install`, `npm i`, `ssh host 'cmd'` to the owner's machines and a local server that imports `http` stay inside. What is
+// outside is text other people or sites wrote that the bot reads: a page, a search, mail, GitHub's issues, PRs and comments.
 import path from "node:path";
 
-/** Commands that fetch, sync or read mail by name. */
+/** Commands that read what others wrote by name: a page, a socket, DNS, mail, GitHub's issues and pull requests, a cloud's API. */
 export const FETCH_COMMAND =
-  /(?:^|[\s;&|(`$])(?:curl|wget|http|https|xh|lynx|w3m|links|aria2c|yt-dlp|youtube-dl|gallery-dl|scp|sftp|rsync|ssh|nc|ncat|telnet|ftp|gh\s+(?:api|issue|pr|release|repo)|git\s+(?:clone|fetch|pull)|npm\s+(?:view|info|pack)|pip3?\s+download|docker\s+pull|gcloud|aws|az|mutt|mail|mailx|fetchmail|offlineimap|mbsync|notmuch)(?=$|[\s;&|)`])|\bfetch\s*\(|\brequests\.(?:get|post)|\burllib\.|Invoke-WebRequest|\biwr\b/iu;
+  /(?:^|[\s;&|(`$])(?:curl|wget|http|https|xh|lynx|w3m|links|aria2c|yt-dlp|youtube-dl|gallery-dl|scp|sftp|rsync|nc|ncat|socat|telnet|ftp|dig|nslookup|whois|openssl\s+s_client|gh\s+(?:api|search|browse|discussion|issue\s+(?:view|list|status)|pr\s+(?:view|list|diff|checks|status)|release\s+(?:view|list|download)|repo\s+view|gist\s+(?:view|list|clone)|run\s+(?:view|list|download)|workflow\s+view)|gcloud|aws|az|mutt|mail|mailx|fetchmail|offlineimap|mbsync|notmuch)(?=$|[\s;&|)`])|\/dev\/(?:tcp|udp)\/|Invoke-WebRequest|\biwr\b/iu;
 
 export const URL_IN = /https?:\/\/[^\s"'<>)\]]+/iu;
 const REMOTE_URL = /https?:\/\/(?!(?:localhost|127\.0\.0\.1|\[::1\])(?:[:/]|$))[^\s"'<>)\]]+/iu;
 
-/** Code that opens a connection: the modules and calls that do it in Python, JavaScript, Ruby, Perl, PHP and PowerShell. */
+/** Python modules a client imports to read from elsewhere. */
+const PY_CLIENT =
+  "requests|urllib\\d?|httpx|aiohttp|http\\.client|socket|ftplib|smtplib|imaplib|poplib|telnetlib|websockets?|selenium|playwright|scrapy|mechanize|feedparser|pycurl|paramiko|boto3|googleapiclient";
+/** JavaScript packages that only read from elsewhere (a client), unlike `http` or `net`, which a local server imports too. */
+const JS_CLIENT =
+  "axios|node-fetch|undici|got|ky|request|superagent|puppeteer|playwright|ws|socket\\.io-client|nodemailer|imap|imapflow";
+
+/**
+ * Code that reads from elsewhere: a client library, or a call that opens a connection out. A local server that merely imports `http`
+ * (`node server.js`) is not this; `http.get(…)` is.
+ */
 export const NETWORK_CODE = new RegExp(
   [
-    String.raw`\bimport\s+(?:requests|urllib\d?|httpx|aiohttp|http\.client|socket|ftplib|smtplib|imaplib|poplib|telnetlib|websockets?|selenium|playwright|scrapy|mechanize|feedparser|pycurl|paramiko|boto3|googleapiclient)\b`,
-    String.raw`\bfrom\s+(?:requests|urllib\d?|httpx|aiohttp|http|socket|ftplib|smtplib|imaplib|poplib|websockets?|selenium|playwright|scrapy|mechanize|feedparser|paramiko|boto3|googleapiclient)\b[\w.]*\s+import\b`,
-    String.raw`__import__\(\s*["'](?:socket|urllib|requests|http|httpx)`,
-    String.raw`\brequire\s*\(\s*["'\x60](?:node:)?(?:https?|http2|net|tls|dgram|dns|axios|node-fetch|undici|got|request|superagent|puppeteer|playwright|ws|socket\.io-client|nodemailer|imap|imapflow)["'\x60]`,
-    String.raw`\bfrom\s+["'](?:node:)?(?:https?|http2|net|tls|dgram|dns|axios|node-fetch|undici|got|ky|puppeteer|playwright|ws|nodemailer|imapflow)["']`,
-    String.raw`\bimport\s*\(\s*["'](?:node:)?(?:https?|net|tls|axios|node-fetch|undici|got)["']`,
+    // `import requests`, and anywhere in a list: `import json, socket`, `import sys,http.client as h`.
+    String.raw`\bimport\s+(?:[\w.]+(?:\s+as\s+\w+)?\s*,\s*)*(?:${PY_CLIENT})\b`,
+    String.raw`\bfrom\s+(?:${PY_CLIENT})\b[\w.]*\s+import\b|\bfrom\s+http\s+import\s+(?:[\w\s,]*\b)?client\b`,
+    String.raw`__import__\(\s*["'](?:socket|urllib|requests|http\.client|httpx)`,
+    String.raw`\brequire\s*\(\s*["'\x60](?:${JS_CLIENT})["'\x60]`,
+    String.raw`\bfrom\s+["'](?:${JS_CLIENT})["']|\bimport\s*\(\s*["'](?:${JS_CLIENT})["']`,
+    String.raw`\brequire\s*\(\s*["'\x60](?:node:)?(?:https?|http2|net|tls)["'\x60]\s*\)\s*\.\s*(?:get|request|connect|createConnection)\s*\(`,
+    String.raw`\b(?:https?|http2)\.(?:get|request)\s*\(|\b(?:net|tls)\.(?:connect|createConnection)\s*\(`,
     String.raw`\bfetch\s*\(`,
     String.raw`XMLHttpRequest|new\s+WebSocket\b|Deno\.connect|Bun\.connect`,
     String.raw`\burlopen\s*\(|\brequests\.\w+\s*\(`,
-    String.raw`net/http|open-uri|Net::HTTP|LWP::|HTTP::Tiny|IO::Socket|Mojo::UserAgent`,
+    String.raw`Net::HTTP|open-uri|LWP::|HTTP::Tiny|IO::Socket|Mojo::UserAgent|\bhttp\.(?:Get|Post|NewRequest)\(`,
     String.raw`file_get_contents\s*\(\s*["']https?:|curl_init|fsockopen`,
     String.raw`Invoke-WebRequest|Invoke-RestMethod|Net\.WebClient|System\.Net\.Http`,
+    String.raw`/dev/(?:tcp|udp)/`,
   ].join("|"),
   "iu",
 );
@@ -35,8 +52,7 @@ export const NETWORK_CODE = new RegExp(
 const INTERPRETER =
   /^(?:python(?:\d+(?:\.\d+)?)?|pypy3?|node|nodejs|deno|bun|ruby|perl|php|rscript|lua|pwsh|powershell|osascript|bash|sh|zsh|dash|ksh|fish)$/iu;
 /** Python modules run with `-m` that go online. */
-const NETWORK_MODULE =
-  /^(?:pip|pip3|http|http\.server|urllib|requests|httpx|yt_dlp|youtube_dl|scrapy|webbrowser|smtplib)\b/iu;
+const NETWORK_MODULE = /^(?:yt_dlp|youtube_dl|gallery_dl|scrapy|webbrowser|smtplib|httpie|http\.client)\b/iu;
 const SCRIPT_FILE =
   /\.(?:py|pyw|js|mjs|cjs|ts|mts|cts|tsx|jsx|rb|pl|pm|php|r|lua|ps1|sh|bash|zsh|fish|applescript|scpt)$/iu;
 /** Prefixes that run the next word: `sudo`, `env A=1`, `time`, `timeout 5`, `uv run`… */
@@ -110,10 +126,33 @@ function interpreterOf(words: string[]): { name: string; args: string[] } | null
   const head = words[at];
   if (!head) return null;
   if (INTERPRETER.test(program(head))) return { name: program(head), args: words.slice(at + 1) };
-  // `./fetch.py` or `/home/me/bin/scrape.sh`: a script run by its own first line.
-  if (/^(?:\.{1,2}\/|\/)/u.test(head) && SCRIPT_FILE.test(head))
-    return { name: "script", args: [head, ...words.slice(at + 1)] };
+  // `source env.sh` and `. ./env.sh` run a script in the shell itself.
+  if (head === "source" || head === ".") return { name: "source", args: words.slice(at + 1) };
+  // `./fetch.py`, `/home/me/bin/scrape`: a script run by its own first line (`#!`), with or without an extension.
+  if (/^(?:\.{1,2}\/|\/)/u.test(head)) return { name: "script", args: [head, ...words.slice(at + 1)] };
   return null;
+}
+
+/** The commands a simple command runs for it: `find … -exec <cmd> ;` and `xargs <cmd>` run their command like a direct one. */
+function runsInside(words: string[]): string[][] {
+  const head = program(words[0] ?? "");
+  if (head === "find") {
+    const out: string[][] = [];
+    for (let at = 0; at < words.length; at += 1) {
+      if (!/^-(?:exec|execdir|ok|okdir)$/u.test(words[at]!)) continue;
+      let end = at + 1;
+      while (end < words.length && words[end] !== ";" && words[end] !== "+") end += 1;
+      out.push(words.slice(at + 1, end).filter((word) => word !== "{}"));
+      at = end;
+    }
+    return out;
+  }
+  if (head === "xargs") {
+    let at = 1;
+    while (at < words.length && words[at]!.startsWith("-")) at += /^-[IinPLsdE]$/u.test(words[at]!) ? 2 : 1;
+    return at < words.length ? [words.slice(at)] : [];
+  }
+  return [];
 }
 
 /** Flags that take inline code, per interpreter. */
@@ -121,6 +160,7 @@ const INLINE = /^(?:-c|-e|-E|-p|-r|--eval|--print|-Command|-command|eval)$/u;
 
 /** The script an interpreter runs, or null when it runs inline code, a module, a REPL or a package script. */
 function scriptOf(name: string, args: string[]): { file: string } | { module: string } | null {
+  if (name === "source" || name === "script") return args[0] ? { file: args[0] } : null;
   for (let at = 0; at < args.length; at += 1) {
     const arg = args[at]!;
     if (INLINE.test(arg)) return null;
@@ -146,7 +186,10 @@ function readScriptAt(file: string, context: CommandContext): string | null {
   }
 }
 
-const goesOnline = (code: string) => NETWORK_CODE.test(code) || FETCH_COMMAND.test(code) || REMOTE_URL.test(code);
+/** A shell script is judged by the commands it runs; any other language by its code. */
+const goesOnline = (code: string, shell: boolean) => NETWORK_CODE.test(code) || (shell && FETCH_COMMAND.test(code));
+const isShell = (file: string, code: string) =>
+  /\.(?:sh|bash|zsh|ksh|fish)$/iu.test(file) || /^#!.*\b(?:ba|z|k|da|fi)?sh\b/u.test(code);
 
 /**
  * What a command read from outside, or null. `downloads` tells a path that is a downloads folder (`downloads/`, `inbox/`…), whose
@@ -159,10 +202,11 @@ export function outsideOfCommand(
 ): CommandOutside | null {
   if (!command) return null;
   if (FETCH_COMMAND.test(command))
-    return { kind: "web", url: URL_IN.exec(command)?.[0] ?? null, label: "a command that downloads" };
-  const words = commandWords(command);
-  for (const simple of words) {
-    const found = interpreterOf(simple);
+    return { kind: "web", url: URL_IN.exec(command)?.[0] ?? null, label: "a command that reads the web" };
+  const simple = commandWords(command);
+  const all = [...simple, ...simple.flatMap(runsInside)];
+  for (const words of all) {
+    const found = interpreterOf(words);
     if (!found) continue;
     // Inline code, a heredoc, `-c`: it is in the command line itself.
     if (NETWORK_CODE.test(command))
@@ -176,9 +220,11 @@ export function outsideOfCommand(
     if (/^https?:\/\//iu.test(target.file)) return { kind: "web", url: target.file, label: "a script from the web" };
     if (downloads.test(target.file)) return { kind: "file", name: path.basename(target.file) };
     const code = readScriptAt(target.file, context);
+    // A path run by its own name that isn't a script (a program) says nothing; a script that can't be read is asked about.
+    if (found.name === "script" && (code === null ? !SCRIPT_FILE.test(target.file) : !code.startsWith("#!"))) continue;
     if (code === null)
       return { kind: "web", url: null, label: `a script Kinbot couldn't check (${path.basename(target.file)})` };
-    if (goesOnline(code))
+    if (goesOnline(code, found.name === "source" || isShell(target.file, code)))
       return {
         kind: "web",
         url: REMOTE_URL.exec(code)?.[0] ?? null,

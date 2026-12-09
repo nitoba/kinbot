@@ -2233,7 +2233,10 @@ const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
   botBadgePng,
   avatarBodyLimit: AVATAR_BODY_LIMIT,
   codingWorkPatch,
-  readMemoryFiles,
+  readMemoryFiles: async (opts: Parameters<typeof readMemoryFiles>[0]) => { // fork (#66): the shared file's lines no one judged yet, for the editor's marker
+    const files = await readMemoryFiles(opts);
+    return { ...files, shared: { ...files.shared, unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text).catch(() => []) } };
+  },
   listMemoryNotes,
   readMemoryNote,
   saveMemoryFile: syncAfter(async (input: Parameters<typeof saveMemoryFile>[0]) => { // fork (#66): what the person saves in the editor is theirs, adopted in the same turn as the write

@@ -130,10 +130,13 @@ export function withThreadFlags(threads: Record<string, ThreadFlag>, evidence: E
     const flag = threads[context.threadId];
     const holds = !!flag && (context.resetAt === null || flag.at > context.resetAt);
     if (flag && !holds) delete threads[context.threadId];
-    if (holds) outside.push(...flag.outside);
+    // What only the flag remembers was read before what T3 still returns: "earlier on", with no count of turns.
+    if (holds) outside.push(...flag.outside.map((item) => ({ ...item, turnsAgo: null })));
     if (context.outside.length)
       threads[context.threadId] = {
-        outside: dedupe([...(holds ? flag.outside : []), ...context.outside]).slice(0, 10),
+        outside: dedupe([...context.outside, ...(holds ? flag.outside : [])])
+          .slice(0, 10)
+          .map(({ turnsAgo: _turns, ...item }) => item),
         at: Math.max(context.outsideAt ?? 0, holds ? flag.at : 0),
       };
   }
@@ -154,6 +157,11 @@ const judged = async (ledger: LedgerFile, evidence: () => Promise<Evidence>) =>
   withThreadFlags(ledger.threads, await evidence().catch(() => UNREADABLE));
 const asks = (settings: MemorySettings, found: Evidence) =>
   settings.mode === "ask-all" || !found.readable || !found.origin || found.outside.length > 0;
+/** Why a memory with no outside source waits: the setting, or a save Kinbot couldn't tie to a chat. */
+const askedWhy = (settings: MemorySettings) =>
+  settings.mode === "ask-all"
+    ? "You asked to see every new memory first."
+    : "Kinbot couldn't tell which chat this came from.";
 /** The person said it themselves: theirs, and locked. */
 const makeOwner = (entry: MemoryEntry, text: string, at: string) => {
   if (entry.author !== "owner" && entry.status === "active") entry.from = entry.source;
@@ -182,6 +190,13 @@ const fail = (code: LedgerFailure["code"], message: string, entry?: MemoryEntry)
 /** Where an entry's line lives: the bot's own file, or the shared one. */
 const placed = (entry: MemoryEntry, change: (text: string) => string, fileText: string) =>
   entry.scope === "shared" ? { shared: change } : { file: change(fileText) };
+
+/** What was in the shared file before reviews is known, once: nothing new is judged by being old. */
+const firstShared = (text: string): SharedFile => ({
+  version: 1,
+  known: unique(memoryLines(text).map((line) => line.key)),
+  blocks: memoryBlocks(text),
+});
 
 export function createMemoryLedger({
   dir,
@@ -450,6 +465,8 @@ export function createMemoryLedger({
           if (ledger.entries.filter((candidate) => candidate.status === "pending").length >= MAX_PENDING) continue;
         }
         const entry = newEntry(key, null, null, found, at, wait ? "pending" : "active");
+        if (wait && !ask) entry.source.why = "It came as a line of yours was rewritten.";
+        else if (wait) entry.source.why ??= askedWhy(settings);
         ledger.entries.push(entry);
         created.push(entry);
       }
@@ -526,6 +543,21 @@ export function createMemoryLedger({
     return keys;
   }
 
+  async function judgeSharedText(): Promise<Judge> {
+    if (!sharedFile) return (text) => text;
+    const registry = await exclusive(SHARED_NAME, async () => {
+      const found = await readShared();
+      if (found) return found;
+      const first = firstShared(await readIfExists(sharedFile));
+      await writeShared(first);
+      return first;
+    });
+    const known = new Set([...registry.known, ...(await sharedFromBots())]);
+    const blocks = new Set(registry.blocks);
+    return (text) =>
+      judgedText(text, (segment) => (segment.kind === "line" ? known.has(segment.key) : blocks.has(segment.key)));
+  }
+
   return {
     /** The tab's read. Brings the ledger in step with the file first, so a line the bot wrote itself is there with a source. */
     review: (bot: LedgerBot, settings: MemorySettings, evidence: () => Promise<Evidence>) =>
@@ -562,15 +594,35 @@ export function createMemoryLedger({
       return result;
     },
 
-    /** A save of the shared file from the Memory tab, inside the shared file's turn: every line and block in it is the person's say. */
-    adoptSharedLocked: (text: string) =>
+    /**
+     * A save of the shared file from the Memory tab, inside the shared file's turn. Only what the person added or changed against
+     * the text the editor loaded (`before`) becomes theirs; a line a bot wrote straight into the file and that the person left as it
+     * was stays unjudged, so saving another line can't carry it into every bot's memory.
+     */
+    adoptSharedLocked: (text: string, before: string) =>
       exclusive(SHARED_NAME, async () => {
+        const registry = (await readShared()) ?? firstShared(before);
+        const had = {
+          lines: new Set(memoryLines(before).map((line) => line.key)),
+          blocks: new Set(memoryBlocks(before)),
+        };
+        const known = new Set(registry.known);
+        const blocks = new Set(registry.blocks);
         await writeShared({
           version: 1,
-          known: unique(memoryLines(text).map((line) => line.key)),
-          blocks: memoryBlocks(text),
+          known: unique(memoryLines(text).map((line) => line.key)).filter(
+            (key) => known.has(key) || !had.lines.has(key),
+          ),
+          blocks: unique(memoryBlocks(text)).filter((key) => blocks.has(key) || !had.blocks.has(key)),
         });
       }),
+
+    /** The lines of the shared file no one judged yet, for the editor's "not checked yet" marker. */
+    sharedUnjudged: async (text: string): Promise<string[]> => {
+      const judge = await judgeSharedText();
+      const kept = new Set(memoryLines(judge(text)).map((line) => line.key));
+      return unique(memoryLines(text).map((line) => line.key)).filter((key) => !kept.has(key));
+    },
 
     /** What a bot's `memory_remember` does: the only way a bot adds to its memory that doesn't go around the gateway. */
     remember: (
@@ -622,6 +674,7 @@ export function createMemoryLedger({
         const outside = found.outside.length > 0;
         const ask = asks(settings, found);
         const entry = newEntry(text, label, group, found, stamp(), ask ? "pending" : "active");
+        if (ask) entry.source.why ??= askedWhy(settings);
         if (everyBot) entry.scope = "shared";
         const value = label ? cleanMemoryText(input.value).slice(0, MEMORY_LABEL_MAX * 2) : "";
         if (value) entry.value = value;
@@ -829,25 +882,7 @@ export function createMemoryLedger({
      * and the facts for every bot that a bot saved through `memory_remember` and its ledger holds. A line a bot wrote straight into
      * the file is not read until the person saves the file (or the bot saves it with the tool).
      */
-    judgeShared: async (): Promise<Judge> => {
-      if (!sharedFile) return (text) => text;
-      const registry = await exclusive(SHARED_NAME, async () => {
-        const found = await readShared();
-        if (found) return found;
-        const text = await readIfExists(sharedFile);
-        const first = {
-          version: 1 as const,
-          known: unique(memoryLines(text).map((line) => line.key)),
-          blocks: memoryBlocks(text),
-        };
-        await writeShared(first);
-        return first;
-      });
-      const known = new Set([...registry.known, ...(await sharedFromBots())]);
-      const blocks = new Set(registry.blocks);
-      return (text) =>
-        judgedText(text, (segment) => (segment.kind === "line" ? known.has(segment.key) : blocks.has(segment.key)));
-    },
+    judgeShared: () => judgeSharedText(),
 
     /** Everything the ledger holds for a bot, for tests and the doctor. */
     snapshot: async (bot: LedgerBot) =>

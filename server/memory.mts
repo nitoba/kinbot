@@ -73,8 +73,7 @@ function sanitizeMemoryText(value: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/gu, "")
     .replaceAll(MANAGED_START, "[managed marker removed]")
     .replaceAll(MANAGED_END, "[managed marker removed]")
-    .replaceAll("<memory>", "&lt;memory&gt;")
-    .replaceAll("</memory>", "&lt;/memory&gt;");
+    .replace(/<\s*(\/?)\s*memory\b[^>]*>/giu, "&lt;$1memory&gt;"); // fork (#66): `</MEMORY>` and `</memory >` can't close the block either
 }
 
 function clipSnapshot(value: string, maxLines: number, maxChars: number, file: string): { text: string; truncated: boolean } {
@@ -194,7 +193,7 @@ export async function readTombstones(file: string): Promise<string[]> { // fork 
  */
 // fork (#66): `adopt` runs inside the file's turn, right after a person's save is written: the review ledger takes their new lines as
 // theirs before a watcher tick waiting for the same turn can read them as the bot's.
-export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision, source = "user", adopt }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown; source?: "user" | "automated"; adopt?: (written: string) => Promise<void> }): Promise<MemorySaveResult> {
+export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevision, source = "user", adopt }: { botDir: string; sharedFile: string; scope: MemoryScope; text: unknown; expectedRevision: unknown; source?: "user" | "automated"; adopt?: (written: string, before: string) => Promise<void> }): Promise<MemorySaveResult> {
   if (typeof text !== "string" || typeof expectedRevision !== "string") return Promise.resolve({ ok: false, code: "invalid", message: "text and expectedRevision are required" });
   if (text.length > MEMORY_LIMITS.fileChars) return Promise.resolve({ ok: false, code: "invalid", message: `Memory is limited to ${MEMORY_LIMITS.fileChars.toLocaleString("en-US")} characters.` });
   const error = memoryTextError(text);
@@ -232,7 +231,7 @@ export function saveMemoryFile({ botDir, sharedFile, scope, text, expectedRevisi
     } else return { ok: false, code: "invalid", message: "Invalid memory write source." };
     const body = next.endsWith("\n") || next === "" ? next : `${next}\n`;
     await (scope === "bot" ? writeInside(botDir, file, body) : writeTextAtomic(file, body)); // fork: the Bot's folder may hold links
-    if (source === "user" && adopt) await adopt(body); // fork (#66)
+    if (source === "user" && adopt) await adopt(body, current); // fork (#66)
     return { ok: true, revision: revisionOf(await readIfExists(file)) };
   });
 }

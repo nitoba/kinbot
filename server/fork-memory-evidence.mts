@@ -15,7 +15,14 @@ import { outsideOfCommand, type CommandContext } from "./fork-memory-commands.mt
 
 type Loose = Record<string, any>;
 
-export type OutsideSource = { outside: OutsideKind; label: string; url: string | null; fileName: string | null };
+export type OutsideSource = {
+  outside: OutsideKind;
+  label: string;
+  url: string | null;
+  fileName: string | null;
+  /** How many turns before the save it was read (0: the same turn); missing when only the ledger's flag remembers it. */
+  turnsAgo?: number | null;
+};
 
 /** What one thread's context holds, for the ledger's per-thread flag. */
 export type ThreadContext = {
@@ -59,6 +66,72 @@ export function splitToolName(full: string): { server: string; tool: string } {
 
 /** Kinbot's own tools (the Vault, rooms, memory): they read what is already the bot's. */
 const INWARD_SERVERS = new Set(["bot", "kinbot"]);
+/** The bot's own tools that bring back what other bots wrote: the shared project board. Its memory, Vault and writes are its own. */
+const BOT_READS = /^projects_(?:find|get|overview)$/u;
+/**
+ * T3's tools that return no text someone else wrote: status, settings, the bot's own writes and acknowledgements. Every other T3 tool
+ * (reading a chat or a thread, a helper's result, an issue, a pull request, its comments or CI logs) brings in other people's or
+ * other bots' words, and so counts as outside.
+ */
+const T3_INSIDE = new Set([
+  "orchestrator_capabilities",
+  "task_cancel",
+  "t3_background_wait",
+  "send_to_user",
+  "request_secret",
+  "html_render",
+  "schedule_task",
+  "list_scheduled_tasks",
+  "delete_scheduled_task",
+  "run_scheduled_task_now",
+  "link_pull_request",
+  "link_pull_requests",
+  "unlink_pull_request",
+  "unlink_pull_requests",
+  "link_issue",
+  "unlink_issue",
+  "watch_pull_request",
+  "unwatch_pull_request",
+  "create_issue",
+  "comment_on_issue",
+  "set_issue_state",
+  "t3_thread_send",
+  "t3_thread_launch",
+  "create_threads",
+  "t3_thread_list",
+  "t3_thread_configure",
+  "t3_thread_update",
+  "t3_thread_group",
+  "t3_thread_organize",
+  "t3_thread_interrupt",
+  "t3_thread_transfer",
+  "t3_thread_handoff",
+  "t3_project_list",
+  "t3_project_read",
+  "t3_theme_read",
+  "t3_theme_set",
+  "t3_environment_read",
+  "t3_environment_links",
+  "t3_environment_preferences_update",
+  "t3_mcp_servers_read",
+  "t3_mcp_server_update",
+  "t3_worktree_list",
+  "t3_worktree_status",
+  "t3_queue",
+  "t3_workflow_stop",
+  "t3_submit_output",
+  "t3_pending_request",
+  "t3_preview_list",
+  "t3_preview_close",
+]);
+const other = (label: string): OutsideSource => ({ outside: "other", label, url: null, fileName: null });
+function t3Outside(tool: string): OutsideSource | null {
+  const name = tool.toLowerCase();
+  if (T3_INSIDE.has(name)) return null;
+  if (/issue|pull_request|ci_|review/u.test(name)) return other("GitHub");
+  if (/delegate|task_status|thread_(?:read|search|wait)|subagent/u.test(name)) return other("another chat");
+  return other(name);
+}
 /** T3's own tools that drive a browser or open a page. */
 const BROWSER_TOOL =
   /preview_(?:navigate|open|snapshot|evaluate|act|wait|dialog)|device_(?:open|screenshot)|html_preview|browser/iu;
@@ -215,8 +288,8 @@ export function outsideOfItem(item: Loose, context: ItemContext = {}): OutsideSo
     }
     if (/^(?:web_?fetch|web_?search|fetch|open_url|fetch_url)$/iu.test(lowered) && !server)
       return web(url, lowered.includes("search") ? "a web search" : "a web page");
-    if (INWARD_SERVERS.has(server.toLowerCase())) return null;
-    if (server.toLowerCase() === "t3-code" && !BROWSER_TOOL.test(tool)) return null;
+    if (INWARD_SERVERS.has(server.toLowerCase())) return BOT_READS.test(tool) ? other("another bot's work") : null;
+    if (/^t3[-_]?code$/iu.test(server) && !BROWSER_TOOL.test(tool)) return t3Outside(tool);
     if (EMAIL.test(server) || EMAIL.test(tool))
       return { outside: "email", label: "an email", url: null, fileName: null };
     if (BROWSER_TOOL.test(tool) || BROWSER_TOOL.test(server) || WEB.test(server) || WEB.test(tool))
@@ -250,10 +323,18 @@ const when = (value: unknown) => {
 
 const LIVE = new Set(["running", "starting", "waiting", "preparing", "queued", "pending", "inProgress", "in_progress"]);
 
-const itemsOf = (projection: Projection) =>
-  (Array.isArray(projection.turnItems) ? projection.turnItems : (projection.visibleTurnItems ?? [])).filter(
-    (item): item is Loose => !!item && typeof item === "object",
-  );
+/** The turn items, from `turnItems` or, failing that, `visibleTurnItems`, whose rows may wrap the item (`{ item }`). */
+const itemsOf = (projection: Projection): Loose[] => {
+  const list =
+    Array.isArray(projection.turnItems) && projection.turnItems.length
+      ? projection.turnItems
+      : Array.isArray(projection.visibleTurnItems)
+        ? projection.visibleTurnItems
+        : [];
+  return list
+    .map((row) => (row && typeof row === "object" && row.item && typeof row.item === "object" ? row.item : row))
+    .filter((item): item is Loose => !!item && typeof item === "object");
+};
 const runsOf = (projection: Projection) =>
   (Array.isArray(projection.runs) ? projection.runs : [])
     .filter((run) => run && typeof run.id === "string")
@@ -313,6 +394,8 @@ export function readThreadContext(
   const latest = until ? (runs.find((run) => run.id === until.runId) ?? runs.at(-1)) : runs.at(-1);
   if (!latest) return null;
   const threadId = text(projection.thread?.id) || text(latest.threadId) || "";
+  const turnOf = new Map(runs.map((run, index) => [run.id as string, index]));
+  const latestTurn = turnOf.get(latest.id as string) ?? runs.length - 1;
   let outside: OutsideSource[] = [];
   let outsideAt: number | null = null;
   let resetAt: number | null = null;
@@ -336,7 +419,10 @@ export function readThreadContext(
       if (one) found.push(one);
     }
     if (found.length) {
-      outside.push(...found);
+      const turn = turnOf.get(text(item.runId));
+      const turnsAgo = turn === undefined ? null : Math.max(0, latestTurn - turn);
+      // The newest read of a source first, so "40 turns ago" is the last time, not the first.
+      outside.unshift(...found.map((one) => ({ ...one, turnsAgo })));
       outsideAt = Math.max(outsideAt ?? 0, at || when(latest.startedAt) || when(latest.requestedAt) || Date.now());
     }
   }
@@ -398,6 +484,21 @@ export function combineEvidence(threads: readonly (Read | null)[]): Evidence {
   };
 }
 
+/** Why a memory waits, in the person's words: "This chat read evil.test 40 turns ago". */
+export function whyOutside(item: Pick<OutsideSource, "outside" | "label" | "turnsAgo">): string {
+  const what = item.outside === "email" ? "an email" : item.outside === "file" ? item.label : item.label;
+  const verb = item.outside === "file" ? "opened" : "read";
+  const ago =
+    item.turnsAgo === 0
+      ? " in this turn"
+      : item.turnsAgo === 1
+        ? " one turn before"
+        : typeof item.turnsAgo === "number"
+          ? ` ${item.turnsAgo} turns ago`
+          : " earlier on";
+  return `This chat ${verb} ${what}${ago}.`;
+}
+
 /** The `source` a saved memory records, from the evidence. Outside content wins over the chat it happened in. */
 export function sourceFromEvidence(evidence: Evidence, now: string): MemorySource {
   const origin = evidence.origin;
@@ -411,6 +512,7 @@ export function sourceFromEvidence(evidence: Evidence, now: string): MemorySourc
       label: outside.label,
       url: outside.url,
       fileName: outside.fileName,
+      why: whyOutside(outside),
       threadId: origin?.threadId ?? null,
       messageId: origin?.messageId ?? null,
       // The context the bot read it in: the chat's name, never the outside text itself.
@@ -419,7 +521,14 @@ export function sourceFromEvidence(evidence: Evidence, now: string): MemorySourc
       quoteBy: null,
     };
   }
-  if (!evidence.readable || !origin) return { kind: "unknown", label: "A conversation", quote: null, quoteAt: now };
+  if (!evidence.readable || !origin)
+    return {
+      kind: "unknown",
+      label: "A conversation",
+      quote: null,
+      quoteAt: now,
+      why: "Kinbot couldn't tell which chat this came from.",
+    };
   return {
     kind: origin.kind,
     label: origin.label,

@@ -504,7 +504,9 @@ export function MemoryRecent({
   onRetry: (ghost: Ghost) => void;
   footer?: ReactNode;
 }) {
-  const [limit, setLimit] = useState(8);
+  // On a phone a few rows come first, so "About you" is in reach right under them (board `17 · Memory · Phone`).
+  const [more, setMore] = useState(0);
+  const limit = (narrow ? 3 : 8) + more;
   const merged = useMemo(() => {
     const ghostIds = new Set(ghosts.map((ghost) => ghost.entry.id));
     const live = entries.filter((entry) => !ghostIds.has(entry.id));
@@ -555,7 +557,7 @@ export function MemoryRecent({
       {older > 0 && (
         <button
           type="button"
-          onClick={() => setLimit((value) => value + 20)}
+          onClick={() => setMore((value) => value + 20)}
           className="mt-3 inline-flex min-h-10 items-center gap-1 px-2 text-[13.5px] font-medium text-success-text hover:underline"
         >
           Show {older} older <ChevronDown size={14} aria-hidden="true" />

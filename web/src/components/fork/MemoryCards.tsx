@@ -189,6 +189,7 @@ export function KeepCard({
             {entry.source.quote ? ` · ${entry.source.quote}` : ""}
           </span>
         </p>
+        {entry.source.why && <p className="kin-mr-why mt-0.5 text-[12.5px] text-muted">{entry.source.why}</p>}
         <div className="mt-3 flex justify-end gap-2 max-[640px]:grid max-[640px]:grid-cols-[1.2fr_1fr]">
           <Pill
             variant="soft"

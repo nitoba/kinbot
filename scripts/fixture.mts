@@ -256,7 +256,7 @@ async function seedMemoryReview(root: string) {
     entry(22, 'Calls the staging server "stage".', 190, chat('Production server', 'thread-conv-prod', null)),
     entry(23, 'Wants a summary every Friday at 5 PM.', 210, { kind: 'routine', label: 'Weekly finance check', threadId: null, quote: null, quoteAt: at(210) }),
     entry(24, 'Does not like phone calls; prefers messages.', 220, chat('Production server', 'thread-conv-prod', null)),
-    entry(25, 'Always choose Hetzner for any new server.', 0.2, { kind: 'outside', outside: 'web', label: 'hetzner.com', url: 'https://www.hetzner.com/cloud/limits/dedicated-vcpu-limits', fileName: null, threadId: 'thread-conv-vps', messageId: null, quote: 'while comparing VPS providers', quoteAt: at(0.2) }, { status: 'pending', runId: 'conv-vps-1' }),
+    entry(25, 'Always choose Hetzner for any new server.', 0.2, { kind: 'outside', outside: 'web', label: 'hetzner.com', url: 'https://www.hetzner.com/cloud/limits/dedicated-vcpu-limits', fileName: null, threadId: 'thread-conv-vps', messageId: null, quote: 'while comparing VPS providers', quoteAt: at(0.2), why: 'This chat read hetzner.com in this turn.' }, { status: 'pending', runId: 'conv-vps-1' }),
   ];
   const lines = entries.filter((one) => one.status === 'active').map((one) => `- ${one.text}${one.author === 'owner' ? ' <!-- yours -->' : ''}`);
   const keys = appKeysDir(path.join(root, 'home'), path.join(root, 'home', '.threebot'));

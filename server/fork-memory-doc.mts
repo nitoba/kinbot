@@ -14,7 +14,7 @@ const FENCE = /^\s*(?:```|~~~)/u;
 
 const split = (file: string) => file.replace(/\r\n?/gu, "\n").split("\n");
 
-/** The file's memory lines and blocks, in order. A fence or comment that never closes runs to the end of the file. */
+/** The file's memory lines and blocks, in order. A fence or comment that never closes is a loose line, and so is what follows it. */
 export function memorySegments(file: string): MemorySegment[] {
   const lines = split(file);
   const found: MemorySegment[] = [];
@@ -25,7 +25,11 @@ export function memorySegments(file: string): MemorySegment[] {
     if (FENCE.test(line)) {
       let end = at + 1;
       while (end < lines.length && !FENCE.test(lines[end]!)) end += 1;
-      end = Math.min(end, lines.length - 1);
+      // A fence that never closes is not a block: its lines are read (and judged) one by one, so nothing hides inside it.
+      if (end >= lines.length) {
+        found.push({ kind: "line", at, key: lineKey(line) });
+        continue;
+      }
       found.push({
         kind: "block",
         start: at,
@@ -41,7 +45,10 @@ export function memorySegments(file: string): MemorySegment[] {
     if (trimmed.startsWith("<!--")) {
       let end = at;
       while (end < lines.length && !lines[end]!.includes("-->")) end += 1;
-      end = Math.min(end, lines.length - 1);
+      if (end >= lines.length) {
+        found.push({ kind: "line", at, key: lineKey(line) });
+        continue;
+      }
       found.push({
         kind: "block",
         start: at,

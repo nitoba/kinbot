@@ -273,6 +273,10 @@ beforeEach(() => {
     if (path === "/api/mcp/probe") return reply(200, gw.probes[req.body!.url] ?? { status: "open" });
     if (path === "/api/mcp/gateway" && req.method === "GET")
       return gw.gateway ? reply(200, gatewayView()) : reply(502, { error: "no" });
+    // fork (#72): on the computer Kinbot runs on, the gateway says T3's own sign-in does it (the phone's sheet is for remote access).
+    if (path === "/api/oauth/start")
+      return reply(409, { error: "On this computer, sign in the usual way.", code: "local" });
+    if (path === "/api/oauth/needs") return reply(200, { servers: [], signedIn: [] });
     if (path === "/api/mcp/gateway/start")
       return reply(200, {
         authorizationUrl: `https://auth.example.invalid/authorize?server=${req.body!.name}`,

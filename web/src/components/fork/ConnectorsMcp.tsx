@@ -13,6 +13,7 @@ import { ChevronRight, Database, Folder, Globe, Plus, RefreshCw, Search, Termina
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { botsLabel, botsUsing, matchesServer, mcpStatus, mcpSummary, type McpTarget } from "../../lib/fork/connectors";
 import { asInput, botsOnMachine, gatewaySignIn, mcpApi, type McpList, type McpServer } from "../../lib/mcp";
+import { useKinbotSignIns } from "./useSignInNeeds"; // fork (#72)
 import { toast, useApp } from "../../store";
 import {
   CopyFromMachine,
@@ -46,9 +47,21 @@ function glyphOf(name: string, server: McpServer): ReactNode {
 }
 
 /** The part that changes with a server: its status, from the list and the sign-ins the app already holds. */
-function statusOf(name: string, server: McpServer, list: McpList, targets: McpTarget[], needsSignIn: boolean) {
+function statusOf(
+  name: string,
+  server: McpServer,
+  list: McpList,
+  targets: McpTarget[],
+  needsSignIn: boolean,
+  byKinbot = false,
+) {
   const { on } = botsUsing(name, server, list, targets);
-  return mcpStatus(server, { gateway: gatewaySignIn(list, name), needsSignIn, usedBy: on.length });
+  // fork (#72): a server Kinbot signed in over remote access is signed in, whatever T3's own gateway (which never saw that sign-in) says.
+  return mcpStatus(server, {
+    gateway: byKinbot ? "signed-in" : gatewaySignIn(list, name),
+    needsSignIn: needsSignIn && !byKinbot,
+    usedBy: on.length,
+  });
 }
 
 /** `addAsk` counts the phone's "Add a connector" asking for the new-server editor: each new number opens it. */
@@ -86,7 +99,14 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
   const environmentId = remote?.environmentId;
   const { list, error, reload } = useMcpList(environmentId);
   const { notices: ownNotices } = useSignInNotices(Object.values(bots).map((bot) => bot.mainThreadId));
-  const notices = remote ? [] : ownNotices;
+  const kinbotSignIns = useKinbotSignIns(); // fork (#72): servers Kinbot signed in over remote access
+  const kinbotSignedIn = new Set(remote ? [] : kinbotSignIns.map((entry) => entry.server));
+  // A notice from before Kinbot signed that app in is answered.
+  const notices = remote
+    ? []
+    : ownNotices.filter(
+        (notice) => !kinbotSignIns.some((entry) => entry.server === notice.server && notice.at <= entry.at),
+      );
   const [editing, setEditing] = useState<{ name: string | null; copy?: { name: string; server: McpServer } } | null>(
     null,
   );
@@ -209,7 +229,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
     body = shown.map((name) => {
       const server = list.servers[name];
       const needsSignIn = notices.some((notice) => notice.server === name);
-      const status = statusOf(name, server, list, targets, needsSignIn);
+      const status = statusOf(name, server, list, targets, needsSignIn, kinbotSignedIn.has(name));
       const using = botsUsing(name, server, list, targets);
       const label = botsLabel(using.on, using.total);
       const open = () => setEditing({ name });

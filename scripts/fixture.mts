@@ -186,7 +186,7 @@ async function seed(root: string, scenario = 'basic') {
   if (Object.keys(accessLevels).length) await writeFile(path.join(root, 'bots/.botapp/access-levels.json'), JSON.stringify(accessLevels) + '\n'); // fork
   const settings = landing
     ? { userName: LANDING_USER, theme: 'dark', palette: 'kinbot', paletteVersion: 1, timezone: 'UTC', defaultModel: MODEL, sections: LANDING_SECTIONS }
-    : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : 'light', timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
+    : { userName: 'Sample User', theme: scenario === 'activity' ? 'system' : scenario === 'share-photos' ? 'dark' : 'light', ...(scenario === 'share-photos' ? { palette: 'kinbot', paletteVersion: 1 } : {}) /* fork (#73): the boards are dark */, timezone: 'UTC', defaultModel: MODEL, ...(scenario === 'bot-map' ? { sections: BOT_MAP_SECTIONS } : {}) /* fork */ };
   if (!fresh) await writeFile(path.join(root, 'bots/.botapp/settings.json'), JSON.stringify(settings) + '\n');
   if (scenario === 'adopt' || scenario === 'connectors') await seedRepo(root); // fork: connectors adopts it, to check Executor's per-bot list reaches adopted bots too
   if (scenario === 'connectors') await seedToolHomes(root); // fork: the other AI apps' config files, for Import
@@ -289,7 +289,7 @@ async function stopChild(child: ChildProcess | undefined) {
   try { await exited; } finally { clearTimeout(timer); }
 }
 
-export async function createFixture({ port = 0, scenario = 'basic', links, allowGlobalConfig = false }: { port?: number; scenario?: string; links?: FixtureLink[]; allowGlobalConfig?: boolean } = {}) {
+export async function createFixture({ port = 0, scenario = 'basic', links, allowGlobalConfig = false, appUrl }: { port?: number; scenario?: string; links?: FixtureLink[]; allowGlobalConfig?: boolean; /** fork (#72): the https address the gateway believes it is reached on (APP_URL), so a sign-in from "the phone" has a return address to come back to */ appUrl?: string } = {}) {
   validateScenario(scenario);
   // mcp: a linked laptop whose work servers can be copied here.
   // fork: work: delegates on two machines, one of them asleep, for the Work board.
@@ -329,7 +329,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv: { ...executorEnv, ...skills?.env }, git: scenario === 'adopt' || scenario === 'connectors' || scenario === 'skills', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}), ...(memoryBin ? { memoryBin } : {}) });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv: { ...executorEnv, ...skills?.env, ...(appUrl ? { APP_URL: appUrl } : {}) }, git: scenario === 'adopt' || scenario === 'connectors' || scenario === 'skills', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}), ...(memoryBin ? { memoryBin } : {}) });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {
@@ -529,7 +529,7 @@ async function runNamed(label: string | undefined, argv: string[]) {
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|fresh-install|update-undone|health|memory|browser|context] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
+    console.log('Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|fresh-install|update-undone|health|memory|browser|context|share-photos] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.');
     return;
   }
   let explicitPort: number | undefined;

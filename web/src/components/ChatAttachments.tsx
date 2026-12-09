@@ -9,6 +9,7 @@ import { workspaceFileKind } from "../lib/workspaceLinks";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import { useOpenImage } from "./ImageViewer";
 import { Spinner } from "./ui";
+import "./composer-photos.css"; // fork: #73
 
 type FileKind = ReturnType<typeof workspaceFileKind>;
 type ChatAttachment = { id: string; name: string; type: "image" | "file"; fileKind: FileKind; mimeType: string | null; sizeBytes: number | null; previewUrl?: string };
@@ -134,22 +135,25 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
 /**
  * The files chosen in a composer, before the message is sent. One place for the chip, the spinner
  * and the remove button, shared by a Bot's composer and a room's.
+ * `vision` (fork, #73): a Bot's composer says, under each picture, whether the model will see it.
  */
-export function PendingAttachments({ items, onRemove }: {
-  items: { attachment: Attachment; state: "uploading" | "ready" }[];
+export type PendingVision = { botName: string; sees: boolean; modelName: string };
+export function PendingAttachments({ items, onRemove, vision }: {
+  items: { attachment: Attachment; state: "uploading" | "ready"; progress?: number }[];
   onRemove: (id: string) => void;
+  vision?: PendingVision;
 }) {
   // The strip is part of the composer only while it has something to show. An empty wrapper
   // still carried its top padding and left a blank band over the text field.
   if (items.length === 0) return null;
   return (
     <div className="composer-pending flex flex-wrap gap-2 px-3 pt-3">
-      {items.map(({ attachment: a, state }) => <PendingAttachment key={a.id} attachment={a} state={state} onRemove={onRemove} />)}
+      {items.map(({ attachment: a, state, progress }) => <PendingAttachment key={a.id} attachment={a} state={state} progress={progress} onRemove={onRemove} vision={vision} />)}
     </div>
   );
 }
 
-function PendingAttachment({ attachment: a, state, onRemove }: { attachment: Attachment; state: "uploading" | "ready"; onRemove: (id: string) => void }) {
+function PendingAttachment({ attachment: a, state, progress, onRemove, vision }: { attachment: Attachment; state: "uploading" | "ready"; progress?: number; onRemove: (id: string) => void; vision?: PendingVision }) {
   // A draft restored after a reload or a room switch keeps only metadata: sign the uploaded picture again.
   const restored = a.type === "image" && !a.previewUrl && state === "ready";
   const [signed, setSigned] = useState<string | null>(null);
@@ -161,23 +165,39 @@ function PendingAttachment({ attachment: a, state, onRemove }: { attachment: Att
     return () => { live = false; };
   }, [a.id, a.environmentId, restored]);
   const preview = a.previewUrl ?? signed ?? undefined;
+  const percent = state === "uploading" && progress !== undefined ? Math.round(progress * 100) : null;
+  // The card with words beside the picture is the phone's (and any Bot composer's) photo: it says how the upload is going and what the model will do with it.
+  const card = !!vision && a.type === "image";
+  const remove = (
+    <button onClick={() => onRemove(a.id)} className="composer-remove-attachment absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-pill text-pill-fg" aria-label={`Remove ${a.name}`} title={`Remove ${a.name}`}>
+      <X size={11} />
+    </button>
+  );
   return (
-    <div className="chat-pending-attachment group relative">
-      {preview ? (
-        <img src={preview} alt={a.name} onError={() => setSigned(null)} className={clsx("size-14 rounded-xl object-cover", state === "uploading" && "opacity-50")} />
-      ) : (
-        <div className="flex h-14 items-center gap-2 rounded-xl bg-card px-3 text-[12.5px]">
-          <FileText size={14} /> <span className="max-w-[140px] truncate">{a.name}</span>
-        </div>
-      )}
-      {state === "uploading" && (
-        <span className="absolute inset-0 grid place-items-center">
-          <Spinner />
-        </span>
-      )}
-      <button onClick={() => onRemove(a.id)} className="composer-remove-attachment absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-pill text-pill-fg" aria-label={`Remove ${a.name}`} title={`Remove ${a.name}`}>
-        <X size={11} />
-      </button>
+    <div className={clsx("chat-pending-attachment group relative", card && "chat-pending-card")} data-uploading={state === "uploading" || undefined}>
+      <div className="chat-pending-thumb relative">
+        {preview ? (
+          <img src={preview} alt={a.name} onError={() => setSigned(null)} className={clsx("size-14 rounded-xl object-cover", state === "uploading" && percent === null && "opacity-50")} />
+        ) : (
+          <div className="flex h-14 items-center gap-2 rounded-xl bg-card px-3 text-[12.5px]">
+            <FileText size={14} /> <span className="max-w-[140px] truncate">{a.name}</span>
+          </div>
+        )}
+        {state === "uploading" && percent === null && (
+          <span className="absolute inset-0 grid place-items-center">
+            <Spinner />
+          </span>
+        )}
+        {percent !== null && <span className="chat-pending-bar" role="progressbar" aria-label={`Uploading ${a.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ transform: `scaleX(${percent / 100})` }} /></span>}
+        {remove}
+      </div>
+      {card && <div className="chat-pending-words min-w-0">
+        <p className="truncate text-[13px] text-fg">Photo · {formatSize(a.sizeBytes) ?? ""}</p>
+        {percent !== null && <p role="status" className="text-[12px] text-muted">Uploading… {percent}%</p>}
+        <p className={clsx("chat-pending-vision text-[12px]", vision.sees ? "is-sees" : "is-blind")}>
+          {vision.sees ? `${vision.botName} can see images` : `Can't see images${vision.modelName ? ` · ${vision.modelName}` : ""}`}
+        </p>
+      </div>}
     </div>
   );
 }

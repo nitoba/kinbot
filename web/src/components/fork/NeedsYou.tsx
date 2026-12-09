@@ -59,6 +59,8 @@ import { Segmented } from "./Segmented";
 import { StuckChip } from "./StuckNotice";
 import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
 import { HealthNeeds } from "./HealthNeeds"; // fork: what the Health page found past a limit (issue #70)
+import { SignInNeeds } from "./SignInNeeds"; // fork: one item for every sign-in (issue #72)
+import { useSignInNeeds } from "./useSignInNeeds";
 import { useHealthNeeds } from "../../lib/fork/health";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useNeedsItems, useNow } from "./useNeedsYou";
@@ -80,7 +82,8 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const items = useNeedsItems();
   // A missed run is found by its routine's owner: the links that settle a shared project are read here too.
   useEffect(() => void refreshRoutineAlerts(), []);
-  const budget = useBudgetNeeds().length + useHealthNeeds().length; // fork: paused bots and routines, and a size past its limit, count here too
+  const signIns = useSignInNeeds().length > 0 ? 1 : 0; // fork (#72): every app waiting on a sign-in is ONE item
+  const budget = useBudgetNeeds().length + useHealthNeeds().length + signIns; // fork: paused bots and routines, and a size past its limit, count here too
   const data = useApp((state) => state.threadData);
   const [filter, setFilter] = useState<NeedsFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -217,6 +220,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
         {filter === "all" && <BudgetNeeds />}
         {filter === "all" && <HealthNeeds />}
+        {filter === "all" && <SignInNeeds />}
         {!order.length && !(budget && filter === "all") && (
           <FilterEmpty
             filter={filter}

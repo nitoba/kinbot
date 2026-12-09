@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { toast, uploadAttachment, type Attachment } from "../store";
 import { uuid } from "./t3";
 
-export type PendingAttachment = { state: "uploading" | "ready"; attachment: Attachment };
+export type PendingAttachment = { state: "uploading" | "ready"; attachment: Attachment; progress?: number };
 export type ComposerAttachments = ReturnType<typeof usePendingAttachments>;
 
 /** Some clipboards (Windows among them) hand over a picture with no type; its name still says what it is. T3 takes these four. */
@@ -60,7 +60,10 @@ export function usePendingAttachments(initial: Attachment[] = []) {
     for (const { file, attachment } of selected) {
       if (!isPending(attachment.id)) continue;
       try {
-        const uploaded = await uploadAttachment(file);
+        const uploaded = await uploadAttachment(file, undefined, (progress) => {
+          const item = current.current.find((candidate) => candidate.attachment.id === attachment.id);
+          if (item && item.state === "uploading" && Math.abs((item.progress ?? 0) - progress) >= 0.01) update(current.current.map((candidate) => candidate === item ? { ...item, progress } : candidate));
+        });
         if (!isPending(attachment.id)) { release(uploaded); continue; }
         update(current.current.map((item) => item.attachment.id === attachment.id ? { state: "ready", attachment: uploaded } : item));
         release(attachment);

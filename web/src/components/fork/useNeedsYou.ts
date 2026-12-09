@@ -12,6 +12,7 @@ import { loadDismissed } from "../../lib/fork/needsDismissedSync";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useLiveStuck } from "../../lib/fork/useStuck";
 import { useWorkRows } from "../useWorkOverview";
+import { useSignInNeeds } from "./useSignInNeeds";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
 export function useNow(everyMs = 30_000) {
@@ -25,7 +26,9 @@ export function useNow(everyMs = 30_000) {
 
 /** What waits on you: the Needs you page's items, the bots and routines the budget has paused, and what is past a Health limit. */
 export function useNeedsCount() {
-  return useNeedsItems().length + useBudgetNeeds().length + useHealthNeeds().length;
+  return (
+    useNeedsItems().length + useBudgetNeeds().length + useHealthNeeds().length + (useSignInNeeds().length > 0 ? 1 : 0)
+  ); // fork (#72): every sign-in is one item
 }
 
 /** fork: the routines' missed runs the gateway found and nobody has answered (#58), as Needs you items. */

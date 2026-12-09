@@ -136,6 +136,16 @@ const defaultHandler = async (req: Req): Promise<Response> => {
     return Response.json(settings);
   }
   if (req.url === "/api/voice/cloud") return Response.json(CLOUD);
+  if (req.url === "/api/voice/service")
+    return Response.json({
+      configured: false,
+      enabled: false,
+      url: null,
+      host: null,
+      model: null,
+      keyLast4: null,
+      lastTest: null,
+    }); // fork (#75): Settings › Voice
   if (req.url === "/t3/.well-known/t3/environment")
     return Response.json({ label: "Test computer", serverVersion: "1.2.3", orchestrationProtocolVersion: 2 });
   if (req.url === "/api/vault") return Response.json({ items: [] });
@@ -363,7 +373,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups, fifteen sections, the open one marked", async () => {
+test("the side navigation: four groups, sixteen sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -372,7 +382,7 @@ test("the side navigation: four groups, fifteen sections, the open one marked", 
       $$("button", group).map((b) => b.textContent!.replace("New", "").trim()),
     ]),
     [
-      ["You", ["General", "Appearance", "Notifications"]],
+      ["You", ["General", "Appearance", "Notifications", "Voice"]],
       ["Bots", ["Bots", "Permissions", "Models", "Room router"]],
       ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
       ["System", ["Updates", "Usage stats", "Beta"]],
@@ -485,17 +495,17 @@ test("a search keeps its words while another section is picked, and Escape or ×
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
     $$("[data-section]", nav).map((b) => b.dataset.section),
-    ["general", "bots", "models", "room-router"],
+    ["general", "voice", "bots", "models", "room-router"], // Voice's service row says "model"
   );
   await click($("[data-section=models]", nav));
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 15);
+  assert.equal($$("[data-section]", nav).length, 16);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 15);
+  assert.equal($$("[data-section]", nav).length, 16);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -524,7 +534,7 @@ test("a search says politely how much it found, as the words change", async () =
   await type(labeled<HTMLInputElement>("Search settings")!, "theme");
   assert.equal(searchSummary()!.textContent, "2 settings in 1 section");
   await type(labeled<HTMLInputElement>("Search settings")!, "model");
-  assert.equal(searchSummary()!.textContent, "6 settings in 4 sections");
+  assert.equal(searchSummary()!.textContent, "7 settings in 5 sections");
   await type(labeled<HTMLInputElement>("Search settings")!, "dark mode");
   assert.equal(searchSummary()!.textContent, "", "no results has its own status");
 });
@@ -910,7 +920,7 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 15);
+  assert.equal($$("[data-section]").length, 16);
   assert.doesNotMatch($("[data-section=appearance]")!.textContent!, /AMOLED/, "the board shows no value on Appearance");
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
   assert.ok(!row("general.name"), "the list shows no settings");

@@ -273,7 +273,9 @@ const ms = (run: () => unknown) => {
 };
 
 for (const SIZE of [256 * 1024, 1024 * 1024])
-  test(`adversarial input of ${SIZE / 1024} KB is scanned in well under 100 ms, by mask, maskJsonText and the Memory filter`, () => {
+  test(`adversarial input of ${SIZE / 1024} KB is scanned in linear time (under 100 ms per 256 KB), by mask, maskJsonText and the Memory filter`, () => {
+    // The budget grows with the input: a linear scan stays inside it on a loaded machine, a quadratic one (the old JWT shape took 10 s on 128 KB) never does.
+    const budget = 100 * (SIZE / (256 * 1024));
     const repeat = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length)).slice(0, SIZE);
     const inputs: Record<string, string> = {
       "eyJ- repeated": repeat("eyJ-"),
@@ -325,7 +327,7 @@ for (const SIZE of [256 * 1024, 1024 * 1024])
         ["memoryTextError", () => memoryTextError(text)],
       ] as const) {
         const took = ms(run);
-        assert.ok(took < 100, `${what} on "${name}" took ${took.toFixed(0)} ms`);
+        assert.ok(took < budget, `${what} on "${name}" took ${took.toFixed(0)} ms (budget ${budget} ms)`);
       }
     }
   });

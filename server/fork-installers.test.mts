@@ -1687,3 +1687,47 @@ test("the README sends people to Kinbot's own releases and installer, not Kinbot
   assert.match(readme, /github\.com\/nitoba\/kinbot\/releases/);
   assert.match(readme, /raw\.githubusercontent\.com\/nitoba\/kinbot\/main\/install\.sh/);
 });
+
+// ---- Kinbot and Threebot on one machine: Kinbot never touches Threebot's folder, service, launcher or settings ----
+
+test("with a real Threebot installed, the installer leaves its folder, service, launcher and settings alone and installs beside it", posix, (t) => {
+  const m = machine({ bun: false, t3Running: false, t3Cli: false, loginctl: "off" });
+  if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+  const threebot = path.join(m.home, ".threebot");
+  const units = path.join(m.home, ".config", "systemd", "user");
+  mkdirSync(path.join(threebot, "bots", "mine"), { recursive: true });
+  mkdirSync(path.join(threebot, "runtime", "versions", "0.1.36"), { recursive: true });
+  writeFileSync(path.join(threebot, "bots", "mine", "notes.md"), "hello\n");
+  writeFileSync(path.join(threebot, ".env"), "PORT=3780\n");
+  writeFileSync(path.join(threebot, "threebot.db"), "threebot's own database");
+  mkdirSync(units, { recursive: true });
+  writeFileSync(path.join(units, "threebot.service"), "[Unit]\nDescription=Threebot\n[Service]\nExecStart=/usr/bin/true\n");
+  mkdirSync(m.bin, { recursive: true });
+  writeFileSync(path.join(m.bin, "threebot"), "#!/bin/sh\n# Written by the Threebot installer\n", { mode: 0o755 });
+  const tree = (dir: string): string[] =>
+    readdirSync(dir, { recursive: true, withFileTypes: false })
+      .map((name) => String(name))
+      .sort()
+      .map((name) => `${name} ${lstatSync(path.join(dir, name)).isFile() ? readFileSync(path.join(dir, name), "utf8") : "dir"}`);
+  const before = [tree(threebot), tree(units), readFileSync(path.join(m.bin, "threebot"), "utf8")];
+  // Its settings are not Kinbot's: they are not read, whatever they say.
+  const result = m.run([], {
+    THREEBOT_HOME: path.join(m.root, "elsewhere"),
+    THREEBOT_VERSION: "9.9.9",
+    THREEBOT_INSTALL_BIN_DIR: path.join(m.root, "other-bin"),
+    THREEBOT_RELEASE_BASE_URL: "https://threebot.invalid/dl",
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual([tree(threebot), tree(units), readFileSync(path.join(m.bin, "threebot"), "utf8")], before);
+  assert.equal(existsSync(path.join(m.home, ".kinbot", "runtime", "current")), true, "Kinbot is in its own folder");
+  assert.match(m.wrapper(), /KINBOT_HOME=/);
+  assert.doesNotMatch(m.wrapper(), /threebot/i);
+  assert.equal(existsSync(path.join(m.root, "elsewhere")), false);
+  assert.equal(existsSync(path.join(m.root, "other-bin")), false);
+  assert.equal(m.fetched().some((url) => /threebot|9\.9\.9/.test(url)), false, "nothing was fetched under a Threebot name");
+  assert.equal(
+    spawnSync("grep", ["-ril", "threebot", path.join(m.home, ".kinbot")], { encoding: "utf8" }).stdout.trim(),
+    "",
+    "nothing Kinbot wrote names Threebot",
+  );
+});

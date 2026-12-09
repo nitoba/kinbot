@@ -256,12 +256,12 @@ export function makeSteps(c: StepContext): Step[] {
         const moved = renameFolder(oldHome, newHome);
         if (moved.result === "refused") throw new Refused(moved.reason ?? "The folder can't be renamed.");
         marker.undo.home = true;
-        await repairWorktrees(d.exec, movedPath(botsRoot, oldHome, newHome), say);
+        await repairWorktrees(movedPath(botsRoot, oldHome, newHome), say);
       },
       undo: async () => {
         const moved = renameFolder(newHome, oldHome);
         if (moved.result === "refused") throw new Error(moved.reason);
-        await repairWorktrees(d.exec, botsRoot, say);
+        await repairWorktrees(botsRoot, say);
       },
     },
     {

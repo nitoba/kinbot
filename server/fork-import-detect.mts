@@ -17,7 +17,7 @@ const OLD_KINBOT_VERSION = /^0\.2\.0(-[0-9A-Za-z.-]+)?$/;
 /**
  * Whether `home` holds an old Kinbot, Threebot, or something it can't tell. The proof of a Kinbot is something only Kinbot ever made: its
  * `fork-*` files in the installed release, the folder of keys `~/.config/kinbot/keys/<hash>`, the access levels file, the `kinbot`
- * launcher the Kinbot installer wrote. A folder with none of those is Threebot's, or unknown, and is left alone.
+ * launcher the Kinbot installer wrote (which only supports the rest). A folder with none of those is Threebot's, or unknown, and is left alone.
  */
 export function detectOldInstall({
   home,
@@ -49,13 +49,16 @@ export function detectOldInstall({
     lstatOrNull(path.join(home, "bots", ".botapp", "access-levels.json"))
   )
     evidence.push("access-levels.json exists");
+  // The launcher says only that Kinbot's installer ran on this machine (the new one writes the same line, beside a real Threebot
+  // too), so it supports the others and never counts alone.
+  const proven = evidence.length;
   try {
     if (readFileSync(path.join(binDir, "kinbot"), "utf8").includes(LAUNCHER_HEADER))
       evidence.push("the kinbot launcher was written by the Kinbot installer");
   } catch {
     /* no launcher */
   }
-  if (!evidence.length) {
+  if (!proven) {
     if (version)
       return {
         kind: "threebot",

@@ -27,7 +27,15 @@ test("the gateway on a port that something else holds says so and exits, with no
     const root = testDir("kb-busy-");
     mkdirSync(path.join(root, "home"), { recursive: true });
     const result = spawnSync(process.execPath, [path.join(import.meta.dirname, "cli.mts"), "serve"], {
-      env: { PATH: process.env.PATH, HOME: path.join(root, "home"), KINBOT_HOME: path.join(root, "home", ".kinbot"), PORT: String(port), HOST: "127.0.0.1", T3_TOKEN: "x", TMPDIR: process.env.TMPDIR },
+      env: {
+        PATH: process.env.PATH,
+        HOME: path.join(root, "home"),
+        KINBOT_HOME: path.join(root, "home", ".kinbot"),
+        PORT: String(port),
+        HOST: "127.0.0.1",
+        T3_TOKEN: "x",
+        TMPDIR: process.env.TMPDIR,
+      },
       encoding: "utf8",
       timeout: 40_000,
     });

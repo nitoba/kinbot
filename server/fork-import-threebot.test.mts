@@ -360,6 +360,18 @@ test("an old Kinbot is told from Threebot, and anything unclear is left alone", 
   for (const name of ["kinbot", "threebot"]) writeFileSync(path.join(later.binDir, name), "#!/bin/sh\n");
   assert.equal(detectOldInstall({ home: later.oldHome, osHome: later.osHome, binDir: later.binDir }).kind, "threebot");
 
+  // The launcher Kinbot's own installer writes proves nothing: a Threebot at 0.2.0 with only that is still Threebot's.
+  const launcherOnly = world({ version: "0.2.0", fork: false });
+  for (const name of ["kinbot", "threebot"])
+    writeFileSync(
+      path.join(launcherOnly.binDir, name),
+      "#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\n",
+    );
+  assert.equal(
+    detectOldInstall({ home: launcherOnly.oldHome, osHome: launcherOnly.osHome, binDir: launcherOnly.binDir }).kind,
+    "threebot",
+  );
+
   // Kinbot's files with a version that isn't one an old Kinbot had: not treated as one.
   const odd = world({ version: "0.1.9" });
   assert.equal(detectOldInstall({ home: odd.oldHome, osHome: odd.osHome, binDir: odd.binDir }).kind, "unsure");
@@ -976,4 +988,33 @@ test("the real command refuses a real Threebot, and a missing folder, without to
   });
   assert.equal(none.status, 1);
   assert.match(none.stdout + none.stderr, /nothing to import/);
+});
+
+// ---------- the marker is a file a bot could write ----------
+
+test("a marker that names paths this command wouldn't have put there is not believed, whether to resume or to go back", async () => {
+  const w = world({ t3Accepts: false });
+  assert.equal((await importThreebot(w.deps())).code, 2); // paused: a marker is on disk
+  const file = path.join(w.newHome, MARKER);
+  const good = readFileSync(file, "utf8");
+  const tampered = (edit: (marker: any) => void) => {
+    const marker = JSON.parse(good);
+    edit(marker);
+    writeFileSync(file, JSON.stringify(marker));
+  };
+  for (const edit of [
+    (m: any) => (m.backupDir = path.join(w.osHome, ".ssh")),
+    (m: any) => (m.dependents[0].file = path.join(w.osHome, ".bashrc")),
+    (m: any) => (m.undo.runtime = { current: null, previous: null, choice: null, createdVersion: w.osHome }),
+    (m: any) => (m.oldHome = "/etc"),
+  ]) {
+    tampered(edit);
+    const before = snapshot(w.osHome);
+    w.said.length = 0;
+    assert.equal((await importThreebot(w.deps())).code, 1);
+    assert.match(w.said.join("\n"), /can't be believed/);
+    assert.equal((await importThreebot(w.deps({ rollbackOnly: true }))).code, 1);
+    assert.deepEqual(snapshot(w.osHome), before, "neither a run nor a rollback acted on it");
+  }
+  writeFileSync(file, good);
 });

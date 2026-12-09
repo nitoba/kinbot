@@ -3,7 +3,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
-import { lstatOrNull } from "./fork-import-home.mts";
+import { safeGit } from "./fork-safe-git.mts";
+import { isInside, lstatOrNull } from "./fork-import-home.mts";
 import { type Dependent } from "./fork-import-service.mts";
 import { type T3Change, type T3Manual, type T3Port } from "./fork-import-t3.mts";
 import { replaceFileSync } from "./fork-safe-write.mts";
@@ -122,6 +123,29 @@ export function readMarker(oldHome: string, newHome: string): Marker | null {
   return null;
 }
 
+/**
+ * Why a marker can't be believed, or null. It sits in a folder bots may write, and a run that resumes or goes back acts on what it
+ * says (files to write, a folder to remove), so every path in it must be where this command would have put it.
+ */
+export function markerProblem(marker: Marker, { osHome, unitDir }: { osHome: string; unitDir: string }): string | null {
+  const oldHome = path.join(osHome, ".threebot");
+  const newHome = path.join(osHome, ".kinbot");
+  if (marker.oldHome !== oldHome || marker.newHome !== newHome)
+    return "it names other folders than ~/.threebot and ~/.kinbot";
+  if (path.dirname(marker.backupDir) !== osHome || !path.basename(marker.backupDir).startsWith("kinbot-import-backup-"))
+    return "its backup folder isn't a kinbot-import-backup-* folder in your home";
+  for (const item of marker.dependents ?? [])
+    if (!isInside(unitDir, item.file) || path.relative(unitDir, item.file).startsWith(".."))
+      return `it names a unit file outside ${unitDir}`;
+  const created = marker.undo?.runtime?.createdVersion;
+  if (created && path.dirname(created) !== path.join(newHome, "runtime", "versions"))
+    return "it names a program folder outside runtime/versions";
+  for (const change of marker.undo?.t3 ?? [])
+    if (!isInside(oldHome, change.from) && !isInside(newHome, change.from))
+      return "it names a T3 path outside the data folder";
+  return null;
+}
+
 export function writeMarker(marker: Marker) {
   const home =
     lstatOrNull(marker.newHome)?.isDirectory() && !lstatOrNull(marker.oldHome) ? marker.newHome : marker.oldHome;
@@ -200,7 +224,7 @@ export function renameSettings(text: string): string {
 }
 
 /** Runs `git worktree repair` in each bot's repository, so a worktree made before the move finds its repository again. */
-export async function repairWorktrees(exec: Exec, botsRoot: string, say: (line: string) => void) {
+export async function repairWorktrees(botsRoot: string, say: (line: string) => void) {
   let names: string[] = [];
   try {
     names = readdirSync(botsRoot);
@@ -223,7 +247,8 @@ export async function repairWorktrees(exec: Exec, botsRoot: string, say: (line: 
     }
     if (!trees.length) continue;
     try {
-      await exec("git", ["-C", repo, "worktree", "repair", ...trees]);
+      // The repository is a bot's: git runs the way the gateway runs it there, with nothing in the repository able to start a program.
+      await safeGit(repo, ["worktree", "repair", ...trees]);
     } catch (error) {
       say(
         `Couldn't repair the git worktrees of ${name} (${message(error)}). \`git -C ${repo} worktree repair\` does it by hand.`,

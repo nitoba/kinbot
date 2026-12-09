@@ -28,6 +28,8 @@ import {
   NeedsPerson,
   Refused,
   type Marker,
+  markerProblem,
+  MARKER,
   readMarker,
   writeMarker,
   backupDirFor,
@@ -65,6 +67,13 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
 
     // ----- resume, or say it is done -----
     const earlier = readMarker(oldHome, newHome);
+    const untrusted = earlier
+      ? markerProblem(earlier, { osHome: d.osHome, unitDir: userUnitDir(d.osHome, d.env) })
+      : null;
+    if (untrusted)
+      fail(
+        `The marker ${MARKER} can't be believed (${untrusted}), so nothing was changed. Delete it if you wrote it, and look at what changed it if you didn't.`,
+      );
     if (earlier?.status === "done") {
       say(`Already done: ${oldHome} was imported into ${newHome} (${earlier.finishedAt ?? ""}). Nothing to do.`);
       say(`The backups are in ${earlier.backupDir}.`);

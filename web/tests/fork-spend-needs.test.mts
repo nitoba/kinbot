@@ -17,10 +17,11 @@ const env = await forkEnv("spend-needs", (path) =>
     `import { createElement as el } from "react";`,
     `import { useNeedsCount } from ${path("components/fork/useNeedsYou.ts")};`,
     `export const SidebarCount = () => el("output", { "data-count": "sidebar" }, String(useNeedsCount()));`,
+    `export { NeedsTitleBadge } from ${path("components/fork/NeedsTitleBadge.tsx")};`,
   ].join("\n"),
 );
 const { h, mod, click, buttonNamed } = env;
-const { NeedsYouPage, HomePage, WorkRows, useApp, useSpend, t3, SidebarCount } = mod as any;
+const { NeedsYouPage, HomePage, WorkRows, useApp, useSpend, t3, SidebarCount, NeedsTitleBadge } = mod as any;
 after(() => env.close());
 
 const NOW = "2026-12-07T12:00:00.000Z";
@@ -104,10 +105,20 @@ afterEach(async () => {
   await env.unmount();
 });
 
+// fork (#89): the installed app's icon badge, as the page sets it.
+let badge: number | undefined;
+const nav = navigator as Navigator & {
+  setAppBadge?: (n?: number) => Promise<void>;
+  clearAppBadge?: () => Promise<void>;
+};
+nav.setAppBadge = async (n) => void (badge = n);
+nav.clearAppBadge = async () => void (badge = 0);
 const counts = () => ({
   home: document.querySelector('[data-stat="needs"]')?.textContent?.match(/\d+/)?.[0],
   sidebar: document.querySelector('[data-count="sidebar"]')?.textContent,
   header: document.querySelector("header")?.textContent?.match(/(\d+) things? (?:is|are) waiting on you/)?.[1],
+  title: document.title.match(/^\((\d+)\)/)?.[1] ?? "0",
+  badge: String(badge ?? 0),
 });
 const mount = (rows: unknown[]) =>
   env.mount(
@@ -115,19 +126,20 @@ const mount = (rows: unknown[]) =>
       WorkRows.Provider,
       { value: rows },
       h(SidebarCount),
+      h(NeedsTitleBadge),
       h(NeedsYouPage, { narrow: false, onBack: () => {} }),
       h(HomePage, { narrow: false }),
     ),
   );
 
-test("Home, the sidebar and the Needs you page count the same: a request, a bot paused by budget and an 80% warning", async () => {
+test("Home, the sidebar, the Needs you page, the tab title and the app badge count the same: a request, a bot paused by budget and an 80% warning", async () => {
   view = baseView({
     "bot:scout": capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } }, { spentUsd: 20.4 }),
     "bot:atlas": capOf("bot:atlas", { phase: "warned", at: NOW }),
   });
   useSpend.setState({ view });
   await mount([approval]);
-  assert.deepEqual(counts(), { home: "3", sidebar: "3", header: "3" });
+  assert.deepEqual(counts(), { home: "3", sidebar: "3", header: "3", title: "3", badge: "3" });
 });
 
 test("a bot paused by budget is something waiting on you even when nothing else is: Home is not 'calm'", async () => {
@@ -136,7 +148,7 @@ test("a bot paused by budget is something waiting on you even when nothing else 
   });
   useSpend.setState({ view });
   await mount([]);
-  assert.deepEqual(counts(), { home: "1", sidebar: "1", header: "1" });
+  assert.deepEqual(counts(), { home: "1", sidebar: "1", header: "1", title: "1", badge: "1" });
   assert.match(document.querySelector('[aria-label="Home"]')?.textContent ?? "", /1 thing needs you/);
 });
 
@@ -147,7 +159,7 @@ test("dismissing the warning takes it off all three, and a warning already seen 
   });
   useSpend.setState({ view });
   await mount([approval]);
-  assert.deepEqual(counts(), { home: "2", sidebar: "2", header: "2" });
+  assert.deepEqual(counts(), { home: "2", sidebar: "2", header: "2", title: "2", badge: "2" });
   await click(buttonNamed("Dismiss"));
-  assert.deepEqual(counts(), { home: "1", sidebar: "1", header: "1" });
+  assert.deepEqual(counts(), { home: "1", sidebar: "1", header: "1", title: "1", badge: "1" });
 });

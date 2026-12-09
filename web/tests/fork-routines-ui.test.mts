@@ -812,7 +812,12 @@ test("a deleted routine saved as new shows where and on which model the new one 
   await choose(which, "pesquisa");
   assert.match(editor().textContent, /Pesquisa's chat/);
   assert.doesNotMatch(editor().textContent, /A new conversation each run/);
-  assert.match(editor().textContent, /Follows Pesquisa's chat/, "the model is the chat's, not the old routine's");
+  // (#71) A new routine can be given a model of its own: the note says what that does, and the form starts on the chat's.
+  assert.match(
+    editor().textContent,
+    /Each run starts on this model\. One other than Pesquisa's chat gets a conversation of its own/,
+  );
+  assert.match(editor().textContent, /idle/i, "the model is the chat's, not the old routine's");
 });
 
 test("a deleted routine saved as new keeps its alerts off", async () => {
@@ -1423,4 +1428,89 @@ test("at 1024 px the editor slides over the list instead of squeezing it, and cl
     assert.ok(!editor(), "its close button closes it");
     assert.ok(listRow("brief"), "the list is still there");
   });
+
+// fork (#71): the model a new routine is given.
+const FIXTURE_PROVIDER = {
+  instanceId: "fixture",
+  driver: "fixture",
+  displayName: "Fixture",
+  enabled: true,
+  status: "ready",
+  models: [
+    { slug: "idle", name: "Idle" },
+    { slug: "small-haiku", name: "Small Haiku" },
+  ],
+};
+const withProvider = (hidden: string[] = []) =>
+  useApp.setState({
+    providers: [FIXTURE_PROVIDER],
+    providerModelPreferences: { fixture: { hiddenModels: hidden, modelOrder: [] } },
+    threads: { "atlas-main": { id: "atlas-main", modelSelection: { instanceId: "fixture", model: "idle" } } },
+  } as never);
+
+test("a new routine offers a cheaper model of the same provider as a hint, and Use it fills the picker", async () => {
+  withProvider();
+  await render();
+  await click(byText("New routine", host.querySelector("header")));
+  assert.match(editor().textContent, /Small Haiku\s*costs less/);
+  const use = byText("Use it", editor()) as HTMLButtonElement;
+  await click(use);
+  assert.equal(byText("Use it", editor()), undefined, "the hint goes once the cheaper model is chosen");
+  assert.match(editor().querySelector(".model-trigger")?.textContent ?? "", /Small Haiku/);
+});
+
+test("the hint never offers a model the person hid in T3", async () => {
+  withProvider(["small-haiku"]);
+  await render();
+  await click(byText("New routine", host.querySelector("header")));
+  assert.doesNotMatch(editor().textContent, /costs less/);
+});
+
+test("a new routine given another model is made paused, moved to a conversation of its own on that model, then switched on, and the model is pinned", async () => {
+  withProvider();
+  const answered = t3.call;
+  t3.call = async (tag, payload) => {
+    if (tag === "orchestration.launchThread") {
+      calls.push({ tag, payload });
+      return { threadId: "own-new" };
+    }
+    const result = await answered(tag, payload);
+    if (tag === "scheduledTasks.upsert" && !tasks.some((candidate) => candidate.id === result.task.id))
+      tasks.push(result.task);
+    return result;
+  };
+  await render();
+  await click(byText("New routine", host.querySelector("header")));
+  await click(byText("Use it", editor()));
+  await type(editor().querySelector("input:not([type])"), "Rotate logs");
+  await type(editor().querySelector("textarea"), "Rotate the logs.");
+  await click(byText("Create routine", editor()));
+  assert.deepEqual(
+    calls.map((call) => call.tag),
+    ["scheduledTasks.upsert", "orchestration.launchThread", "scheduledTasks.upsert", "scheduledTasks.setEnabled"],
+    "never switched on before it has its own conversation",
+  );
+  assert.equal(calls[0].payload.enabled, false);
+  assert.deepEqual(calls[1].payload.modelSelection, { instanceId: "fixture", model: "small-haiku" });
+  assert.equal(calls[2].payload.threadId, "own-new");
+  assert.deepEqual(calls[2].payload.modelSelection, { instanceId: "fixture", model: "small-haiku" });
+  const pin = fetched.find((call) => call.method === "PUT" && call.url.startsWith("/api/routine-models/"));
+  assert.deepEqual(JSON.parse(String(pin?.body)).modelSelection, { instanceId: "fixture", model: "small-haiku" });
+});
+
+test("a new routine left on the chat's model stays in the chat and keeps that model as its own", async () => {
+  withProvider();
+  await render();
+  await click(byText("New routine", host.querySelector("header")));
+  await type(editor().querySelector("input:not([type])"), "Rotate logs");
+  await type(editor().querySelector("textarea"), "Rotate the logs.");
+  await click(byText("Create routine", editor()));
+  assert.deepEqual(
+    calls.map((call) => call.tag),
+    ["scheduledTasks.upsert"],
+  );
+  assert.equal(calls[0].payload.enabled, true);
+  assert.equal(calls[0].payload.threadId, "atlas-main");
+  const pin = fetched.find((call) => call.method === "PUT" && call.url.startsWith("/api/routine-models/"));
+  assert.deepEqual(JSON.parse(String(pin?.body)).modelSelection, { instanceId: "fixture", model: "idle" });
 });

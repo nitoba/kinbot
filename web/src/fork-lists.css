@@ -209,6 +209,42 @@
   }
 }
 
+/* ---- The model hint (#71): the cheaper-model tip and the "this run used another model" note rise in; the coin tips when
+ * the tip arrives and the button presses. Both leave at once. ---- */
+@keyframes kin-model-tip-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+@keyframes kin-model-coin {
+  0% {
+    rotate: 0deg;
+  }
+  60% {
+    rotate: 28deg;
+  }
+  100% {
+    rotate: 0deg;
+  }
+}
+.kin-model-use {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-model-use:active:not(:disabled) {
+  scale: 0.94;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-model-tip {
+    animation: kin-model-tip-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-model-coin {
+    animation: kin-model-coin 520ms var(--ease-kin) 120ms;
+  }
+}
+
 /* ---- Routine health dots (#58): a routine's last runs. One shape and colour per state, so a dot is never only a colour;
  * its words are the dot's accessible name. Ran: a green dot. Quiet: a hollow grey ring. Failed: a red diamond. Missed: an
  * amber dash (nothing happened). Ran twice: a green dot inside its own ring. Running: the bot's colour, breathing. ---- */

@@ -245,12 +245,14 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
 
 /** Register behind the gateway's existing authentication boundary. One handler
  * owns both read subscriptions; close() is available to tests/shutdown owners. */
-export function createRoutineHistoryRoutes({ rpc, file, timeoutMs = 15000, db, now, onMissed, onChange, watchMs = 15_000 }: {
+export function createRoutineHistoryRoutes({ rpc, file, timeoutMs = 15000, db, now, onMissed, onChange, onTasks, watchMs = 15_000 }: {
   rpc: () => Promise<RoutineRpcClient>; file: string; timeoutMs?: number; db?: ThreebotDb; now?: () => string;
   /** fork: a slot T3 never ran was found (once per slot, even across restarts): the gateway pushes it */
   onMissed?: (row: RoutineHistoryRow, task: RoutineTask) => void;
   /** fork: the history changed: the gateway tells the open pages */
   onChange?: () => void;
+  /** fork (#71): every task snapshot, for the model guard (it shares this connection's task stream) */
+  onTasks?: (tasks: RoutineTask[]) => void | Promise<unknown>;
   /** fork: how often `start()` checks that the link to T3 is up */
   watchMs?: number;
 }) {
@@ -312,6 +314,7 @@ export function createRoutineHistoryRoutes({ rpc, file, timeoutMs = 15000, db, n
         if (!Array.isArray(event.tasks)) return;
         const snapshot = event.tasks;
         tasks = snapshot;
+        try { void Promise.resolve(onTasks?.(snapshot)).catch(() => {}); } catch { /* the model guard must not stop the history */ } // fork (#71)
         pending = pending.catch(() => {}).then(() => history.consumeTasks(snapshot, event.timeZone));
         pending.then(() => { healthy = true; resolveTasks(); }, () => { healthy = false; resolveTasks(); });
         for (const thread of threads.values()) enqueue(thread);

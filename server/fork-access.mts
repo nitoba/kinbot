@@ -412,6 +412,7 @@ export function createAccessReconciler({
   thread,
   rooms,
   dispatch,
+  chatModel,
   newId = randomUUID,
   callTimeoutMs = ACCESS_CALL_TIMEOUT_MS,
   retryMs = 5_000,
@@ -435,6 +436,8 @@ export function createAccessReconciler({
   };
   /** `timeoutMs` is the transport's deadline: past it the call fails and the client forgets it (no pending entry is left). */
   dispatch: (command: object, options: { timeoutMs: number }) => Promise<unknown>;
+  /** fork (#71): the model a new chat of the bot starts on (its default), given what the caller asked for. Null leaves it to T3's project default. */
+  chatModel?: (projectId: string, requested: unknown) => Promise<unknown>;
   newId?: () => string;
   /** Every access call to T3 made here gives up after this long. */
   callTimeoutMs?: number;
@@ -798,6 +801,8 @@ export function createAccessReconciler({
         }
         const threadId = requested ?? newId();
         const runtimeMode = await modeFor(slug);
+        // fork (#71): the chat starts on the bot's default model and effort, not on whatever the main chat is using now.
+        const chosenModel = (await chatModel?.(bot.projectId, modelSelection).catch(() => null)) ?? modelSelection;
         const lookup = () => lookupThread(threadId);
         let existing: ThreadRef | null = null;
         if (isReserved(threadId, slug, bot.projectId)) {
@@ -829,7 +834,7 @@ export function createAccessReconciler({
               threadId,
               projectId: bot.projectId,
               title: NEW_CHAT_TITLE,
-              modelSelection,
+              modelSelection: chosenModel,
               runtimeMode,
               interactionMode: "default",
               branch: null,

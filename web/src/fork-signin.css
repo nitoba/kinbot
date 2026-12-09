@@ -1,0 +1,327 @@
+/* ---- Phone sign-in (#72, boards "20 · Phone sign-in" and the 20-24 motion storyboard, row 20) ----
+ * Its own file. Colour comes from tokens, never a literal. Every move is under 400 ms, eases out on the way in and in on the way out; every
+ * animation sits behind `no-preference`, and `reduce` gets a plain fade, so nothing rises, pops or spins. */
+
+/* The sheet's head: the app's tile, its title and who the sign-in is for. */
+.kin-si-logo {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--fill-2);
+  color: var(--fg);
+}
+
+/* The three steps. A disc says where each one is: done (a check), current (a spinner) or later (the plug, dim). */
+.kin-si-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.kin-si-disc {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.kin-si-step[data-state="done"] .kin-si-disc,
+.kin-si-step[data-state="current"] .kin-si-disc {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-si-step[data-state="later"] {
+  color: var(--fg-muted);
+}
+.kin-si-step[data-state="current"] .kin-si-step-title {
+  color: var(--fg-muted);
+}
+.kin-si-check path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+/* The main action of the sheet is green, as on the boards: Open, Try again, Start again, Set up remote access, Done. */
+.kin-si-primary[data-pill],
+a.kin-si-primary {
+  background: var(--success);
+  color: var(--bg-app);
+}
+.kin-si-primary[data-pill]:hover,
+a.kin-si-primary:hover {
+  background: color-mix(in srgb, var(--success) 88%, var(--fg));
+}
+
+/* The address the sign-in comes back to: the shield and the host in mono. */
+.kin-si-return {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  padding: 12px 16px;
+}
+.kin-si-return code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  color: var(--fg-muted);
+  overflow-wrap: anywhere;
+}
+
+/* A state card: the cells of the state sheet (couldn't finish, expired, no remote access, done elsewhere, cancelled). */
+.kin-si-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-radius: 12px;
+  padding: 14px 16px;
+  background: var(--fill-1);
+}
+.kin-si-card[data-tone="danger"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-si-card[data-tone="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-si-card[data-tone="success"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+/* Connected: the check disc and the bots that can use it now. */
+.kin-si-done {
+  display: grid;
+  place-items: center;
+  width: 96px;
+  height: 96px;
+  border-radius: 999px;
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-si-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--fill-1);
+  font-size: 14px;
+}
+.kin-si-chip i {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--bot-fill, var(--success));
+}
+
+/* Needs you: one card for every sign-in. The amber outline is the card's own; a row is an app and its Sign in. */
+.kin-si-needs {
+  border: 1.5px solid var(--warn-text);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--fill-1);
+}
+.kin-si-needs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-weight: 600;
+  font-size: 14px;
+}
+.kin-si-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 12px 8px 16px;
+  border-top: 1px solid var(--line);
+  overflow: hidden;
+}
+.kin-si-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--fill-2);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1 · Sheet rises: the app's logo pops in over the scrim (the sheet itself is the shared modal's, 260 ms). */
+  .kin-si-logo {
+    animation: kin-si-pop 260ms cubic-bezier(0.34, 1.4, 0.64, 1) both;
+  }
+  /* 2 · Waiting: the current step shimmers, finished steps draw their check. */
+  .kin-si-step[data-state="current"] .kin-si-step-title {
+    background: linear-gradient(90deg, var(--fg-muted) 0%, var(--fg) 50%, var(--fg-muted) 100%);
+    background-size: 200% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: kin-si-shimmer 1.6s linear infinite;
+  }
+  .kin-si-step[data-state="current"] .kin-si-spin {
+    animation: kin-si-spin 1s linear infinite;
+  }
+  .kin-si-step[data-state="done"] .kin-si-check path {
+    stroke-dashoffset: 1;
+    animation: kin-si-draw 220ms ease-out 40ms forwards;
+  }
+  /* 3 · Return address: the line fades in with a small shield pulse. */
+  .kin-si-return {
+    animation: kin-si-fade 200ms ease-out both;
+  }
+  .kin-si-return svg {
+    animation: kin-si-pulse 200ms ease-out both;
+  }
+  /* 4 · Connected: the check disc scales in with a soft bounce, the bot chips slide up one after another. */
+  .kin-si-done {
+    animation: kin-si-bounce 320ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  }
+  .kin-si-done svg path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: kin-si-draw 240ms ease-out 140ms forwards;
+  }
+  .kin-si-chip {
+    animation: kin-si-rise 240ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 60ms + 120ms);
+  }
+  .kin-si-card {
+    animation: kin-si-rise 200ms ease-out both;
+  }
+  /* 5 · Needs you: a signed-in app's row folds away (the card leaves when the last one goes). */
+  .kin-si-row[data-leaving] {
+    animation: kin-si-fold 240ms ease-in forwards;
+  }
+  .kin-si-needs[data-leaving] {
+    animation: kin-si-fold-card 240ms ease-in forwards;
+  }
+  .kin-si-needs:not([data-leaving]) {
+    animation: kin-si-rise 240ms ease-out both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kin-si-logo,
+  .kin-si-return,
+  .kin-si-done,
+  .kin-si-chip,
+  .kin-si-card,
+  .kin-si-needs:not([data-leaving]) {
+    animation: kin-si-fade 120ms linear both;
+  }
+  .kin-si-row[data-leaving],
+  .kin-si-needs[data-leaving] {
+    animation: kin-si-fade-out 120ms linear forwards;
+  }
+}
+
+@keyframes kin-si-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes kin-si-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+@keyframes kin-si-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes kin-si-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes kin-si-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes kin-si-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes kin-si-pulse {
+  0% {
+    transform: scale(0.8);
+  }
+  60% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes kin-si-bounce {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes kin-si-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes kin-si-fold {
+  from {
+    max-height: 72px;
+    opacity: 1;
+  }
+  to {
+    max-height: 0;
+    min-height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    border-top-width: 0;
+    opacity: 0;
+  }
+}
+@keyframes kin-si-fold-card {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}

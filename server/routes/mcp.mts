@@ -7,8 +7,10 @@ import type { McpServers } from "../mcp-servers.mts";
 const NAME = "([a-z][a-z0-9_-]{0,47})";
 const PROJECT = "([\\w:.-]{1,256})";
 
-export function createMcpRoutes({ mcp, events, send, readBody, requireJson }: {
+export function createMcpRoutes({ mcp, events, send, readBody, requireJson, onRemoved }: {
   mcp: McpServers;
+  /** fork (#72): a server was removed from T3's settings (the sign-in Kinbot did for it must go too). */
+  onRemoved?: (name: string, environmentId: string | undefined) => void;
   events: EventStream;
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
@@ -49,6 +51,7 @@ export function createMcpRoutes({ mcp, events, send, readBody, requireJson }: {
   }));
   router.delete(new RegExp(`^/api/mcp/servers/${NAME}$`), safe(async ({ url, match }) => {
     const result = await mcp.save(match![1], null, envOf(url));
+    onRemoved?.(match![1], envOf(url));
     changed("environment");
     return result;
   }));

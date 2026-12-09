@@ -126,11 +126,28 @@ export type IsolationPlan = {
    */
   botHideDirs: string[];
   /**
-   * fork (#101 review, round 2): files that read as empty in a bot's session, whatever the privacy option: T3's database and its
-   * logs (`botHideDirs`) keep every thread's transcript, and a transcript holds what a session printed, a bot's token among it
-   * (measured: per-bot bearers sat there from a thread that had read a bot's `.mcp.json`). The owner's own sessions keep them.
+   * fork (#101 review, round 2): files and folders a bot's tools may not read, whatever the privacy option (the `Read` rules and
+   * Claude's `denyRead`): T3's database and its logs keep every thread's transcript, and a transcript holds what a session printed,
+   * a bot's token among it (measured: per-bot bearers sat there from a thread that had read a bot's `.mcp.json`); T3's provider
+   * homes and browser captures, and Codex's own folder (its sessions), hold copies of other threads. The wrapper hides them whole
+   * (`botEmptyDirs`). The owner's own sessions keep them.
    */
   botHideFiles: string[];
+  botPrivateDirs: string[];
+  /**
+   * fork (#101 review, round 3): folders that read as empty, whole, in a bot's session: a file SQLite makes or renames in later
+   * stays out too (a `/dev/null` bound over `statev2.sqlite-wal` was undone when SQLite made the file again). T3's `userdata` and
+   * Codex's folder; `botKeepDirs` are put back inside them.
+   */
+  botEmptyDirs: string[];
+  /** fork (#101 review, round 3): what a bot's session needs back inside `botEmptyDirs`: T3's attachments (it writes there) and the
+   *  files `request_secret` leaves it (read-only). */
+  botKeepDirs: { dir: string; writable: boolean }[];
+  /**
+   * fork (#101 review, round 3): Claude's transcripts of every session, `~/.claude/projects`: in a bot's session only the folder of
+   * the one it starts in (Claude's name for its working folder) is there.
+   */
+  botTranscripts: string;
   /**
    * The owner's `~/.claude/settings.json` and what a bot's session reads in its place (`BOT_SETTINGS_NAME`, `{}`): their hooks
    * (ai-memory's capture among them) never run for a bot, while the bot's own settings, the T3 tool guard included, still do.
@@ -278,10 +295,20 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     required,
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
-    botHideDirs: [...(p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {})), path.join(userdata, "logs")],
+    botHideDirs: p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {}),
     botHideFiles: ["statev2.sqlite", "state.sqlite"].flatMap((db) =>
       ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(userdata, db + suffix)),
     ),
+    botPrivateDirs: [
+      ...["logs", "providers", "browser-artifacts"].map((name) => path.join(userdata, name)),
+      path.join(p.home, ".codex"),
+    ],
+    botEmptyDirs: [userdata, path.join(p.home, ".codex")],
+    botKeepDirs: [
+      { dir: path.join(userdata, "attachments"), writable: true },
+      { dir: path.join(userdata, "secrets", "files"), writable: false },
+    ],
+    botTranscripts: path.join(claudeDir, "projects"),
     userSettings: path.join(claudeDir, "settings.json"),
     botUserSettings: path.join(p.threebotHome, "bin", BOT_SETTINGS_NAME),
     botWorktrees: path.join(p.threebotHome, "bin", BOT_WORKTREES_NAME),
@@ -460,6 +487,10 @@ export function renderWrapper({
     adoptedProjects: real(plan.adoptedProjects),
     botHideDirs: real(plan.botHideDirs),
     botHideFiles: real(plan.botHideFiles),
+    botPrivateDirs: real(plan.botPrivateDirs),
+    botEmptyDirs: real(plan.botEmptyDirs),
+    botKeepDirs: plan.botKeepDirs.map((keep) => ({ ...keep, dir: canonicalPath(keep.dir) })),
+    botTranscripts: canonicalPath(plan.botTranscripts),
     userSettings: canonicalPath(plan.userSettings),
     botUserSettings: canonicalPath(plan.botUserSettings),
     botWorktrees: canonicalPath(plan.botWorktrees),
@@ -475,7 +506,14 @@ export function renderWrapper({
     ...c.hideDirs.map((target) => ({ target, test: "-d" as const, flags: ["--tmpfs", TARGET] })),
   ];
   const pinned = parentsToPin(
-    [...steps.map((step) => step.target), ...c.hideChildFiles, ...c.required, ...c.botHideDirs, ...c.botHideFiles],
+    [
+      ...steps.map((step) => step.target),
+      ...c.hideChildFiles,
+      ...c.required,
+      ...c.botHideDirs,
+      ...c.botEmptyDirs,
+      c.botTranscripts,
+    ],
     writable,
   );
   const pins = pinned.map(
@@ -538,13 +576,25 @@ export function renderWrapper({
       ),
   ].join(" ");
   // `o` is the bot the session is (#101 review): its own files stay, its siblings' tool config and `.git` read as empty (`botFiles`).
+  // fork (#101 review, round 3): whole folders a bot's session sees empty (`botEmptyDirs`), what it needs put back after them
+  // (`botKeepDirs`; each `set --` goes in front, so what runs first mounts last), and Claude's transcripts but its own: the folder
+  // Claude names after where it starts (every character but a letter or digit made `-`), made first so it can be bound. A name over
+  // 200 characters is one Claude shortens with a hash: that session gets none, and starts its transcript over each time.
+  const emptied = [
+    ...c.botKeepDirs.map(
+      ({ dir, writable: rw }) =>
+        `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- ${rw ? "--bind" : "--ro-bind"} "$p" "$p" "$@";`,
+    ),
+    ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
+    `p=$(readlink -f -- ${quote(c.botTranscripts)}) && [ -d "$p" ] && { e=$(printf %s "$w" | tr -c 'A-Za-z0-9' '-'); if [ \${#e} -le 200 ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
+  ].join(" ");
   const inBot = [
     `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
     `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) k=1; o=$n; v=$m ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
     `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; r=\${t#"$d"/}; o="$d/\${r%%/*}"; v=$g ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
   ].join("; ");
   const botOnly = [
-    `k=; o=; v=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${c.botHideFiles.map((file) => `p=$(readlink -f -- ${quote(file)}) && [ -f "$p" ] && set -- --dev-bind /dev/null "$p" "$@";`).join(" ")} ${worktreeLock} }; }`,
+    `k=; o=; v=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -890,7 +940,14 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
     : { deniedMcpServers: [], "permissions.deny": [] };
   const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
-  const secrets = [...plan.hideFiles, ...plan.hideDirs, ...plan.botHideFiles, ...(privacy ? plan.botHideDirs : [])];
+  const secrets = [
+    ...plan.hideFiles,
+    ...plan.hideDirs,
+    ...plan.botHideFiles,
+    ...plan.botPrivateDirs,
+    ...(privacy ? plan.botHideDirs : []),
+  ];
+  const folders = new Set([...plan.hideDirs, ...plan.botHideDirs, ...plan.botPrivateDirs]);
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
   // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
   // the wrapper, since a deny can't be undone for a subfolder.
@@ -923,10 +980,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         // Another bot's hooks run as that bot, and its hardening is there.
         `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
         ...plan.adoptedProjects.map((dir) => `Edit(${ruleAbsolute(dir)}/.claude/**)`),
-        ...secrets.map(
-          (secret) =>
-            `Read(${ruleAbsolute(secret)}${plan.hideDirs.includes(secret) || plan.botHideDirs.includes(secret) ? "/**" : ""})`,
-        ),
+        ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${folders.has(secret) ? "/**" : ""})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
         ...[...T3_ESCAPE_TOOLS, ...(guard ? [] : GUARDED_T3_TOOLS)].map(t3Tool),

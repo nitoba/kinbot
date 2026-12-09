@@ -3,6 +3,7 @@
 // has its reverse (the same call with the two paths swapped), so a run cut anywhere can be finished and a failed one undone.
 import { createHash } from "node:crypto";
 import {
+  copyFileSync,
   lstatSync,
   readdirSync,
   readFileSync,
@@ -17,6 +18,9 @@ import {
 import path from "node:path";
 import { keysRootOf } from "./fork-app-keys.mts";
 import { replaceFileSync } from "./fork-safe-write.mts";
+
+/** One file copied to `dst`, what a link points at if `src` is one. (`cpSync` is for folders: on a link to a file it behaves differently in Node and Bun.) */
+export const copyFile = (src: string, dst: string) => copyFileSync(realpathSync(src), dst);
 
 export const lstatOrNull = (file: string) => {
   try {
@@ -110,10 +114,17 @@ export function rewriteInternalLinks(home: string, oldPath: string, newPath: str
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+/**
+ * What may stand before a path that starts the old data folder's name: not a name or path character (that would make it the tail of
+ * another path, `/srv/home/u/.threebot`), but systemd's own prefixes may: `-` (ignore a missing file), `@`, `+`, `!`, `!!` and `:`, one
+ * or two of them, at the start of a value (`EnvironmentFile=-%h/.threebot/.env`, `ExecStart=-/home/u/.threebot/run.sh`).
+ */
+export const BEFORE_OLD_PATH = String.raw`(?:(?<![\w./-])|(?<=(?:^|[=\s"'])[-@+!:]{1,2}))`;
+
 /** `text` with `oldPath` (a whole path, never the start of another name) replaced by `newPath`, or null when it names none. */
 export function replacePathInText(text: string, oldPath: string, newPath: string): string | null {
   // A whole path: nothing that makes a longer path or name comes before it (`/srv/home/u/.threebot`) or after it (`.threebot-bak`).
-  const pattern = new RegExp(`(?<![\\w./-])${escapeRegExp(oldPath)}(?![\\w.-])`, "gm");
+  const pattern = new RegExp(`${BEFORE_OLD_PATH}${escapeRegExp(oldPath)}(?![\\w.-])`, "gm");
   return pattern.test(text) ? text.replace(pattern, () => newPath) : null;
 }
 

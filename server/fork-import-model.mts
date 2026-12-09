@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { safeGit } from "./fork-safe-git.mts";
 import { CLI_NAME } from "../shared/brand.mts";
-import { isInside, lstatOrNull, type OldPathHit } from "./fork-import-home.mts";
+import { isInside, lstatOrNull, realOrSelf as realpathOrSelf, type OldPathHit } from "./fork-import-home.mts";
 import { backupCopyOf, type Dependent, type DependentRef, type UnitDirs } from "./fork-import-service.mts";
 import { type T3Change, type T3Manual, type T3Port } from "./fork-import-t3.mts";
 import { replaceFileSync } from "./fork-safe-write.mts";
@@ -175,6 +175,14 @@ export function markerProblem(
   for (const item of marker.dependents ?? [])
     if (!backupCopyOf(unitDirs, "", path.resolve(item.file)))
       return `it names a unit file outside ${unitDirs.config} and ${unitDirs.data}`;
+  // A link into the renamed folder: the file it ends at, and what the link says, must be inside the home.
+  const homes = [home, realpathOrSelf(home)];
+  for (const item of marker.dependents ?? []) {
+    if (!item.linkTo) continue;
+    const link = path.resolve(path.dirname(item.file), item.linkTo);
+    if (!item.target || ![item.target, link].every((where) => homes.some((h) => isInside(h, path.resolve(where)))))
+      return "it names a linked unit outside your home";
+  }
   const created = marker.undo?.runtime?.createdVersion;
   if (created && path.dirname(path.resolve(created)) !== path.join(newHome, "runtime", "versions"))
     return "it names a program folder outside runtime/versions";

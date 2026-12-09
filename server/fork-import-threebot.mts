@@ -201,6 +201,12 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         `T3 Code didn't answer (${message(error)}), and it has to: it holds the paths of your bots' projects, which this rewrites. Start T3 Code and run this again. Nothing was changed.`,
       );
     }
+    // Files under tools/ that are units this command edits (a link from a unit folder into the old folder) are not "by hand".
+    const dependents = findDependents(unitDirs, homes, [oldHome, path.join(realOrSelf(d.osHome), ".threebot")]);
+    const edited = new Set(dependents.map((item) => item.target).filter((target): target is string => Boolean(target)));
+    const toolsHits = scanForOldPath(path.join(home, "tools")).filter(
+      (hit) => !edited.has(realOrSelf(path.join(home, "tools", hit.file))),
+    );
     try {
       const plan: Plan = {
         oldHome,
@@ -210,9 +216,9 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         bots: countBots(botsRoot),
         t3: await countT3(t3, oldHome, newHome, { claudeRequired: isolated }),
         oldUnit: readOldUnit(unitDir),
-        dependents: findDependents(unitDirs, homes),
+        dependents,
         linked: linkedElsewhere(unitDirs, homes).map(({ file, target }) => ({ file, target })),
-        tools: scanForOldPath(path.join(home, "tools")),
+        tools: toolsHits,
         oldRunning: await isActive(d.exec, OLD_UNIT),
         unitDir,
         unitDirs,
@@ -241,7 +247,13 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         steps: [],
         undo: {},
         expect: { bots: plan.bots, rooms: 0 },
-        dependents: plan.dependents.map(({ unit, file, lines }) => ({ unit, file, lines })),
+        dependents: plan.dependents.map(({ unit, file, lines, target, linkTo }) => ({
+          unit,
+          file,
+          lines,
+          target,
+          linkTo,
+        })),
         tools: plan.tools,
         linked: plan.linked,
         manual: [],
@@ -281,7 +293,10 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
       );
       if (plan.dependents.length) {
         say(`Your units that name ${OLD_UNIT} or the folder ${oldHome} (they are changed, the originals saved):`);
-        for (const item of plan.dependents) for (const line of item.lines) say(`  ${item.file}: ${line.trim()}`);
+        for (const item of plan.dependents) {
+          for (const line of item.lines) say(`  ${item.file}: ${line.trim()}`);
+          if (item.linkTo) say(`  ${item.file} is a link into ${oldHome}: it is pointed at the file's new place`);
+        }
       }
       for (const line of toolsWarning(plan.tools, oldHome)) say(line);
       for (const line of linkedWarning(plan.linked)) say(line);

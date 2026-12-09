@@ -1,11 +1,22 @@
 // The systemd side of `kinbot import-threebot` (fork-import-threebot.mts): the old Kinbot's unit, `threebot.service`, becomes
 // `kinbot.service` on Bun, with the owner's own `Environment=` lines and drop-ins; the owner's other units that name the old one
 // are shown, copied and pointed at the new one. Linux only: that is where the old Kinbot ran as a service for this owner.
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { parseEnvironmentLine, ownerEnvironment } from "./fork-unit-env.mts";
-import { isInside, lstatOrNull, replacePathInText } from "./fork-import-home.mts";
+import { BEFORE_OLD_PATH, copyFile, isInside, lstatOrNull, replacePathInText } from "./fork-import-home.mts";
 import { replaceFileSync } from "./fork-safe-write.mts";
 import { serviceSpec, systemdUnit } from "./service.mts";
 
@@ -68,7 +79,7 @@ export function newUnitText({
     if (next !== key && explicit.has(next)) continue; // a KINBOT_X the owner set themselves wins over a THREEBOT_X
     extraEnv.push([next, replacePathInText(value, oldHome, newHome) ?? value]);
   }
-  return systemdUnit(
+  const unit = systemdUnit(
     serviceSpec({
       cli,
       home: newHome,
@@ -79,6 +90,15 @@ export function newUnitText({
       extraEnv,
     }),
   );
+  // The owner's own `EnvironmentFile=` lines (a file of settings) come along, pointing at the new folder.
+  const files = oldText
+    .split("\n")
+    .filter((line) => line.startsWith("EnvironmentFile="))
+    .map((line) => {
+      const moved = pointAtNewFolder(line, [path.dirname(oldHome)]).next;
+      return replacePathInText(moved, oldHome, newHome) ?? moved;
+    });
+  return files.length ? unit.replace(/^Restart=/m, `${files.join("\n")}\nRestart=`) : unit;
 }
 
 /** The drop-ins folder of a unit: `<unit>.d`. */
@@ -99,7 +119,9 @@ export function copyDropIns(unitDir: string, oldHome: string, newHome: string): 
     const text = readFileSync(source, "utf8");
     mkdirSync(to, { recursive: true });
     const target = path.join(to, name);
-    writeFileSync(target, replacePathInText(text, oldHome, newHome) ?? text);
+    // Each form of the old folder (`%h/…`, `~/…`, `$HOME/…`, the absolute path), after systemd's prefixes too.
+    const moved = pointAtNewFolder(text, [path.dirname(oldHome)]).next;
+    writeFileSync(target, replacePathInText(moved, oldHome, newHome) ?? moved);
     written.push(target);
   }
   return written;
@@ -111,12 +133,12 @@ export function saveOldUnit(unitDir: string, backupDir: string): string[] {
   const file = path.join(unitDir, OLD_UNIT);
   if (lstatOrNull(file)) {
     mkdirSync(backupDir, { recursive: true });
-    cpSync(file, path.join(backupDir, OLD_UNIT));
+    copyFile(file, path.join(backupDir, OLD_UNIT));
     saved.push(path.join(backupDir, OLD_UNIT));
   }
   const dir = dropInDir(unitDir, OLD_UNIT);
   if (lstatOrNull(dir)?.isDirectory()) {
-    cpSync(dir, path.join(backupDir, `${OLD_UNIT}.d`), { recursive: true });
+    cpSync(dir, path.join(backupDir, `${OLD_UNIT}.d`), { recursive: true, verbatimSymlinks: true });
     saved.push(path.join(backupDir, `${OLD_UNIT}.d`));
   }
   return saved;
@@ -126,9 +148,9 @@ export function saveOldUnit(unitDir: string, backupDir: string): string[] {
 export function restoreOldUnit(unitDir: string, backupDir: string): void {
   mkdirSync(unitDir, { recursive: true });
   const file = path.join(backupDir, OLD_UNIT);
-  if (existsSync(file)) cpSync(file, path.join(unitDir, OLD_UNIT));
+  if (existsSync(file)) copyFile(file, path.join(unitDir, OLD_UNIT));
   const dir = path.join(backupDir, `${OLD_UNIT}.d`);
-  if (existsSync(dir)) cpSync(dir, dropInDir(unitDir, OLD_UNIT), { recursive: true });
+  if (existsSync(dir)) cpSync(dir, dropInDir(unitDir, OLD_UNIT), { recursive: true, verbatimSymlinks: true });
 }
 
 /** The old unit, its drop-ins and any alias link taken away. */
@@ -140,7 +162,8 @@ export function removeOldUnit(unitDir: string): void {
 // ---------- the owner's other units ----------
 
 /** The directives that make a unit depend on, or follow, another one. */
-const DEPENDENCY = /^(After|Before|Requires|Requisite|Wants|BindsTo|PartOf|Upholds|Conflicts)=(.*)$/;
+const DEPENDENCY =
+  /^(After|Before|Requires|Requisite|Wants|BindsTo|PartOf|Upholds|Conflicts|Unit|OnFailure|OnSuccess)=(.*)$/;
 const UNIT_FILE = /\.(service|timer|target|socket|path|mount|slice)$/;
 
 /** The two folders systemd reads a user's own units from: `~/.config/systemd/user` and `~/.local/share/systemd/user`. */
@@ -160,6 +183,11 @@ export type Dependent = {
   file: string;
   /** Where the file really is, when it is a link to a file inside the home: that is what is read, saved and written (the link stays a link). */
   target?: string;
+  /**
+   * Set when that file is inside the folder being renamed: what the link said (as written), so it can be put back. The link is made to
+   * name the file's new place when the folder moves, and the new text is written there.
+   */
+  linkTo?: string;
   /** The lines that change, as they are. */
   lines: string[];
   text: string;
@@ -167,7 +195,7 @@ export type Dependent = {
 };
 
 /** What the marker keeps of one: where it is, never its text (that is read from the backup and worked out again). */
-export type DependentRef = Pick<Dependent, "unit" | "file" | "lines">;
+export type DependentRef = Pick<Dependent, "unit" | "file" | "lines" | "target" | "linkTo">;
 
 /** `threebot.service` replaced by `kinbot.service` in the dependency directives of `text`; the rest is not touched. */
 export function pointAtNewUnit(text: string): { next: string; lines: string[] } {
@@ -196,7 +224,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
  */
 export function pointAtNewFolder(text: string, homes: string[]): { next: string; lines: string[] } {
   const roots = ["%h", "~", "\\$HOME", "\\$\\{HOME\\}", ...homes.map(escapeRegExp)];
-  const pattern = new RegExp(`(?<![\\w./-])(${roots.join("|")})/\\.threebot(?![\\w.-])`, "g");
+  const pattern = new RegExp(`${BEFORE_OLD_PATH}(${roots.join("|")})/\\.threebot(?![\\w.-])`, "g");
   const lines: string[] = [];
   const next = text
     .split("\n")
@@ -258,7 +286,7 @@ function regularTarget(file: string): { target: string; linked: boolean } | null
  * (the link stays a link); one that links outside the home is `linkedElsewhere`. The old unit and `kinbot.service` are not among them:
  * `newUnitText` makes the new one.
  */
-export function findDependents(dirs: UnitDirs, homes: string[]): Dependent[] {
+export function findDependents(dirs: UnitDirs, homes: string[], moving: string[] = []): Dependent[] {
   const found: Dependent[] = [];
   const inside = homes.map((home) => realpathOrSelf(home));
   for (const { unit, file } of [...unitFilesOf(dirs.config), ...unitFilesOf(dirs.data)]) {
@@ -268,8 +296,18 @@ export function findDependents(dirs: UnitDirs, homes: string[]): Dependent[] {
     const text = readTextOrNull(found1.target);
     if (text === null) continue;
     const { next, lines } = editUnitText(text, homes);
-    if (next !== text)
-      found.push({ unit, file, ...(found1.linked ? { target: found1.target } : {}), lines, text, next });
+    if (next === text) continue;
+    // A link into the folder that is about to be renamed: its target moves with it, so the link has to follow.
+    const relink = found1.linked && moving.some((folder) => isInside(folder, found1.target));
+    found.push({
+      unit,
+      file,
+      ...(found1.linked ? { target: found1.target } : {}),
+      ...(relink ? { linkTo: readlinkSync(file) } : {}),
+      lines,
+      text,
+      next,
+    });
   }
   return found;
 }
@@ -314,7 +352,7 @@ export function saveDependents(dirs: UnitDirs, dependentsDir: string, dependents
     const copy = backupCopyOf(dirs, dependentsDir, file);
     if (!copy) continue;
     mkdirSync(path.dirname(copy), { recursive: true });
-    cpSync(file, copy, { dereference: true });
+    copyFile(file, copy);
   }
 }
 
@@ -333,12 +371,17 @@ export function dependentsFromBackup(
     const copy = backupCopyOf(dirs, dependentsDir, ref.file);
     const text = copy ? readTextOrNull(copy) : null;
     if (text === null) continue;
-    const linked = regularTarget(ref.file);
+    // A link into the renamed folder is where the record says (the link itself may have been made to name the new place already).
+    const linked = ref.linkTo ? null : regularTarget(ref.file);
     const { next, lines } = editUnitText(text, homes);
     out.push({
       unit: ref.unit,
       file: path.resolve(ref.file),
-      ...(linked?.linked ? { target: linked.target } : {}),
+      ...(ref.linkTo && ref.target
+        ? { target: ref.target, linkTo: ref.linkTo }
+        : linked?.linked
+          ? { target: linked.target }
+          : {}),
       lines,
       text,
       next,
@@ -347,9 +390,36 @@ export function dependentsFromBackup(
   return out;
 }
 
-/** Writes the edited units (`direction` "forward"), or the saved originals back ("back"). A link's target is written; the link stays. */
-export function writeDependents(dependents: Dependent[], direction: "forward" | "back"): void {
-  for (const { file, target, text, next } of dependents) {
+/** Replaces `file` (a link) by a link to `to`. */
+function pointLink(file: string, to: string) {
+  rmSync(file, { force: true });
+  symlinkSync(to, file);
+}
+
+/**
+ * Writes the edited units (`direction` "forward"), or the saved originals back ("back"). A link's target is written; the link stays.
+ * One into the renamed folder (`linkTo`) follows the folder: `relocate` says where a path of the old folder is now; forward the link is
+ * pointed at the file's new place (in the form it had: absolute, or relative to the link) and the new text written there, back the
+ * original text is written where the file is now and the link says again what it said.
+ */
+export function writeDependents(
+  dependents: Dependent[],
+  direction: "forward" | "back",
+  relocate: (file: string) => string = (file) => file,
+): void {
+  for (const { file, target, linkTo, text, next } of dependents) {
+    if (linkTo && target) {
+      // Where the file is: the new place if the folder has moved, the old one if it is back (or never moved).
+      const moved = relocate(target);
+      const where = lstatOrNull(moved) ? moved : target;
+      const mode = (lstatOrNull(where)?.mode ?? 0o644) & 0o777;
+      replaceFileSync(where, direction === "forward" ? next : text, mode);
+      pointLink(
+        file,
+        direction === "back" ? linkTo : path.isAbsolute(linkTo) ? where : path.relative(path.dirname(file), where),
+      );
+      continue;
+    }
     const where = target ?? file;
     const mode = lstatOrNull(where)?.mode ?? 0o644;
     replaceFileSync(where, direction === "forward" ? next : text, mode & 0o777);
@@ -361,18 +431,20 @@ export function writeDependents(dependents: Dependent[], direction: "forward" | 
  * `Unit=` names the service. A timer can fire in the middle of the import, and a oneshot that makes a folder under the old name would
  * bring it back after the rename. Only timers in `unitDir` are looked at.
  */
-export function timersFor(unitDir: string, services: string[], alsoTimers: string[] = []): string[] {
+export function timersFor(dirs: UnitDirs, services: string[], alsoTimers: string[] = []): string[] {
   const found = new Set(alsoTimers.filter((name) => name.endsWith(".timer")));
-  let names: string[];
-  try {
-    names = readdirSync(unitDir).filter((name) => name.endsWith(".timer"));
-  } catch {
-    return [...found];
-  }
-  for (const name of names) {
-    const text = readTextOrNull(path.join(unitDir, name)) ?? "";
-    const target = /^Unit=(\S+)\s*$/m.exec(text)?.[1] ?? `${name.slice(0, -".timer".length)}.service`;
-    if (services.includes(target)) found.add(name);
+  for (const dir of [dirs.config, dirs.data]) {
+    let names: string[];
+    try {
+      names = readdirSync(dir).filter((name) => name.endsWith(".timer"));
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      const text = readTextOrNull(path.join(dir, name)) ?? "";
+      const target = /^Unit=(\S+)\s*$/m.exec(text)?.[1] ?? `${name.slice(0, -".timer".length)}.service`;
+      if (services.includes(target)) found.add(name);
+    }
   }
   return [...found].toSorted();
 }

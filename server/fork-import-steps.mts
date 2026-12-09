@@ -15,6 +15,7 @@ import {
 import path from "node:path";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import {
+  copyFile,
   lstatOrNull,
   moveClaudeTranscripts,
   moveKeys,
@@ -134,6 +135,8 @@ export function makeSteps(c: StepContext): Step[] {
     toOld,
     toNew,
   } = c;
+  // Where a path of the old folder (as written, or as the system names it) is once the folder has been renamed.
+  const relocate = (file: string) => movedPath(movedPath(file, oldReal, newReal), oldHome, newHome);
   return [
     {
       name: "stop",
@@ -152,8 +155,8 @@ export function makeSteps(c: StepContext): Step[] {
         // The timers that start those units (a oneshot that makes a folder under the old name would bring it back after the rename).
         marker.undo.timersRunning = marker.undo.timersRunning ?? [];
         const timers = timersFor(
-          plan.unitDir,
-          plan.dependents.map((item) => item.unit).filter((unit) => unit.endsWith(".service")),
+          plan.unitDirs,
+          [OLD_UNIT, ...plan.dependents.map((item) => item.unit).filter((unit) => unit.endsWith(".service"))],
           plan.dependents.map((item) => item.unit),
         );
         for (const timer of timers)
@@ -269,14 +272,14 @@ export function makeSteps(c: StepContext): Step[] {
           const source = path.join(home, name);
           if (lstatOrNull(source)?.isFile()) {
             mkdirSync(path.dirname(path.join(files, "home", name)), { recursive: true });
-            cpSync(source, path.join(files, "home", name));
+            copyFile(source, path.join(files, "home", name));
           }
         }
         for (const name of ["kinbot", "threebot"]) {
           const source = path.join(d.binDir, name);
           if (lstatOrNull(source)?.isFile()) {
             mkdirSync(path.join(files, "bin"), { recursive: true });
-            cpSync(source, path.join(files, "bin", name));
+            copyFile(source, path.join(files, "bin", name));
           }
         }
         saveOldUnit(plan.unitDir, path.join(dir, "systemd"));
@@ -340,10 +343,10 @@ export function makeSteps(c: StepContext): Step[] {
           mkdirSync(aside, { recursive: true });
           for (const part of ["", "-wal", "-shm"])
             if (lstatOrNull(path.join(appDir, NEW_DB + part)))
-              cpSync(path.join(appDir, NEW_DB + part), path.join(aside, NEW_DB + part));
+              copyFile(path.join(appDir, NEW_DB + part), path.join(aside, NEW_DB + part));
           for (const part of ["", "-wal", "-shm"]) rmSync(path.join(appDir, NEW_DB + part), { force: true });
           if (lstatOrNull(path.join(marker.backupDir, OLD_DB)))
-            cpSync(path.join(marker.backupDir, OLD_DB), path.join(appDir, OLD_DB));
+            copyFile(path.join(marker.backupDir, OLD_DB), path.join(appDir, OLD_DB));
         } else renameDatabase(appDir, NEW_DB, OLD_DB);
       },
     },
@@ -375,7 +378,7 @@ export function makeSteps(c: StepContext): Step[] {
       undo: async () => {
         for (const name of STORED_PATH_FILES) {
           const saved = path.join(files, "home", name);
-          if (existsSync(saved)) cpSync(saved, path.join(newHome, name));
+          if (existsSync(saved)) copyFile(saved, path.join(newHome, name));
         }
         rewriteInternalLinks(newHome, newHome, oldHome);
       },
@@ -437,6 +440,7 @@ export function makeSteps(c: StepContext): Step[] {
           mkdirSync(path.dirname(target), { recursive: true });
           cpSync(d.release.root, staging, {
             recursive: true,
+            verbatimSymlinks: true, // node_modules/.bin links stay as they are (Node would make them absolute, into the staging folder)
             filter: (src) => !/[\\/](\.git|\.stage)([\\/]|$)/.test(src) && !/[\\/]web[\\/]node_modules/.test(src),
           });
           if (!existsSync(path.join(staging, "server", "node_modules"))) {
@@ -501,7 +505,7 @@ export function makeSteps(c: StepContext): Step[] {
       undo: async () => {
         for (const name of marker.undo.launchers ?? []) {
           const saved = path.join(files, "bin", name);
-          if (existsSync(saved)) cpSync(saved, path.join(d.binDir, name));
+          if (existsSync(saved)) copyFile(saved, path.join(d.binDir, name));
         }
       },
     },
@@ -562,11 +566,11 @@ export function makeSteps(c: StepContext): Step[] {
     {
       name: "dependents",
       run: async () => {
-        writeDependents(plan.dependents, "forward");
+        writeDependents(plan.dependents, "forward", relocate);
         await systemctl(d.exec, ["daemon-reload"]);
       },
       undo: async () => {
-        writeDependents(plan.dependents, "back");
+        writeDependents(plan.dependents, "back", relocate);
         await systemctl(d.exec, ["daemon-reload"]).catch(() => {});
       },
     },

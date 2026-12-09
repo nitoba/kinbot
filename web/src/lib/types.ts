@@ -56,6 +56,8 @@ export type AdoptableProject = {
   /** The machine's name, for a project on another machine. */
   machineLabel?: string;
   archived: boolean; exists: boolean; git: boolean;
+  /** fork (#84): why it can't become a Bot, for a project whose folder Kinbot can't read (macOS without Full Disk Access): listed, not picked. */
+  blocked?: string;
   /** A project on another machine: the threads it could keep as its main conversation. */
   threads?: Array<{ id: string; title: string; updatedAt: string | null }>;
 };

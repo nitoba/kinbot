@@ -2155,7 +2155,11 @@ test('a T3 project whose folder can\'t be read is refused alone, and the others 
     chmodSync(locked, 0);
     const listed = await fixture.request('/api/adoptable-projects');
     assert.equal(listed.status, 200, JSON.stringify(listed.body));
-    assert.deepEqual((listed.body.projects as Json[]).map((project) => project.id), ['project-app']);
+    assert.deepEqual((listed.body.projects as Json[]).filter((project) => !project.blocked).map((project) => project.id), ['project-app']);
+    // fork (#84, L4): listed with why, so it doesn't just vanish from the list.
+    const blocked = (listed.body.projects as Json[]).filter((project) => project.blocked);
+    assert.ok(blocked.some((project) => project.id === 'project-link-plain'), JSON.stringify(listed.body));
+    for (const project of blocked) assert.match(project.blocked as string, /can't read this project's folder \(E(ACCES|PERM)\)/);
     const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-link-plain', name: 'Locked Keeper' });
     assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
     assert.match(adopted.body.error, /can't read this project's folder \(E(ACCES|PERM)\)/);

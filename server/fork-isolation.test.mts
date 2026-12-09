@@ -666,6 +666,10 @@ test(
     assert.equal(made.seen["profiles-rm"], "denied");
     assert.equal(readFileSync(profiles(made.l), "utf8"), "[]\n", "what the session wrote went nowhere");
     assert.ok(existsSync(path.join(made.l.paths.threebotHome, "profiles")));
+    // #85: the update's database copies are hidden only if their folder is there when the session starts.
+    const backups = path.join(made.l.paths.threebotHome, "runtime", "backups", "update");
+    assert.ok(existsSync(backups));
+    assert.ok(isolationPlan(made.l.paths).hideDirs.some((dir) => backups.startsWith(dir + path.sep)));
   },
 );
 

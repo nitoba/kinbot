@@ -220,6 +220,28 @@ test("a machine whose projects are all bots already says so", async () => {
   assert.match(dialog()!.textContent!, /Every T3 project on this machine is a bot already\./);
 });
 
+// fork (#84, L4): on a Mac a project in Documents can't be read until Kinbot's runtime has Full Disk Access; it used to vanish.
+test("a project Kinbot can't read is listed with why, and can't be picked", async () => {
+  const why =
+    "Kinbot can't read this project's folder (EPERM). On a Mac, give the program that runs it Full Disk Access.";
+  projects = [project("p1", "threebot-fork"), project("p9", "notes", { exists: false, blocked: why })];
+  await open();
+  assert.equal(document.querySelectorAll(".kin-adopt-project[role=radio]").length, 1);
+  const blocked = document.querySelector<HTMLElement>(".kin-adopt-project[data-blocked]")!;
+  assert.match(blocked.textContent!, /notes/);
+  assert.match(blocked.textContent!, /Full Disk Access/);
+  assert.equal(blocked.getAttribute("aria-disabled"), "true");
+  await click(blocked);
+  assert.equal(document.querySelector(".kin-adopt-main"), null, "nothing was picked");
+});
+
+test("a machine whose only projects can't be read says why, not that they are all bots", async () => {
+  projects = [project("p9", "notes", { exists: false, blocked: "Kinbot can't read this project's folder (EPERM)." })];
+  await open();
+  assert.doesNotMatch(dialog()!.textContent!, /Every T3 project on this machine is a bot already/);
+  assert.match(dialog()!.textContent!, /can't read this project's folder/);
+});
+
 test("Cancel and Escape leave without making anything", async () => {
   await open();
   await click(buttonNamed("Cancel"));

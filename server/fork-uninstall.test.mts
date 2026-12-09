@@ -1,14 +1,15 @@
 // `kinbot uninstall` on a temp folder: the service stop is a fake, so nothing on this machine is touched.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+
 import path from "node:path";
 import { test } from "node:test";
 import { assertPurgeable, CONFIRM_HINT_PT, isYes, LAUNCHER_MARK, uninstallKinbot } from "./fork-uninstall.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 function install() {
-  const root = mkdtempSync(path.join(tmpdir(), "kb-uninstall-"));
+  const root = testDir("kb-uninstall-");
   const home = path.join(root, "home", ".threebot");
   const binDir = path.join(root, "home", ".local", "bin");
   mkdirSync(path.join(home, "runtime", "versions", "0.2.0"), { recursive: true });
@@ -106,7 +107,7 @@ test("--purge refuses a folder that is not Kinbot's own, before it removes anyth
 });
 
 test("`kinbot help` lists uninstall with its two options", () => {
-  const home = mkdtempSync(path.join(tmpdir(), "kb-uninstall-help-"));
+  const home = testDir("kb-uninstall-help-");
   const cli = path.join(path.dirname(new URL(import.meta.url).pathname), "cli.mts");
   const result = spawnSync(process.execPath, [cli, "help"], {
     env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: home },

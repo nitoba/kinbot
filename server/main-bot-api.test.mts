@@ -181,9 +181,14 @@ test('gateway main-Bot endpoints persist replacement and reject unsafe hides/del
     assert.equal((await request('/api/bots/missing/memory/notes')).status, 404);
     const saved = await request('/api/memory', 'PUT', { slug: 'alpha', scope: 'bot', text: '# Alpha memory\n\n- Prefers long answers.\n', expectedRevision: memoryFiles.body.bot.revision });
     assert.deepEqual([saved.status, saved.body.ok], [200, true]);
-    assert.equal(await readFile(path.join(botsRoot, 'alpha/memory/MEMORY.md'), 'utf8'), '# Alpha memory\n\n- Prefers long answers.\n');
+    // fork (#66): a line the person saves from the Memory tab ends with `<!-- yours -->` in the file (and in what the API reads back)
+    // once the review ledger knows this bot; before its first tick the save is imported as it is, unmarked. Which comes first
+    // depends on when the memory watcher's tick runs (main fails here too with a pause before the save), so the text is compared
+    // without the marker.
+    const unmarked = (text: string) => text.replaceAll(' <!-- yours -->', '');
+    assert.equal(unmarked(await readFile(path.join(botsRoot, 'alpha/memory/MEMORY.md'), 'utf8')), '# Alpha memory\n\n- Prefers long answers.\n');
     const stale = await request('/api/memory', 'PUT', { slug: 'alpha', scope: 'bot', text: 'stale', expectedRevision: memoryFiles.body.bot.revision });
-    assert.deepEqual([stale.status, stale.body.code, stale.body.text], [409, 'conflict', '# Alpha memory\n\n- Prefers long answers.\n']);
+    assert.deepEqual([stale.status, stale.body.code, unmarked(stale.body.text)], [409, 'conflict', '# Alpha memory\n\n- Prefers long answers.\n']);
     assert.equal((await request('/api/memory', 'PUT', { slug: 'nobody', scope: 'bot', text: '', expectedRevision: '' })).status, 404);
     assert.match(await readFile(path.join(botsRoot, 'beta/AGENTS.md'), 'utf8'), /You are the primary Bot/);
     const pushKey = await request('/api/push/key');

@@ -30,6 +30,12 @@ export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
 /** What a bot's session reads as the owner's `~/.claude/settings.json` while the wrapper runs it (#111): nothing of theirs. */
 export const BOT_SETTINGS_NAME = "kinbot-bot-settings.json";
+/**
+ * fork (#116 review): the git worktrees of the bots' repositories the gateway knows of, one folder a line (`writeBotWorktrees`). A
+ * session that starts in one is a bot's. In the bin folder, which a bot's session can't write: the worktree's own `.git` file is
+ * the bot's to rewrite, so it can't be what decides.
+ */
+export const BOT_WORKTREES_NAME = "kinbot-bot-worktrees";
 
 /** The folder the user's tools keep their settings in: `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
 export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()) {
@@ -125,6 +131,12 @@ export type IsolationPlan = {
    */
   userSettings: string;
   botUserSettings: string;
+  /** fork (#116 review): the known worktrees of the bots' repositories (`BOT_WORKTREES_NAME`). */
+  botWorktrees: string;
+  /** fork (#116 review, round 2): where a listed worktree may be: T3's worktrees folder (`~/.t3/worktrees`) and the bots' one. */
+  botWorktreeRoots: string[];
+  /** fork (#116 review, round 2): the user's home folder, which no listed worktree may hold. */
+  home: string;
 };
 
 /**
@@ -268,7 +280,39 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botHideDirs: p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {}),
     userSettings: path.join(claudeDir, "settings.json"),
     botUserSettings: path.join(p.threebotHome, "bin", BOT_SETTINGS_NAME),
+    botWorktrees: path.join(p.threebotHome, "bin", BOT_WORKTREES_NAME),
+    botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
+    home: p.home,
   };
+}
+
+const isInside = (parent: string, child: string) => child.startsWith(parent + path.sep);
+
+/**
+ * fork (#116 review, round 2): a folder the wrapper may count as a bot's worktree. The list is the switch between the owner's
+ * session and a bot's: a bot that had `$HOME` put on it (a `gitdir` it wrote in its `.git/worktrees`) would have every session of
+ * the owner's run as a bot's, their memory and hooks gone. So only a folder inside `botWorktreeRoots`, never one of them, and never
+ * one that holds the home folder, the bots' folder or a project a bot was made from. Paths resolved through their links.
+ */
+export function botWorktreeAllowed(plan: IsolationPlan, dir: string): boolean {
+  if (!path.isAbsolute(dir) || /[\r\n]/.test(dir)) return false;
+  const at = canonicalPath(dir);
+  if (!plan.botWorktreeRoots.some((root) => isInside(canonicalPath(root), at))) return false;
+  const held = [plan.home, plan.botsRoot, ...plan.adoptedProjects].map((folder) => canonicalPath(folder));
+  return !held.some((folder) => folder === at || isInside(at, folder));
+}
+
+/**
+ * fork (#116 review): writes the worktrees of the bots' repositories the gateway knows of for the wrapper (`BOT_WORKTREES_NAME`),
+ * resolved, one a line. Only the ones `botWorktreeAllowed` takes: one from an older list that fails it is dropped.
+ */
+export async function writeBotWorktrees(plan: IsolationPlan, worktrees: Iterable<string>): Promise<string[]> {
+  const lines = [
+    ...new Set([...worktrees].filter((dir) => botWorktreeAllowed(plan, dir)).map((dir) => canonicalPath(dir))),
+  ].toSorted();
+  await fs.mkdir(path.dirname(plan.botWorktrees), { recursive: true });
+  await replaceFile(plan.botWorktrees, lines.map((line) => line + "\n").join(""), 0o644);
+  return lines;
 }
 
 /**
@@ -401,6 +445,9 @@ export function renderWrapper({
     botHideDirs: real(plan.botHideDirs),
     userSettings: canonicalPath(plan.userSettings),
     botUserSettings: canonicalPath(plan.botUserSettings),
+    botWorktrees: canonicalPath(plan.botWorktrees),
+    botWorktreeRoots: real(plan.botWorktreeRoots),
+    home: canonicalPath(plan.home),
   };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
@@ -456,10 +503,30 @@ export function renderWrapper({
     const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
     return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
   };
-  // fork (#111): in a bot's session (its folder under the bots' one), the owner's ai-memory store is hidden and their Claude
-  // settings read as `{}`, so their hooks don't run. Last, so these mounts go over the read-only ones of the same paths.
+  // fork (#111, #116): in a bot's session, the owner's ai-memory store is hidden and their Claude settings read as `{}`, so their
+  // hooks don't run. A bot's session is one that starts in its folder under the bots' one, or in a git worktree of that
+  // folder's repository (T3 puts those under `~/.t3/worktrees`). A worktree is known by the list the gateway keeps where no bot
+  // writes (`BOT_WORKTREES_NAME`), and, for one made since the gateway last looked, by its `.git` file pointing into
+  // `<bots>/<bot>/.git/worktrees` (a hint only: the bot can rewrite that file, never the list).
+  // Last, so these mounts go over the read-only ones of the same paths.
+  // fork (#116 review, round 3): T3's worktrees are read-only in a bot's session but for its own (`v`, found below), and the
+  // `.mcp.json` where it starts is locked again over that: a bot can't rewrite another worktree's `.git` to claim it as its own.
+  const worktreeLock = [
+    `[ -n "$v" ] && f="$PWD"/${quote(BOT_LOCKED_FILES[0]!)} && [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@";`,
+    ...c.botWorktreeRoots
+      .filter((root) => root !== c.botsRoot)
+      .map(
+        (root) =>
+          `p=$(readlink -f -- ${quote(root)}) && [ -d "$p" ] && { case "$v/" in "$p"/?*/) set -- --bind "$v" "$v" "$@" ;; esac; set -- --ro-bind "$p" "$p" "$@"; };`,
+      ),
+  ].join(" ");
+  const inBot = [
+    `k=; v=; case "$w/" in "$d"/?*/) k=1 ;; esac`,
+    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then while IFS= read -r l || [ -n "$l" ]; do case "$l" in /?*) case "$w/" in "$l"/*) k=1; v=$l ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
+    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
+  ].join("; ");
   const botOnly = [
-    `w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && case "$w/" in "$d"/?*/) [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ;; esac`,
+    `w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -782,10 +849,32 @@ const memoryDenied = () => ({
   "permissions.deny": OWNER_MEMORY_SERVERS.map((name) => `mcp__${name}`),
 });
 
+/**
+ * fork (#116 review): the bots' `.git` folders, which the gateway runs git in as the owner (`server/fork-safe-git.mts` keeps what is
+ * in them from running anything; this keeps the Write and Edit tools out of them too). Bash still reaches the bot's own.
+ */
+const gitDenied = (plan: IsolationPlan, botDir: string) => [
+  `Edit(${ruleAbsolute(path.join(botDir, ".git"))}/**)`,
+  `Edit(${ruleAbsolute(plan.botsRoot)}/*/.git/**)`,
+  // fork (#116 review, round 3): and a T3 worktree's `.git`, which a bot rewrote to claim a sibling's worktree or the owner's.
+  ...plan.botWorktreeRoots
+    .filter((root) => root !== plan.botsRoot)
+    .flatMap((root) => [`Edit(${ruleAbsolute(root)}/**/.git)`, `Edit(${ruleAbsolute(root)}/**/.git/**)`]),
+];
+
 function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {
-  if (options.privacyOnly) return { values: { disableAllHooks: true }, lists: memoryDenied() };
+  if (options.privacyOnly) {
+    const memory = memoryDenied();
+    const deny = [
+      ...memory["permissions.deny"],
+      ...(options.privacy === false ? [] : gitDenied(options.plan, options.botDir)),
+    ];
+    return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
+  }
   const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true } = options;
-  const memory = privacy ? memoryDenied() : { deniedMcpServers: [], "permissions.deny": [] };
+  const memory = privacy
+    ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
+    : { deniedMcpServers: [], "permissions.deny": [] };
   const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
   const secrets = [...plan.hideFiles, ...plan.hideDirs, ...(privacy ? plan.botHideDirs : [])];
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
@@ -949,6 +1038,7 @@ export async function syncClaudeHardening({
   privacy = false,
   recordFile,
   fresh = false,
+  repair = false,
   ...options
 }: HardeningOptions & {
   enabled: boolean;
@@ -964,7 +1054,13 @@ export async function syncClaudeHardening({
    * own. The file starts over.
    */
   fresh?: boolean;
-}): Promise<"done" | "not an object"> {
+  /**
+   * fork (#116): a `settings.local.json` that isn't a JSON object is the gateway's to rewrite (a bot in the bots' folder: the
+   * file is a bot's own scratch, and one a bot broke on purpose would otherwise switch the hardening off). What was there is kept
+   * beside it as `settings.local.json.invalid`. Without it the file is left alone, as a project's own file must be.
+   */
+  repair?: boolean;
+}): Promise<"done" | "repaired" | "not an object"> {
   const prior: HardeningRecord | null = await fs
     .readFile(recordFile, "utf8")
     .then((text) => JSON.parse(text) as HardeningRecord, absent);
@@ -972,13 +1068,21 @@ export async function syncClaudeHardening({
   if (!wanted && !prior) return "done";
   const file = path.join(options.botDir, ".claude", "settings.local.json");
   const text = await fs.readFile(file, "utf8").catch(absent);
-  let current: unknown = {};
+  let parsed: unknown = {};
   try {
-    if (text !== null && !(wanted && fresh)) current = JSON.parse(text);
+    if (text !== null && !(wanted && fresh)) parsed = JSON.parse(text);
   } catch {
-    current = null;
+    parsed = null;
   }
-  if (!isRecord(current)) return "not an object";
+  let repaired = false;
+  let current: Json;
+  if (isRecord(parsed)) current = parsed;
+  else {
+    if (!(repair && wanted && text !== null)) return "not an object";
+    await writeInside(options.botDir, `${file}.invalid`, text, 0o600);
+    current = {};
+    repaired = true;
+  }
   const base = prior ? removeClaudeHardening(current, prior) : current;
   const write = async (settings: Json) => {
     const next = JSON.stringify(settings, null, 2) + "\n";
@@ -986,12 +1090,12 @@ export async function syncClaudeHardening({
   };
   if (wanted) {
     const { settings, record } = applyClaudeHardening(base, { ...options, privacy, privacyOnly: !enabled });
-    record.createdFile = text === null || fresh || (prior?.createdFile ?? false);
+    record.createdFile = text === null || fresh || repaired || (prior?.createdFile ?? false);
     // The record goes first, so a crash between the two still knows what to take out.
     await fs.mkdir(path.dirname(recordFile), { recursive: true });
     await replaceFile(recordFile, JSON.stringify(record, null, 2) + "\n", 0o600);
     await write(settings);
-    return "done";
+    return repaired ? "repaired" : "done";
   }
   if (prior!.createdFile && isEmpty(base)) await removeInside(options.botDir, file);
   else if (text !== null) await write(base);

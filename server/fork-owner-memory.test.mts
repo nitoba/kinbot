@@ -24,6 +24,8 @@ import {
   codexServersToTurnOff,
   codexTurnOffTracker,
   codexUserConfig,
+  denyOwnerMemoryInSettings,
+  hooksOffInSettings,
   OWNER_MEMORY_SERVERS,
   ownerMemoryDirs,
 } from "./fork-owner-memory.mts";
@@ -274,5 +276,47 @@ test(
     }
     // The owner adds an http server after: the table written for none holds it off.
     assert.equal(list(browse, http + browse).find((server) => server.name === "ai-memory")?.enabled, false);
+  },
+);
+
+/** Runs git in `cwd`, failing the test when it fails. */
+function git(cwd: string, ...args: string[]) {
+  const result = spawnSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args],
+    { cwd, encoding: "utf8" },
+  );
+  assert.equal(result.status, 0, `git ${args.join(" ")}: ${result.stderr}`);
+}
+
+// fork (#116): a git worktree of a bot's repository runs outside the bots' folder, where `.claude/settings.local.json` is absent.
+// The deny in the versioned `.claude/settings.json` is what reaches it.
+test(
+  "a git worktree of a bot's repository loads no ai-memory server: the versioned settings carry the deny",
+  { skip: !claude && "claude is not installed", timeout: 180_000 },
+  (t) => {
+    const { root, home, fired } = ownerHome(t);
+    const tree = (name: string, deny: boolean) => {
+      const repo = path.join(home, ".threebot", "bots", name);
+      mkdirSync(path.join(repo, ".claude"), { recursive: true });
+      const settings: Record<string, unknown> = { enableAllProjectMcpServers: true };
+      // What the gateway writes with isolation off (macOS always): the deny, and the hooks off (#116 review).
+      if (deny) assert.equal(denyOwnerMemoryInSettings(settings) && hooksOffInSettings(settings, true), true);
+      writeFileSync(path.join(repo, ".claude", "settings.json"), JSON.stringify(settings));
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "add", "-A");
+      git(repo, "commit", "-q", "-m", "first");
+      const at = path.join(root, "worktrees", name);
+      git(repo, "worktree", "add", "-q", at, "-b", `wt-${name}`);
+      return at;
+    };
+    // Without the deny the worktree has the owner's server (so the test can tell); with it, not.
+    const bare = claudeSession(claude!, tree("bare", false), home, fired);
+    assert.ok(bare.servers.includes("ai-memory"), `a worktree with no deny inherits the server: ${bare.servers}`);
+    assert.ok(bare.hooks.includes("owner"), `and runs the owner's hooks: ${bare.hooks}`);
+    const denied = claudeSession(claude!, tree("fiscal", true), home, fired);
+    assert.ok(!denied.servers.includes("ai-memory"), `the deny reaches the worktree: ${denied.servers}`);
+    assert.deepEqual(denied.hooks, [], "no hook of the owner's runs in the worktree");
+    assert.ok(denied.servers.includes("browse"), "the owner's other servers stay: bots use them");
   },
 );

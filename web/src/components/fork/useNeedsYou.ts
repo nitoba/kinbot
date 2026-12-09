@@ -13,6 +13,7 @@ import { useBudgetNeeds } from "../../lib/fork/spendHooks";
 import { useLiveStuck } from "../../lib/fork/useStuck";
 import { useWorkRows } from "../useWorkOverview";
 import { useSignInNeeds } from "./useSignInNeeds";
+import { useHelperRequestCount } from "../../lib/fork/helperBots";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
 export function useNow(everyMs = 30_000) {
@@ -27,7 +28,11 @@ export function useNow(everyMs = 30_000) {
 /** What waits on you: the Needs you page's items, the bots and routines the budget has paused, and what is past a Health limit. */
 export function useNeedsCount() {
   return (
-    useNeedsItems().length + useBudgetNeeds().length + useHealthNeeds().length + (useSignInNeeds().length > 0 ? 1 : 0)
+    useNeedsItems().length +
+    useBudgetNeeds().length +
+    useHealthNeeds().length +
+    (useSignInNeeds().length > 0 ? 1 : 0) +
+    useHelperRequestCount()
   ); // fork (#72): every sign-in is one item
 }
 

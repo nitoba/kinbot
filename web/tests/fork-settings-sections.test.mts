@@ -399,7 +399,7 @@ test("Permissions on a phone: a list of bots with their level, and one tap to ch
     rows.map((row) => row.textContent),
     ["AtlasFull access", "DevAsk first"],
   );
-  assert.ok(!$("[role=radiogroup]"), "the levels are one tap away, not stacked on the list");
+  assert.ok(!$('[role=radiogroup][aria-label$="\'s access"]'), "the levels are one tap away, not stacked on the list");
   await click(rows[1]);
   assert.ok(buttonNamed("Permissions"), "with a way back");
   assert.ok($('[role=radiogroup][aria-label="Dev\'s access"]'), "Dev's levels");

@@ -103,6 +103,8 @@ export type Settings = {
   autoReview: boolean;
   /** Requests relayed from the user's other chats and Bots carry their permission. */
   chatPermissions: boolean;
+  /** whether bots may make helper bots: always, ask (the default when missing) or never. */
+  helperBots?: "always" | "ask" | "never";
   rules: { alwaysAsk: string[]; allowWithoutAsking: string[] };
   sections: string[];
   defaultModel: ModelSelection | null;

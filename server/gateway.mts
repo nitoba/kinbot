@@ -119,6 +119,10 @@ import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-roo
 import { createRoomMcpTools } from "./fork-room-mcp.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
+import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
+import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
+import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
+import { DEFAULT_HELPER_BOTS_MODE, HELPER_BOTS_MODES, parseHelperBotsMode } from "../shared/helper-bots.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
 import { DEFAULT_PALETTE, PALETTE_VERSION, settlePalette } from "./palette.mts"; // fork: Kinbot's palette is the default
@@ -1015,7 +1019,8 @@ function requireJson(req: IncomingMessage) {
 }
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 function slugify(name: string) {
-  return name.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 48) || "bot";
+  // never a leading or trailing "-" (SLUG_RE wants a letter or digit first; "-x" made a folder the registry then refused).
+  return name.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 48).replace(/^-+|-+$/g, "") || "bot";
 }
 // The JSON on disk, as it was written; callers read the fields they need.
 async function readJson<T>(p: string, fallback: T): Promise<any> {
@@ -1041,6 +1046,8 @@ const DEFAULT_SETTINGS = {
   uiScale: 100, // fork: Interface size as a zoom: 90, 100, 110 or 125
   timezone: "",
   autoReview: true,
+  // whether bots may make helper bots: always, ask (the default) or never. Only the owner's settings route writes it.
+  helperBots: DEFAULT_HELPER_BOTS_MODE,
   // Requests relayed from the user's other chats and Bots carry their permission (see chat-permissions.mts).
   chatPermissions: true,
   rules: { alwaysAsk: [], allowWithoutAsking: [] },
@@ -1268,7 +1275,7 @@ async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), f
   // gateway would never see it. A bot with a Never rule on commands has that off. A rules file that can't be read counts as one.
   const autoAllowBash = !slug || !(await approvalRules.get(slug).then(hasNeverOnCommands, () => true));
   // fork (#111): a bot in the bots' folder never loads the owner's ai-memory; a project's own file stays the owner's (FORK.md).
-  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
+  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
   // fork (#116): a bot's own file that wasn't one is rewritten, and what was there kept beside it.
   if (result === "repaired") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} wasn't a JSON object: rewritten, and the old text kept beside it as .invalid`);
@@ -1362,6 +1369,13 @@ function refreshBotWorktrees() {
 }
 setTimeout(() => void refreshBotWorktrees(), 2_000).unref();
 setInterval(() => void refreshBotWorktrees(), mcpPollMs).unref();
+// T3 makes a bot's worktrees, never the gateway, so the list is refreshed as soon as one appears (and again while T3 records its thread)
+// instead of waiting for the round above: a new worktree is not a bot session with no bot folder for up to 45 s.
+watchWorktreeRoots({
+  roots: isolationPlan(isolationPaths).botWorktreeRoots.filter((root) => path.resolve(root) !== path.resolve(cfg.botsRoot)),
+  refresh: () => void refreshBotWorktrees(),
+  log: (line) => console.warn(`[isolation] ${line}`),
+});
 
 const botMcpFingerprints = new Map<string, string>();
 /** bots whose tool settings T3 Code didn't take the last time they were written, by name of the bot. */
@@ -1642,7 +1656,7 @@ function withBotCreateLock<T>(fn: () => Promise<T>): Promise<T> {
   return result;
 }
 async function createBot(input: NewBot) { return withBotCreateLock(() => createBotUnlocked(input)); }
-async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<void>) {
+async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<void>, origin?: { createdBy: string; brief?: string }) {
   input = objectAvatarPatch(colorPatch(input));
   // Validate before the folder exists: a too-long seed must not leave an orphan Bot behind.
   if (typeof input.instructions === "string" && input.instructions.trim()) {
@@ -1680,6 +1694,8 @@ async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<voi
       projectId: null,
       mainThreadId: null,
       model: input.model ?? null,
+      // a helper bot made by a bot (`bot_create`): the provisioner delivers `brief` as "From <createdBy>: …".
+      ...(origin ? { createdBy: origin.createdBy, ...(origin.brief ? { brief: origin.brief } : {}) } : {}),
       createdAt: new Date().toISOString(),
     }, { create: true });
     // The Bot's folder and managed block exist now; seed the owner's part before T3 starts a session.
@@ -1728,6 +1744,8 @@ async function freeSlug(name: string) {
   const adopted = new Set((await readAdopted(cfg.botsRoot)).map((entry) => entry.slug));
   let slug = base, n = 2;
   while (existsSync(path.join(cfg.botsRoot, slug)) || adopted.has(slug)) slug = `${base}-${n++}`;
+  // checked before any folder is made, so a name that can't be a slug leaves nothing behind.
+  if (!SLUG_RE.test(slug)) throw Object.assign(new Error("That name can't be made into a Bot's folder name. Start it with a letter or a digit."), { status: 400 });
   return slug;
 }
 
@@ -2003,6 +2021,41 @@ const projectTools = {
   instructions: "Also the user's Projects board (projects_* tools): their projects, to-dos, machines, what runs where, repos and links, shown live on their Projects page.",
 };
 
+// a helper bot is made here, by the same code as the owner's New bot, not by a bot writing a folder in the bots' folder.
+const createHelperBot = async (input: Parameters<typeof createBotUnlocked>[0], origin: { createdBy: string; brief?: string }) => {
+  const created = await withBotCreateLock(() => createBotUnlocked(input, undefined, origin));
+  events.emit("bots", { action: "created", slug: created.slug });
+  return created;
+};
+const auditHelper = ({ botSlug, action = "bot_create", target, status, details }: { botSlug: string; action?: string; target: string | null; status: "ok" | "denied"; details: Record<string, unknown> }) => {
+  try { db.recordAudit({ botSlug, action, target, status, details }); } catch { /* best-effort audit, as for every tool */ }
+};
+// A bot's request while the setting is "Ask me first": it waits in `.botapp/helper-requests.json` for the owner (Needs you), and the owner's answer
+// is told to the bot in its own conversation, through the same post the machine alerts use (made when first needed: it reads what is set up later).
+let botPoster: ReturnType<typeof makeAlertPost> | undefined;
+const helperRequests = createHelperRequests({
+  file: path.join(appDir, "helper-requests.json"),
+  getBot: async (slug) => getBot(slug),
+  create: createHelperBot,
+  audit: auditHelper,
+  notify: async (slug, text) => {
+    const bot = await getBot(slug);
+    if (!bot?.mainThreadId) return console.log(`helper bots: ${slug} has no conversation to tell yet`);
+    await (botPoster ??= makeAlertPost())(bot.mainThreadId, text);
+  },
+  onChange: () => events.emit("helper-requests", {}),
+  log: (line) => console.log(line),
+});
+const helperBotTools = createHelperBotTools({
+  getBot: async (slug) => getBot(slug),
+  mode: async () => parseHelperBotsMode((await settingsOrDefaults()).helperBots),
+  ask: (creator, input, brief) => helperRequests.ask(creator, input, brief),
+  used: (botSlug, since) => helperRequests.used(botSlug, () => db.countAudit({ botSlug, action: "bot_create", since })),
+  audit: auditHelper,
+  create: createHelperBot,
+  log: (line) => console.log(line),
+});
+
 const routineProgressTools = {
   tools: ROUTINE_PROGRESS_TOOLS,
   call: createRoutineProgressTools({ log: (line) => console.log(line) }),
@@ -2106,7 +2159,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, memoryWire.enabled() ? memoryWire.tools : null, memoryReview.tools), // fork: the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, helperBotTools, memoryWire.enabled() ? memoryWire.tools : null, memoryReview.tools), // the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
@@ -3075,6 +3128,20 @@ const server = http.createServer(async (req, res) => {
       const text = await cloudTranscription.transcribe(await readRaw(req, MAX_AUDIO_BYTES), url.searchParams.get("lang") ?? "");
       return send(res, 200, { text }, { "cache-control": "no-store" });
     }
+    // the helper bots waiting on the owner ("Ask me first"), and their answer. Behind `authed` like every route here, so with isolation on
+    // a bot's program (no session) can't approve its own request; same origin and JSON, so a page of another site can't either.
+    if (p === "/api/helper-requests" && req.method === "GET") return send(res, 200, { requests: (await helperRequests.pending()).map(summarizeHelperRequest) }, { "cache-control": "no-store" });
+    const helperAnswer = /^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u.exec(p);
+    if (helperAnswer && req.method === "POST") {
+      requireJson(req);
+      if (!sameOriginRequest(req, originPolicy)) return send(res, 403, { error: "Not from this page." });
+      if (helperAnswer[2] === "approve") {
+        const made = await helperRequests.approve(helperAnswer[1]!);
+        return send(res, 200, { slug: made.slug, name: made.name }, { "cache-control": "no-store" });
+      }
+      await helperRequests.decline(helperAnswer[1]!);
+      return send(res, 200, { declined: true }, { "cache-control": "no-store" });
+    }
     if (p === "/api/settings" && req.method === "GET") return send(res, 200, await settingsOrDefaults());
     if (p === "/api/settings" && req.method === "PUT") {
       const patch = await readBody(req);
@@ -3087,6 +3154,7 @@ const server = http.createServer(async (req, res) => {
         if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
         if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);
         if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean") return send(res, 400, { error: "chatPermissions must be true or false" });
+        if ("helperBots" in patch && !HELPER_BOTS_MODES.includes(patch.helperBots)) return send(res, 400, { error: `helperBots must be one of ${HELPER_BOTS_MODES.join(", ")}` });
         if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean") return send(res, 400, { error: "starReminderDismissed must be true or false" });
         if ("language" in patch && !isLanguage(patch.language)) return send(res, 400, { error: "language must be auto, en or pt-BR" });
         if ("detectedLanguage" in patch && patch.detectedLanguage !== "" && !isLocale(patch.detectedLanguage)) return send(res, 400, { error: "detectedLanguage must be en or pt-BR" });
@@ -3428,16 +3496,20 @@ async function readLinkedThread(environmentId: string, threadId: string, after: 
   const count = Number(head?.thread?.itemCount) || 0;
   return count > 200 && head?.hasMore ? read({ afterPosition: count - 200 }) : head;
 }
-const outageAlerts = createOutageAlerts({
-  file: path.join(appDir, "machines", "outages.json"), log: (line) => console.log(line),
-  // fork: the alert gets the bot's mode first, in the same turn of the bot's queue; a retried alert keeps its message id.
-  // Upstream: the thread may live on another machine, so the dispatch goes to the environment that holds it.
-  post: createAlertPost({
+/** how the gateway posts to a bot's main thread (machine alerts, and #169's answers to a helper bot request): the bot's mode first, in the same turn of its queue. */
+function makeAlertPost() {
+  return createAlertPost({
     // The client of the machine that holds the thread, its connection bounded as before (10 s).
     connect: createAlertConnect({ environmentForThread, connect: (environmentId) => environmentPool.connect(environmentId) }),
     bots: listBots,
     withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
-  }),
+  });
+}
+const outageAlerts = createOutageAlerts({
+  file: path.join(appDir, "machines", "outages.json"), log: (line) => console.log(line),
+  // the alert gets the bot's mode first, in the same turn of the bot's queue; a retried alert keeps its message id.
+  // Upstream: the thread may live on another machine, so the dispatch goes to the environment that holds it.
+  post: makeAlertPost(),
 });
 function startMachineMonitor() {
   let busy = false;

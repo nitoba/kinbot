@@ -11,8 +11,17 @@ import {
 } from "../src/lib/fork/accessView.ts";
 
 test("the hidden line names the first groups and counts the rest", () => {
-  const ids = ["kinbot-keys", "t3-data", "other-bots", "browsers", "history", "owner-memory", "session"] as const;
-  assert.equal(hiddenSummary(ids.map((id) => ({ id }))), "Hidden: your keys, T3's data, other bots and 4 more");
+  const ids = [
+    "kinbot-keys",
+    "t3-data",
+    "other-bots",
+    "kinbot-data",
+    "browsers",
+    "history",
+    "owner-memory",
+    "session",
+  ] as const;
+  assert.equal(hiddenSummary(ids.map((id) => ({ id }))), "Hidden: your keys, T3's data, other bots and 5 more");
   assert.equal(hiddenSummary(ids.slice(0, 3).map((id) => ({ id }))), "Hidden: your keys, T3's data and other bots");
   assert.equal(hiddenSummary([{ id: "browsers" }]), "Hidden: browser cookies");
   assert.equal(hiddenSummary([]), "Nothing is hidden");

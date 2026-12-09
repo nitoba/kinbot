@@ -18,6 +18,7 @@ export const ACCESS_POLL_MS = 15_000;
 /** The short name of each group, for the one line that says what is hidden. */
 const SHORT: Record<HiddenGroupId, string> = {
   "kinbot-keys": "your keys",
+  "kinbot-data": "Kinbot's database and logs",
   "t3-data": "T3's data",
   "other-bots": "other bots",
   browsers: "browser cookies",

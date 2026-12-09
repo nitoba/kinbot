@@ -43,6 +43,8 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
     ...p.botHideDirs,
     ...p.botHideFiles,
     ...p.botPrivateDirs,
+    ...p.botDataFiles,
+    ...p.botDataDirs,
     ...p.botEmptyDirs,
     p.botTranscripts,
   ];
@@ -51,7 +53,7 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
   assert.equal(new Set(grouped).size, grouped.length);
   assert.deepEqual(
     p.hiddenGroups.map((group) => group.id),
-    ["kinbot-keys", "t3-data", "other-bots", "browsers", "history", "owner-memory", "session"],
+    ["kinbot-keys", "t3-data", "other-bots", "kinbot-data", "browsers", "history", "owner-memory", "session"],
   );
   const byId = Object.fromEntries(p.hiddenGroups.map((group) => [group.id, group.paths]));
   assert.ok(
@@ -61,7 +63,10 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
   assert.ok(byId["t3-data"]!.includes("/home/me/.t3/userdata"));
   assert.ok(byId.history!.includes("/home/me/.codex") && byId.history!.includes("/home/me/.claude/projects"));
   assert.ok(byId.browsers!.some((file) => file.endsWith("/google-chrome")));
-  assert.ok(byId["other-bots"]!.includes("/home/me/.kinbot/bots/*/.mcp.json"));
+  // #169: the other bots' folders whole, and Kinbot's database and logs: what the wrapper empties in a bot's session.
+  assert.deepEqual(byId["other-bots"], ["/home/me/.kinbot/bots/*"]);
+  assert.ok(byId["kinbot-data"]!.includes("/home/me/.kinbot/bots/.botapp/kinbot.db"));
+  assert.ok(byId["kinbot-data"]!.includes("/home/me/.kinbot/logs"));
 });
 
 test("a path added to the plan shows on the tab with no change to the tab", () => {
@@ -72,19 +77,19 @@ test("a path added to the plan shows on the tab with no change to the tab", () =
   assert.ok(view.hidden.find((group) => group.id === "kinbot-keys")!.paths.includes("~/.kinbot/new-secrets"));
 });
 
-test("isolation on: the bot's own folder, the bots' folder and T3's attachments, what is locked, and what is hidden", () => {
+test("isolation on: the bot's own folder, .botapp and T3's attachments, what is locked, and what is hidden", () => {
   const view = buildAccessView({ plan: plan(), bot, isolation: ON, ...base }) as AccessView;
   assert.equal(view.isolation.state, "on");
   assert.equal(view.reach, "own-folders");
   assert.deepEqual(view.folders, [
     { path: "~/.kinbot/bots/atlas", mode: "write", kind: "bot" },
-    { path: "~/.kinbot/bots", mode: "write", kind: "bots" },
+    { path: "~/.kinbot/bots/.botapp", mode: "read", kind: "shared" },
     { path: "~/.t3/userdata/attachments", mode: "write", kind: "attachments" },
   ]);
   assert.ok(
     view.locked.count > 5 && view.locked.paths.includes("~/.config") && view.locked.paths.includes("~/.bashrc"),
   );
-  assert.equal(view.hidden.length, 7);
+  assert.equal(view.hidden.length, 8);
   for (const group of view.hidden) assert.equal(group.label, HIDDEN_LABEL[group.id]);
   assert.deepEqual(view.network, { mode: "open" });
   assert.deepEqual(view.vault, { logins: 3, tokens: 1 });
@@ -102,6 +107,14 @@ test("a bot made from a project: the project's folder is the one it works in", (
   });
   assert.equal(view.folders[0]!.path, "~/Documents/financeiro-pj");
   assert.equal(view.folders[0]!.kind, "project");
+  // The wrapper can't tell its session from yours in the project, so it doesn't empty the bots' folder there, and the tab doesn't claim it.
+  const ids = view.hidden.map((group) => group.id);
+  assert.ok(!ids.includes("other-bots") && ids.includes("kinbot-data") && ids.includes("kinbot-keys"));
+  // ...and `.botapp` is read-only there too: the wrapper holds it so in a project's session as in a bot's own.
+  assert.deepEqual(
+    view.folders.find((folder) => folder.kind === "shared"),
+    { path: "~/.kinbot/bots/.botapp", mode: "read", kind: "shared" },
+  );
 });
 
 test("isolation off: the bot runs as you, and nothing is listed as hidden or locked", () => {

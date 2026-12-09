@@ -3,6 +3,7 @@
 // here is a row on the page, and search reads the same words the page shows. Nothing here knows React.
 import { t } from "../i18n.ts";
 import { queryTerms, fold } from "./chatSearch.ts";
+import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
 
 export type SectionId =
   | "general"
@@ -223,6 +224,7 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Allow without asking",
         "Bots are told they can go on without asking when an action matches.",
       ),
+      row("permissions.helper-bots", HELPER_BOTS_COPY.settings.label, HELPER_BOTS_COPY.settings.helper),
       row(
         "permissions.chat-permissions",
         "Chats can give permissions",
@@ -232,7 +234,7 @@ export const SECTIONS: readonly SettingsSection[] = [
         ...row(
           "permissions.isolation",
           "Isolate bots from Kinbot's secrets",
-          "Linux only, and needs a Kinbot password. Makes Kinbot's vault key and tokens harder for a bot to reach: Claude Code runs in a sandbox that hides them and keeps the files a bot could use to undo it read-only. While it's on, bots can't start or message other threads, Bots or machines, routines only post in the bot's own chat, new bots start on Claude, your config folders (~/.config, ~/.local/bin) are read-only for bots, and a bot's shell commands can't reach servers on this computer (localhost) and can only write inside the bots folder. Kinbot asks for your password on this computer too, and common browsers' profile folders, and other apps' saved cookies, are hidden from bots. The internet stays on. It lowers the risk, it doesn't remove it: bots on Codex aren't isolated and can read what Claude bots leave in the bots folder, and every bot can still use the signed-in browser and your connected apps. Turning it off puts each bot's Claude settings back as they were.",
+          "Linux only, and needs a Kinbot password. Makes Kinbot's vault key and tokens harder for a bot to reach: Claude Code runs in a sandbox that hides them and keeps the files a bot could use to undo it read-only. While it's on, bots can't start or message other threads, Bots or machines, routines only post in the bot's own chat, new bots start on Claude, your config folders (~/.config, ~/.local/bin) are read-only for bots, and a bot's shell commands can't reach servers on this computer (localhost) and can only write inside their own folder. Kinbot asks for your password on this computer too, and common browsers' profile folders, and other apps' saved cookies, are hidden from bots. The internet stays on. It lowers the risk, it doesn't remove it: bots on Codex aren't isolated and can read what Claude bots leave in the bots folder, and every bot can still use the signed-in browser and your connected apps. Turning it off puts each bot's Claude settings back as they were.",
         ),
         tag: "Experimental",
         caution:

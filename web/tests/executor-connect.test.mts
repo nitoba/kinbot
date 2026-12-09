@@ -604,7 +604,7 @@ test("duplicate status checks are suppressed until the current check finishes", 
 
 test("inline cards match the exact active origin and open an app dialog", async () => {
   await render(h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/connect/con_sample)" }));
-  await click(labeled("Sample: Sign-in pending"));
+  await click(labeled("Sample: Sign-in in progress in the other window"));
   assert.deepEqual(useApp.getState().dialog, {
     kind: "connect-apps",
     url: "https://app.executor.sh/connect/con_sample",
@@ -627,12 +627,16 @@ test("inline cards match the exact active origin and open an app dialog", async 
 test("inline connection card confirms the saved link after management closes and remounts", async () => {
   const card = () => h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/connect/con_sample)" });
   await render(card());
-  await click(labeled("Sample: Sign-in pending"));
+  await click(labeled("Sample: Sign-in in progress in the other window"));
   connection.status = "completed";
   setConnected();
   await settle(() => useApp.setState({ dialog: null }));
   assert.ok(labeled("Sample: Account connected"));
-  assert.equal(button("SampleAccount connectedManage").textContent.trim(), "SampleAccount connectedManage");
+  assert.equal(labeled("Sample: Account connected").textContent.trim(), "Manage");
+  assert.match(
+    document.querySelector("[data-phase=connected]")!.textContent!,
+    /SampleAccount connectedConnectedManage/,
+  );
   await act(async () => {
     root.unmount();
   });
@@ -646,12 +650,12 @@ test("inline connection card confirms the saved link after management closes and
 test("completed sign-in stays unconfirmed until a linked saved account appears on return", async () => {
   connection.status = "completed";
   await render(h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/connect/con_sample)" }));
-  assert.ok(labeled("Sample: Check the account link"));
+  assert.ok(labeled("Sample: Couldn't check the connection"));
   assert.doesNotMatch(document.body.textContent, /Account connected/);
   setConnected();
   app.requirements[0].accounts[0].signIn = "reconnect";
   await settle(() => window.dispatchEvent(new window.Event("focus")));
-  assert.ok(labeled("Sample: Check the account link"));
+  assert.ok(labeled("Sample: Couldn't check the connection"));
   assert.doesNotMatch(document.body.textContent, /Account connected/);
   app.requirements[0].accounts[0].signIn = "saved";
   await settle(() => window.dispatchEvent(new window.Event("focus")));
@@ -671,10 +675,10 @@ test("a stale inline connection response cannot overwrite the current URL", asyn
       : original(url, init);
   await render(h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/connect/con_sample)" }));
   await render(h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/connect/con_new)" }));
-  assert.ok(labeled("Sample: Sign-in expired"));
+  assert.ok(labeled("Sample: The sign-in expired"));
   setConnected();
   await settle(() => pending.resolve(Response.json({ kind: "connection", connection: old })));
-  assert.ok(labeled("Sample: Sign-in expired"));
+  assert.ok(labeled("Sample: The sign-in expired"));
   assert.doesNotMatch(document.body.textContent, /Account connected/);
   assert.equal(calls.find((call) => call.url === "/api/executor/resolve-link").signal.aborted, true);
 });
@@ -684,7 +688,7 @@ test("inline app card refreshes its confirmed account state after management clo
   handler = (url, init) =>
     url === "/api/executor/resolve-link" ? Response.json({ kind: "app", app }) : original(url, init);
   await render(h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/org/roka/apps/app_sample)" }));
-  await click(labeled("Sample: Sign in to connect it"));
+  await click(labeled("Sample: Sign in so your bot can use it"));
   setConnected();
   await settle(() => useApp.setState({ dialog: null }));
   assert.ok(labeled("Sample: Account connected"));
@@ -892,7 +896,7 @@ test("shelf Back and app-detail Back retain their separate catalog positions wit
 
 test("inline card shows the app logo, falls back through its site icon to the plug, and badges a confirmed account", async () => {
   const card = () => h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/connect/con_sample)" });
-  const logo = () => document.querySelector('button[aria-label^="Sample:"] img');
+  const logo = () => document.querySelector("[data-phase] img");
   const fail = async () =>
     act(async () => {
       logo().dispatchEvent(new window.Event("error"));
@@ -900,15 +904,15 @@ test("inline card shows the app logo, falls back through its site icon to the pl
     });
   app = { ...app, icon: "data:image/svg+xml;base64,PHN2Zy8+", domain: "sample.example" };
   await render(card());
-  assert.ok(labeled("Sample: Sign-in pending"));
+  assert.ok(labeled("Sample: Sign-in in progress in the other window"));
   assert.equal(logo().getAttribute("src"), "data:image/svg+xml;base64,PHN2Zy8+");
-  assert.equal(document.querySelector('button[aria-label^="Sample:"] [data-icon=plug]'), null);
-  assert.equal(document.querySelector('button[aria-label^="Sample:"] [data-icon=check]'), null);
+  assert.equal(document.querySelector("[data-phase] [data-icon=plug]"), null);
+  assert.equal(document.querySelector("[data-phase] [data-icon=check]"), null);
   await fail();
   assert.equal(logo().getAttribute("src"), "/api/site-icon?domain=sample.example");
   await fail();
   assert.equal(logo(), null);
-  assert.ok(document.querySelector('button[aria-label^="Sample:"] [data-icon=plug]'));
+  assert.ok(document.querySelector("[data-phase] [data-icon=plug]"));
   connection.status = "completed";
   setConnected();
   app = { ...app, domain: "sample.example" };
@@ -920,8 +924,5 @@ test("inline card shows the app logo, falls back through its site icon to the pl
   await render(card());
   assert.ok(labeled("Sample: Account connected"));
   assert.equal(logo().getAttribute("src"), "/api/site-icon?domain=sample.example");
-  assert.ok(
-    document.querySelector('button[aria-label^="Sample:"] [data-icon=check]'),
-    "confirmed state is a badge beside the logo",
-  );
+  assert.ok(document.querySelector("[data-phase] [data-icon=check]"), "confirmed state is a badge beside the logo");
 });

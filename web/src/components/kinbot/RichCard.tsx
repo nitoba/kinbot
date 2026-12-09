@@ -17,7 +17,6 @@ import {
 import { CheckIcon, CopyIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
-import "./rich.css";
 
 export type RichTone = "bot" | "warn";
 

@@ -3,7 +3,6 @@
 import { clsx } from "clsx";
 import { ShieldCheckIcon } from "../../icons";
 import { t } from "../../lib/i18n";
-import "./rich.css";
 
 export function RequestSeal({ className }: { className?: string }) {
   return (

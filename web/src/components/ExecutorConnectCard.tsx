@@ -120,7 +120,6 @@ export function ExecutorConnectCard({ url, name }: { url: string; name: string }
     <RowCard
       data-kin-trusted="" // #118: a sign-in card is drawn by Kinbot, a theme's CSS never reaches it
       data-phase={phase}
-      aria-label={`${name}: ${summary.text}`}
       tone="bot"
       tile={
         app ? (
@@ -152,6 +151,7 @@ export function ExecutorConnectCard({ url, name }: { url: string; name: string }
             )}
             <Pill
               onClick={open}
+              aria-label={`${name}: ${summary.text}`}
               className={
                 phase === "ready" || phase === "pending"
                   ? "rich-primary rich-row-action"

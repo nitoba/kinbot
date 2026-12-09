@@ -3,7 +3,6 @@
 // and a 1.5 px border in it; hover only darkens the border. The check draws itself in 160 ms (reduced motion: already drawn).
 import { clsx } from "clsx";
 import type { ElementType, ReactNode } from "react";
-import "./rich.css";
 
 /** The tick, drawn as a stroke so it can draw itself. */
 export function DrawnCheck({ size = 14, className }: { size?: number; className?: string }) {

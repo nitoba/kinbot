@@ -8,7 +8,6 @@ import { ChevronDownIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { IconTile, usePanelId } from "./RichCard";
-import "./rich.css";
 
 export function RowCard({
   tile,

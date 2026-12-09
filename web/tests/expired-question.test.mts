@@ -383,7 +383,7 @@ test("an expired request without options cannot start a follow-up", async () => 
 });
 
 test("request card controls meet the touch-target and reduced-motion rules", async () => {
-  const css = await readFile(new URL("../src/components/kinbot/rich.css", import.meta.url), "utf8");
+  const css = await readFile(new URL("../src/rich.css", import.meta.url), "utf8");
   const motion = await readFile(new URL("../src/motion.css", import.meta.url), "utf8");
   // 44 px: an answer row is never shorter, and the buttons and the small controls grow to it on a phone or a touch screen.
   assert.match(css, /\.rich-option \{[^}]*min-height: (4[4-9]|[5-9]\d)px/);

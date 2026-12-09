@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 import type { RuntimeRequest, TurnItem } from "./types";
 
 // These fields mirror T3's orchestrationV2 request contracts. TurnItem's

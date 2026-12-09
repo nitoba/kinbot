@@ -430,7 +430,14 @@ RUNNING="$(running_version || true)"
 # fork: a program that is not Kinbot (a Threebot, say) answering on the port is not "Kinbot already running": nothing is started to fight it for the
 # port. An earlier Kinbot answers with no `product` yet, so that is only said when no Kinbot was installed here before.
 running_product() { get "$APP_URL/api/health" | sed -n 's/.*"product" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
-if [ -n "$RUNNING" ] && [ -z "$HAD_KINBOT" ] && [ "$(running_product || true)" != kinbot ]; then
+# Anything else that takes a connection on the port is a stranger too: a raw TCP listener, or an HTTP server with no JSON health
+# (curl's 7 is "nothing listens"). With a Kinbot installed before, `kinbot up` decides: its service may be the one that holds it.
+listening() {
+  rc=0
+  if command -v curl >/dev/null 2>&1; then curl -s -o /dev/null --max-time 3 "$APP_URL/api/health" || rc=$?; [ "$rc" -ne 7 ]
+  else probe "$APP_URL/api/health"; fi
+}
+if [ -z "$HAD_KINBOT" ] && { { [ -n "$RUNNING" ] && [ "$(running_product || true)" != kinbot ]; } || { [ -z "$RUNNING" ] && listening; }; }; then
   die "a porta $PORT já está em uso por outro programa (um Threebot, talvez), e o Kinbot não vai disputar com ele. Escolha outra porta: PORT=$((PORT + 10)) em $HOME_DIR/.env, e rode o instalador de novo."
 fi
 # fork: a runtime asked for on purpose (--runtime, KINBOT_RUNTIME) that the running gateway is not on moves the service

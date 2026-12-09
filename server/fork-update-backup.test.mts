@@ -49,6 +49,21 @@ test("the backup is a whole copy of a database that is open and in WAL mode", ()
   db.close();
 });
 
+test("the backup works with the gateway stopped: a WAL database with no connection open and no -shm or -wal beside it", () => {
+  const { home, dbFile, db } = setup();
+  db.exec("INSERT INTO t VALUES (3)");
+  db.close(); // the last connection checkpoints and removes the -wal and -shm, as a stopped gateway leaves it
+  const dir = path.dirname(dbFile);
+  const sidecars = () => readdirSync(dir).filter((name) => name !== "kinbot.db");
+  assert.deepEqual(sidecars(), [], "the condition: no -shm and no -wal");
+  assert.equal(readFileSync(dbFile)[18], 2, "the condition: the file header still says WAL");
+  // The SQLite Bun uses on macOS can't open this read-only ("unable to open database file"). A read-only open where it works
+  // (Linux, Node) leaves a -shm and a -wal behind; a connection that can write removes them when it closes.
+  const backup = backupDatabase({ home, dbFile, from: "1.0.0" })!;
+  assert.deepEqual(rows(backup), [1, 2, 3]);
+  assert.deepEqual(sidecars(), [], "nothing was left beside the database");
+});
+
 test("no database yet is no backup, not an error", () => {
   const home = mkdtempSync(path.join(tmpdir(), "tb-backup-"));
   assert.equal(backupDatabase({ home, dbFile: path.join(home, "none.db"), from: "1.0.0" }), null);

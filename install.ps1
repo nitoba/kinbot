@@ -136,7 +136,11 @@ set KINBOT_HOME=$HomeDir
   $envFile = Join-Path $HomeDir ".env"
   if (Test-Path $envFile) { $found = Select-String -Path $envFile -Pattern '^\s*PORT\s*=\s*(\d+)' | Select-Object -First 1; if ($found) { $port = [int]$found.Matches[0].Groups[1].Value } }
   try { $answer = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 3 } catch { $answer = $null }
-  if ($answer -and $answer.product -ne "kinbot" -and -not $HadKinbot) {
+  # Anything else that takes a connection is a stranger too: a raw TCP listener, or an HTTP server with no JSON health.
+  $listening = $false
+  $client = New-Object System.Net.Sockets.TcpClient
+  try { $listening = $client.ConnectAsync("127.0.0.1", $port).Wait(800) -and $client.Connected } catch { $listening = $false } finally { $client.Dispose() }
+  if ((($answer -and $answer.product -ne "kinbot") -or (-not $answer -and $listening)) -and -not $HadKinbot) {
     Write-Host "Warning: port $port is already used by another program (a Threebot, maybe). Kinbot won't fight it for the port: put PORT=$($port + 10) in $envFile before you run ``kinbot up``."
   }
   Say "Next: run `kinbot up` to connect it to T3 Code and start it in the background." # fork

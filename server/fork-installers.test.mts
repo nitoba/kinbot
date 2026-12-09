@@ -84,7 +84,7 @@ case "$url" in
   */bun-install) if [ -f "$BUN_INSTALLER" ]; then emit < "$BUN_INSTALLER"; else exit 22; fi ;;
   */t3-install.sh) if [ -f "$T3_INSTALLER" ]; then emit < "$T3_INSTALLER"; else exit 22; fi ;;
   */.well-known/t3/environment) if [ -s "$T3_UP_FILE" ]; then emit < "$T3_UP_FILE"; elif [ -f "$T3_UP_FILE" ]; then echo '{}' | emit; else exit 7; fi ;;
-  */api/health) if [ -f "$HEALTH_FILE" ]; then emit < "$HEALTH_FILE"; else exit 7; fi ;;
+  */api/health) if [ -f "$HEALTH_FILE" ]; then emit < "$HEALTH_FILE"; elif [ -n "$LISTENER_EXIT" ]; then exit "$LISTENER_EXIT"; else exit 7; fi ;;
   *) echo "fake curl: no such address $url" >&2; exit 22 ;;
 esac
 `;
@@ -169,6 +169,8 @@ type Machine = {
   gateway?: string | false;
   /** The gateway that answers is another program's (a Threebot), not an earlier Kinbot. */
   stranger?: boolean;
+  /** Something with no JSON health holds the port: the exit curl gives for its /api/health (22 a 404, 52 a raw socket that hangs up). */
+  listener?: number;
   /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: Linux on x86_64, whatever runs the tests. */
   darwin?: false | { arch: "arm64" | "x86_64"; translated?: boolean };
   /** `sha256sum` is on PATH. Without it the installer asks `shasum`, which is the one macOS has (here a logged fake). Default: yes. */
@@ -189,6 +191,7 @@ function machine({
   browser = false,
   gateway = false,
   stranger = false,
+  listener,
   darwin = false,
   sha256sum = true,
 }: Machine = {}) {
@@ -316,6 +319,7 @@ function machine({
         CALLS_FILE: calls,
         T3_UP_FILE: t3Up,
         HEALTH_FILE: healthFile,
+        ...(listener ? { LISTENER_EXIT: String(listener) } : {}),
         BUN_INSTALLER: bunInstaller ? path.join(root, "bun-installer.sh") : path.join(root, "none"),
         T3_INSTALLER: path.join(root, "t3-installer.sh"),
         ...(browser ? { DISPLAY: ":0" } : {}),
@@ -1769,6 +1773,28 @@ test(
       gateway: "0.1.36",
       stranger: true,
     });
+
+    for (const [what, exit] of [
+      ["a raw TCP listener", 52],
+      ["an HTTP server that 404s", 22],
+    ] as const) {
+      test(
+        `another program holding Kinbot's port with no JSON health (${what}) stops the install before \`kinbot up\``,
+        posix,
+        (context) => {
+          const box = machine({ bun: false, t3Running: false, t3Cli: false, loginctl: "off", listener: exit });
+          if (!box.hasNode || !real("bun")) return context.skip("needs node and bun on PATH");
+          const result = box.run();
+          assert.notEqual(result.status, 0, result.stdout);
+          assert.match(result.stderr + result.stdout, /a porta 3780 já está em uso por outro programa/);
+          assert.equal(
+            box.log().some((line) => line.startsWith("kinbot ")),
+            false,
+            "`kinbot up` never ran",
+          );
+        },
+      );
+    }
     if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
     const result = m.run();
     assert.notEqual(result.status, 0, result.stdout);

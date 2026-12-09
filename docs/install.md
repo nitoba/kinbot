@@ -147,6 +147,6 @@ If the terminal says `kinbot: command not found`, type `~/.local/bin/kinbot` in 
 | **Firefox can't install apps on Linux** | Kinbot works the same in a Firefox tab. For the app window, open <http://127.0.0.1:3780> in Chromium, Chrome, Edge or Brave and install it there. |
 | **Notifications are blocked** | Allow notifications for Kinbot in your browser's site settings, then click **Turn on notifications** again. |
 | Brave says it has no push service | In Brave, open **Settings › Privacy** and turn on **Use Google services for push messaging**. Or use Chrome or Edge. |
-| The installer says the app doesn't answer on port 3780 | Another program uses that port. Type `kinbot up --port 3790` and then `kinbot service restart`, and open <http://127.0.0.1:3790>. Updates keep the new port. |
+| The installer says port 3780 is already used by another program | Nothing was installed or started. Type `kinbot up --port 3790`, and open <http://127.0.0.1:3790>. Updates keep the new port. |
 
 Something else? `kinbot doctor` says what is wrong in plain words, `kinbot status` shows what runs, and the log is `~/.kinbot/logs/gateway.log`. Report it on the [Kinbot issues](https://github.com/nitoba/kinbot/issues) page with the installer's last lines and the end of the log.

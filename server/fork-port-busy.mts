@@ -15,3 +15,25 @@ export function portBusyMessage(port: number, home: string): string {
 /** Whether a listen error is "something else holds the port". */
 export const isPortBusy = (error: unknown): boolean =>
   (error as NodeJS.ErrnoException | undefined)?.code === "EADDRINUSE";
+
+/**
+ * Whether a program that isn't this Kinbot holds the port, before `kinbot up` installs or enables anything. Ours is a gateway
+ * that says `product: kinbot`, or anything on the port while our installed service runs: an earlier Kinbot answers with no
+ * `product`. Any other listener is a stranger, an HTTP server that 404s or a raw TCP one included.
+ */
+export async function strangerOnPort({
+  health,
+  listening,
+  serviceRunning,
+}: {
+  /** The answer to GET /api/health, or null when there is no JSON 200. */
+  health: () => Promise<{ product?: string } | null>;
+  /** Whether something accepts a TCP connection on the port. */
+  listening: () => Promise<boolean>;
+  serviceRunning: () => Promise<boolean>;
+}): Promise<boolean> {
+  const answer = await health();
+  if (answer?.product === "kinbot") return false;
+  if (!answer && !(await listening())) return false;
+  return !(await serviceRunning());
+}

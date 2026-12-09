@@ -23,6 +23,7 @@
 @import "./fork-router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
 @import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
+@import "./fork-skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first

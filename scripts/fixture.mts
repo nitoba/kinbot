@@ -21,6 +21,7 @@ import { seedDidFiles } from './fork-fixture-did.mts'; // fork (#64): the files 
 import { seedRoomDiscussions } from './fixture-room-discussions.mts'; // fork
 import { BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { bwrapInvocation, bwrapStatus } from './fork-sandbox.mts'; // fork
+import { startSkillsFixture, type SkillsFixture } from './fork-fixture-skills.mts'; // fork (#120)
 import { testBinary } from '../server/fork-memory-testbin.mts'; // fork (#112): the memory scenario runs the real ai-memory
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
@@ -178,7 +179,7 @@ async function seed(root: string, scenario = 'basic') {
     await mkdir(dir, { recursive: true });
     await writeFile(path.join(dir, 'bot.json'), JSON.stringify({ ...sample,
       label: landing ? '' : 'Disposable local sample', projectId: `project-${sample.slug}`, mainThreadId: `thread-${sample.slug}`,
-      createdAt: STAMP, model: MODEL, notifications: scenario === 'routines', // fork: the routines scenario has them on, so a missed run's push is observable (#58)
+      createdAt: STAMP, model: (sample as { model?: typeof MODEL }).model ?? MODEL, notifications: scenario === 'routines', // fork: the routines scenario has them on, so a missed run's push is observable (#58)
     }, null, 2) + '\n');
   }
   if (Object.keys(accessLevels).length) await writeFile(path.join(root, 'bots/.botapp/access-levels.json'), JSON.stringify(accessLevels) + '\n'); // fork
@@ -257,6 +258,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
   let fake: Awaited<ReturnType<typeof startFakeT3>> | undefined;
   let executor: Awaited<ReturnType<typeof startFakeExecutor>> | undefined;
   let executorEnv: Record<string, string> | undefined; // fork: connectors
+  let skills: SkillsFixture | undefined; // fork (#120): the skills scenario's mirror of GitHub and fake skills.sh
   let child: ChildProcessByStdio<null, Readable, Readable> | undefined;
   let closed = false;
   let logs = '';
@@ -271,6 +273,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     get gatewayPid() { return child?.pid; },
     get t3Port() { return fake?.port; },
     get executorUrl() { return executor?.origin ?? null; },
+    get skills() { return skills; }, // fork (#120)
     get logs() { return logs; },
     async request(route: string, method = 'GET', body?: unknown) {
       const response = await fetch(fixture.url + route, { method, signal: AbortSignal.timeout(5000),
@@ -280,7 +283,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv, git: scenario === 'adopt' || scenario === 'connectors', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}), ...(memoryBin ? { memoryBin } : {}) });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv: { ...executorEnv, ...skills?.env }, git: scenario === 'adopt' || scenario === 'connectors' || scenario === 'skills', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}), ...(memoryBin ? { memoryBin } : {}) });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {
@@ -323,12 +326,14 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
       await stopChild(child);
       await fake?.close();
       await executor?.close();
+      await skills?.close();
       await rm(root, { recursive: true, force: true });
     },
   };
   try {
     await seed(root, scenario);
     if (scenario === 'executor') executor = await startFakeExecutor();
+    if (scenario === 'skills') skills = await startSkillsFixture(root); // fork (#120)
     // fork: connectors (Settings › Connectors): a fake Executor Cloud over https with its own certificate, and nothing set up,
     // so a person pastes the token (fixture-only) in the page. The gateway trusts only that certificate for it.
     if (scenario === 'connectors') {
@@ -513,6 +518,8 @@ async function main() {
   console.log(`Local URL: ${fixture.url}\nFixture directory: ${fixture.root}\nReal gateway PID: ${fixture.gatewayPid}\nFake T3: http://127.0.0.1:${fixture.t3Port}`);
   console.log(`Isolation: ${fixture.isolation}${fixture.isolation === 'macos-sandbox' || fixture.isolation === 'linux-sandbox' ? ' (real durable Vault writes supported)' : fixture.isolation === 'none' ? ' (no filesystem or process limit: Bun has no permission model and no sandbox here)' : ' (Vault writes unavailable: Node forbids fsync)'}`); // fork
   console.log('Generic disposable data only. No real T3, inference, or device integration.');
+  if (scenario === 'skills') console.log(`Scenario: skills. Atlas, Finanças, Dev (on Codex), Saúde (on another machine) and Pesquisa. A mirror of GitHub on disk and a fake skills.sh at ${fixture.skills!.origin}; GET /fixture/mode?mode=ok|down|offline changes how it answers, and /fixture/advance?repo=anthropics/skills&skill=xlsx moves a repository on by one commit. Settings → Bots → Skills.`);
+
   if (scenario === 'browser') console.log('Scenario: browser. Alpha is using the browser: a run with a navigate, a snapshot, clicks, typed text, scrolls and a click still running, over a fake T3 browser (two tabs) and a fake preview stream (frames paced by acks, a cursor, control). Drive it: POST /fixture/browser/state on the fake T3 ({"op":"dialog"|"holder"|"scope"|"closeTab"|"endRun"|...}); read what it received: GET /fixture/browser.');
   if (scenario === 'health') console.log('Scenario: health. The providers scenario\'s providers on a machine whose T3 database is 6 GB with a 300 MB log, whose `claude` is in ~/.bun/bin (not on the gateway\'s PATH), and whose limits are low enough that Kinbot\'s data and memory are past a warning and the disk is past its red line. Open Health, or Needs you.');
   if (scenario === 'approval-rules') console.log('Scenario: approval-rules. The needs-you scenario at three access levels (Alpha asks first, Beta has Full access, Gamma follows the default) plus: a Full access bot asking to rm -rf (add a Never rule for `rm -rf` and the gateway declines it), a request with four minutes left, a request three days old, one that can\'t be answered any more, and a helper\'s question its own bot answers. Rules: POST /api/bots/:slug/approval-rules.');

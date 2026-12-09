@@ -1,0 +1,267 @@
+// fork (#120): the skills store as the app sees it: the gateway's routes (server/fork-skills-routes.mts), their shapes,
+// and the few words the screens share ("48k installs", "4 days ago", the five steps of an add).
+
+export type Hit = {
+  repo: string;
+  skill: string;
+  installs: number;
+  official: boolean;
+  description: string | null;
+  scripts: number | null;
+};
+export type SearchOutcome = { hits: Hit[]; stale: { at: string; why: "offline" | "down" } | null };
+/** The store can't be reached and has nothing saved: `offline` (no internet) or `down` (skills.sh isn't answering). */
+export type StoreFailure = "offline" | "down" | "other";
+
+export type Audit = {
+  verdict: "passed" | "low" | "medium" | "high" | "pending";
+  partners: { name: string; risk: string }[];
+  analyzedAt: string | null;
+};
+
+export type Runs = {
+  scripts: { count: number; language: string | null; examples: string[]; names: string[] };
+  hooks: boolean;
+  allowedTools: string | null;
+  network: boolean;
+};
+
+export type Detail = {
+  repo: string;
+  skill: string;
+  sha: string;
+  shortSha: string;
+  committedAt: string | null;
+  description: string;
+  official: boolean;
+  installs: number | null;
+  license: string | null;
+  readme: string;
+  files: { path: string; size: number }[];
+  filesTruncated: boolean;
+  runs: Runs;
+  audit: Audit | null;
+};
+
+export type WhereBot = {
+  slug: string;
+  remote: boolean;
+  driver: "claude" | "codex" | "other";
+  has: boolean;
+  commit: string | null;
+  upToDate: boolean;
+};
+
+export type StepName = "fetched" | "checked" | "copying" | "recording" | "telling";
+export type StepState = "waiting" | "active" | "done" | "failed";
+export type BotOutcome = {
+  slug: string;
+  state: "waiting" | "active" | "added" | "failed" | "skipped";
+  message: string | null;
+  folders: string[];
+};
+export type Job = {
+  id: string;
+  repo: string;
+  skill: string;
+  sha: string;
+  status: "running" | "done" | "failed" | "cancelled";
+  steps: Record<StepName, StepState>;
+  at: number;
+  bots: BotOutcome[];
+  error: string | null;
+};
+
+export type InstalledSkill = {
+  name: string;
+  description: string;
+  origin: "store" | "hand";
+  modified: boolean;
+  repo: string | null;
+  commit: string | null;
+  folders: string[];
+  /** The tools its header pre-approves, or null. */
+  allowedTools?: string | null;
+  /** The bot has a "Never" rule, made after this skill was added, that these pre-approved tools go around. */
+  bypassesNever?: boolean;
+};
+export type SkillUpdate = { name: string; to: string; toShort: string };
+export type FileChange = {
+  path: string;
+  change: "added" | "removed" | "changed";
+  added: number;
+  removed: number;
+  script: boolean;
+};
+export type Diff = {
+  from: string | null;
+  to: string | null;
+  shortFrom: string | null;
+  shortTo: string | null;
+  files: FileChange[];
+  notes: string[];
+  audit: Audit | null;
+};
+
+export type Confirmation = { kind: "codex" | "risk" | "permissions"; slug?: string; verdict?: string };
+export class StoreError extends Error {
+  status: number;
+  code: string | null;
+  reasons: Confirmation[];
+  constructor(message: string, status: number, code: string | null, reasons: Confirmation[] = []) {
+    super(message);
+    this.status = status;
+    this.code = code;
+    this.reasons = reasons;
+  }
+}
+
+async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, { ...init, headers: init.body ? { "content-type": "application/json" } : undefined });
+  } catch (error) {
+    if ((error as { name?: string })?.name === "AbortError") throw error;
+    throw new StoreError("Couldn't reach Kinbot.", 0, "offline");
+  }
+  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string; reasons?: Confirmation[] };
+  if (!response.ok)
+    throw new StoreError(
+      body.error ?? `HTTP ${response.status}`,
+      response.status,
+      typeof body.code === "string" ? body.code : null,
+      Array.isArray(body.reasons) ? body.reasons : [],
+    );
+  return body as T;
+}
+
+const q = (params: Record<string, string | undefined>) =>
+  Object.entries(params)
+    .filter(([, value]) => value)
+    .map(([key, value]) => `${key}=${encodeURIComponent(value!)}`)
+    .join("&");
+
+export const searchStore = (
+  params: { q: string; tab: "popular" | "official"; category: string },
+  signal?: AbortSignal,
+) =>
+  call<SearchOutcome>(`/api/skills/search?${q({ q: params.q, tab: params.tab, category: params.category })}`, {
+    signal,
+  });
+export const getDetail = (repo: string, skill: string, sha?: string) =>
+  call<Detail>(`/api/skills/detail?${q({ repo, skill, sha })}`);
+export const getRepoSkills = (link: string) =>
+  call<{ repo: string; sha: string; skill: string | null; skills: { name: string; description: string }[] }>(
+    `/api/skills/repo?${q({ link })}`,
+  );
+export const getWhere = (repo: string, skill: string, sha: string) =>
+  call<{ bots: WhereBot[] }>(`/api/skills/where?${q({ repo, skill, sha })}`).then((answer) => answer.bots);
+export const startInstall = (body: { repo: string; skill: string; sha: string; bots: string[]; confirm?: boolean }) =>
+  call<{ job: Job }>("/api/skills/install", { method: "POST", body: JSON.stringify(body) }).then(
+    (answer) => answer.job,
+  );
+export const getJob = (id: string) =>
+  call<{ job: Job }>(`/api/skills/jobs/${encodeURIComponent(id)}`).then((answer) => answer.job);
+export const cancelJob = (id: string) =>
+  call<{ cancelled: boolean }>(`/api/skills/jobs/${encodeURIComponent(id)}/cancel`, { method: "POST" });
+const bot = (slug: string) => `/api/bots/${encodeURIComponent(slug)}/skills`;
+export const getInstalled = (slug: string) =>
+  call<{ skills: InstalledSkill[] }>(bot(slug)).then((answer) => answer.skills);
+export const getUpdates = (slug: string) =>
+  call<{ updates: SkillUpdate[] }>(`${bot(slug)}/updates`).then((answer) => answer.updates);
+export const getDiff = (slug: string, name: string, to?: string) =>
+  call<Diff>(`${bot(slug)}/${encodeURIComponent(name)}/diff${to ? `?to=${to}` : ""}`);
+export const removeInstalled = (slug: string, name: string) =>
+  call<{ removed: boolean }>(`${bot(slug)}/${encodeURIComponent(name)}`, { method: "DELETE" });
+
+/** `48k`, `1.2k`, `9.8k`, `312`: a card's installs, short. */
+export function compactInstalls(count: number): string {
+  if (count < 1000) return String(count);
+  const value = count < 10_000 ? Math.round(count / 100) / 10 : Math.round(count / 1000);
+  if (count >= 1_000_000) return `${Math.round(count / 100_000) / 10}M`;
+  return `${value}k`;
+}
+
+/** `4 days ago`, `2 hours ago`, `just now`: in the browser's language. */
+export function agoText(iso: string | null | undefined, now = Date.now()): string | null {
+  const then = iso ? Date.parse(iso) : NaN;
+  if (!Number.isFinite(then)) return null;
+  const seconds = Math.round((then - now) / 1000);
+  if (Math.abs(seconds) < 60) return "just now";
+  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  for (const [unit, size] of [
+    ["year", 31_536_000],
+    ["month", 2_592_000],
+    ["day", 86_400],
+    ["hour", 3600],
+    ["minute", 60],
+  ] as const) {
+    if (Math.abs(seconds) >= size) return formatter.format(Math.round(seconds / size), unit);
+  }
+  return "just now";
+}
+
+/** The clock time an old answer was saved ("10:12"), in the browser's locale. */
+export const clockOf = (iso: string) =>
+  new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+
+export const VERDICT_WORDS: Record<Audit["verdict"], string> = {
+  passed: "Passed",
+  low: "Low risk",
+  medium: "Medium risk",
+  high: "High risk",
+  pending: "Not checked yet",
+};
+
+/** The five steps of an add, in a person's words, each with the line of detail the design shows under it. */
+export function stepsOf(
+  job: Job,
+  view: { botName: string; repo: string; shortSha: string; files: number | null; folders: string[] },
+) {
+  const own = view.folders.length ? view.folders.join(" · ") : ".claude/skills · .agents/skills";
+  return [
+    { id: "fetched" as const, title: "Fetched from GitHub", detail: `${view.repo} @ ${view.shortSha}` },
+    {
+      id: "checked" as const,
+      title: "Checked",
+      detail: `no links, no duplicates${view.files ? `, ${view.files} files` : ""}`,
+    },
+    { id: "copying" as const, title: `Copying into ${view.botName}'s folders`, detail: own },
+    { id: "recording" as const, title: "Recording it", detail: "skills-lock.json" },
+    {
+      id: "telling" as const,
+      title: "Telling T3 about it",
+      detail: `so ${view.botName} can use it in the next message`,
+    },
+  ].map((step) => ({ ...step, state: job.steps[step.id] }));
+}
+
+/** A skill's name as an icon: the few the design shows, then a plain puzzle piece. */
+export function iconKey(
+  name: string,
+): "file" | "table" | "palette" | "mail" | "bulb" | "money" | "code" | "globe" | "pen" | "puzzle" {
+  const n = name.toLowerCase();
+  if (/pdf|doc|word|report|markdown|text/.test(n)) return "file";
+  if (/xls|sheet|table|csv|excel|data/.test(n)) return "table";
+  if (/design|frontend|ui|css|art|canvas|theme/.test(n)) return "palette";
+  if (/mail|inbox|triage|gmail/.test(n)) return "mail";
+  if (/brain|idea|plan|think|research/.test(n)) return "bulb";
+  if (/nfse|invoice|finance|tax|nota|fiscal|money|budget/.test(n)) return "money";
+  if (/code|git|test|debug|review|dev|build/.test(n)) return "code";
+  if (/web|browser|http|site|scrape|search/.test(n)) return "globe";
+  if (/write|blog|copy|edit|slide|ppt/.test(n)) return "pen";
+  return "puzzle";
+}
+
+/** What the failure of a search means to a person, from the gateway's answer. */
+export function failureOf(error: unknown): StoreFailure {
+  const code = (error as { code?: string | null })?.code;
+  return code === "offline" ? "offline" : code === "down" ? "down" : "other";
+}
+
+/** A link that opens a prefilled issue for a skill that couldn't be added: only what the person already saw, nothing of their machine. */
+export function reportUrl(skill: string, repo: string, sha: string, message: string): string {
+  const title = `Skills store: couldn't add "${skill}"`;
+  const body = `Skill: ${skill}\nSource: ${repo}\nCommit: ${sha}\n\nWhat Kinbot said: ${message}\n`;
+  return `https://github.com/nitoba/kinbot/issues/new?${q({ title, body })}`;
+}

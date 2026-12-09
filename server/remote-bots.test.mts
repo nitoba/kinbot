@@ -5,6 +5,7 @@ import {
   adoptRemoteProject, createRemoteBotOnEnvironment, hostMachine, listRemoteAdoptableProjects, remoteHosts, takenProjects, threadChoices,
   type RemotePool,
 } from "./remote-bots.mts";
+import { realT3 } from "../scripts/t3-methods.mts";
 
 const machine = (environmentId: string, over: Partial<Machine> = {}): Machine => ({
   environmentId, label: environmentId.toUpperCase(), local: false, status: "online", lastSeenAt: null, t3Version: "0.2.0",
@@ -19,17 +20,14 @@ const MACHINES: Machine[] = [
 ];
 
 type Shell = { projects?: any[]; threads?: any[] } | "throw";
-/** A pool of fake machines, each answering its own shell snapshot and recording every call. */
+/** A pool of fake machines, each streaming its own shell as T3 does and recording every call; it refuses methods T3 doesn't have. */
 function fakePool(shells: Record<string, Shell>, { http }: { http?: Record<string, any> } = {}) {
   const calls: Array<{ environmentId: string | null | undefined; tag: string; payload: any }> = [];
-  const pool: RemotePool = {
+  const cancelled: string[] = [];
+  const pool: RemotePool = realT3({
     call: async <T,>(environmentId: string | null | undefined, tag: string, payload: object = {}) => {
       calls.push({ environmentId, tag, payload });
       const shell = shells[environmentId ?? "local"];
-      if (tag === "orchestration.getShellSnapshot") {
-        if (!shell || shell === "throw") throw new Error("unreachable");
-        return shell as T;
-      }
       if (tag === "orchestration.getThreadProjection") {
         const thread = shell && shell !== "throw" ? shell.threads?.find((t) => t.id === (payload as any).threadId) : null;
         if (!thread) throw new Error("ProjectionStoreThreadNotFoundError");
@@ -38,6 +36,14 @@ function fakePool(shells: Record<string, Shell>, { http }: { http?: Record<strin
       if (tag === "projects.mutate" || tag === "orchestration.launchThread") return {} as T;
       throw new Error(`unexpected ${tag}`);
     },
+    stream: async (environmentId: string | null | undefined, tag: string, payload: object, onItem: (item: any) => void) => {
+      calls.push({ environmentId, tag, payload });
+      const shell = shells[environmentId ?? "local"];
+      if (tag !== "orchestration.subscribeShell") throw new Error(`unexpected ${tag}`);
+      if (!shell || shell === "throw") throw new Error("unreachable");
+      queueMicrotask(() => onItem({ kind: "snapshot", snapshot: shell }));
+      return { done: new Promise(() => {}), cancel: () => void cancelled.push(environmentId ?? "local") };
+    },
     ...(http ? {
       http: async <T,>(environmentId: string | null | undefined, route: string) => {
         calls.push({ environmentId, tag: `http ${route}`, payload: null });
@@ -45,8 +51,8 @@ function fakePool(shells: Record<string, Shell>, { http }: { http?: Record<strin
         return http[environmentId!] as T;
       },
     } : {}),
-  };
-  return { pool, calls };
+  }, 1);
+  return { pool, calls, cancelled };
 }
 
 test("remoteHosts and hostMachine accept only online, directly paired machines", () => {
@@ -114,6 +120,16 @@ test("listRemoteAdoptableProjects queries every online direct machine and tags p
   assert.deepEqual(errors, []);
   const asked = new Set(calls.map((c) => c.environmentId));
   for (const skipped of ["env-local", "env-asleep", "env-linked", "local"]) assert.equal(asked.has(skipped), false, `${skipped} isn't asked`);
+});
+
+test("a machine's shell is the first snapshot of orchestration.subscribeShell, and the stream is closed after it (#190)", async () => {
+  const { pool, calls, cancelled } = fakePool({ "env-nas": { projects: [{ id: "p1", workspaceRoot: "/srv/a" }], threads: [] } });
+  const projects = await listRemoteAdoptableProjects({ machines: MACHINES, pool, existingAdopted: [] });
+  assert.deepEqual(projects.map((p) => p.id), ["p1"]);
+  assert.deepEqual(calls.filter((c) => c.environmentId === "env-nas").map((c) => [c.tag, c.payload]), [["orchestration.subscribeShell", {}]]);
+  assert.deepEqual(cancelled, ["env-nas"]);
+  // The fake answers only what T3 Code has: the method this used to call is refused, as T3 refuses it.
+  await assert.rejects(pool.call("env-nas", "orchestration.getShellSnapshot", {}), /Unknown RPC method: orchestration\.getShellSnapshot/);
 });
 
 test("one machine that doesn't answer only drops its own projects", async () => {

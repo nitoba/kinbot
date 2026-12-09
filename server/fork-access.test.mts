@@ -18,6 +18,7 @@ import {
 } from "./fork-access.mts";
 import type { ApprovalRule } from "../shared/fork-approval-rules.mts";
 import { createAccessRoutes } from "./fork-access-routes.mts";
+import { realT3 } from "../scripts/t3-methods.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 import { deliverBrief, launchMain } from "./provisioner.mts";
 import { createRoomEngine } from "./room-turn.mts";
@@ -75,7 +76,9 @@ test("a bot that writes accessLevel into its own bot.json gets no access from it
   assert.equal((await shown()).accessLevel, undefined, "with no saved level the bot's own value is not read");
   const mode = await (async () => {
     const launches: Array<{ runtimeMode: string }> = [];
-    const client = { call: async (_tag: string, payload: { runtimeMode: string }) => void launches.push(payload) };
+    const client = realT3({
+      call: async (_tag: string, payload: { runtimeMode: string }) => void launches.push(payload),
+    });
     await launchMain(client as never, await shown(), { autoReview: true }, null, async () => ({}) as never);
     return launches[0].runtimeMode;
   })();
@@ -92,7 +95,7 @@ test("withLevel and withoutLevel drop only the level", () => {
   assert.deepEqual(withoutLevel({ name: "A" }), { name: "A" });
 });
 
-const projection = (runtimeMode: string) => ({ call: async () => ({ thread: { runtimeMode } }) });
+const projection = (runtimeMode: string) => realT3({ call: async () => ({ thread: { runtimeMode } }) });
 
 test("a room thread follows the bot's level, else the global default, never the main thread's mode", async () => {
   const settings = { model: "inherit" } as never;
@@ -122,9 +125,9 @@ test("a room thread follows the bot's level, else the global default, never the 
 
 test("a bot's main thread launches with its own level, and with the global setting without one", async () => {
   const launches: Array<{ runtimeMode: string }> = [];
-  const client = {
+  const client = realT3({
     call: async (_tag: string, payload: { runtimeMode: string }) => void launches.push(payload),
-  } as never;
+  }) as never;
   const bot = { slug: "a", name: "A", projectId: "p" } as never;
   await launchMain(
     client,
@@ -826,14 +829,14 @@ test("Full access needs the gateway's confirmation when the bot isn't there yet"
 // What a send does: the order of the commands a fake T3 sees.
 /** The bot as the provisioner sees it, and a client whose launch and dispatch land in the world's fake T3. */
 function briefWorld(w: Awaited<ReturnType<typeof world>>) {
-  const client = {
+  const client = realT3({
     call: async (tag: string, payload: { threadId: string; projectId: string; runtimeMode: string }) => {
       if (tag === "orchestration.launchThread") {
         w.threads.push({ id: payload.threadId, projectId: payload.projectId, runtimeMode: payload.runtimeMode });
       }
     },
     dispatch: w.t3,
-  } as never;
+  }) as never;
   const bot = { slug: "alpha", name: "Alpha", projectId: "project-alpha", brief: "Say hi", accessLevel: "full-access" };
   return { client, bot: bot as never };
 }
@@ -994,7 +997,7 @@ async function roomWorld(t: TestContext, ensure: (slug: string, threadId: string
   /** What a fake T3 saw, in order: `ensure:` when a mode write started, `acknowledged:` when T3 answered it. */
   const seen: string[] = [];
   const messages = new Map<string, string>();
-  const rpc = {
+  const rpc = realT3({
     // A thread that was sent a message has answered it by the time anyone asks.
     call: async (_tag: string, { threadId }: { threadId: string }) => {
       const messageId = messages.get(threadId);
@@ -1019,7 +1022,7 @@ async function roomWorld(t: TestContext, ensure: (slug: string, threadId: string
       seen.push(`${command.type}:${command.threadId}`);
       if (command.type === "message.dispatch") messages.set(command.threadId!, command.messageId!);
     },
-  };
+  });
   const engine = createRoomEngine({
     rooms,
     rpc,
@@ -1081,7 +1084,7 @@ test("a room dispatch slower than the access call limit still records the reply"
   const w = await world(t, { callTimeoutMs: 25 });
   await w.store.set("alpha", "ask-first");
   const answered = new Map<string, string>();
-  const rpc = {
+  const rpc = realT3({
     call: async (_tag: string, { threadId }: { threadId: string }) => {
       const messageId = answered.get(threadId);
       return messageId
@@ -1109,7 +1112,7 @@ test("a room dispatch slower than the access call limit still records the reply"
       }
       await w.t3(command);
     },
-  };
+  });
   const engine = createRoomEngine({
     rooms: w.rooms,
     rpc,
@@ -1139,7 +1142,7 @@ test("a room send T3 takes late holds the bot's queue only for the access limit,
   let answer!: () => void;
   const answered = new Promise<void>((resolve) => (answer = resolve));
   let waiting = false;
-  const rpc = {
+  const rpc = realT3({
     call: async () => ({ thread: { runtimeMode: "approval-required" }, runs: [], turnItems: [] }),
     dispatch: async (command: { type: string; threadId?: string }) => {
       // T3 takes the message to alpha's room thread only once the test lets it.
@@ -1149,7 +1152,7 @@ test("a room send T3 takes late holds the bot's queue only for the access limit,
       }
       await w.t3(command);
     },
-  };
+  });
   const engine = createRoomEngine({
     rooms: w.rooms,
     rpc,
@@ -1230,11 +1233,11 @@ test("a reset that keeps the room's threads puts each member at its bot's saved 
   const routes = createRoomRoutes({
     rooms,
     engine: { isBusy: () => false, stop: async () => true } as never,
-    rpc: {
+    rpc: realT3({
       call: async (tag: string) =>
         tag === "orchestration.getThreadProjection" ? { thread: { runtimeMode: "auto" } } : {},
       dispatch: async (command: { type: string }) => void seen.push(command.type),
-    },
+    }),
     bots: async () => roster,
     launch: async () => ({ runtimeMode: "auto" }),
     freshContext: async () => true,
@@ -1280,7 +1283,7 @@ test("every server send finishes inside its queue turn: none waits for its own b
   assert.equal(w.sent.length, 1);
 
   const answered = new Map<string, string>();
-  const rpc = {
+  const rpc = realT3({
     call: async (_tag: string, { threadId }: { threadId: string }) => {
       const messageId = answered.get(threadId);
       return messageId
@@ -1305,7 +1308,7 @@ test("every server send finishes inside its queue turn: none waits for its own b
       await w.t3(command);
       if (command.type === "message.dispatch") answered.set(command.threadId!, command.messageId!);
     },
-  };
+  });
   await w.store.set("alpha", "ask-first");
   const engine = createRoomEngine({
     rooms: w.rooms,

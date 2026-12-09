@@ -3130,7 +3130,10 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     localId,
     dispatchOnTarget: (cmd) => targetAdapter.dispatch(cmd),
     findOrCreateProject: async (workspaceRoot, title) => {
-      const snap = await targetAdapter.getShellSnapshot(false).catch(() => ({ projects: [] }));
+      // No answer must stop the failover: read as "no projects", it would make a second project for the same folder.
+      const snap = await targetAdapter.getShellSnapshot(false).catch((error) => {
+        throw Object.assign(new Error(`Couldn't read the projects on ${target.label}: ${error?.message ?? error}`), { status: 502 });
+      });
       const existing = (snap.projects ?? []).find((p) => p.workspaceRoot === workspaceRoot && !p.archivedAt);
       if (existing) return existing.id;
       const projectId = randomUUID();

@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { DEFAULT_SETTINGS, createRooms, validateMembers, type RoomSettings } from "./rooms.mts";
 import { launchRoomThread, resolveMemberLaunch, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
+import { realT3 } from "../scripts/t3-methods.mts";
 
 const roster = [
   { slug: "alpha", name: "Alpha" },
@@ -29,6 +30,7 @@ function fakeRpc(projection: unknown = { thread: { runtimeMode: "auto", modelSel
       throw new Error(`unexpected ${tag}`);
     },
   };
+  realT3(rpc);
   return { rpc, calls };
 }
 

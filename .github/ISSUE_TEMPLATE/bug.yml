@@ -1,5 +1,5 @@
 name: Bug
-description: Something in Threebot doesn't work as it should.
+description: Something in Kinbot doesn't work as it should.
 labels: [bug]
 body:
   - type: textarea
@@ -16,4 +16,4 @@ body:
     id: versions
     attributes:
       label: Versions
-      description: Threebot version (Settings → Updates), T3 Code version, OS.
+      description: Kinbot version (Settings → Updates), T3 Code version, OS.

@@ -3,7 +3,7 @@
 CREATE TABLE IF NOT EXISTS pings (
   day TEXT NOT NULL,              -- UTC day the ping arrived, YYYY-MM-DD
   install_id TEXT NOT NULL,       -- random UUID made by the install, resettable by the user
-  threebot TEXT NOT NULL,
+  kinbot TEXT NOT NULL,
   t3code TEXT,
   node TEXT NOT NULL,
   os TEXT NOT NULL,

@@ -51,7 +51,7 @@ export function personalProfile(home: string) {
   return existsSync(file) ? { ...primary, ...profileStyle(JSON.parse(readFileSync(file, "utf8"))) } : primary;
 }
 const profileHome = (home: string, id: string) => path.join(home, "profiles", id);
-const profileHost = (id: string) => `${id}.threebot.localhost`;
+const profileHost = (id: string) => `${id}.kinbot.localhost`;
 export const profileUrl = (p: { id: string; port: number }) => `http://${p.id === primary.id ? "127.0.0.1" : profileHost(p.id)}:${p.port}`;
 
 /** Where the default profile's T3 Code leaves secret-card values, as the gateway works it out. */
@@ -742,7 +742,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
   const stopping = new Map<string, Promise<void>>();
   let stopped = false;
   const gateway = fileURLToPath(new URL("./gateway.mjs", import.meta.url));
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|TZ|TMP(DIR)?|TEMP|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|XDG_RUNTIME_DIR|NODE_EXTRA_CA_CERTS|THREEBOT_SANDBOX_.*|THREEBOT_TELEMETRY|DO_NOT_TRACK)$/i.test(key)));
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|TZ|TMP(DIR)?|TEMP|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|XDG_RUNTIME_DIR|NODE_EXTRA_CA_CERTS|KINBOT_SANDBOX_.*|KINBOT_TELEMETRY|DO_NOT_TRACK)$/i.test(key)));
   const wanted = (entry: Entry) => !stopped && running.get(entry.profile.id) === entry;
   const currentToken = (id: string) => { try { return readFileSync(profileTokenFile(home, id), "utf8").trim(); } catch { return undefined; } };
 
@@ -785,7 +785,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       const dir = profileHome(home, profile.id);
       const t3 = {
         T3_URL: profile.t3Url, T3_TOKEN_FILE: path.join(dir, "t3-token"),
-        THREEBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
+        KINBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
       // fork: a new profile's port (Linux) is held here from the moment it was picked. The gateway binds beside it
@@ -795,8 +795,8 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       const holding = !!held && (held.address() as AddressInfo | null)?.port === profile.port;
       if (held && !holding) releaseHeldListener(profile.id);
       const child = spawn(process.execPath, [...runtimeArgs(currentRuntime()) /* fork: Bun's --no-env-file, as the service has */, gateway], { stdio: CHANNEL_STDIO /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
-        ...inherited, THREEBOT_HOME: dir, THREEBOT_PROFILE_ROOT: home, THREEBOT_PROFILE_ID: profile.id,
-        THREEBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
+        ...inherited, KINBOT_HOME: dir, KINBOT_PROFILE_ROOT: home, KINBOT_PROFILE_ID: profile.id,
+        KINBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
         ...(holding ? { KINBOT_PROFILE_PORT_HELD: "1" } : {}), // fork
         ...t3, STATIC_DIR: staticDir,
         ...(names?.planned(profile.id) ? { PORTLESS_URL: names.planned(profile.id)! } : {}), // fork: its own name, so it accepts it (issue #88)

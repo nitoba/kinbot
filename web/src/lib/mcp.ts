@@ -136,7 +136,7 @@ export function signInNotices(items: TurnItem[]): McpSignInNotice[] {
 
 // Signed in after a notice: kept on this device (as the notice's own time, so clocks don't matter) so a done notice
 // doesn't ask again. T3 raises a new, later notice if it needs one.
-const SIGNED_IN = "threebot.mcpSignedIn";
+const SIGNED_IN = "kinbot.mcpSignedIn";
 function signedInMap(): Record<string, string> {
   try { return JSON.parse(localStorage.getItem(SIGNED_IN) ?? "{}") ?? {}; } catch { return {}; }
 }

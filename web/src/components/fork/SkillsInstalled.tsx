@@ -49,7 +49,7 @@ export function SkillsInstalled({
   onChanges: (skill: InstalledSkill) => void;
   onLink: () => void;
   onRemoved: () => void;
-  /** Asks T3 to read the bot's folder again (Threebot's "Refresh workspace skills"); null when the bot has no model to ask with. */
+  /** Asks T3 to read the bot's folder again (Kinbot's "Refresh workspace skills"); null when the bot has no model to ask with. */
   onRefresh: (() => void) | null;
   refreshing: boolean;
   query: string;

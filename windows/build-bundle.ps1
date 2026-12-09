@@ -1,11 +1,11 @@
-# Builds the portable Windows bundle: Threebot.exe + app/ + runtime/bun.exe (runtime/node.exe with -Runtime node).
+# Builds the portable Windows bundle: Kinbot.exe + app/ + runtime/bun.exe (runtime/node.exe with -Runtime node).
 #
 #   powershell -ExecutionPolicy Bypass -File windows\build-bundle.ps1
 #
 # fork: the bundle carries Bun by default (runtime\bun.exe); -Runtime node ships runtime\node.exe instead, the bundle it
 # always was (docs/design/BUN.md, slices 6 and 7). The launcher runs whichever one the bundle has.
 #
-# Output: dist\windows\Threebot-<version>-win64\ and Threebot-<version>-win64.zip
+# Output: dist\windows\Kinbot-<version>-win64\ and Kinbot-<version>-win64.zip
 param(
   [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\windows"),
   [string]$NodeExe = "",
@@ -18,7 +18,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repo = Split-Path -Parent $PSScriptRoot
 $version = (Get-Content (Join-Path $repo "package.json") -Raw | ConvertFrom-Json).version
-$name = "Threebot-$version-win64"
+$name = "Kinbot-$version-win64"
 $bundle = Join-Path $OutDir $name
 
 if (-not (Test-Path (Join-Path $repo "web\dist\index.html"))) {
@@ -74,9 +74,9 @@ if ($Runtime -eq "bun") {
 } else {
   Copy-Item $NodeExe (Join-Path $bundle "runtime\node.exe") -Force
 }
-& (Join-Path $PSScriptRoot "launcher\build.ps1") -Out (Join-Path $bundle "Threebot.exe") -IconPng (Join-Path $repo "web\public\icon-512.png")
-if (-not (Test-Path (Join-Path $bundle "Threebot.exe"))) { throw "launcher build did not produce Threebot.exe" }
-Copy-Item (Join-Path $PSScriptRoot "launcher\threebot.ico") (Join-Path $bundle "threebot.ico") -Force
+& (Join-Path $PSScriptRoot "launcher\build.ps1") -Out (Join-Path $bundle "Kinbot.exe") -IconPng (Join-Path $repo "web\public\icon-512.png")
+if (-not (Test-Path (Join-Path $bundle "Kinbot.exe"))) { throw "launcher build did not produce Kinbot.exe" }
+Copy-Item (Join-Path $PSScriptRoot "launcher\kinbot.ico") (Join-Path $bundle "kinbot.ico") -Force
 if (Test-Path (Join-Path $PSScriptRoot "README.txt")) {
   Copy-Item (Join-Path $PSScriptRoot "README.txt") (Join-Path $bundle "README.txt") -Force
   if ($Runtime -eq "bun") {

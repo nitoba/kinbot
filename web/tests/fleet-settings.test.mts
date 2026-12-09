@@ -1,4 +1,4 @@
-// Several machines from one Threebot: the MCP pane's machine switcher and gateway sign-in, the shared
+// Several machines from one Kinbot: the MCP pane's machine switcher and gateway sign-in, the shared
 // failover URL in Remote access, and routines streamed from every paired machine. Real React DOM and the
 // real store; the gateway (fetch) and T3 (WebSocket) are stand-ins that record what they were sent.
 import assert from "node:assert/strict";
@@ -72,7 +72,7 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
 }) as typeof fetch;
 const writes = () => sent.filter((request) => request.method !== "GET").map((request) => [request.method, request.url, request.body]);
 
-const machine = (environmentId: string, label: string, extra = {}) => ({ environmentId, label, local: false, status: "online", lastSeenAt: null, t3Version: null, threebotVersion: null, laptop: false, route: "direct", paired: true, lastError: null, ...extra });
+const machine = (environmentId: string, label: string, extra = {}) => ({ environmentId, label, local: false, status: "online", lastSeenAt: null, t3Version: null, kinbotVersion: null, laptop: false, route: "direct", paired: true, lastError: null, ...extra });
 const mac = machine("env-mac", "Air M5", { local: true, route: "local" });
 const nas = machine("env-nas", "NAS");
 
@@ -241,7 +241,7 @@ const access = (service?: Record<string, unknown>, tailscale: Record<string, unk
   password: { set: false, fromEnv: false }, cloudflareAccess: null, landingOnly: false,
   tunnel: { enabled: false, url: null, error: null, available: true },
   tailscale: { installed: true, running: true, needsLogin: false, authUrl: null, dnsName: "box.tail1.ts.net", https: true, login: "me@example.com", enabled: true, fromEnv: false, users: ["me@example.com"], url: "https://box.tail1.ts.net", serving: true,
-    ...(service ? { service: { enabled: false, name: "svc:threebot", url: "https://threebot.tail1.ts.net", serving: false, approved: false, tagged: true, supported: true, ...service } } : {}), ...tailscale },
+    ...(service ? { service: { enabled: false, name: "svc:kinbot", url: "https://kinbot.tail1.ts.net", serving: false, approved: false, tagged: true, supported: true, ...service } } : {}), ...tailscale },
 });
 const serviceSwitch = () => labelled("Shared failover URL");
 
@@ -259,7 +259,7 @@ test("the shared failover URL is one switch under Tailscale, and says what Tails
   await click(serviceSwitch());
   assert.deepEqual(writes().at(-1), ["POST", "/api/access/tailscale/service", {}]);
   assert.equal(serviceSwitch()!.getAttribute("aria-checked"), "true");
-  assert.ok(byText("a", "https://threebot.tail1.ts.net"));
+  assert.ok(byText("a", "https://kinbot.tail1.ts.net"));
   assert.ok(document.body.textContent!.includes("approve this machine as a host"), "a host waits for approval in the admin console");
   assert.equal(byText("a", "Services")?.getAttribute("href"), "https://login.tailscale.com/admin/services");
 

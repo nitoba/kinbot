@@ -1,5 +1,5 @@
 // fork: many chats per bot (delivery 2). A chat is a normal T3 thread in the bot's project, tagged
-// `kinbot:chat` so it never gets mixed up with Threebot's own threads in that project: the main
+// `kinbot:chat` so it never gets mixed up with Kinbot's own threads in that project: the main
 // conversation, room members, routines, drawing jobs, side chats and subagents.
 import type { Bot, ThreadPreview, ThreadShell } from "../types.ts";
 import { cleanTitle, parseChatRefs, type ChatRef } from "./chatRefs.ts";

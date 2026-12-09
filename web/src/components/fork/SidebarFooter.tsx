@@ -1,5 +1,5 @@
 // fork: the expanded sidebar's footer (Guide · Sidebar): you, "T3 connected" with its dot, and the settings gear. The
-// account menu is Threebot's own (Sidebar.tsx's AccountMenu), and the rail keeps Threebot's AccountRow: your initial.
+// account menu is Kinbot's own (Sidebar.tsx's AccountMenu), and the rail keeps Kinbot's AccountRow: your initial.
 import { useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { Settings as SettingsIcon } from "lucide-react";

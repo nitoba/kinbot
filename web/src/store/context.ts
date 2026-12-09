@@ -55,7 +55,7 @@ function loadPreviews(): Record<string, ThreadPreview> {
 
 function readRoomSeen(): Record<string, string> {
   try {
-    const parsed: unknown = JSON.parse(localStorage.getItem("threebot.rooms.seen") ?? "{}");
+    const parsed: unknown = JSON.parse(localStorage.getItem("kinbot.rooms.seen") ?? "{}");
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, string> : {};
   } catch { return {}; }
 }
@@ -142,7 +142,7 @@ export type State = {
   roomSeen: Record<string, string>;
   /** The Vault without passwords (null until loaded). */
   vault: VaultItem[] | null;
-  /** Settings → Machines: this machine first, then the ones T3 links or Threebot reaches directly. Null until loaded. */
+  /** Settings → Machines: this machine first, then the ones T3 links or Kinbot reaches directly. Null until loaded. */
   machines: Machine[] | null;
 };
 

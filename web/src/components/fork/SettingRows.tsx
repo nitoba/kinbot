@@ -248,7 +248,7 @@ export function ActionRow({
 }
 
 /**
- * A whole Threebot pane inside a section (the Vault, the MCP servers): its title and helper, then the pane as it is.
+ * A whole Kinbot pane inside a section (the Vault, the MCP servers): its title and helper, then the pane as it is.
  * `bare` leaves out the heading for a pane that has its own: the row's words are searched all the same.
  */
 export function SettingBlock({ id, bare, children }: { id: string; bare?: boolean; children: ReactNode }) {

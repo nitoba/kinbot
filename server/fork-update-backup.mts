@@ -22,14 +22,15 @@ import { backupsDir, isDirectChild, isVersion } from "./fork-update-paths.mts";
 
 /** How many update backups are kept. Each is a copy of the whole database, so the oldest go. */
 export const KEEP_BACKUPS = 3;
-/** How many databases a rollback has set aside (`threebot.db.rolled-back-<time>`) are kept: what the failed versions wrote, newest last. */
+/** How many databases a rollback has set aside (`kinbot.db.rolled-back-<time>`) are kept: what the failed versions wrote, newest last. */
 export const KEEP_ROLLED_BACK = 3;
 
 const stamp = (at: Date) => at.toISOString().replace(/[:.]/g, "-");
 /** The time in a backup's name, as a date again. */
 const stampDate = (text: string) => new Date(text.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z"));
 const STAMP = String.raw`\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z`;
-const BACKUP_NAME = new RegExp(`^threebot-(.+)-(${STAMP})\\.db$`);
+// `threebot-` is what releases before the rename called them: a rollback to one of those looks for its backup by that name
+const BACKUP_NAME = new RegExp(`^(?:kinbot|threebot)-(.+)-(${STAMP})\\.db$`);
 
 /** `{ from, at }` of a name an update backup would have, or null for any other name (`.partial` included). */
 export function parseBackupName(name: string): { from: string; stamp: string } | null {
@@ -97,7 +98,7 @@ export function assertWhole(copy: string, dbFile: string) {
     throw new Error(`The database copy isn't a complete copy (${got.check}, ${got.schema} of ${had} tables)`);
 }
 
-/** Copies `dbFile` to backups/update/threebot-<from>-<time>.db and returns its path; null when there's no database to copy yet. */
+/** Copies `dbFile` to backups/update/kinbot-<from>-<time>.db and returns its path; null when there's no database to copy yet. */
 export function backupDatabase({
   home,
   dbFile,
@@ -123,10 +124,7 @@ export function backupDatabase({
   const last = backupNames(dir).at(-1);
   const taken = now();
   const lastAt = last ? stampDate(parseBackupName(last)!.stamp).getTime() : -Infinity;
-  const target = path.join(
-    dir,
-    `threebot-${from}-${stamp(taken.getTime() > lastAt ? taken : new Date(lastAt + 1))}.db`,
-  );
+  const target = path.join(dir, `kinbot-${from}-${stamp(taken.getTime() > lastAt ? taken : new Date(lastAt + 1))}.db`);
   const partial = `${target}.partial`;
   try {
     rmSync(target, { force: true }); // VACUUM INTO refuses a file that exists

@@ -1,5 +1,5 @@
 // The shared failover URL: /api/access/tailscale/service turns this machine into a host of the
-// Tailscale Service (`svc:threebot` unless a name is given) and back. Both answer what GET /api/access does.
+// Tailscale Service (`svc:kinbot` unless a name is given) and back. Both answer what GET /api/access does.
 import type { IncomingMessage } from "node:http";
 import { createRouter, type SendFn } from "./router.mts";
 

@@ -17,20 +17,20 @@ export type MachineStatus = "online" | "asleep" | "unreachable" | "expired";
 export type MachineRoute = "local" | "direct" | "linked" | "none";
 export type Machine = {
   environmentId: string; label: string; local: boolean; status: MachineStatus; lastSeenAt: string | null;
-  t3Version: string | null; threebotVersion: string | null; laptop: boolean; route: MachineRoute; paired: boolean;
+  t3Version: string | null; kinbotVersion: string | null; laptop: boolean; route: MachineRoute; paired: boolean;
   lastError: string | null;
   /** Measured by T3 Code: false marks a machine that sleeps often (e.g. laptop). */
   alwaysOn?: boolean;
   /** Peer link access level ("full-access", "auto", …) when known from T3. */
   access?: string | null;
-  /** True when Threebot can auto-upgrade this peer to a direct route via T3's `peerLinks.pairClient`. */
+  /** True when Kinbot can auto-upgrade this peer to a direct route via T3's `peerLinks.pairClient`. */
   canAutoPair?: boolean;
   /** True when local T3 can stream linked threads live via `peerLinks.subscribeThread`. */
   canStreamLinked?: boolean;
   /** True when the remote T3 accepts native `threadHandoff` imports (`capabilities.threadImport`). */
   canHandoff?: boolean;
-  /** Reachable Threebot gateway URL on that machine (HTTPS on Tailnet or HTTP :3780). */
-  threebotUrl?: string | null;
+  /** Reachable Kinbot gateway URL on that machine (HTTPS on Tailnet or HTTP :3780). */
+  kinbotUrl?: string | null;
   /** Tailscale MagicDNS hostname when this machine is on the same tailnet. */
   tailscaleHost?: string | null;
 };
@@ -46,7 +46,7 @@ export type Descriptor = {
   platform?: { machine?: string }; capabilities?: Record<string, unknown>;
 };
 type Cached = {
-  label?: string; t3Version?: string | null; threebotVersion?: string | null; threebotUrl?: string | null;
+  label?: string; t3Version?: string | null; kinbotVersion?: string | null; kinbotUrl?: string | null;
   laptop?: boolean; alwaysOn?: boolean; canHandoff?: boolean; tailscaleHost?: string | null;
   lastSeenAt?: string | null; probedAt?: number;
 };
@@ -54,8 +54,8 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 
 const ID = /^[a-zA-Z0-9_-]{1,128}$/;
 const PROBE_EVERY = 10 * 60_000;
-const THREEBOT_PORT = 3780;
-const THREEBOT_HTTPS_PORTS = [8443, 443, 8444];
+const KINBOT_PORT = 3780;
+const KINBOT_HTTPS_PORTS = [8443, 443, 8444];
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
 /** A machine's address the gateway may send a credential to: HTTPS, or HTTP on this machine. */
@@ -102,13 +102,13 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
     return response?.ok ? response.json().catch(() => null) : null;
   };
 
-  /** Probe Threebot's /api/health on a host (prefers HTTPS on Tailscale Serve ports, falls back to HTTP :3780). */
-  async function probeThreebot(host: string): Promise<{ version: string; url: string } | null> {
+  /** Probe Kinbot's /api/health on a host (prefers HTTPS on Tailscale Serve ports, falls back to HTTP :3780). */
+  async function probeKinbot(host: string): Promise<{ version: string; url: string } | null> {
     if (host.endsWith(".t3coderelay.com") || ["127.0.0.1", "localhost", "[::1]"].includes(host)) return null;
     const formatted = host.includes(":") ? `[${host}]` : host;
     const candidates = [
-      `http://${formatted}:${THREEBOT_PORT}`,
-      ...(host.endsWith(".ts.net") ? THREEBOT_HTTPS_PORTS.map((port) => `https://${formatted}${port === 443 ? "" : `:${port}`}`) : []),
+      `http://${formatted}:${KINBOT_PORT}`,
+      ...(host.endsWith(".ts.net") ? KINBOT_HTTPS_PORTS.map((port) => `https://${formatted}${port === 443 ? "" : `:${port}`}`) : []),
     ];
     for (const origin of candidates) {
       const health = await get(`${origin}/api/health`, 2000);
@@ -117,7 +117,7 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
     return null;
   }
 
-  /** What a machine says about itself without a credential, and whether a Threebot answers next to it. */
+  /** What a machine says about itself without a credential, and whether a Kinbot answers next to it. */
   async function probe(environmentId: string, urls: string[]) {
     const entry = (await loadCache())[environmentId] ??= {};
     if (entry.probedAt && now() - entry.probedAt < PROBE_EVERY) return;
@@ -133,9 +133,9 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
       entry.canHandoff = descriptor.capabilities?.threadImport === true;
       const host = new URL(origin).hostname;
       if (host.endsWith(".ts.net")) entry.tailscaleHost = host;
-      const tb = await probeThreebot(host);
-      entry.threebotVersion = tb?.version ?? null;
-      entry.threebotUrl = tb?.url ?? null;
+      const tb = await probeKinbot(host);
+      entry.kinbotVersion = tb?.version ?? null;
+      entry.kinbotUrl = tb?.url ?? null;
       break;
     }
   }
@@ -153,7 +153,7 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
     const localCanStreamLinked = localCaps.linkThreadStream === true;
     const local: Machine = {
       environmentId: descriptor?.environmentId ?? "local", label: descriptor?.label ?? "This machine", local: true, status: descriptor ? "online" : "unreachable",
-      lastSeenAt: descriptor ? new Date(now()).toISOString() : null, t3Version: descriptor?.serverVersion ?? null, threebotVersion: version,
+      lastSeenAt: descriptor ? new Date(now()).toISOString() : null, t3Version: descriptor?.serverVersion ?? null, kinbotVersion: version,
       laptop: descriptor?.platform?.machine === "laptop", route: "local", paired: false, lastError: descriptor ? null : `T3 Code doesn't answer at ${t3Url}`,
       alwaysOn: typeof descriptor?.alwaysOn === "boolean" ? descriptor.alwaysOn : descriptor?.platform?.machine !== "laptop",
       canHandoff: localCaps.threadImport === true,
@@ -186,7 +186,7 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
       machines.push({
         environmentId: link.environmentId, label: link.label || entry.label || "Linked machine", local: false,
         status, lastSeenAt: lastSeen, t3Version: entry.t3Version ?? null,
-        threebotVersion: entry.threebotVersion ?? null, threebotUrl: entry.threebotUrl ?? null,
+        kinbotVersion: entry.kinbotVersion ?? null, kinbotUrl: entry.kinbotUrl ?? null,
         laptop: entry.laptop === true, alwaysOn: entry.alwaysOn ?? !entry.laptop,
         route, paired: paired.has(link.environmentId), lastError: link.lastError,
         access: link.access ?? null,
@@ -206,14 +206,14 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
       const host = (() => { try { return new URL(route.baseUrl).hostname; } catch { return null; } })();
       if (host) seenHosts.add(host.toLowerCase());
       if (online) {
-        const tb = host ? await probeThreebot(host) : null;
+        const tb = host ? await probeKinbot(host) : null;
         Object.assign(entry, {
           label: descriptor.label, t3Version: descriptor.serverVersion ?? null,
           laptop: descriptor.platform?.machine === "laptop",
           alwaysOn: typeof descriptor.alwaysOn === "boolean" ? descriptor.alwaysOn : descriptor.platform?.machine !== "laptop",
           canHandoff: descriptor.capabilities?.threadImport === true,
-          threebotVersion: tb?.version ?? entry.threebotVersion ?? null,
-          threebotUrl: tb?.url ?? entry.threebotUrl ?? null,
+          kinbotVersion: tb?.version ?? entry.kinbotVersion ?? null,
+          kinbotUrl: tb?.url ?? entry.kinbotUrl ?? null,
           ...(host && host.endsWith(".ts.net") ? { tailscaleHost: host } : {}),
           lastSeenAt: new Date(now()).toISOString(),
         });
@@ -221,14 +221,14 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
       machines.push({
         environmentId, label: entry.label ?? environmentId, local: false, status: online ? "online" : (entry.laptop || entry.alwaysOn === false) ? "asleep" : "unreachable",
         lastSeenAt: entry.lastSeenAt ?? null, t3Version: entry.t3Version ?? null,
-        threebotVersion: entry.threebotVersion ?? null, threebotUrl: entry.threebotUrl ?? null,
+        kinbotVersion: entry.kinbotVersion ?? null, kinbotUrl: entry.kinbotUrl ?? null,
         laptop: entry.laptop === true, alwaysOn: entry.alwaysOn ?? !entry.laptop,
         route: "direct", paired: paired.has(environmentId), lastError: online ? null : "Doesn't answer at its configured address",
         canHandoff: entry.canHandoff === true,
         tailscaleHost: entry.tailscaleHost ?? null,
       });
     }
-    // Tailscale peer auto-discovery: probe online tailnet hosts not already listed to find unlinked T3/Threebot hosts.
+    // Tailscale peer auto-discovery: probe online tailnet hosts not already listed to find unlinked T3/Kinbot hosts.
     for (const peer of tsPeers) {
       if (!peer.online || seenHosts.has(peer.dnsName.toLowerCase())) continue;
       const origin = `https://${peer.dnsName}`;
@@ -236,20 +236,20 @@ export function createMachines({ appDir, t3Url, version, localDescriptor, listLi
       if (!peerDesc?.environmentId || !ID.test(peerDesc.environmentId) || seen.has(peerDesc.environmentId)) continue;
       seen.add(peerDesc.environmentId);
       seenHosts.add(peer.dnsName.toLowerCase());
-      const tb = await probeThreebot(peer.dnsName);
+      const tb = await probeKinbot(peer.dnsName);
       const entry = store[peerDesc.environmentId] ??= {};
       Object.assign(entry, {
         label: peerDesc.label ?? peer.hostName, t3Version: peerDesc.serverVersion ?? null,
         laptop: peerDesc.platform?.machine === "laptop",
         alwaysOn: typeof peerDesc.alwaysOn === "boolean" ? peerDesc.alwaysOn : peerDesc.platform?.machine !== "laptop",
         canHandoff: peerDesc.capabilities?.threadImport === true,
-        threebotVersion: tb?.version ?? null, threebotUrl: tb?.url ?? null,
+        kinbotVersion: tb?.version ?? null, kinbotUrl: tb?.url ?? null,
         tailscaleHost: peer.dnsName, lastSeenAt: new Date(now()).toISOString(),
       });
       machines.push({
         environmentId: peerDesc.environmentId, label: entry.label ?? peer.hostName, local: false,
         status: "online", lastSeenAt: entry.lastSeenAt ?? null, t3Version: entry.t3Version ?? null,
-        threebotVersion: entry.threebotVersion ?? null, threebotUrl: entry.threebotUrl ?? null,
+        kinbotVersion: entry.kinbotVersion ?? null, kinbotUrl: entry.kinbotUrl ?? null,
         laptop: entry.laptop === true, alwaysOn: entry.alwaysOn ?? !entry.laptop,
         route: "none", paired: false, lastError: null,
         canHandoff: entry.canHandoff === true, tailscaleHost: peer.dnsName,

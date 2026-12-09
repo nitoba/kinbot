@@ -251,7 +251,7 @@ test('picking a model for a chat routine asks inside the sheet before moving it'
  await click(button('Move routine'));
  const launch=calls.find(c=>c.tag==='orchestration.launchThread');
  assert.deepEqual(launch.payload.modelSelection,{instanceId:'pi',model:'cheap',options:[]});
- assert.ok(launch.payload.threadId.startsWith('threebot-routine:'),'the conversation is marked as the routine\u2019s own');
+ assert.ok(launch.payload.threadId.startsWith('kinbot-routine:'),'the conversation is marked as the routine\u2019s own');
  const saved=calls.find(c=>c.tag==='scheduledTasks.upsert');
  assert.equal(saved.payload.threadId,'routine-thread');
  assert.equal(document.querySelector('[role="dialog"]'),null,'the sheet closes when the move worked');
@@ -380,7 +380,7 @@ test('a failed model change for the routine’s own conversation reports it besi
  assert.ok(alert.closest('[aria-label="Where it runs"]'),'the error sits beside the control that can retry it, not at the top of the page');
  assert.equal(calls.filter(c=>c.tag==='scheduledTasks.upsert').length,1);
 });
-const R='threebot-routine:';
+const R='kinbot-routine:';
 const own=(id,extra={})=>({id,title:'Check example',status:'completed',latestRunId:`${id}-run`,latestRunCompletedAt:'2026-11-19T03:31:00Z',pendingRuntimeRequest:null,archivedAt:null,lineage:{parentThreadId:null,relationshipToParent:null,rootThreadId:id},...extra});
 test('the routine report tag is per routine and deep-links to its exact conversation',()=>{
  assert.equal(r.routineTag('task-1'),'routine:task-1');

@@ -1,4 +1,4 @@
-# Plano de implementação do Kinbot (fork do Threebot)
+# Plano de implementação do Kinbot (fork do ThreeBot)
 
 Base: ThreeBot 0.1.29 (`swk-tools/threebot`, commit `dcbb702`), MIT. Design: `docs/design/kinbot-redesign.pen` (página *Kinbot · Redesign*) e `docs/design/DESIGN.md`. Como manter o fork: `FORK.md` na raiz.
 
@@ -73,8 +73,8 @@ As entregas **2 a 4** são o núcleo: resolvem o problema que originou o fork, a
 
 ## Decisões tomadas
 
-- Repositório `nitoba/kinbot`, privado, criado com o histórico completo do Threebot; `upstream` só para leitura.
-- Nome Kinbot no que as pessoas veem; nomes internos (THREEBOT_HOME, pacotes) seguem os do Threebot.
+- Repositório `nitoba/kinbot`, privado, criado com o histórico completo do Kinbot; `upstream` só para leitura.
+- Nome Kinbot no que as pessoas veem; nomes internos (KINBOT_HOME, pacotes) seguem os do Kinbot.
 - Bun como tooling (instalação, scripts, `bun check`, `bun fmt`, CI, instalador, atualizador) e oxlint como linter, só no código do fork.
 - Servidor no Bun (virada feita na fatia 7, ver `docs/design/BUN.md`), com o Node como volta (`--runtime node`). Entrega **0.5 · servidor no Bun**: serviço e atualizador rodando `bun`, processo filho de perfis sem IPC do Node, prova de permissões do gateway trocada por sandbox do sistema (bubblewrap no Linux, `sandbox-exec` no macOS), CI com as duas pilhas até a do Bun ficar estável (o gate de Node continua no `bun run check` e no CI). Medido em 2026-12-04: 543/545 testes do servidor e 29/30 de fixture passam no Bun; as 3 falhas são a prova de permissões.
 - Telemetria desligada; sincronização semanal por merge de tag (`bun run sync:upstream`).

@@ -158,7 +158,7 @@ function SettingsHome({ s, onApps, onSkills, onPane: pane }: { s: Settings; onAp
     </Group>
     <Group><SettingsHomeLink title="Appearance" detail={`${s.theme === "system" ? "System" : s.theme === "dark" ? "Dark" : "Light"} · ${paletteLabel(s.palette)}`} onClick={() => pane("appearance")} /></Group>
     <Group><SettingsHomeLink title="Notifications" description="Push on this device, devices and a test notification" onClick={() => pane("notifications")} /></Group>
-    <Group><SettingsHomeLink title="Remote access" description="Open Threebot on your phone and other computers" onClick={() => pane("access")} /></Group>
+    <Group><SettingsHomeLink title="Remote access" description="Open Kinbot on your phone and other computers" onClick={() => pane("access")} /></Group>
     <Group><SettingsHomeLink title="Skills" onClick={onSkills} /><SettingsHomeLink title="Updates" detail={update ? `${update.version} available` : undefined} onClick={() => pane("updates")} /><SettingsHomeLink title="Beta" description="Try experimental features" onClick={() => pane("beta")} /><SettingsHomeLink title="Usage stats" description="Anonymous, off unless you turn them on" onClick={() => pane("usage-stats")} /></Group>
     <Group><SettingsHomeLink title={signingOut ? "Signing out…" : "Sign Out"} disabled={signingOut} onClick={() => void signOut()} /></Group>
   </div>;
@@ -394,12 +394,12 @@ function RuleEditor({ draft, setDraft, commit, cancel, placeholder, saveLabel }:
 
 /** Why this device cannot enable push, in the order the browser hits the walls. */
 function pushBlocker(status: PushDeviceStatus): string {
-  if (!status.secure) return "Push needs HTTPS. Open Threebot through its HTTPS address (Tailscale or Cloudflare).";
+  if (!status.secure) return "Push needs HTTPS. Open Kinbot through its HTTPS address (Tailscale or Cloudflare).";
   if (!status.supported) {
     const ios = /iPhone|iPad|iPod/.test(navigator.userAgent)
       || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
     return ios
-      ? "On iPhone and iPad, add Threebot to the Home Screen first, then open it from there."
+      ? "On iPhone and iPad, add Kinbot to the Home Screen first, then open it from there."
       : "This browser cannot receive push notifications; it still shows page notifications while open.";
   }
   if (status.permission === "denied") return "Notifications are blocked for this site. Allow them in the browser's settings, then come back.";
@@ -466,7 +466,7 @@ export function NotificationsPane() {
   const blocker = pushBlocker(status);
   return (
     <>
-      <p className="mb-5 text-[13px] leading-6 text-muted">Push reaches this browser or installed app when Threebot is closed. Each Bot has its own Notifications switch in Details.</p>
+      <p className="mb-5 text-[13px] leading-6 text-muted">Push reaches this browser or installed app when Kinbot is closed. Each Bot has its own Notifications switch in Details.</p>
       {blocker && <div role="status" className="mb-5 rounded-xl bg-active p-3.5 text-[13px] leading-5 text-muted">{blocker}</div>}
       <Group title="This device">
         <Row title="Push notifications" desc={!status.secure || !status.supported ? "Unavailable on this device." : status.subscribed ? "On for this device." : "Off for this device."}>
@@ -524,11 +524,11 @@ function Permissions({ s }: { s: Settings }) {
 /** Experimental features, each with its own switch. Saved on the server: they change what Bots get. */
 export const BETA_FEATURES = [
   { key: "projects", title: "Projects board", desc: "A live board of your projects, to-dos, machines and what runs where, kept up to date by you and your Bots." },
-  { key: "settleBotThreads", title: "Settle Bot threads in T3 Code", desc: "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual. Threebot still shows every Bot." },
+  { key: "settleBotThreads", title: "Settle Bot threads in T3 Code", desc: "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual. Kinbot still shows every Bot." },
   { key: "profiles", title: "User profiles", desc: "Separate profiles on this computer, each with its own Bots, rooms, settings and Vault and its own T3 Code environment. Adds a profile switcher to the sidebar. Profiles open only on this device." },
 ] as const;
-/** The other profiles answer at <id>.threebot.localhost; only the default profile turns profiles on or off. */
-export const onOtherProfile = () => location.hostname.endsWith(".threebot.localhost");
+/** The other profiles answer at <id>.kinbot.localhost; only the default profile turns profiles on or off. */
+export const onOtherProfile = () => location.hostname.endsWith(".kinbot.localhost");
 
 function Beta({ s }: { s: Settings }) {
   const save = useContext(SettingsSave);
@@ -648,7 +648,7 @@ function BotsPane() {
           className="settings-import flex min-h-11 w-full items-center gap-3 border-t border-line px-5 py-3.5 text-left hover:bg-hover"
         >
           <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-active"><Upload size={17} /></span>
-          <span className="min-w-0 flex-1"><span className="block text-[14.5px]">Import Bot…</span><span id={importDescription} className="mt-0.5 block text-[13px] leading-5 text-muted">Create a Bot from a ZIP exported from another Threebot. You review its instructions, memory and skills before anything is written.</span></span>
+          <span className="min-w-0 flex-1"><span className="block text-[14.5px]">Import Bot…</span><span id={importDescription} className="mt-0.5 block text-[13px] leading-5 text-muted">Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory and skills before anything is written.</span></span>
           <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-muted" />
         </button>
       </Group>

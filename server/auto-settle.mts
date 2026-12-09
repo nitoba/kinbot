@@ -1,6 +1,6 @@
 // T3 Code (0.1.8 and later) settles a thread that has been idle for a week. A Bot's main thread, its
 // room threads and a routine's thread are long-lived and often quiet that long, and a settled main
-// thread reads as "done" in T3's sidebar and hides its unread reply. Threebot turns auto-settle off for
+// thread reads as "done" in T3's sidebar and hides its unread reply. Kinbot turns auto-settle off for
 // the threads it owns, the same switch as "Keep active" on a T3 thread. A thread the user settles by
 // hand stays settled; the next message wakes it as usual.
 
@@ -79,7 +79,7 @@ export async function settleQuietThreads(owned: BotOwnership, { threads, dispatc
     if (thread.pendingRuntimeRequest || BUSY.has(thread.activityRunStatus ?? thread.status ?? "") || thread.pendingBackgroundTasks?.length) continue;
     if (thread.waitingForMergeAt || thread.limitRecovery || later(thread.usageLimitResetAt) || later(thread.snoozedUntil)) continue;
     if (thread.pullRequests?.some((link) => link.watch)) continue;
-    // Not updatedAt: visits and Threebot's own auto-settle switch move it without anything happening.
+    // Not updatedAt: visits and Kinbot's own auto-settle switch move it without anything happening.
     if (later(thread.latestRunCompletedAt, QUIET_MS) || later(thread.latestUserMessageAt, QUIET_MS)) continue;
     try {
       await dispatch({ type: "thread.settle", threadId: thread.id });

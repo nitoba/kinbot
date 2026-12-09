@@ -5,6 +5,8 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { limitsFrom, type HealthCheck } from "../shared/fork-health.mts";
 import { binary } from "./fork-binaries.mts";
+import { databaseFile } from "./fork-db-migration.mts";
+import { installedSpec } from "./fork-service-rename.mts";
 import { createDataWatch } from "./fork-data-watch.mts";
 import {
   addressChecks,
@@ -92,7 +94,7 @@ export function createGatewayHealth({
   appDir: string;
   releaseDir: string;
   version: string;
-  /** The person's own home (`homedir()`), where their tools are: not `dataRoot`, the gateway's `THREEBOT_HOME`. */
+  /** The person's own home (`homedir()`), where their tools are: not `dataRoot`, the gateway's `KINBOT_HOME`. */
   userHome?: string;
   /** T3's `userdata` folder, or null when T3 runs on another computer: nothing of it is measured then. */
   t3Dir: string | null;
@@ -118,15 +120,15 @@ export function createGatewayHealth({
   installed?: () => boolean;
 }) {
   // Only its label, unit and home are read: the file's place and the service manager's name for it.
-  const spec = serviceSpec({ cli: "", home: dataRoot, bin: process.execPath, platform });
-  const managed = () => env.THREEBOT_SERVICE === "1";
+  const spec = installedSpec(serviceSpec({ cli: "", home: dataRoot, bin: process.execPath, platform }), { platform }); // fork: a service still under its Threebot name is the one to ask about
+  const managed = () => env.KINBOT_SERVICE === "1";
   const installed = installedOverride ?? (() => serviceInstalled(spec, platform));
   const fileOfService = () => (unitFile === undefined ? serviceFile(spec, platform) : unitFile);
   const canRestart = () => managed() && installed() && platform !== "win32";
 
   const data = createDataWatch({
     t3Dir,
-    kinbotDb: path.join(appDir, "threebot.db"),
+    kinbotDb: databaseFile(appDir),
     home: dataRoot,
     logFile: path.join(appDir, "health-log.json"),
     limits: limitsFrom(env.KINBOT_HEALTH_LIMITS),

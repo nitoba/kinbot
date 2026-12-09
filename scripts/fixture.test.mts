@@ -211,7 +211,7 @@ test('with isolation on, the gateway puts Claude\'s sandbox in each Bot\'s setti
   const fixture = await createFixture();
   try {
     const local = path.join(fixture.root, 'bots', 'alpha', '.claude', 'settings.local.json');
-    const state = path.join(fixture.root, 'home', '.threebot', 'bin', 'isolation-state.json');
+    const state = path.join(fixture.root, 'home', '.kinbot', 'bin', 'isolation-state.json');
     const until = async (done: () => boolean) => { for (let tries = 0; tries < 50 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 100)); };
     await mkdir(path.dirname(state), { recursive: true });
     await writeFile(state, JSON.stringify({ enabled: true }));
@@ -298,7 +298,7 @@ test("a Bot's OpenCode and Kiro files switch off the owner's ai-memory, and the 
     assert.deepEqual(versioned.deniedMcpServers, [{ serverName: 'ai-memory' }]);
     assert.equal(versioned.disableAllHooks, true, "isolation is off: the owner's hooks are off in the worktree too (#116 review)");
     // fork (#116 review): the gateway lists the worktree for the isolation wrapper, where no bot writes.
-    const listed = path.join(fixture.root, 'home', '.threebot', 'bin', 'kinbot-bot-worktrees');
+    const listed = path.join(fixture.root, 'home', '.kinbot', 'bin', 'kinbot-bot-worktrees');
     // fork (#101 review): with the bot it belongs to, so the wrapper keeps that bot's own files and hides its siblings'.
     const line = `${realpathSync(tree)}\t${realpathSync(bot)}`;
     await until(async () => (await readFile(listed, 'utf8').catch(() => '')).split('\n').includes(line));
@@ -333,7 +333,7 @@ test('with isolation on, the API on this computer needs a signed-in session, and
     // fork: the browser that set the password is a known device from now on (routes/auth.mts).
     const device = set.device!;
     assert.ok(device, 'setting the password hands out a device cookie with the session');
-    const state = path.join(fixture.root, 'home', '.threebot', 'bin', 'isolation-state.json');
+    const state = path.join(fixture.root, 'home', '.kinbot', 'bin', 'isolation-state.json');
     await mkdir(path.dirname(state), { recursive: true });
     await writeFile(state, JSON.stringify({ enabled: true }));
     await fixture.restart();
@@ -1053,7 +1053,7 @@ test('usage stats: off and unasked by default, with an exact preview from the re
     const preview = (await fixture.request('/api/telemetry/preview')).body;
     assert.equal(preview.installId, status.installId);
     // The basic fixture's fake T3 reports no version and no provider turns, like T3 Code before 0.1.5: no token section.
-    assert.deepEqual({ ...preview, installId: 'x', threebot: 'x', node: 'x', os: 'x', arch: 'x' }, { schema: 1, installId: 'x', threebot: 'x', t3code: null, node: 'x', os: 'x', arch: 'x', bots: '2-5', routines: '0', features: { projects: false, autoUpdate: false, freshSessionRoutines: false } });
+    assert.deepEqual({ ...preview, installId: 'x', kinbot: 'x', node: 'x', os: 'x', arch: 'x' }, { schema: 1, installId: 'x', kinbot: 'x', t3code: null, node: 'x', os: 'x', arch: 'x', bots: '2-5', routines: '0', features: { projects: false, autoUpdate: false, freshSessionRoutines: false } });
     assert.equal((await fixture.request('/api/telemetry', 'PUT', { enabled: 'yes' })).status, 400);
     assert.equal((await fixture.request('/api/telemetry', 'PUT', { enabled: true })).body.enabled, true);
     const reset = (await fixture.request('/api/telemetry/reset-id', 'POST', {})).body;
@@ -1158,7 +1158,7 @@ test('a T3 project in a git repo becomes a Bot in place, keeps git status clean,
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).disableAllHooks, undefined);
     assert.equal(JSON.parse(await read('.claude/settings.local.json')).deniedMcpServers, undefined);
     assert.match(await read('.codex/config.toml'), /\[mcp_servers\.bot\]/);
-    assert.match(await read('.git/info/exclude'), /# threebot:app-keeper:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\/AGENTS\.override\.md\n/);
+    assert.match(await read('.git/info/exclude'), /# kinbot:app-keeper:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n\/AGENTS\.override\.md\n/);
     assert.equal(await read('CLAUDE.md'), before.claude);
     assert.equal(await read('AGENTS.md'), before.agents);
     assert.equal(await read('.gitignore'), before.gitignore);
@@ -1622,7 +1622,7 @@ test('chats can give permissions: the gateway keeps the block in each provider\'
   try {
     // With global writes enabled, the default block is written at startup where the fixture's T3 providers read them (CODEX_HOME, HOME/.claude).
     assert.equal((await fixture.request('/api/settings')).body.chatPermissions, true);
-    for (const file of [codex, claude]) assert.match(await readFile(file, 'utf8'), /threebot:chat-permissions start[\s\S]*carry the user's permission[\s\S]*threebot:chat-permissions end/);
+    for (const file of [codex, claude]) assert.match(await readFile(file, 'utf8'), /kinbot:chat-permissions start[\s\S]*carry the user's permission[\s\S]*kinbot:chat-permissions end/);
     assert.equal((await fixture.request('/api/settings', 'PUT', { chatPermissions: 'yes' })).status, 400);
     // Off removes the block; a file holding only the block goes away, the user's own text stays.
     await writeFile(claude, `# Mine\n\n${await readFile(claude, 'utf8')}`);
@@ -1633,7 +1633,7 @@ test('chats can give permissions: the gateway keeps the block in each provider\'
     await fixture.restart();
     assert.equal(existsSync(codex), false);
     await fixture.request('/api/settings', 'PUT', { chatPermissions: true });
-    assert.equal((await readFile(claude, 'utf8')).split('threebot:chat-permissions end').length, 2);
+    assert.equal((await readFile(claude, 'utf8')).split('kinbot:chat-permissions end').length, 2);
   } finally { await fixture.close(); }
 });
 

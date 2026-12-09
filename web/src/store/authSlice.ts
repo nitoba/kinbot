@@ -343,9 +343,9 @@ export async function loadMachines(fresh = false) {
     set({ machines: result.machines, ...(target && !target.environmentId && target.threadId !== selected ? { selectedThreadId: target.threadId } : {}) });
     syncRemoteShells(result.machines);
     syncRemoteTasks(result.machines);
-    // Remember peer Threebot URLs so this browser/PWA can fail over if this host goes down.
+    // Remember peer Kinbot URLs so this browser/PWA can fail over if this host goes down.
     const nodes: Array<{ url: string; label: string; environmentId?: string }> = (result.machines ?? []).flatMap((m) =>
-      m.threebotUrl ? [{ url: m.threebotUrl, label: m.label, environmentId: m.environmentId }] : []);
+      m.kinbotUrl ? [{ url: m.kinbotUrl, label: m.label, environmentId: m.environmentId }] : []);
     if (typeof location !== "undefined" && location.origin.startsWith("http")) {
       nodes.push({ url: location.origin, label: local?.label ?? location.hostname, environmentId: local?.environmentId });
     }

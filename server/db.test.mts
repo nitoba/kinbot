@@ -9,7 +9,7 @@ import { createRooms } from "./rooms.mts";
 import { createRoutineHistory } from "./routine-history.mts";
 
 test("SQLite database enables WAL mode, migrates JSON files idempotently, and leaves rollback snapshots", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "threebot-db-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "kinbot-db-"));
   try {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "projects.json"), JSON.stringify({
@@ -40,7 +40,7 @@ test("SQLite database enables WAL mode, migrates JSON files idempotently, and le
       rows: [{ id: "dispatch:t1:2026-11-27T00:00:00.000Z", taskId: "t1", at: "2026-11-27T00:00:00.000Z", status: "dispatched", trigger: "scheduled", threadId: null, runId: null, source: "dispatch" }],
     }));
 
-    const db = createDatabase(path.join(dir, "threebot.db"));
+    const db = createDatabase(path.join(dir, "kinbot.db"));
     const mode = db.raw.prepare("PRAGMA journal_mode").get() as { journal_mode: string };
     assert.equal(mode.journal_mode.toLowerCase(), "wal");
 
@@ -79,15 +79,15 @@ test("SQLite database enables WAL mode, migrates JSON files idempotently, and le
 });
 
 test("SQLite-backed stores handle concurrent writes cleanly", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "threebot-db-conc-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "kinbot-db-conc-"));
   try {
-    const db = createDatabase(path.join(dir, "threebot.db"));
+    const db = createDatabase(path.join(dir, "kinbot.db"));
     const projects = createProjects({ file: path.join(dir, "projects.json"), db });
     await Promise.all(Array.from({ length: 10 }, (_, i) => projects.save([{ kind: "note", title: `Note ${i}` }], { type: "user" })));
     const snap = await projects.snapshot();
     assert.equal(snap.items.length, 10);
     db.close();
-    assert.equal(readFileSync(path.join(dir, "threebot.db")).length > 0, true);
+    assert.equal(readFileSync(path.join(dir, "kinbot.db")).length > 0, true);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

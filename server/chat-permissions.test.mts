@@ -40,7 +40,15 @@ test("an older hand-written block is replaced, not duplicated", () => {
   const next = withChatPermissions(text, true);
   assert.equal(next.split(CHAT_PERMISSIONS_END).length, 2);
   assert.doesNotMatch(next, /Old wording/);
-  assert.match(next, /^# Mine\n\n## After\nKeep me\.\n\n<!-- threebot:chat-permissions start/);
+  assert.match(next, /^# Mine\n\n## After\nKeep me\.\n\n<!-- kinbot:chat-permissions start/);
+});
+
+test("a block a release from before the rename wrote (threebot:chat-permissions) is replaced and taken away like the new one", () => {
+  const legacy = CHAT_PERMISSIONS_BLOCK.replaceAll("kinbot:", "threebot:").replace("managed by Kinbot", "managed by Threebot");
+  const replaced = withChatPermissions(`# Mine\n\n${legacy}\n`, true);
+  assert.equal(replaced.includes("threebot:"), false);
+  assert.equal(replaced.split(CHAT_PERMISSIONS_END).length, 2);
+  assert.equal(withoutBlock(`# Mine\n\n${legacy}\n`), "# Mine\n");
 });
 
 test("removing restores the user's text around the block", () => {
@@ -51,7 +59,7 @@ test("removing restores the user's text around the block", () => {
 });
 
 test("a stray start marker without an end never swallows the user's text", () => {
-  const stray = "<!-- threebot:chat-permissions start -->\nImportant user text.\n";
+  const stray = "<!-- kinbot:chat-permissions start -->\nImportant user text.\n";
   assert.equal(withoutBlock(stray), stray);
   const next = withChatPermissions(stray, true);
   assert.match(next, /Important user text\./);

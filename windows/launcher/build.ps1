@@ -1,10 +1,10 @@
-# Builds Threebot.exe: the launcher with Threebot's icon and version info baked into the binary.
+# Builds Kinbot.exe: the launcher with Kinbot's icon and version info baked into the binary.
 # Needs Go (pure Go, no Visual Studio) and the repo's PNG icon. The version comes from package.json,
 # so Explorer never shows a stale one.
 #
-#   powershell -ExecutionPolicy Bypass -File windows\launcher\build.ps1 -Out E:\tmp\Threebot.exe
+#   powershell -ExecutionPolicy Bypass -File windows\launcher\build.ps1 -Out E:\tmp\Kinbot.exe
 param(
-  [string]$Out = "$PSScriptRoot\Threebot.exe",
+  [string]$Out = "$PSScriptRoot\Kinbot.exe",
   [string]$IconPng = "$PSScriptRoot\..\..\web\public\icon-512.png"
 )
 
@@ -16,7 +16,7 @@ $version = (Get-Content (Join-Path $PSScriptRoot "..\..\package.json") -Raw | Co
 # Windows version resources are four numbers: drop a prerelease suffix (0.2.0-rc.1 -> 0.2.0.0).
 $parts = @(($version -split '[-+]')[0].Split('.') + @('0', '0', '0'))[0..3] | ForEach-Object { [int]$_ }
 
-$ico = Join-Path $PSScriptRoot "threebot.ico"
+$ico = Join-Path $PSScriptRoot "kinbot.ico"
 if (-not (Test-Path $ico) -or (Get-Item $IconPng).LastWriteTime -gt (Get-Item $ico).LastWriteTime) {
   Write-Host "icon: $IconPng -> $ico"
   go run ./cmd/mkico -in $IconPng -out $ico

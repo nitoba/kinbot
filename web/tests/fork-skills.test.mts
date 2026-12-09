@@ -1,4 +1,4 @@
-// fork: the Skills dialog (delivery 8, then the store of #120). Threebot's SkillsDialog mounted in happy-dom with T3's provider
+// fork: the Skills dialog (delivery 8, then the store of #120). Kinbot's SkillsDialog mounted in happy-dom with T3's provider
 // config and the gateway's skills routes answered by the test: the Installed and Store tabs, a row per skill, Copy, the
 // search, the loading, error and empty states, adding with its five steps, Undo, an update, a bot on another machine.
 import assert from "node:assert/strict";
@@ -912,7 +912,7 @@ test("while a bot learns, its own character is drawn, not a dot", async () => {
   assert.equal(face.getAttribute("data-avatar-state"), "humming");
 });
 
-test("Installed keeps Threebot's 'Refresh workspace skills', and it asks T3 to read the bot's folder again", async () => {
+test("Installed keeps Kinbot's 'Refresh workspace skills', and it asks T3 to read the bot's folder again", async () => {
   await open();
   await settle(40);
   const before = refreshed.length;

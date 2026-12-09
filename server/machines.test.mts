@@ -10,7 +10,7 @@ const LOCAL = { environmentId: "this-mac", label: "Air M5", serverVersion: "0.1.
 const link = (environmentId: string, label: string, status: PeerLink["status"], urls = [`https://${environmentId}.ts.net`]): PeerLink =>
   ({ environmentId, label, urls, status, lastReachedAt: "2026-11-10T08:00:00.000Z", lastError: null });
 
-/** Each machine's unauthenticated descriptor, plus a Threebot health check on the NAS. */
+/** Each machine's unauthenticated descriptor, plus a Kinbot health check on the NAS. */
 function network(descriptors: Record<string, object>, health: Record<string, string> = {}) {
   const asked: string[] = [];
   const fetcher = async (url: string, init: RequestInit) => {
@@ -41,9 +41,9 @@ test("linked machines come from T3 with status, versions and how the gateway rea
     assert.equal(first.linksSupported, true);
     const nas = first.machines[1];
     assert.equal(nas.t3Version, "0.1.9-nas");
-    assert.equal(nas.threebotVersion, "0.1.6");
+    assert.equal(nas.kinbotVersion, "0.1.6");
     assert.equal(nas.lastSeenAt, "2026-11-11T12:00:00.000Z");
-    assert.equal(first.machines[0].threebotVersion, "0.1.7");
+    assert.equal(first.machines[0].kinbotVersion, "0.1.7");
     // Only reachable machines are probed, and never with a credential.
     assert.ok(!net.asked.some((url) => url.includes("m4")));
     // A laptop T3 has seen answer, then stop answering, reads as asleep; the last-seen time stays.
@@ -135,7 +135,7 @@ test("autoPair uses T3 peerLinks.pairClient to upgrade a full-access peer to dir
   } finally { await rm(root, { recursive: true }); }
 });
 
-test("Tailscale peer discovery finds online tailnet T3 and Threebot hosts automatically", async () => {
+test("Tailscale peer discovery finds online tailnet T3 and Kinbot hosts automatically", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "machines-ts-"));
   try {
     const net = network({
@@ -156,8 +156,8 @@ test("Tailscale peer discovery finds online tailnet T3 and Threebot hosts automa
     assert.equal(list[1].environmentId, "vps-1");
     assert.equal(list[1].label, "VPS");
     assert.equal(list[1].tailscaleHost, "vps.tail.ts.net");
-    assert.equal(list[1].threebotVersion, "0.1.35");
-    assert.equal(list[1].threebotUrl, "http://vps.tail.ts.net:3780");
+    assert.equal(list[1].kinbotVersion, "0.1.35");
+    assert.equal(list[1].kinbotUrl, "http://vps.tail.ts.net:3780");
     assert.equal(list[1].canHandoff, true);
   } finally { await rm(root, { recursive: true }); }
 });

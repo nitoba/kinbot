@@ -1,8 +1,8 @@
 // fork: a chat's reference to another conversation of the same bot ("Compare with the monitor thread…").
 //
-// How it reaches the model: T3 stores one text per message, like Threebot's reply quote, so the reference travels as
+// How it reaches the model: T3 stores one text per message, like Kinbot's reply quote, so the reference travels as
 // a leading `<chat-reference>` block. The block holds the conversation's id, its `t3-thread://` link and its title,
-// and tells the bot to open it with `t3_thread_read`, the tool every Threebot bot already has for other threads
+// and tells the bot to open it with `t3_thread_read`, the tool every Kinbot bot already has for other threads
 // (server/bot-template.mts, "Running other threads"). No excerpt is copied: the bot reads the thread as it is when
 // it answers, so nothing goes stale, nothing is capped mid-sentence, and a long conversation costs nothing until the
 // bot decides to read it. The transcript hides the block and draws it as a chip.

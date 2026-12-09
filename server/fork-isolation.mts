@@ -46,13 +46,18 @@ export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = 
 export type IsolationPaths = {
   /** The user's home folder. */
   home: string;
-  /** Kinbot's data folder (THREEBOT_HOME), where the vault and the tokens live. */
-  threebotHome: string;
+  /** Kinbot's data folder (KINBOT_HOME), where the vault and the tokens live. */
+  kinbotHome: string;
   /** The folder that holds the bots and the `.botapp` data folder. */
   botsRoot: string;
+  /**
+   * `~/.threebot`, the link the move to `~/.kinbot` left. T3's projects, Claude's and git's files still name bots by that path, and a
+   * session that starts there is a bot's only because it resolves to `botsRoot`. The wrapper refuses to start while it resolves anywhere else.
+   */
+  legacyHomeLink?: string;
   vaultFile: string;
   vaultKeyFile: string;
-  /** The T3 token file the gateway reads, when it isn't `<threebotHome>/t3-token`. */
+  /** The T3 token file the gateway reads, when it isn't `<kinbotHome>/t3-token`. */
   t3TokenFile?: string;
   /** T3's `userdata` folder. */
   t3Userdata?: string;
@@ -98,7 +103,7 @@ export type IsolationPlan = {
    */
   appDataDirs: string[];
   /**
-   * Paths as the gateway reads them (THREEBOT_HOME, the keys' folder), not resolved: the wrapper refuses to start when a
+   * Paths as the gateway reads them (KINBOT_HOME, the keys' folder), not resolved: the wrapper refuses to start when a
    * part of one is a link (or not a folder) in a folder the user can write, which a bot could swap for its own.
    */
   noSwappableLinks: string[];
@@ -108,6 +113,8 @@ export type IsolationPlan = {
    * of its own (`.env` with `BOT_PASSWORD`). The wrapper refuses to start while one is a link there.
    */
   noLinkFiles: string[];
+  /** fork: the link `~/.threebot` → the data folder, when there is one: the wrapper refuses to start when it points elsewhere (a bot could make it name a folder of its own, and a session there would not be taken for a bot's). */
+  legacyHomeLinks: { link: string; target: string }[];
   /**
    * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
    * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
@@ -190,8 +197,8 @@ const SHELL_FILES = [
  */
 export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const secrets = path.dirname(p.vaultKeyFile);
-  // THREEBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
-  const secretDirs = [...new Set([secrets, p.threebotHome])];
+  // KINBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
+  const secretDirs = [...new Set([secrets, p.kinbotHome])];
   const appDir = path.join(p.botsRoot, ".botapp");
   const claudeDir = p.claudeDir ?? path.join(p.home, ".claude");
   const configDir = p.configDir ?? path.join(p.home, ".config");
@@ -230,11 +237,11 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(appDir, "machines"),
     // The database copies an update takes: they hold everything the database does, and a bot has no use for them. `runtime/` is
     // read-only for it, so it can't write them; reading them is a thing it needn't do either.
-    path.join(p.threebotHome, "runtime", "backups"),
+    path.join(p.kinbotHome, "runtime", "backups"),
     // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
     keysRoot,
     // fork (#112): Kinbot's own ai-memory, its data and its root token. The bots reach their memory through the gateway's tools.
-    path.join(p.threebotHome, "memory"),
+    path.join(p.kinbotHome, "memory"),
     // fork (#88): portless's state folder holds the CA's private key (a copy of it signs a certificate for any name the CA may sign)
     // and the routes of the proxy that serves kinbot.localhost: a bot that could rewrite those could answer for that name.
     path.join(p.home, ".portless"),
@@ -249,11 +256,11 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   // in it (`~/.config/fish` into a dotfiles repo) can't be swapped. The wrapper also locks what each link in these
   // folders points to.
   const readOnlyDirs = [
-    path.join(p.threebotHome, "bin"),
-    path.join(p.threebotHome, "runtime"),
+    path.join(p.kinbotHome, "bin"),
+    path.join(p.kinbotHome, "runtime"),
     // fork (#120): the skills store's cache: the folder its worker starts in (a `bunfig.toml` there would run code outside the
     // sandbox), the audits and the commits it trusts, the copies it shows, and what it recorded for each bot. Only the gateway writes it.
-    path.join(p.threebotHome, "skills-cache"),
+    path.join(p.kinbotHome, "skills-cache"),
     userdata,
     // T3 runs this CLI (`T3CODE_CLI_PATH`) outside the wrapper.
     path.join(p.home, ".t3", "bin"),
@@ -273,9 +280,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.home, ".agents"),
   ];
   const readOnlyFiles = [
-    path.join(p.threebotHome, "bin", WRAPPER_NAME),
+    path.join(p.kinbotHome, "bin", WRAPPER_NAME),
     // fork (#88): see READ_ONLY_PLACEHOLDERS.
-    path.join(p.threebotHome, "bunfig.toml"),
+    path.join(p.kinbotHome, "bunfig.toml"),
     path.join(claudeDir, "settings.json"),
     // Every Claude session the user starts reads it.
     path.join(claudeDir, "CLAUDE.md"),
@@ -286,7 +293,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
   const writableDirs = [path.join(userdata, "attachments")];
   // The gateway makes these when it starts (the keys' folder too); the vault key is made on first use, so it isn't here.
-  const required = [p.threebotHome, secrets, p.botsRoot, appDir, keysRoot, userdata];
+  const required = [p.kinbotHome, secrets, p.botsRoot, appDir, keysRoot, userdata];
   return {
     hideFiles,
     hideDirs,
@@ -297,8 +304,11 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     // fork (#102): Cursor reads ~/.cursor/mcp.json for every project, so a server a bot wrote there would start in the user's own Cursor.
     toolLockedFiles: [path.join(p.home, ".claude.json"), path.join(p.home, ".cursor", "mcp.json")],
     appDataDirs: [configDir],
-    noSwappableLinks: [p.threebotHome, keysRoot],
+    noSwappableLinks: [p.kinbotHome, keysRoot],
     noLinkFiles: [...new Set(kinbotFiles.map((file) => path.resolve(file)))],
+    legacyHomeLinks: p.legacyHomeLink
+      ? [{ link: path.resolve(p.legacyHomeLink), target: path.resolve(p.kinbotHome) }]
+      : [],
     required,
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
@@ -317,8 +327,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     ],
     botTranscripts: path.join(claudeDir, "projects"),
     userSettings: path.join(claudeDir, "settings.json"),
-    botUserSettings: path.join(p.threebotHome, "bin", BOT_SETTINGS_NAME),
-    botWorktrees: path.join(p.threebotHome, "bin", BOT_WORKTREES_NAME),
+    botUserSettings: path.join(p.kinbotHome, "bin", BOT_SETTINGS_NAME),
+    botWorktrees: path.join(p.kinbotHome, "bin", BOT_WORKTREES_NAME),
     botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
     home: p.home,
   };
@@ -489,6 +499,10 @@ export function renderWrapper({
     appDataDirs: real(plan.appDataDirs),
     noSwappableLinks: plan.noSwappableLinks.map((file) => path.resolve(file)),
     noLinkFiles: plan.noLinkFiles.map((file) => path.resolve(file)),
+    legacyHomeLinks: plan.legacyHomeLinks.map(({ link, target }) => ({
+      link: path.resolve(link),
+      target: path.resolve(target),
+    })),
     required: real(plan.required),
     botsRoot: canonicalPath(plan.botsRoot),
     adoptedProjects: real(plan.adoptedProjects),
@@ -618,7 +632,7 @@ export function renderWrapper({
     ...botOnly,
   ].toReversed();
   // Each part of these paths, from the root down: a link (or a file) in a folder the user can write is one a bot could
-  // swap, which would hand the gateway a THREEBOT_HOME or a keys' folder of the bot's own after its next start.
+  // swap, which would hand the gateway a KINBOT_HOME or a keys' folder of the bot's own after its next start.
   const parts = new Map<string, string>();
   for (const file of c.noSwappableLinks)
     for (let dir = file; dir !== path.dirname(dir); dir = path.dirname(dir)) parts.set(dir, path.dirname(dir));
@@ -631,6 +645,11 @@ export function renderWrapper({
   const links = c.noLinkFiles.map(
     (file) =>
       `[ -L ${quote(file)} ] && [ -w ${quote(path.dirname(file))} ] && fail ${quote(linkedSecretMessage(file))}`,
+  );
+  // fork: the old path of the data folder is a link to the real one, or isn't there: never a folder or a link a bot made.
+  const legacy = c.legacyHomeLinks.map(
+    ({ link, target }) =>
+      `{ [ ! -e ${quote(link)} ] && [ ! -L ${quote(link)} ]; } || [ "$(readlink -f -- ${quote(link)})" = "$(readlink -f -- ${quote(target)})" ] || fail ${quote(`${link} should be a link to ${target} and is not, so a bot may have changed it. Put the link back (ln -sfn ${path.basename(target)} ${link}), or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
   );
   const checks = c.required.map(
     (file) =>
@@ -647,6 +666,7 @@ fail() { echo "kinbot-claude: $1" >&2; exit 126; }
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
 ${swappable.join("\n")}
 ${links.join("\n")}
+${legacy.join("\n")}
 ${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
@@ -684,7 +704,7 @@ const HIDDEN_PLACEHOLDERS: Record<string, string> = {
 
 /**
  * fork (#88): Bun reads `bunfig.toml` from the folder it runs in, and its `preload` runs code before the program does. The gateway's
- * service runs in THREEBOT_HOME, so a `bunfig.toml` a bot wrote there would run outside the wrapper at the next start. An empty one
+ * service runs in KINBOT_HOME, so a `bunfig.toml` a bot wrote there would run outside the wrapper at the next start. An empty one
  * is made first and the wrapper makes it read-only: it exists, so a bot has nothing to create, and it can't be written.
  */
 const READ_ONLY_PLACEHOLDERS: Record<string, string> = {
@@ -699,11 +719,11 @@ const READ_ONLY_PLACEHOLDERS: Record<string, string> = {
  */
 export async function makeHiddenPaths(p: IsolationPaths) {
   const dirs = [
-    path.join(p.threebotHome, "profiles"),
+    path.join(p.kinbotHome, "profiles"),
     path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
-    path.join(p.threebotHome, "memory"), // fork (#112): Kinbot's own ai-memory, so a bot can't make it first
+    path.join(p.kinbotHome, "memory"), // fork (#112): Kinbot's own ai-memory, so a bot can't make it first
     // fork (#85): the guarded update's database copies, hidden only if the folder exists when a session starts (`hideDirs`).
-    path.join(p.threebotHome, "runtime", "backups", "update"),
+    path.join(p.kinbotHome, "runtime", "backups", "update"),
     // fork (#88): the wrapper hides or locks a folder only if it exists when a session starts, so these are made first. A bot that
     // could make `~/.portless` itself would plant the CA that Kinbot's setup then trusts, and one that could make
     // `~/.local/share/kinbot` would plant the program the proxy's service runs. Always the literal paths, as the plan names them.
@@ -714,14 +734,14 @@ export async function makeHiddenPaths(p: IsolationPaths) {
   // fork (#120): `~/.agents` is read-only in the wrapper only where it exists; an absent one a bot made first would be a global skills folder of its own.
   await fs.mkdir(path.join(p.home, ".agents"), { recursive: true });
   // fork (#120): the skills store's cache is read-only in the wrapper only where it exists, so it is made before a bot can make it.
-  await fs.mkdir(path.join(p.threebotHome, "skills-cache"), { recursive: true });
+  await fs.mkdir(path.join(p.kinbotHome, "skills-cache"), { recursive: true });
   // Its worker clones into `skills-cache/tmp`, never the shared `/tmp`, where a bot could rewrite a clone mid-install.
-  await fs.mkdir(path.join(p.threebotHome, "skills-cache", "tmp"), { recursive: true, mode: 0o700 });
+  await fs.mkdir(path.join(p.kinbotHome, "skills-cache", "tmp"), { recursive: true, mode: 0o700 });
   for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
-    await createFileOnce(path.join(p.threebotHome, name), text, 0o600);
+    await createFileOnce(path.join(p.kinbotHome, name), text, 0o600);
   // fork (#88): read-only, not hidden (see READ_ONLY_PLACEHOLDERS).
   for (const [name, text] of Object.entries(READ_ONLY_PLACEHOLDERS))
-    await createFileOnce(path.join(p.threebotHome, name), text, 0o644);
+    await createFileOnce(path.join(p.kinbotHome, name), text, 0o644);
 }
 
 /**
@@ -825,8 +845,8 @@ export function installGuard(binDir: string): string {
 }
 
 /** The hook command that runs the guard. Anything but a clean exit refuses the call: Claude lets a call through when a hook fails any other way. */
-export const guardCommand = (runtime: string, threebotHome: string) =>
-  `${quote(runtime)} ${quote(path.join(threebotHome, "bin", GUARD_NAME))} || exit 2`;
+export const guardCommand = (runtime: string, kinbotHome: string) =>
+  `${quote(runtime)} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))} || exit 2`;
 
 // ---- Claude's own sandbox -------------------------------------------------------------------------------------
 
@@ -889,7 +909,7 @@ export type HardeningRecord = {
 /**
  * The hardening as data: Claude's sandbox on with no way out of it, and the secrets and the bot's own settings denied
  * to its tools. Network is left as Claude has it (open through its proxy). The folder the bot works in sits inside
- * THREEBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path rather than the whole data folder, which
+ * KINBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path rather than the whole data folder, which
  * would take the bot's own files with it.
  */
 /**
@@ -1099,9 +1119,9 @@ export function removeClaudeHardening(current: Json, record: HardeningRecord): J
 }
 
 /** Where the gateway keeps a bot's record: outside every bot's folder, in the folder the wrapper makes read-only. */
-export const hardeningRecordFile = (threebotHome: string, botDir: string) =>
+export const hardeningRecordFile = (kinbotHome: string, botDir: string) =>
   path.join(
-    threebotHome,
+    kinbotHome,
     "bin",
     "claude-hardening",
     `${createHash("sha256").update(path.resolve(botDir)).digest("hex").slice(0, 32)}.json`,

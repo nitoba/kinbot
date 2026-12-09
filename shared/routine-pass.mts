@@ -1,5 +1,5 @@
 // A routine run can end quietly: its reply is "(pass)", alone or after a short reason. T3 still
-// records the run and its trace; Threebot only keeps the run out of notifications and reports it
+// records the run and its trace; Kinbot only keeps the run out of notifications and reports it
 // as a quiet pass.
 //
 // The marker parts the reply instead of sitting inside a sentence: "(pass)" alone, or at the end

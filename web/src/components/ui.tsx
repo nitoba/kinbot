@@ -236,5 +236,5 @@ export function Menu({ items, onClose, x, y, flipX }: { items: MenuItem[]; onClo
 }
 
 // fork: Kinbot loads with a shimmer, never a spinner (DESIGN.md). Same name and size prop, so every
-// Threebot call site keeps working; it draws a short shimmering bar that fits where the icon was.
+// Kinbot call site keeps working; it draws a short shimmering bar that fits where the icon was.
 export { Spinner } from "./fork/Shimmer";

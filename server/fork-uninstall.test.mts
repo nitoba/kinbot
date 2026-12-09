@@ -1,7 +1,7 @@
 // `kinbot uninstall` on a temp folder: the service stop is a fake, so nothing on this machine is touched.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 
 import path from "node:path";
 import { test } from "node:test";
@@ -10,7 +10,7 @@ import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the t
 
 function install() {
   const root = testDir("kb-uninstall-");
-  const home = path.join(root, "home", ".threebot");
+  const home = path.join(root, "home", ".kinbot");
   const binDir = path.join(root, "home", ".local", "bin");
   mkdirSync(path.join(home, "runtime", "versions", "0.2.0"), { recursive: true });
   mkdirSync(path.join(home, "bots", "notas"), { recursive: true });
@@ -47,7 +47,7 @@ test("uninstall stops the service, removes the launchers and the installed versi
   assert.deepEqual(result.launchersRemoved, [path.join(m.binDir, "kinbot"), path.join(m.binDir, "threebot")]);
   assert.equal(result.data, "kept");
   assert.equal(result.versionsRemoved, true);
-  assert.equal(existsSync(path.join(m.binDir, "kinbot")), false);
+  assert.equal(existsSync(path.join(m.binDir, "threebot")), false);
   assert.equal(existsSync(path.join(m.binDir, "threebot")), false);
   assert.equal(existsSync(path.join(m.home, "runtime")), false);
   for (const kept of ["bots/notas/bot.json", ".env", "t3-token", "runtime-choice"])
@@ -80,7 +80,7 @@ test("--purge asks first: no answer keeps the data, a yes deletes the whole fold
   );
   assert.equal(no.data, "declined");
   assert.equal(asked.length, 1);
-  assert.match(asked[0], /Apagar TODOS os dados do Kinbot em .*\.threebot/);
+  assert.match(asked[0], /Apagar TODOS os dados do Kinbot em .*\.kinbot/);
   assert.equal(existsSync(path.join(declined.home, "bots", "notas", "bot.json")), true);
 
   const accepted = install();
@@ -88,6 +88,26 @@ test("--purge asks first: no answer keeps the data, a yes deletes the whole fold
   assert.equal(yes.data, "purged");
   assert.equal(existsSync(accepted.home), false);
   assert.equal(existsSync(path.join(accepted.binDir, "kinbot")), false);
+});
+
+test("--purge on an install that was renamed also removes the ~/.threebot link, and only that link", async () => {
+  const m = install();
+  const userHome = path.dirname(m.home);
+  symlinkSync(".kinbot", path.join(userHome, ".threebot"));
+  await uninstallKinbot(m.options({ purge: true, confirm: async () => true }));
+  assert.equal(existsSync(m.home), false);
+  assert.equal(
+    lstatSync(path.join(userHome, ".threebot"), { throwIfNoEntry: false }),
+    undefined,
+    "no link left pointing at nothing",
+  );
+
+  // A ~/.threebot that is a real folder (somebody else's data) or a link elsewhere is left alone.
+  const other = install();
+  const otherHome = path.dirname(other.home);
+  mkdirSync(path.join(otherHome, ".threebot", "bots"), { recursive: true });
+  await uninstallKinbot(other.options({ purge: true, confirm: async () => true }));
+  assert.equal(existsSync(path.join(otherHome, ".threebot", "bots")), true);
 });
 
 test("--purge refuses a folder that is not Kinbot's own, before it removes anything", async () => {
@@ -110,12 +130,12 @@ test("`kinbot help` lists uninstall with its two options", () => {
   const home = testDir("kb-uninstall-help-");
   const cli = path.join(path.dirname(new URL(import.meta.url).pathname), "cli.mts");
   const result = spawnSync(process.execPath, [cli, "help"], {
-    env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: home },
+    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
     encoding: "utf8",
   });
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /^ {2}uninstall {10}Remove the background service/m);
-  assert.match(result.stdout, /--purge {10}Also delete the data in THREEBOT_HOME \(asks first\)/);
+  assert.match(result.stdout, /--purge {10}Also delete the data in KINBOT_HOME \(asks first\)/);
 });
 
 test("the purge question is Portuguese, so it shows [s/N] and takes s and sim as well as y and yes", () => {

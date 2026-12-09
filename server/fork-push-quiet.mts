@@ -1,5 +1,5 @@
 // fork: "push only what needs me". Three small pieces the push store leans on, kept out of push.mts so that file stays close to
-// Threebot's: who is active right now (a visible, focused tab with recent input, said by a heartbeat), what to do with a
+// Kinbot's: who is active right now (a visible, focused tab with recent input, said by a heartbeat), what to do with a
 // push while someone is, and what a failed send means in words a person can act on.
 import { WebPushError } from "web-push";
 

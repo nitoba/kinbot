@@ -1,5 +1,5 @@
 // A Bot's standing instructions are the part of `AGENTS.md` after the managed block.
-// Threebot owns the managed block; the owner owns the rest. This module reads and writes
+// Kinbot owns the managed block; the owner owns the rest. This module reads and writes
 // that part with a revision check, so neither side replaces the other's text silently.
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";

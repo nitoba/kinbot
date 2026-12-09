@@ -8,7 +8,7 @@ import { validatePing } from "../telemetry/src/schema.ts";
 
 const DAY = SEND_INTERVAL_MS;
 const input = (extra: Partial<PayloadInput> = {}): PayloadInput => ({
-  installId: "3f6c2a51-8d1e-4b7a-9c0f-2e5d7a1b4c93", threebot: "0.1.5", t3code: "0.1.7", node: "22.18.0", os: "linux", arch: "arm64",
+  installId: "3f6c2a51-8d1e-4b7a-9c0f-2e5d7a1b4c93", kinbot: "0.1.5", t3code: "0.1.7", node: "22.18.0", os: "linux", arch: "arm64",
   bots: 3, routines: 0, features: { projects: true, autoUpdate: true, freshSessionRoutines: false },
   tokens: { "claude-opus-5-5": { turns: 1, inputTokens: 10, cachedInputTokens: 5, cacheCreationTokens: 1, outputTokens: 2 } }, ...extra,
 });
@@ -44,16 +44,16 @@ test("stats are off and unasked by default, and nothing is sent", async () => {
   } finally { await h.cleanup(); }
 });
 
-test("DO_NOT_TRACK and THREEBOT_TELEMETRY=0 force stats off even when turned on", async () => {
+test("DO_NOT_TRACK and KINBOT_TELEMETRY=0 force stats off even when turned on", async () => {
   assert.equal(envOptOut({}), null);
   assert.equal(envOptOut({ DO_NOT_TRACK: "1" }), "DO_NOT_TRACK");
   assert.equal(envOptOut({ DO_NOT_TRACK: "true" }), "DO_NOT_TRACK");
   assert.equal(envOptOut({ DO_NOT_TRACK: "0" }), null);
   assert.equal(envOptOut({ DO_NOT_TRACK: "" }), null);
-  assert.equal(envOptOut({ THREEBOT_TELEMETRY: "0" }), "THREEBOT_TELEMETRY");
-  assert.equal(envOptOut({ THREEBOT_TELEMETRY: "off" }), "THREEBOT_TELEMETRY");
-  assert.equal(envOptOut({ THREEBOT_TELEMETRY: "1" }), null);
-  for (const env of [{ DO_NOT_TRACK: "1" }, { THREEBOT_TELEMETRY: "0" }] as Record<string, string>[]) {
+  assert.equal(envOptOut({ KINBOT_TELEMETRY: "0" }), "KINBOT_TELEMETRY");
+  assert.equal(envOptOut({ KINBOT_TELEMETRY: "off" }), "KINBOT_TELEMETRY");
+  assert.equal(envOptOut({ KINBOT_TELEMETRY: "1" }), null);
+  for (const env of [{ DO_NOT_TRACK: "1" }, { KINBOT_TELEMETRY: "0" }] as Record<string, string>[]) {
     const h = await harness({ env, saved: { installId: "3f6c2a51-8d1e-4b7a-9c0f-2e5d7a1b4c93", enabled: true } });
     try {
       assert.equal((await h.telemetry.status()).enabled, false);
@@ -135,7 +135,7 @@ test("the payload has only the documented fields, bucketed and cleaned", () => {
   const payload = buildPayload({ ...input({ bots: 7, routines: 12, t3code: "jaime's nas", os: "sunos", arch: "mips" }),
     // Extra fields a caller might pass by mistake never reach the ping.
     ...({ hostname: "nas.local", email: "sam@example.com", botNames: ["Alpha"], cwd: "/Users/sam" } as object) });
-  assert.deepEqual(Object.keys(payload).sort(), ["arch", "bots", "features", "installId", "node", "os", "routines", "schema", "t3code", "threebot", "tokens"]);
+  assert.deepEqual(Object.keys(payload).sort(), ["arch", "bots", "features", "installId", "kinbot", "node", "os", "routines", "schema", "t3code", "tokens"]);
   assert.equal(payload.bots, "6-10"); assert.equal(payload.routines, "11+");
   assert.equal(payload.t3code, "other"); assert.equal(payload.os, "other"); assert.equal(payload.arch, "other");
   assert.doesNotMatch(JSON.stringify(payload), /nas|sam|Alpha|Users/);
@@ -240,13 +240,13 @@ test("turning stats off and on again doesn't allow a second ping the same day", 
   } finally { await h.cleanup(); }
 });
 
-test("fork: with no THREEBOT_TELEMETRY_URL there is no collector, so nothing is ever sent", async () => {
+test("fork: with no KINBOT_TELEMETRY_URL there is no collector, so nothing is ever sent", async () => {
   const { TELEMETRY_ENDPOINT, createTelemetry: make } = await import("./telemetry.mts");
   assert.equal(TELEMETRY_ENDPOINT, "");
   const dir = await mkdtemp(path.join(tmpdir(), "kinbot-telemetry-"));
   let posts = 0;
   const env: Record<string, string | undefined> = {};
-  const telemetry = make({ file: path.join(dir, "t.json"), env, endpoint: env.THREEBOT_TELEMETRY_URL || TELEMETRY_ENDPOINT, collect: async () => ({}) as never, fetch: (async () => { posts++; return new Response(null, { status: 204 }); }) as typeof fetch });
+  const telemetry = make({ file: path.join(dir, "t.json"), env, endpoint: env.KINBOT_TELEMETRY_URL || TELEMETRY_ENDPOINT, collect: async () => ({}) as never, fetch: (async () => { posts++; return new Response(null, { status: 204 }); }) as typeof fetch });
   await telemetry.setEnabled(true);
   assert.equal((await telemetry.status()).endpoint, false);
   assert.equal(posts, 0);

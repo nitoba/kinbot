@@ -1,10 +1,10 @@
 import { promises as fs } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import path from "node:path";
-import type { SnapshotName, ThreebotDb } from "./db.mts";
+import type { SnapshotName, KinbotDb } from "./db.mts";
 
 /** Called under the store's writer lock. Polling a manifest must never make this copy newer. */
-export async function flushStoreSnapshot(db: ThreebotDb, name: SnapshotName, file: string, value: unknown, empty: boolean) {
+export async function flushStoreSnapshot(db: KinbotDb, name: SnapshotName, file: string, value: unknown, empty: boolean) {
   const contents = JSON.stringify(value);
   let previous: string | undefined;
   try { previous = await fs.readFile(file, "utf8"); }

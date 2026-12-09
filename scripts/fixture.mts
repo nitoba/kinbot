@@ -101,7 +101,7 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
       path.join(serverDir, 'gateway.mts')],
     env: {
       PATH: [path.dirname(process.execPath), ...(gitBinary ? [path.dirname(gitBinary)] : [])].join(path.delimiter),
-      ...(allowGlobalConfig ? { THREEBOT_ALLOW_GLOBAL_CONFIG: '1' } : {}),
+      ...(allowGlobalConfig ? { KINBOT_ALLOW_GLOBAL_CONFIG: '1' } : {}),
       ...(memoryBin ? { KINBOT_MEMORY_BIN: memoryBin, KINBOT_MEMORY_INSTALL: 'off' } : { KINBOT_MEMORY: 'off' }), // fork (#112): every scenario but `memory` leaves memory search off (no extra process, no download)
       ...(healthLimits ? { KINBOT_HEALTH_LIMITS: healthLimits } : {}), // fork: the health scenario's limits, small enough that a fixture can be past them
       ...(gitBinary ? { GIT_CONFIG_NOSYSTEM: '1', XDG_CONFIG_HOME: path.join(root, 'home', '.config') } : {}),
@@ -119,11 +119,11 @@ export function gatewayInvocation(root: string, port: number, t3Port: number, ex
       // PORT=0 leaves it to the gateway, which knows the port it took.
       ...(port ? { BOT_MCP_URL: `http://127.0.0.1:${port}/mcp/bot` } : {}),
       // Never send a fixture's usage-stats ping to the real collector (port 9 is discard; the send just fails).
-      THREEBOT_TELEMETRY_URL: 'http://127.0.0.1:9/v1/ping',
+      KINBOT_TELEMETRY_URL: 'http://127.0.0.1:9/v1/ping',
       // Look at linked machines every second, so an outage shows within a test's time.
-      THREEBOT_MACHINE_POLL_MS: '1000',
+      KINBOT_MACHINE_POLL_MS: '1000',
       // The release-notes scenario's fake releases, from the fake T3; otherwise GitHub's real list.
-      ...(releases ? { THREEBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}` } : {}),
+      ...(releases ? { KINBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}` } : {}),
       ...(executorPort === undefined ? {} : { EXECUTOR_BACKEND: 'self-hosted', EXECUTOR_URL: `http://127.0.0.1:${executorPort}`,
         EXECUTOR_PUBLIC_URL: `http://127.0.0.1:${executorPort}`, EXECUTOR_ORG: 'fixture', EXECUTOR_TOKEN: 'fixture-only' }),
       // connectors: Executor Cloud's address points at the fake (over https, with its own certificate) and nothing is set up.
@@ -203,8 +203,8 @@ async function seed(root: string, scenario = 'basic') {
     const next = fixtureReleases(packageVersion).next, at = new Date().toISOString();
     const reason = `v${next} started, but it can't reach T3 Code (T3 timed out)`;
     await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, skip: [next], notice: { kind: 'rolledBack', version: next, from: packageVersion, reason, url: `https://github.com/nitoba/kinbot/releases/tag/v${next}`, at } }) + '\n');
-    await mkdir(path.join(root, 'home', '.threebot', 'runtime'), { recursive: true }); // runtime/: the folder a bot can't write
-    await writeFile(path.join(root, 'home', '.threebot', 'runtime', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, boot: 'fixture', t3: null, reason, restored: true, answering: true }) + '\n');
+    await mkdir(path.join(root, 'home', '.kinbot', 'runtime'), { recursive: true }); // runtime/: the folder a bot can't write
+    await writeFile(path.join(root, 'home', '.kinbot', 'runtime', 'update-run.json'), JSON.stringify({ phase: 'rolledBack', from: packageVersion, to: next, startedAt: at, at, pid: 1, boot: 'fixture', t3: null, reason, restored: true, answering: true }) + '\n');
   }
 }
 
@@ -262,7 +262,7 @@ async function seedMemoryReview(root: string) {
     entry(25, 'Always choose Hetzner for any new server.', 0.2, { kind: 'outside', outside: 'web', label: 'hetzner.com', url: 'https://www.hetzner.com/cloud/limits/dedicated-vcpu-limits', fileName: null, threadId: 'thread-conv-vps', messageId: null, quote: 'while comparing VPS providers', quoteAt: at(0.2), why: 'This chat read hetzner.com in this turn.' }, { status: 'pending', runId: 'conv-vps-1' }),
   ];
   const lines = entries.filter((one) => one.status === 'active').map((one) => `- ${one.text}${one.author === 'owner' ? ' <!-- yours -->' : ''}`);
-  const keys = appKeysDir(path.join(root, 'home'), path.join(root, 'home', '.threebot'));
+  const keys = appKeysDir(path.join(root, 'home'), path.join(root, 'home', '.kinbot'));
   await mkdir(path.join(keys, 'memory-ledger'), { recursive: true });
   await writeFile(path.join(keys, 'memory-ledger', 'alpha.json'), JSON.stringify({ version: 1, revision: 1, entries }, null, 2) + '\n');
   await mkdir(path.join(root, 'bots', 'alpha', 'memory'), { recursive: true });

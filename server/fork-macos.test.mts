@@ -15,8 +15,8 @@ import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the t
 const base = {
   runtime: "bun",
   bin: "/Users/me/.bun/bin/bun",
-  cli: "/Users/me/.threebot/runtime/current/server/cli.mjs",
-  home: "/Users/me/.threebot",
+  cli: "/Users/me/.kinbot/runtime/current/server/cli.mjs",
+  home: "/Users/me/.kinbot",
 } as const;
 const dirsOf = (pathEnv: string) => pathEnv.split(path.delimiter);
 
@@ -72,7 +72,7 @@ test("the folders a provider's CLI is looked for in: Homebrew's only on a Mac, t
 // ---------- U8: what launchd says about the service ----------
 
 const domain = "gui/501";
-const label = "tools.threebot.gateway";
+const label = "tools.kinbot.gateway";
 /** `launchctl print` as macOS writes it: the job's own fields one tab in, and blocks of their own (with fields of their own) deeper. */
 const printed = (state: string, extra = "") => `${domain}/${label} = {
 \tactive count = 1
@@ -83,11 +83,11 @@ const printed = (state: string, extra = "") => `${domain}/${label} = {
 \targuments = {
 \t\t/Users/me/.bun/bin/bun
 \t\t--no-env-file
-\t\t/Users/me/.threebot/runtime/current/server/cli.mjs
+\t\t/Users/me/.kinbot/runtime/current/server/cli.mjs
 \t\tserve
 \t}
 \tendpoints = {
-\t\t"tools.threebot.gateway" = {
+\t\t"tools.kinbot.gateway" = {
 \t\t\tport = 0x1234
 \t\t\tstate = active
 \t\t\tpid = 99999
@@ -142,7 +142,7 @@ test("a job that is not loaded, or a launchd that can't be asked, is told apart"
   assert.equal(noScreen.loaded === false && noScreen.reason, "unreachable");
   assert.match(
     describeLaunchd(noScreen),
-    /^launchd did not answer \(launchctl print gui\/501\/tools\.threebot\.gateway failed \(125\)/,
+    /^launchd did not answer \(launchctl print gui\/501\/tools\.kinbot\.gateway failed \(125\)/,
   );
 });
 
@@ -155,7 +155,7 @@ test("only a Mac with the service installed is asked; Linux and a Mac without it
   const mac = await launchdIfMac({ platform: "darwin", installed: true, label, exec: l.exec });
   assert.deepEqual(mac, { loaded: true, state: "running", pid: 7, lastExit: null });
   assert.equal(l.calls.length, 1);
-  assert.match(l.calls[0]!, /^launchctl print gui\/\d+\/tools\.threebot\.gateway$/);
+  assert.match(l.calls[0]!, /^launchctl print gui\/\d+\/tools\.kinbot\.gateway$/);
 });
 
 test("`kinbot up` says how to keep Kinbot on: linger on Linux as before, staying logged in on a Mac", () => {
@@ -190,21 +190,21 @@ test(
     assert.equal(plist.RunAtLoad, true);
     assert.equal(plist.KeepAlive, true);
     assert.equal(plist.ThrottleInterval, 5);
-    assert.equal(plist.StandardOutPath, "/Users/me/.threebot/logs/gateway.log");
+    assert.equal(plist.StandardOutPath, "/Users/me/.kinbot/logs/gateway.log");
     const env = plist.EnvironmentVariables as Record<string, string>;
     assert.ok(env.PATH?.split(":").includes("/opt/homebrew/bin"), env.PATH);
-    assert.equal(env.THREEBOT_SERVICE, "1");
+    assert.equal(env.KINBOT_SERVICE, "1");
     // Characters XML treats as its own survive the trip.
     const odd = serviceSpec({
       ...base,
       cli: "/Users/A & B/<x>/cli.mjs",
-      home: "/Users/A & B/.threebot",
+      home: "/Users/A & B/.kinbot",
       pathEnv: "",
       platform: "darwin",
     });
     const oddPlist = plistOf(launchdPlist(odd));
     assert.deepEqual(oddPlist.ProgramArguments, [odd.bin, ...odd.args, odd.cli, "serve"]);
-    assert.equal(oddPlist.WorkingDirectory, "/Users/A & B/.threebot");
+    assert.equal(oddPlist.WorkingDirectory, "/Users/A & B/.kinbot");
   },
 );
 
@@ -223,7 +223,7 @@ test(
         sleep: async () => {},
         args: ["/Users/me/.bun/bin/bun", "--no-env-file", "/Users/me/cli.mjs", "service", "migrate"],
         env: { PATH: "/opt/homebrew/bin:/usr/bin", NOTE: `a "quoted" & <odd> value` },
-        workdir: "/Users/me/.threebot",
+        workdir: "/Users/me/.kinbot",
         log: path.join(dir, "logs", "migrate.log"),
       });
       const plist = plistOf(readFileSync(file, "utf8"));

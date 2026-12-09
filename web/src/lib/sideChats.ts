@@ -1,7 +1,7 @@
 import type { Run, ThreadShell } from "./types";
 
 // A side chat is T3's hidden fork of a thread: it shares the thread's context and
-// worktree, runs beside it, and stays out of every list. Threebot opens one in a sheet.
+// worktree, runs beside it, and stays out of every list. Kinbot opens one in a sheet.
 
 const SIDE_COMMAND = /^\/(?:side|btw)(?:\s+([\s\S]*))?$/i;
 const BUSY = ["preparing", "starting", "running", "waiting"];

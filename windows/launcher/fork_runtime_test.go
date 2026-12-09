@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"threebot/launcher/forkruntime"
+	"kinbot/launcher/forkruntime"
 )
 
 // A bundle (or an installed copy) with an app of the given version and the named runtime exes.
@@ -229,7 +229,7 @@ func TestStartGatewayNamesTheMissingRuntime(t *testing.T) {
 	t.Setenv("PATH", "")
 	dir := t.TempDir()
 	err := startGateway(dir, filepath.Join(dir, "runtime", "node.exe"), t.TempDir())
-	if err == nil || err.Error() != "Threebot needs its bundled Node runtime; runtime\\node.exe is missing.\n\nRe-download the Threebot bundle." {
+	if err == nil || err.Error() != "Kinbot needs its bundled Node runtime; runtime\\node.exe is missing.\n\nRe-download the Kinbot bundle." {
 		t.Fatalf("Node's message changed: %v", err)
 	}
 	err = startGateway(dir, filepath.Join(dir, "runtime", "bun.exe"), t.TempDir())

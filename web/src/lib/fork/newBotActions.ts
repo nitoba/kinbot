@@ -1,5 +1,5 @@
 // fork: making the bot the "New bot" dialog describes. Two calls, in this order, each retried alone: the bot
-// (Threebot's `createBot`), then its access level (`PUT /api/bots/:slug/access`, which needs the bot to exist).
+// (Kinbot's `createBot`), then its access level (`PUT /api/bots/:slug/access`, which needs the bot to exist).
 import { createBot, select, updateBot, useApp } from "../../store";
 import type { Bot } from "../types";
 import { setAccessLevel } from "./accessActions";
@@ -11,7 +11,7 @@ export type MadeBot = { bot: Bot; problem?: string };
 /**
  * The bot, made. `requestId` is the form's key, made when it opened and sent with every try: the gateway answers a
  * repeat with the bot it already made, so a create whose answer was lost is retried without making a second one.
- * The first bot of a profile is the main one and is pinned, as Threebot's dialog did.
+ * The first bot of a profile is the main one and is pinned, as Kinbot's dialog did.
  */
 export async function createNewBot(draft: NewBotDraft, first: boolean, requestId: string): Promise<MadeBot> {
   let bot: Bot;

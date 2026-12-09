@@ -43,7 +43,7 @@
 .kin-bot-button {
   position: relative;
 }
-/* threebot.css gives every .bot-row a 16 px radius; the board's row is 14. */
+/* kinbot.css gives every .bot-row a 16 px radius; the board's row is 14. */
 .kin-bot-button.bot-row {
   border-radius: 14px;
 }

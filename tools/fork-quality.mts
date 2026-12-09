@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-// fork: lint (oxlint) and format (bun fmt) only Kinbot's own code. Threebot's files keep their
+// fork: lint (oxlint) and format (bun fmt) only Kinbot's own code. Kinbot's files keep their
 // style, so weekly syncs don't conflict on reformatted lines. Add new fork code under these paths.
 //   bun tools/fork-quality.mts lint | fmt | fmt:check
 import { spawnSync } from "node:child_process";
@@ -12,14 +12,11 @@ export const FORK_PATHS = [
   "shared/access-level.mts",
   "shared/bot-chat.mts",
   "shared/brand.mts",
-  "shared/brand-rewrite.mts",
   "shared/spend.mts",
   "shared/spend-cap.mts",
   "shared/fork-*.mts",
   "shared/waiting-words.mts",
   "tools/fork-quality.mts",
-  "tools/sync-upstream.mts",
-  "tools/sync-upstream.test.mts",
   "tools/fork-quality.test.mts",
   "web/plugins/fork-*.ts",
   "web/src/components/fork",

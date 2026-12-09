@@ -1,6 +1,6 @@
 // fork: Kinbot's own ai-memory (issue #112): the one process the gateway runs and watches for its bots' memory, and the
 // one place that knows how to start it, who may read what in it and where its keys are. Nothing here is the owner's coding
-// memory: the data folder is `THREEBOT_HOME/memory/ai-memory` (hidden from bots while they are isolated, `isolationPlan`), the
+// memory: the data folder is `KINBOT_HOME/memory/ai-memory` (hidden from bots while they are isolated, `isolationPlan`), the
 // program is Kinbot's pinned copy (`fork-memory-release.mts`) and the environment it gets is built from nothing.
 //
 // What it is held to, and what `fork-memory-store.test.mts` proves against the real binary:
@@ -43,7 +43,7 @@ type KeyFile = {
 };
 
 export type StoreDeps = {
-  /** `THREEBOT_HOME`. */
+  /** `KINBOT_HOME`. */
   home: string;
   /** The keys' folder: where the bots' keys are kept with the rest of the guarded state. */
   keysDir: string;
@@ -119,13 +119,13 @@ export function createMemoryStore(deps: StoreDeps) {
   const allowed = deps.mayRun ?? mayRun;
 
   /**
-   * Whether this gateway runs memory search at all: the background service (`THREEBOT_SERVICE=1`, what `kinbot up` installs) does,
+   * Whether this gateway runs memory search at all: the background service (`KINBOT_SERVICE=1`, what `kinbot up` installs) does,
    * and so does a gateway told to (`KINBOT_MEMORY=on`, or a binary named with `KINBOT_MEMORY_BIN`); `KINBOT_MEMORY=off` never does.
    * A gateway started any other way (a test's, a terminal's `kinbot serve`) downloads nothing and starts nothing.
    */
   const offReason = (): string | null => {
     if (env.KINBOT_MEMORY === "off") return "Memory search is switched off.";
-    if (env.KINBOT_MEMORY === "on" || env.KINBOT_MEMORY_BIN || env.THREEBOT_SERVICE === "1") return null;
+    if (env.KINBOT_MEMORY === "on" || env.KINBOT_MEMORY_BIN || env.KINBOT_SERVICE === "1") return null;
     return "Memory search runs with Kinbot's background service. Set KINBOT_MEMORY=on to run it from a terminal.";
   };
   // Known from the first moment, so nothing is offered to a bot before `start()` has run.

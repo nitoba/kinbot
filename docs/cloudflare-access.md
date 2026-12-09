@@ -49,7 +49,7 @@ This is a separate tunnel from the quick tunnel in Settings. It runs as its own 
 
 ## 4. Tell Kinbot
 
-Add these to `~/.threebot/.env` (Kinbot's data folder; it keeps Threebot's name so Kinbot can keep taking in Threebot's updates), or to the repository's `.env` for a source checkout:
+Add these to `~/.kinbot/.env` (Kinbot's data folder; it keeps Kinbot's name so Kinbot can keep taking in Kinbot's updates), or to the repository's `.env` for a source checkout:
 
 ```sh
 CF_ACCESS_TEAM_DOMAIN=<team-name>.cloudflareaccess.com

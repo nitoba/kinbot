@@ -243,17 +243,17 @@
 }
 
 /* ---- The messages of a bot's chat (frames 01 and 02): the person writes on a neutral surface, the bot answers in plain
- * text under its head, in line with the step timeline. Threebot paints the person's bubble inline in the bot's colour
+ * text under its head, in line with the step timeline. Kinbot paints the person's bubble inline in the bot's colour
  * when Appearance › Accent is "Bot color"; the frames don't, so on this screen the neutral surface wins (hence the
- * !important over the inline style). Side chats keep Threebot's bubbles. ---- */
+ * !important over the inline style). Side chats keep Kinbot's bubbles. ---- */
 .kin-conv .bubble[data-message-body="plain"],
 .kin-user-bubble {
   background: var(--fill-2) !important;
   color: var(--fg) !important;
 }
-/* The bot's reply is text, not a box: Threebot's ring (threebot.css), its 560 px cap (index.css) and its 15 px type are
+/* The bot's reply is text, not a box: Kinbot's ring (kinbot.css), its 560 px cap (index.css) and its 15 px type are
  * cleared too, so it runs the width of the 720 px column in the boards' 14 px / 22 px. A room's messages (.kin-room-msg,
- * the person's and the bots') read the same. Four classes outrank threebot.css's `.chat-view .md.bubble` whatever the
+ * the person's and the bots') read the same. Four classes outrank kinbot.css's `.chat-view .md.bubble` whatever the
  * load order. */
 .kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
 .chat-view .md.bubble.kin-room-msg,
@@ -266,7 +266,7 @@
   font-size: 14px;
   line-height: 22px;
 }
-/* One 720 px column, as on the boards: messages, approval card and composer. Threebot's own rule (index.css, wide
+/* One 720 px column, as on the boards: messages, approval card and composer. Kinbot's own rule (index.css, wide
  * screens) lets them grow to 992 / 960 px; two classes outrank it. */
 .chat-view .chat-messages {
   max-width: 752px;

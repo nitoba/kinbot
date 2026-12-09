@@ -36,7 +36,7 @@ const pr = (n: number) => `https://github.com/swk-tools/threebot/pull/${n}`;
 const T3_FORMAT = `**v0.1.7** · 5 changes from 3 contributors
 
 - **Web Push.** Get a notification on your phone when a Bot needs you.
-- **Mac app.** Run Threebot in its own window (beta).
+- **Mac app.** Run Kinbot in its own window (beta).
 
 ### Plus 3 more changes.
 
@@ -45,10 +45,10 @@ const T3_FORMAT = `**v0.1.7** · 5 changes from 3 contributors
 
 ## What's Changed
 * Web Push notifications by @cristianbdev in ${pr(41)}
-* Mac app: Threebot in a native window by @mertbozkir in ${pr(43)}
+* Mac app: Kinbot in a native window by @mertbozkir in ${pr(43)}
 * Bump vite by @dependabot in ${pr(44)}
 * Show every Library filter by @RokaSwK in ${pr(45)}
-* Threebot 0.1.7 by @RokaSwK in ${pr(48)}
+* Kinbot 0.1.7 by @RokaSwK in ${pr(48)}
 
 ## New Contributors
 * @mertbozkir made their first contribution in ${pr(43)}
@@ -58,12 +58,12 @@ const T3_FORMAT = `**v0.1.7** · 5 changes from 3 contributors
 </details>
 `;
 
-// Threebot's v0.1.6 body as GitHub generated it, before this format.
+// Kinbot's v0.1.6 body as GitHub generated it, before this format.
 const GITHUB_GENERATED = `## What's Changed
 * Landing: show the GitHub star count by @RokaSwK in ${pr(35)}
 * feat: add Web Push notifications by @cristianbdev in ${pr(41)}
-* Mac app: Threebot in a native window by @mertbozkir in ${pr(43)}
-* Threebot 0.1.6 by @RokaSwK in ${pr(48)}
+* Mac app: Kinbot in a native window by @mertbozkir in ${pr(43)}
+* Kinbot 0.1.6 by @RokaSwK in ${pr(48)}
 
 ## New Contributors
 * @mertbozkir made their first contribution in ${pr(43)}
@@ -75,7 +75,7 @@ test("reads T3 Code's format: header, highlights, Plus N more, changelog with au
   assert.equal(notes.stats, "5 changes from 3 contributors");
   assert.deepEqual(notes.highlights, [
     { label: "Web Push.", text: "Get a notification on your phone when a Bot needs you." },
-    { label: "Mac app.", text: "Run Threebot in its own window (beta)." },
+    { label: "Mac app.", text: "Run Kinbot in its own window (beta)." },
   ]);
   assert.equal(notes.footer, "Plus 3 more changes.");
   assert.equal(notes.totalChanges, 5);
@@ -92,7 +92,7 @@ test("reads GitHub's own notes, with no highlights, and counts the header from t
   assert.equal(notes.footer, null);
   assert.deepEqual(notes.changes.map((c) => [c.title, c.author]), [
     ["Landing: show the GitHub star count", "RokaSwK"], ["feat: add Web Push notifications", "cristianbdev"],
-    ["Mac app: Threebot in a native window", "mertbozkir"], ["Threebot 0.1.6", "RokaSwK"],
+    ["Mac app: Kinbot in a native window", "mertbozkir"], ["Kinbot 0.1.6", "RokaSwK"],
   ]);
   assert.deepEqual(parseReleaseNotes(GITHUB_GENERATED.replace(/\n/g, "\r\n")).changes.length, 4, "Windows line ends");
 });

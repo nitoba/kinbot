@@ -37,7 +37,7 @@ function parseRuntime(value: string, source: string): RuntimeName {
   throw new Error(`Unknown runtime "${value}" in ${source}. Use ${RUNTIMES.join(" or ")}.`);
 }
 
-/** THREEBOT_HOME/runtime-choice: the runtime someone asked for on purpose, one word. The service reads it as KINBOT_RUNTIME. */
+/** KINBOT_HOME/runtime-choice: the runtime someone asked for on purpose, one word. The service reads it as KINBOT_RUNTIME. */
 export const runtimeChoiceFile = (home: string) => path.join(home, "runtime-choice");
 
 /** The recorded choice, or undefined when there is none or the file says something else. */
@@ -96,7 +96,7 @@ export const currentRuntime = (versions: Record<string, string | undefined> = pr
 /** Flags the service puts between the runtime and the CLI. Node needs none. */
 export function runtimeArgs(name: RuntimeName): string[] {
   // Bun also loads .env, .env.local and .env.<NODE_ENV> from the working directory (the service's
-  // THREEBOT_HOME); the CLI reads THREEBOT_HOME/.env itself, and Node reads nothing else.
+  // KINBOT_HOME); the CLI reads KINBOT_HOME/.env itself, and Node reads nothing else.
   return name === "bun" ? ["--no-env-file"] : [];
 }
 

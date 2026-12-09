@@ -485,7 +485,7 @@ test("the footer says whether T3 is connected, and the gear opens Settings", asy
   assert.equal(mod.useApp.getState().page, "settings", "Settings is a page");
 });
 
-test("your name opens Threebot's account menu (the rail keeps Threebot's own footer)", async () => {
+test("your name opens Kinbot's account menu (the rail keeps Kinbot's own footer)", async () => {
   await seed({}, { connection: "open", settings: { userName: "Nitoba" } });
   await env.mount(h(mod.SidebarFooter, {}));
   await env.click(document.querySelector('button[aria-label="Open account menu"]'));

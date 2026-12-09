@@ -1,4 +1,4 @@
-// fork: the Work board, read from the same overview the sidebar, the Needs you page and Threebot's Work page share.
+// fork: the Work board, read from the same overview the sidebar, the Needs you page and Kinbot's Work page share.
 import { useEffect, useMemo } from "react";
 import { loadDismissed } from "../../lib/fork/needsDismissedSync";
 import { useDismissed } from "../../lib/fork/needsDismissed";

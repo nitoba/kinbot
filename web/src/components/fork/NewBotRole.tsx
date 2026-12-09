@@ -1,5 +1,5 @@
 // fork: "New bot" step 2, the role, the model, the access level and the optional instructions
-// ("07 · Modal · New bot · 2 Role and model"). The role is the bot's one-line job, the model is Threebot's own
+// ("07 · Modal · New bot · 2 Role and model"). The role is the bot's one-line job, the model is Kinbot's own
 // picker, the access level is the fork's per-bot level (set once the bot exists) and the instructions its
 // standing instructions.
 import { clsx } from "clsx";

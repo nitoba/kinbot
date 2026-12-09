@@ -23,7 +23,7 @@ export function createAddressSource({
   now = () => Date.now(),
   userHome,
 }: {
-  /** This gateway's THREEBOT_HOME (the primary's own, or a profile's). */
+  /** This gateway's KINBOT_HOME (the primary's own, or a profile's). */
   dataRoot: string;
   port: number;
   serverDir: string;

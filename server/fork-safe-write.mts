@@ -104,7 +104,7 @@ const tempBeside = (file: string) => path.join(path.dirname(file), `.${path.base
 /**
  * Writes `file` whole without ever writing through a link: the content goes into a new temp file beside it (one that
  * can't already exist, so a link planted there is refused), which is renamed over `file`. A link at `file` is replaced,
- * not followed. For the gateway's own files in folders a bot can write (`.botapp`, THREEBOT_HOME): a fixed name there
+ * not followed. For the gateway's own files in folders a bot can write (`.botapp`, KINBOT_HOME): a fixed name there
  * is one a bot can point at Kinbot's keys, or at any file the user can write. The folders above are not checked.
  */
 export async function replaceFile(file: string, content: string | Uint8Array, mode = 0o644) {
@@ -142,8 +142,8 @@ export function replaceFileSync(file: string, content: string | Uint8Array, mode
 }
 
 /**
- * Writes a file the user may manage with a dotfiles tool (THREEBOT_HOME's `.env`, `t3-token`). With isolation off a
- * link there is the user's, and the write goes through it. With isolation on, THREEBOT_HOME is the bots' to write, so
+ * Writes a file the user may manage with a dotfiles tool (KINBOT_HOME's `.env`, `t3-token`). With isolation off a
+ * link there is the user's, and the write goes through it. With isolation on, KINBOT_HOME is the bots' to write, so
  * a link there may be a bot's: it is replaced (`replaceFile`), and `warn` says so.
  */
 export async function writeUserFile(

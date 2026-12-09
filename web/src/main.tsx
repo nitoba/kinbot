@@ -1,9 +1,10 @@
+import "./lib/legacyStorage.run"; // fork: what Threebot stored moves to Kinbot's names before anything reads it
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
-import "./threebot.css";
-import "./fork.css"; // fork: Kinbot's foundations, after Threebot's styles
+import "./kinbot.css";
+import "./fork.css"; // fork: Kinbot's foundations, after Kinbot's styles
 import { applyCorners } from "./lib/corners";
 import { watchAppUpdate } from "./lib/fork/appUpdate"; // fork: "New version · Reload"
 import { watchInstall } from "./lib/fork/install"; // fork: "Install app"

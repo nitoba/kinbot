@@ -77,7 +77,7 @@ test('stored secrets are reused only when the caller has the value, and are neve
 test('a bad command, a crash and invalid output become fixed errors with no stderr', async (t) => {
   const fixture = await stdioFixture(t);
   const cases: { server: VerifyServer; code: string; pattern: RegExp }[] = [
-    { server: { command: 'threebot-command-that-does-not-exist', env: { FIXTURE_MODE: 'ok' } }, code: 'spawn', pattern: /Couldn't start the command/ },
+    { server: { command: 'kinbot-command-that-does-not-exist', env: { FIXTURE_MODE: 'ok' } }, code: 'spawn', pattern: /Couldn't start the command/ },
     { server: { command: process.execPath, args: [fixture], env: { FIXTURE_MODE: 'crash' } }, code: 'exit', pattern: /exit code 7/ },
     { server: { command: process.execPath, args: [fixture], env: { FIXTURE_MODE: 'fine' } }, code: 'protocol', pattern: /isn't MCP JSON-RPC/ },
   ];
@@ -259,7 +259,7 @@ test('a malformed URL or unreachable host is refused before or without leaking i
 });
 
 test("the gateway's own credentials never reach a tested server", async (t) => {
-  const saved = { T3_TOKEN: process.env.T3_TOKEN, BOT_PASSWORD: process.env.BOT_PASSWORD, THREEBOT_VERIFY_OK: process.env.THREEBOT_VERIFY_OK };
+  const saved = { T3_TOKEN: process.env.T3_TOKEN, BOT_PASSWORD: process.env.BOT_PASSWORD, KINBOT_VERIFY_OK: process.env.KINBOT_VERIFY_OK };
   process.env.T3_TOKEN = SECRET; process.env.BOT_PASSWORD = SECRET;
   t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
   const fixture = await stdioFixture(t);

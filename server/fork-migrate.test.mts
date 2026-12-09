@@ -33,7 +33,7 @@ import { type RuntimeName, readRuntimeChoice, stableRuntime } from "./fork-runti
 import { launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
-const home = "/home/me/.threebot";
+const home = "/home/me/.kinbot";
 const cli = `${home}/runtime/current/server/cli.mjs`;
 const pathEnv = "/usr/bin:/bin";
 const specFor = (runtime: RuntimeName, h = home) =>
@@ -155,9 +155,9 @@ test("decision: without Bun, or with a Bun older than 1.4.4, it stays on Node an
   assert.match(old.note, /Bun 1\.3\.0 is older than 1\.4\.4/);
 });
 
-test("a gateway under a Windows bundle is told apart by Threebot.exe beside its runtime folder", () => {
-  const app = "C:\\Users\\me\\AppData\\Local\\Programs\\Threebot";
-  const files = new Set([`${app}\\Threebot.exe`]);
+test("a gateway under a Windows bundle is told apart by Kinbot.exe beside its runtime folder", () => {
+  const app = "C:\\Users\\me\\AppData\\Local\\Programs\\Kinbot";
+  const files = new Set([`${app}\\Kinbot.exe`]);
   const exists = (file: string) => files.has(file);
   assert.equal(isBundledRuntime(`${app}\\runtime\\node.exe`, "win32", exists), true);
   assert.equal(isBundledRuntime(`${app}\\runtime\\bun.exe`, "win32", exists), true);
@@ -173,7 +173,7 @@ test("the helper starts outside the service on Linux, with what it needs, and as
   const env = {
     PATH: "/usr/bin",
     HOME: "/home/me",
-    THREEBOT_HOME: home,
+    KINBOT_HOME: home,
     XDG_CONFIG_HOME: "/home/me/.cfg",
     OTHER: "no",
   };
@@ -184,7 +184,7 @@ test("the helper starts outside the service on Linux, with what it needs, and as
     "--quiet",
     "--setenv=PATH=/usr/bin",
     "--setenv=HOME=/home/me",
-    `--setenv=THREEBOT_HOME=${home}`,
+    `--setenv=KINBOT_HOME=${home}`,
     "--setenv=XDG_CONFIG_HOME=/home/me/.cfg",
     "/usr/bin/node",
     cli,
@@ -208,14 +208,14 @@ function start(
 ) {
   const lines: string[] = [];
   const started: { command: string[]; stateThen: MigrationState | null }[] = [];
-  const file = path.join(dirOf, "threebot.service");
+  const file = path.join(dirOf, "kinbot.service");
   writeFileSync(file, textOn("linux", "node"));
   const deps = {
     home: path.join(dirOf, "home"),
     version: "0.3.0",
     serviceFile: file,
     cli,
-    env: { THREEBOT_SERVICE: "1" } as NodeJS.ProcessEnv,
+    env: { KINBOT_SERVICE: "1" } as NodeJS.ProcessEnv,
     platform: "linux" as const,
     runtime: "node" as const,
     execPath: "/usr/bin/node",
@@ -270,7 +270,7 @@ test("a start with an old Bun says which version, and does not move", async () =
 
 test("KINBOT_RUNTIME=node keeps the service on Node, and the log says it was chosen (once)", async () => {
   const s = start();
-  s.deps.env = { THREEBOT_SERVICE: "1", KINBOT_RUNTIME: "node" };
+  s.deps.env = { KINBOT_SERVICE: "1", KINBOT_RUNTIME: "node" };
   assert.equal((await s.run()).action, "stay");
   assert.equal((await s.run()).action, "stay");
   assert.equal(s.started.length, 0);
@@ -279,7 +279,7 @@ test("KINBOT_RUNTIME=node keeps the service on Node, and the log says it was cho
   assert.equal(runtimeNote(s.deps.home), null, "a choice is not something to nag about on the updates screen");
 });
 
-test("a runtime chosen on purpose is seen the same way when it is only in THREEBOT_HOME/runtime-choice", async () => {
+test("a runtime chosen on purpose is seen the same way when it is only in KINBOT_HOME/runtime-choice", async () => {
   const dir = testDir("kb-choice-");
   writeFileSync(path.join(dir, "runtime-choice"), "node\n");
   assert.equal(readRuntimeChoice(dir), "node"); // cli.mts puts this into KINBOT_RUNTIME before `serve` runs
@@ -290,7 +290,7 @@ test("a start not under the service, or already on Bun, or with no service insta
     { env: {} as NodeJS.ProcessEnv },
     { runtime: "bun" as const },
     { serviceFile: null },
-    { serviceFile: "/nowhere/threebot.service" },
+    { serviceFile: "/nowhere/kinbot.service" },
   ]) {
     const s = start(change);
     assert.equal((await s.run()).action, "stay");
@@ -301,11 +301,11 @@ test("a start not under the service, or already on Bun, or with no service insta
 });
 
 test("a start on the Windows bundle stays on Node and says the bundle carries its runtime", async () => {
-  const app = "C:\\Users\\me\\AppData\\Local\\Programs\\Threebot";
+  const app = "C:\\Users\\me\\AppData\\Local\\Programs\\Kinbot";
   const s = start({
     platform: "win32",
     execPath: `${app}\\runtime\\node.exe`,
-    exists: (file) => file === `${app}\\Threebot.exe`,
+    exists: (file) => file === `${app}\\Kinbot.exe`,
   });
   writeFileSync(s.deps.serviceFile!, textOn("win32", "node"));
   assert.equal((await s.run()).action, "stay");
@@ -348,10 +348,10 @@ test("the gateway listens once gateway.pid holds this process's pid; another pid
   let clock = 0;
   const reads = [null, "4242\n", "777\n"];
   const wait = (timeoutMs: number) =>
-    gatewayListening("/home/me/.threebot", {
+    gatewayListening("/home/me/.kinbot", {
       pid: 777,
       timeoutMs,
-      read: (file) => (assert.equal(file, path.join("/home/me/.threebot", "gateway.pid")), reads.shift() ?? null),
+      read: (file) => (assert.equal(file, path.join("/home/me/.kinbot", "gateway.pid")), reads.shift() ?? null),
       sleep: async (ms) => void (clock += ms),
       now: () => clock,
     });
@@ -368,9 +368,9 @@ test("macOS: the helper runs as a launchd job of its own, so booting the gateway
   assert.deepEqual(
     r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
     [
-      "launchctl bootout gui/UID/tools.threebot.gateway.migrate",
-      "launchctl print gui/UID/tools.threebot.gateway.migrate",
-      "launchctl enable gui/UID/tools.threebot.gateway.migrate",
+      "launchctl bootout gui/UID/tools.kinbot.gateway.migrate",
+      "launchctl print gui/UID/tools.kinbot.gateway.migrate",
+      "launchctl enable gui/UID/tools.kinbot.gateway.migrate",
       `launchctl bootstrap gui/UID ${plist}`,
     ],
   );
@@ -415,7 +415,7 @@ test("Settings → Updates shows the note when Kinbot stays on Node for a reason
 
 function helper(answers: Record<string, boolean>, { applyFails = "", reloadFails = false } = {}) {
   const dir = testDir("kb-helper-");
-  const file = path.join(dir, "threebot.service");
+  const file = path.join(dir, "kinbot.service");
   writeFileSync(file, "# the unit the user had\n" + textOn("linux", "node"));
   const calls: string[] = [];
   const lines: string[] = [];
@@ -479,9 +479,9 @@ test("helper: a service that can't be written for Bun goes straight back to Node
 
 test("helper: when Node can't be put back, it says so loudly, with launchctl's own way to load it", async () => {
   const h = helper({ bun: false });
-  const loadIt = "launchctl bootstrap gui/501 '/Users/me/Library/LaunchAgents/tools.threebot.gateway.plist'";
+  const loadIt = "launchctl bootstrap gui/501 '/Users/me/Library/LaunchAgents/tools.kinbot.gateway.plist'";
   h.deps.reload = async () => {
-    throw new Error(`Nothing is loaded for tools.threebot.gateway, so it won't start until you run: ${loadIt}`);
+    throw new Error(`Nothing is loaded for tools.kinbot.gateway, so it won't start until you run: ${loadIt}`);
   };
   assert.equal(await migrateService(h.deps), "fell-back");
   assert.ok(
@@ -574,14 +574,14 @@ const recorder = () => {
 test("Linux: the unit is written, enabled and restarted (enable --now leaves a running unit alone)", () =>
   withFolders(async (dir) => {
     const r = recorder();
-    await applyService(specFor("bun", path.join(dir, ".threebot")), { platform: "linux", exec: r.exec });
+    await applyService(specFor("bun", path.join(dir, ".kinbot")), { platform: "linux", exec: r.exec });
     assert.deepEqual(r.calls, [
       "systemctl --user daemon-reload",
-      "systemctl --user enable --now threebot.service",
-      "systemctl --user restart threebot.service",
+      "systemctl --user enable --now kinbot.service",
+      "systemctl --user restart kinbot.service",
     ]);
     assert.match(
-      readFileSync(path.join(dir, "config", "systemd", "user", "threebot.service"), "utf8"),
+      readFileSync(path.join(dir, "config", "systemd", "user", "kinbot.service"), "utf8"),
       /^ExecStart=\/home\/me\/\.bun\/bin\/bun --no-env-file /m,
     );
   }));
@@ -597,13 +597,13 @@ test(
     withFolders(
       async (dir) => {
         const r = recorder();
-        await applyService(specFor("bun", path.join(dir, ".threebot")), { platform: "darwin", exec: r.exec });
+        await applyService(specFor("bun", path.join(dir, ".kinbot")), { platform: "darwin", exec: r.exec });
         assert.equal(r.calls.length, 4);
-        assert.match(r.calls[0], /^launchctl bootout gui\/\d+\/tools\.threebot\.gateway$/);
-        assert.match(r.calls[1], /^launchctl print gui\/\d+\/tools\.threebot\.gateway$/, "waits until bootout is done");
+        assert.match(r.calls[0], /^launchctl bootout gui\/\d+\/tools\.kinbot\.gateway$/);
+        assert.match(r.calls[1], /^launchctl print gui\/\d+\/tools\.kinbot\.gateway$/, "waits until bootout is done");
         assert.match(r.calls[2], /^launchctl enable /);
-        assert.match(r.calls[3], /^launchctl bootstrap gui\/\d+ .*tools\.threebot\.gateway\.plist$/);
-        const plist = readFileSync(path.join(dir, "Library", "LaunchAgents", "tools.threebot.gateway.plist"), "utf8");
+        assert.match(r.calls[3], /^launchctl bootstrap gui\/\d+ .*tools\.kinbot\.gateway\.plist$/);
+        const plist = readFileSync(path.join(dir, "Library", "LaunchAgents", "tools.kinbot.gateway.plist"), "utf8");
         assert.match(plist, /<string>\/home\/me\/\.bun\/bin\/bun<\/string>\s*<string>--no-env-file<\/string>/);
       },
       { needsHome: true },
@@ -618,22 +618,22 @@ test("reload: launchd loads the plist on disk the careful way, systemd rereads t
       call.replace(/gui\/\d+/, "gui/UID").replace(/ \S*\/Library\/LaunchAgents\//, " ~/Library/LaunchAgents/"),
     ),
     [
-      "launchctl bootout gui/UID/tools.threebot.gateway",
-      "launchctl print gui/UID/tools.threebot.gateway",
-      "launchctl enable gui/UID/tools.threebot.gateway",
-      "launchctl bootstrap gui/UID ~/Library/LaunchAgents/tools.threebot.gateway.plist",
+      "launchctl bootout gui/UID/tools.kinbot.gateway",
+      "launchctl print gui/UID/tools.kinbot.gateway",
+      "launchctl enable gui/UID/tools.kinbot.gateway",
+      "launchctl bootstrap gui/UID ~/Library/LaunchAgents/tools.kinbot.gateway.plist",
     ],
   );
   const linux = recorder();
   await reloadService(specFor("node"), { platform: "linux", exec: linux.exec });
-  assert.deepEqual(linux.calls, ["systemctl --user daemon-reload", "systemctl --user restart threebot.service"]);
+  assert.deepEqual(linux.calls, ["systemctl --user daemon-reload", "systemctl --user restart kinbot.service"]);
 });
 
 test("Linux, end to end with the real writes: Bun never answers, and the unit is Node again with the service restarted twice", () =>
   withFolders(async (dir) => {
     const r = recorder();
-    const where = path.join(dir, ".threebot");
-    const unit = path.join(dir, "config", "systemd", "user", "threebot.service");
+    const where = path.join(dir, ".kinbot");
+    const unit = path.join(dir, "config", "systemd", "user", "kinbot.service");
     await applyService(specFor("node", where), { platform: "linux", exec: r.exec });
     const before = readFileSync(unit, "utf8");
     r.calls.length = 0;
@@ -652,7 +652,7 @@ test("Linux, end to end with the real writes: Bun never answers, and the unit is
     assert.equal(result, "fell-back");
     assert.equal(readFileSync(unit, "utf8"), before, "the unit is byte for byte the Node one again");
     assert.equal(readFileSync(nodeBackupFile(where, unit), "utf8"), before);
-    assert.equal(r.calls.filter((call) => call.endsWith("restart threebot.service")).length, 2);
+    assert.equal(r.calls.filter((call) => call.endsWith("restart kinbot.service")).length, 2);
     assert.equal(readMigrationState(where)?.status, "fell-back");
   }));
 
@@ -709,11 +709,11 @@ function machine() {
   );
   const env = {
     PATH: [path.dirname(process.execPath), bin].join(path.delimiter),
-    THREEBOT_HOME: homeDir,
+    KINBOT_HOME: homeDir,
     XDG_CONFIG_HOME: path.join(dir, "config"),
     HOME: dir,
   };
-  const unit = path.join(dir, "config", "systemd", "user", "threebot.service");
+  const unit = path.join(dir, "config", "systemd", "user", "kinbot.service");
   // The service a Node-era install left: the unit, written the way Node-era code wrote it.
   const nodeUnit = () => {
     mkdirSync(path.dirname(unit), { recursive: true });
@@ -776,8 +776,8 @@ test(
       assert.match(readFileSync(nodeBackupFile(m.home, m.unit), "utf8"), /^ExecStart=\S*node /m);
       assert.deepEqual(m.calls().trim().split("\n"), [
         "systemctl --user daemon-reload",
-        "systemctl --user enable --now threebot.service",
-        "systemctl --user restart threebot.service",
+        "systemctl --user enable --now kinbot.service",
+        "systemctl --user restart kinbot.service",
       ]);
       assert.equal(readMigrationState(m.home)?.status, "done");
       assert.match(readFileSync(path.join(m.home, "logs", "update.log"), "utf8"), /now runs on Bun/);
@@ -818,7 +818,7 @@ test(
     const child = spawn(process.execPath, [cliMjs, "serve"], {
       env: {
         ...m.env,
-        THREEBOT_SERVICE: "1",
+        KINBOT_SERVICE: "1",
         PORT: "0",
         HOST: "127.0.0.1",
         T3_URL: "http://127.0.0.1:1",
@@ -856,11 +856,11 @@ test(
 for (const [how, setUp] of [
   ["KINBOT_RUNTIME=node in the environment", (m: ReturnType<typeof machine>) => ({ ...m.env, KINBOT_RUNTIME: "node" })],
   [
-    "KINBOT_RUNTIME=node in THREEBOT_HOME/.env",
+    "KINBOT_RUNTIME=node in KINBOT_HOME/.env",
     (m: ReturnType<typeof machine>) => (writeFileSync(path.join(m.home, ".env"), "KINBOT_RUNTIME=node\n"), m.env),
   ],
   [
-    "node in THREEBOT_HOME/runtime-choice (what `service install --runtime node` and `install.sh --runtime node` write)",
+    "node in KINBOT_HOME/runtime-choice (what `service install --runtime node` and `install.sh --runtime node` write)",
     (m: ReturnType<typeof machine>) => (writeFileSync(path.join(m.home, "runtime-choice"), "node\n"), m.env),
   ],
 ] as const) {
@@ -873,7 +873,7 @@ for (const [how, setUp] of [
       mkdirSync(m.home, { recursive: true });
       const before = readFileSync(m.unit, "utf8");
       const child = spawn(process.execPath, [cliMjs, "serve"], {
-        env: { ...setUp(m), THREEBOT_SERVICE: "1", PORT: "0", HOST: "127.0.0.1", T3_URL: "http://127.0.0.1:1" },
+        env: { ...setUp(m), KINBOT_SERVICE: "1", PORT: "0", HOST: "127.0.0.1", T3_URL: "http://127.0.0.1:1" },
         stdio: "ignore",
       });
       try {
@@ -912,7 +912,10 @@ test("macOS: once the move is over the helper's job is booted out and its plist 
   assert.equal(existsSync(plist), false);
   assert.deepEqual(
     r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
-    ["launchctl bootout gui/UID/tools.threebot.gateway.migrate"],
+    [
+      "launchctl bootout gui/UID/tools.kinbot.gateway.migrate",
+      "launchctl bootout gui/UID/tools.threebot.gateway.migrate",
+    ],
   );
   // A gateway that starts after an earlier move (here, on Bun) clears what that move left.
   const again = recorder();
@@ -924,16 +927,16 @@ test("macOS: once the move is over the helper's job is booted out and its plist 
 });
 
 const nodeLauncher = (root: string) =>
-  `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nTHREEBOT_HOME="\${THREEBOT_HOME:-${root}}" exec "/opt/homebrew/bin/node" "${root}/runtime/current/server/cli.mjs" "$@"\n`;
+  `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nKINBOT_HOME="\${KINBOT_HOME:-${root}}" exec "/opt/homebrew/bin/node" "${root}/runtime/current/server/cli.mjs" "$@"\n`;
 
 test("after the move, the installer's Node launchers run on Bun the way the installer writes them; others are left alone", () => {
   const bin = testDir("kb-launchers-");
-  writeFileSync(path.join(bin, "kinbot"), nodeLauncher("/Users/me/.threebot"));
+  writeFileSync(path.join(bin, "kinbot"), nodeLauncher("/Users/me/.kinbot"));
   writeFileSync(path.join(bin, "threebot"), '#!/bin/sh\n# the person\'s own\nexec node /x/cli.mjs "$@"\n');
   assert.deepEqual(moveLaunchersToBun({ binDir: bin, bun: "/Users/me/.bun/bin/bun" }), [path.join(bin, "kinbot")]);
   assert.equal(
     readFileSync(path.join(bin, "kinbot"), "utf8"),
-    `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nTHREEBOT_HOME="\${THREEBOT_HOME:-/Users/me/.threebot}" exec "/Users/me/.bun/bin/bun" --no-env-file "/Users/me/.threebot/runtime/current/server/cli.mjs" "$@"\n`,
+    `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nKINBOT_HOME="\${KINBOT_HOME:-/Users/me/.kinbot}" exec "/Users/me/.bun/bin/bun" --no-env-file "/Users/me/.kinbot/runtime/current/server/cli.mjs" "$@"\n`,
   );
   assert.equal(statSync(path.join(bin, "kinbot")).mode & 0o777, 0o755);
   assert.match(readFileSync(path.join(bin, "threebot"), "utf8"), /the person's own/);

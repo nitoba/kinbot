@@ -174,7 +174,7 @@ test("removeInside removes an empty folder only, and a whole tree", async (t) =>
   await removeInside(bot, path.join(bot, ".codex"), "empty folder");
 });
 
-// The gateway's own files at fixed names in `.botapp` and THREEBOT_HOME, which a bot can write: a link there is replaced.
+// The gateway's own files at fixed names in `.botapp` and KINBOT_HOME, which a bot can write: a link there is replaced.
 test("replaceFile and replaceFileSync replace a link at the file, never write through it", async (t) => {
   const { bot: root, target } = await setup(t);
   for (const [name, write] of [

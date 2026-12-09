@@ -50,15 +50,15 @@ async function firstState({
     BOT_PASSWORD: "",
     VAULT_FILE: path.join(root, "vault.enc"),
     VAULT_KEY_FILE: path.join(root, "vault-key"),
-    THREEBOT_HOME: path.join(root, "home"),
+    KINBOT_HOME: path.join(root, "home"),
   };
   if (secondary) {
     // How the default gateway launches a profile's (profiles.mts): the profile's id, its root and the lifeline pipe on fd 3.
     Object.assign(env, {
-      THREEBOT_PROFILE_ID: "work",
-      THREEBOT_PROFILE_ROOT: root,
-      THREEBOT_PROFILE_ROOT_PORT: String(await freePort()),
-      THREEBOT_PROFILE_ENVIRONMENT: "environment-work",
+      KINBOT_PROFILE_ID: "work",
+      KINBOT_PROFILE_ROOT: root,
+      KINBOT_PROFILE_ROOT_PORT: String(await freePort()),
+      KINBOT_PROFILE_ENVIRONMENT: "environment-work",
       KINBOT_CHANNEL_FD: "3",
     });
   }

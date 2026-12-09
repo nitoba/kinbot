@@ -150,7 +150,7 @@ export function createDataWatch({
   t3Dir: string | null;
   /** The Kinbot database file. */
   kinbotDb: string;
-  /** `THREEBOT_HOME`: the backups go under its `runtime` folder, which a bot can't write. */
+  /** `KINBOT_HOME`: the backups go under its `runtime` folder, which a bot can't write. */
   home: string;
   logFile: string;
   limits?: HealthLimits;

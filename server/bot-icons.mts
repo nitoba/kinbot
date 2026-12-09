@@ -24,7 +24,7 @@ function cached(slot: string, key: string, render: () => Promise<Buffer>): Promi
 
 export type IconBot = AvatarBot & { slug: string; workspaceRoot: string; avatarImage?: unknown };
 
-/** Threebot's own monochrome badge, for a Bot with a photo (a photo has no silhouette worth drawing). */
+/** Kinbot's own monochrome badge, for a Bot with a photo (a photo has no silhouette worth drawing). */
 export const APP_BADGE_URL = "/api/push/badge.png";
 // The app icon's character: a round body with two eyes, cut out (a mid-tone fill keeps the eyes cut).
 const APP_LOOK: AvatarBot = { shape: "ball", color: "purple" };
@@ -59,7 +59,7 @@ export function botAvatarUrl(bot: IconBot): string {
   return `/api/bots/${encodeURIComponent(bot.slug)}/avatar.png?v=${iconVersion(bot)}`;
 }
 
-/** Android's status bar icon: the drawn avatar's white silhouette, or Threebot's own for a photo. */
+/** Android's status bar icon: the drawn avatar's white silhouette, or Kinbot's own for a photo. */
 export function botBadgeUrl(bot: IconBot): string {
   return avatarImageFile(bot.avatarImage) ? APP_BADGE_URL : `/api/bots/${encodeURIComponent(bot.slug)}/badge.png?v=${iconVersion(bot)}`;
 }

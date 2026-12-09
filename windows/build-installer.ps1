@@ -1,4 +1,4 @@
-# Builds the one-click Windows installer: Threebot-Setup-<version>.exe
+# Builds the one-click Windows installer: Kinbot-Setup-<version>.exe
 # Requires Inno Setup 6 (ISCC.exe).
 param(
   [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\windows"),
@@ -22,7 +22,7 @@ if (-not $SkipBundle) {
   & (Join-Path $PSScriptRoot "build-bundle.ps1") @bundleArgs
 }
 
-$bundleDir = Join-Path $OutDir "Threebot-$Version-win64"
+$bundleDir = Join-Path $OutDir "Kinbot-$Version-win64"
 if (-not (Test-Path $bundleDir)) {
   throw "Bundle directory does not exist: $bundleDir"
 }
@@ -53,7 +53,7 @@ if ($LASTEXITCODE -ne 0) {
   throw "ISCC compilation failed with exit code $LASTEXITCODE"
 }
 
-$setupExe = Join-Path $OutDir "Threebot-Setup-$Version.exe"
+$setupExe = Join-Path $OutDir "Kinbot-Setup-$Version.exe"
 if (-not (Test-Path $setupExe)) {
   throw "Installer not found at $setupExe"
 }

@@ -156,7 +156,7 @@ test("Remote access shows scannable links for the active routes only", async () 
     landingOnly: false,
     password: { set: true, fromEnv: true },
     tailscale: { installed: true, running: true, authUrl: null, fromEnv: true, enabled: false, users: [], serving: true, url: "https://box.example.ts.net:8443" },
-    tunnel: { enabled: true, available: true, error: null, url: "https://threebot-example.trycloudflare.com" },
+    tunnel: { enabled: true, available: true, error: null, url: "https://kinbot-example.trycloudflare.com" },
     cloudflareAccess: { emails: ["user@example.com"], url: "https://bot.example.com" },
   };
   handleRequest = async () => Response.json(state);
@@ -836,7 +836,7 @@ test("New Bot opens collapsed, and More options still saves every field and impo
   await click(toggle());
   assert.equal(toggle().getAttribute("aria-expanded"), "true");
   // Import fills every field from a bundle.
-  const file = new window.File([JSON.stringify({ format: "threebot-bot-v1", name: "Imported", label: "From a file", shape: "gem", color: "blue", does: "Imported does", doesNot: "Imported doesNot", style: "Imported style" })], "bot.threebot.json", { type: "application/json" });
+  const file = new window.File([JSON.stringify({ format: "kinbot-bot-v1", name: "Imported", label: "From a file", shape: "gem", color: "blue", does: "Imported does", doesNot: "Imported doesNot", style: "Imported style" })], "bot.kinbot.json", { type: "application/json" });
   const picker = labeled<HTMLInputElement>("Import a JSON template");
   await act(async () => { Object.defineProperty(picker, "files", { value: [file], configurable: true }); picker.dispatchEvent(new window.Event("change", { bubbles: true })); });
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -867,7 +867,7 @@ test("New Bot opens collapsed, and More options still saves every field and impo
 });
 
 test("New Bot offers a host machine only with another online direct machine, and sends its environmentId", async (t) => {
-  const machine = (environmentId, over = {}) => ({ environmentId, label: environmentId, local: false, status: "online", lastSeenAt: null, t3Version: null, threebotVersion: null, laptop: false, route: "direct", paired: true, lastError: null, ...over });
+  const machine = (environmentId, over = {}) => ({ environmentId, label: environmentId, local: false, status: "online", lastSeenAt: null, t3Version: null, kinbotVersion: null, laptop: false, route: "direct", paired: true, lastError: null, ...over });
   useApp.setState({ bots: { existing: { slug: "existing", name: "Existing", shape: "sphere", color: "teal", createdAt: "2026-01-01", mainThreadId: null } }, machines: [machine("env-local", { local: true, route: "local" }), machine("env-linked", { route: "linked" }), machine("env-asleep", { status: "asleep" })] });
   t.mock.method(t3, "dispatch", async () => ({}));
   const posted = [];

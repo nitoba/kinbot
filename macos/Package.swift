@@ -2,8 +2,8 @@
 import PackageDescription
 
 let package = Package(
-    name: "ThreebotMac",
+    name: "KinbotMac",
     platforms: [.macOS(.v14)],
-    products: [.executable(name: "ThreebotMac", targets: ["ThreebotMac"])],
-    targets: [.executableTarget(name: "ThreebotMac")]
+    products: [.executable(name: "KinbotMac", targets: ["KinbotMac"])],
+    targets: [.executableTarget(name: "KinbotMac")]
 )

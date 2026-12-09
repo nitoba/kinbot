@@ -118,8 +118,8 @@ const baseDirectory: ProfileDirectory = {
   current: "personal",
   entries: [
     { id: "personal", name: "Personal", url: "http://127.0.0.1:3780" },
-    { id: "work", name: "Work", url: "http://work.threebot.localhost:3781", color: "blue", avatar: "work" },
-    { id: "old", name: "Old", url: "http://old.threebot.localhost:3782", archived: true },
+    { id: "work", name: "Work", url: "http://work.kinbot.localhost:3781", color: "blue", avatar: "work" },
+    { id: "old", name: "Old", url: "http://old.kinbot.localhost:3782", archived: true },
   ],
 };
 
@@ -230,10 +230,10 @@ test("ProfileSwitcher honors Show on startup once per session and skips on ?prof
     throw new Error(`Unexpected ${url}`);
   };
 
-  localStorage.setItem("threebot.profile-picker-on-startup", "true");
+  localStorage.setItem("kinbot.profile-picker-on-startup", "true");
   await render(h(ProfileSwitcher));
   assert.match(document.querySelector('[role="dialog"]')?.textContent ?? "", /Choose a profile/);
-  assert.equal(sessionStorage.getItem("threebot.profile-picker-on-startup"), "true");
+  assert.equal(sessionStorage.getItem("kinbot.profile-picker-on-startup"), "true");
 
   // Second mount in the same browser session does not reopen the startup picker.
   await act(async () => { root.unmount(); });
@@ -256,10 +256,10 @@ test("ProfileManager renders connection states, Open T3 Code links, and Renew to
     current: "personal",
     entries: [
       { id: "personal", name: "Personal", url: "http://127.0.0.1:3780" },
-      { id: "work", name: "Work", url: "http://work.threebot.localhost:3781" },
-      { id: "lab", name: "Lab", url: "http://lab.threebot.localhost:3782" },
-      { id: "moved", name: "Moved", url: "http://moved.threebot.localhost:3783" },
-      { id: "old", name: "Old", url: "http://old.threebot.localhost:3784", archived: true },
+      { id: "work", name: "Work", url: "http://work.kinbot.localhost:3781" },
+      { id: "lab", name: "Lab", url: "http://lab.kinbot.localhost:3782" },
+      { id: "moved", name: "Moved", url: "http://moved.kinbot.localhost:3783" },
+      { id: "old", name: "Old", url: "http://old.kinbot.localhost:3784", archived: true },
     ],
   };
   handler = async (url) => {
@@ -331,7 +331,7 @@ test("ProfileManager Add profile submits optional t3SecretsDir and surfaces serv
     current: "personal",
     entries: [
       ...baseDirectory.entries,
-      { id: "research", name: "Research", url: "http://research.threebot.localhost:3783", color: "purple", avatar: "code" },
+      { id: "research", name: "Research", url: "http://research.kinbot.localhost:3783", color: "purple", avatar: "code" },
     ],
   };
   handler = async (url, init) => {
@@ -502,8 +502,8 @@ test("ProfileSwitcher shows online/offline status dots and opens manager in a ne
     current: "work",
     entries: [
       { id: "personal", name: "Personal", url: "http://127.0.0.1:3780" },
-      { id: "work", name: "Work", url: "http://work.threebot.localhost:3781", color: "blue", avatar: "work" },
-      { id: "lab", name: "Lab", url: "http://lab.threebot.localhost:3782" },
+      { id: "work", name: "Work", url: "http://work.kinbot.localhost:3781", color: "blue", avatar: "work" },
+      { id: "lab", name: "Lab", url: "http://lab.kinbot.localhost:3782" },
     ],
   };
   handler = async (url) => {
@@ -552,8 +552,8 @@ test("ProfileManager surfaces gatewayError diagnostics, Restart button, connecti
     current: "personal",
     entries: [
       { id: "personal", name: "Personal", url: "http://127.0.0.1:3780" },
-      { id: "work", name: "Work", url: "http://work.threebot.localhost:3781", port: 3781, t3Url: "http://127.0.0.1:4773", t3SecretsDir: "/tmp/work-secrets" },
-      { id: "old", name: "Old", url: "http://old.threebot.localhost:3782", archived: true },
+      { id: "work", name: "Work", url: "http://work.kinbot.localhost:3781", port: 3781, t3Url: "http://127.0.0.1:4773", t3SecretsDir: "/tmp/work-secrets" },
+      { id: "old", name: "Old", url: "http://old.kinbot.localhost:3782", archived: true },
     ],
   };
   handler = async (url, init) => {
@@ -631,7 +631,7 @@ test("ProfileManager submits new t3Token alongside style edits without changing 
     current: "personal",
     entries: [
       { id: "personal", name: "Personal", url: "http://127.0.0.1:3780" },
-      { id: "work", name: "Work", url: "http://work.threebot.localhost:3781", port: 3781, color: "blue", avatar: "work", t3Url: "http://127.0.0.1:4773" },
+      { id: "work", name: "Work", url: "http://work.kinbot.localhost:3781", port: 3781, color: "blue", avatar: "work", t3Url: "http://127.0.0.1:4773" },
     ],
   };
   handler = async (url, init) => {

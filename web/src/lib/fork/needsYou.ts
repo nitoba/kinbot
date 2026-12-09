@@ -1,5 +1,5 @@
 // fork: the "Needs you" page (delivery 4; "04 · Needs you" in docs/design). What is waiting on the user across
-// every bot: approvals, questions, and work that failed. It reads Threebot's Work overview (workState's `needs`
+// every bot: approvals, questions, and work that failed. It reads Kinbot's Work overview (workState's `needs`
 // group and its failed outcomes) and adds only the sorting, grouping and keys. Nothing here touches the store.
 import { isBotChat, type ChatThread } from "./chats.ts";
 import { requestQuestions } from "../runtimeRequests.ts";

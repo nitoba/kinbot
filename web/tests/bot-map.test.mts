@@ -52,7 +52,7 @@ test("sidebar opens Map with Projects off or on", async () => {
         root.render(h(Sidebar));
       });
       // fork: the desktop sidebar's navigation is one list (docs/design Guide · Sidebar): "Bot map" is its last item, a
-      // single line, and Projects (when on) is a Threebot row after Home.
+      // single line, and Projects (when on) is a Kinbot row after Home.
       const map = document.querySelector<HTMLButtonElement>('.kin-nav-row[aria-label="Bot map"]');
       assert.ok(map, `Map entry with Projects ${projects ? "on" : "off"}`);
       assert.equal(document.querySelectorAll(".projects-nav").length, projects ? 1 : 0);

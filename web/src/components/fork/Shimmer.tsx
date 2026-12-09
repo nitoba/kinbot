@@ -3,7 +3,7 @@ import { clsx } from "clsx";
 import type { CSSProperties, ReactNode } from "react";
 
 /**
- * Stands in for Threebot's spinner wherever it was used: inside buttons, beside labels and in empty
+ * Stands in for Kinbot's spinner wherever it was used: inside buttons, beside labels and in empty
  * panes. A rounded bar as tall as the old icon, a little wider, with the sweep running across it.
  */
 export function Spinner({ size = 14 }: { size?: number }) {

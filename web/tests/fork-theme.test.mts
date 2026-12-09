@@ -1,4 +1,4 @@
-// fork: Kinbot's theme utilities (bg-fill-1, text-warn-text, …) are built from fork's @theme, beside Threebot's.
+// fork: Kinbot's theme utilities (bg-fill-1, text-warn-text, …) are built from fork's @theme, beside Kinbot's.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -47,10 +47,10 @@ test("fork's theme colours become Tailwind utilities", () => {
   assert.ok(!css.includes("@theme"), "no @theme block reaches the browser unprocessed");
 });
 
-test("Kinbot's fonts still win over Threebot's", () => {
+test("Kinbot's fonts still win over Kinbot's", () => {
   assert.ok(css.includes('--font-sans:"Geist Variable"'));
   assert.ok(css.includes('--font-mono:"Geist Mono Variable"'));
-  // fork's .font-sans/.font-mono come after Threebot's literal ones in the utilities layer.
+  // fork's .font-sans/.font-mono come after Kinbot's literal ones in the utilities layer.
   const sans = [...css.matchAll(/\.font-sans\{font-family:([^}]*)\}/g)].map(([, value]) => value);
   assert.equal(sans.at(-1), "var(--font-sans)");
   const mono = [...css.matchAll(/\.font-mono\{font-family:([^}]*)\}/g)].map(([, value]) => value);

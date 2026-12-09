@@ -25,7 +25,7 @@ const PASS_THROUGH = ["PATH", "Path", "PATHEXT", "SystemRoot", "SYSTEMROOT", "CO
 const MIRROR = ["KINBOT_SKILLS_GIT_BASE", "SKILLS_API_URL", "SKILLS_DOWNLOAD_URL"];
 
 /**
- * The worker's environment: a HOME of its own under THREEBOT_HOME, so `~/.config/gh`, `~/.gitconfig` and the owner's
+ * The worker's environment: a HOME of its own under KINBOT_HOME, so `~/.config/gh`, `~/.gitconfig` and the owner's
  * `~/.claude` and `~/.agents` aren't there; no GITHUB_TOKEN or GH_TOKEN; git neither prompts nor reads a system config;
  * and no telemetry. `binDir`, when given, is the whole PATH: a folder that holds only `git`, so the package's attempt to
  * use the owner's `gh` finds nothing. Its temp folder (where the package clones) is `tmp`, never the shared `/tmp`: a bot runs

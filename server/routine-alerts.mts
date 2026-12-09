@@ -50,7 +50,7 @@ type OwnerBot = {
   slug: string;
   projectId?: string | null;
   mainThreadId?: string | null;
-  /** A Bot made from the user's own project: that project is not dedicated to Threebot. */
+  /** A Bot made from the user's own project: that project is not dedicated to Kinbot. */
   adopted?: boolean;
   /** The routine that tidies this Bot's memory; the link is ownership evidence. */
   memoryTidyRoutineId?: string;
@@ -58,7 +58,7 @@ type OwnerBot = {
 
 /**
  * Which Bot owns a routine. A Bot's own chat and its tidy routine are proof; an explicit link wins
- * for the ambiguous cases. A project fallback is only a project Threebot created for one Bot: an
+ * for the ambiguous cases. A project fallback is only a project Kinbot created for one Bot: an
  * adopted project with a single Bot still contains the user's own work, user threads and rooms, so
  * it is not evidence on its own. `"ambiguous"` means the routine must not be shown as anybody's.
  */
@@ -81,7 +81,7 @@ export function routineOwner<B extends OwnerBot>(
     if (bot && (!bot.projectId || !task.projectId || bot.projectId === task.projectId)) return bot;
   }
   const candidates = bots.filter((bot) => !!bot.projectId && bot.projectId === task.projectId);
-  // Only a project Threebot created for a single Bot is dedicated evidence. An adopted project
+  // Only a project Kinbot created for a single Bot is dedicated evidence. An adopted project
   // is the user's own even when this install has just one Bot in it.
   if (candidates.length === 1 && candidates[0].adopted !== true) return candidates[0];
   return candidates.length > 0 ? "ambiguous" : null;

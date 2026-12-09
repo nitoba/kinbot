@@ -1,4 +1,4 @@
-// logs/update.log: the automatic update writes the same steps a manual `threebot update` does.
+// logs/update.log: the automatic update writes the same steps a manual `kinbot update` does.
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -30,14 +30,14 @@ test("the automatic update's own steps go to update.log, each with the time", as
 async function runUpdater(installed: string, home: string, port: number) {
   const child = startUpdater("0.2.0", {
     cli: path.join(installed, "server", "cli.mjs"), platform: "darwin",
-    env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: home, THREEBOT_RELEASES_URL: `http://127.0.0.1:${port}/releases`, THREEBOT_RELEASE_BASE_URL: `http://127.0.0.1:${port}/dl` },
+    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home, KINBOT_RELEASES_URL: `http://127.0.0.1:${port}/releases`, KINBOT_RELEASE_BASE_URL: `http://127.0.0.1:${port}/dl` },
   });
   return new Promise((resolve) => child.on("exit", resolve));
 }
 
 test("the updater the automatic update starts writes its steps and its failure to update.log", async (t) => {
   if (process.platform === "win32") return;
-  // An installed 0.1.0: the server's code in runtime/versions/0.1.0, the layout `threebot update` needs.
+  // An installed 0.1.0: the server's code in runtime/versions/0.1.0, the layout `kinbot update` needs.
   const home = mkdtempSync(path.join(tmpdir(), "tb-log-"));
   const installed = path.join(home, "runtime", "versions", "0.1.0");
   mkdirSync(path.join(installed, "server"), { recursive: true });
@@ -51,8 +51,8 @@ test("the updater the automatic update starts writes its steps and its failure t
   const server = createServer((req, res) => {
     if (stopServing) { res.statusCode = 503; return void res.end(); }
     if (req.url === "/releases") return void res.end(JSON.stringify([{ tag_name: "v0.2.0", draft: false, prerelease: false, assets: [] }]));
-    if (req.url === "/dl/v0.2.0/threebot-0.2.0.tar.gz") return void res.end("not the release");
-    if (req.url === "/dl/v0.2.0/SHA256SUMS") return void res.end(`${"0".repeat(64)}  threebot-0.2.0.tar.gz\n`);
+    if (req.url === "/dl/v0.2.0/kinbot-0.2.0.tar.gz") return void res.end("not the release");
+    if (req.url === "/dl/v0.2.0/SHA256SUMS") return void res.end(`${"0".repeat(64)}  kinbot-0.2.0.tar.gz\n`);
     res.statusCode = 404; res.end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -62,7 +62,7 @@ test("the updater the automatic update starts writes its steps and its failure t
   assert.equal(await runUpdater(installed, home, port), 1);
   const got = lines(home).map((line) => line.replace(/^\S+Z /, ""));
   assert.deepEqual(got.slice(0, 2), ["Updating Kinbot 0.1.0 → 0.2.0", "Downloading Kinbot 0.2.0"]);
-  assert.match(got[2], /^Update failed: Checksum mismatch for threebot-0\.2\.0\.tar\.gz/);
+  assert.match(got[2], /^Update failed: Checksum mismatch for kinbot-0\.2\.0\.tar\.gz/);
   assert.equal(got.length, 3);
 
   // The release list can't be read (GitHub down, rate limited): that failure is written down too.

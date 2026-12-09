@@ -1,6 +1,6 @@
 // fork: the expanded sidebar's BOTS list (Guide · Sidebar): one row per bot with its face (and status badge), its name and
 // the live line from lib/fork/sidebar.ts, a count bubble, then "New bot". The section folds with an animation, and a row
-// arrives once. Threebot's roster rows, kept for the phone's full-screen list, stay in Sidebar.tsx.
+// arrives once. Kinbot's roster rows, kept for the phone's full-screen list, stay in Sidebar.tsx.
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ChevronDown, Ellipsis, Plus } from "lucide-react";

@@ -209,7 +209,7 @@ export async function readContextSnapshot(botDir: string): Promise<string | null
 /** Build the portable continuation prompt used to wake a Bot on a failover machine. */
 export function buildFailoverPrompt(bot: Bot, previousLabel: string, snapshot: string | null, userMessage?: string): string {
   const parts = [
-    `[Threebot Failover] Your previous host (${previousLabel}) is currently offline, so you are continuing this conversation here.`,
+    `[Kinbot Failover] Your previous host (${previousLabel}) is currently offline, so you are continuing this conversation here.`,
     `Your workspace files, AGENTS.md, standing instructions, and memory/MEMORY.md are synced locally.`,
   ];
   if (snapshot) {

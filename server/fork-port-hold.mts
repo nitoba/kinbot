@@ -10,7 +10,7 @@
 //
 // A process that asks for the port without `reusePort` gets EADDRINUSE the whole time. Only Linux (3.9+) is trusted
 // with the flag: libuv answers UV_ENOTSUP on macOS and Windows under Node, and whether Bun ignores it there is not
-// known, so elsewhere the port is only probed and let go (the race Threebot had before the hold, which is narrow).
+// known, so elsewhere the port is only probed and let go (the race Kinbot had before the hold, which is narrow).
 import net, { type Server } from "node:net";
 
 /** The platforms where a held port can be shared with the gateway (SO_REUSEPORT). */

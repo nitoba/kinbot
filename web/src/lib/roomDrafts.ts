@@ -1,6 +1,6 @@
 // A room draft belongs to the room, not to the mounted component: leaving the view or reloading
 // the PWA must not throw away what the user was writing or the files they had chosen.
-const key = (id: string) => `threebot.room.draft.${id}`;
+const key = (id: string) => `kinbot.room.draft.${id}`;
 
 type DraftAttachment = { type: "image" | "file"; id: string; name: string; mimeType: string; sizeBytes: number };
 export type RoomDraft = { text: string; attachments: DraftAttachment[]; uploading: DraftAttachment[] };

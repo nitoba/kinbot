@@ -39,7 +39,7 @@ function LinkView({ link }: { link: MobileLink }) {
       <div className="mt-3 space-y-3">
         <Option title="Tailscale" badge="Recommended" text="Private and fixed link, free for personal use."
           items={["Install Tailscale on this computer and your phone, same account.", "In the Tailscale admin, turn on HTTPS certificates.", "Turn on Tailscale in Remote access."]} />
-        <Option title="Cloudflare link" text="No account needed. Public link behind your Threebot password; it changes on every restart."
+        <Option title="Cloudflare link" text="No account needed. Public link behind your Kinbot password; it changes on every restart."
           items={["Set a password in Remote access.", "Turn on Cloudflare link."]} />
       </div>
     </div>
@@ -55,13 +55,13 @@ function LinkView({ link }: { link: MobileLink }) {
       <p className="mt-4 text-[12.5px] leading-5 text-muted">Private: only you can open it, from devices on your tailnet. Works while this computer is awake.</p>
       <p className="mt-2 text-[12.5px] text-muted">Can't use Tailscale on this phone? <button type="button" onClick={openRemoteAccess} className="text-accent underline-offset-2 hover:underline">Use a Cloudflare link instead</button></p>
     </> : <>
-      <div className="mt-4"><Steps items={["Scan the code and sign in with your Threebot password.", "Add it to your Home Screen from the browser's Share or ⋮ menu."]} /></div>
-      <p className="mt-4 text-[12.5px] leading-5 text-muted">Public link: anyone who has it sees the sign-in page. It changes each time Threebot restarts, so scan again then. For a fixed private link, set up Tailscale.</p>
+      <div className="mt-4"><Steps items={["Scan the code and sign in with your Kinbot password.", "Add it to your Home Screen from the browser's Share or ⋮ menu."]} /></div>
+      <p className="mt-4 text-[12.5px] leading-5 text-muted">Public link: anyone who has it sees the sign-in page. It changes each time Kinbot restarts, so scan again then. For a fixed private link, set up Tailscale.</p>
     </>}
   </div>;
 }
 
-/** Account menu → "Get Threebot for mobile": a QR code that opens Threebot on the phone. */
+/** Account menu → "Get Kinbot for mobile": a QR code that opens Kinbot on the phone. */
 export function MobileDialog() {
   const [state, setState] = useState<AccessState | null>(null);
   const [error, setError] = useState("");
@@ -71,7 +71,7 @@ export function MobileDialog() {
   };
   useEffect(() => { void load(); }, []);
 
-  return <Modal title="Get Threebot for mobile" onClose={() => openDialog(null)} className="w-[420px] max-w-full">
+  return <Modal title="Get Kinbot for mobile" onClose={() => openDialog(null)} className="w-[420px] max-w-full">
     {!state
       ? <div className="min-h-0 overflow-y-auto p-4">
         {error

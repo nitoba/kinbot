@@ -1,12 +1,12 @@
 # Kinbot CLI and installer reference
 
-Every command below is in `server/cli.mts` (`kinbot help` prints the same list). `threebot` is an alias of `kinbot`.
+Every command below is in `server/cli.mts` (`kinbot help` prints the same list). `kinbot` is an alias of `kinbot`.
 
 ## Commands
 
 | Command | What it does |
 |---|---|
-| `kinbot up` | Writes `~/.threebot/.env`, gets a T3 token if none is saved, installs and starts the background service, and waits for the app to answer. |
+| `kinbot up` | Writes `~/.kinbot/.env`, gets a T3 token if none is saved, installs and starts the background service, and waits for the app to answer. |
 | `kinbot up --port <n>` | Same, and saves `PORT=<n>`. The default is 3780. |
 | `kinbot up --t3-url <url>` | Same, and saves `T3_URL`. The default is `http://127.0.0.1:3773`. |
 | `kinbot up --no-service` | Writes the settings only. Start the gateway with `kinbot serve`. |
@@ -41,14 +41,14 @@ Every command below is in `server/cli.mts` (`kinbot help` prints the same list).
 
 ## Installer settings
 
-Set these as environment variables before `sh`, for example `curl -fsSL <install.sh url> | THREEBOT_VERSION=0.2.0 sh`.
+Set these as environment variables before `sh`, for example `curl -fsSL <install.sh url> | KINBOT_VERSION=0.2.0 sh`.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `THREEBOT_VERSION` | newest release | Exact version to install. |
-| `THREEBOT_HOME` | `~/.threebot` | Data and installs. |
-| `THREEBOT_INSTALL_BIN_DIR` | `~/.local/bin` | Where the `kinbot` command goes. |
-| `THREEBOT_RELEASE_BASE_URL` | GitHub releases | Download mirror. Files are read from `<base>/v<version>/`. |
+| `KINBOT_VERSION` | newest release | Exact version to install. |
+| `KINBOT_HOME` | `~/.kinbot` | Data and installs. |
+| `KINBOT_INSTALL_BIN_DIR` | `~/.local/bin` | Where the `kinbot` command goes. |
+| `KINBOT_RELEASE_BASE_URL` | GitHub releases | Download mirror. Files are read from `<base>/v<version>/`. |
 | `KINBOT_RUNTIME` | `bun` | `bun` or `node`. Also `sh -s -- --runtime node`. |
 | `KINBOT_T3_URL` | `T3_URL` in `.env`, else `http://127.0.0.1:3773` | Where T3 Code answers. |
 | `KINBOT_T3_WAIT` | `30` | Seconds to wait for a closed T3 Code desktop app. |

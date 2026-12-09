@@ -51,12 +51,12 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
   - T3 respondendo em `127.0.0.1:3773` (o desktop, como nesta máquina) → reaproveita. Senão → `t3 service install` e espera o `/.well-known/t3/environment`.
   - No fim roda `kinbot up` sozinho (token com `--scope providers:manage` se o padrão não bastar), `loginctl enable-linger` quando permitido, e abre `http://127.0.0.1:3780/?welcome=1` com `xdg-open`.
   - Rodar de novo não refaz o que já está certo (idempotente). Cada passo imprime uma linha curta em português simples.
-  - `kinbot uninstall`: para e remove o serviço e os launchers, mantém os dados em `~/.threebot` (pergunta antes de apagar dados, com `--purge`).
+  - `kinbot uninstall`: para e remove o serviço e os launchers, mantém os dados em `~/.kinbot` (pergunta antes de apagar dados, com `--purge`).
   - Corrige no README os links de release que ainda apontam para `swk-tools/threebot`.
 - [ ] O que se vê: num Linux sem nada, um comando e o navegador abre no Kinbot, com o T3 rodando como serviço.
 - [ ] Verificação:
   - [ ] **Unit:** `server/fork-installers.test.mts` cobre: Bun ausente → chama o instalador do Bun; `t3` ausente → chama o do T3; T3 já respondendo → não instala serviço; segunda execução não refaz nada.
-  - [ ] **Live:** container Fedora com systemd (`podman run --systemd=always`), usuário comum, sem Bun e sem T3. Passa se: um `install.sh` com o espelho local (`THREEBOT_RELEASE_BASE_URL=file://…`) termina com código 0; `systemctl --user is-active threebot.service` e o serviço do T3 respondem `active`; `curl 127.0.0.1:3780/api/health` diz `ok`; rodar de novo termina em menos de 10 s sem baixar nada.
+  - [ ] **Live:** container Fedora com systemd (`podman run --systemd=always`), usuário comum, sem Bun e sem T3. Passa se: um `install.sh` com o espelho local (`KINBOT_RELEASE_BASE_URL=file://…`) termina com código 0; `systemctl --user is-active kinbot.service` e o serviço do T3 respondem `active`; `curl 127.0.0.1:3780/api/health` diz `ok`; rodar de novo termina em menos de 10 s sem baixar nada.
   - [ ] **Live (máquina real):** rodar o instalador na sua máquina não toca no T3 desktop que já roda e só atualiza o Kinbot (mesmo caminho do upgrade de hoje).
   - [ ] **Perf:** tempo total no container. Linha de base: a instalação manual de hoje (medir antes). Falha se passar de 3 min numa conexão comum, sem contar o download do T3.
 
@@ -73,7 +73,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
   - Um processo de login por provedor por vez; um login pendente expira em 10 min e é encerrado.
   - Os programas (`claude`, `codex`, `bash`, `curl`) são achados por `findBinary` (`server/fork-binaries.mts`): com os bots isolados, só uma cópia que nenhum bot muda (`~/.local/bin` e `~/.bun/bin` entram na busca, mas um `claude` plantado ali é ignorado); sem nenhuma, `409 not-installed`. O `PATH` do filho, isolado, só tem pastas assim.
   - Pedido que não vem desta máquina (peer fora do loopback, cabeçalho de proxy, `Host` que não é do loopback, ou o listener do Tailscale): o login do Codex usa `--device-auth` (o callback do `codex login` é o `localhost:1455` do servidor, que o celular não alcança, e o processo seguraria a porta por 10 min). Um código colado e recusado (o CLI pede de novo) devolve a tarefa a `waiting`, com o mesmo link e a mensagem de que o código não foi aceito.
-  - Os grupos de processo dos logins/instalações ficam em `<THREEBOT_HOME>/provider-flows.json`; um gateway que morreu sem encerrá-los (SIGKILL, queda) tem o resto morto na subida seguinte (só onde o `/proc` confirma que o pid ainda é o líder daquele programa).
+  - Os grupos de processo dos logins/instalações ficam em `<KINBOT_HOME>/provider-flows.json`; um gateway que morreu sem encerrá-los (SIGKILL, queda) tem o resto morto na subida seguinte (só onde o `/proc` confirma que o pid ainda é o líder daquele programa).
 - [x] O que se vê: nada na tela ainda; `curl /api/providers` lista os provedores com quem está logado.
 - [x] Verificação:
   - [x] **Unit:** fixture de T3 com provedores logado, não logado e desligado; CLI falso que imprime um link e espera o código; expiração; dois cliques em "Entrar" não abrem dois processos.

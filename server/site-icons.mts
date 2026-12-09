@@ -62,7 +62,7 @@ export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { di
       if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
       const addresses = await resolve(url.hostname, { all: true }).catch(() => []);
       if (!addresses.length || !addresses.every(({ address }) => isPublicAddress(address))) return null;
-      const response = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT), headers: { accept: "text/html,image/*;q=0.9,*/*;q=0.5", "user-agent": "Threebot (site icon)" } });
+      const response = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT), headers: { accept: "text/html,image/*;q=0.9,*/*;q=0.5", "user-agent": "Kinbot (site icon)" } });
       if (response.status >= 300 && response.status < 400) {
         const next = response.headers.get("location");
         if (!next) return null;

@@ -27,7 +27,7 @@ const machine = (environmentId: string, over: object = {}) => ({
   status: "online",
   lastSeenAt: null,
   t3Version: null,
-  threebotVersion: null,
+  kinbotVersion: null,
   laptop: false,
   route: "direct",
   paired: true,

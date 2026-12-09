@@ -23,7 +23,7 @@ test("a project and its to-dos are created in one batch with refs, defaults and 
   store.subscribe((event) => events.push(event));
   const { items } = await store.save([
     { ref: "nas", kind: "machine", title: "NAS" },
-    { ref: "tb", kind: "project", title: "Threebot", area: "Personal" },
+    { ref: "tb", kind: "project", title: "Kinbot", area: "Personal" },
     { kind: "task", title: "Ship the projects page", parentId: "ref:tb", fields: { priority: "high", due: "2026-11-05" } },
     { kind: "service", title: "bot-gateway", machineId: "ref:nas", parentId: "ref:tb", fields: { port: "3780" }, addLinks: [{ type: "thread", threadId: "t-1" }, { type: "thread", threadId: "t-1" }] },
   ], bot);
@@ -97,7 +97,7 @@ test("deleting moves children up and drops links to the deleted item", async () 
     { ref: "b", kind: "project", title: "Launch", parentId: "ref:a" },
     { ref: "m", kind: "machine", title: "Air" },
     { kind: "task", title: "Write post", parentId: "ref:b", addLinks: [{ type: "item", id: "ref:m" }] },
-    { kind: "repo", title: "threebot", machineId: "ref:m" },
+    { kind: "repo", title: "kinbot", machineId: "ref:m" },
   ], { type: "user" });
   const events: ProjectsEvent[] = [];
   store.subscribe((event) => events.push(event));
@@ -106,7 +106,7 @@ test("deleting moves children up and drops links to the deleted item", async () 
   const task = left.find((item) => item.title === "Write post")!;
   assert.equal(task.parentId, items[0].id);
   assert.deepEqual(task.links, []);
-  assert.equal(left.find((item) => item.title === "threebot")!.machineId, undefined);
+  assert.equal(left.find((item) => item.title === "kinbot")!.machineId, undefined);
   assert.deepEqual(events[0].removed.sort(), [items[1].id, items[2].id].sort());
   assert.equal(events[0].activity.every((entry) => entry.action === "deleted"), true);
   await done();
@@ -131,29 +131,29 @@ test("a fresh store reads what an earlier one wrote", async () => {
 test("the overview, find and detail views give agents ids, links and placement", async () => {
   const { store, done } = await board();
   const { items } = await store.save([
-    { ref: "p", kind: "project", title: "Threebot", area: "personal" },
+    { ref: "p", kind: "project", title: "Kinbot", area: "personal" },
     { ref: "m", kind: "machine", title: "NAS", status: "online" },
     { kind: "task", title: "Low thing", parentId: "ref:p", fields: { priority: "low" } },
     { kind: "task", title: "Urgent thing", parentId: "ref:p", fields: { priority: "high" } },
     { kind: "task", title: "Finished", parentId: "ref:p", status: "done" },
     { kind: "service", title: "bot-gateway", machineId: "ref:m", addLinks: [{ type: "thread", threadId: "thread-9" }] },
-    { kind: "repo", title: "threebot-source", machineId: "ref:m", fields: { path: "/mnt/apps/t3/projects/threebot-source" } },
+    { kind: "repo", title: "kinbot-source", machineId: "ref:m", fields: { path: "/mnt/apps/t3/projects/kinbot-source" } },
   ], bot);
   const all = await store.list();
   const view = overview(all, await store.activity(), { appUrl: "https://bot.example" });
   assert.equal(view.projects[0].openTasks, 2);
   assert.deepEqual(view.openTasks.map((t) => t.title), ["Urgent thing", "Low thing"]);
-  assert.equal(view.openTasks[0].project, "Threebot");
+  assert.equal(view.openTasks[0].project, "Kinbot");
   assert.equal(view.machines[0].services[0].title, "bot-gateway");
-  assert.equal(view.machines[0].repos[0].title, "threebot-source");
+  assert.equal(view.machines[0].repos[0].title, "kinbot-source");
   assert.equal(view.page, "https://bot.example/?page=projects");
   assert.equal(view.recent[0].who, "Ops");
   assert.match(view.openTasks[0].link, /^https:\/\/bot\.example\/\?item=[a-z0-9]{8}$/);
-  assert.deepEqual(find(all, { search: "source mnt" }).items.map((i) => i.title), ["threebot-source"]);
+  assert.deepEqual(find(all, { search: "source mnt" }).items.map((i) => i.title), ["kinbot-source"]);
   assert.deepEqual(find(all, { kind: "task", open: true }).items.map((i) => i.title).sort(), ["Low thing", "Urgent thing"]);
   assert.deepEqual(find(all, { threadId: "thread-9" }).items.map((i) => i.title), ["bot-gateway"]);
   const machine = detail(all, items[1].id);
-  assert.deepEqual(machine!.onThisMachine!.map((i) => i.title).sort(), ["bot-gateway", "threebot-source"]);
+  assert.deepEqual(machine!.onThisMachine!.map((i) => i.title).sort(), ["bot-gateway", "kinbot-source"]);
   assert.equal(detail(all, items[0].id)!.children.length, 3);
   await done();
 });

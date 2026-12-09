@@ -44,7 +44,7 @@ test("a gateway that isn't the service, and wasn't told to, starts nothing and o
 });
 
 test("off by choice wins over the service", async () => {
-  const { wire, root, installs } = wireFor({ THREEBOT_SERVICE: "1", KINBOT_MEMORY: "off" });
+  const { wire, root, installs } = wireFor({ KINBOT_SERVICE: "1", KINBOT_MEMORY: "off" });
   try {
     await wire.start();
     assert.match((await wire.status()).message, /switched off/);
@@ -56,7 +56,7 @@ test("off by choice wins over the service", async () => {
 });
 
 test("the service looks for its program, and a failed download leaves the bots on their files", async () => {
-  for (const env of [{ THREEBOT_SERVICE: "1" }, { KINBOT_MEMORY: "on" }]) {
+  for (const env of [{ KINBOT_SERVICE: "1" }, { KINBOT_MEMORY: "on" }]) {
     const { wire, root, installs } = wireFor(env);
     try {
       assert.equal(wire.enabled(), true, "it will start, so the tools are offered");

@@ -29,7 +29,7 @@ const fail = (status: number, message: string) => Object.assign(new Error(messag
 
 /** Everything an action does to the machine, behind names a test can replace. */
 export type ServiceControl = {
-  /** `THREEBOT_HOME`: where the kept copies of a service file go. */
+  /** `KINBOT_HOME`: where the kept copies of a service file go. */
   home: string;
   /** The person's own home: where their tools are (`candidateDirs`). Not `home`. */
   userHome: string;

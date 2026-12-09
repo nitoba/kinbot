@@ -7,7 +7,7 @@ import worker, { prune, stats, storePing, type D1Database, type D1PreparedStatem
 
 const ID = "3f6c2a51-8d1e-4b7a-9c0f-2e5d7a1b4c93";
 const ping = (extra: Record<string, unknown> = {}) => ({
-  schema: 1, installId: ID, threebot: "0.1.5", t3code: "0.1.8-nightly.20261106.4275", node: "22.18.0", os: "linux", arch: "x64",
+  schema: 1, installId: ID, kinbot: "0.1.5", t3code: "0.1.8-nightly.20261106.4275", node: "22.18.0", os: "linux", arch: "x64",
   bots: "2-5", routines: "1", features: { projects: true, autoUpdate: false, freshSessionRoutines: true },
   tokens: { "claude-opus-5-5": { turns: 3, inputTokens: 1200, cachedInputTokens: 900, cacheCreationTokens: 100, outputTokens: 300 } },
   ...extra,
@@ -29,7 +29,7 @@ const post = (body: unknown, headers: Record<string, string> = {}) => new Reques
 test("validation keeps only documented fields", () => {
   const result = validatePing({ ...ping(), hostname: "nas.local", email: "a@b.c", features: { ...ping().features, vault: true }, tokens: { m: { ...ping().tokens["claude-opus-5-5"], title: "x" } } });
   assert.ok(result.ok);
-  assert.deepEqual(Object.keys(result.ping).sort(), ["arch", "bots", "features", "installId", "node", "os", "routines", "schema", "t3code", "threebot", "tokens"]);
+  assert.deepEqual(Object.keys(result.ping).sort(), ["arch", "bots", "features", "installId", "kinbot", "node", "os", "routines", "schema", "t3code", "tokens"]);
   assert.deepEqual(Object.keys(result.ping.features).sort(), ["autoUpdate", "freshSessionRoutines", "projects"]);
   assert.deepEqual(Object.keys(result.ping.tokens!.m).sort(), ["cacheCreationTokens", "cachedInputTokens", "inputTokens", "outputTokens", "turns"]);
   // No tokens section (older T3 Code) is fine.
@@ -38,10 +38,18 @@ test("validation keeps only documented fields", () => {
   assert.ok(older.ok); assert.equal(older.ping.tokens, null);
 });
 
+test("a ping from before the rename (the version is called threebot) is the same fact", () => {
+  const { kinbot, ...rest } = ping();
+  const result = validatePing({ ...rest, threebot: kinbot });
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.ping.kinbot, kinbot);
+  assert.equal(validatePing({ ...rest }).ok, false, "with neither it is refused");
+});
+
 test("validation refuses anything outside the documented forms", () => {
   const bad: [string, Record<string, unknown>][] = [
     ["schema", { schema: 2 }], ["installId", { installId: "nas-hostname" }], ["installId", { installId: "3f6c2a51-8d1e-1b7a-9c0f-2e5d7a1b4c93" }],
-    ["version", { threebot: "my laptop" }], ["t3code", { t3code: 5 }], ["os", { os: "jaimes-mac" }], ["arch", { arch: "" }],
+    ["version", { kinbot: "my laptop" }], ["t3code", { t3code: 5 }], ["os", { os: "jaimes-mac" }], ["arch", { arch: "" }],
     ["bots", { bots: 3 }], ["bots", { bots: "3" }], ["routines", { routines: "12" }], ["features", { features: { projects: "yes" } }],
     ["model", { tokens: { "/Users/sam/secret": ping().tokens["claude-opus-5-5"] } }], ["model", { tokens: { "has space": ping().tokens["claude-opus-5-5"] } }],
     ["negative", { tokens: { m: { ...ping().tokens["claude-opus-5-5"], outputTokens: -1 } } }], ["fraction", { tokens: { m: { ...ping().tokens["claude-opus-5-5"], turns: 1.5 } } }],
@@ -73,7 +81,7 @@ test("stats need the token and sum installs and tokens per day", async () => {
   const db = fakeD1();
   const env = { DB: db, STATS_TOKEN: "dashboard-secret" };
   await worker.fetch(post(ping()), env);
-  await worker.fetch(post(ping({ installId: "0b8e4f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", threebot: "0.1.4" })), env);
+  await worker.fetch(post(ping({ installId: "0b8e4f7a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", kinbot: "0.1.4" })), env);
   assert.equal((await worker.fetch(new Request("https://collector.example/v1/stats"), env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://collector.example/v1/stats", { headers: { authorization: "Bearer wrong" } }), env)).status, 404);
   assert.equal((await worker.fetch(new Request("https://collector.example/v1/stats"), { DB: db })).status, 404, "no token configured");
@@ -81,7 +89,7 @@ test("stats need the token and sum installs and tokens per day", async () => {
   assert.equal(response.status, 200);
   const body = await response.json() as Awaited<ReturnType<typeof stats>>;
   assert.equal((body.installsByDay[0] as { installs: number }).installs, 2);
-  assert.deepEqual(body.installsByVersion.map((r) => (r as { threebot: string }).threebot).sort(), ["0.1.4", "0.1.5"]);
+  assert.deepEqual(body.installsByVersion.map((r) => (r as { kinbot: string }).kinbot).sort(), ["0.1.4", "0.1.5"]);
   assert.deepEqual(body.tokensByModel.map((r) => ({ ...r as object, day: undefined })), [{ day: undefined, model: "claude-opus-5-5", turns: 6, input_tokens: 2400, cached_input_tokens: 1800, cache_creation_tokens: 200, output_tokens: 600, installs: 2 }]);
 });
 

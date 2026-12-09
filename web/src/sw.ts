@@ -136,7 +136,7 @@ self.addEventListener("activate", (event) => {
 // the key shape and the payload shape are the contract between the two files.
 const SHARE_ROUTE = "share-target";
 const SHARE_CACHE = "bot-share-target";
-const SHARE_KEY = "__threebot-share__/";
+const SHARE_KEY = "__kinbot-share__/";
 const SHARE_MAX_FILES = 10;
 const SHARE_MAX_BYTES = 100 * 1024 * 1024;
 const SHARE_MAX_TEXT = 40_000;
@@ -282,7 +282,7 @@ async function imageData(url: unknown, embedded: unknown): Promise<string | unde
       // A sign-in page answers with HTML: only an image is used.
       if (fresh?.ok && fresh.headers.get("content-type")?.startsWith("image/")) {
         // A drawn stand-in for a picture the gateway couldn't read is shown, not kept under the picture's URL.
-        if (cache && !fresh.headers.has("x-threebot-fallback")) {
+        if (cache && !fresh.headers.has("x-kinbot-fallback")) {
           try {
             await cache.put(key, fresh.clone());
             const path = new URL(key).pathname;
@@ -324,7 +324,7 @@ self.addEventListener("push", (event) => {
     iconData?: unknown; badgeData?: unknown;
   } = {};
   try { payload = event.data?.json() ?? {}; } catch { /* A push without JSON still gets a generic notification. */ }
-  const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "threebot";
+  const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "kinbot";
   const title = typeof payload.title === "string" && payload.title ? payload.title : "Kinbot"; // fork: keep equal to PRODUCT_NAME (shared/brand.mts); the worker has no imports.
   const data = { url: typeof payload.url === "string" ? payload.url : "./" };
   // The Bot's own images (a push from an older gateway has none: the app's icon, as before).

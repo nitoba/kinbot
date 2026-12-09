@@ -1,6 +1,6 @@
 // fork: the PreToolUse hook Claude runs before a bot calls one of T3's tools that can reach past this thread, while
 // "Isolate bots from Kinbot's secrets" is on (docs/design/ISOLATION.md). The gateway copies this file next to the
-// wrapper (`$THREEBOT_HOME/bin`, read-only for bots) and the hook runs it with Kinbot's own runtime. It reads the hook's
+// wrapper (`$KINBOT_HOME/bin`, read-only for bots) and the hook runs it with Kinbot's own runtime. It reads the hook's
 // JSON on stdin and exits 2 with a reason to refuse the call; the command around it turns any other failure into 2 too.
 // No imports beyond Node's: it runs from that copy.
 import { realpathSync } from "node:fs";

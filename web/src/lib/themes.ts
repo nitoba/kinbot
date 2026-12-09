@@ -19,7 +19,7 @@ export const PALETTES: { id: Palette; label: string; dark: [bg: string, accent: 
 export const DEFAULT_PALETTE: Palette = "kinbot";
 
 /**
- * Semantic notification-dot colours. `threebot.css` carries the same values as CSS custom
+ * Semantic notification-dot colours. `kinbot.css` carries the same values as CSS custom
  * properties (shared JS cannot style the row); the test keeps the two in step and checks contrast.
  * Dot tokens are graphics (WCAG 1.4.11, >= 3:1); text tokens are for any visible words (>= 4.5:1).
  */

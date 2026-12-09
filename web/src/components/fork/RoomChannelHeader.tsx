@@ -1,6 +1,6 @@
 // fork: the channel's header (frame 03 · Room): "# infra · channel" on the left, the members' faces with "2 bots" and a
 // search button on the right, instead of a centred pill ("infra · Panel · 3 Bots"). The faces open the member list
-// (Threebot's `RoomMembers`, still the way to a member's thread); the panel toggle is for screens too narrow for the
+// (Kinbot's `RoomMembers`, still the way to a member's thread); the panel toggle is for screens too narrow for the
 // room panel beside the channel. The mode (Panel or Roundtable) is in the faces' tooltip.
 import { ChevronLeft, Hash, Search } from "lucide-react";
 import { botTextColor } from "../../lib/character";

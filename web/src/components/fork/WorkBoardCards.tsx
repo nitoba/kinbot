@@ -1,5 +1,5 @@
 // fork: the Work board's cards and columns ("06 · Work" in docs/design). A card is a link: it opens where the work
-// lives today (its thread in the app, or T3 Code when it only exists on another machine), like Threebot's own Work list.
+// lives today (its thread in the app, or T3 Code when it only exists on another machine), like Kinbot's own Work list.
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ArrowUpRight, Hand, TriangleAlert } from "lucide-react";

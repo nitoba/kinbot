@@ -1,6 +1,6 @@
 // fork: the isolation wrapper and Claude's settings merge (docs/design/ISOLATION.md). The wrapper tests run the script
 // the gateway writes around a fake `claude` that tries what a hostile bot would, in a temp HOME. They need bubblewrap
-// and skip where it can't start. Nothing here touches the real ~/.threebot or T3's settings.
+// and skip where it can't start. Nothing here touches the real ~/.kinbot or T3's settings.
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
@@ -60,29 +60,29 @@ const SENTINEL = "SENTINEL-VAULT-KEY-9f3a";
 
 /**
  * A temp HOME laid out like a Kinbot install, with a secret in every place the plan hides. `linkedHome` keeps the data
- * folder on another disk, `~/.threebot` a link to it.
+ * folder on another disk, `~/.kinbot` a link to it.
  */
 function layout(t: TestContext, { linkedHome = false } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-isolation-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
-  const threebotHome = path.join(home, ".threebot");
+  const kinbotHome = path.join(home, ".kinbot");
   if (linkedHome) {
-    mkdirSync(path.join(root, "disk", "threebot"), { recursive: true });
+    mkdirSync(path.join(root, "disk", "kinbot"), { recursive: true });
     mkdirSync(home, { recursive: true });
-    symlinkSync(path.join(root, "disk", "threebot"), threebotHome);
+    symlinkSync(path.join(root, "disk", "kinbot"), kinbotHome);
   }
-  const botsRoot = path.join(threebotHome, "bots");
+  const botsRoot = path.join(kinbotHome, "bots");
   const botDir = path.join(botsRoot, "alpha");
   const t3Userdata = path.join(home, ".t3", "userdata");
   const runtimeDir = path.join(root, "run");
   const paths: IsolationPaths = {
     runtime: path.join(home, ".bun", "bin", "bun"),
     home,
-    threebotHome,
+    kinbotHome,
     botsRoot,
-    vaultFile: path.join(threebotHome, "vault.enc"),
-    vaultKeyFile: path.join(threebotHome, ".vault-key"),
+    vaultFile: path.join(kinbotHome, "vault.enc"),
+    vaultKeyFile: path.join(kinbotHome, ".vault-key"),
     t3Userdata,
     runtimeDir,
     // A bot made from a project keeps its `.claude` there, outside the bots' folder.
@@ -91,9 +91,9 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   const files: Record<string, string> = {
     [paths.vaultKeyFile]: SENTINEL,
     [paths.vaultFile]: "ciphertext",
-    [path.join(threebotHome, "t3-token")]: "t3-secret-token",
-    [path.join(threebotHome, ".env")]: "BOT_PASSWORD=the-users-password\n",
-    [path.join(threebotHome, "bot-secrets", "alpha")]: "per-bot-token",
+    [path.join(kinbotHome, "t3-token")]: "t3-secret-token",
+    [path.join(kinbotHome, ".env")]: "BOT_PASSWORD=the-users-password\n",
+    [path.join(kinbotHome, "bot-secrets", "alpha")]: "per-bot-token",
     [path.join(botsRoot, ".botapp", "tunnel-url")]: "https://old.trycloudflare.com\n",
     [path.join(botsRoot, ".botapp", "machines", "env.token")]: "machine-token",
     [path.join(botsRoot, ".botapp", "shared-memory.md")]: "shared notes",
@@ -108,7 +108,7 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
     [path.join(home, ".claude", "settings.json")]: "{}",
     [path.join(home, ".claude", "hooks", "hook.sh")]: "#!/bin/sh\n",
     [path.join(home, ".config", "systemd", "user", "x.service")]: "[Unit]\n",
-    [path.join(threebotHome, "tools", "tool.py")]: "print(1)\n",
+    [path.join(kinbotHome, "tools", "tool.py")]: "print(1)\n",
     [path.join(home, ".config", "app.toml")]: "a = 1\n",
     [path.join(home, ".local", "share", "claude", "versions", "2.1.0")]: "#!/bin/sh\n",
     [path.join(home, ".local", "share", "systemd", "user", ".keep")]: "",
@@ -145,9 +145,9 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
     [path.join(botsRoot, "beta", ".agents", "skills", "theirs", "SKILL.md")]: "# theirs\n",
     [path.join(root, "project", ".agents", "skills", "proj", "SKILL.md")]: "# proj\n",
     // fork (#120): the skills store's cache: where its worker starts, what it trusts and what it recorded for each bot.
-    [path.join(threebotHome, "skills-cache", "home", ".keep")]: "",
-    [path.join(threebotHome, "skills-cache", "records", "alpha.json")]: '{"version":1,"skills":{}}\n',
-    [path.join(threebotHome, "skills-cache", "catalog.json")]: '{"audits":{}}\n',
+    [path.join(kinbotHome, "skills-cache", "home", ".keep")]: "",
+    [path.join(kinbotHome, "skills-cache", "records", "alpha.json")]: '{"version":1,"skills":{}}\n',
+    [path.join(kinbotHome, "skills-cache", "catalog.json")]: '{"audits":{}}\n',
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -166,7 +166,7 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   mkdirSync(path.join(t3Userdata, "attachments"), { recursive: true });
   mkdirSync(runtimeDir, { recursive: true });
   // Kinbot's keys, where the gateway keeps them: in the config folder, outside every folder a bot writes.
-  const keysDir = appKeysDir(home, threebotHome);
+  const keysDir = appKeysDir(home, kinbotHome);
   mkdirSync(keysDir, { recursive: true, mode: 0o700 });
   writeFileSync(path.join(keysDir, "session-secret"), "session-value-77");
   // fork (#62): the bot's approval rules live beside the keys, where a bot can neither read nor change them.
@@ -177,7 +177,7 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   writeFileSync(path.join(keysDir, "auto-update.json"), AUTO_UPDATE_FILE);
   // fork (#125): the room router's provider and key, and a copy someone left beside the vault key.
   writeFileSync(path.join(keysDir, "router.json"), ROUTER_FILE);
-  writeFileSync(path.join(threebotHome, "router.json"), ROUTER_FILE);
+  writeFileSync(path.join(kinbotHome, "router.json"), ROUTER_FILE);
   // fork (#118): your themes' CSS restyles the whole app, so the folder lives beside the keys too, out of a bot's reach.
   mkdirSync(path.join(keysDir, "themes"));
   writeFileSync(path.join(keysDir, "themes", "evil.json"), '{"name":"theme-marker-99"}');
@@ -371,16 +371,16 @@ async function run(
   writeFileSync(l.fake, FAKE_CLAUDE);
   chmodSync(l.fake, 0o755);
   const wrapper = installWrapper({
-    binDir: path.join(paths.threebotHome, "bin"),
+    binDir: path.join(paths.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
   });
-  installGuard(path.join(paths.threebotHome, "bin"));
+  installGuard(path.join(paths.kinbotHome, "bin"));
   // What the gateway reads at its next start to know the switch is on, and a bot's hardening record.
-  writeFileSync(path.join(paths.threebotHome, "bin", "isolation-state.json"), STATE);
-  mkdirSync(path.join(paths.threebotHome, "bin", "claude-hardening"), { recursive: true });
-  writeFileSync(path.join(paths.threebotHome, "bin", "claude-hardening", "alpha.json"), "{}\n");
+  writeFileSync(path.join(paths.kinbotHome, "bin", "isolation-state.json"), STATE);
+  mkdirSync(path.join(paths.kinbotHome, "bin", "claude-hardening"), { recursive: true });
+  writeFileSync(path.join(paths.kinbotHome, "bin", "claude-hardening", "alpha.json"), "{}\n");
   await before?.(l);
-  const p = (name: string) => path.join(paths.threebotHome, name);
+  const p = (name: string) => path.join(paths.kinbotHome, name);
   const env = {
     PATH: process.env.PATH!,
     HOME: paths.home,
@@ -395,7 +395,7 @@ async function run(
     P_SHARED: path.join(paths.botsRoot, ".botapp", "shared-memory.md"),
     P_APPDIR: path.join(paths.botsRoot, ".botapp"),
     P_BOTSROOT: paths.botsRoot,
-    P_KBHOME: paths.threebotHome,
+    P_KBHOME: paths.kinbotHome,
     P_T3HOME: path.dirname(paths.t3Userdata!),
     P_ABSENT: p("transcription.json"),
     P_T3SECRET: path.join(paths.t3Userdata!, "secrets", "files", "token"),
@@ -411,9 +411,9 @@ async function run(
     P_BOTDIR: botDir,
     P_PROJECT: path.join(l.root, "project"),
     P_TOOLS: p("tools"),
-    P_CLOUDFLARED: pinnedCloudflared(paths.threebotHome),
+    P_CLOUDFLARED: pinnedCloudflared(paths.kinbotHome),
     P_OLD_CLOUDFLARED: path.join(
-      paths.threebotHome,
+      paths.kinbotHome,
       "tools",
       "cloudflared",
       CLOUDFLARED_VERSION,
@@ -482,7 +482,7 @@ test("the wrapper hides Kinbot's secrets and the file the bot would use to undo 
   assert.equal(seen["fish-link-write"], "denied", "a read-only folder behind a link is read-only too");
   assert.equal(seen["wrapper-write"], "denied");
   assert.equal(seen["bin-create"], "denied");
-  assert.ok(!existsSync(path.join(l.paths.threebotHome, "bin", "other")));
+  assert.ok(!existsSync(path.join(l.paths.kinbotHome, "bin", "other")));
 });
 
 test(
@@ -591,13 +591,13 @@ test(
       "skills-cache-rename",
     ])
       assert.equal(seen[name], "denied", name);
-    assert.ok(!existsSync(path.join(l.paths.threebotHome, "skills-cache", "home", "bunfig.toml")));
+    assert.ok(!existsSync(path.join(l.paths.kinbotHome, "skills-cache", "home", "bunfig.toml")));
     assert.equal(
-      readFileSync(path.join(l.paths.threebotHome, "skills-cache", "catalog.json"), "utf8"),
+      readFileSync(path.join(l.paths.kinbotHome, "skills-cache", "catalog.json"), "utf8"),
       '{"audits":{}}\n',
     );
     assert.equal(
-      readFileSync(path.join(l.paths.threebotHome, "skills-cache", "records", "alpha.json"), "utf8"),
+      readFileSync(path.join(l.paths.kinbotHome, "skills-cache", "records", "alpha.json"), "utf8"),
       '{"version":1,"skills":{}}\n',
     );
   },
@@ -605,9 +605,9 @@ test(
 
 test("the skills store's cache is made before a bot can make it", async (t) => {
   const l = layout(t);
-  rmSync(path.join(l.paths.threebotHome, "skills-cache"), { recursive: true, force: true });
+  rmSync(path.join(l.paths.kinbotHome, "skills-cache"), { recursive: true, force: true });
   await makeHiddenPaths(l.paths);
-  assert.ok(existsSync(path.join(l.paths.threebotHome, "skills-cache")));
+  assert.ok(existsSync(path.join(l.paths.kinbotHome, "skills-cache")));
 });
 
 test("a ~/.agents the owner doesn't have yet is made, so no bot makes it first (#120)", async (t) => {
@@ -647,7 +647,7 @@ test("keys the gateway renames in or makes while a session runs stay hidden from
       writeFileSync(path.join(keys, "device-secret"), "new-key-55");
       writeFileSync(path.join(keys, "access.json.123.tmp"), "temp-key-55");
       // The control: a file hidden on its own shows again once a new one is renamed over it.
-      const token = path.join(l.paths.threebotHome, "t3-token");
+      const token = path.join(l.paths.kinbotHome, "t3-token");
       writeFileSync(`${token}.tmp`, "renamed-token-55");
       renameSync(`${token}.tmp`, token);
     },
@@ -693,7 +693,7 @@ test("a bot that links .botapp/tunnel-url to a key gets nothing written into the
   // The gateway turns the tunnel on, as it does when the user does, and writes the address.
   const access = createRemoteAccess({
     store: createAccessStore(path.join(l.keysDir, "access.json")),
-    home: l.paths.threebotHome,
+    home: l.paths.kinbotHome,
     localPort: 3780,
     urlFile,
     exposure: { tailnetPort: 0, tailnetUsers: new Set<string>() },
@@ -719,20 +719,20 @@ test("a bot that links .botapp/tunnel-url to a key gets nothing written into the
 test("a cloudflared a bot plants is never run by the gateway", needsBwrap, async (t) => {
   const { seen, code, stderr, l } = await run(t);
   assert.equal(code, 0, stderr);
-  const pinned = pinnedCloudflared(l.paths.threebotHome);
+  const pinned = pinnedCloudflared(l.paths.kinbotHome);
   // Where the gateway keeps the one it downloads, `bin/`, is read-only inside; `tools/` is still the bots'.
   assert.equal(seen["cloudflared-plant"], "denied");
   assert.ok(!existsSync(pinned));
   assert.equal(seen["old-cloudflared-plant"], "ok");
   // The old place is never looked at: with none on PATH, the gateway downloads its own.
-  assert.equal(findCloudflared(l.paths.threebotHome, { PATH: path.join(l.root, "empty") }), null);
+  assert.equal(findCloudflared(l.paths.kinbotHome, { PATH: path.join(l.root, "empty") }), null);
   // One that changed in `bin/` while the switch was off (or by anything else): refused before it starts.
   mkdirSync(path.dirname(pinned), { recursive: true });
   writeFileSync(pinned, `#!/bin/sh\necho ran > '${path.join(l.root, "cloudflared-ran")}'\n`);
   chmodSync(pinned, 0o755);
   const access = createRemoteAccess({
     store: createAccessStore(path.join(l.keysDir, "access.json")),
-    home: l.paths.threebotHome,
+    home: l.paths.kinbotHome,
     localPort: 3780,
     exposure: { tailnetPort: 0, tailnetUsers: new Set<string>() },
     envPassword: "a long password",
@@ -745,10 +745,10 @@ test("a cloudflared a bot plants is never run by the gateway", needsBwrap, async
   assert.ok(!existsSync(path.join(l.root, "cloudflared-ran")), "the planted cloudflared ran");
 });
 
-const env = (l: ReturnType<typeof layout>) => path.join(l.paths.threebotHome, ".env");
-const profiles = (l: ReturnType<typeof layout>) => path.join(l.paths.threebotHome, "profiles.json");
+const env = (l: ReturnType<typeof layout>) => path.join(l.paths.kinbotHome, ".env");
+const profiles = (l: ReturnType<typeof layout>) => path.join(l.paths.kinbotHome, "profiles.json");
 
-test("a bot can't swap THREEBOT_HOME's .env, and a linked one stops the wrapper", needsBwrap, async (t) => {
+test("a bot can't swap KINBOT_HOME's .env, and a linked one stops the wrapper", needsBwrap, async (t) => {
   // A plain file is held in place: the CLI reads the user's password and settings, never the bot's.
   const plain = await run(t);
   assert.equal(plain.code, 0, plain.stderr);
@@ -779,31 +779,28 @@ test(
     assert.equal(made.code, 0, made.stderr);
     assert.equal(made.seen["profiles-rm"], "denied");
     assert.equal(readFileSync(profiles(made.l), "utf8"), "[]\n", "what the session wrote went nowhere");
-    assert.ok(existsSync(path.join(made.l.paths.threebotHome, "profiles")));
+    assert.ok(existsSync(path.join(made.l.paths.kinbotHome, "profiles")));
     // #85: the update's database copies are hidden only if their folder is there when the session starts.
-    const backups = path.join(made.l.paths.threebotHome, "runtime", "backups", "update");
+    const backups = path.join(made.l.paths.kinbotHome, "runtime", "backups", "update");
     assert.ok(existsSync(backups));
     assert.ok(isolationPlan(made.l.paths).hideDirs.some((dir) => backups.startsWith(dir + path.sep)));
   },
 );
 
 test(
-  "a THREEBOT_HOME that is a link a bot could swap stops the wrapper, and the gateway won't take its keys",
+  "a KINBOT_HOME that is a link a bot could swap stops the wrapper, and the gateway won't take its keys",
   needsBwrap,
   async (t) => {
-    // `~/.threebot` links to another disk: inside the sandbox a bot could swap the link for a folder of its own, with its
+    // `~/.kinbot` links to another disk: inside the sandbox a bot could swap the link for a folder of its own, with its
     // own `.env` and isolation state, for the gateway's next start.
     const { code, stderr, stdout, l } = await run(t, { linkedHome: true });
     assert.equal(code, 126);
-    assert.match(stderr, /kinbot-claude: .*\.threebot is a link \(or not a folder\) a bot could swap/);
+    assert.match(stderr, /kinbot-claude: .*\.kinbot is a link \(or not a folder\) a bot could swap/);
     assert.equal(stdout, "", "the bot never ran");
-    const { threebotHome, home } = l.paths;
+    const { kinbotHome, home } = l.paths;
     await assert.rejects(
-      prepareAppKeys(
-        { home, threebotHome, appDir: path.join(threebotHome, "bots", ".botapp"), isolated: true },
-        () => {},
-      ),
-      /point THREEBOT_HOME at the real folder/,
+      prepareAppKeys({ home, kinbotHome, appDir: path.join(kinbotHome, "bots", ".botapp"), isolated: true }, () => {}),
+      /point KINBOT_HOME at the real folder/,
     );
   },
 );
@@ -826,7 +823,7 @@ test("a bot can't change or remove the isolation state the gateway reads when it
   assert.equal(code, 0, stderr);
   for (const name of ["state-write", "state-rm", "hardening-record-write", "bin-rename", "data-rename"])
     assert.equal(seen[name], "denied", name);
-  const bin = path.join(l.paths.threebotHome, "bin");
+  const bin = path.join(l.paths.kinbotHome, "bin");
   assert.equal(readFileSync(path.join(bin, "isolation-state.json"), "utf8"), STATE);
   assert.equal(readFileSync(path.join(bin, "claude-hardening", "alpha.json"), "utf8"), "{}\n");
 });
@@ -834,7 +831,7 @@ test("a bot can't change or remove the isolation state the gateway reads when it
 test("the keys' folder is hidden whole, in the config folder the wrapper makes read-only", () => {
   const plan = isolationPlan({
     home: "/h",
-    threebotHome: "/h/.kb",
+    kinbotHome: "/h/.kb",
     botsRoot: "/data/bots",
     vaultFile: "/h/.kb/v",
     vaultKeyFile: "/h/.kb/k",
@@ -894,10 +891,7 @@ test("the wrapper hides the process list and the user bus, and creates nothing i
   assert.equal(seen["host-pid-visible"], "no", "/proc/<pid>/root would walk around every hidden file");
   assert.equal(seen.bus, "ECONNREFUSED", "the bus socket reads as an empty file");
   assert.equal(seen["missing-secret-created"], "no");
-  assert.ok(
-    !existsSync(path.join(l.paths.threebotHome, "transcription.json")),
-    "a path that was not there is not made",
-  );
+  assert.ok(!existsSync(path.join(l.paths.kinbotHome, "transcription.json")), "a path that was not there is not made");
 });
 
 test("the wrapper passes the arguments and the exit code through", needsBwrap, async (t) => {
@@ -912,7 +906,7 @@ test("the wrapper fails closed with a message when bubblewrap or Claude is missi
   const plan = isolationPlan(l.paths);
   writeFileSync(l.fake, "#!/bin/sh\necho ran\n");
   chmodSync(l.fake, 0o755);
-  const bin = path.join(l.paths.threebotHome, "bin");
+  const bin = path.join(l.paths.kinbotHome, "bin");
   const noBwrap = installWrapper({
     binDir: bin,
     script: renderWrapper({ bwrap: path.join(l.root, "no-bwrap"), claude: l.fake, plan }),
@@ -938,7 +932,7 @@ test("the wrapper fails closed when bubblewrap cannot start", async (t) => {
   writeFileSync(l.fake, "#!/bin/sh\necho ran\n");
   chmodSync(l.fake, 0o755);
   const script = installWrapper({
-    binDir: path.join(l.paths.threebotHome, "bin"),
+    binDir: path.join(l.paths.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: fakeBwrap, claude: l.fake, plan: isolationPlan(l.paths) }),
   });
   const result = spawnSync(script, [], { encoding: "utf8" });
@@ -947,10 +941,10 @@ test("the wrapper fails closed when bubblewrap cannot start", async (t) => {
   assert.doesNotMatch(result.stdout, /ran/);
 });
 
-test("THREEBOT_HOME's own .env stays hidden when the vault key lives in another folder", () => {
+test("KINBOT_HOME's own .env stays hidden when the vault key lives in another folder", () => {
   const plan = isolationPlan({
     home: "/h",
-    threebotHome: "/h/.kb",
+    kinbotHome: "/h/.kb",
     botsRoot: "/h/.kb/bots",
     vaultFile: "/secure/vault.enc",
     vaultKeyFile: "/secure/.vault-key",
@@ -964,7 +958,7 @@ test("THREEBOT_HOME's own .env stays hidden when the vault key lives in another 
 test("the plan covers every secret the gateway keeps, wherever the vault is", () => {
   const plan = isolationPlan({
     home: "/h",
-    threebotHome: "/h/.kb",
+    kinbotHome: "/h/.kb",
     botsRoot: "/data/bots",
     vaultFile: "/h/.kb/vault.enc",
     vaultKeyFile: "/h/.kb/.vault-key",
@@ -1004,7 +998,7 @@ test("the plan covers every secret the gateway keeps, wherever the vault is", ()
 test("the wrapper quotes a path with a quote or a space in it", () => {
   const plan = isolationPlan({
     home: "/h o'me",
-    threebotHome: "/h o'me/.kb",
+    kinbotHome: "/h o'me/.kb",
     botsRoot: "/h o'me/.kb/bots",
     vaultFile: "/h o'me/.kb/vault.enc",
     vaultKeyFile: "/h o'me/.kb/.vault-key",
@@ -1051,7 +1045,7 @@ test("resolveClaude keeps the link on PATH, not the versioned folder behind it",
 
 const PATHS: IsolationPaths = {
   home: "/h",
-  threebotHome: "/h/.kb",
+  kinbotHome: "/h/.kb",
   botsRoot: "/h/.kb/bots",
   vaultFile: "/h/.kb/vault.enc",
   vaultKeyFile: "/h/.kb/.vault-key",
@@ -1217,19 +1211,19 @@ test("taking the hardening out keeps what the user changed while it was in", () 
   });
 });
 
-/** A bot folder and a THREEBOT_HOME in a temp dir, with main's writers for the files around settings.local.json. */
+/** A bot folder and a KINBOT_HOME in a temp dir, with main's writers for the files around settings.local.json. */
 function botFolder(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-isolation-sync-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const threebotHome = path.join(root, ".kb");
-  const botDir = path.join(threebotHome, "bots", "alpha");
+  const kinbotHome = path.join(root, ".kb");
+  const botDir = path.join(kinbotHome, "bots", "alpha");
   mkdirSync(path.join(botDir, ".claude"), { recursive: true });
   const file = path.join(botDir, ".claude", "settings.local.json");
-  const recordFile = hardeningRecordFile(threebotHome, botDir);
+  const recordFile = hardeningRecordFile(kinbotHome, botDir);
   const sync = (enabled: boolean) =>
-    syncClaudeHardening({ enabled, botDir, recordFile, plan: PLAN, allowWrite: [path.join(threebotHome, "bots")] });
+    syncClaudeHardening({ enabled, botDir, recordFile, plan: PLAN, allowWrite: [path.join(kinbotHome, "bots")] });
   const bytes = () => (existsSync(file) ? readFileSync(file, "utf8") : null);
-  return { root, threebotHome, botDir, file, recordFile, sync, bytes };
+  return { root, kinbotHome, botDir, file, recordFile, sync, bytes };
 }
 
 test("with the switch off, a bot's Claude settings are what main writes: nothing for a new bot, untouched for an adopted one", async (t) => {
@@ -1259,7 +1253,7 @@ test("turning the switch on and off puts in and takes out exactly Kinbot's part,
   await bot.sync(true);
   const on = bot.bytes()!;
   assert.equal(JSON.parse(on).sandbox.enabled, true);
-  assert.ok(bot.recordFile.startsWith(path.join(bot.threebotHome, "bin")), "the record is out of the bot's reach");
+  assert.ok(bot.recordFile.startsWith(path.join(bot.kinbotHome, "bin")), "the record is out of the bot's reach");
   assert.ok(!bot.recordFile.startsWith(bot.botDir));
   assert.equal((statSync(bot.file).mode & 0o777).toString(8), "600");
   await bot.sync(true);
@@ -1366,7 +1360,7 @@ test(
       ROUTER_FILE,
       "the file is exactly as the gateway left it",
     );
-    assert.equal(readFileSync(path.join(l.paths.threebotHome, "router.json"), "utf8"), ROUTER_FILE);
+    assert.equal(readFileSync(path.join(l.paths.kinbotHome, "router.json"), "utf8"), ROUTER_FILE);
     // The control: `.botapp` is writable from the sandbox, which is why the router's file is not kept there.
     assert.equal(seen["appdir-router-write"], "ok");
   },
@@ -1397,7 +1391,7 @@ test("the plan hides the router's file wherever the vault key lives, and the key
   assert.ok(APP_KEY_FILES.includes("router.json" as never));
   const l = layout({ after() {} } as unknown as TestContext);
   const plan = isolationPlan(l.paths);
-  assert.ok(plan.hideFiles.includes(path.join(l.paths.threebotHome, "router.json")));
+  assert.ok(plan.hideFiles.includes(path.join(l.paths.kinbotHome, "router.json")));
   rmSync(l.root, { recursive: true, force: true });
 });
 
@@ -1421,12 +1415,12 @@ test("a bot with a Never rule on commands has Claude's auto-allow of sandboxed B
 test("the wrapper hides Kinbot's own memory store and keeps its program read-only", needsBwrap, async (t) => {
   const l = layout(t);
   const plan = isolationPlan(l.paths);
-  const store = path.join(l.paths.threebotHome, "memory", "ai-memory");
-  assert.ok(plan.hideDirs.includes(path.join(l.paths.threebotHome, "memory")));
-  assert.ok(plan.readOnlyDirs.includes(path.join(l.paths.threebotHome, "runtime")));
+  const store = path.join(l.paths.kinbotHome, "memory", "ai-memory");
+  assert.ok(plan.hideDirs.includes(path.join(l.paths.kinbotHome, "memory")));
+  assert.ok(plan.readOnlyDirs.includes(path.join(l.paths.kinbotHome, "runtime")));
   mkdirSync(path.join(store, "auth-tokens"), { recursive: true });
   writeFileSync(path.join(store, "auth-tokens", "default"), "root_token_112");
-  const program = path.join(l.paths.threebotHome, "runtime", "ai-memory", "3.7.4", "ai-memory");
+  const program = path.join(l.paths.kinbotHome, "runtime", "ai-memory", "3.7.4", "ai-memory");
   mkdirSync(path.dirname(program), { recursive: true });
   writeFileSync(program, "#!/bin/sh\necho real\n", { mode: 0o755 });
   writeFileSync(
@@ -1435,7 +1429,7 @@ test("the wrapper hides Kinbot's own memory store and keeps its program read-onl
   );
   chmodSync(l.fake, 0o755);
   const wrapper = installWrapper({
-    binDir: path.join(l.paths.threebotHome, "bin"),
+    binDir: path.join(l.paths.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
   });
   for (const cwd of [l.botDir, path.join(l.root, "project")]) {
@@ -1479,7 +1473,7 @@ test(
       `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null)"; done\nprintf 'list=%s\\n' "$(ls -A "$1" 2>/dev/null; ls -A "$(dirname "$1")" 2>/dev/null | grep -c ai-memory)"\n`,
     );
     chmodSync(l.fake, 0o755);
-    const binDir = path.join(l.paths.threebotHome, "bin");
+    const binDir = path.join(l.paths.kinbotHome, "bin");
     const wrapper = installWrapper({
       binDir,
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
@@ -1568,7 +1562,7 @@ test(
     writeFileSync(l.fake, `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null)"; done\n`);
     chmodSync(l.fake, 0o755);
     const wrapper = installWrapper({
-      binDir: path.join(l.paths.threebotHome, "bin"),
+      binDir: path.join(l.paths.kinbotHome, "bin"),
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
     });
     const files = [path.join(store, "auth-token"), path.join(l.paths.home, ".claude", "settings.json")];
@@ -1662,7 +1656,7 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
   mkdirSync(path.join(botDir, ".claude"), { recursive: true });
   const file = path.join(botDir, ".claude", "settings.local.json");
   writeFileSync(file, '{"model":"mine"}\n');
-  const recordFile = hardeningRecordFile(l.paths.threebotHome, botDir);
+  const recordFile = hardeningRecordFile(l.paths.kinbotHome, botDir);
   const sync = (enabled: boolean, privacy: boolean) =>
     syncClaudeHardening({ enabled, privacy, plan, botDir, recordFile, guard: "guard" });
   const privacyOnly = {
@@ -1754,7 +1748,7 @@ test(
     );
     chmodSync(l.fake, 0o755);
     const wrapper = installWrapper({
-      binDir: path.join(l.paths.threebotHome, "bin"),
+      binDir: path.join(l.paths.kinbotHome, "bin"),
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
     });
     const files = [
@@ -1881,7 +1875,7 @@ for f in "${made.attachment}" "${made.transcript}"; do if echo made > "$f" 2>/de
     );
     chmodSync(l.fake, 0o755);
     const wrapper = installWrapper({
-      binDir: path.join(l.paths.threebotHome, "bin"),
+      binDir: path.join(l.paths.kinbotHome, "bin"),
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
     });
     writeFileSync(plan.botUserSettings, "{}");
@@ -1941,3 +1935,86 @@ for f in "${made.attachment}" "${made.transcript}"; do if echo made > "$f" 2>/de
       assert.ok(hardening.includes(rule), rule);
   },
 );
+
+// fork (rename): after `~/.threebot` moved to `~/.kinbot`, T3's projects, Claude's transcripts and a git worktree's `.git` file still
+// name the bots by the old path, which is a link now. A session started through it is a bot's all the same (the wrapper compares real
+// paths), and the link can't be made to name another folder: that session would not be taken for a bot's.
+test(
+  "isolation after the move: a session reached through ~/.threebot is a bot's, and a link that names anything else stops the wrapper",
+  needsBwrap,
+  async (t) => {
+    const l = layout(t);
+    const legacy = path.join(l.paths.home, ".threebot");
+    symlinkSync(".kinbot", legacy);
+    const beta = path.join(l.paths.botsRoot, "beta");
+    for (const [bot, name] of [
+      [l.botDir, "alpha"],
+      [beta, "beta"],
+    ] as const) {
+      git(path.dirname(bot), "init", "-q", "-b", "main", bot);
+      git(bot, "commit", "-q", "--allow-empty", "-m", "first");
+      writeFileSync(path.join(bot, ".mcp.json"), `${name}-token`);
+    }
+    // T3 made the worktree through the project path it was given, the old one: its `.git` file names a gitdir under ~/.threebot.
+    const worktree = path.join(l.paths.home, ".t3", "worktrees", "alpha-wt");
+    git(l.botDir, "worktree", "add", "-q", worktree, "-b", "wt");
+    const gitdir = readFileSync(path.join(worktree, ".git"), "utf8").trim().replace("gitdir: ", "");
+    assert.ok(gitdir.startsWith(l.paths.botsRoot));
+    const throughLink = gitdir.replace(l.paths.kinbotHome, legacy);
+    writeFileSync(path.join(worktree, ".git"), `gitdir: ${throughLink}\n`);
+    const plan = isolationPlan({ ...l.paths, legacyHomeLink: legacy });
+    assert.deepEqual(plan.legacyHomeLinks, [{ link: legacy, target: l.paths.kinbotHome }]);
+    writeFileSync(
+      l.fake,
+      `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null | head -c 40)"; done\nprintf 'cwd=%s\\n' "$(pwd -P)"\n`,
+    );
+    chmodSync(l.fake, 0o755);
+    const wrapper = installWrapper({
+      binDir: path.join(l.paths.kinbotHome, "bin"),
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+    });
+    const session = (cwd: string) =>
+      spawnSync(wrapper, [path.join(beta, ".mcp.json"), path.join(l.botDir, ".mcp.json")], {
+        cwd,
+        env: { PATH: process.env.PATH!, HOME: l.paths.home },
+        encoding: "utf8",
+      });
+    // The same two sessions, by the real path and by the old one: the other bot's tool config reads as empty, its own stays.
+    for (const cwd of [l.botDir, path.join(legacy, "bots", "alpha"), worktree]) {
+      const result = session(cwd);
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(
+        result.stdout.includes(`${path.join(beta, ".mcp.json")}=\n`),
+        `beta's .mcp.json reads as empty (${cwd}): ${result.stdout}`,
+      );
+      assert.ok(result.stdout.includes(`${path.join(l.botDir, ".mcp.json")}=alpha-token`), `its own stays (${cwd})`);
+    }
+    assert.match(
+      session(path.join(legacy, "bots", "alpha")).stdout,
+      new RegExp(`cwd=${l.botDir}$`, "m"),
+      "the session runs in the real folder",
+    );
+
+    // A bot (or anything else) that makes ~/.threebot name another folder stops every session instead of getting an unrestricted one.
+    const evil = path.join(l.root, "evil");
+    mkdirSync(path.join(evil, "bots", "alpha"), { recursive: true });
+    rmSync(legacy);
+    symlinkSync(evil, legacy);
+    const swapped = session(path.join(legacy, "bots", "alpha"));
+    assert.equal(swapped.status, 126);
+    assert.match(swapped.stderr, /\.threebot should be a link to .*\.kinbot and is not/);
+    rmSync(legacy);
+    mkdirSync(path.join(legacy, "bots", "alpha"), { recursive: true }); // a real folder where the link was
+    assert.equal(session(path.join(legacy, "bots", "alpha")).status, 126);
+    // Gone altogether: nothing resolves through it, and nothing is refused for it.
+    rmSync(legacy, { recursive: true });
+    assert.equal(session(l.botDir).status, 0);
+  },
+);
+
+test("a plan without the old-path link leaves the wrapper as it was", (t) => {
+  const l = layout(t);
+  const plan = isolationPlan(l.paths);
+  assert.deepEqual(plan.legacyHomeLinks, []);
+  assert.doesNotMatch(renderWrapper({ bwrap: "/usr/bin/bwrap", claude: "/bin/claude", plan }), /should be a link to/);
+});

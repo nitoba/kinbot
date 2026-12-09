@@ -1,5 +1,5 @@
 // fork: never fail silently (#57), the gateway's half. The words and the rules a push uses when a bot fails, ends a turn with
-// nothing to read, or looks stuck, kept out of push.mts so that file stays close to Threebot's (it calls in with one line
+// nothing to read, or looks stuck, kept out of push.mts so that file stays close to Kinbot's (it calls in with one line
 // each, and hands over what it owns: `send`, `ownerFor`, the bot's picture). Everything here is a function of what T3 and the
 // watchdog said. The rule is the one of #98: when in doubt, send. A failure is never dropped as "seen" on a desktop that was
 // not looking at that chat (it is kind "failed").

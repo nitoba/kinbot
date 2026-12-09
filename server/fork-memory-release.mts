@@ -1,5 +1,5 @@
 // fork: the ai-memory release Kinbot runs for its bots' memory (issue #112), pinned to one version with the SHA-256 of each
-// archive. Kinbot installs it itself, under THREEBOT_HOME/runtime/ai-memory/<version>/: `runtime/` is the folder an isolated bot
+// archive. Kinbot installs it itself, under KINBOT_HOME/runtime/ai-memory/<version>/: `runtime/` is the folder an isolated bot
 // can't write (isolationPlan().readOnlyDirs), so the gateway never starts a binary a bot could have swapped. Without the
 // binary nothing else breaks: the bots keep their Markdown memory and Health says so.
 //
@@ -53,7 +53,7 @@ export function platformOf(
 export const releaseUrl = (asset: AiMemoryAsset, version = AI_MEMORY_VERSION) =>
   `https://github.com/${AI_MEMORY_REPO}/releases/download/v${version}/${asset.name}`;
 
-/** `THREEBOT_HOME/runtime/ai-memory`: one folder per version, so an upgrade never overwrites the binary that runs. */
+/** `KINBOT_HOME/runtime/ai-memory`: one folder per version, so an upgrade never overwrites the binary that runs. */
 export const releaseRoot = (home: string) => path.join(home, "runtime", "ai-memory");
 export const releaseDir = (home: string, version = AI_MEMORY_VERSION) => path.join(releaseRoot(home), version);
 export const releaseBinary = (home: string, version = AI_MEMORY_VERSION) =>

@@ -1,4 +1,4 @@
-// Starter Bot templates and portable .threebot.json export/import (secrets excluded).
+// Starter Bot templates and portable .kinbot.json export/import (secrets excluded).
 import type { Bot } from "./types";
 
 export type BotTemplate = {
@@ -56,7 +56,7 @@ export const BOT_TEMPLATES: BotTemplate[] = [
 ];
 
 export type PortableBotBundle = {
-  format: "threebot-bot-v1";
+  format: "kinbot-bot-v1";
   name: string;
   label: string;
   shape: string;
@@ -69,7 +69,7 @@ export type PortableBotBundle = {
 
 export function exportBotBundle(bot: Bot, instructions = ""): PortableBotBundle {
   return {
-    format: "threebot-bot-v1",
+    format: "kinbot-bot-v1",
     name: bot.name,
     label: bot.label ?? "",
     shape: bot.shape,
@@ -80,11 +80,11 @@ export function exportBotBundle(bot: Bot, instructions = ""): PortableBotBundle 
 
 export function parseBotBundle(raw: string): PortableBotBundle {
   const parsed = JSON.parse(raw) as Partial<PortableBotBundle>;
-  if (!parsed || typeof parsed !== "object" || parsed.format !== "threebot-bot-v1" || typeof parsed.name !== "string" || !parsed.name.trim()) {
-    throw new Error("Invalid .threebot.json bundle");
+  if (!parsed || typeof parsed !== "object" || !["kinbot-bot-v1", "threebot-bot-v1"].includes(String(parsed.format)) || typeof parsed.name !== "string" || !parsed.name.trim()) {
+    throw new Error("Invalid .kinbot.json bundle");
   }
   return {
-    format: "threebot-bot-v1",
+    format: "kinbot-bot-v1",
     name: parsed.name.trim().slice(0, 80),
     label: typeof parsed.label === "string" ? parsed.label.slice(0, 140) : "",
     shape: typeof parsed.shape === "string" && parsed.shape ? parsed.shape : "ball",

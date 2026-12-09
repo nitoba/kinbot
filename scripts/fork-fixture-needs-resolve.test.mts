@@ -2,7 +2,7 @@
 // on the gateway's T3 stream, the stream every page reads its Needs you list from (the shell: each thread's pending request).
 // Client A answers; client B only watches. Both must see the thread stop waiting, and the web's own Needs you rules
 // (`workState` and `needsItems`, the ones the page, the board and the sidebar's count read) must stop listing it. Real
-// gateway, fake T3, no real T3 or `~/.threebot`.
+// gateway, fake T3, no real T3 or `~/.kinbot`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createFixture } from "./fixture.mts";

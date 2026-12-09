@@ -1,5 +1,5 @@
 ﻿// The gateway as a background service, like T3 Code's: a launchd agent on macOS and a systemd user
-// unit on Linux. It runs `threebot serve` from the `current` runtime link (or a source checkout),
+// unit on Linux. It runs `kinbot serve` from the `current` runtime link (or a source checkout),
 // so an update only swaps the link and restarts the service.
 import { existsSync } from "node:fs";
 import { promises as fs } from "node:fs";
@@ -10,26 +10,30 @@ import { binary } from "./fork-binaries.mts"; // fork: never a systemctl a bot p
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { DEFAULT_RUNTIME, isVanishingDir, isVersionedDir, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 import { loadLaunchAgent } from "./fork-launchd.mts"; // fork
+import { LEGACY_SYSTEMD_UNIT } from "./fork-legacy.mts";
 
-export const LAUNCHD_LABEL = "tools.threebot.gateway";
-export const SYSTEMD_UNIT = "threebot.service";
+export const LAUNCHD_LABEL = "tools.kinbot.gateway";
+export const SYSTEMD_UNIT = "kinbot.service";
 
 const xml = (value: string) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Everything a service needs to know: what to run, with which environment, and where logs go. */
-export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, platform = process.platform }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string; platform?: NodeJS.Platform }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`; `platform`, so macOS gets Homebrew's folder
+export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, platform = process.platform, legacy = false, extraEnv = [] }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string; platform?: NodeJS.Platform; legacy?: boolean; /** The person's own `Environment=` assignments, taken from the unit that is installed. */ extraEnv?: [string, string][] }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`; `platform`, so macOS gets Homebrew's folder
   // A service starts with a bare PATH; keep the user's, so `t3`, `tailscale` and `cloudflared` are found.
   // fork: on a Mac, Homebrew (Apple Silicon) keeps its programs in /opt/homebrew/bin, which a launchd job's bare PATH lacks.
   const baseDirs = platform === "win32" ? [] : platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] : ["/usr/local/bin", "/usr/bin", "/bin"];
   const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter((dir) => dir && !isVanishingDir(dir) && !isVersionedDir(dir)), ...baseDirs])];
-  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), THREEBOT_HOME: home, THREEBOT_SERVICE: "1" }, log: path.join(home, "logs", "gateway.log") };
+  // `legacy`: a service that took over from a Threebot one. It also answers to the old unit name (`Alias=`, so units that name
+  // threebot.service keep working) and carries the old variables, so a rollback to a Threebot release finds what it reads.
+  const env: Record<string, string> = { PATH: dirs.join(path.delimiter), KINBOT_HOME: home, KINBOT_SERVICE: "1", ...(legacy ? { THREEBOT_HOME: home, THREEBOT_SERVICE: "1" } : {}) };
+  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, legacy, env, extraEnv, log: path.join(home, "logs", "gateway.log") };
 }
 
 export type ServiceSpec = ReturnType<typeof serviceSpec>;
-type ServiceOptions = { platform?: NodeJS.Platform; exec?: typeof run };
+type ServiceOptions = { platform?: NodeJS.Platform; exec?: typeof run; /** The user's home, when it isn't `os.homedir()` (a test's temp HOME). */ osHome?: string };
 
 export function launchdPlist(spec: ServiceSpec): string {
-  const env = Object.entries(spec.env).map(([k, v]) => `      <key>${xml(k)}</key><string>${xml(v)}</string>`).join("\n");
+  const env = [...Object.entries(spec.env), ...spec.extraEnv].map(([k, v]) => `      <key>${xml(k)}</key><string>${xml(v)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -64,20 +68,20 @@ After=network-online.target
 [Service]
 ExecStart=${[spec.bin, ...spec.args, spec.cli, "serve"].map(quoteUnit).join(" ")}
 WorkingDirectory=${quoteUnit(spec.home)}
-${Object.entries(spec.env).map(([k, v]) => `Environment=${quoteUnit(`${k}=${v}`)}`).join("\n")}
+${[...Object.entries(spec.env), ...spec.extraEnv].map(([k, v]) => `Environment=${quoteUnit(`${k}=${v}`)}`).join("\n")}
 Restart=always
 RestartSec=5
 StandardOutput=append:${spec.log}
 StandardError=append:${spec.log}
 
 [Install]
-WantedBy=default.target
+WantedBy=default.target${spec.legacy ? `\nAlias=${LEGACY_SYSTEMD_UNIT}` : ""}
 `;
 }
 
-export function serviceFile(spec: ServiceSpec, platform: NodeJS.Platform = process.platform): string | null {
-  if (platform === "darwin") return path.join(homedir(), "Library", "LaunchAgents", `${spec.label}.plist`);
-  if (platform === "linux") return path.join(process.env.XDG_CONFIG_HOME || path.join(homedir(), ".config"), "systemd", "user", spec.unit);
+export function serviceFile(spec: ServiceSpec, platform: NodeJS.Platform = process.platform, osHome: string = homedir()): string | null {
+  if (platform === "darwin") return path.join(osHome, "Library", "LaunchAgents", `${spec.label}.plist`);
+  if (platform === "linux") return path.join(process.env.XDG_CONFIG_HOME || path.join(osHome, ".config"), "systemd", "user", spec.unit);
   if (platform === "win32") return path.join(spec.home, ".service-installed");
   return null;
 }
@@ -86,18 +90,18 @@ export const serviceSupported = (platform = process.platform) => platform === "d
 const domain = () => `gui/${userInfo().uid}`;
 
 /** The task name older Windows installs used; `up` removes it so the two never fight over the port. */
-export const WINDOWS_TASK_NAME = "ThreebotGateway";
+export const WINDOWS_TASK_NAME = "KinbotGateway";
 
 /**
  * Windows starts the gateway from the per-user Startup folder, not Task Scheduler: creating a task
  * needs an elevated token on locked-down machines, and a portable app must never ask for that.
  */
 export function windowsRunnerPath(spec: ServiceSpec): string {
-  return path.join(spec.home, "threebot-serve.cmd");
+  return path.join(spec.home, "kinbot-serve.cmd");
 }
 
 export function windowsRunnerScript(spec: ServiceSpec): string {
-  const env = Object.entries(spec.env).map(([k, v]) => `set "${k}=${v}"`);
+  const env = [...Object.entries(spec.env), ...spec.extraEnv].map(([k, v]) => `set "${k}=${v}"`);
   return ["@echo off", "setlocal", ...env,
     `"${spec.bin}"${spec.args.map((arg) => ` "${arg}"`).join("")} "${spec.cli}" serve >> "${spec.log}" 2>&1`,
     "endlocal", ""].join("\r\n");
@@ -112,7 +116,7 @@ export function windowsStartupDir(env: NodeJS.ProcessEnv = process.env): string 
   return path.join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
 }
 
-export const windowsStartupShortcut = (spec: ServiceSpec) => path.join(windowsStartupDir(), "Threebot Gateway.lnk");
+export const windowsStartupShortcut = (spec: ServiceSpec) => path.join(windowsStartupDir(), "Kinbot Gateway.lnk");
 
 /** A .lnk pointing at a command, written through WScript.Shell (no extra dependency, no elevation). */
 export async function createWindowsShortcut({ lnk, target, args = "", workdir, icon, description }: { lnk: string; target: string; args?: string; workdir?: string; icon?: string; description?: string }, exec: typeof run = run): Promise<string> {
@@ -129,7 +133,7 @@ export async function createWindowsShortcut({ lnk, target, args = "", workdir, i
     "$s.Save()",
   ];
   await fs.mkdir(path.dirname(lnk), { recursive: true });
-  const script = path.join(path.dirname(lnk), `.threebot-shortcut-${process.pid}.ps1`);
+  const script = path.join(path.dirname(lnk), `.kinbot-shortcut-${process.pid}.ps1`);
   await fs.writeFile(script, lines.join("\r\n") + "\r\n");
   try {
     await exec("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script]);
@@ -159,9 +163,9 @@ export async function stopWindowsGateway(spec: ServiceSpec, exec: typeof run = r
 }
 
 
-export async function installService(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<string> {
+export async function installService(spec: ServiceSpec, { platform = process.platform, exec = run, osHome }: ServiceOptions = {}): Promise<string> {
   if (!serviceSupported(platform)) throw new Error("Background services are supported on macOS and Linux.");
-  const file = serviceFile(spec, platform)!;
+  const file = serviceFile(spec, platform, osHome)!;
   await fs.mkdir(path.dirname(file), { recursive: true });
   await fs.mkdir(path.dirname(spec.log), { recursive: true });
   if (platform === "darwin") {

@@ -393,7 +393,7 @@ test("Bun falls back to its own install folder, and a missing Bun is an error, n
 
 // What the service files were at 5b574da, before the runtime was chosen here, and what `--runtime node` still writes:
 // the way back from Bun (docs/design/BUN.md, slice 7) must stay byte for byte this.
-const home = "/home/me/.threebot";
+const home = "/home/me/.kinbot";
 const cli = `${home}/runtime/current/server/cli.mjs`;
 const log = path.join(home, "logs", "gateway.log");
 const servicePath = ["/usr/bin", "/opt/bin", ...(process.platform === "win32" ? [] : ["/usr/local/bin", "/bin"])].join(
@@ -405,7 +405,7 @@ const nodePlist = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
   <dict>
-    <key>Label</key><string>tools.threebot.gateway</string>
+    <key>Label</key><string>tools.kinbot.gateway</string>
     <key>ProgramArguments</key>
     <array>
       <string>/usr/bin/node</string>
@@ -415,8 +415,8 @@ const nodePlist = `<?xml version="1.0" encoding="UTF-8"?>
     <key>EnvironmentVariables</key>
     <dict>
       <key>PATH</key><string>${servicePath}</string>
-      <key>THREEBOT_HOME</key><string>${home}</string>
-      <key>THREEBOT_SERVICE</key><string>1</string>
+      <key>KINBOT_HOME</key><string>${home}</string>
+      <key>KINBOT_SERVICE</key><string>1</string>
     </dict>
     <key>WorkingDirectory</key><string>${home}</string>
     <key>RunAtLoad</key><true/>
@@ -437,8 +437,8 @@ After=network-online.target
 ExecStart=/usr/bin/node ${cli} serve
 WorkingDirectory=${home}
 Environment=PATH=${servicePath}
-Environment=THREEBOT_HOME=${home}
-Environment=THREEBOT_SERVICE=1
+Environment=KINBOT_HOME=${home}
+Environment=KINBOT_SERVICE=1
 Restart=always
 RestartSec=5
 StandardOutput=append:${log}
@@ -452,8 +452,8 @@ const nodeCmd = [
   "@echo off",
   "setlocal",
   `set "PATH=${servicePath}"`,
-  `set "THREEBOT_HOME=${home}"`,
-  'set "THREEBOT_SERVICE=1"',
+  `set "KINBOT_HOME=${home}"`,
+  'set "KINBOT_SERVICE=1"',
   `"/usr/bin/node" "${cli}" serve >> "${log}" 2>&1`,
   "endlocal",
   "",
@@ -514,7 +514,7 @@ test("a path with spaces is quoted for bun the same way as for node", () => {
     runtime: "bun",
     bin: "/Users/A B/.bun/bin/bun",
     cli: "/Users/A & B/cli.mjs",
-    home: "/Users/A & B/.threebot",
+    home: "/Users/A & B/.kinbot",
     pathEnv: "",
   });
   assert.match(
@@ -528,7 +528,7 @@ test("a path with spaces is quoted for bun the same way as for node", () => {
 });
 
 test("an installed service file says which runtime it runs, so a reinstall without --runtime keeps it", () => {
-  const where = "/home/me/My Home/.threebot";
+  const where = "/home/me/My Home/.kinbot";
   for (const [runtime, bin] of [
     ["bun", bun],
     ["node", "/home/me/.bun/bin/node"],
@@ -552,7 +552,7 @@ test("`service install --runtime node` writes Node again over a Bun unit", async
     const calls: string[] = [];
     const exec = async (command: string, args: string[]) => (calls.push(`${command} ${args.join(" ")}`), "");
     const options = { platform: "linux", exec } as const;
-    const where = path.join(dir, ".threebot");
+    const where = path.join(dir, ".kinbot");
     const asBun = serviceSpec({ runtime: "bun", bin: bun, cli: path.join(where, "cli.mjs"), home: where, pathEnv });
     const asNode = serviceSpec({
       runtime: "node",
@@ -568,7 +568,7 @@ test("`service install --runtime node` writes Node again over a Bun unit", async
     assert.doesNotMatch(readFileSync(file, "utf8"), /bun/);
     assert.deepEqual(
       calls.filter((call) => call.includes("enable")),
-      Array(2).fill("systemctl --user enable --now threebot.service"),
+      Array(2).fill("systemctl --user enable --now kinbot.service"),
     );
   } finally {
     if (config === undefined) delete process.env.XDG_CONFIG_HOME;
@@ -581,7 +581,7 @@ function kinbot(args: string[], extra: Record<string, string> = {}) {
   const dir = testDir("kb-cli-");
   const env = {
     PATH: path.dirname(process.execPath),
-    THREEBOT_HOME: path.join(dir, "home"),
+    KINBOT_HOME: path.join(dir, "home"),
     XDG_CONFIG_HOME: path.join(dir, "config"),
     HOME: dir,
     ...extra,
@@ -622,7 +622,7 @@ test("looking the service up needs no runtime besides the one running (Bun witho
 });
 
 const configOf = (gemini: string): { command: string } =>
-  JSON.parse(readFileSync(path.join(gemini, "config", "mcp_config.json"), "utf8")).mcpServers.threebot;
+  JSON.parse(readFileSync(path.join(gemini, "config", "mcp_config.json"), "utf8")).mcpServers.kinbot;
 
 test("`bridge install` writes the runtime asked for, and the one running the CLI when nothing asks", async () => {
   const other = currentRuntime() === "node" ? "bun" : "node"; // the one this test is not running on, so PATH has to be searched
@@ -658,12 +658,12 @@ function machine() {
   chmodSync(path.join(bin, "systemctl"), 0o755);
   const env = {
     PATH: [path.dirname(process.execPath), bin].join(path.delimiter),
-    THREEBOT_HOME: path.join(dir, "home"),
+    KINBOT_HOME: path.join(dir, "home"),
     XDG_CONFIG_HOME: path.join(dir, "config"),
     HOME: dir,
   };
-  const unit = path.join(dir, "config", "systemd", "user", "threebot.service");
-  return { dir, bin, env, unit, systemctl, home: env.THREEBOT_HOME };
+  const unit = path.join(dir, "config", "systemd", "user", "kinbot.service");
+  return { dir, bin, env, unit, systemctl, home: env.KINBOT_HOME };
 }
 const linux = { skip: process.platform !== "linux" && "writes a systemd unit" };
 

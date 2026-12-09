@@ -1,4 +1,4 @@
-// One update, as an explicit state machine that is saved at every step (runtime/update-run.json in THREEBOT_HOME: the folder
+// One update, as an explicit state machine that is saved at every step (runtime/update-run.json in KINBOT_HOME: the folder
 // an isolated bot can't write, because the updater acts on what it says outside the sandbox; see fork-update-paths.mts).
 //
 //   checking → downloading → backingUp → switching → verifying → done

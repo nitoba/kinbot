@@ -1,4 +1,4 @@
-// fork: Settings as a page (delivery 8; "07 · Settings" in docs/design), in place of Threebot's modal. A side navigation
+// fork: Settings as a page (delivery 8; "07 · Settings" in docs/design), in place of Kinbot's modal. A side navigation
 // of four groups and a search on a wide screen; on a phone the list of sections, then the one you picked with Back.
 // Every control saves where it stands, so the page has no Save button. `lib/fork/settingsModel.ts` is the data shape.
 import { clsx } from "clsx";

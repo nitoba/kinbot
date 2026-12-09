@@ -1,4 +1,4 @@
-// Threebot usage-stats collector: a Cloudflare Worker with one D1 database.
+// Kinbot usage-stats collector: a Cloudflare Worker with one D1 database.
 // POST /v1/ping  stores one validated ping per install ID per UTC day (later ones get 429). No IPs,
 //                headers or user agents are read or stored.
 // GET  /v1/stats dashboard numbers, only with `Authorization: Bearer <STATS_TOKEN>`.
@@ -15,8 +15,8 @@ export const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Saves a ping; false when this install already sent one today. */
 export async function storePing(db: D1Database, ping: Ping, day: string): Promise<boolean> {
-  const inserted = await db.prepare(`INSERT OR IGNORE INTO pings (day, install_id, threebot, t3code, node, os, arch, bots, routines, projects, auto_update, fresh_session_routines)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(day, ping.installId, ping.threebot, ping.t3code, ping.node, ping.os, ping.arch, ping.bots, ping.routines,
+  const inserted = await db.prepare(`INSERT OR IGNORE INTO pings (day, install_id, kinbot, t3code, node, os, arch, bots, routines, projects, auto_update, fresh_session_routines)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(day, ping.installId, ping.kinbot, ping.t3code, ping.node, ping.os, ping.arch, ping.bots, ping.routines,
     Number(ping.features.projects), Number(ping.features.autoUpdate), Number(ping.features.freshSessionRoutines)).run();
   if (!inserted.meta.changes) return false;
   const rows = Object.entries(ping.tokens ?? {}).map(([model, u]) => db.prepare(`INSERT OR IGNORE INTO tokens (day, install_id, model, turns, input_tokens, cached_input_tokens, cache_creation_tokens, output_tokens)
@@ -53,7 +53,7 @@ export async function stats(db: D1Database, days: number, today: string) {
   const from = utcDay(Date.parse(today) - (days - 1) * 86400000);
   const [installs, versions, tokens] = await Promise.all([
     db.prepare("SELECT day, COUNT(*) AS installs FROM pings WHERE day >= ? GROUP BY day ORDER BY day").bind(from).all(),
-    db.prepare("SELECT day, threebot, COUNT(*) AS installs FROM pings WHERE day >= ? GROUP BY day, threebot ORDER BY day, installs DESC").bind(from).all(),
+    db.prepare("SELECT day, kinbot, COUNT(*) AS installs FROM pings WHERE day >= ? GROUP BY day, kinbot ORDER BY day, installs DESC").bind(from).all(),
     db.prepare(`SELECT day, model, SUM(turns) AS turns, SUM(input_tokens) AS input_tokens, SUM(cached_input_tokens) AS cached_input_tokens,
       SUM(cache_creation_tokens) AS cache_creation_tokens, SUM(output_tokens) AS output_tokens, COUNT(*) AS installs
       FROM tokens WHERE day >= ? GROUP BY day, model ORDER BY day, output_tokens DESC`).bind(from).all(),

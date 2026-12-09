@@ -157,7 +157,7 @@ test("a star keeps the model in Favorites, which starts empty with a sentence ab
   assert.match(document.querySelector(".kin-model-empty")!.textContent!, /No favorite models yet/);
   await click(tab("Codex"));
   await click(rowOf("GPT-5 mini")!.parentElement!.querySelector(".model-star"));
-  assert.ok(JSON.parse(localStorage.getItem("threebot:favorite-models")!).includes("codex:mini"));
+  assert.ok(JSON.parse(localStorage.getItem("kinbot:favorite-models")!).includes("codex:mini"));
   await click(tab("Favorites"));
   assert.deepEqual(names(), ["GPT-5 mini"]);
   assert.ok(document.querySelector(".kin-model-provider")!.textContent === "Codex");

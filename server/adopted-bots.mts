@@ -144,8 +144,8 @@ export async function trackedPaths(dir: string, paths: string[], git: Git = runG
   return new Set(paths.filter((p) => tracked.some((file) => file === p || file.startsWith(p.endsWith("/") ? p : `${p}/`))));
 }
 
-const EXCLUDE_START = (slug: string) => `# threebot:${slug}:start (added when this folder became a Bot; removed when it stops being one)`;
-const EXCLUDE_END = (slug: string) => `# threebot:${slug}:end`;
+const EXCLUDE_START = (slug: string) => `# kinbot:${slug}:start (added when this folder became a Bot; removed when it stops being one)`;
+const EXCLUDE_END = (slug: string) => `# kinbot:${slug}:end`;
 
 /** One exclude pattern for a path inside the repo, anchored and with git's special characters escaped. */
 export function excludePattern(prefix: string, relative: string) {
@@ -189,10 +189,17 @@ export async function removeExcludeBlock(project: string, slug: string, recorded
   if (next !== current) await writeInside(exclude.root, exclude.file, next); // fork
 }
 
+/** The block a release from before the rename wrote (`# threebot:<slug>:start … # threebot:<slug>:end`): taken away like the new one. */
+const LEGACY_EXCLUDE_START = (slug: string) => `# threebot:${slug}:start`;
+const LEGACY_EXCLUDE_END = (slug: string) => `# threebot:${slug}:end`;
+
 function removeBlock(text: string, slug: string) {
-  const start = text.indexOf(EXCLUDE_START(slug));
+  return cutBlock(cutBlock(text, EXCLUDE_START(slug), EXCLUDE_END(slug)), LEGACY_EXCLUDE_START(slug), LEGACY_EXCLUDE_END(slug));
+}
+
+function cutBlock(text: string, startMarker: string, endMarker: string) {
+  const start = text.indexOf(startMarker);
   if (start === -1) return text;
-  const endMarker = EXCLUDE_END(slug);
   const end = text.indexOf(endMarker, start);
   if (end === -1) return text;
   let after = end + endMarker.length;

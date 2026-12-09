@@ -25,7 +25,7 @@ import {
 // A Buffer stands in for the ArrayBuffer a real response gives: download() copies either with Buffer.from.
 const json = (value: unknown) => ({ ok: true, status: 200, json: async () => value, arrayBuffer: async () => Buffer.from(JSON.stringify(value)) as unknown as ArrayBuffer });
 const release = (tag: string, extra: Record<string, unknown> = {}) => ({ tag_name: tag, draft: false, prerelease: false, body: `notes ${tag}`, html_url: `https://example.test/${tag}`, assets: [
-  { name: `threebot-${tag.slice(1)}.tar.gz`, browser_download_url: `https://dl.test/${tag}/threebot-${tag.slice(1)}.tar.gz` },
+  { name: `kinbot-${tag.slice(1)}.tar.gz`, browser_download_url: `https://dl.test/${tag}/kinbot-${tag.slice(1)}.tar.gz` },
   { name: "SHA256SUMS", browser_download_url: `https://dl.test/${tag}/SHA256SUMS` },
 ], ...extra });
 
@@ -43,27 +43,27 @@ test("the newest stable release is picked, previews only on the preview channel"
   assert.equal((await findRelease({ fetchImpl, env: {} }))!.version, "0.1.10");
   assert.equal((await findRelease({ fetchImpl, env: {}, channel: "preview" }))!.version, "0.2.0-preview.1");
   const exact = await findRelease({ fetchImpl, env: {}, version: "v0.1.9" });
-  assert.equal(exact!.archive, "https://dl.test/v0.1.9/threebot-0.1.9.tar.gz");
+  assert.equal(exact!.archive, "https://dl.test/v0.1.9/kinbot-0.1.9.tar.gz");
   assert.equal(await findRelease({ fetchImpl, env: {}, version: "9.9.9" }), null);
-  const mirrored = await findRelease({ fetchImpl, env: { THREEBOT_RELEASE_BASE_URL: "http://mirror.test/" } });
+  const mirrored = await findRelease({ fetchImpl, env: { KINBOT_RELEASE_BASE_URL: "http://mirror.test/" } });
   assert.equal(mirrored!.sums, "http://mirror.test/v0.1.10/SHA256SUMS");
 });
 
 test("SHA256SUMS lines are read in both text and binary form", () => {
-  const sums = "aa".repeat(32) + "  threebot-1.0.0.tar.gz\n" + "bb".repeat(32) + " *other.tar.gz\n";
-  assert.equal(expectedSum(sums, "threebot-1.0.0.tar.gz"), "aa".repeat(32));
+  const sums = "aa".repeat(32) + "  kinbot-1.0.0.tar.gz\n" + "bb".repeat(32) + " *other.tar.gz\n";
+  assert.equal(expectedSum(sums, "kinbot-1.0.0.tar.gz"), "aa".repeat(32));
   assert.equal(expectedSum(sums, "other.tar.gz"), "bb".repeat(32));
   assert.equal(expectedSum(sums, "missing.tar.gz"), null);
 });
 
 function fakeArchive(version: string) {
   const dir = mkdtempSync(path.join(tmpdir(), "tb-pack-"));
-  const root = path.join(dir, `threebot-${version}`);
+  const root = path.join(dir, `kinbot-${version}`);
   mkdirSync(path.join(root, "server"), { recursive: true });
-  writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "threebot", version }));
+  writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "kinbot", version }));
   writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "bot-gateway", version }));
   const file = path.join(dir, "a.tar.gz");
-  assert.equal(spawnSync("tar", ["-czf", file, "-C", dir, `threebot-${version}`], { env: { ...process.env, COPYFILE_DISABLE: "1" } }).status, 0);
+  assert.equal(spawnSync("tar", ["-czf", file, "-C", dir, `kinbot-${version}`], { env: { ...process.env, COPYFILE_DISABLE: "1" } }).status, 0);
   return readFileSync(file);
 }
 const serveFiles = (files: Record<string, Buffer>): FetchBytes => async (url) => {
@@ -76,7 +76,7 @@ test("a release installs only when its checksum matches, then activates, rolls b
   const make = (version: string, tamper = false) => {
     const archive = fakeArchive(version);
     const sum = createHash("sha256").update(archive).digest("hex");
-    return { release: { version, archive: `https://dl.test/${version}.tgz`, sums: `https://dl.test/${version}.sums` }, files: { [`https://dl.test/${version}.tgz`]: tamper ? Buffer.concat([archive, Buffer.from("x")]) : archive, [`https://dl.test/${version}.sums`]: Buffer.from(`${sum}  threebot-${version}.tar.gz\n`) } };
+    return { release: { version, archive: `https://dl.test/${version}.tgz`, sums: `https://dl.test/${version}.sums` }, files: { [`https://dl.test/${version}.tgz`]: tamper ? Buffer.concat([archive, Buffer.from("x")]) : archive, [`https://dl.test/${version}.sums`]: Buffer.from(`${sum}  kinbot-${version}.tar.gz\n`) } };
   };
   // A no-op stand-in for bun: installRelease runs `bun install`, which we don't need here.
   const bun = path.join(tmpdir(), `noop-bun-${process.pid}${process.platform === "win32" ? ".cmd" : ""}`);

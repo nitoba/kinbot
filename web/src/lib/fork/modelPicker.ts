@@ -1,11 +1,11 @@
 // fork: what the Model picker lists (delivery 8, frame "07 · Modal · Model picker"). Threebot's picker had a tab per
 // provider and a Favorites tab; the frame adds "All" and puts the provider chips under the search. The list, its
-// search ranking and the favorites key are Threebot's; only the "All" scope is new.
+// search ranking and the favorites key are Kinbot's; only the "All" scope is new.
 import { applyModelPreferences, rankModelPickerSearch } from "../modelPicker";
 import type { Provider, ProviderModel, ProviderModelPreferences } from "../types";
 
-/** Where T3's picker (and so Threebot's) keeps the starred models; the same key keeps every star already set. */
-export const FAVORITES_KEY = "threebot:favorite-models";
+/** Where T3's picker (and so Kinbot's) keeps the starred models; the same key keeps every star already set. */
+export const FAVORITES_KEY = "kinbot:favorite-models";
 
 export type ListedItem = {
   model: ProviderModel;

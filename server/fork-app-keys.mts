@@ -3,7 +3,7 @@
 // makes `~/.config` read-only (a bind mount: it can't be renamed or swapped from inside) and hides `kinbot/keys` whole
 // (docs/design/ISOLATION.md). In `.botapp`, under the bots' folder, a bot could put a link where the gateway writes a
 // file, or swap a folder above the keys for its own. A link on the way that a bot could swap (`~/.config` itself, or
-// THREEBOT_HOME, whose real path names the install) is refused while bots are isolated.
+// KINBOT_HOME, whose real path names the install) is refused while bots are isolated.
 import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
@@ -47,22 +47,22 @@ function real(file: string): string {
 }
 
 /**
- * One install's keys' folder: under `home` as written, and a name from THREEBOT_HOME's canonical path, so two profiles
- * or data folders never share keys and the gateway and the CLI land on the same folder however THREEBOT_HOME is spelled.
+ * One install's keys' folder: under `home` as written, and a name from KINBOT_HOME's canonical path, so two profiles
+ * or data folders never share keys and the gateway and the CLI land on the same folder however KINBOT_HOME is spelled.
  */
-export function appKeysDir(home: string, threebotHome: string) {
-  const install = createHash("sha256").update(real(threebotHome)).digest("hex").slice(0, 16);
+export function appKeysDir(home: string, kinbotHome: string) {
+  const install = createHash("sha256").update(real(kinbotHome)).digest("hex").slice(0, 16);
   return path.join(keysRootOf(home), install);
 }
 
 /**
  * Why the files the gateway trusts can't be trusted while bots are isolated, or null. A link a bot could swap on the
- * way to THREEBOT_HOME would hand the gateway the bot's own `.env` and isolation state; one on the way to the keys, a
+ * way to KINBOT_HOME would hand the gateway the bot's own `.env` and isolation state; one on the way to the keys, a
  * keys' folder of the bot's choosing.
  */
-export function isolationTrustProblem(home: string, threebotHome: string): string | null {
+export function isolationTrustProblem(home: string, kinbotHome: string): string | null {
   for (const [what, file, fix] of [
-    ["THREEBOT_HOME", threebotHome, "point THREEBOT_HOME at the real folder"],
+    ["KINBOT_HOME", kinbotHome, "point KINBOT_HOME at the real folder"],
     ["the keys' folder", keysRootOf(home), "~/.config and kinbot/ inside it must be real folders"],
   ] as const) {
     const link = swappableLink(file);
@@ -119,12 +119,12 @@ export function assertAppKeys(dir: string, { isolated = false } = {}) {
  * start while the folder is missing.
  */
 export async function prepareAppKeys(
-  { home, threebotHome, appDir, isolated }: { home: string; threebotHome: string; appDir: string; isolated: boolean },
+  { home, kinbotHome, appDir, isolated }: { home: string; kinbotHome: string; appDir: string; isolated: boolean },
   warn: (message: string) => void = console.warn,
 ) {
-  const problem = isolated ? isolationTrustProblem(home, threebotHome) : null;
+  const problem = isolated ? isolationTrustProblem(home, kinbotHome) : null;
   if (problem) throw new Error(problem);
-  const dir = appKeysDir(home, threebotHome);
+  const dir = appKeysDir(home, kinbotHome);
   await fs.mkdir(path.join(home, ".config"), { recursive: true });
   let repaired = false;
   for (const part of [path.dirname(path.dirname(dir)), path.dirname(dir), dir]) {

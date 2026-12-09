@@ -15,7 +15,7 @@ async function fixture(custom = "\n## What this Bot is for\n- Review code.\n") {
   return dir;
 }
 
-test("splitManaged separates the block Threebot owns from the owner's part", () => {
+test("splitManaged separates the block Kinbot owns from the owner's part", () => {
   const parts = splitManaged(`${managed}\n\nMy notes.\n`);
   assert.ok(parts);
   assert.equal(parts.managed, managed);

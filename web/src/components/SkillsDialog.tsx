@@ -25,6 +25,6 @@ export function SkillsDialog({ onClose, initialQuery = "" }: { onClose: () => vo
   };
   // fork (#120): with no bot yet there is nothing to list or add to; say so, with a way out (Settings keeps the dialog open until onClose).
   if (!bot) return <SkillsNoBot onClose={onClose} />;
-  // fork (#120): Threebot's loading, refresh and its race guard above stay; the dialog around them is the store's.
+  // fork (#120): Kinbot's loading, refresh and its race guard above stay; the dialog around them is the store's.
   return <SkillsShell bot={bot} remote={isRemoteBot(bot)} provider={skills} providerError={error} onRetry={() => setAttempt((n) => n + 1)} onRefresh={bot.model ? () => void refresh() : null} refreshing={refreshing} initialQuery={initialQuery} onClose={onClose} />;
 }

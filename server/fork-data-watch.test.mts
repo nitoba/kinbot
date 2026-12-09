@@ -59,7 +59,7 @@ function setup(patch: Partial<Parameters<typeof createDataWatch>[0]> = {}) {
   const appDir = path.join(home, "bots", ".botapp");
   const t3Dir = path.join(home, "t3", "userdata");
   mkdirSync(t3Dir, { recursive: true });
-  const kinbot = createDatabase(path.join(appDir, "threebot.db"));
+  const kinbot = createDatabase(path.join(appDir, "kinbot.db"));
   opened.push(kinbot);
   kinbot.raw.exec("PRAGMA wal_autocheckpoint = 0; CREATE TABLE junk (id INTEGER PRIMARY KEY, body TEXT)");
   const t3File = path.join(t3Dir, "statev2.sqlite");
@@ -67,14 +67,14 @@ function setup(patch: Partial<Parameters<typeof createDataWatch>[0]> = {}) {
   const lines: string[] = [];
   const watch = createDataWatch({
     t3Dir,
-    kinbotDb: path.join(appDir, "threebot.db"),
+    kinbotDb: path.join(appDir, "kinbot.db"),
     home,
     logFile: path.join(appDir, "health-log.json"),
     statfs: async () => ({ free: 100 * GiB, total: 200 * GiB }),
     log: (line) => lines.push(line),
     ...patch,
   });
-  return { home, appDir, t3Dir, kinbot, watch, lines, t3File, kinbotFile: path.join(appDir, "threebot.db") };
+  return { home, appDir, t3Dir, kinbot, watch, lines, t3File, kinbotFile: path.join(appDir, "kinbot.db") };
 }
 
 const fill = (db: DatabaseSync, table: string, column: string, rows: number) => {
@@ -151,7 +151,7 @@ test("with T3 on another computer an old local ~/.t3 is not measured, and a set 
   truncateSync(path.join(old, "statev2.sqlite"), 30 * GiB);
   const remote = createDataWatch({
     t3Dir: null,
-    kinbotDb: path.join(appDir, "threebot.db"),
+    kinbotDb: path.join(appDir, "kinbot.db"),
     home,
     logFile: path.join(appDir, "health-log.json"),
     statfs: async () => ({ free: 100 * GiB, total: 200 * GiB }),

@@ -9,7 +9,7 @@ import { copyText } from "../lib/t3";
 import { availableSections } from "../lib/sections";
 import { roomUnread } from "../lib/fork/roomUnread"; // fork
 
-const COLLAPSED_KEY = "threebot.rooms.collapsed";
+const COLLAPSED_KEY = "kinbot.rooms.collapsed";
 
 /** A broken or absent value is not worth crashing the sidebar over. */
 function readCollapsed(): Record<string, boolean> {

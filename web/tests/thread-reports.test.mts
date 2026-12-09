@@ -57,10 +57,10 @@ test("without a From prefix, a local sender is named by its thread title", () =>
 });
 
 test("a thread on another machine reports with its machine, title and thread", () => {
-  const linkedSender = { environmentId: "env-air", threadId: "mcp:launch:remote", title: "threebot maintainer" };
-  const entries = buildEntries([message("From threebot maintainer. **FULL SEND.** Fix the bug.\n\nDetails follow.", { linkedSender })], ctx);
+  const linkedSender = { environmentId: "env-air", threadId: "mcp:launch:remote", title: "kinbot maintainer" };
+  const entries = buildEntries([message("From kinbot maintainer. **FULL SEND.** Fix the bug.\n\nDetails follow.", { linkedSender })], ctx);
   assert.deepEqual(kinds(entries), ["thread-report"]);
-  assert.equal(entries[0].title, "threebot maintainer");
+  assert.equal(entries[0].title, "kinbot maintainer");
   assert.equal(entries[0].summary, "FULL SEND. Fix the bug.");
   assert.deepEqual(entries[0].sender, { threadId: "mcp:launch:remote", environmentId: "env-air" });
 });

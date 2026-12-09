@@ -8,7 +8,7 @@ import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 
-// The one-time "Star Threebot on GitHub" card: hidden until a Bot has answered, and gone for good once
+// The one-time "Star Kinbot on GitHub" card: hidden until a Bot has answered, and gone for good once
 // Star or × is clicked.
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
@@ -116,8 +116,8 @@ test("hidden on a cold or empty load, shown once a Bot has answered", async () =
     assert.equal(card(), null, "first turn still running");
     await act(async () => useApp.setState(answered));
     assert.ok(card(), "shown after a completed reply");
-    assert.match(card()!.textContent ?? "", /Enjoying Threebot\?/);
-    assert.ok(card()!.querySelector('a[aria-label="Star Threebot on GitHub"]'));
+    assert.match(card()!.textContent ?? "", /Enjoying Kinbot\?/);
+    assert.ok(card()!.querySelector('a[aria-label="Star Kinbot on GitHub"]'));
     // The next turn starting doesn't make it flicker away.
     await act(async () => useApp.setState({ threads: { "t-alpha": running }, previews: asked }));
     assert.ok(card(), "stays while the next turn runs");

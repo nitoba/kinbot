@@ -189,8 +189,8 @@ test("the systemd unit's frozen PATH loses the fnm and Bun folders, and the fix 
   const home = "/home/sample";
   // The shell had fnm's per-shell folder and Bun's on its PATH when the service was installed: the first is dropped for good.
   const spec = serviceSpec({
-    cli: "/home/sample/.threebot/cli.mjs",
-    home: `${home}/.threebot`,
+    cli: "/home/sample/.kinbot/cli.mjs",
+    home: `${home}/.kinbot`,
     bin: "/home/sample/.bun/bin/bun",
     pathEnv: "/run/user/1000/fnm_multishells/123_456/bin:/usr/local/bin:/usr/bin",
     platform: "linux",
@@ -245,7 +245,7 @@ test("a plist is edited at the end too, and its entities (&apos;, &#39;, &amp;) 
 
 test("a drop-in that sets PATH is found, because it wins over the unit", () => {
   const home = temp();
-  const unit = path.join(home, "threebot.service");
+  const unit = path.join(home, "kinbot.service");
   writeFileSync(unit, "[Service]\n");
   assert.equal(dropInSettingPath(unit), null);
   mkdirSync(`${unit}.d`);
@@ -257,14 +257,14 @@ test("a drop-in that sets PATH is found, because it wins over the unit", () => {
 
 /**
  * A service the test controls: the person's home is `home`, Kinbot's own is a different folder (`home/data`), as in
- * production (`~` and `~/.threebot`). Every step of the service manager is recorded in `calls`.
+ * production (`~` and `~/.kinbot`). Every step of the service manager is recorded in `calls`.
  */
 function control(home: string, over: Partial<ServiceControl> = {}, platform: NodeJS.Platform = "linux") {
-  const unitFile = path.join(home, "threebot.service");
+  const unitFile = path.join(home, "kinbot.service");
   const calls: string[] = [];
   const spec = serviceSpec({
     cli: "/c.mjs",
-    home: path.join(home, ".threebot"),
+    home: path.join(home, ".kinbot"),
     bin: "/usr/bin/bun",
     pathEnv: "/usr/bin",
     platform,
@@ -313,7 +313,7 @@ test("the folders are looked for in the person's home, never in Kinbot's own fol
   const dir = fnmBin(home);
   plant(dir, "claude");
   const { service } = control(home);
-  // Pointing the lookup at Kinbot's folder (the old bug: `~/.threebot`) finds nothing, and the person's folder is refused.
+  // Pointing the lookup at Kinbot's folder (the old bug: `~/.kinbot`) finds nothing, and the person's folder is refused.
   await assert.rejects(addFolderToService(dir, { ...service, userHome: service.home }), {
     status: 400,
     message: /isn't one Kinbot looks in/,
@@ -361,7 +361,7 @@ test("a service file that is a link is edited where it really is, and the link s
   const dir = path.join(home, ".bun", "bin");
   plant(dir, "claude");
   const { service, unitFile } = control(home);
-  const real = path.join(home, "dotfiles-threebot.service");
+  const real = path.join(home, "dotfiles-kinbot.service");
   writeFileSync(real, readFileSync(unitFile));
   rmSync(unitFile);
   symlinkSync(real, unitFile);
@@ -406,9 +406,9 @@ test("on a Mac the restart boots the job out and in again, from the plist: kicks
   const spawned: { command: string; args: string[] }[] = [];
   await scheduleRestart({
     platform: "darwin",
-    unit: "threebot.service",
-    label: "tools.threebot.gateway",
-    file: "/Users/a/Library/LaunchAgents/tools.threebot.gateway.plist",
+    unit: "kinbot.service",
+    label: "tools.kinbot.gateway",
+    file: "/Users/a/Library/LaunchAgents/tools.kinbot.gateway.plist",
     domain: "gui/501",
     exec: async () => "",
     spawn: (command, args) => void spawned.push({ command, args }),
@@ -416,9 +416,9 @@ test("on a Mac the restart boots the job out and in again, from the plist: kicks
   assert.equal(spawned.length, 1);
   const script = spawned[0].args.at(-1)!;
   assert.equal(spawned[0].command, "/bin/sh");
-  assert.ok(script.includes("launchctl bootout 'gui/501/tools.threebot.gateway'"));
+  assert.ok(script.includes("launchctl bootout 'gui/501/tools.kinbot.gateway'"));
   assert.ok(
-    script.includes("launchctl bootstrap 'gui/501' '/Users/a/Library/LaunchAgents/tools.threebot.gateway.plist'"),
+    script.includes("launchctl bootstrap 'gui/501' '/Users/a/Library/LaunchAgents/tools.kinbot.gateway.plist'"),
   );
   assert.ok(script.indexOf("bootout") < script.indexOf("bootstrap"), "out first, then in");
   assert.ok(!script.includes("kickstart"));
@@ -434,7 +434,7 @@ test("on Linux the restart is a systemd timer that runs after the answer, and a 
   const ran: string[][] = [];
   await scheduleRestart({
     platform: "linux",
-    unit: "threebot.service",
+    unit: "kinbot.service",
     label: "x",
     file: "/x",
     domain: "d",
@@ -442,7 +442,7 @@ test("on Linux the restart is a systemd timer that runs after the answer, and a 
   });
   assert.equal(ran[0][0], "systemd-run");
   assert.ok(ran[0].includes("--on-active=2"), "not now: the answer goes out first");
-  assert.deepEqual(ran[0].slice(-3), ["--user", "restart", "threebot.service"]);
+  assert.deepEqual(ran[0].slice(-3), ["--user", "restart", "kinbot.service"]);
   await assert.rejects(
     scheduleRestart({
       platform: "linux",
@@ -897,7 +897,7 @@ function gatewayHealth(
     requireJson: () => {},
     checkOrigin: () => true,
     isRemote: () => false,
-    env: { THREEBOT_SERVICE: "1", PATH: "/usr/bin:/bin" },
+    env: { KINBOT_SERVICE: "1", PATH: "/usr/bin:/bin" },
     platform: "linux",
     installed: () => true,
     ...over,
@@ -915,12 +915,12 @@ async function serveGateway(g: ReturnType<typeof createGatewayHealth>) {
   return { ...served, post };
 }
 
-test("through createGatewayHealth, with the person's home different from THREEBOT_HOME, the PATH fix finds the folder and edits the unit", async () => {
+test("through createGatewayHealth, with the person's home different from KINBOT_HOME, the PATH fix finds the folder and edits the unit", async () => {
   const userHome = temp();
-  const dataRoot = temp(); // Kinbot's own folder: ~/.threebot in production, a different place from the person's home
+  const dataRoot = temp(); // Kinbot's own folder: ~/.kinbot in production, a different place from the person's home
   const dir = path.join(userHome, ".bun", "bin");
   plant(dir, "claude");
-  const unitFile = path.join(userHome, "threebot.service");
+  const unitFile = path.join(userHome, "kinbot.service");
   writeFileSync(
     unitFile,
     systemdUnit(
@@ -973,7 +973,7 @@ test("on a Mac the fix checks the plist, then boots the job out and in from a de
   const dataRoot = temp();
   const dir = path.join(userHome, ".bun", "bin");
   plant(dir, "claude");
-  const plistFile = path.join(userHome, "tools.threebot.gateway.plist");
+  const plistFile = path.join(userHome, "tools.kinbot.gateway.plist");
   writeFileSync(
     plistFile,
     launchdPlist(
@@ -1018,7 +1018,7 @@ test("on a Mac a plist that doesn't check out is put back and nothing restarts",
   const dataRoot = temp();
   const dir = path.join(userHome, ".bun", "bin");
   plant(dir, "claude");
-  const plistFile = path.join(userHome, "tools.threebot.gateway.plist");
+  const plistFile = path.join(userHome, "tools.kinbot.gateway.plist");
   writeFileSync(
     plistFile,
     launchdPlist(

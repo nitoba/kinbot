@@ -8,7 +8,7 @@ import {
 
 const machine = (environmentId: string, over: Partial<Machine> = {}): Machine => ({
   environmentId, label: environmentId.toUpperCase(), local: false, status: "online", lastSeenAt: null, t3Version: "0.2.0",
-  threebotVersion: null, laptop: false, route: "direct", paired: true, lastError: null, ...over,
+  kinbotVersion: null, laptop: false, route: "direct", paired: true, lastError: null, ...over,
 });
 const MACHINES: Machine[] = [
   machine("env-local", { local: true, route: "local", label: "This Mac" }),

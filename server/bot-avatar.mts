@@ -29,10 +29,10 @@ const iconInk = (fill: string) => {
 // The object renderer draws no outline: grow the drawing's shape by a hair in the edge colour, under it.
 function outlined(svg: string, edge: string) {
   const open = svg.indexOf(">") + 1, close = svg.lastIndexOf("</svg>");
-  const filter = `<filter id="threebot-edge" x="-10%" y="-10%" width="120%" height="120%">`
+  const filter = `<filter id="kinbot-edge" x="-10%" y="-10%" width="120%" height="120%">`
     + `<feMorphology in="SourceAlpha" operator="dilate" radius="1.4" result="grown"/><feFlood flood-color="${edge}"/><feComposite operator="in" in2="grown"/>`
     + `<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
-  return `${svg.slice(0, open)}<defs>${filter}</defs><g filter="url(#threebot-edge)">${svg.slice(open, close)}</g></svg>`;
+  return `${svg.slice(0, open)}<defs>${filter}</defs><g filter="url(#kinbot-edge)">${svg.slice(open, close)}</g></svg>`;
 }
 
 const icons = new Map<string, string>();

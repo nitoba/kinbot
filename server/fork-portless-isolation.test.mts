@@ -50,16 +50,16 @@ function layout(t: TestContext, { fresh = false } = {}) {
   const root = testDir("kb-portless-iso-");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
-  const threebotHome = path.join(home, ".threebot");
-  const botsRoot = path.join(threebotHome, "bots");
+  const kinbotHome = path.join(home, ".kinbot");
+  const botsRoot = path.join(kinbotHome, "bots");
   const t3Userdata = path.join(home, ".t3", "userdata");
   const paths: IsolationPaths = {
     runtime: path.join(home, ".bun", "bin", "bun"),
     home,
-    threebotHome,
+    kinbotHome,
     botsRoot,
-    vaultFile: path.join(threebotHome, "vault.enc"),
-    vaultKeyFile: path.join(threebotHome, ".vault-key"),
+    vaultFile: path.join(kinbotHome, "vault.enc"),
+    vaultKeyFile: path.join(kinbotHome, ".vault-key"),
     t3Userdata,
     runtimeDir: path.join(root, "run"),
   };
@@ -72,8 +72,8 @@ function layout(t: TestContext, { fresh = false } = {}) {
           [path.join(home, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js")]: PROGRAM,
         }),
     [path.join(home, ".bun", "bin", "bun")]: "#!/bin/sh\n",
-    [path.join(threebotHome, "vault.enc")]: "x",
-    [path.join(threebotHome, ".vault-key")]: "x",
+    [path.join(kinbotHome, "vault.enc")]: "x",
+    [path.join(kinbotHome, ".vault-key")]: "x",
     [path.join(botsRoot, ".botapp", "state")]: "x",
     [path.join(botsRoot, "alpha", "notes.md")]: "x",
     [path.join(t3Userdata, "settings.json")]: "{}",
@@ -87,16 +87,16 @@ function layout(t: TestContext, { fresh = false } = {}) {
   mkdirSync(path.join(t3Userdata, "attachments"), { recursive: true });
   mkdirSync(paths.runtimeDir!, { recursive: true });
   mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
-  const keysDir = appKeysDir(home, threebotHome);
+  const keysDir = appKeysDir(home, kinbotHome);
   mkdirSync(keysDir, { recursive: true, mode: 0o700 });
   writeFileSync(path.join(keysDir, "session-secret"), "x");
-  return { root, home, threebotHome, paths, keysDir, fake: path.join(root, "fake-claude") };
+  return { root, home, kinbotHome, paths, keysDir, fake: path.join(root, "fake-claude") };
 }
 
 test("the plan hides ~/.portless and makes ~/.local/share/kinbot read-only, beside the keys' folder it already hides", () => {
   const plan = isolationPlan({
     home: "/h",
-    threebotHome: "/h/.kb",
+    kinbotHome: "/h/.kb",
     botsRoot: "/data/bots",
     vaultFile: "/h/.kb/v",
     vaultKeyFile: "/h/.kb/k",
@@ -114,7 +114,7 @@ test(
     const plan = isolationPlan(l.paths);
     // The record where Kinbot keeps it, with a real shape.
     writeRecord(
-      l.threebotHome,
+      l.kinbotHome,
       {
         proxy: "installed",
         proxyPort: 443,
@@ -125,23 +125,23 @@ test(
       },
       l.home,
     );
-    const recordPath = recordFile(l.threebotHome, l.home);
+    const recordPath = recordFile(l.kinbotHome, l.home);
     assert.ok(recordPath.startsWith(l.keysDir + path.sep));
     writeFileSync(l.fake, FAKE_CLAUDE);
     chmodSync(l.fake, 0o755);
     const wrapper = installWrapper({
-      binDir: path.join(l.threebotHome, "bin"),
+      binDir: path.join(l.kinbotHome, "bin"),
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
     });
-    installGuard(path.join(l.threebotHome, "bin"));
+    installGuard(path.join(l.kinbotHome, "bin"));
     writeFileSync(
-      path.join(l.threebotHome, "bin", "isolation-state.json"),
+      path.join(l.kinbotHome, "bin", "isolation-state.json"),
       '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n',
     );
     const share = path.join(l.home, ".local", "share", "kinbot");
     const program = path.join(share, "portless", "0.19.0", "dist", "cli.js");
     const result = spawnSync(wrapper, [], {
-      cwd: path.join(l.threebotHome, "bots", "alpha"),
+      cwd: path.join(l.kinbotHome, "bots", "alpha"),
       encoding: "utf8",
       env: {
         PATH: process.env.PATH!,
@@ -185,7 +185,7 @@ test(
     assert.equal(existsSync(path.join(share, "new.js")), false);
     assert.equal(existsSync(`${share}.old`), false);
     assert.deepEqual(
-      readRecord(l.threebotHome, l.home)?.changes,
+      readRecord(l.kinbotHome, l.home)?.changes,
       { ca: { created: true, fingerprint: "AA:BB" } },
       "the record is as it was",
     );
@@ -211,23 +211,23 @@ async function plant(t: TestContext, prepare: boolean) {
   writeFileSync(l.fake, FAKE_PLANTER);
   chmodSync(l.fake, 0o755);
   const wrapper = installWrapper({
-    binDir: path.join(l.threebotHome, "bin"),
+    binDir: path.join(l.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
   });
-  installGuard(path.join(l.threebotHome, "bin"));
+  installGuard(path.join(l.kinbotHome, "bin"));
   writeFileSync(
-    path.join(l.threebotHome, "bin", "isolation-state.json"),
+    path.join(l.kinbotHome, "bin", "isolation-state.json"),
     '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n',
   );
   const result = spawnSync(wrapper, [], {
-    cwd: path.join(l.threebotHome, "bots", "alpha"),
+    cwd: path.join(l.kinbotHome, "bots", "alpha"),
     encoding: "utf8",
     env: {
       PATH: process.env.PATH!,
       HOME: l.home,
       P_PORTLESS: path.join(l.home, ".portless"),
       P_SHARE: path.join(l.home, ".local", "share", "kinbot"),
-      P_BUNFIG: path.join(l.threebotHome, "bunfig.toml"),
+      P_BUNFIG: path.join(l.kinbotHome, "bunfig.toml"),
     },
   });
   assert.equal(result.status, 0, result.stderr);
@@ -254,7 +254,7 @@ test(
       readFileSync(path.join(l.home, ".local", "share", "kinbot", "portless", "0.19.0", "dist", "cli.js"), "utf8"),
       "PLANTED",
     );
-    // The gateway's Bun reads a bunfig.toml from THREEBOT_HOME: this bot could write one (and remove it again).
+    // The gateway's Bun reads a bunfig.toml from KINBOT_HOME: this bot could write one (and remove it again).
     assert.deepEqual([seen["plant-bunfig"], seen["bunfig-rm"]], ["ok", "ok"], JSON.stringify(seen));
   },
 );
@@ -276,7 +276,7 @@ test(
     assert.equal(existsSync(path.join(share, "bun")), false);
     assert.equal(seen["plant-bunfig"], "denied");
     assert.equal(seen["bunfig-rm"], "denied");
-    const bunfig = readFileSync(path.join(l.threebotHome, "bunfig.toml"), "utf8");
+    const bunfig = readFileSync(path.join(l.kinbotHome, "bunfig.toml"), "utf8");
     assert.ok(!/preload/.test(bunfig), "the gateway's bunfig.toml is still the empty one");
   },
 );
@@ -285,10 +285,10 @@ test("makeHiddenPaths makes the folders once and leaves what is already there", 
   const l = layout(t, { fresh: true });
   await makeHiddenPaths(l.paths);
   writeFileSync(path.join(l.home, ".portless", "keep"), "x");
-  writeFileSync(path.join(l.threebotHome, "bunfig.toml"), "# the person's own\n");
+  writeFileSync(path.join(l.kinbotHome, "bunfig.toml"), "# the person's own\n");
   await makeHiddenPaths(l.paths);
   assert.equal(readFileSync(path.join(l.home, ".portless", "keep"), "utf8"), "x");
-  assert.equal(readFileSync(path.join(l.threebotHome, "bunfig.toml"), "utf8"), "# the person's own\n");
+  assert.equal(readFileSync(path.join(l.kinbotHome, "bunfig.toml"), "utf8"), "# the person's own\n");
   const plan = isolationPlan(l.paths);
-  assert.ok(plan.readOnlyFiles.includes(path.join(l.threebotHome, "bunfig.toml")));
+  assert.ok(plan.readOnlyFiles.includes(path.join(l.kinbotHome, "bunfig.toml")));
 });

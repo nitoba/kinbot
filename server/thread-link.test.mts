@@ -25,7 +25,7 @@ test('public link metadata is shared between concurrent requests and cached with
  assert.equal(await resolve({environmentId:'mac',threadId:'three'}),'https://mac.example.test/mac/three');assert.equal(calls,1);
 });
 
-test('the Work handoff opens the machine’s T3 thread even when it can open in Threebot', async () => {
+test('the Work handoff opens the machine’s T3 thread even when it can open in Kinbot', async () => {
  const routes = createMachineRoutes({
   machines: { list: async () => ({ machines: [], linksSupported: true }), pair: async () => ({ baseUrl: '' }), unpair: async () => {} },
   machineFor: async () => { throw new Error('Unexpected machine read'); },

@@ -3,7 +3,7 @@
 // web tests, server and scripts type-checks, server tests, fixture checks, the usage-stats collector, and asset and release-notes checks. Any non-zero exit
 // fails it.
 //
-// fork: every type check is `bun check` (tsc's errors, all CPU cores). Threebot used tsrs, which follows
+// fork: every type check is `bun check` (tsc's errors, all CPU cores). Kinbot used tsrs, which follows
 // TypeScript 7.1 and misses some errors in destructured parameters with a `= {}` default
 // (https://github.com/microsoft/TypeScript/issues/64431). Keep annotating such parameters' types.
 import { spawnSync } from 'node:child_process';
@@ -64,11 +64,11 @@ if (runs('bun')) {
   run('bun', [...bunTest, ...readdirSync(path.join(root, 'server')).filter((name) => name.endsWith('.test.mts')).map((name) => `./${name}`)], path.join(root, 'server'));
   run('bun', [...bunTest, './scripts/fixture.test.mts', './scripts/fork-sandbox.test.mts', './scripts/fork-fixture-spend.test.mts', './scripts/fork-fixture-named.test.mts', './scripts/fork-fixture-connectors.test.mts', './scripts/fork-fixture-health.test.mts', './scripts/fork-fixture-connectors-add.test.mts', './scripts/fork-fixture-silent.test.mts', './scripts/fork-fixture-approval-rules.test.mts', './scripts/fork-fixture-browser.test.mts', './scripts/fork-fixture-needs-resolve.test.mts']); // fork: and the named run's the connectors' and the Health page's
 }
-// fork: Kinbot's own code is linted and formatted; Threebot's files keep their style.
+// fork: Kinbot's own code is linted and formatted; Kinbot's files keep their style.
 if (runs('rest')) {
   run('bun', ['check', '--no-script', '-p', 'tools/tsconfig.json', '--no-pretty']);
   run('bun', ['tools/fork-quality.mts', 'lint']);
   run('bun', ['tools/fork-quality.mts', 'fmt:check']);
-  run('bun', ['test', './tools/sync-upstream.test.mts', './tools/fork-quality.test.mts']);
+  run('bun', ['test', './tools/fork-quality.test.mts']);
 }
 console.log(part === 'all' ? 'All checks passed.' : `Checks passed: ${process.argv[2]}.`);

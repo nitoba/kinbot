@@ -29,12 +29,12 @@ Installer settings and every flag are in [references/cli.md](references/cli.md).
 
 | What | Where |
 |---|---|
-| Data, settings, installed versions | `THREEBOT_HOME`, default `~/.threebot` |
-| Settings file | `~/.threebot/.env` (`PORT`, `T3_URL`, `T3_TOKEN_FILE`, `HOST`) |
-| Installed versions | `~/.threebot/runtime/versions/<version>`, with `runtime/current` and `runtime/previous` links |
-| Logs | `~/.threebot/logs/gateway.log`, `~/.threebot/logs/update.log` |
-| Command | `~/.local/bin/kinbot` (`threebot` is an alias) |
-| Kinbot service | systemd user unit `threebot.service` |
+| Data, settings, installed versions | `KINBOT_HOME`, default `~/.kinbot` |
+| Settings file | `~/.kinbot/.env` (`PORT`, `T3_URL`, `T3_TOKEN_FILE`, `HOST`) |
+| Installed versions | `~/.kinbot/runtime/versions/<version>`, with `runtime/current` and `runtime/previous` links |
+| Logs | `~/.kinbot/logs/gateway.log`, `~/.kinbot/logs/update.log` |
+| Command | `~/.local/bin/kinbot` (`kinbot` is an alias) |
+| Kinbot service | systemd user unit `kinbot.service` |
 | T3 Code service, when the installer made it | systemd user unit `t3code` |
 | App address | `http://127.0.0.1:3780` (`PORT` in `.env`), always; and `https://kinbot.localhost` when the name was set up (`kinbot address status`) |
 | T3 Code address | `http://127.0.0.1:3773` (`T3_URL` in `.env`) |
@@ -47,7 +47,7 @@ If `kinbot` is not on `PATH`, call `~/.local/bin/kinbot`.
 kinbot status --json
 kinbot doctor
 curl -fsS http://127.0.0.1:3780/api/health
-systemctl --user is-active threebot.service
+systemctl --user is-active kinbot.service
 curl -fsS http://127.0.0.1:3773/.well-known/t3/environment
 ```
 
@@ -96,7 +96,7 @@ kinbot uninstall
 kinbot uninstall --purge --yes
 ```
 
-`kinbot uninstall` removes the service, the `kinbot` and `threebot` launchers the installer wrote, and `~/.threebot/runtime`. It keeps the data in `~/.threebot`. `--purge` deletes `~/.threebot` after a confirmation. Without a terminal and without `--yes`, it deletes nothing. Pass `--yes` only after the person said yes to deleting their data. T3 Code and Bun stay installed.
+`kinbot uninstall` removes the service, the `kinbot` and `kinbot` launchers the installer wrote, and `~/.kinbot/runtime`. It keeps the data in `~/.kinbot`. `--purge` deletes `~/.kinbot` after a confirmation. Without a terminal and without `--yes`, it deletes nothing. Pass `--yes` only after the person said yes to deleting their data. T3 Code and Bun stay installed.
 
 ## Common failures
 
@@ -104,4 +104,4 @@ See [references/troubleshooting.md](references/troubleshooting.md) for each symp
 
 - **T3 Code doesn't answer.** If the installer made the `t3code` unit, run `systemctl --user restart t3code`. If the person uses the T3 Code desktop app, ask them to open it.
 - **Port 3780 is taken.** Run `kinbot up --port 3790`, then `kinbot service restart`, and use `http://127.0.0.1:3790`.
-- **The service runs but nothing answers.** Read the end of `~/.threebot/logs/gateway.log`.
+- **The service runs but nothing answers.** Read the end of `~/.kinbot/logs/gateway.log`.

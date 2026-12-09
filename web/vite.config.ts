@@ -2,7 +2,6 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { pwaPrecache } from "./plugins/pwaPrecache.ts";
-import { forkBrand } from "./plugins/fork-brand.ts"; // fork
 import { namedServerOptions, overwriteForwarded } from "./plugins/fork-portless.ts"; // fork
 
 const gateway = process.env.BOT_GATEWAY ?? "http://127.0.0.1:3780";
@@ -10,7 +9,7 @@ const gateway = process.env.BOT_GATEWAY ?? "http://127.0.0.1:3780";
 const devCookie = process.env.BOT_SESSION ? { cookie: `bot_session=${process.env.BOT_SESSION}` } : undefined;
 
 export default defineConfig({
-  plugins: [forkBrand(), react(), tailwindcss(), pwaPrecache()], // fork: forkBrand
+  plugins: [react(), tailwindcss(), pwaPrecache()],
   server: {
     port: 5180,
     ...namedServerOptions(), // fork: behind portless (issue #88), PORT, HOST, HMR and CORS come from it

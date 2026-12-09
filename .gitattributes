@@ -3,7 +3,6 @@
 shared/access-level.mts text eol=lf
 shared/bot-chat.mts text eol=lf
 shared/brand.mts text eol=lf
-shared/brand-rewrite.mts text eol=lf
 shared/spend.mts text eol=lf
 shared/spend-cap.mts text eol=lf
 shared/fork-*.mts text eol=lf

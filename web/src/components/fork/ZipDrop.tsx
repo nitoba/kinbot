@@ -1,4 +1,4 @@
-// fork: where "Import Bot from ZIP" asks for its file. Threebot showed the browser's own "Choose file / No file chosen"
+// fork: where "Import Bot from ZIP" asks for its file. Kinbot showed the browser's own "Choose file / No file chosen"
 // beside a button; this is a drop zone ("Drop a .zip here, or choose one") with a hover and a drag-over state, and, once
 // a file is picked, a chip with its name and size and a remove button. One FileButton stays mounted through every
 // state, so the picker (and the keyboard) works the same before and after a file is chosen.

@@ -1,7 +1,7 @@
 // fork: Settings › Vault (board "07 · Settings · Vault"): a search and Add item, the logins and the contact info as two
-// lists, and a "Revealed" card for a password you asked to see. It does what Threebot's `VaultPane` did: add a login or
+// lists, and a "Revealed" card for a password you asked to see. It does what Kinbot's `VaultPane` did: add a login or
 // contact info, import from a CSV, search, open an item to view, edit, copy or remove it, and export to CSV. The item
-// dialogs are Threebot's (`components/Vault.tsx`), already in the modal system. Passwords come only when asked for.
+// dialogs are Kinbot's (`components/Vault.tsx`), already in the modal system. Passwords come only when asked for.
 import { Copy, Download, Eye, FileUp, KeyRound, Mail, MapPin, Phone, Plus, Search, UserRound, X } from "lucide-react";
 import { clsx } from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";

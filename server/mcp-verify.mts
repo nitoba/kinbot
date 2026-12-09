@@ -14,7 +14,7 @@ export type VerifyServer = {
 export type VerifyOptions = {
   /** The whole handshake, not one request. */
   timeoutMs?: number;
-  /** Values for `{ stored: true }` when the caller holds them. Threebot's T3 secrets are write-only, so it has none. */
+  /** Values for `{ stored: true }` when the caller holds them. Kinbot's T3 secrets are write-only, so it has none. */
   storedSecrets?: Record<string, string>;
   fetchImpl?: typeof fetch;
   spawnImpl?: typeof spawn;
@@ -49,7 +49,7 @@ const MAX_RESPONSE_BYTES = 1 << 20;
 const MAX_STDIO_BUFFER = 1 << 20;
 const PROTOCOL_VERSION = "2025-03-26";
 const PROTOCOL_VERSIONS = new Set(["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]);
-const CLIENT = { name: "threebot-verify", version: "1.0.0" };
+const CLIENT = { name: "kinbot-verify", version: "1.0.0" };
 const ENV_REFERENCE = /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g;
 
 const object = (value: unknown): value is Record<string, any> => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -59,7 +59,7 @@ const describeTimeout = (timeoutMs: number) => (timeoutMs >= 1000 ? `${Math.roun
  * The gateway's own credentials (T3's token, the app password, webhook and Bot MCP tokens, the vault) are
  * not the user's to hand a server: T3 would never give them to one, so a test doesn't either.
  */
-const GATEWAY_ONLY = /^(T3_|THREEBOT_|BOT_|VAULT_|CF_ACCESS_|VAPID_)/i;
+const GATEWAY_ONLY = /^(T3_|KINBOT_|BOT_|VAULT_|CF_ACCESS_|VAPID_)/i;
 export function serverEnvironment(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !GATEWAY_ONLY.test(entry[0])));
 }

@@ -195,7 +195,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
         </section>
 
         <p className="instructions-how text-[12px] leading-relaxed text-muted">
-          This adds to what Threebot already tells every Bot. It can't turn off the Vault or the rules in <button type="button" className="text-fg underline underline-offset-2" onClick={() => { useApp.setState({ settingsPane: "permissions" }); openDialog("settings"); }}>Settings › Permissions</button>. To apply a change in the current chat, send <span className="font-mono">/clear</span>. No passwords or keys here; use the Vault.
+          This adds to what Kinbot already tells every Bot. It can't turn off the Vault or the rules in <button type="button" className="text-fg underline underline-offset-2" onClick={() => { useApp.setState({ settingsPane: "permissions" }); openDialog("settings"); }}>Settings › Permissions</button>. To apply a change in the current chat, send <span className="font-mono">/clear</span>. No passwords or keys here; use the Vault.
         </p>
       </div>
 

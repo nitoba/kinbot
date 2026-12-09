@@ -1,6 +1,6 @@
 // fork: what the person wrote, in a room. A room is a channel, not a 1:1 chat: every author sits on the left with an
 // avatar and a name and time header (You with your initial, the bots with their face), so nothing is right-aligned.
-// 1:1 chats keep Threebot's bubbles; only the room reads this. The new-messages divider is here too.
+// 1:1 chats keep Kinbot's bubbles; only the room reads this. The new-messages divider is here too.
 import type { RoomTurn } from "../../lib/rooms";
 import { clockTime } from "../../lib/messageTime";
 import { ChatAttachmentList } from "../ChatAttachments";

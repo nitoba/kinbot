@@ -281,7 +281,7 @@ test(
       const set = await call("/api/access/password", { method: "PUT", body: { password: "fixture-password-1" } });
       assert.equal(set.status, 200, set.text);
       const cookie = set.cookie!;
-      const state = path.join(fixture.root, "home", ".threebot", "bin", "isolation-state.json");
+      const state = path.join(fixture.root, "home", ".kinbot", "bin", "isolation-state.json");
       await mkdir(path.dirname(state), { recursive: true });
       await writeFile(state, JSON.stringify({ enabled: true }));
       await fixture.restart();

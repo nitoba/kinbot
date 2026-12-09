@@ -20,7 +20,7 @@ export function createProfileNames({
   portless,
   log = () => {},
 }: {
-  /** The default profile's THREEBOT_HOME: the one that owns `address.json`. */
+  /** The default profile's KINBOT_HOME: the one that owns `address.json`. */
   home: string;
   userHome?: string;
   portless: () => Portless | null;

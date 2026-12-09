@@ -633,7 +633,7 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
         state = { ...state, error: "T3 said no" }; // the gateway keeps the reason, so the next read shows it
         return Response.json(state, { status: 502 });
       }
-      state = { ...state, enabled: true, active: true, wrapper: "/h/.threebot/bin/kinbot-claude" };
+      state = { ...state, enabled: true, active: true, wrapper: "/h/.kinbot/bin/kinbot-claude" };
     }
     return Response.json(state);
   };

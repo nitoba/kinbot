@@ -1,5 +1,5 @@
 // The Instructions tab as the app sees it: the owner's part of a Bot's `AGENTS.md`,
-// after the block Threebot manages. Saves carry the revision they started from, so they
+// after the block Kinbot manages. Saves carry the revision they started from, so they
 // never silently replace an edit the Bot made in the meantime.
 
 export type InstructionFile = {

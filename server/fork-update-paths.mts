@@ -1,6 +1,6 @@
 // Where the guarded update keeps its files, and the checks that a path read back from them is really there.
 //
-// All of it lives in THREEBOT_HOME/runtime: the one folder (with bin/) that an isolated bot cannot write
+// All of it lives in KINBOT_HOME/runtime: the one folder (with bin/) that an isolated bot cannot write
 // (`isolationPlan().readOnlyDirs`, docs/design/ISOLATION.md). The update's run file, its lock and the database copies are
 // acted on by the updater OUTSIDE the sandbox (it runs a CLI, points `current` at a folder, replaces the database), so
 // a bot that could write them could make Kinbot run its code or restore its file. Anything read back from them is still

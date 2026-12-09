@@ -158,7 +158,7 @@ export function createInput(draft: NewBotDraft, first: boolean) {
 export const isPlainShape = (avatar: AvatarDraft) =>
   !avatar.avatarImage && !avatar.avatarDefinition && SHAPE_NAMES.includes(avatar.shape);
 
-/** A Bot file (`.threebot.json`) fills the form: name, face, job and instructions. */
+/** A Bot file (`.kinbot.json`) fills the form: name, face, job and instructions. */
 export function applyBundle(draft: NewBotDraft, bundle: PortableBotBundle): NewBotDraft {
   const label = bundle.label.trim();
   const instructions =

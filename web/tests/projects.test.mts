@@ -46,7 +46,7 @@ after(async () => { for (const c of channels) { c.port1.close(); c.port2.close()
 const stamp = '2026-11-03T09:00:00.000Z';
 const item = (fields) => ({ fields: {}, links: [], pinned: false, archived: false, createdAt: stamp, updatedAt: stamp, createdBy: { type: 'user' }, updatedBy: { type: 'user' }, ...fields });
 const board = () => [
-  item({ id: 'proj0001', kind: 'project', title: 'Threebot', status: 'active', area: 'personal' }),
+  item({ id: 'proj0001', kind: 'project', title: 'Kinbot', status: 'active', area: 'personal' }),
   item({ id: 'task0001', kind: 'task', title: 'Ship the page', status: 'doing', parentId: 'proj0001', fields: { priority: 'high' } }),
   item({ id: 'task0002', kind: 'task', title: 'Book movers', status: 'todo', area: 'personal', fields: { due: '2026-11-14' } }),
   item({ id: 'task0003', kind: 'task', title: 'Triage escalations', status: 'todo', area: 'work' }),
@@ -140,7 +140,7 @@ test('the page shows to-dos, projects and machines, and ticking a to-do saves it
   await act(async () => root.render(h(b.ProjectsPage, { narrow: false })));
   await settle();
   const text = document.body.textContent;
-  for (const words of ['Ship the page', 'Book movers', 'Triage escalations', 'Threebot', 'NAS', 'bot-gateway', ':3780', 'Running now']) assert.ok(text.includes(words), words);
+  for (const words of ['Ship the page', 'Book movers', 'Triage escalations', 'Kinbot', 'NAS', 'bot-gateway', ':3780', 'Running now']) assert.ok(text.includes(words), words);
   const check = document.querySelector<HTMLElement>('[aria-label="Mark “Book movers” done"]');
   await act(async () => check.click());
   await settle();
@@ -181,15 +181,15 @@ test('an item opens in its panel, and Ask a Bot hands its link to that Bot\'s ch
   useApp.setState({ projectItemId: 'proj0001' });
   await act(async () => root.render(h(b.ProjectsPage, { narrow: false })));
   await settle();
-  const panel = document.querySelector('aside[aria-label="Threebot"]');
+  const panel = document.querySelector('aside[aria-label="Kinbot"]');
   assert.ok(panel, 'the item panel is open');
-  assert.equal(panel.querySelector<HTMLTextAreaElement>('textarea[aria-label="Title"]').value, 'Threebot');
+  assert.equal(panel.querySelector<HTMLTextAreaElement>('textarea[aria-label="Title"]').value, 'Kinbot');
   assert.ok(panel.textContent.includes('Ship the page'), 'its to-dos are listed');
   await act(async () => [...panel.querySelectorAll('button')].find((el) => el.textContent.includes('Ask a Bot')).click());
   await act(async () => button('Ops').click());
   assert.equal(useApp.getState().selected, 'ops');
   assert.equal(useApp.getState().page, null);
-  assert.equal(b.chatDraft({ slug: 'ops', mainThreadId: 'thread-ops' }, 'thread-ops').snapshot.text, 'About this project: [Threebot](http://board.test/?item=proj0001) ');
+  assert.equal(b.chatDraft({ slug: 'ops', mainThreadId: 'thread-ops' }, 'thread-ops').snapshot.text, 'About this project: [Kinbot](http://board.test/?item=proj0001) ');
 });
 
 test('an empty board offers to have the main Bot set it up', async () => {

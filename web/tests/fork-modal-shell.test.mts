@@ -118,7 +118,7 @@ test("the shell classes are on both layers and the caller's classes are kept", a
   assert.ok(dialog?.parentElement?.classList.contains("kin-modal-backdrop"));
   assert.ok(
     dialog?.parentElement?.classList.contains("bot-modal-backdrop"),
-    "Threebot's own rules still find the backdrop",
+    "Kinbot's own rules still find the backdrop",
   );
   assert.ok(dialog?.classList.contains("w-[420px]"), "the caller's width is kept");
 });
@@ -202,8 +202,8 @@ test("the stylesheet makes the phone sheet: grabber, 28px top corners, the statu
   );
   assert.match(phone, /padding-bottom: env\(safe-area-inset-bottom\)/, "the home indicator");
   assert.match(phone, /height: auto !important/, "as tall as its content, not the whole screen");
-  // Threebot's phone rule hides a panel's overflow; a capped sheet must scroll what doesn't fit (landscape, short phones).
+  // Kinbot's phone rule hides a panel's overflow; a capped sheet must scroll what doesn't fit (landscape, short phones).
   assert.match(phone, /\.kin-modal\.kin-modal-sheet \{[^}]*overflow-y: auto/, "what doesn't fit scrolls");
   assert.match(phone, /align-items: end/, "at the bottom");
-  assert.ok(!/\.kin-modal-page\s*[,{:]/.test(phone), "pages are left to Threebot's phone layout");
+  assert.ok(!/\.kin-modal-page\s*[,{:]/.test(phone), "pages are left to Kinbot's phone layout");
 });

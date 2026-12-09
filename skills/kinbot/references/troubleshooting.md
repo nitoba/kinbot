@@ -1,19 +1,19 @@
 # Kinbot troubleshooting
 
-Each row names what the person or the installer reports, the cause in the code, and the fix. Run `kinbot status --json` and read the end of `~/.threebot/logs/gateway.log` first.
+Each row names what the person or the installer reports, the cause in the code, and the fix. Run `kinbot status --json` and read the end of `~/.kinbot/logs/gateway.log` first.
 
 | Symptom | Cause | Fix |
 |---|---|---|
 | `kinbot: command not found` | `~/.local/bin` is not on `PATH`. | Call `~/.local/bin/kinbot`. |
-| Installer: `não consegui achar a versão mais nova do Kinbot` | The repo has no release yet, or GitHub's API is unreachable. | Wait for a release on the Kinbot releases page, or set `THREEBOT_VERSION`. |
+| Installer: `não consegui achar a versão mais nova do Kinbot` | The repo has no release yet, or GitHub's API is unreachable. | Wait for a release on the Kinbot releases page, or set `KINBOT_VERSION`. |
 | Installer: `o instalador do Bun falhou` | Bun's installer needs `unzip`. | Ask the person to install `unzip` (`sudo dnf install unzip` or `sudo apt install unzip`), then run the installer again. |
 | Installer: `o T3 Code está instalado, mas fechado` | The T3 Code desktop app is closed and Kinbot has no token yet. | Ask the person to open T3 Code, then run the installer again. |
 | Installer: `o T3 Code não respondeu em http://127.0.0.1:3773` | The `t3code` service didn't start within 90 seconds. | `systemctl --user status t3code`, then `systemctl --user restart t3code`. |
 | Setup page: **T3 Code isn't answering** | T3 Code stopped or is still starting. | `systemctl --user restart t3code` when the installer made that unit. Otherwise ask the person to open the T3 Code desktop app. |
 | `The service started but the app doesn't answer on port 3780` | Another program holds the port, or the gateway fails at start. | If `gateway.log` shows the port in use: `kinbot up --port 3790`, then `kinbot service restart`. Otherwise fix what the log says. |
 | `kinbot update` prints `Not restarted` | No terminal to confirm the restart. | `kinbot update --yes`. |
-| An update ends with `went back to <version>` | The new version didn't answer within 90 seconds. | Read `~/.threebot/logs/update.log` and `gateway.log`. |
-| The API answers 503 to every request | Bot isolation found a link on the way to `THREEBOT_HOME` or the keys. | `kinbot isolation off`. See "Locked out by isolation" in `docs/self-hosting.md`. |
+| An update ends with `went back to <version>` | The new version didn't answer within 90 seconds. | Read `~/.kinbot/logs/update.log` and `gateway.log`. |
+| The API answers 503 to every request | Bot isolation found a link on the way to `KINBOT_HOME` or the keys. | `kinbot isolation off`. See "Locked out by isolation" in `docs/self-hosting.md`. |
 | Kinbot stops when the person logs out | Lingering is off. | `loginctl enable-linger "$USER"`. |
 | Setup page: **Firefox can't install apps on Linux** | Firefox on Linux can't install web apps. | Use Kinbot in a tab, or install from Chromium, Chrome, Edge or Brave. |
 | Setup page: **Notifications are blocked** | The browser denied the permission. | Allow notifications for the site in the browser, then turn them on again. |

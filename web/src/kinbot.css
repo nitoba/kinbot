@@ -1,4 +1,4 @@
-/* Threebot's own look: a messaging app, not a console. Loaded after every other stylesheet. */
+/* Kinbot's own look: a messaging app, not a console. Loaded after every other stylesheet. */
 
 /* Semantic notification dots. Values mirror DOT_TOKENS in lib/themes.ts; the test checks contrast
    against the plain, hover and selected row backgrounds (>= 3:1 graphics, >= 4.5:1 text). */

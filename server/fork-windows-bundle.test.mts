@@ -71,7 +71,7 @@ test("installer.iss: the installer stops a gateway on either runtime and replace
   assert.ok(iss.includes('/FI "IMAGENAME eq node.exe"'), "the Node filter is kept");
   assert.ok(iss.includes('/FI "IMAGENAME eq bun.exe"'), "and Bun's is added");
   assert.equal(iss.match(/^Type: filesandordirs; Name: "\{app\}\\runtime"$/gm)?.length, 2, "install and uninstall");
-  assert.ok(iss.includes("OutputBaseFilename=Threebot-Setup-{#MyAppVersion}"), "the installer keeps its name");
+  assert.ok(iss.includes("OutputBaseFilename=Kinbot-Setup-{#MyAppVersion}"), "the installer keeps its name");
 });
 
 for (const [name, text] of [
@@ -102,7 +102,7 @@ test("release.yml: only the Bun leg uploads release assets and may not fail; the
   assert.ok(upload.includes("if: matrix.runtime == 'bun'"));
   assert.equal(release.match(/gh release upload "/g)?.length, 1, "one upload, for the Bun build");
   assert.ok(
-    release.includes('"dist\\windows\\Threebot-$version-win64.zip", "dist\\windows\\Threebot-Setup-$version.exe"'),
+    release.includes('"dist\\windows\\Kinbot-$version-win64.zip", "dist\\windows\\Kinbot-Setup-$version.exe"'),
     "the names the release always had",
   );
   const node = between(

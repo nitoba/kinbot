@@ -537,7 +537,7 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
       y={y}
       onClose={onClose}
       items={[
-        { label: "Get Threebot for mobile", icon: <Smartphone size={14} />, onSelect: () => openDialog("mobile") },
+        { label: "Get Kinbot for mobile", icon: <Smartphone size={14} />, onSelect: () => openDialog("mobile") },
         { label: "Usage", icon: <Gauge size={14} />, detail: usagePeak === null ? undefined : `${usagePeak}% used`, chevron: true, onSelect: () => { useApp.setState({ settingsPane: "usage" }); openDialog("settings"); } },
         health, { label: "Settings", icon: <SettingsIcon size={14} />, onSelect: () => openDialog("settings") }, // fork: Health, with how many need a look
         "divider",

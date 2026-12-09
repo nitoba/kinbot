@@ -1,4 +1,4 @@
-// Installed Threebot lives in $THREEBOT_HOME/runtime, laid out like T3 Code's: one folder per
+// Installed Kinbot lives in $KINBOT_HOME/runtime, laid out like T3 Code's: one folder per
 // version, a `current` link the service runs, and the version before it kept for a rollback.
 // Releases are GitHub release assets checked against the release's SHA256SUMS.
 import { createHash } from "node:crypto";
@@ -11,9 +11,10 @@ import { fileURLToPath } from "node:url";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { updaterCommand } from "./fork-updater.mts"; // fork
 import { binary } from "./fork-binaries.mts"; // fork: never a program a bot planted on PATH
+import { homeForReading, readSetting, resolveHome } from "./fork-legacy.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// fork: Kinbot releases come from its own repository, never Threebot's.
+// fork: Kinbot releases come from its own repository, never Kinbot's.
 export const REPO = "nitoba/kinbot";
 
 export type Channel = "stable" | "preview";
@@ -36,6 +37,8 @@ interface GitHubRelease {
 export interface Release {
   version: string;
   archive: string;
+  /** Where the archive is under its old name, tried when `archive` isn't there: a mirror that has only an older release. */
+  legacyArchive?: string;
   sums: string;
   notes: string;
   url: string;
@@ -51,8 +54,8 @@ export function currentVersion(root: string = packageRoot): string {
   return "0.0.0";
 }
 
-export function homeDir(env = process.env) {
-  return env.THREEBOT_HOME || path.join(homedir(), ".threebot");
+export function homeDir(env: NodeJS.ProcessEnv = process.env) {
+  return homeForReading(resolveHome(env)); // fork: ~/.kinbot, KINBOT_HOME, or THREEBOT_HOME; `ensureHome` has moved ~/.threebot by now
 }
 export function runtimePaths(home: string = homeDir()) {
   const runtime = path.join(home, "runtime");
@@ -76,7 +79,9 @@ export function compareVersions(a: string, b: string): number {
   return x[4].localeCompare(y[4], "en", { numeric: true });
 }
 
-export const assetName = (version: string) => `threebot-${version}.tar.gz`;
+export const assetName = (version: string) => `kinbot-${version}.tar.gz`;
+/** What releases up to 0.2.0 call the archive. New releases carry it too (the same bytes), for the updaters of those versions. */
+export const legacyAssetName = (version: string) => `threebot-${version}.tar.gz`;
 
 function getHeader(headers: HeaderRecord, name: string): string | null {
   if (!headers) return null;
@@ -102,8 +107,8 @@ interface ListReleasesResult {
 
 /** GitHub's newest releases, drafts left out. Supports Conditional Requests via If-None-Match ETag to avoid rate limits. */
 async function listReleases({ env = process.env, fetchImpl = fetch, etag, cached }: ListReleasesOptions = {}): Promise<ListReleasesResult> {
-  const api = env.THREEBOT_RELEASES_URL || `https://api.github.com/repos/${REPO}/releases?per_page=30`;
-  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "threebot-updater" };
+  const api = readSetting(env, "KINBOT_RELEASES_URL") || `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "kinbot-updater" };
   if (etag) headers["if-none-match"] = etag;
   const res = await fetchImpl(api, { headers });
   if (res.status === 304) {
@@ -125,7 +130,7 @@ async function listReleases({ env = process.env, fetchImpl = fetch, etag, cached
 
 const releaseUrl = (r: GitHubRelease) => r.html_url ?? `https://github.com/${REPO}/releases/tag/v${r.tag_name.replace(/^v/, "")}`;
 
-/** Pick the release to install from a listing: the newest on the channel, or an exact version. THREEBOT_RELEASE_BASE_URL swaps the download host. */
+/** Pick the release to install from a listing: the newest on the channel, or an exact version. KINBOT_RELEASE_BASE_URL swaps the download host. */
 function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = process.env }: { version?: string; channel?: Channel; env?: NodeJS.ProcessEnv }): Release | null {
   const releases = all.filter((r) => channel === "preview" || !r.prerelease);
   const wanted = version ? releases.find((r) => r.tag_name.replace(/^v/, "") === String(version).replace(/^v/, "")) : releases
@@ -133,11 +138,13 @@ function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = 
     .sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0];
   if (!wanted) return null;
   const v = wanted.tag_name.replace(/^v/, "");
-  const base = env.THREEBOT_RELEASE_BASE_URL ? `${env.THREEBOT_RELEASE_BASE_URL.replace(/\/$/, "")}/v${v}` : null;
+  const mirror = readSetting(env, "KINBOT_RELEASE_BASE_URL");
+  const base = mirror ? `${mirror.replace(/\/$/, "")}/v${v}` : null;
   const asset = (name: string) => base ? `${base}/${name}` : wanted.assets?.find((a) => a.name === name)?.browser_download_url;
-  const archive = asset(assetName(v)), sums = asset("SHA256SUMS");
+  // A release from before the rename has only threebot-<v>.tar.gz; a mirror isn't listed, so it is asked for the new name first.
+  const archive = asset(assetName(v)) ?? asset(legacyAssetName(v)), sums = asset("SHA256SUMS");
   if (!archive || !sums) return null;
-  return { version: v, archive, sums, notes: wanted.body ?? "", url: releaseUrl(wanted), publishedAt: wanted.published_at ?? null };
+  return { version: v, archive, ...(base ? { legacyArchive: asset(legacyAssetName(v))! } : {}), sums, notes: wanted.body ?? "", url: releaseUrl(wanted), publishedAt: wanted.published_at ?? null };
 }
 
 /** The release to install: the newest stable one, or an exact version. */
@@ -155,7 +162,7 @@ export function expectedSum(sumsText: string, name: string): string | null {
 }
 
 async function download(url: string, fetchImpl: FetchBytes): Promise<Buffer> {
-  const res = await fetchImpl(url, { headers: { "user-agent": "threebot-updater" }, redirect: "follow" });
+  const res = await fetchImpl(url, { headers: { "user-agent": "kinbot-updater" }, redirect: "follow" });
   if (!res.ok) throw new Error(`Download failed: ${url} (HTTP ${res.status})`);
   return Buffer.from(await res.arrayBuffer());
 }
@@ -185,17 +192,31 @@ export function run(command: string, args: string[], options: SpawnOptions = {})
 }
 
 /** Download, verify and unpack a release into versions/<version>, with its server dependencies installed. */
-export async function installRelease(release: Pick<Release, "version" | "archive" | "sums">, { home = homeDir(), fetchImpl = fetch, log = () => {}, bun = "bun" }: { home?: string; fetchImpl?: FetchBytes; log?: (line: string) => void; bun?: string } = {}): Promise<string> {
+export async function installRelease(release: Pick<Release, "version" | "archive" | "sums" | "legacyArchive">, { home = homeDir(), fetchImpl = fetch, log = () => {}, bun = "bun" }: { home?: string; fetchImpl?: FetchBytes; log?: (line: string) => void; bun?: string } = {}): Promise<string> {
   const paths = runtimePaths(home);
   const target = path.join(paths.versions, release.version);
   if (existsSync(path.join(target, ".install-complete"))) return target;
   await fs.mkdir(paths.versions, { recursive: true });
   log(`Downloading ${PRODUCT_NAME} ${release.version}`); // fork
-  const [archive, sums] = await Promise.all([download(release.archive, fetchImpl), download(release.sums, fetchImpl)]);
-  const expected = expectedSum(sums.toString("utf8"), assetName(release.version));
-  if (!expected) throw new Error(`SHA256SUMS has no entry for ${assetName(release.version)}`);
+  // fork: the archive under the name its URL says; a mirror that doesn't have the new name is asked for the old one.
+  let archiveUrl = release.archive;
+  const fetchArchive = async () => {
+    try {
+      return await download(archiveUrl, fetchImpl);
+    } catch (error) {
+      if (!release.legacyArchive || archiveUrl === release.legacyArchive || !/HTTP 404/.test(String(error))) throw error;
+      archiveUrl = release.legacyArchive;
+      return download(archiveUrl, fetchImpl);
+    }
+  };
+  const [archive, sums] = await Promise.all([fetchArchive(), download(release.sums, fetchImpl)]);
+  // The sum is the one the archive's own name has in SHA256SUMS; a release lists both names, one line each, the same sum.
+  const archiveName = decodeURIComponent(path.posix.basename(new URL(archiveUrl).pathname));
+  const sumsText = sums.toString("utf8");
+  const expected = [archiveName, assetName(release.version), legacyAssetName(release.version)].map((name) => expectedSum(sumsText, name)).find(Boolean);
+  if (!expected) throw new Error(`SHA256SUMS has no entry for ${archiveName}`);
   const actual = createHash("sha256").update(archive).digest("hex");
-  if (actual !== expected) throw new Error(`Checksum mismatch for ${assetName(release.version)}: expected ${expected}, got ${actual}`);
+  if (actual !== expected) throw new Error(`Checksum mismatch for ${archiveName}: expected ${expected}, got ${actual}`);
   log(`Checksum OK (${actual.slice(0, 12)}…)`);
   const staging = await fs.mkdtemp(path.join(paths.versions, ".staging-"));
   try {
@@ -220,10 +241,10 @@ export async function installRelease(release: Pick<Release, "version" | "archive
 
 /**
  * logs/update.log. Every update writes its steps here, each line with the time, whoever started it:
- * `threebot update` in a terminal, Settings → Updates, or the automatic update. `print` also shows the
+ * `kinbot update` in a terminal, Settings → Updates, or the automatic update. `print` also shows the
  * line (the terminal); pass null to only write it down.
  */
-// fork: THREEBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
+// fork: KINBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
 const APPEND_NO_LINK = constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0);
 export const updateLogFile = (home: string = homeDir()) => path.join(home, "logs", "update.log");
 export function updateLogger(home: string = homeDir(), { print = (line: string) => void process.stdout.write(line + "\n"), now = () => new Date() }: { print?: ((line: string) => void) | null; now?: () => Date } = {}) {
@@ -236,7 +257,7 @@ export function updateLogger(home: string = homeDir(), { print = (line: string) 
 }
 
 /**
- * Start `threebot update --yes <version>` in the background, the way Settings → Updates and the automatic
+ * Start `kinbot update --yes <version>` in the background, the way Settings → Updates and the automatic
  * update do. It writes update.log itself (see updateLogger): on Linux systemd-run runs it with no
  * output of ours to write to, because systemd stops every process in the service's cgroup on restart,
  * so the updater has to run outside it. systemd-run also starts it with a clean environment, so pass

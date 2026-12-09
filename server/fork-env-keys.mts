@@ -1,4 +1,4 @@
-// fork: what `THREEBOT_HOME/.env` may set while bots are isolated (with the switch off, every key, as upstream). The CLI copies it into its own environment, and `serve` runs the gateway
+// fork: what `KINBOT_HOME/.env` may set while bots are isolated (with the switch off, every key, as upstream). The CLI copies it into its own environment, and `serve` runs the gateway
 // with it, so a key there that a runtime or the dynamic loader reads (`NODE_OPTIONS`, `LD_PRELOAD`, `PATH`, `BUN_*`) or
 // that names a program to run (`CLOUDFLARED_PATH`, `T3_CLI`) or a release to install would start code of whoever
 // wrote the file. Only Kinbot's own settings are taken; the rest stays in the real environment (the service unit, the
@@ -24,11 +24,11 @@ export const ENV_FILE_KEYS = new Set([
   "BOT_PASSWORD",
   "BOT_MCP_TOKEN",
   "BOT_MCP_URL",
-  "THREEBOT_WEBHOOK_TOKEN",
-  "THREEBOT_ALLOW_GLOBAL_CONFIG",
-  "THREEBOT_MACHINE_POLL_MS",
-  "THREEBOT_TELEMETRY",
-  "THREEBOT_TELEMETRY_URL",
+  "KINBOT_WEBHOOK_TOKEN",
+  "KINBOT_ALLOW_GLOBAL_CONFIG",
+  "KINBOT_MACHINE_POLL_MS",
+  "KINBOT_TELEMETRY",
+  "KINBOT_TELEMETRY_URL",
   "DO_NOT_TRACK",
   "CF_ACCESS_TEAM_DOMAIN",
   "CF_ACCESS_AUD",
@@ -50,6 +50,11 @@ export const ENV_FILE_KEYS = new Set([
   "EXECUTOR_CLOUD_PUBLIC_URL",
 ]);
 
+/** A Kinbot setting, by its Threebot name (`THREEBOT_PORT` for `KINBOT_PORT`): old `.env` files carry those. */
+const isKinbotSetting = (key: string) =>
+  ENV_FILE_KEYS.has(key) ||
+  (key.startsWith("THREEBOT_") && ENV_FILE_KEYS.has(`KINBOT_${key.slice("THREEBOT_".length)}`));
+
 /** The entries of a read `.env` the CLI takes, and the names left out: all of them unless bots are isolated. */
 export function envFileSettings(
   values: Record<string, string>,
@@ -61,7 +66,7 @@ export function envFileSettings(
   const settings: Record<string, string> = {};
   const ignored: string[] = [];
   for (const [key, value] of Object.entries(values))
-    if (!isolated || ENV_FILE_KEYS.has(key)) settings[key] = value;
+    if (!isolated || isKinbotSetting(key)) settings[key] = value;
     else ignored.push(key);
   return { settings, ignored };
 }

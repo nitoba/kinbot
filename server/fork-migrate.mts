@@ -40,11 +40,12 @@ import {
   serviceSupported,
 } from "./service.mts";
 import { replaceFileSync } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { LEGACY_LAUNCHD_LABEL, LEGACY_LAUNCHER } from "./fork-legacy.mts";
 
 export type MigrationStatus = "trying" | "done" | "fell-back" | "no-bun" | "refused" | "chose-node" | "bundle";
 export type MigrationState = { status: MigrationStatus; at: string; version: string; note: string };
 
-/** THREEBOT_HOME/runtime-migration.json: what was last decided, so a start never decides it again. */
+/** KINBOT_HOME/runtime-migration.json: what was last decided, so a start never decides it again. */
 export const migrationStateFile = (home: string) => path.join(home, "runtime-migration.json");
 
 export function readMigrationState(home: string): MigrationState | null {
@@ -83,14 +84,14 @@ const NOTES = {
 export type BunFound = { path: string; version: string };
 
 export type MigrationFacts = {
-  /** THREEBOT_SERVICE=1: the gateway was started by the service. */
+  /** KINBOT_SERVICE=1: the gateway was started by the service. */
   underService: boolean;
   /** The runtime this process runs on. */
   runtime: RuntimeName;
   platform: NodeJS.Platform;
-  /** KINBOT_RUNTIME (the environment, or THREEBOT_HOME/.env and runtime-choice through it), when it names a runtime. */
+  /** KINBOT_RUNTIME (the environment, or KINBOT_HOME/.env and runtime-choice through it), when it names a runtime. */
   explicit?: RuntimeName;
-  /** Windows: this gateway runs from a bundle's `runtime\` folder, beside Threebot.exe. */
+  /** Windows: this gateway runs from a bundle's `runtime\` folder, beside Kinbot.exe. */
   bundled: boolean;
   /** What the installed unit, plist or .cmd says; null when there is none. */
   serviceText: string | null;
@@ -133,7 +134,7 @@ export function decideMigration(f: MigrationFacts): Decision {
   return { action: "migrate", bun: bun.path };
 }
 
-/** A gateway run from `<app>\runtime\node.exe` with `<app>\Threebot.exe` beside the folder is the Windows bundle's. */
+/** A gateway run from `<app>\runtime\node.exe` with `<app>\Kinbot.exe` beside the folder is the Windows bundle's. */
 export function isBundledRuntime(
   execPath: string,
   platform: NodeJS.Platform,
@@ -143,7 +144,7 @@ export function isBundledRuntime(
   const dir = path.win32.dirname(execPath);
   return (
     path.win32.basename(dir).toLowerCase() === "runtime" &&
-    exists(path.win32.join(path.win32.dirname(dir), "Threebot.exe"))
+    exists(path.win32.join(path.win32.dirname(dir), "Kinbot.exe"))
   );
 }
 
@@ -160,7 +161,7 @@ export function migrationCommand(
 }
 
 /** What the helper needs from the gateway's environment. */
-const HELPER_ENV = ["PATH", "HOME", "THREEBOT_HOME", "XDG_CONFIG_HOME", "BUN_INSTALL"];
+const HELPER_ENV = ["PATH", "HOME", "KINBOT_HOME", "XDG_CONFIG_HOME", "BUN_INSTALL"];
 /** The helper's launchd job on macOS, beside the gateway's. */
 export const HELPER_LABEL = `${LAUNCHD_LABEL}.migrate`;
 
@@ -198,7 +199,7 @@ export type ConsiderDeps = {
 };
 
 /**
- * True once THREEBOT_HOME/gateway.pid holds `pid`: the gateway writes it when it listens, and Windows stops the
+ * True once KINBOT_HOME/gateway.pid holds `pid`: the gateway writes it when it listens, and Windows stops the
  * gateway by it. False when that hasn't happened within the time (a gateway that never listens isn't moved).
  */
 export async function gatewayListening(
@@ -288,7 +289,7 @@ export async function considerMigration(deps: ConsiderDeps): Promise<Decision> {
   const log = deps.log ?? (() => {});
   const state = readMigrationState(deps.home);
   const decision = decideMigration({
-    underService: env.THREEBOT_SERVICE === "1",
+    underService: env.KINBOT_SERVICE === "1",
     runtime: deps.runtime ?? currentRuntime(),
     platform,
     explicit: explicitRuntime(env),
@@ -342,7 +343,7 @@ export type MigrateDeps = {
 export type MigrateResult = "done" | "fell-back" | "refused";
 
 /**
- * fork (#84): where the copy of the Node service file is kept while the helper runs: THREEBOT_HOME/runtime, which a bot can't write,
+ * fork (#84): where the copy of the Node service file is kept while the helper runs: KINBOT_HOME/runtime, which a bot can't write,
  * never beside the plist in ~/Library/LaunchAgents, where it would hold the live Label and launchd could load it at login.
  */
 export const nodeBackupFile = (home: string, service: string) =>
@@ -366,22 +367,24 @@ export async function forgetHelper({
   const file = path.join(home, "runtime-migrate.plist");
   if (!existsSync(file)) return;
   rmSync(file, { force: true });
-  await exec("launchctl", ["bootout", `${guiDomain()}/${HELPER_LABEL}`]).catch(() => {}); // not loaded: nothing to do
+  for (const label of [HELPER_LABEL, `${LEGACY_LAUNCHD_LABEL}.migrate`])
+    // the Threebot-named job of an earlier move too
+    await exec("launchctl", ["bootout", `${guiDomain()}/${label}`]).catch(() => {}); // not loaded: nothing to do
 }
 
 /** The line the installer writes into the `kinbot` launcher for Node (install.sh, step 4). */
 const NODE_LAUNCHER =
-  /^(THREEBOT_HOME="\$\{THREEBOT_HOME:-[^"\n]*\}") exec "[^"\n]+" ("[^"\n]*\/current\/server\/cli\.mjs" "\$@")$/m;
+  /^((?:KINBOT|THREEBOT)_HOME="\$\{(?:KINBOT|THREEBOT)_HOME:-[^"\n]*\}") exec "[^"\n]+" ("[^"\n]*\/current\/server\/cli\.mjs" "\$@")$/m;
 const LAUNCHER_HEADER = "# Written by the Kinbot installer: runs the installed version.";
 
 /**
- * fork (#84): after the service moved to Bun, the `kinbot` and `threebot` launchers the installer wrote for Node run on Bun too, the
+ * fork (#84): after the service moved to Bun, the `kinbot` and `kinbot` launchers the installer wrote for Node run on Bun too, the
  * way the installer writes them for Bun (`--no-env-file`). Only a launcher that is exactly the installer's Node one is rewritten; any
  * other is left as it is. Returns the files it changed.
  */
 export function moveLaunchersToBun({ binDir, bun }: { binDir: string; bun: string }): string[] {
   const changed: string[] = [];
-  for (const name of ["kinbot", "threebot"]) {
+  for (const name of ["kinbot", LEGACY_LAUNCHER]) {
     const file = path.join(binDir, name);
     const text = readTextOrNull(file);
     if (!text?.includes(LAUNCHER_HEADER) || text.includes("--no-env-file") || !NODE_LAUNCHER.test(text)) continue;

@@ -39,7 +39,7 @@ export function anyAlert(alerts: RoutineAlerts): boolean {
 
 /**
  * Which Bot owns a routine. A Bot's own chat and its tidy routine are proof; an explicit link
- * resolves the ambiguous cases. A project fallback is only a project Threebot created for one Bot:
+ * resolves the ambiguous cases. A project fallback is only a project Kinbot created for one Bot:
  * an adopted project with a single Bot still contains the user's own threads and rooms.
  */
 export function routineOwner(task: Pick<ScheduledTask, "id" | "projectId" | "threadId">, bots: Bot[], records: Record<string, RoutineRecord>): RoutineOwner {

@@ -126,24 +126,24 @@ func TestEnvBunSetsTheRuntimeOverAnInheritedOne(t *testing.T) {
 }
 
 func TestMissingNodeKeepsTheMessageItAlwaysHad(t *testing.T) {
-	want := "Threebot needs its bundled Node runtime; runtime\\node.exe is missing.\n\nRe-download the Threebot bundle."
+	want := "Kinbot needs its bundled Node runtime; runtime\\node.exe is missing.\n\nRe-download the Kinbot bundle."
 	if got := Node.Missing(); got != want {
 		t.Fatalf("Node.Missing() = %q, want %q", got, want)
 	}
-	if got, want := Bun.Missing(), "Threebot needs its bundled Bun runtime; runtime\\bun.exe is missing.\n\nRe-download the Threebot bundle."; got != want {
+	if got, want := Bun.Missing(), "Kinbot needs its bundled Bun runtime; runtime\\bun.exe is missing.\n\nRe-download the Kinbot bundle."; got != want {
 		t.Fatalf("Bun.Missing() = %q, want %q", got, want)
 	}
 }
 
 func TestIsGatewayOnlyTrustsTheInstallsRuntime(t *testing.T) {
-	const dir = `C:\Users\me\AppData\Local\Programs\Threebot\runtime`
+	const dir = `C:\Users\me\AppData\Local\Programs\Kinbot\runtime`
 	for name, tc := range map[string]struct {
 		image string
 		want  bool
 	}{
 		"the installed node.exe":                      {dir + `\node.exe`, true},
 		"the installed bun.exe":                       {dir + `\bun.exe`, true},
-		"case does not matter on Windows":             {`c:\users\ME\appdata\local\programs\threebot\RUNTIME\Bun.EXE`, true},
+		"case does not matter on Windows":             {`c:\users\ME\appdata\local\programs\kinbot\RUNTIME\Bun.EXE`, true},
 		"the long-path prefix Windows can report":     {`\\?\` + dir + `\node.exe`, true},
 		"a reused pid running something else":         {`C:\Windows\System32\notepad.exe`, false},
 		"a node.exe from somewhere else":              {`C:\Program Files\nodejs\node.exe`, false},

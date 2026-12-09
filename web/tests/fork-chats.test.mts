@@ -31,7 +31,7 @@ const thread = (id: string, extra: Partial<ChatThread> = {}): ChatThread => ({
 test("only tagged top-level threads of the bot's own project are chats", () => {
   assert.ok(isBotChat(bot, thread("chat")));
   assert.equal(isBotChat(bot, thread("main")), false, "the main conversation is listed apart");
-  assert.equal(isBotChat(bot, thread("room", { tags: [] })), false, "Threebot's room and routine threads are untagged");
+  assert.equal(isBotChat(bot, thread("room", { tags: [] })), false, "Kinbot's room and routine threads are untagged");
   assert.equal(isBotChat(bot, thread("other", { projectId: "project-beta" })), false);
   assert.equal(
     isBotChat(

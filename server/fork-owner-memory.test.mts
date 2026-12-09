@@ -168,22 +168,22 @@ test(
   { skip: !claude && "claude is not installed", timeout: 180_000 },
   async (t) => {
     const { root, home, fired } = ownerHome(t);
-    const botsRoot = path.join(home, ".threebot", "bots");
+    const botsRoot = path.join(home, ".kinbot", "bots");
     const bot = path.join(botsRoot, "fiscal");
     mkdirSync(bot, { recursive: true });
     const paths: IsolationPaths = {
       home,
-      threebotHome: path.join(home, ".threebot"),
+      kinbotHome: path.join(home, ".kinbot"),
       botsRoot,
-      vaultFile: path.join(home, ".threebot", "vault.enc"),
-      vaultKeyFile: path.join(home, ".threebot", ".vault-key"),
+      vaultFile: path.join(home, ".kinbot", "vault.enc"),
+      vaultKeyFile: path.join(home, ".kinbot", ".vault-key"),
     };
     await syncClaudeHardening({
       enabled: false,
       privacy: true,
       plan: isolationPlan(paths),
       botDir: bot,
-      recordFile: hardeningRecordFile(paths.threebotHome, bot),
+      recordFile: hardeningRecordFile(paths.kinbotHome, bot),
     });
     // The same owner config, in a folder that is no bot's: the hooks run and the server is there, so the test can tell.
     const elsewhere = path.join(root, "own-project");
@@ -205,8 +205,8 @@ test(
   { skip: (!claude && "claude is not installed") || (!bwrap.ok && bwrap.reason), timeout: 120_000 },
   async (t) => {
     const { root, home, fired, hook } = ownerHome(t);
-    const threebotHome = path.join(home, ".threebot");
-    const botsRoot = path.join(threebotHome, "bots");
+    const kinbotHome = path.join(home, ".kinbot");
+    const botsRoot = path.join(kinbotHome, "bots");
     const bot = path.join(botsRoot, "fiscal");
     const userdata = path.join(home, ".t3", "userdata");
     for (const dir of [path.join(botsRoot, ".botapp"), bot, keysRootOf(home), userdata, path.join(bot, ".claude")])
@@ -216,10 +216,10 @@ test(
     writeFileSync(path.join(store, "auth-token"), "aim_root");
     const paths: IsolationPaths = {
       home,
-      threebotHome,
+      kinbotHome,
       botsRoot,
-      vaultFile: path.join(threebotHome, "vault.enc"),
-      vaultKeyFile: path.join(threebotHome, ".vault-key"),
+      vaultFile: path.join(kinbotHome, "vault.enc"),
+      vaultKeyFile: path.join(kinbotHome, ".vault-key"),
       t3Userdata: userdata,
     };
     const plan = isolationPlan(paths);
@@ -232,12 +232,12 @@ test(
       privacy: true,
       plan,
       botDir: bot,
-      recordFile: hardeningRecordFile(threebotHome, bot),
+      recordFile: hardeningRecordFile(kinbotHome, bot),
       guard: "true",
     });
     assert.ok(JSON.parse(readFileSync(local, "utf8")).hooks.PreToolUse.length, "the guard hook is in the file");
     const wrapper = installWrapper({
-      binDir: path.join(threebotHome, "bin"),
+      binDir: path.join(kinbotHome, "bin"),
       script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: claude!, plan }),
     });
     const session = claudeSession(wrapper, bot, home, fired);
@@ -312,7 +312,7 @@ test(
   (t) => {
     const { root, home, fired } = ownerHome(t);
     const tree = (name: string, deny: boolean) => {
-      const repo = path.join(home, ".threebot", "bots", name);
+      const repo = path.join(home, ".kinbot", "bots", name);
       mkdirSync(path.join(repo, ".claude"), { recursive: true });
       const settings: Record<string, unknown> = { enableAllProjectMcpServers: true };
       // What the gateway writes with isolation off (macOS always): the deny, and the hooks off (#116 review).

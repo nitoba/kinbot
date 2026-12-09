@@ -2,7 +2,7 @@
 // [data-live-ball] is the T3 ball: click it for its next state.
 // [data-bot] is any Bot face: data-shape, data-color and data-state pick how it looks,
 // and changing data-state later changes its mood. The page script calls
-// window.threebotMount(root) after it adds new faces. With reduced motion the faces hold still.
+// window.kinbotMount(root) after it adds new faces. With reduced motion the faces hold still.
 import { COLORS, createCharacter, type AvatarState } from "../lib/character";
 
 // Only states where the whole ball stays on screen. The folded ones shrink it to a dot.
@@ -54,7 +54,7 @@ function mountAll(root: ParentNode = document) {
   root.querySelectorAll<HTMLElement>("[data-live-ball], [data-bot]").forEach(mount);
 }
 
-(window as unknown as { threebotMount: typeof mountAll }).threebotMount = mountAll;
+(window as unknown as { kinbotMount: typeof mountAll }).kinbotMount = mountAll;
 mountAll();
 
 if (!still) {

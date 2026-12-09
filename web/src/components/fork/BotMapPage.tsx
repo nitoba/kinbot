@@ -1,7 +1,7 @@
 // fork: the Bot map as an org chart in sections (delivery 7; "06 · Bot map" in docs/design). Leads on top, teams in their
 // sections below, a line for each pair that talked with how often, and a side panel for the selected bot. The structure
 // comes from the roster and `settings.sections` (`lib/fork/botMap.ts`), the lines from real exchanges over the chosen range
-// (`lib/fork/botTalk.ts`). Replaces Threebot's `components/BotMap.tsx`, which stays untouched and unused.
+// (`lib/fork/botTalk.ts`). Replaces Kinbot's `components/BotMap.tsx`, which stays untouched and unused.
 import { useMemo, useState } from "react";
 import { clsx } from "clsx";
 import { ArrowLeft, Network, Plus } from "lucide-react";

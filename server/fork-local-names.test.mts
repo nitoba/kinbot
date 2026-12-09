@@ -327,7 +327,7 @@ test("this device only: a peer that isn't the loopback never is, whatever its he
 });
 
 test("a secondary profile keeps its own host: the own name is not enough", () => {
-  assert.equal(isLocalProfileRequest(request({ host: `work.threebot.localhost:${PORT}` }), "work", PORT), true);
+  assert.equal(isLocalProfileRequest(request({ host: `work.kinbot.localhost:${PORT}` }), "work", PORT), true);
   assert.equal(isLocalProfileRequest(request(portless()), "work", PORT), false);
 });
 

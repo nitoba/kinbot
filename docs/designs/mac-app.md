@@ -1,4 +1,4 @@
-# Mac app: the existing Threebot UI in a native window
+# Mac app: the existing Kinbot UI in a native window
 
 > This record comes from [Threebot](https://github.com/swk-tools/threebot), the project Kinbot is built on, and is kept as Threebot wrote it. Where it applies, it still describes how Kinbot works.
 
@@ -7,7 +7,7 @@ Date: 2026-11-10
 
 ## Goal
 
-Open the current Threebot website in a normal, resizable Mac application.
+Open the current Kinbot website in a normal, resizable Mac application.
 Keep the same frontend, layout, features, data and gateway.
 The first useful version is a local `.app`, with no frontend rewrite.
 
@@ -18,7 +18,7 @@ Two user-reported layout bugs are included:
 
 ## Evidence and choice
 
-Threebot already serves React, Vite and Tailwind from `web/dist` through its
+Kinbot already serves React, Vite and Tailwind from `web/dist` through its
 Node gateway. `docs/architecture.md` describes this boundary. The installed
 gateway is reachable at `http://127.0.0.1:3780/` on this Mac.
 
@@ -42,15 +42,15 @@ and https://support.apple.com/en-us/104996.
 ## Architecture and files
 
 Use `macos/Package.swift`, targeting macOS 14, with a single executable product
-named `ThreebotMac`. `macos/Sources/ThreebotMac/main.swift` owns NSApplication,
+named `KinbotMac`. `macos/Sources/KinbotMac/main.swift` owns NSApplication,
 one NSWindow and its WKWebView. AppKit is sufficient; do not add a SwiftUI layer
 or third-party dependencies.
 
 `script/build_and_run.sh` builds the package and stages
-`macos/dist/Threebot.app`. Launch the bundle through `open`, not its raw binary.
+`macos/dist/Kinbot.app`. Launch the bundle through `open`, not its raw binary.
 Support `--build-only` and `--verify`; normal use builds and opens the app.
-Only stop this app's own process when rebuilding, never any Threebot gateway.
-Give the bundle the identifier `tools.swk.threebot` and an ad-hoc signature. Use the existing Threebot icon. Ignore `macos/.build/` and
+Only stop this app's own process when rebuilding, never any Kinbot gateway.
+Give the bundle the identifier `tools.kinbot.mac` and an ad-hoc signature. Use the existing Kinbot icon. Ignore `macos/.build/` and
 `macos/dist/`.
 
 
@@ -62,8 +62,8 @@ Give the bundle the identifier `tools.swk.threebot` and an ad-hoc signature. Use
   the same single window. Quitting the app does not stop the gateway or agents.
 - The webview fills the window's content area and uses its persistent default
   website data store. No injected layout CSS or JavaScript in production.
-- Load the gateway at `HOST` and `PORT` from `$THREEBOT_HOME/.env` (default
-  `~/.threebot/.env`), else `http://127.0.0.1:3780/`. A wildcard or loopback
+- Load the gateway at `HOST` and `PORT` from `$KINBOT_HOME/.env` (default
+  `~/.kinbot/.env`), else `http://127.0.0.1:3780/`. A wildcard or loopback
   `HOST` is reached on 127.0.0.1. Keep its origin and routes.
   All gateway cookies, HTTP APIs and WebSockets use the same site.
 - Provide standard Edit menu shortcuts, Reload, Zoom In, Zoom Out, Actual Size,
@@ -84,7 +84,7 @@ Give the bundle the identifier `tools.swk.threebot` and an ad-hoc signature. Use
 - Support file inputs with NSOpenPanel and downloads with WKDownload and a
   user-selected NSSavePanel destination. Do not silently write user files.
 - On a top-level load failure, show a native Retry message that says the local
-  Threebot service must be running. Avoid repeated modal alerts on cancellation.
+  Kinbot service must be running. Avoid repeated modal alerts on cancellation.
 - Request only local networking ATS support. Do not disable web security or
   add broad ATS exceptions.
 

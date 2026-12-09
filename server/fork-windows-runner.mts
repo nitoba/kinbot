@@ -1,5 +1,5 @@
-// fork: `kinbot up` on Windows writes %THREEBOT_HOME%\threebot-serve.cmd with the absolute path of the
-// runtime it ran on, and the "Threebot Gateway" Startup shortcut runs it. The launcher swapping the
+// fork: `kinbot up` on Windows writes %KINBOT_HOME%\kinbot-serve.cmd with the absolute path of the
+// runtime it ran on, and the "Kinbot Gateway" Startup shortcut runs it. The launcher swapping the
 // bundle's runtime\ folder (node.exe <-> bun.exe, docs/design/BUN.md slice 6) deletes that exe, so
 // the next logon starts nothing. The gateway fixes it when it starts: a runner whose exe is gone is
 // rewritten for the runtime running now. A runner whose exe is still there is the user's choice and

@@ -1,8 +1,8 @@
 // fork: "Make a bot from a project" (delivery 8, frame "07 · Modal · Adopt project"), what App opens for "adopt-project"
-// instead of Threebot's pick-then-form dialog (components/AdoptProjectDialog.tsx, left untouched). Step 1 is the frame:
+// instead of Kinbot's pick-then-form dialog (components/AdoptProjectDialog.tsx, left untouched). Step 1 is the frame:
 // the machine's T3 projects (their threads counted), what the bot's main conversation is, and "Next: give it a face".
 // Step 2 is the same face and name step New bot has. The gateway call (`adoptProject`) and the rule that the first
-// bot is the main one are Threebot's.
+// bot is the main one are Kinbot's.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, Folder, FolderGit2, FolderLock, Sparkles } from "lucide-react";
 import { AvatarEditorDialog } from "../AvatarEditor";

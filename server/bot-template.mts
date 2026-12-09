@@ -21,7 +21,7 @@ export type TemplateBot = {
   /** This Bot's own "Where coding work runs"; absent or null uses the global setting. */
   codingWork?: CodingWork | null;
 };
-/** A machine T3 links, by its environment id; "local" is the machine Threebot runs on. */
+/** A machine T3 links, by its environment id; "local" is the machine Kinbot runs on. */
 export type CodingMachine = { environmentId: string; label: string };
 /** Settings → Machines → Where coding work runs: the machine to use, and the one to use when it's away. */
 export type CodingWork = { preferred: CodingMachine | null; fallback: CodingMachine | null };
@@ -241,7 +241,7 @@ export function mergeManaged(existing: string, block: string): string {
   return existing.slice(0, s) + block.trimEnd() + existing.slice(e + MANAGED_END.length);
 }
 
-/** The two parts of `AGENTS.md`: the block Threebot owns and the text the owner owns. */
+/** The two parts of `AGENTS.md`: the block Kinbot owns and the text the owner owns. */
 export function splitManaged(existing: string): { managed: string; custom: string } | null {
   const start = existing.indexOf(MANAGED_START);
   if (start === -1) return null;

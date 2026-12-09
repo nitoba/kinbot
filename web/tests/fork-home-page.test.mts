@@ -628,7 +628,7 @@ test("signing out after an offline send from Home leaves nothing of it on the de
   await typeInto(box(), "Plan the trip");
   await send();
   assert.equal(creations.length, 1);
-  const queued = JSON.parse(localStorage.getItem("threebot.outbox.v1") ?? "[]");
+  const queued = JSON.parse(localStorage.getItem("kinbot.outbox.v1") ?? "[]");
   assert.deepEqual(
     queued.map((queuedEntry: { text: string; threadId: string }) => [queuedEntry.text, queuedEntry.threadId]),
     [["Plan the trip", creations[0].threadId]],
@@ -637,7 +637,7 @@ test("signing out after an offline send from Home leaves nothing of it on the de
   assert.equal(chatBox().value, "");
 
   await act(async () => forgetDeviceCopy());
-  assert.equal(localStorage.getItem("threebot.outbox.v1"), null, "sign-out empties the outbox");
+  assert.equal(localStorage.getItem("kinbot.outbox.v1"), null, "sign-out empties the outbox");
   await update({ page: "home", selected: null, selectedThreadId: null, offline: false });
   assert.equal(box().value, "", "Home keeps nothing either");
 });

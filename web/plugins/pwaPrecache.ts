@@ -27,7 +27,7 @@ export function pwaPrecache(): Plugin {
       let pageMarker: string | undefined;
       for (const item of Object.values(bundle)) {
         if (item.type === "asset" && item.fileName === "index.html") {
-          pageMarker = `<meta name="threebot-shell" content="${hash(item.source)}">`;
+          pageMarker = `<meta name="kinbot-shell" content="${hash(item.source)}">`;
           item.source = Buffer.from(item.source).toString().replace("</head>", `${pageMarker}\n</head>`);
         }
         if (item.fileName === "index.html" || item.fileName.startsWith("assets/")) {

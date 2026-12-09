@@ -1,4 +1,9 @@
-// Serves the Threebot app, authenticates its clients, and connects Bots to their T3 environments.
+// Serves the Kinbot app, authenticates its clients, and connects Bots to their T3 environments.
+import "./fork-legacy-env.mts"; // fork: THREEBOT_* settings are read as KINBOT_*, before anything else looks
+import { startHome } from "./fork-home-start.mts"; // fork
+import { sameFolder } from "./fork-legacy.mts"; // fork
+import { legacyHomeLinkOf } from "./fork-home-migration.mts"; // fork
+import { databaseFile, migrateDatabase } from "./fork-db-migration.mts"; // fork
 import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
@@ -203,7 +208,7 @@ type McpServer = { type: string; url: string | undefined; headers: Record<string
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resolveThreadLink = createThreadLinkResolver();
-const dataRoot = process.env.THREEBOT_HOME ?? path.join(homedir(), ".threebot");
+const dataRoot = startHome().home; // fork: ~/.threebot moves to ~/.kinbot once (a no-op when `kinbot serve` already did it)
 const cfg: {
   port: number; host: string; t3Url: string; botsRoot: string; staticDir: string; password: string;
   vaultFile: string; vaultKeyFile: string; t3SecretsDir: string; botMcpUrl?: string; executorMcpUrl?: string;
@@ -223,7 +228,7 @@ const cfg: {
 // socket that could take it, and the HTTP server takes this listener over below. Nothing knows the port
 // until the startup line prints it, so no request arrives before then.
 // A new profile's gateway gets its port already bound: the default gateway held it since picking it.
-const profileId = process.env.THREEBOT_PROFILE_ID ?? "personal";
+const profileId = process.env.KINBOT_PROFILE_ID ?? "personal";
 const secondaryProfile = profileId !== "personal";
 let onProfileDisconnect: () => void = () => process.exit(0);
 let parentChannel: ReturnType<typeof openChannelToParent>; // fork
@@ -238,7 +243,7 @@ if (secondaryProfile) {
 // socket (SO_REUSEPORT) at once, tells the parent (`bound`, and it lets go), and refuses connections on this `net` server
 // until `listenOnHeld` gives it to the HTTP server (Bun's HTTP server ignores reusePort). See fork-port-hold.mts.
 const portHeldByParent = process.env.KINBOT_PROFILE_PORT_HELD === "1";
-const anyPort = process.env.THREEBOT_LISTENER === "parent" ? await listenerFromParent()
+const anyPort = process.env.KINBOT_LISTENER === "parent" ? await listenerFromParent()
   : portHeldByParent ? await bindBesideParent(cfg.port, cfg.host, () => parentChannel?.send({ type: "bound" }))
   : cfg.port === 0 ? createNetServer() : undefined;
 if (anyPort && !anyPort.listening) await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(0, cfg.host, resolve); });
@@ -248,24 +253,24 @@ function listenerFromParent() {
   if (!process.connected) process.exit(0);
   return new Promise<NetServer>((resolve, reject) => {
     const onMessage = (message: { type?: unknown } | null, handle: unknown) => {
-      if (message?.type !== "threebot:listener") return;
+      if (message?.type !== "kinbot:listener") return;
       process.off("message", onMessage);
       process.off("disconnect", onGone);
       if (!handle) return reject(new Error("The default gateway sent no listener for this profile's port"));
       const listener = handle as NetServer;
       // Until the HTTP server takes the listener over, refuse connections instead of leaving them hanging.
       listener.on("connection", (socket) => socket.destroy());
-      process.send?.({ type: "threebot:listener!" });
+      process.send?.({ type: "kinbot:listener!" });
       resolve(listener);
     };
     const onGone = () => process.exit(0);
     process.on("message", onMessage);
     process.once("disconnect", onGone);
-    process.send!({ type: "threebot:listener?" });
+    process.send!({ type: "kinbot:listener?" });
   });
 }
-const profileRoot = secondaryProfile ? process.env.THREEBOT_PROFILE_ROOT! : dataRoot;
-const profileRootPort = secondaryProfile ? Number(process.env.THREEBOT_PROFILE_ROOT_PORT) : cfg.port;
+const profileRoot = secondaryProfile ? process.env.KINBOT_PROFILE_ROOT! : dataRoot;
+const profileRootPort = secondaryProfile ? Number(process.env.KINBOT_PROFILE_ROOT_PORT) : cfg.port;
 function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
 }
@@ -273,7 +278,7 @@ let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
 // fork: each profile's own name under Kinbot's (issue #88); the portless it uses is made when asked, after the address routes exist
 const profileNames = createProfileNames({ home: profileRoot, portless: () => addressSource.portless(), log: (line) => console.log(line) });
 const checkProfileT3 = secondaryProfile
-  ? createProfileT3Guard(cfg.t3Url, process.env.THREEBOT_PROFILE_ENVIRONMENT ?? "")
+  ? createProfileT3Guard(cfg.t3Url, process.env.KINBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
 // fork: `let`: what a person saves in Settings › Connectors replaces it (reassigned below, once the keys' folder exists).
 let executorConfig = executorConfiguration();
@@ -292,7 +297,7 @@ async function configuredRoutes() {
   const sources = await Promise.all(routeFiles.map((file) => readRoutes(file).catch(() => ({}))));
   return sources.reduceRight<Awaited<ReturnType<typeof readRoutes>>>((routes, source) => Object.assign(routes, source), {});
 }
-const remoteOnly = process.env.THREEBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
+const remoteOnly = process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
 if (!token && !remoteOnly) {
   console.error("No T3 token: set T3_TOKEN or T3_TOKEN_FILE");
   process.exit(1);
@@ -307,7 +312,7 @@ const chatLinks = createChatLinksStore({ file: path.join(appDir, "chat-links.jso
 const needsDismissed = createDismissedStore({ file: path.join(appDir, "needs-dismissed.json"), onChange: (dismissed) => events.emit("needs-dismissed", dismissed) }); // fork
 await onboarding.seed(firstStart && !secondaryProfile).catch((error) => console.error("onboarding: couldn't save its first state", error));
 /**
- * fork: with bots isolated and a link a bot could swap on the way to the keys or THREEBOT_HOME, nothing the gateway
+ * fork: with bots isolated and a link a bot could swap on the way to the keys or KINBOT_HOME, nothing the gateway
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
  */
 async function holdClosed(error: unknown): Promise<never> {
@@ -323,7 +328,7 @@ async function holdClosed(error: unknown): Promise<never> {
 // fork: the keys live outside every folder a bot can write (fork-app-keys.mts), at a path fixed here, once; made before
 // T3 can start a wrapped session, which hides the folder whole.
 const isolatedAtStart = isolationEnabled(dataRoot);
-const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, appDir, isolated: isolatedAtStart })
+const keysDir = await prepareAppKeys({ home: homedir(), kinbotHome: dataRoot, appDir, isolated: isolatedAtStart })
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
@@ -342,7 +347,7 @@ const connectorBots = createConnectorBotsStore(path.join(keysDir, "connectors.js
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
 const isolationPaths: IsolationPaths = {
-  home: homedir(), configDir: configHome(), threebotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  home: homedir(), configDir: configHome(), kinbotHome: dataRoot, legacyHomeLink: legacyHomeLinkOf(homedir(), dataRoot), botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
   runtime: guardRuntime,
@@ -472,7 +477,9 @@ const vault = {
 };
 const cloudTranscription = createCloudTranscription({ file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"), keyFile: cfg.vaultKeyFile });
 const events = createEventStream();
-const db = createDatabase(path.join(appDir, "threebot.db"));
+const dbMove = migrateDatabase(appDir); // fork: .botapp/threebot.db becomes kinbot.db, with its -wal and -shm
+if (dbMove.move !== "none") console.log(`[db] ${dbMove.move === "renamed" ? "Renamed threebot.db to kinbot.db." : dbMove.move === "resumed" ? "Finished renaming threebot.db to kinbot.db." : dbMove.move === "link" ? "A database file is a link; left alone." : `Found threebot.db and kinbot.db: kept the one written last${dbMove.aside ? `, the other is at ${dbMove.aside}` : ""}.`}`);
+const db = createDatabase(databaseFile(appDir));
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {
   try { db.recordAudit(entry); }
@@ -654,7 +661,7 @@ const checkUpdates = createUpdateChecker({
   ttlMs: DEFAULT_UPDATE_INTERVAL_MS,
   jitterRatio: DEFAULT_UPDATE_JITTER_RATIO,
 });
-const selfUpdating = installedRuntime() && process.env.THREEBOT_SERVICE === "1";
+const selfUpdating = installedRuntime() && process.env.KINBOT_SERVICE === "1";
 let tailnetServer: http.Server | null = null;
 // Open WebSockets outlive the cookie or listener that let them in, so access changes close them.
 // Upgrade requests arrive on the server's TCP sockets, so these are net.Sockets (closeTailnet reads localPort).
@@ -694,7 +701,7 @@ const cloudflareAccess = verifyAccess ? { emails: accessEmails, url: exposure.la
 const accessStatus = async () => ({ ...(await remoteAccess.status()), cloudflareAccess, landingOnly: exposure.landingOnly, localOnly: secondaryProfile });
 let updating: { version: string; startedAt: number } | null = null;
 /**
- * Settings → Updates, and the automatic update: hand the update to `threebot update`, which swaps versions
+ * Settings → Updates, and the automatic update: hand the update to `kinbot update`, which swaps versions
  * and restarts this service. The automatic update passes the `target` it decided on, and `onExit` to hear
  * about an updater that ended while this gateway still runs (macOS: on Linux systemd-run returns at once).
  */
@@ -814,7 +821,7 @@ async function collectUsageStats({ since, until }: { since: number; until: numbe
     if (usage.seen || versionAtLeast(t3code, MIN_T3_FOR_TOKENS)) tokens = usage.models;
   }
   return {
-    installId: (await telemetry.status()).installId, threebot: version, t3code, node: process.versions.node, os: process.platform, arch: process.arch,
+    installId: (await telemetry.status()).installId, kinbot: version, t3code, node: process.versions.node, os: process.platform, arch: process.arch,
     bots: bots.length, routines: routines?.length ?? null,
     features: { projects: settings.beta.projects, autoUpdate: auto.auto, freshSessionRoutines: routines?.some((task) => task.threadMode === "fresh_session") ?? false },
     tokens,
@@ -836,7 +843,7 @@ async function passwordMatches(password: string) {
   return remoteAccess.verify(password);
 }
 const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
-// fork: Threebot's rule, moved into `requestAuthed` (server/fork-isolation-control.mts), which closes the open setup and
+// fork: Kinbot's rule, moved into `requestAuthed` (server/fork-isolation-control.mts), which closes the open setup and
 // the bare Tailscale header while bots are isolated.
 async function authed(req: IncomingMessage) {
   const jar = cookies(req);
@@ -871,7 +878,7 @@ async function sendBotImage(res: ServerResponse, image: Promise<Buffer | { png: 
       "content-security-policy": "default-src 'none'",
       // A drawn stand-in for a picture that couldn't be read: nobody should keep it under the picture's URL.
       "cache-control": fallback ? "no-store" : "private, max-age=300",
-      ...(fallback ? { "x-threebot-fallback": "drawn" } : {}),
+      ...(fallback ? { "x-kinbot-fallback": "drawn" } : {}),
     });
   } catch (error) {
     if ((error as HttpError).status === 404 || (error as NodeJS.ErrnoException).code === "ENOENT") return send(res, 404, { error: "not found" });
@@ -944,7 +951,7 @@ const DEFAULT_SETTINGS = {
   beta: BETA_DEFAULTS,
   codingWork: null,
   desktop: null,
-  // The web app's one-time "Star Threebot on GitHub" reminder, once starred or closed.
+  // The web app's one-time "Star Kinbot on GitHub" reminder, once starred or closed.
   starReminderDismissed: false,
 };
 const settingsPath = path.join(appDir, "settings.json");
@@ -987,9 +994,9 @@ async function settingsOrDefaults(): Promise<Awaited<ReturnType<typeof getSettin
   try { return await getSettings(); }
   catch { return { ...DEFAULT_SETTINGS, beta: betaSettings(undefined) }; }
 }
-/** Keep the "chats can give permissions" block in each provider's global instructions in step with the switch (only when explicitly opted in via THREEBOT_ALLOW_GLOBAL_CONFIG=1). */
+/** Keep the "chats can give permissions" block in each provider's global instructions in step with the switch (only when explicitly opted in via KINBOT_ALLOW_GLOBAL_CONFIG=1). */
 async function syncChatPermissions(enabled: boolean) {
-  if (process.env.THREEBOT_ALLOW_GLOBAL_CONFIG !== "1") return;
+  if (process.env.KINBOT_ALLOW_GLOBAL_CONFIG !== "1") return;
   for (const result of await applyChatPermissions(enabled !== false)) {
     if (result.error) console.error(`chat permissions: couldn't update ${result.file}: ${result.error}`);
     else if (result.changed) console.log(`chat permissions: ${enabled !== false ? "added to" : "removed from"} ${result.file}`);
@@ -1110,9 +1117,9 @@ const saveBot = async (slug: string, patch: BotPatch) => {
 // Codex only reads a project's .codex/config.toml when the project is trusted in its global config.
 const codexGlobalConfig = path.join(process.env.CODEX_HOME ?? path.join(homedir(), ".codex"), "config.toml");
 const codexTrustLines = (dir: string) => `[projects.${JSON.stringify(dir)}]\ntrust_level = "trusted"\n`;
-/** Trusts a Bot folder in Codex's global config when THREEBOT_ALLOW_GLOBAL_CONFIG=1 is set. */
+/** Trusts a Bot folder in Codex's global config when KINBOT_ALLOW_GLOBAL_CONFIG=1 is set. */
 async function trustInCodex(dir: string) {
-  if (process.env.THREEBOT_ALLOW_GLOBAL_CONFIG !== "1") return false;
+  if (process.env.KINBOT_ALLOW_GLOBAL_CONFIG !== "1") return false;
   const existing = await fs.readFile(codexGlobalConfig, "utf8").catch(() => "");
   const header = `[projects.${JSON.stringify(dir)}]`;
   if (existing.includes(header)) return false;
@@ -1142,7 +1149,7 @@ let antigravityBridge = Promise.resolve();
 function syncAntigravityBridge() {
   antigravityBridge = antigravityBridge.then(async () => {
     const { changed, failed } = await syncT3AntigravityBridge({ t3StateDir: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
-      bridgePath: path.join(here, "threebot-mcp-bridge.mts"), command: stableRuntime(currentRuntime()) /* fork: the stable path, not Homebrew's versioned folder */ });
+      bridgePath: path.join(here, "kinbot-mcp-bridge.mts"), command: stableRuntime(currentRuntime()) /* fork: the stable path, not Homebrew's versioned folder */ });
     for (const file of changed) console.log(`[antigravity] Bot tools bridge set in ${file}`);
     for (const file of failed) console.warn(`[antigravity] Couldn't set the Bot tools bridge in ${file}`);
   }).catch((error) => console.warn("[antigravity] Bridge sync failed:", error instanceof Error ? error.message : error));
@@ -1283,7 +1290,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
     });
     if (synced.managedByT3) {
       botMcpFingerprints.set(key, synced.fingerprint);
-      if (process.env.THREEBOT_T3_ONLY_MCP === "1" || (t3Target.environmentId && t3Target.environmentId !== "local")) {
+      if (process.env.KINBOT_T3_ONLY_MCP === "1" || (t3Target.environmentId && t3Target.environmentId !== "local")) {
         return Boolean(servers.executor);
       }
     }
@@ -1326,7 +1333,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       type: "streamable-http",
       url: definition.url,
       headers: definition.headers,
-      description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
+      description: name === "bot" ? "Kinbot Vault and Projects tools." : "The user's connected apps.",
     };
   }
   await writeInside(dir, piPath, JSON.stringify(pi, null, 2) + "\n", 0o600); // fork
@@ -1360,7 +1367,7 @@ async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<strin
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
   if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir, undefined, false, adoption.slug, true); // fork: never in a file git tracks
   await write(CONFIG_FILES.pi, named("mcpServers", { ...Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
-    type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Threebot Vault and Projects tools." : "The user's connected apps.",
+    type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Kinbot Vault and Projects tools." : "The user's connected apps.",
   }])), ...gone }));
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
@@ -2230,7 +2237,7 @@ setTimeout(() => void spendGuard.reconcile().then(() => spendGuard.judgeAll()).c
 // fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
   paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
-  // fork: a link a bot could swap on the way to the keys or THREEBOT_HOME refuses the switch (fork-app-keys.mts)
+  // fork: a link a bot could swap on the way to the keys or KINBOT_HOME refuses the switch (fork-app-keys.mts)
   check: async () => {
     const problem = isolationTrustProblem(homedir(), dataRoot);
     if (problem) throw new Error(problem);
@@ -2245,6 +2252,7 @@ const isolation = createIsolation({
 });
 await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
+void isolation.relocate().then((moved) => { if (moved === "moved") console.log("[isolation] T3 now names the wrapper by the data folder's real path, not through ~/.threebot."); }).catch((error) => console.warn("[isolation] Couldn't point T3 at the wrapper's new path (it still works through the link):", error instanceof Error ? error.message : error)); // fork: after the move of ~/.threebot to ~/.kinbot
 const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
   freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
@@ -2496,7 +2504,7 @@ const mcpImportRoutes = () => (cachedMcpImportRoutes ??= createMcpImportRoutes({
 }));
 let cachedWebhookRoutes: ReturnType<typeof createWebhookRoutes> | null = null;
 const webhookRoutes = () => (cachedWebhookRoutes ??= createWebhookRoutes({
-  webhookToken: process.env.THREEBOT_WEBHOOK_TOKEN?.trim() || undefined,
+  webhookToken: process.env.KINBOT_WEBHOOK_TOKEN?.trim() || undefined,
   authed,
   runRoutine: (id) => t3Adapter.call("scheduledTasks.runNow", { id }),
   mayRun: (id) => spendGuard.mayRun(id), // fork: a routine a spend cap holds never runs from a webhook (any other reaches T3 as before)
@@ -2518,7 +2526,7 @@ const server = http.createServer(async (req, res) => {
     // A missing landing file must not fall through to the app shell.
     if (landingAsset && !existsSync(path.join(cfg.staticDir, p))) return send(res, 404, "not found");
     // Landing-only mode: the app isn't here at all. Bots still reach their local tool server.
-    // The updater and `threebot up` wait on this; it only says the gateway is up and its version.
+    // The updater and `kinbot up` wait on this; it only says the gateway is up and its version.
     if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, version, runtime: currentRuntime(), ...(secondaryProfile ? { profile: profileId } : {}) }); // fork: the runtime, so a move to Bun can tell who answered
     // fork: the deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
     if (p === "/api/health/ready" && req.method === "GET") {
@@ -2707,7 +2715,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });
-      return send(res, 200, { version, installed: installedRuntime(), service: process.env.THREEBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()), lastUpdate: summarize(lastRun()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
+      return send(res, 200, { version, installed: installedRuntime(), service: process.env.KINBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()), lastUpdate: summarize(lastRun()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
     }
     if (p === "/api/system/auto-update" && req.method === "PUT") {
       const { auto } = await readBody(req, 4096);
@@ -3008,7 +3016,7 @@ server.on("upgrade", async (req, socket, head) => {
 // Settings → Machines, remote threads in the app, and offline alerts. See machines.mts.
 const machines = createMachines({
   appDir, t3Url: cfg.t3Url, version, localDescriptor,
-  // Feature-detected: T3 older than 0.1.9 has no links, and Threebot keeps only its direct routes.
+  // Feature-detected: T3 older than 0.1.9 has no links, and Kinbot keeps only its direct routes.
   async listLinks() {
     return t3Adapter.listPeerLinks<PeerLink>();
   },
@@ -3086,7 +3094,7 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     dispatchOnTarget: (cmd) => targetAdapter.dispatch(cmd),
     findOrCreateProject: async (workspaceRoot, title) => {
       const snap = await targetAdapter.getShellSnapshot(false).catch(() => ({ projects: [] }));
-      const existing = (snap.projects ?? []).find((p) => p.workspaceRoot === workspaceRoot && !p.archivedAt);
+      const existing = (snap.projects ?? []).find((p) => sameFolder(p.workspaceRoot, workspaceRoot) && !p.archivedAt);
       if (existing) return existing.id;
       const projectId = randomUUID();
       await targetAdapter.call("projects.mutate", {
@@ -3148,8 +3156,8 @@ function startMachineMonitor() {
     catch (error) { console.error("machines: monitor", (error as Error).message); }
     finally { busy = false; }
   };
-  // THREEBOT_MACHINE_POLL_MS is for the disposable fixture; a minute is plenty for real outages.
-  const every = Math.max(500, Number(process.env.THREEBOT_MACHINE_POLL_MS) || 60_000);
+  // KINBOT_MACHINE_POLL_MS is for the disposable fixture; a minute is plenty for real outages.
+  const every = Math.max(500, Number(process.env.KINBOT_MACHINE_POLL_MS) || 60_000);
   setInterval(tick, every).unref();
   setTimeout(tick, Math.min(every, 5_000)).unref();
   // Auto-upgrade full-access T3 peer links to direct routes when T3 advertises `linkClientPairing`.
@@ -3190,13 +3198,13 @@ function codingWorkPatch(value: unknown): CodingWork | null {
 
 const provisioner = remoteOnly ? null : startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots: async () => (await listBots()).filter(bot => !importingSlugs.has(bot.slug)), saveBot, getSettings: async () => ({ ...(await settingsOrDefaults()), isolatedInstances: isolatedInstances(dataRoot) }), writeInstructions: writeBotInstructions, localEnvironmentId, withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }); // fork
 
-// T3 settles a thread after a week idle; the threads Threebot owns stay active. A new thread is
+// T3 settles a thread after a week idle; the threads Kinbot owns stay active. A new thread is
 // caught within the hour, long before it could settle.
 const keepActive = () => void keepBotThreadsActive().catch((error) => console.error("[auto-settle]", (error as Error).message ?? error));
 setTimeout(keepActive, 5_000).unref();
 setInterval(keepActive, 3_600_000).unref();
 
-// Settings → Beta → "Settle Bot threads in T3 Code": the user reads Bots in Threebot, so their threads
+// Settings → Beta → "Settle Bot threads in T3 Code": the user reads Bots in Kinbot, so their threads
 // stay out of T3's active list. Every minute, quiet Bot threads that a message woke are settled again.
 let settling = false;
 const settleBots = () => {
@@ -3284,7 +3292,7 @@ const onListening = () => {
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error)); // fork
   if (!secondaryProfile) gatewayHealth.data.start(); // fork: folds the WAL back on a schedule and writes it down
-  // Windows restarts the gateway by PID (it has no service manager to ask), and `threebot profile`
+  // Windows restarts the gateway by PID (it has no service manager to ask), and `kinbot profile`
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {
     // fork: a pid file of a process that is gone means the last run was killed, so say we are back.

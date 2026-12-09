@@ -1,5 +1,5 @@
 {
-  "name": "threebot",
+  "name": "kinbot",
   "version": "0.2.0",
   "private": true,
   "description": "Open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, on your own machine and AI subscriptions.",
@@ -21,8 +21,7 @@
     "check:bun": "node scripts/check.mts bun",
     "lint": "bun tools/fork-quality.mts lint",
     "fmt": "bun tools/fork-quality.mts fmt",
-    "fmt:check": "bun tools/fork-quality.mts fmt:check",
-    "sync:upstream": "bun tools/sync-upstream.mts"
+    "fmt:check": "bun tools/fork-quality.mts fmt:check"
   },
   "packageManager": "bun@1.4.4",
   "devDependencies": {

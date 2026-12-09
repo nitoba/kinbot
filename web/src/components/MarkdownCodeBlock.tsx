@@ -1,5 +1,5 @@
 import { Children, cloneElement, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties } from "react";
-import type { ExtraProps } from "react-markdown";
+import type { ExtraProps } from "streamdown";
 import { Check, Copy } from "lucide-react";
 import { copyText } from "../lib/t3";
 import { highlightCode, type CodeToken } from "../lib/highlightCode";
@@ -26,7 +26,7 @@ function codeDetails(node: ExtraProps["node"]) {
   return { language, source, hasCode: source === undefined || source.replace(/\n$/, "").length > 0 };
 }
 
-/** ReactMarkdown's pre renderer. Inline code stays with its ordinary renderer. */
+/** The message renderer's pre renderer. Inline code stays with its ordinary renderer. */
 export function MarkdownCodeBlock({ children, node, ...props }: CodeBlockProps) {
   const { language, source, hasCode } = codeDetails(node);
   const pre = useRef<HTMLPreElement>(null);

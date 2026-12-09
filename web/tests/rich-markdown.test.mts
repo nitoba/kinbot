@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import { JSDOM } from "jsdom";
@@ -35,7 +35,7 @@ const bundle = await buildOnce({
   ssr: { noExternal: true, external: ["mermaid", "dompurify", "katex"] },
   build: { ssr: "virtual:rich-markdown-tests", write: false },
 });
-for (const output of bundle.output) if (output.type === "chunk") await writeFile(join(directory, output.fileName), output.code);
+for (const output of bundle.output) if (output.type === "chunk") { await mkdir(dirname(join(directory, output.fileName)), { recursive: true }); await writeFile(join(directory, output.fileName), output.code); }
 const entry = entryChunk(bundle);
 assert.ok(entry);
 const { createElement: h, act, createRoot, RichMarkdown, renderMermaid } = await import(pathToFileURL(join(directory, entry.fileName)).href);
@@ -160,7 +160,8 @@ test("placeholders are readable while real HTML stays hidden", async () => {
   assert.equal(document.querySelector("img,script,b"), null);
   await render("Pass <br-code>, <input-file> and <img-url> to [open <name>](https://example.com), not <div/> or <svg onload=alert(1)/>.");
   assert.equal(document.body.textContent.trim(), "Pass <br-code>, <input-file> and <img-url> to open <name>, not  or .");
-  assert.equal(document.querySelector("br,svg,div"), null);
+  // Streamdown wraps the message in one div of its own; nothing inside it is a bot's HTML.
+  assert.ok(!document.querySelector(".md-body :is(br, svg, div)"), "no HTML from the bot");
 });
 
 test("a long line of unmatched dollars and tags parses in linear time", async () => {

@@ -9,7 +9,7 @@ import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 import { fileURLToPath } from "node:url";
 
-// Actual ReactMarkdown, React DOM and clipboard helper. Only the browser's
+// Actual Streamdown (static, with the app's plain tags), React DOM and clipboard helper. Only the browser's
 // clipboard boundary and two-second status clock are controlled by these tests.
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
@@ -26,7 +26,10 @@ const bundle = await buildOnce({
     load: (id) => id === "\0markdown-code-tests" ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { default as ReactMarkdown } from "react-markdown";
+      import { createElement as create } from "react";
+      import { Streamdown, defaultComponents } from "streamdown";
+      const plain = Object.fromEntries(Object.keys(defaultComponents).map((tag) => [tag, tag]));
+      export const Markdown = ({ children, components, remarkPlugins }) => create(Streamdown, { mode: "static", skipHtml: true, rehypePlugins: [], remarkPlugins, components: { ...plain, ...components } }, children);
       export { default as remarkGfm } from "remark-gfm";
       export { MarkdownCodeBlock } from ${JSON.stringify(`${src}components/MarkdownCodeBlock.tsx`)};` : undefined }],
   ssr: { noExternal: true }, build: { ssr: "virtual:markdown-code-tests", write: false },
@@ -36,7 +39,7 @@ assert.ok(entry);
 const testDir = await mkdtemp(join(tmpdir(), "bot-markdown-code-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
-const { createElement: h, act, createRoot, ReactMarkdown, remarkGfm, MarkdownCodeBlock } = await import(pathToFileURL(testEntry).href);
+const { createElement: h, act, createRoot, Markdown, remarkGfm, MarkdownCodeBlock } = await import(pathToFileURL(testEntry).href);
 after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(testDir, { recursive: true }); });
 
 let root, host, calls, transport, timers, nextTimer;
@@ -56,14 +59,14 @@ afterEach(async () => {
   window.setTimeout = originalSetTimeout; window.clearTimeout = originalClearTimeout;
   document.body.replaceChildren();
 });
-const render = async (text) => act(async () => root.render(h(ReactMarkdown, { components: { pre: MarkdownCodeBlock }, remarkPlugins: [remarkGfm] }, text)));
+const render = async (text) => act(async () => root.render(h(Markdown, { components: { pre: MarkdownCodeBlock }, remarkPlugins: [remarkGfm] }, text)));
 const copyButton = () => document.querySelector<HTMLButtonElement>('.code-copy-button');
 const copyState = () => document.querySelector<HTMLElement>('.md-code-block')?.dataset.copyState;
 const click = async (button = copyButton()) => { assert.ok(button); await act(async () => button.click()); };
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); transport = () => promise; return { resolve, reject }; };
 const settle = async (fn) => act(async () => fn());
 
-test("ReactMarkdown distinguishes tagged fences, plain fences and inline code without a language toolbar", async () => {
+test("the Markdown renderer distinguishes tagged fences, plain fences and inline code without a language toolbar", async () => {
   await render("An `inline` example.\n\n```js\nconst answer = 42;\n```\n\n```\nplain example\n```");
   const blocks = [...document.querySelectorAll<HTMLElement>('.md-code-block')];
   assert.deepEqual(blocks.map((block) => block.dataset.codeLanguage), ["js", ""]);

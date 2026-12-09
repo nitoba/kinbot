@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "tw-shimmer"; /* fork: Kinbot's loading utilities (shimmer, shimmer-bg); see fork.css */
 @import "./fork-theme.css"; /* fork: Kinbot's theme utilities (bg-fill-1, text-warn-text, …) */
+@import "./streaming.css"; /* a streaming message: fading words and the caret */
+
+/* Streamdown's wrapper and caret are Tailwind utilities in its bundle. Every element inside a message is drawn by
+ * Kinbot's own renderers (components/RichMarkdown.tsx) and `.md` below, so the shadcn tokens its default renderers use
+ * (--muted, --border, --sidebar, ...) are never read and need no mapping to ours. */
+@source "../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -190,7 +196,9 @@ button {
 
 /* ---------- markdown in bubbles ---------- */
 .md { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.md > * { margin-block: 0; }
+/* Streamdown wraps the message in one `display: contents` element (`.md-body`); its children are the blocks. */
+.md > *,
+.md > .md-body > * { margin-block: 0; }
 .md p {
   margin: 0;
   white-space: pre-wrap;
@@ -237,7 +245,8 @@ button {
 }
 .md h1 { font-size: 22px; line-height: 28px; letter-spacing: -.012em; margin: 0; }
 .md h2 { font-size: 17px; line-height: 24px; letter-spacing: -.008em; }
-.md > :first-child { margin-top: 0; }
+.md > :first-child,
+.md > .md-body > :first-child { margin-top: 0; }
 .md code {
   font-family: var(--font-mono);
   font-size: 0.93em;

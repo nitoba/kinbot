@@ -1,6 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import clsx from "clsx";
-import { defaultUrlTransform, type ExtraProps } from "react-markdown";
+import type { ExtraProps } from "streamdown";
+import { defaultUrlTransform } from "../lib/safeUrl";
 import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Globe, Monitor, PanelRight } from "lucide-react";
 import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
@@ -53,6 +54,8 @@ import { parseThreadLink } from "../lib/botMessages";
 import { useLocalCalendar } from "../lib/messageTime";
 import { MemoryChips } from "./fork/MemoryChips"; // fork (#66)
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
+import { sameEntry } from "../lib/sameEntry";
+import { useStableCallback } from "../lib/useStableCallback";
 import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineReport } from "../lib/routineReports";
 import { threadMode } from "../lib/routines";
 import { getTriggerDisplayModelName } from "../lib/modelTraits";
@@ -257,7 +260,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   }, [bot.slug, threadId]);
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
-  const reply = (text: string, itemId?: string, partial?: boolean) => chatDraft(bot, threadId).setReply(threadId && itemId ? { text, threadId, itemId, ...(partial ? { replyPart: true } : {}) } : text);
+  const reply = useStableCallback((text: string, itemId?: string, partial?: boolean) => chatDraft(bot, threadId).setReply(threadId && itemId ? { text, threadId, itemId, ...(partial ? { replyPart: true } : {}) } : text));
   const [jumpTarget, setJumpTarget] = useState<string | null>(null);
   const [jumpStatus, setJumpStatus] = useState("");
   const jumpThread = useRef(threadId);
@@ -269,7 +272,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     const timer = window.setTimeout(() => setJumpStatus(""), 1000);
     return () => window.clearTimeout(timer);
   }, [jumpStatus]);
-  const jumpToQuote = async (quote: ReplyQuote) => {
+  const jumpToQuote = useStableCallback(async (quote: ReplyQuote) => {
     if (typeof quote === "string" || quote.threadId !== threadId || !threadId) { setJumpStatus("Original message unavailable"); return; }
     setJumpStatus("Loading original message…");
     while (!useApp.getState().threadData[threadId]?.items[quote.itemId]) {
@@ -278,7 +281,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
       if (!added) { setJumpStatus("Original message unavailable"); return; }
     }
     setJumpTarget(quote.itemId);
-  };
+  });
   useEffect(() => {
     if (!jumpTarget) return;
     const entry = entries.find((candidate) => candidate.id === jumpTarget);
@@ -294,7 +297,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     setJumpStatus("Original message reached"); setJumpTarget(null);
   }, [jumpTarget, entries, visibleEntries]);
   const citeTo = useRef<((quote: string) => void) | null>(null);
-  const cite = (quote: string) => citeTo.current?.(quote);
+  const cite = useStableCallback((quote: string) => citeTo.current?.(quote));
   const voiceObservation = useMemo(() => {
     const lastUser = entries.findLastIndex((e) => e.kind === "user");
     const replies = entries.slice(lastUser + 1).flatMap((e) => (e.kind === "bot" && e.text ? [e] : []));
@@ -482,7 +485,19 @@ function duration(seconds: number) {
 }
 
 // fork: `identity`, the face and name a bot message wears (BotTurn)
-function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, onCite, onJump, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
+type EntryRowProps = { entry: Entry; prev?: Entry; bot: Bot; identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> };
+
+const EntryView = memo(EntryViewRow, sameEntryRow);
+
+/** A row redraws only when its entry, its neighbour's kind (the spacing) or what it is given changes; a streamed chunk redraws one row. */
+function sameEntryRow(a: EntryRowProps, b: EntryRowProps) {
+  return sameEntry(a.entry, b.entry) && a.prev?.kind === b.prev?.kind && a.bot === b.bot
+    && (a.identity === b.identity || (!!a.identity && !!b.identity && a.identity.shape === b.identity.shape && a.identity.color === b.identity.color && a.identity.avatarImage === b.identity.avatarImage && a.identity.name === b.identity.name))
+    && a.threadId === b.threadId && a.onOpenFile === b.onOpenFile && a.onReply === b.onReply && a.onCite === b.onCite && a.onJump === b.onJump && a.accent === b.accent && a.onAsk === b.onAsk;
+}
+
+// fork: `identity`, the face and name a bot message wears (BotTurn)
+function EntryViewRow({ entry, prev, bot, identity, threadId, onOpenFile, onReply, onCite, onJump, accent, onAsk }: EntryRowProps) {
   const tight = prev && prev.kind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -532,7 +547,7 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
         <MessageImages>
           <BotTurn bot={bot} identity={identity ?? bot} threadId={threadId} entryId={entry.id} runId={entry.runId} at={entry.at} tight={tight}>{/* fork: one head and one step timeline per run, the time under the rest */}
             {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} align="start" onAsk={onAsk} />}
-            {entry.text && <BotBubble text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} listen={entry.streaming ? undefined : (identity ?? bot).name} />}
+            {entry.text && <BotBubble text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} listen={entry.streaming ? undefined : (identity ?? bot).name} streaming={entry.streaming} />}
           </BotTurn>
         </MessageImages>
       );
@@ -562,7 +577,7 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
   }
 }
 
-export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, listen }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; /** fork (#75): the speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string }) {
+export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, listen, streaming }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; /** fork (#75): the speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string; /** The reply is still arriving: its last bubble fades words in and shows a caret. */ streaming?: boolean }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
   const workspace = useContext(WorkspaceFileContext);
   // A bubble that is only a file link is drawn by the file stack below, with its card, player or thumbnail.
@@ -575,7 +590,7 @@ export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, 
         <div data-message-body="markdown" className="stack-left flex flex-col items-start gap-1">
           {parts.map((p, i) => (
             <div key={i} className="md bubble fade-up rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px] break-words">
-              <MessageContent text={p} />
+              <MessageContent text={p} streaming={streaming && i === parts.length - 1} />
             </div>
           ))}
           <MessageFileStack text={text} />
@@ -587,13 +602,18 @@ export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, 
   );
 }
 
-const MessageContent = memo(function MessageContent({ text }: { text: string }) {
+// One object for every message, so a streaming chunk does not hand each block a new renderer map.
+const MESSAGE_COMPONENTS = { a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage };
+
+const MessageContent = memo(function MessageContent({ text, streaming = false }: { text: string; streaming?: boolean }) {
   const workspace = useContext(WorkspaceFileContext);
   const bots = useApp((s) => s.bots);
   // Bot polling replaces objects even when names have not changed. Markdown
   // parsing depends on those names, not on labels, run status or timestamps.
   const referencesKey = JSON.stringify(Object.values(bots).map((b) => ({ slug: b.slug, name: b.name })));
-  return useMemo(() => <RichMarkdown bots={Object.values(bots).map((b) => ({ slug: b.slug, name: b.name }))} components={{ a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage }} urlTransform={(url) => parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) ? url : defaultUrlTransform(url)}>{text}</RichMarkdown>, [text, referencesKey, workspace]);
+  // Only a new workspace changes how links resolve; a new chunk of text must not look like a new rule.
+  const urlTransform = useMemo(() => (url: string) => parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) ? url : defaultUrlTransform(url), [workspace]);
+  return useMemo(() => <RichMarkdown streaming={streaming} bots={Object.values(bots).map((b) => ({ slug: b.slug, name: b.name }))} components={MESSAGE_COMPONENTS} urlTransform={urlTransform}>{text}</RichMarkdown>, [text, streaming, referencesKey, urlTransform]);
 });
 
 /** Inside a Bot message: the files its stack draws under the text. */

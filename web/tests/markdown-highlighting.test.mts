@@ -10,7 +10,7 @@ import { buildOnce, domWindow } from "./support.mts";
 import { installWorkers, loadWorkerHighlighter } from "./highlight-worker-fixture.mts";
 import { fileURLToPath } from "node:url";
 
-// Real ReactMarkdown, React DOM, Shiki and clipboard helper. A test-only module
+// Real Streamdown (static, with the app's plain tags), React DOM, Shiki and clipboard helper. A test-only module
 // gate controls when the actual highlighter settles, including rejected imports.
 // DOM identity/offset checks here do not stand in for real browser geometry.
 const channels = [];
@@ -39,7 +39,10 @@ const bundle = await buildOnce({
       if (id === "\0markdown-highlighting-tests") return `
         export { createElement, act, StrictMode } from "react";
         export { createRoot } from "react-dom/client";
-        export { default as ReactMarkdown } from "react-markdown";
+        import { createElement as create } from "react";
+      import { Streamdown, defaultComponents } from "streamdown";
+      const plain = Object.fromEntries(Object.keys(defaultComponents).map((tag) => [tag, tag]));
+      export const Markdown = ({ children, components, remarkPlugins }) => create(Streamdown, { mode: "static", skipHtml: true, rehypePlugins: [], remarkPlugins, components: { ...plain, ...components } }, children);
         export { default as remarkGfm } from "remark-gfm";
         export { MarkdownCodeBlock } from ${JSON.stringify(src + "components/MarkdownCodeBlock.tsx")};`;
     },
@@ -53,7 +56,7 @@ for (const output of bundle.output) {
   await mkdir(dirname(filename), { recursive: true });
   await writeFile(filename, output.type === "chunk" ? output.code : output.source);
 }
-const { createElement: h, act, createRoot, StrictMode, ReactMarkdown, remarkGfm, MarkdownCodeBlock } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
+const { createElement: h, act, createRoot, StrictMode, Markdown, remarkGfm, MarkdownCodeBlock } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
 const stylesheet = document.createElement("style");
 stylesheet.textContent = await readFile(src + "components/MarkdownCodeBlock.css", "utf8");
 document.head.append(stylesheet);
@@ -77,7 +80,7 @@ afterEach(async () => {
   document.body.replaceChildren(); document.documentElement.classList.remove("dark");
 });
 const render = (text, strict = false) => act(async () => {
-  const markdown = h(ReactMarkdown, { components: { pre: MarkdownCodeBlock }, remarkPlugins: [remarkGfm] }, text);
+  const markdown = h(Markdown, { components: { pre: MarkdownCodeBlock }, remarkPlugins: [remarkGfm] }, text);
   root.render(strict ? h(StrictMode, null, markdown) : markdown);
 });
 const fence = (source, tag = "js") => `\`\`\`${tag}\n${source}\`\`\``;

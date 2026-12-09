@@ -49,7 +49,7 @@ const bundle = await buildOnce({
       export { t3 } from ${JSON.stringify(src + 'lib/t3.ts')};
       export { createElement, act } from 'react';
       export { createRoot } from 'react-dom/client';` : undefined,
-    transform: (code, id) => id.replaceAll('\\', '/').endsWith('/components/RichMarkdown.tsx') ? code.replace('export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {', 'export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;') : undefined,
+    transform: (code, id) => id.replaceAll('\\', '/').endsWith('/components/RichMarkdown.tsx') ? code.replace('export function RichMarkdown({ children, bots = [], components, urlTransform, streaming = false }: RichMarkdownProps) {', 'export function RichMarkdown({ children, bots = [], components, urlTransform, streaming = false }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;') : undefined,
   }], ssr: { noExternal: true }, build: { ssr: 'virtual:chat-scroll', write: false },
 });
 const entry = entryChunk(bundle);

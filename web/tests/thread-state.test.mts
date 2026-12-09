@@ -12,7 +12,7 @@ const bundle = await buildOnce({ configFile: false, logLevel: 'silent', plugins:
   load: id => id === '\0thread-state' ? `export * from ${JSON.stringify(src + 'store.ts')}; export { t3 } from ${JSON.stringify(src + 'lib/t3.ts')}; export { api } from ${JSON.stringify(src + 'lib/api.ts')};` : undefined,
 }], ssr: { noExternal: true }, build: { ssr: 'virtual:thread-state', write: false } });
 const entry = entryChunk(bundle);
-const { boot, useApp, t3, api, loadThreadFamily, loadOlderMessages, watchThread, conversationStatus, botStatus, botThreadStatus } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
+const { boot, useApp, t3, api, loadThreadFamily, loadOlderMessages, flushTurnItems, watchThread, conversationStatus, botStatus, botThreadStatus } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString('base64')}`);
 const streams = new Map(); const payloads = new Map(); let reconnect;
 t3.onState = () => () => {};
 t3.onReconnect = fn => { reconnect = fn; return () => {}; };
@@ -112,6 +112,7 @@ test('a long thread opens bounded, resumes from its last sequence, and loads old
   streams.get('orchestration.subscribeThread')({ kind: 'snapshot', snapshotSequence: 10, historyCursor: 'c1', hasMoreHistory: true, projection: { thread: root, visibleTurnItems: [{ item: item('new', 'recent') }], runs: [], subagents: [] } });
   assert.deepEqual([useApp.getState().threadData.root.hasMoreHistory, useApp.getState().threadData.root.historyCursor], [true, 'c1']);
   streams.get('orchestration.subscribeThread')({ kind: 'event', sequence: 12, event: { type: 'turn-item.updated', payload: item('newer', 'live') } });
+  flushTurnItems(); // streamed items land on the next animation frame
   stop();
   stop = watchThread('root');
   assert.equal(payloads.get('orchestration.subscribeThread').afterSequence, 12, 'reopening replays events after the last one seen');

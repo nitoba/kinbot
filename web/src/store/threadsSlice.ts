@@ -28,6 +28,7 @@ import { get, set, storeShared, useApp, type Attachment, type ThreadData } from 
 import { botMainThreadKey, botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
 import { linkedOnly } from "./authSlice";
 import { select, toast } from "./uiSlice";
+import { createTurnItemBatcher } from "./turnItemBatch";
 
 export { t3http, environmentT3, environmentHttp, threadClient, threadKey, threadTarget };
 
@@ -403,6 +404,13 @@ function patchThread(threadId: string, fn: (d: ThreadData) => ThreadData) {
   scheduleCache(threadId);
 }
 
+/** Streamed items land once per animation frame, however many chunks arrived since the last one. */
+const turnItems = createTurnItemBatcher((threadId, items) => {
+  patchThread(threadId, (d) => ({ ...d, items: { ...d.items, ...Object.fromEntries(items.map((item) => [item.id, item])) } }));
+});
+/** Applies the items that wait for a frame, for what must read the thread as the events left it. */
+export const flushTurnItems = (threadId?: string) => turnItems.flush(threadId);
+
 export function scopedShell(thread: ThreadShell, environmentId?: string): ThreadShell {
   if (!environmentId) return thread;
   const key = (id: string) => threadKey({ threadId: id, environmentId });
@@ -418,6 +426,9 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
   const afterSequence = bounded || completeThreads.has(threadId) ? threadSequences.get(threadId) : undefined;
   const handle = threadClient(threadId).stream("orchestration.subscribeThread", { threadId: target.threadId, ...(bounded ? { acceptBoundedSnapshot: true, acceptCompactTurnItems: true } : {}), ...(afterSequence !== undefined ? { afterSequence } : {}), ...(!target.environmentId && get().runtimeFeatures.threadResumeCompletionMarker ? { requestCompletionMarker: true } : {}) }, (it) => {
     if (streamGenerations.get(threadId) !== stream) return;
+    // A snapshot replaces the items; any other event reads the thread after the items that came before it.
+    if (it.kind === "snapshot") turnItems.drop(threadId);
+    else if (!(it.kind === "event" && it.event.type === "turn-item.updated")) turnItems.flush(threadId);
     if (it.kind === "snapshot") {
       const p = it.projection;
       if (p.thread) p.thread = scopedShell(p.thread, target.environmentId);
@@ -448,7 +459,7 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
       if (typeof it.sequence === "number" && it.sequence > (threadSequences.get(threadId) ?? -1)) threadSequences.set(threadId, it.sequence);
       const ev = it.event;
       if (ev.type === "provider-turn.updated" || ev.type === "provider-thread.updated") patchThread(threadId, (d) => { const usage = factsWithEvent(d.usage, ev); return usage === d.usage ? d : { ...d, usage }; }); // fork: the meter updates every turn (#65)
-      else if (ev.type === "turn-item.updated") patchThread(threadId, (d) => ({ ...d, items: { ...d.items, [ev.payload.id]: ev.payload } }));
+      else if (ev.type === "turn-item.updated") turnItems.queue(threadId, ev.payload);
       else if (ev.type === "run.created" || ev.type === "run.updated") patchThread(threadId, (d) => ({ ...d, runs: { ...d.runs, [ev.payload.id]: ev.payload } }));
       else if (ev.type === "runtime-request.updated") patchThread(threadId, (d) => ({ ...d, requests: { ...d.requests, [ev.payload.id]: ev.payload } }));
       else if (ev.type === "subagent.updated") {
@@ -465,6 +476,7 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
 
 export function forgetThreadCopy(threadIds: string[]) {
   for (const threadId of threadIds) {
+    turnItems.drop(threadId);
     storeShared.forgottenThreads.add(threadId);
     clearTimeout(storeShared.cacheTimers.get(threadId));
     storeShared.cacheTimers.delete(threadId);
@@ -483,6 +495,7 @@ function scheduleCache(threadId: string) {
 }
 
 async function saveThread(threadId: string) {
+  turnItems.flush(threadId);
   if (storeShared.forgetting || storeShared.forgottenThreads.has(threadId)) return;
   if (threadTarget(threadId).environmentId) return;
   const data = get().threadData[threadId];
@@ -535,6 +548,7 @@ export async function loadOlderMessages(threadId: string): Promise<boolean> {
     const page = await environmentHttp<{ items?: { item: TurnItem }[]; nextCursor?: string | null; hasMoreHistory?: boolean }>(target.environmentId, `/api/orchestration/threads/${encodeURIComponent(target.threadId)}/history?cursor=${encodeURIComponent(data.historyCursor)}`);
     // The chat was reloaded meanwhile, so this page no longer fits. The next call gets the right one.
     if (snapshotGenerations.get(threadId) !== generation) return true;
+    turnItems.flush(threadId); // the live rows go in first: an older page never covers them
     const older = Object.fromEntries((page.items ?? []).flatMap((row) => {
       const item = row?.item;
       return item && typeof item.id === "string" ? [[item.id, item]] : [];

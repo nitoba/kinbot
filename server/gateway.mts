@@ -1,9 +1,5 @@
 // Serves the Kinbot app, authenticates its clients, and connects Bots to their T3 environments.
-import "./fork-legacy-env.mts"; // fork: THREEBOT_* settings are read as KINBOT_*, before anything else looks
-import { startHome } from "./fork-home-start.mts"; // fork
-import { sameFolder } from "./fork-legacy.mts"; // fork
-import { legacyHomeLinkOf } from "./fork-home-migration.mts"; // fork
-import { databaseFile, migrateDatabase } from "./fork-db-migration.mts"; // fork
+import { isPortBusy, portBusyMessage } from "./fork-port-busy.mts"; // fork
 import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
@@ -208,7 +204,7 @@ type McpServer = { type: string; url: string | undefined; headers: Record<string
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resolveThreadLink = createThreadLinkResolver();
-const dataRoot = startHome().home; // fork: ~/.threebot moves to ~/.kinbot once (a no-op when `kinbot serve` already did it)
+const dataRoot = process.env.KINBOT_HOME ?? path.join(homedir(), ".kinbot");
 const cfg: {
   port: number; host: string; t3Url: string; botsRoot: string; staticDir: string; password: string;
   vaultFile: string; vaultKeyFile: string; t3SecretsDir: string; botMcpUrl?: string; executorMcpUrl?: string;
@@ -347,7 +343,7 @@ const connectorBots = createConnectorBotsStore(path.join(keysDir, "connectors.js
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
 const isolationPaths: IsolationPaths = {
-  home: homedir(), configDir: configHome(), kinbotHome: dataRoot, legacyHomeLink: legacyHomeLinkOf(homedir(), dataRoot), botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  home: homedir(), configDir: configHome(), kinbotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
   runtime: guardRuntime,
@@ -477,9 +473,7 @@ const vault = {
 };
 const cloudTranscription = createCloudTranscription({ file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"), keyFile: cfg.vaultKeyFile });
 const events = createEventStream();
-const dbMove = migrateDatabase(appDir); // fork: .botapp/threebot.db becomes kinbot.db, with its -wal and -shm
-if (dbMove.move !== "none") console.log(`[db] ${dbMove.move === "renamed" ? "Renamed threebot.db to kinbot.db." : dbMove.move === "resumed" ? "Finished renaming threebot.db to kinbot.db." : dbMove.move === "link" ? "A database file is a link; left alone." : `Found threebot.db and kinbot.db: kept the one written last${dbMove.aside ? `, the other is at ${dbMove.aside}` : ""}.`}`);
-const db = createDatabase(databaseFile(appDir));
+const db = createDatabase(path.join(appDir, "kinbot.db"));
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {
   try { db.recordAudit(entry); }
@@ -933,7 +927,7 @@ async function writeJson(p: string, data: unknown) {
 const DEFAULT_SETTINGS = {
   userName: "",
   theme: "dark",
-  palette: DEFAULT_PALETTE, // fork: was Threebot's AMOLED
+  palette: DEFAULT_PALETTE, // fork: was AMOLED, pure black
   paletteVersion: PALETTE_VERSION, // fork: every save carries the marker, so a later AMOLED choice sticks (palette.mts)
   accent: "bot",
   themeId: "", // fork: one of your own themes (themes/<id>.json), or "" for the preset in `palette` (#118)
@@ -2252,7 +2246,6 @@ const isolation = createIsolation({
 });
 await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
-void isolation.relocate().then((moved) => { if (moved === "moved") console.log("[isolation] T3 now names the wrapper by the data folder's real path, not through ~/.threebot."); }).catch((error) => console.warn("[isolation] Couldn't point T3 at the wrapper's new path (it still works through the link):", error instanceof Error ? error.message : error)); // fork: after the move of ~/.threebot to ~/.kinbot
 const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
   freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
@@ -2527,7 +2520,7 @@ const server = http.createServer(async (req, res) => {
     if (landingAsset && !existsSync(path.join(cfg.staticDir, p))) return send(res, 404, "not found");
     // Landing-only mode: the app isn't here at all. Bots still reach their local tool server.
     // The updater and `kinbot up` wait on this; it only says the gateway is up and its version.
-    if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, version, runtime: currentRuntime(), ...(secondaryProfile ? { profile: profileId } : {}) }); // fork: the runtime, so a move to Bun can tell who answered
+    if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, product: "kinbot", version, runtime: currentRuntime(), ...(secondaryProfile ? { profile: profileId } : {}) }); // fork: the runtime, so a move to Bun can tell who answered
     // fork: the deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
     if (p === "/api/health/ready" && req.method === "GET") {
       if (!isLocalProfileRequest(req, profileId, cfg.port)) return send(res, 403, { error: "Only this device can ask" });
@@ -3094,7 +3087,7 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     dispatchOnTarget: (cmd) => targetAdapter.dispatch(cmd),
     findOrCreateProject: async (workspaceRoot, title) => {
       const snap = await targetAdapter.getShellSnapshot(false).catch(() => ({ projects: [] }));
-      const existing = (snap.projects ?? []).find((p) => sameFolder(p.workspaceRoot, workspaceRoot) && !p.archivedAt);
+      const existing = (snap.projects ?? []).find((p) => p.workspaceRoot === workspaceRoot && !p.archivedAt);
       if (existing) return existing.id;
       const projectId = randomUUID();
       await targetAdapter.call("projects.mutate", {
@@ -3301,6 +3294,10 @@ const onListening = () => {
   }
 };
 if (anyPort) listenOnHeld(server, anyPort, onListening); // fork: Bun can't hand a net listener to an HTTP server
-else server.listen(cfg.port, cfg.host, onListening);
+else {
+  // fork: a busy port is said plainly, with the way out (fork-port-busy.mts), and the process ends so a service restarts it.
+  server.once("error", (error) => { if (!isPortBusy(error)) throw error; console.error(portBusyMessage(cfg.port, dataRoot)); process.exit(1); });
+  server.listen(cfg.port, cfg.host, onListening);
+}
 // A room turn that was running when the gateway stopped does not resume.
 void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error).message));

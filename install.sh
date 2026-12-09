@@ -28,23 +28,10 @@
 #   KINBOT_T3_WAIT             seconds to wait for a closed T3 Code desktop app to be opened (default: 30)
 #   KINBOT_BUN_INSTALL_URL     Bun's installer (default: https://bun.sh/install)
 #   KINBOT_T3_INSTALL_URL      T3 Code's installer (default: https://t3.codes/install.sh)
-#   The same settings under their old names (THREEBOT_VERSION, THREEBOT_HOME, THREEBOT_INSTALL_BIN_DIR, THREEBOT_RELEASE_BASE_URL) still
-#   work, and say they are going away.
 #   T3CODE_HOME, T3CODE_INSTALL_BIN_DIR   passed on to T3 Code's installer; BUN_INSTALL to Bun's
 set -eu
 
 REPO="nitoba/kinbot"
-# fork: the settings still work under their Threebot names (THREEBOT_VERSION, THREEBOT_INSTALL_BIN_DIR, THREEBOT_RELEASE_BASE_URL,
-# THREEBOT_HOME): the new name wins, and the old one is said to be going away.
-OLD_NAMES=""
-for NAME in VERSION INSTALL_BIN_DIR RELEASE_BASE_URL; do
-  eval "OLD=\${THREEBOT_$NAME:-}"; eval "NEW=\${KINBOT_$NAME:-}"
-  if [ -n "$OLD" ] && [ -z "$NEW" ]; then eval "KINBOT_$NAME=\$OLD"; OLD_NAMES="$OLD_NAMES THREEBOT_$NAME"; fi
-done
-# The data folder: KINBOT_HOME, else THREEBOT_HOME unless it only names the old default, else ~/.kinbot.
-if [ -z "${KINBOT_HOME:-}" ] && [ -n "${THREEBOT_HOME:-}" ] && [ "$THREEBOT_HOME" != "$HOME/.threebot" ]; then
-  KINBOT_HOME="$THREEBOT_HOME"; OLD_NAMES="$OLD_NAMES THREEBOT_HOME"
-fi
 HOME_DIR="${KINBOT_HOME:-$HOME/.kinbot}"
 BIN_DIR="${KINBOT_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 BASE_URL="${KINBOT_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
@@ -56,29 +43,6 @@ T3_BIN_DIR="${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}" # fork
 
 say() { printf '%s\n' "$*"; }
 die() { printf 'kinbot install: %s\n' "$*" >&2; exit 1; } # fork
-for NAME in $OLD_NAMES; do say "Aviso: $NAME ainda funciona, mas vai sair: use KINBOT_${NAME#THREEBOT_}."; done
-
-# fork: an install from before the rename keeps its data in ~/.threebot. It moves to ~/.kinbot with one rename (never a copy),
-# and ~/.threebot stays as a link to it: T3 Code's projects still name the bots by that path. The same step runs again, on its own,
-# in `kinbot` (server/fork-home-migration.mts), so a run cut here is finished there. Both folders with data: nothing is touched.
-dir_is_empty() { for f in "$1"/* "$1"/.[!.]* "$1"/..?*; do if [ -e "$f" ] || [ -L "$f" ]; then return 1; fi; done; return 0; }
-if [ "$HOME_DIR" = "$HOME/.kinbot" ]; then
-  if [ -d "$HOME/.threebot" ] && [ ! -L "$HOME/.threebot" ]; then
-    if [ ! -e "$HOME/.kinbot" ] || { [ -d "$HOME/.kinbot" ] && dir_is_empty "$HOME/.kinbot"; }; then
-      [ ! -d "$HOME/.kinbot" ] || rmdir "$HOME/.kinbot"
-      # The mark goes in first, so it is inside the new folder: it is what tells a cut move (which gets its link) from a fresh install.
-      : > "$HOME/.threebot/.moving-from-threebot" || die "não consegui escrever em ~/.threebot, então ele fica onde está."
-      mv "$HOME/.threebot" "$HOME/.kinbot" || die "não consegui renomear ~/.threebot para ~/.kinbot. Nada foi copiado nem apagado."
-      ln -s .kinbot "$HOME/.threebot" || die "renomeei ~/.threebot para ~/.kinbot, mas não consegui criar o link ~/.threebot. Rode: ln -s .kinbot ~/.threebot"
-      say "Mudei a pasta de dados de ~/.threebot para ~/.kinbot (e deixei ~/.threebot como atalho)."
-    else
-      die "existem dados em ~/.threebot e em ~/.kinbot. Não vou escolher por você nem juntar as duas. Para ficar com ~/.kinbot: mv ~/.threebot ~/.threebot.old. Para ficar com ~/.threebot: mv ~/.kinbot ~/.kinbot.old e rode com KINBOT_HOME=\$HOME/.threebot."
-    fi
-  elif [ ! -e "$HOME/.kinbot" ] && [ -L "$HOME/.threebot" ]; then
-    : > "$HOME/.threebot/.moving-from-threebot" || die "não consegui escrever em ~/.threebot, então ele fica onde está."
-    mv "$HOME/.threebot" "$HOME/.kinbot" && ln -s .kinbot "$HOME/.threebot" || die "não consegui mudar ~/.threebot para ~/.kinbot"
-  fi
-fi
 
 fetch() { # fetch <url> <file>
   if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"
@@ -365,8 +329,6 @@ if [ -z "$VERSION" ]; then
 fi
 VERSION="${VERSION#v}"
 ARCHIVE="kinbot-$VERSION.tar.gz"
-# fork: releases up to 0.2.0 call it threebot-<version>.tar.gz; a pinned older version is found by that name.
-LEGACY_ARCHIVE="threebot-$VERSION.tar.gz"
 
 VERSIONS="$HOME_DIR/runtime/versions"
 TARGET="$VERSIONS/$VERSION"
@@ -392,10 +354,7 @@ else
     cp "$TMP/release/$ARCHIVE" "$TMP/$ARCHIVE"
     cp "$TMP/release/SHA256SUMS" "$TMP/SHA256SUMS"
   else
-    if ! fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" 2>/dev/null; then
-      fetch "$BASE_URL/v$VERSION/$LEGACY_ARCHIVE" "$TMP/$LEGACY_ARCHIVE" || die "o download falhou: $BASE_URL/v$VERSION/$ARCHIVE"
-      ARCHIVE="$LEGACY_ARCHIVE"
-    fi
+    fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "o download falhou: $BASE_URL/v$VERSION/$ARCHIVE"
     fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "o download falhou: SHA256SUMS"
   fi
   EXPECTED="$(awk -v f="$ARCHIVE" '$2==f || $2=="*"f {print $1}' "$TMP/SHA256SUMS")"
@@ -431,10 +390,8 @@ if [ "$RUNTIME_NAME" = bun ] && [ -f "$BIN_DIR/kinbot" ] && ! grep -qF -e '--no-
 fi
 # fork: the runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
 if [ "$RUNTIME_NAME" = bun ]; then BUN_RUN="$BUN"; else NODE="$(stable_node)"; fi
-# fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working, and says it is going away.
-for CMD in kinbot threebot; do
-NOTE=""
-[ "$CMD" != threebot ] || NOTE='echo "threebot: o comando agora se chama kinbot; este nome vai sair. Rodando kinbot..." >&2'
+# fork: `kinbot` is the command.
+CMD=kinbot
 if [ "$RUNTIME_NAME" = bun ]; then
 # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
 # No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
@@ -450,11 +407,7 @@ cat > "$BIN_DIR/$CMD" <<EOF
 KINBOT_HOME="\${KINBOT_HOME:-$HOME_DIR}" exec "$NODE" "$RUNTIME/current/server/cli.mjs" "\$@"
 EOF
 fi
-if [ -n "$NOTE" ]; then # the alias says it is going away, before it runs the same program
-  { sed -n '1,2p' "$BIN_DIR/$CMD"; printf '%s\n' "$NOTE"; sed -n '3,$p' "$BIN_DIR/$CMD"; } > "$BIN_DIR/$CMD.tmp" && mv "$BIN_DIR/$CMD.tmp" "$BIN_DIR/$CMD"
-fi
 chmod 755 "$BIN_DIR/$CMD"
-done
 
 # ---- 4b. Memory search (issue #112) ----
 # fork: the bots search their memory through ai-memory, a release pinned in the app with its SHA-256. `kinbot memory install`

@@ -1,4 +1,4 @@
-// fork: what the Model picker lists (delivery 8, frame "07 · Modal · Model picker"). Threebot's picker had a tab per
+// fork: what the Model picker lists (delivery 8, frame "07 · Modal · Model picker"). Kinbot's picker had a tab per
 // provider and a Favorites tab; the frame adds "All" and puts the provider chips under the search. The list, its
 // search ranking and the favorites key are Kinbot's; only the "All" scope is new.
 import { applyModelPreferences, rankModelPickerSearch } from "../modelPicker";

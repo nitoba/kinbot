@@ -10,7 +10,6 @@ import { binary } from "./fork-binaries.mts"; // fork: never a systemctl a bot p
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { DEFAULT_RUNTIME, isVanishingDir, isVersionedDir, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 import { loadLaunchAgent } from "./fork-launchd.mts"; // fork
-import { LEGACY_SYSTEMD_UNIT } from "./fork-legacy.mts";
 
 export const LAUNCHD_LABEL = "tools.kinbot.gateway";
 export const SYSTEMD_UNIT = "kinbot.service";
@@ -18,15 +17,12 @@ export const SYSTEMD_UNIT = "kinbot.service";
 const xml = (value: string) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Everything a service needs to know: what to run, with which environment, and where logs go. */
-export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, platform = process.platform, legacy = false, extraEnv = [] }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string; platform?: NodeJS.Platform; legacy?: boolean; /** The person's own `Environment=` assignments, taken from the unit that is installed. */ extraEnv?: [string, string][] }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`; `platform`, so macOS gets Homebrew's folder
+export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, platform = process.platform, extraEnv = [] }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string; platform?: NodeJS.Platform; /** The person's own `Environment=` assignments, taken from the unit that is installed. */ extraEnv?: [string, string][] }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`; `platform`, so macOS gets Homebrew's folder
   // A service starts with a bare PATH; keep the user's, so `t3`, `tailscale` and `cloudflared` are found.
   // fork: on a Mac, Homebrew (Apple Silicon) keeps its programs in /opt/homebrew/bin, which a launchd job's bare PATH lacks.
   const baseDirs = platform === "win32" ? [] : platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] : ["/usr/local/bin", "/usr/bin", "/bin"];
   const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter((dir) => dir && !isVanishingDir(dir) && !isVersionedDir(dir)), ...baseDirs])];
-  // `legacy`: a service that took over from a Threebot one. It also answers to the old unit name (`Alias=`, so units that name
-  // threebot.service keep working) and carries the old variables, so a rollback to a Threebot release finds what it reads.
-  const env: Record<string, string> = { PATH: dirs.join(path.delimiter), KINBOT_HOME: home, KINBOT_SERVICE: "1", ...(legacy ? { THREEBOT_HOME: home, THREEBOT_SERVICE: "1" } : {}) };
-  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, legacy, env, extraEnv, log: path.join(home, "logs", "gateway.log") };
+  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), KINBOT_HOME: home, KINBOT_SERVICE: "1" }, extraEnv, log: path.join(home, "logs", "gateway.log") };
 }
 
 export type ServiceSpec = ReturnType<typeof serviceSpec>;
@@ -75,7 +71,7 @@ StandardOutput=append:${spec.log}
 StandardError=append:${spec.log}
 
 [Install]
-WantedBy=default.target${spec.legacy ? `\nAlias=${LEGACY_SYSTEMD_UNIT}` : ""}
+WantedBy=default.target
 `;
 }
 

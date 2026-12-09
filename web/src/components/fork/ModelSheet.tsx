@@ -1,6 +1,6 @@
 // fork: the Model picker's dialog (delivery 8, frame "07 · Modal · Model picker"): the title and its sentence, a search,
 // the provider chips (All, Favorites, one per provider), two-line rows with the provider's mark, and a footer that
-// holds the chosen model's options (Effort and the like) as a segmented control. Threebot's picker logic is kept:
+// holds the chosen model's options (Effort and the like) as a segmented control. Kinbot's picker logic is kept:
 // T3's providers and model order, its search ranking, the stars, writing a T3 model selection, and the confirm step
 // a caller may ask for after a pick (ModelPicker.tsx still owns the trigger and `ModelLabel`).
 import { clsx } from "clsx";

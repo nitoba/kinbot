@@ -3,40 +3,12 @@
 # Downloads a release, checks its SHA-256, installs it in %KINBOT_HOME%\runtime\versions.
 $ErrorActionPreference = "Stop"
 $Repo = "nitoba/kinbot"
-# fork: the settings still work under their Threebot names; the new name wins, and the old one is said to be going away.
-foreach ($name in @("VERSION", "INSTALL_BIN_DIR", "RELEASE_BASE_URL")) {
-  $old = [Environment]::GetEnvironmentVariable("THREEBOT_$name")
-  if ($old -and -not [Environment]::GetEnvironmentVariable("KINBOT_$name")) {
-    [Environment]::SetEnvironmentVariable("KINBOT_$name", $old, "Process")
-    Write-Host "Warning: THREEBOT_$name still works, but is going away: use KINBOT_$name."
-  }
-}
-$LegacyHome = Join-Path $env:USERPROFILE ".threebot"
-$DefaultHome = Join-Path $env:USERPROFILE ".kinbot"
-if (-not $env:KINBOT_HOME -and $env:THREEBOT_HOME -and $env:THREEBOT_HOME -ne $LegacyHome) {
-  $env:KINBOT_HOME = $env:THREEBOT_HOME
-  Write-Host "Warning: THREEBOT_HOME still works, but is going away: use KINBOT_HOME."
-}
-$HomeDir = if ($env:KINBOT_HOME) { $env:KINBOT_HOME } else { $DefaultHome }
+$HomeDir = if ($env:KINBOT_HOME) { $env:KINBOT_HOME } else { Join-Path $env:USERPROFILE ".kinbot" }
 $BinDir = if ($env:KINBOT_INSTALL_BIN_DIR) { $env:KINBOT_INSTALL_BIN_DIR } else { Join-Path $env:USERPROFILE ".local\bin" }
 $BaseUrl = if ($env:KINBOT_RELEASE_BASE_URL) { $env:KINBOT_RELEASE_BASE_URL } else { "https://github.com/$Repo/releases/download" }
 
 function Say($msg) { Write-Host $msg }
 function Die($msg) { Write-Error "kinbot install: $msg"; exit 1 } # fork
-
-# fork: an install from before the rename keeps its data in %USERPROFILE%\.threebot. It moves to .kinbot with one rename (never a
-# copy), and .threebot stays as a junction to it: T3 Code's projects still name the bots by that path. `kinbot` runs the same step
-# again (server/fork-home-migration.mts), so a run cut here is finished there. Both folders with data: nothing is touched.
-if ($HomeDir -eq $DefaultHome -and (Test-Path $LegacyHome) -and -not ((Get-Item $LegacyHome -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {
-  $newEmpty = (-not (Test-Path $DefaultHome)) -or (-not (Get-ChildItem -Force $DefaultHome | Select-Object -First 1))
-  if (-not $newEmpty) { Die "There is data in $LegacyHome and in $DefaultHome. Kinbot won't choose between them or merge them. To keep $DefaultHome rename $LegacyHome; to keep $LegacyHome rename $DefaultHome and set KINBOT_HOME=$LegacyHome." }
-  if (Test-Path $DefaultHome) { Remove-Item $DefaultHome }
-  # The mark goes in first, so it is inside the new folder: it tells a cut move (which gets its junction) from a fresh install.
-  Set-Content -Path (Join-Path $LegacyHome ".moving-from-threebot") -Value (Get-Date).ToString("o") -Encoding ASCII
-  Rename-Item $LegacyHome ".kinbot"
-  cmd /c "mklink /J `"$LegacyHome`" `"$DefaultHome`"" | Out-Null
-  Say "Moved $LegacyHome to $DefaultHome (and left $LegacyHome as a junction to it)."
-}
 
 # fork: the runtime that runs Kinbot: KINBOT_RUNTIME (`$env:KINBOT_RUNTIME = "node"; irm <url> | iex`), then the one an
 # earlier install chose on purpose (%KINBOT_HOME%\runtime-choice, so running this again keeps it), else bun
@@ -79,13 +51,7 @@ try {
   $Version = $Version.TrimStart("v")
   $archive = "kinbot-$Version.tar.gz"
   Say "Downloading Kinbot $Version" # fork
-  try {
-    Invoke-WebRequest -Uri "$BaseUrl/v$Version/$archive" -OutFile (Join-Path $tmp $archive) -UseBasicParsing
-  } catch {
-    # releases up to 0.2.0 call it threebot-<version>.tar.gz
-    $archive = "threebot-$Version.tar.gz"
-    Invoke-WebRequest -Uri "$BaseUrl/v$Version/$archive" -OutFile (Join-Path $tmp $archive) -UseBasicParsing
-  }
+  Invoke-WebRequest -Uri "$BaseUrl/v$Version/$archive" -OutFile (Join-Path $tmp $archive) -UseBasicParsing
   Invoke-WebRequest -Uri "$BaseUrl/v$Version/SHA256SUMS" -OutFile (Join-Path $tmp "SHA256SUMS") -UseBasicParsing
 
   $expectedLine = (Get-Content (Join-Path $tmp "SHA256SUMS")) | Where-Object { $_ -match [regex]::Escape($archive) } | Select-Object -First 1
@@ -137,10 +103,9 @@ try {
   $MovedToBun = ($Runtime -eq "bun") -and (Test-Path $earlier) -and -not (Select-String -Path $earlier -Pattern "--no-env-file" -SimpleMatch -Quiet)
   # fork: the runtime's own PATH entry, never the versioned folder it resolves to.
   if ($Runtime -eq "bun") { $bunExe = (Get-Command bun).Source } else { $nodeExe = (Get-Command node).Source }
-  # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working, and says it is going away.
-  foreach ($cmd in @("kinbot", "threebot")) {
+  # fork: `kinbot` is the command.
+  foreach ($cmd in @("kinbot")) {
     $launcher = Join-Path $BinDir "$cmd.cmd"
-    $note = if ($cmd -eq "threebot") { "echo threebot: the command is now called kinbot; this name is going away. Running kinbot... 1>&2`r`n" } else { "" }
     # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
     # No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
     if ($Runtime -eq "bun") {
@@ -155,9 +120,6 @@ set KINBOT_HOME=$HomeDir
 set KINBOT_HOME=$HomeDir
 "$nodeExe" "%KINBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
-    }
-    if ($note) { # the alias says it is going away, before it runs the same program
-      (Get-Content -Raw $launcher) -replace '^@echo off\r?\n', "@echo off`r`n$note" | Out-File -Encoding ASCII -NoNewline $launcher
     }
   }
   $userPath = [Environment]::GetEnvironmentVariable("Path", "User")

@@ -1,14 +1,10 @@
 #!/usr/bin/env node
 // Packs a release: kinbot-<version>.tar.gz plus SHA256SUMS, the two assets the installer and
 // `kinbot update` download. Run after `bun run setup` so web/dist is built.
-//
-// It also writes the same archive as threebot-<version>.tar.gz, with its own SHA256SUMS line. A Kinbot installed before the
-// rename (0.2.0 and earlier) has an updater that looks for that name only; without this alias it could never update to
-// this release. The two files are the same bytes: publish both (docs/self-hosting.md, "Cutting a release").
 //   node scripts/pack-release.mts [--out release] [--version 1.2.3]
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -47,9 +43,6 @@ const tar = spawnSync("tar", ["-czf", path.join(out, archive), "-C", path.join(o
 if (tar.status !== 0) process.exit(tar.status ?? 1);
 rmSync(path.join(out, ".stage"), { recursive: true, force: true });
 
-const legacyArchive = `threebot-${version}.tar.gz`; // what an updater from before the rename downloads
-copyFileSync(path.join(out, archive), path.join(out, legacyArchive));
-
 const sum = createHash("sha256").update(readFileSync(path.join(out, archive))).digest("hex");
-writeFileSync(path.join(out, "SHA256SUMS"), `${sum}  ${archive}\n${sum}  ${legacyArchive}\n`);
-console.log(`${path.join(out, archive)}\n${path.join(out, legacyArchive)}\n${sum}`);
+writeFileSync(path.join(out, "SHA256SUMS"), `${sum}  ${archive}\n`);
+console.log(`${path.join(out, archive)}\n${sum}`);

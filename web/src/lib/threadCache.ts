@@ -8,7 +8,6 @@
 import type { Bot, Run, RuntimeRequest, Settings, Subagent, ThreadShell, TurnItem } from "./types";
 import type { RoomSummary, RoomView } from "./rooms";
 import type { UsageFacts } from "./fork/contextUsage"; // fork
-import { legacyDatabaseName, migrateLegacyStorage } from "./legacyStorage"; // fork
 
 /** One conversation, as the store holds it. */
 export type CachedView = {
@@ -44,7 +43,6 @@ export type CachedRoom = { v: 1; id: string; savedAt: number; room: RoomView };
 // One store per app mount: two gateways served from one origin under different paths keep apart.
 const BASE = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
 const DB_NAME = BASE === "/" ? "kinbot.view" : `kinbot.view:${BASE}`;
-migrateLegacyStorage(undefined, [legacyDatabaseName(DB_NAME)]); // the cache Threebot kept is deleted: this one fills again
 const DB_VERSION = 1;
 const STORE = "views";
 const INDEX = "index";

@@ -257,7 +257,7 @@ test("a skill that can't be copied says why instead of offering Copy", async () 
   assert.ok(!buttonNamed("Copy", rows()[1]), "an agent-only skill has no Copy");
   assert.ok(rows()[1].querySelector(".kin-skill-badge")!.textContent === "Agent only");
   assert.ok(skillBlock({ enabled: true, invocable: true }) === null);
-  assert.ok(skillBlock({ enabled: false, invocable: true }) === "Disabled");
+  assert.ok(skillBlock({ enabled: false, invocable: true }) === "disabled");
 });
 
 test("the search narrows by name, provider and description, and says when nothing is left", async () => {
@@ -453,11 +453,15 @@ test("Store: the cards say what each skill is, where it is from, how many added 
     ["pdf", "xlsx"],
   );
   const xlsx = cards()[1];
-  assert.match(xlsx.textContent!, /anthropics\/skills/);
-  assert.match(xlsx.textContent!, /48k installs/);
-  assert.match(xlsx.textContent!, /Runs scripts/);
+  // Where it is from is small: the card's tooltip and its name for a screen reader, not a line of the card.
+  assert.equal(xlsx.querySelector(".kin-skill-card-open")!.getAttribute("title"), "anthropics/skills");
+  assert.match(xlsx.querySelector(".kin-skill-card-open")!.getAttribute("aria-label")!, /from anthropics\/skills/);
+  // A card says that it runs programs instead of how many added it, when it does.
+  assert.match(xlsx.textContent!, /Runs programs/);
+  assert.ok(!/installs/.test(xlsx.textContent!));
   assert.match(xlsx.textContent!, /Official/);
-  assert.ok(!/Runs scripts/.test(cards()[0].textContent!), "no scripts, no warning");
+  assert.match(cards()[0].textContent!, /48k installs/);
+  assert.ok(!/Runs programs/.test(cards()[0].textContent!), "no scripts, no warning");
   assert.ok(document.querySelector(".kin-skill-grid")!.matches(":not(.is-refreshing)"));
 });
 
@@ -570,6 +574,66 @@ test("Store: with skills.sh down it says so and offers Try again and the GitHub 
   assert.ok(buttonNamed("Add from a link", banner));
 });
 
+test("'Who has it' can add the skill for another bot: the same review sheet opens with that bot ticked", async () => {
+  await open();
+  await goStore();
+  await env.click(cards()[0].querySelector(".kin-skill-card-open"));
+  await settle(60);
+  const page = document.querySelector(".kin-skill-detail")!;
+  const dev = page.querySelector('.kin-skill-also [data-bot="dev"]')!;
+  assert.ok(dev, "Dev has a row");
+  await click(buttonNamed("Add", dev));
+  await settle(60);
+  const sheet = addSheet();
+  assert.match(sheet.textContent!, /Add “pdf” to…/, "the review sheet, not a silent add");
+  assert.equal(sheet.querySelector<HTMLInputElement>('input[aria-label="Dev"]')!.checked, true);
+  assert.equal(sheet.querySelector<HTMLInputElement>('input[aria-label="Atlas"]')!.checked, false);
+  assert.ok(!requests.some((r) => r.path === "/api/skills/install"), "nothing was added by the click alone");
+  // A bot on another machine has no Add button, and a bot that has the skill neither.
+  assert.ok(!buttonNamed("Add", page.querySelector('.kin-skill-also [data-bot="saude"]')!));
+});
+
+test("a skill's words are the author's and are drawn as plain text, never as markup", async () => {
+  const markup = '<img src=x onerror="alert(1)"> Make it <b>fast</b>';
+  answers = (path) => (path.startsWith("/api/skills/detail") ? { body: detail({ description: markup }) } : undefined);
+  await open();
+  await goStore();
+  await env.click(cards()[0].querySelector(".kin-skill-card-open"));
+  await settle(60);
+  const page = document.querySelector(".kin-skill-detail")!;
+  assert.ok(!page.querySelector("img[src='x'], .kin-skill-detail-main b, .kin-skill-detail-head b"), "no element made");
+  assert.ok(page.textContent!.includes(markup), "the author's text, as written");
+});
+
+test("what a skill can do on the computer comes only from what Kinbot found, and never says it is safe", async () => {
+  answers = (path) =>
+    path.startsWith("/api/skills/detail")
+      ? {
+          body: detail({
+            runs: {
+              scripts: { count: 1, language: "Shell", examples: ["run.sh"], names: [] },
+              hooks: false,
+              allowedTools: null,
+              network: true,
+            },
+          }),
+        }
+      : undefined;
+  await open();
+  await goStore();
+  await env.click(cards()[0].querySelector(".kin-skill-card-open"));
+  await settle(60);
+  const can = document.querySelector(".kin-skill-can")!;
+  assert.match(can.textContent!, /Runs 1 program/);
+  assert.match(can.textContent!, /Its programs reach for the internet/);
+  assert.equal(can.querySelector('[data-ability="network"]')!.getAttribute("data-tone"), "warn");
+  assert.equal(can.querySelector('[data-ability="hooks"]')!.getAttribute("data-tone"), "calm");
+  assert.ok(
+    !/safe|secure|trusted/i.test(document.querySelector(".kin-skill-detail")!.textContent!),
+    "no claim of safety",
+  );
+});
+
 test("a skill's page: source, commit, license, what it can run, the audit and which bots have it", async () => {
   await open();
   await goStore();
@@ -579,16 +643,26 @@ test("a skill's page: source, commit, license, what it can run, the audit and wh
   assert.match(page.textContent!, /anthropics\/skills/);
   assert.match(page.textContent!, /aaaaaaa/);
   assert.match(page.textContent!, /Apache-2\.0/);
-  assert.match(page.textContent!, /8 scripts/);
+  assert.match(page.textContent!, /Runs 8 programs/);
+  assert.match(page.textContent!, /Only when Atlas uses the skill, and with Atlas's permissions/);
   assert.match(page.textContent!, /Python: a\.py/);
-  assert.match(page.textContent!, /No hooks/);
+  assert.match(page.textContent!, /No hooks found/);
+  assert.match(page.textContent!, /What it can do on your computer/);
+  assert.match(page.textContent!, /No internet use found in its programs/);
   assert.match(page.textContent!, /Passed/);
   assert.match(
     page.textContent!,
-    /Scripts run only when Atlas uses the skill, inside Atlas's sandbox and with its permissions\./,
+    /Programs run only when Atlas uses the skill, inside Atlas's sandbox and with its permissions\./,
   );
-  assert.match(page.textContent!, /Dev[\s\S]*Not added/);
+  assert.match(page.textContent!, /Who has it/);
+  assert.match(page.textContent!, /Dev[\s\S]*Doesn't have it yet/);
   assert.match(page.textContent!, /Saúde[\s\S]*On another machine/);
+  // Commit, licence and source sit behind "Technical details", closed until it is opened.
+  const tech = page.querySelector<HTMLDetailsElement>("details.kin-skill-tech")!;
+  assert.ok(tech && !tech.open, "technical details start closed");
+  assert.match(tech.textContent!, /Technical details/);
+  assert.match(tech.textContent!, /anthropics\/skills/);
+  assert.ok(!/anthropics\/skills|Apache/.test(page.querySelector(".kin-skill-detail-main")!.textContent!));
   const files = page.querySelector("details.kin-disclosure.kin-skill-files");
   assert.ok(files, "files sit in a disclosure with the app's chevron");
   await env.click(buttonNamed("Store", page));
@@ -612,7 +686,7 @@ test("adding: choose the bots (the one you came from ticked), see the scripts no
     ],
   );
   assert.match(sheet.textContent!, /remote: not yet/);
-  assert.match(sheet.textContent!, /It brings 8 scripts\. They run only when the bot uses the skill\./);
+  assert.match(sheet.textContent!, /It brings 8 programs\. They run only when the bot uses the skill\./);
   assert.ok(buttonNamed("Add to 1 bot", sheet));
   await click(buttonNamed("Add to 1 bot", sheet));
   const started = requests.find((r) => r.path === "/api/skills/install")!;
@@ -684,9 +758,9 @@ test("a Codex bot gets the stronger note and 'Add anyway', which sends the yes; 
   await click(addSheet().querySelector<HTMLInputElement>('input[aria-label="Dev"]'));
   assert.match(
     addSheet().textContent!,
-    /Dev uses Codex, which isn't sandboxed by Kinbot\. This skill's scripts would run with your user's access\./,
+    /Dev uses Codex, which isn't sandboxed by Kinbot\. This skill's programs would run with your user's access\./,
   );
-  assert.ok(!/It brings 8 scripts/.test(addSheet().textContent!), "the stronger note replaces the amber one");
+  assert.ok(!/It brings 8 programs/.test(addSheet().textContent!), "the stronger note replaces the amber one");
   await click(buttonNamed("Add anyway", addSheet()));
   const body = requests.find((r) => r.path === "/api/skills/install")!.body;
   assert.deepEqual(body.bots, ["atlas", "dev"]);
@@ -846,7 +920,7 @@ test("a skill that declares hooks or pre-approved tools says so on its page and 
   await env.click(cards()[0].querySelector(".kin-skill-card-open"));
   await settle(60);
   const page = document.querySelector(".kin-skill-detail")!;
-  assert.match(page.textContent!, /Has hooks/);
+  assert.match(page.textContent!, /Can run things by itself/);
   assert.match(page.textContent!, /Pre-approves tools[\s\S]*Bash, Read: it can use them without the bot asking first/);
   await env.click(buttonNamed("Store", page));
   await until(() => Boolean(cards()[0] && buttonNamed("Add", cards()[0])), "the store's grid is back");

@@ -1,6 +1,7 @@
 // (#120) The five real steps of an add, one under the other (board "Skills store · states", Adding), with the bot's
 // face reading while it learns: fetched from GitHub, checked, copying into the bot's folders, recorded in its lock, and T3
 // told. A step done draws its tick, the one running pulses, the ones waiting are quiet. No spinner: the pulse is the work.
+import { t } from "../../lib/i18n";
 import { BookOpenIcon, CheckIcon, XIcon } from "../../icons";
 import { stepsOf, type Job } from "../../lib/kinbot/skillsStore";
 import { Avatar } from "../Avatar";
@@ -30,8 +31,10 @@ export function SkillProgress({
           state={job.status === "running" ? "humming" : "happy"}
         />
         <BookOpenIcon size={16} className="kin-skill-book" aria-hidden="true" />
-        <span>{botCount > 1 ? `${botCount} bots are learning…` : `${bot.name} is learning…`}</span>
-        <span className="kin-skill-count tabular">{job.at} of 5</span>
+        <span>
+          {botCount > 1 ? t("skills.progress.many", { count: botCount }) : t("skills.progress.one", { name: bot.name })}
+        </span>
+        <span className="kin-skill-count tabular">{t("skills.progress.of", { at: job.at })}</span>
       </div>
       <ol className="kin-skill-steps">
         {steps.map((step) => (

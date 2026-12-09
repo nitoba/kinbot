@@ -4,17 +4,18 @@ import { clsx } from "clsx";
 import { SparklesIcon } from "../../icons";
 import type { ProviderSkill } from "../../lib/skillsApi";
 import { copyText } from "../../lib/t3";
+import { t } from "../../lib/i18n";
 import { toast } from "../../store";
 
 /** What stops a skill from being copied, or null when its command can be. */
-export function skillBlock(skill: Pick<ProviderSkill, "enabled" | "invocable">): "Disabled" | "Agent only" | null {
-  return !skill.enabled ? "Disabled" : !skill.invocable ? "Agent only" : null;
+export function skillBlock(skill: Pick<ProviderSkill, "enabled" | "invocable">): "disabled" | "agent-only" | null {
+  return !skill.enabled ? "disabled" : !skill.invocable ? "agent-only" : null;
 }
 
 function copyCommand(skill: ProviderSkill) {
   void copyText(`/${skill.name}`)
-    .then(() => toast("Skill command copied"))
-    .catch(() => toast("Couldn't copy skill command"));
+    .then(() => toast(t("skills.provider.copied")))
+    .catch(() => toast(t("skills.provider.copyFailed")));
 }
 
 export function SkillRow({ skill }: { skill: ProviderSkill }) {
@@ -22,7 +23,7 @@ export function SkillRow({ skill }: { skill: ProviderSkill }) {
   return (
     <div
       className={clsx("kin-skill-row", !skill.enabled && "is-off")}
-      title={`${skill.scope}${skill.cwd ? " · This Bot" : " · Global"}`}
+      title={`${skill.scope} · ${skill.cwd ? t("skills.provider.thisBot") : t("skills.provider.global")}`}
     >
       <span className="kin-skill-icon" aria-hidden="true">
         <SparklesIcon size={15} />
@@ -35,15 +36,17 @@ export function SkillRow({ skill }: { skill: ProviderSkill }) {
         {skill.description && <span className="kin-skill-desc">{skill.description}</span>}
       </div>
       {block ? (
-        <span className="kin-skill-badge">{block}</span>
+        <span className="kin-skill-badge">
+          {block === "disabled" ? t("skills.provider.disabled") : t("skills.provider.agentOnly")}
+        </span>
       ) : (
         <button
           type="button"
           className="kin-skill-copy"
-          aria-label={`Copy command for ${skill.title}`}
+          aria-label={t("skills.provider.copyFor", { name: skill.title })}
           onClick={() => copyCommand(skill)}
         >
-          Copy
+          {t("skills.provider.copy")}
         </button>
       )}
     </div>

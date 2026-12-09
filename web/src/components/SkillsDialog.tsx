@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { t } from "../lib/i18n";
 import { watchProviderData } from "../lib/providerData";
 import { parseSkills, refreshWorkspaceSkills, type ProviderSkill } from "../lib/skillsApi";
 import { useApp } from "../store";
@@ -27,10 +28,10 @@ export function SkillsDialog({ onClose, initialQuery = "" }: { onClose: () => vo
           setSkills(parseSkills(value, bot?.workspaceRoot ?? null));
           setError("");
         } catch {
-          setError("Couldn't read skills.");
+          setError(t("skills.dialog.readFailed"));
         }
       },
-      () => setError("Couldn't load provider skills."),
+      () => setError(t("skills.dialog.loadFailed")),
       bot?.mainThreadId ?? null,
     );
     return () => {
@@ -50,8 +51,7 @@ export function SkillsDialog({ onClose, initialQuery = "" }: { onClose: () => vo
         setError("");
       }
     } catch {
-      if (revision === refreshRevision.current)
-        setError("Couldn't refresh this workspace. Provider discovery needs providers:manage access.");
+      if (revision === refreshRevision.current) setError(t("skills.dialog.refreshFailed"));
     } finally {
       if (revision === refreshRevision.current) setRefreshing(false);
     }

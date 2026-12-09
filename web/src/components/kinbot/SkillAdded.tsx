@@ -2,6 +2,7 @@
 // skill landed, something to say to try it, and Undo (which removes it again) or "Open a chat". Added to several bots, each gets its row.
 import { CheckIcon, MessageCircleIcon, SparklesIcon, Undo2Icon } from "../../icons";
 import { useState } from "react";
+import { t } from "../../lib/i18n";
 import { removeInstalled, type Detail, type Job } from "../../lib/kinbot/skillsStore";
 import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
@@ -54,12 +55,14 @@ export function SkillAdded({
         </span>
         <div>
           <h3 className="kin-skill-sheet-title">
-            {one ? `${one.name} knows “${skill}” now` : `${added.length} bots know “${skill}” now`}
+            {one
+              ? t("skills.added.one", { name: one.name, skill })
+              : t("skills.added.many", { count: added.length, skill })}
           </h3>
           <p className="kin-skill-mono kin-skill-where">
             {one
               ? `${one.adopted ? "" : `bots/${added[0].slug}/`}${added[0].folders[0] ?? ".claude/skills"} · ${detail.shortSha}`
-              : `${added.length} bots · ${detail.shortSha}`}
+              : `${t("skills.added.bots", { count: added.length })} · ${detail.shortSha}`}
           </p>
         </div>
       </div>
@@ -76,29 +79,25 @@ export function SkillAdded({
         <ul className="kin-skill-outcomes is-failed">
           {failed.map((bot) => (
             <li key={bot.slug}>
-              {bots[bot.slug]?.name ?? bot.slug}: {bot.message ?? "not added"}
+              {bots[bot.slug]?.name ?? bot.slug}: {bot.message ?? t("skills.added.notAdded")}
             </li>
           ))}
         </ul>
       )}
-      {one && (
-        <p className="kin-skill-try">
-          Try: “{one.name}, use {skill} on this.”
-        </p>
-      )}
+      {one && <p className="kin-skill-try">{t("skills.added.try", { name: one.name, skill })}</p>}
       <div className="kin-skill-sheet-actions">
         <Pill variant="soft" disabled={undone === "working"} onClick={() => void undo()}>
           <Undo2Icon size={14} aria-hidden="true" />
-          Undo
+          {t("skills.undo")}
         </Pill>
         <Pill onClick={() => (one ? open(one.slug) : onClose())}>
           {one ? (
             <>
               <MessageCircleIcon size={14} aria-hidden="true" />
-              Open a chat
+              {t("skills.added.open")}
             </>
           ) : (
-            "Done"
+            t("skills.added.done")
           )}
         </Pill>
       </div>

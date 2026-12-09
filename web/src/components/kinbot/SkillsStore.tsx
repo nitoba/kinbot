@@ -3,8 +3,9 @@
 // internet it shows what the store saw last; with skills.sh down it offers "Add from a GitHub link". Results reflow with a
 // soft cross-fade, and a new answer never empties the grid first.
 import { clsx } from "clsx";
-import { CloudOffIcon, Link2Icon, SearchXIcon, ShieldCheckIcon, WifiOffIcon } from "../../icons";
+import { CheckIcon, CloudOffIcon, InfoIcon, PenLineIcon, SearchXIcon, WifiOffIcon } from "../../icons";
 import { useState } from "react";
+import { t } from "../../lib/i18n";
 import { clockOf, type Hit } from "../../lib/kinbot/skillsStore";
 import { useSkillsSearch } from "../../lib/kinbot/useSkillsSearch";
 import { Pill } from "../ui";
@@ -13,16 +14,18 @@ import { Segmented } from "./Segmented";
 import { Skeleton } from "./Shimmer";
 import { SkillCard } from "./SkillCard";
 
-export const CATEGORIES = [
-  ["", "All"],
-  ["documents", "Documents"],
-  ["spreadsheets", "Spreadsheets"],
-  ["email", "Email"],
-  ["web", "Web"],
-  ["code", "Code"],
-  ["design", "Design"],
-  ["finance", "Finance"],
-] as const;
+/** The store's categories: the id skills.sh knows, and the person's word for it. */
+export const categories = () =>
+  [
+    ["", t("skills.category.all")],
+    ["documents", t("skills.category.documents")],
+    ["spreadsheets", t("skills.category.spreadsheets")],
+    ["email", t("skills.category.email")],
+    ["web", t("skills.category.web")],
+    ["code", t("skills.category.code")],
+    ["design", t("skills.category.design")],
+    ["finance", t("skills.category.finance")],
+  ] as const;
 
 export function SkillsStore({
   botName,
@@ -49,24 +52,24 @@ export function SkillsStore({
     <div className="kin-skill-store">
       <div className="kin-skill-bar">
         <SearchField
-          label="Search skills"
-          placeholder="Search skills: pdf, invoices, spreadsheets…"
+          label={t("skills.store.search")}
+          placeholder={t("skills.store.searchPlaceholder")}
           value={query}
           onChange={setQuery}
         />
         <Segmented
-          label="Which skills"
+          label={t("skills.store.which")}
           className="kin-skill-tabs"
           items={[
-            { id: "popular", label: "Popular" },
-            { id: "official", label: "Official" },
+            { id: "popular", label: t("skills.store.popular") },
+            { id: "official", label: t("skills.store.official") },
           ]}
           value={tab}
           onChange={setTab}
         />
       </div>
-      <div className="kin-skill-chips" role="group" aria-label="Category">
-        {CATEGORIES.map(([id, label]) => (
+      <div className="kin-skill-chips" role="group" aria-label={t("skills.store.category")}>
+        {categories().map(([id, label]) => (
           <button
             key={id}
             type="button"
@@ -74,6 +77,7 @@ export function SkillsStore({
             aria-pressed={category === id}
             onClick={() => setCategory(id)}
           >
+            {category === id && <CheckIcon size={14} aria-hidden="true" />}
             {label}
           </button>
         ))}
@@ -82,30 +86,30 @@ export function SkillsStore({
       {offline && (
         <p className="kin-skill-banner" role="status">
           <WifiOffIcon size={14} aria-hidden="true" />
-          Offline · showing the store from {clockOf(search.stale!.at)}. Adding needs a connection.
+          {t("skills.store.offlineStale", { time: clockOf(search.stale!.at) })}
         </p>
       )}
       {down && (
         <div className="kin-skill-banner is-warn" role="alert">
           <CloudOffIcon size={14} aria-hidden="true" />
-          <span>skills.sh isn't answering. Try again, or add from a GitHub link.</span>
+          <span>{t("skills.store.down")}</span>
           <span className="kin-skill-banner-actions">
             <Pill variant="soft" onClick={search.retry}>
-              Try again
+              {t("skills.tryAgain")}
             </Pill>
-            <Pill onClick={onLink}>Add from a link</Pill>
+            <Pill onClick={onLink}>{t("skills.store.addByLinkShort")}</Pill>
           </span>
         </div>
       )}
       {search.status === "failed" && search.failure === "offline" && (
         <p className="kin-skill-banner" role="status">
           <WifiOffIcon size={14} aria-hidden="true" />
-          Offline, and the store has nothing saved yet. Installed skills keep working.
+          {t("skills.store.offlineEmpty")}
         </p>
       )}
 
       {search.status === "loading" && (
-        <div className="kin-skill-grid shimmer-container" aria-busy="true" aria-label="Loading skills">
+        <div className="kin-skill-grid shimmer-container" aria-busy="true" aria-label={t("skills.store.loading")}>
           {[0, 1, 2, 3, 4, 5].map((card) => (
             <Skeleton key={card} width="100%" height={150} radius={12} />
           ))}
@@ -129,26 +133,28 @@ export function SkillsStore({
       {search.status === "ready" && search.hits.length === 0 && (
         <div className="kin-skill-none" role="status">
           <SearchXIcon size={20} aria-hidden="true" />
-          <strong>{query.trim() ? `No skills for “${query.trim()}”` : "No skills here yet"}</strong>
-          <span>Try fewer words, or add one from a GitHub link.</span>
+          <strong>
+            {query.trim() ? t("skills.store.noneFor", { query: query.trim() }) : t("skills.store.noneYet")}
+          </strong>
+          <span>{t("skills.store.noneHint")}</span>
           <Pill variant="soft" onClick={onLink}>
-            Add from a GitHub link
+            {t("skills.store.addByLink")}
           </Pill>
         </div>
       )}
 
       <div className="kin-skill-foot">
         <span className="kin-skill-foot-note">
-          <ShieldCheckIcon size={13} aria-hidden="true" />
-          From skills.sh, pinned to a commit. Nothing runs when you add a skill.
+          <InfoIcon size={14} aria-hidden="true" />
+          {t("skills.store.note")}
         </span>
         <button type="button" className="kin-skill-link" onClick={onLink}>
-          <Link2Icon size={13} aria-hidden="true" />
-          Add from a GitHub link
+          <PenLineIcon size={14} aria-hidden="true" />
+          {t("skills.store.addByLink")}
         </button>
       </div>
       <span className="kin-skill-sr" aria-live="polite">
-        {search.status === "ready" ? `${search.hits.length} skills for ${botName}` : ""}
+        {search.status === "ready" ? t("skills.store.count", { count: search.hits.length, name: botName }) : ""}
       </span>
     </div>
   );

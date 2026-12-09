@@ -1,9 +1,11 @@
-// (#120) One skill in the store's grid (board "Skills store · Store"): its mark, name, where it is from, what it does
-// in a line or two, how many people added it, whether it runs scripts, and Add (or Added). Cards rise in with a 30 ms
-// stagger and lift 2 px on hover (skills.css); the index sets the stagger.
+// (#120) One skill in the store's grid (board "Skills store · Store", redrawn as "33 · Skills" in #210): its mark in the colour of
+// its subject, its name, whether it is official or from the community, what it does in a line or two (the author's words,
+// plain text), then how many people added it or that it runs programs, and Add (or Added). Where it is from is small, in the
+// card's name for a screen reader and on hover. Cards rise in with a 30 ms stagger and lift 2 px on hover (skills.css).
 import { clsx } from "clsx";
-import { BadgeCheckIcon, CheckIcon, DownloadIcon, PlusIcon, TerminalIcon } from "../../icons";
-import { compactInstalls, type Hit } from "../../lib/kinbot/skillsStore";
+import { BadgeCheckIcon, CheckIcon, PlusIcon, TerminalIcon } from "../../icons";
+import { t } from "../../lib/i18n";
+import { compactInstalls, iconKey, type Hit } from "../../lib/kinbot/skillsStore";
 import { SkillIcon } from "./SkillIcon";
 
 export function SkillCard({
@@ -26,44 +28,49 @@ export function SkillCard({
   return (
     <article
       className={clsx("kin-skill-card", added && "is-added")}
+      data-subject={iconKey(hit.skill)}
       style={{ "--i": Math.min(index, 12) } as React.CSSProperties}
     >
       <button
         type="button"
         className="kin-skill-card-open"
         onClick={onOpen}
-        aria-label={`${hit.skill}, from ${hit.repo}. See details`}
+        title={hit.repo}
+        aria-label={t("skills.card.open", { name: hit.skill, repo: hit.repo })}
       >
         <span className="kin-skill-card-head">
           <SkillIcon name={hit.skill} />
           <span className="kin-skill-card-title">
             <span className="kin-skill-card-name">{hit.skill}</span>
-            <span className="kin-skill-card-source">{hit.repo}</span>
+            {hit.official ? (
+              <span className="kin-skill-official">
+                <BadgeCheckIcon size={13} aria-hidden="true" />
+                {t("skills.official")}
+              </span>
+            ) : (
+              <span className="kin-skill-card-source">{t("skills.community")}</span>
+            )}
           </span>
-          {hit.official && (
-            <span className="kin-skill-official">
-              <BadgeCheckIcon size={12} aria-hidden="true" />
-              Official
-            </span>
-          )}
         </span>
-        <span className="kin-skill-card-desc">{hit.description ?? ""}</span>
+        <span className="kin-skill-card-desc" dir="auto">
+          {hit.description ?? ""}
+        </span>
       </button>
       <span className="kin-skill-card-foot">
-        <span className="kin-skill-meta">
-          <DownloadIcon size={12} aria-hidden="true" />
-          {compactInstalls(hit.installs)} installs
-        </span>
-        {hit.scripts !== null && hit.scripts > 0 && (
+        {hit.scripts !== null && hit.scripts > 0 ? (
           <span className="kin-skill-runs">
-            <TerminalIcon size={12} aria-hidden="true" />
-            Runs scripts
+            <TerminalIcon size={13} aria-hidden="true" />
+            {t("skills.card.runs")}
+          </span>
+        ) : (
+          <span className="kin-skill-meta">
+            {hit.installs > 0 ? t("skills.card.installs", { count: compactInstalls(hit.installs) }) : ""}
           </span>
         )}
         {added ? (
           <span className="kin-skill-added" role="status">
-            <CheckIcon size={13} aria-hidden="true" />
-            Added
+            <CheckIcon size={14} aria-hidden="true" />
+            {t("skills.card.added")}
           </span>
         ) : (
           <button
@@ -71,10 +78,10 @@ export function SkillCard({
             className="kin-skill-add"
             disabled={!canAdd}
             onClick={onAdd}
-            aria-label={`Add ${hit.skill}`}
+            aria-label={t("skills.card.addNamed", { name: hit.skill })}
           >
-            <PlusIcon size={13} aria-hidden="true" />
-            Add
+            <PlusIcon size={14} aria-hidden="true" />
+            {t("skills.card.add")}
           </button>
         )}
       </span>

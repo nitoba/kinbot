@@ -3,8 +3,9 @@
 // folder to open) and from the AI provider (what T3 reports, with Copy). Remove slides the row out and leaves Undo in its
 // place for five seconds; only when they are up is the skill really taken out.
 import { clsx } from "clsx";
-import { HandIcon, Link2Icon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "../../icons";
+import { HandIcon, InfoIcon, PenLineIcon, RefreshCwIcon, ShieldAlertIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../lib/i18n";
 import { removeInstalled, type InstalledSkill, type SkillUpdate } from "../../lib/kinbot/skillsStore";
 import type { ProviderSkill } from "../../lib/skillsApi";
 import { copyText } from "../../lib/t3";
@@ -72,7 +73,7 @@ export function SkillsInstalled({
     window.clearTimeout(timers.current.get(name));
     timers.current.delete(name);
     pending.current.delete(name);
-    void removeInstalled(slug, name).then(onRemoved, () => toast(`Couldn't remove ${name}`));
+    void removeInstalled(slug, name).then(onRemoved, () => toast(t("skills.installed.removeFailed", { name })));
   };
   // Closing the dialog doesn't leave a removal half done: what was waiting for its five seconds is taken out now.
   const flush = useRef(finish);
@@ -113,9 +114,9 @@ export function SkillsInstalled({
     if (leaving[skill.name] === "undo") {
       return (
         <div key={skill.name} className="kin-skill-row kin-skill-undo" role="status">
-          <span>Removed “{skill.name}”.</span>
+          <span>{t("skills.installed.removed", { name: skill.name })}</span>
           <Pill variant="soft" onClick={() => undo(skill.name)}>
-            Undo
+            {t("skills.undo")}
           </Pill>
         </div>
       );
@@ -136,6 +137,11 @@ export function SkillsInstalled({
         )}
         <div className="kin-skill-text">
           <span className="kin-skill-name">{skill.name}</span>
+          {skill.description && (
+            <span className="kin-skill-desc" dir="auto">
+              {skill.description}
+            </span>
+          )}
           <span className="kin-skill-mono kin-skill-sub">
             {skill.origin === "store"
               ? `${skill.repo ?? ""}${skill.commit ? ` · ${skill.commit.slice(0, 7)}` : ""}`
@@ -144,17 +150,17 @@ export function SkillsInstalled({
         </div>
         {skill.origin === "hand" ? (
           <>
-            <span className="kin-skill-badge">Added by hand</span>
+            <span className="kin-skill-badge">{t("skills.installed.byHand")}</span>
             <Pill
               variant="soft"
               onClick={() =>
                 void copyText(skill.folders[0] ?? "").then(
-                  () => toast("Folder path copied"),
-                  () => toast("Couldn't copy"),
+                  () => toast(t("skills.installed.pathCopied")),
+                  () => toast(t("skills.installed.copyFailed")),
                 )
               }
             >
-              Copy path
+              {t("skills.installed.copyPath")}
             </Pill>
           </>
         ) : (
@@ -162,27 +168,29 @@ export function SkillsInstalled({
             {skill.bypassesNever && (
               <span
                 className="kin-skill-badge is-warn is-never"
-                title={`It pre-approves ${skill.allowedTools}, which goes around this bot's "Never" rule. Remove it to keep the rule whole.`}
+                title={t("skills.installed.neverTitle", { tools: skill.allowedTools ?? "" })}
               >
                 <ShieldAlertIcon size={12} aria-hidden="true" />
-                Goes around a Never rule
+                {t("skills.installed.never")}
               </span>
             )}
-            {update && <span className="kin-skill-badge is-ok kin-skill-pulse">Update available</span>}
-            {skill.modified && <span className="kin-skill-badge is-warn">Changed here</span>}
-            {update && <Pill onClick={() => onUpdate(skill, update)}>Update</Pill>}
+            {update && (
+              <span className="kin-skill-badge is-ok kin-skill-pulse">{t("skills.installed.updateAvailable")}</span>
+            )}
+            {skill.modified && <span className="kin-skill-badge is-warn">{t("skills.installed.changedHere")}</span>}
+            {update && <Pill onClick={() => onUpdate(skill, update)}>{t("skills.update")}</Pill>}
             {skill.modified && !update && (
               <Pill variant="soft" onClick={() => onChanges(skill)}>
-                See changes
+                {t("skills.installed.seeChanges")}
               </Pill>
             )}
             <button
               type="button"
               className="kin-skill-remove"
               onClick={() => remove(skill.name)}
-              aria-label={`Remove ${skill.name}`}
+              aria-label={t("skills.installed.removeNamed", { name: skill.name })}
             >
-              Remove
+              {t("skills.installed.remove")}
             </button>
           </>
         )}
@@ -194,21 +202,21 @@ export function SkillsInstalled({
     <div className="kin-skill-installed">
       <div className="kin-skill-bar">
         <SearchField
-          label="Find in skills"
-          placeholder={`Find in ${botName}'s skills`}
+          label={t("skills.installed.find")}
+          placeholder={t("skills.installed.findIn", { name: botName })}
           value={query}
           onChange={onQuery}
         />
       </div>
       <div className="kin-skill-strip">
         <span className="kin-skill-foot-note">
-          <ShieldCheckIcon size={13} aria-hidden="true" />
-          From skills.sh, pinned to a commit. Nothing runs when you add a skill.
+          <InfoIcon size={14} aria-hidden="true" />
+          {t("skills.store.note")}
         </span>
         {!remote && (
           <button type="button" className="kin-skill-link" onClick={onLink}>
-            <Link2Icon size={13} aria-hidden="true" />
-            Add from a GitHub link
+            <PenLineIcon size={14} aria-hidden="true" />
+            {t("skills.store.addByLink")}
           </button>
         )}
       </div>
@@ -217,7 +225,7 @@ export function SkillsInstalled({
           <p role="alert" className="kin-skill-error">
             <span>{error}</span>
             <Pill variant="soft" onClick={onRetry}>
-              Retry
+              {t("skills.retry")}
             </Pill>
           </p>
         )}
@@ -228,10 +236,10 @@ export function SkillsInstalled({
             ))}
           </div>
         )}
-        {store.length > 0 && <Group title="From the store">{store.map(row)}</Group>}
-        {hand.length > 0 && <Group title="Added by hand">{hand.map(row)}</Group>}
+        {store.length > 0 && <Group title={t("skills.installed.fromStore")}>{store.map(row)}</Group>}
+        {hand.length > 0 && <Group title={t("skills.installed.byHandGroup")}>{hand.map(row)}</Group>}
         {fromProvider.length > 0 && (
-          <Group title="From the AI provider">
+          <Group title={t("skills.installed.fromProvider")}>
             {fromProvider.map((skill) => (
               <SkillRow key={skill.key} skill={skill} />
             ))}
@@ -241,12 +249,12 @@ export function SkillsInstalled({
           provider !== null &&
           store.length + hand.length + fromProvider.length === 0 &&
           !error && (
-            <p className="kin-skill-empty">No skills{query ? " match your search" : " reported for this workspace"}.</p>
+            <p className="kin-skill-empty">{query ? t("skills.installed.noMatch") : t("skills.installed.empty")}</p>
           )}
       </div>
       {onRefresh && !remote && (
         <div className="kin-skill-foot">
-          <span className="kin-skill-foot-note">Workspace skills appear when T3 has a snapshot for this bot.</span>
+          <span className="kin-skill-foot-note">{t("skills.installed.snapshotNote")}</span>
           <Pill
             variant="soft"
             className="kin-skill-refresh"
@@ -255,7 +263,7 @@ export function SkillsInstalled({
             onClick={onRefresh}
           >
             <RefreshCwIcon size={13} aria-hidden="true" />
-            {refreshing ? "Refreshing workspace skills…" : "Refresh workspace skills"}
+            {refreshing ? t("skills.installed.refreshing") : t("skills.installed.refresh")}
           </Pill>
         </div>
       )}

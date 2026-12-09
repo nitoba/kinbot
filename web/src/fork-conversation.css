@@ -116,6 +116,18 @@
   }
 }
 
+/* The dev server chip's dot breathes while the server runs; reduced motion keeps it still. */
+@keyframes kin-dev-dot {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-dev-chip .kin-dev-dot {
+    animation: kin-dev-dot 1.8s ease-in-out infinite;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .kin-swap,
   .kin-chip,

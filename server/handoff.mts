@@ -14,7 +14,7 @@ export function createHandoffService({
   getBot,
   saveBot,
   localEnvironmentId,
-  assertMove,
+  afterMove,
   commitLocalBot = commitBotState,
   now = () => new Date().toISOString(),
 }: {
@@ -22,8 +22,8 @@ export function createHandoffService({
   getBot: (slug: string) => Promise<Bot | null>;
   saveBot: (slug: string, patch: BotPatch) => Promise<Bot>;
   localEnvironmentId: () => Promise<string | null | undefined>;
-  /** fork: refuses (throws) a move of this bot to another machine, before anything is changed there (server/fork-remote-access.mts). */
-  assertMove?: (bot: Bot) => void | Promise<void>;
+  /** fork: runs once a bot's main thread has moved and its placement is saved (its access level is applied on the machine it is on now). */
+  afterMove?: (bot: Bot) => void | Promise<void>;
   commitLocalBot?: (dir: string, message?: string) => Promise<boolean>;
   now?: () => string;
 }) {
@@ -55,11 +55,6 @@ export function createHandoffService({
     const localId = await localEnvironmentId().catch(() => null);
     const sourceEnv = input.sourceEnvironmentId || (bot?.activeEnvironmentId ?? bot?.environmentId) || "local";
     const isSourceLocal = sourceEnv === "local" || (Boolean(localId) && sourceEnv === localId);
-    // fork: a bot's access level only reaches this machine's T3, so a bot with a level of its own doesn't move to another one.
-    // This runs first: nothing is committed or moved when it refuses.
-    const targetIsLocal = input.targetEnvironmentId === "local" || (Boolean(localId) && input.targetEnvironmentId === localId);
-    if (bot && !targetIsLocal) await assertMove?.(bot);
-
     // Ensure non-adopted local Bot workspaces are clean Git repos with >=1 commit so T3's HandoffGit succeeds.
     if (bot && !bot.adopted && isSourceLocal && bot.workspaceRoot) {
       await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`).catch(() => {});
@@ -82,6 +77,7 @@ export function createHandoffService({
         at: now(),
       });
       const updated = await saveBot(bot.slug, patch);
+      await afterMove?.(updated);
       return { handoff, bot: updated };
     }
     return { handoff };

@@ -190,7 +190,7 @@ import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
-import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
+import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./fork-remote-access.mts"; // fork
 import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, writeBotWorktrees, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, denyOwnerMemoryInSettings, hooksOffInSettings, ownerMemoryDirs, ownerToolShapes } from "./fork-owner-memory.mts"; // fork (#111, #116)
 import { ownerToolShapesNow, writeMemoryOffFiles } from "./fork-owner-memory-files.mts"; // fork (#116)
@@ -2006,19 +2006,26 @@ const botTools = createBotTools({
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
+// fork: this machine's T3 client, or the one of another machine from the environment pool (its connection is bounded, like the local one)
+const accessClient = (environmentId?: string) => (environmentId ? environmentPool.connect(environmentId) : t3rpc());
 // fork: the access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
 const accessReconciler = createAccessReconciler({
   store: accessLevels,
   bots: listBots,
   settings: settingsOrDefaults,
-  threads: () => shellThreads(false),
-  thread: async (threadId, options) => (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null, // fork: the client's own per-call deadline drops the pending entry
+  // fork: a bot's threads are read and written on the machine it runs on, through the environment pool; no id means this machine's T3
+  threads: (environmentId) => shellThreads(false, environmentId ?? "local"),
+  thread: async (threadId, options) => (await (await accessClient(options.environmentId)).call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null, // fork: the client's own per-call deadline drops the pending entry
   rooms,
-  dispatch: async (command, options) => (await t3rpc()).dispatch(command, options), // fork: same
+  dispatch: async (command, options) => (await accessClient(options.environmentId)).dispatch(command, options), // fork: same
   pending: accessPending,
   onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
   log: (line) => console.log(line),
-  isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); }, // fork
+  environmentOf: async (slug) => { // fork: the other machine a bot runs on, or undefined for this one
+    const bot = await getBot(slug).catch(() => null);
+    const localId = await localEnvironmentId().catch(() => null);
+    return bot && isRemoteBot(bot, localId) ? activeEnvironmentOf(bot, localId) : undefined;
+  },
   rules: (slug) => approvalRules.get(slug), // fork: a Never rule keeps the bot's threads where T3 asks (#62)
   chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // fork (#71): a new chat starts on the bot's default model
 });
@@ -2843,14 +2850,11 @@ const server = http.createServer(async (req, res) => {
         // fork: every bot's threads follow the saved level or the default, explicit levels too. Applied on every save, changed
         // or not: a save is also the user's way to retry a reconcile that failed.
         void accessReconciler.reconcileAll();
-        // fork: the reconciler only reaches this machine's T3, so bots on other machines keep the old default; say so in the reply
-        const remoteAccessWarning = globalRuntimeMode(current) === globalRuntimeMode(next) ? null
-          : remoteDefaultWarning(await listBots().catch(() => []), await localEnvironmentId().catch(() => null), current, next);
         if (!next.beta.projects) projectRoutes.closeStreams();
         if (next.beta.settleBotThreads && !current.beta.settleBotThreads) settleBots();
         if (next.beta.profiles !== current.beta.profiles) await syncProfileGateways();
         if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects) await refreshAllAgentsMd();
-        return send(res, 200, remoteAccessWarning ? { ...next, remoteAccessWarning } : next);
+        return send(res, 200, next);
       });
     }
     if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
@@ -3067,7 +3071,8 @@ const handoffService = createHandoffService({
   getBot,
   saveBot,
   localEnvironmentId,
-  assertMove: async (bot) => assertRemoteAllowed(bot, await settingsOrDefaults()), // fork: a level stays on this machine
+  // fork: a bot that was moved to another machine has its level applied there, in its own queue; a machine that doesn't answer leaves it pending
+  afterMove: (bot) => { void accessReconciler.reapply(bot.slug).catch((error) => console.log(`[access] ${bot.slug} after its move: ${error?.message ?? error}`)); },
 });
 async function handleClusterApplied(rel: string, write: () => Promise<boolean>) {
   if (rel === ".botapp/projects.json") return projects.reload(write);
@@ -3112,8 +3117,6 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
   const prevLabel = allMachines.find((m) => m.environmentId === prevEnvId)?.label ?? prevEnvId;
   const settings = await settingsOrDefaults();
   const modelSelection = bot.model ?? settings.defaultModel ?? { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };
-  // fork: a move to another machine needs a bot whose level the default gives (409 otherwise); failing back here is fine
-  if (!target.local && target.environmentId !== localId) assertRemoteAllowed(bot, settings);
   const runtimeMode = runtimeModeFor(bot, settings);
   const targetAdapter = environmentPool.adapter(target.local ? "local" : target.environmentId);
   await ensureBotGitRepo(bot.workspaceRoot).catch(() => {});
@@ -3145,6 +3148,7 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     },
     saveBot,
   });
+  void accessReconciler.reapply(slug).catch((error) => console.log(`[access] ${slug} after its failover: ${error?.message ?? error}`)); // fork: its level (and rules) follow it to the machine it is on now
   recordAudit({ action: "bot.failover", botSlug: slug, threadId: result.threadId, target: target.environmentId, details: { previousEnvironmentId: prevEnvId } });
   // Push updated placementEpoch to online cluster peers immediately.
   void nodeSync.syncAll().catch(() => {});

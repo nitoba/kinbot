@@ -1,5 +1,6 @@
 // The Projects board in the browser: one snapshot, then a live stream of every change made by
 // the user (on any device) or by a Bot. Saves are sent to the gateway and confirmed by the stream.
+import { fmt, t } from "./i18n.ts";
 import { create } from "zustand";
 
 export const KINDS = ["project", "task", "machine", "service", "repo", "note", "link"] as const;
@@ -248,14 +249,14 @@ export function dueLabel(due: string | undefined, now = new Date()) {
 
 export function timeAgo(iso: string, now = Date.now()) {
   const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (seconds < 45) return "just now";
+  if (seconds < 45) return t("time.justNow");
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return t("time.minAgo", { n: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t("time.hAgo", { n: hours });
   const days = Math.round(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return new Date(iso).toLocaleDateString([], { month: "short", day: "numeric" });
+  if (days < 7) return t("time.dAgo", { n: days });
+  return fmt.date(new Date(iso), "monthDay");
 }
 
 export function activityText(entry: Activity) {

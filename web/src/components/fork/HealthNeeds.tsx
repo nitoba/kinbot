@@ -1,6 +1,7 @@
 // fork: what the Health page has put on the Needs you page (issue #70): one card for each size or amount of memory that is
 // past its limit, with the same one button its row has, and a way to the page. Derived from the report, never stored, and
 // counted toward Needs you like the budget's cards (BudgetNeeds.tsx).
+import { t } from "../../lib/i18n";
 import { HeartPulse, TriangleAlert } from "lucide-react";
 import { useHealthNeeds } from "../../lib/fork/health";
 import { openHealth } from "../../store";
@@ -11,7 +12,7 @@ export function HealthNeeds() {
   const needs = useHealthNeeds();
   if (!needs.length) return null;
   return (
-    <ul aria-label="Space and memory" className="flex flex-col gap-2 px-1 pt-2 pb-1">
+    <ul aria-label={t("needs.health.label")} className="flex flex-col gap-2 px-1 pt-2 pb-1">
       {needs.map((check) => (
         <li
           key={check.id}
@@ -38,7 +39,7 @@ export function HealthNeeds() {
               )}
               <Pill variant="ghost" onClick={openHealth}>
                 <HeartPulse size={14} aria-hidden="true" />
-                Open Health
+                {t("needs.health.open")}
               </Pill>
             </div>
           </div>

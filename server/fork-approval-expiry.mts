@@ -2,6 +2,7 @@
 // silent until it does: when a thread's pending request carries `expiresAt`, one push goes out EXPIRY_WARN_MS before it (at once, if
 // less than that is left) and says how long is left. It replaces the "waiting" notice of the same request (same tag), so the phone
 // shows one notice, and an answered or archived request cancels it. One warning per request, however often T3 repeats the event.
+import { tr } from "./owner-language.mts";
 import { EXPIRY_WARN_MS, parseExpiry, warnDelay } from "../shared/fork-approval-expiry.mts";
 import type { PushPayload } from "./push.mts";
 import { waitingTag } from "./push.mts";
@@ -58,7 +59,7 @@ export function createExpiryWarner({
     const minutes = Math.max(1, Math.ceil(left / 60_000));
     await send({
       title: mine.name,
-      body: `Waiting for you. Expires in ${minutes} min.`,
+      body: tr("push.expires", { minutes }),
       tag: waitingTag(mine.slug, thread.id),
       url: `/?bot=${encodeURIComponent(mine.slug)}&thread=${encodeURIComponent(thread.id)}`,
       bot: mine.slug,

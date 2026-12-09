@@ -1,6 +1,7 @@
 // fork: the bodies of the onboarding's steps ("09 · Onboarding"), one per step; step 3 is OnboardingFirstBot.tsx. Each draws
 // what the step needs from what is true now (`useStep().live`) and puts its footer under it. Nothing here keeps a fact of its
 // own: connected, installed and notifying are read live, and a click goes through the page's `next`, `skip` and `send`.
+import { t } from "../../lib/i18n";
 import { Check, Download, Info, MessageCircle, Minus, Server, ServerOff, Smartphone } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useInstall } from "../../lib/fork/install";
@@ -12,7 +13,6 @@ import { openHome, select, useApp } from "../../store";
 import { modelDisplayName } from "../ModelPicker";
 import { Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
-import { FIREFOX_NOTE } from "./InstallApp";
 import { NotificationsStep } from "./NotificationsStep";
 import { Card, StepFrame, useStep } from "./OnboardingParts";
 import { ProvidersList } from "./ProvidersList";
@@ -67,7 +67,7 @@ export function T3Step() {
   return (
     <StepFrame
       step="t3"
-      footer={{ primary: { label: "Continue", onClick: () => step.next("t3"), disabled: t3 !== "open" } }}
+      footer={{ primary: { label: t("onboarding.continue"), onClick: () => step.next("t3"), disabled: t3 !== "open" } }}
     >
       {t3 === "connecting" && (
         <Card tone="busy" aria-busy="true" data-t3="connecting">
@@ -75,13 +75,13 @@ export function T3Step() {
             <Server size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">Connecting to T3 Code…</p>
-            <p className="kin-ob-card-text">This takes a few seconds the first time.</p>
+            <p className="kin-ob-card-title">{t("onboarding.t3.connecting")}</p>
+            <p className="kin-ob-card-text">{t("onboarding.t3.connectingText")}</p>
             <div className="shimmer-container kin-ob-shimmer" aria-hidden="true">
               <Skeleton width="55%" height={8} />
             </div>
           </div>
-          <span className="kin-ob-chip">Checking</span>
+          <span className="kin-ob-chip">{t("onboarding.t3.checking")}</span>
         </Card>
       )}
       {t3 === "open" && (
@@ -90,11 +90,11 @@ export function T3Step() {
             <Check size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">T3 Code is connected</p>
+            <p className="kin-ob-card-title">{t("onboarding.t3.connected")}</p>
             <p className="kin-ob-card-text">{t3Line(version)}</p>
           </div>
           <span className="kin-ob-chip" data-tone="good">
-            Connected
+            {t("onboarding.t3.chip")}
           </span>
         </Card>
       )}
@@ -105,26 +105,23 @@ export function T3Step() {
               <ServerOff size={18} aria-hidden="true" />
             </span>
             <div className="kin-ob-card-main">
-              <p className="kin-ob-card-title">T3 Code isn't answering</p>
-              <p className="kin-ob-card-text">
-                It may still be starting, or it stopped. Try again in a moment. If it keeps failing, restart this
-                computer; T3 Code starts with it.
-              </p>
+              <p className="kin-ob-card-title">{t("onboarding.t3.down")}</p>
+              <p className="kin-ob-card-text">{t("onboarding.t3.downText")}</p>
             </div>
           </Card>
           <div className="kin-ob-actions">
             <Pill className="kin-ob-light" loading={asking} onClick={ask}>
-              {asking ? "Checking…" : "Try again"}
+              {asking ? t("onboarding.t3.checkingNow") : t("onboarding.t3.tryAgain")}
             </Pill>
             <details className="kin-disclosure kin-ob-details">
-              <summary>Details for technical help</summary>
-              <p>T3 Code runs as a background service. To restart it, run this in a terminal:</p>
+              <summary>{t("onboarding.t3.details")}</summary>
+              <p>{t("onboarding.t3.restart")}</p>
               <code>{RESTART}</code>
               <p>
-                If the service is missing, <code>t3 service install</code> sets it up again.
+                {t("onboarding.t3.missing")} <code>t3 service install</code> {t("onboarding.t3.missingAfter")}
               </p>
             </details>
-            <span className="kin-ob-quiet">Checking again in {seconds} s</span>
+            <span className="kin-ob-quiet">{t("onboarding.t3.again", { seconds })}</span>
           </div>
         </>
       )}
@@ -154,18 +151,27 @@ export function ProvidersStep() {
       footer={{
         back: true,
         secondary: {
-          label: "Skip this step",
-          onClick: () => step.skip("providers", "But your first bot will need one."),
+          label: t("onboarding.providers.skip"),
+          onClick: () => step.skip("providers", t("onboarding.providers.skipNote")),
         },
-        note: count > 0 ? <span data-tone="good">{count} connected</span> : "Connect one to continue",
-        primary: { label: "Continue", onClick: () => step.next("providers"), disabled: !providersKnown || count === 0 },
+        note:
+          count > 0 ? (
+            <span data-tone="good">{t("onboarding.providers.connectedNote", { count })}</span>
+          ) : (
+            t("onboarding.providers.connectOne")
+          ),
+        primary: {
+          label: t("onboarding.continue"),
+          onClick: () => step.next("providers"),
+          disabled: !providersKnown || count === 0,
+        },
       }}
     >
       <div className="kin-ob-list" onPointerOver={over} onPointerLeave={() => (row.current = -1)}>
         <ProvidersList guide />
       </div>
       <p className="kin-ob-hint">
-        <Info size={14} aria-hidden="true" /> No AI account yet? Claude Pro or ChatGPT Plus is the easiest start.
+        <Info size={14} aria-hidden="true" /> {t("onboarding.providers.hint")}
       </p>
     </StepFrame>
   );
@@ -173,11 +179,7 @@ export function ProvidersStep() {
 
 // ---------- 4 · The app ----------
 
-const BULLETS = [
-  "Its own window, away from browser tabs",
-  "Notifications even with the browser closed",
-  "Updates itself",
-];
+const bullets = () => [t("onboarding.app.b1"), t("onboarding.app.b2"), t("onboarding.app.b3")];
 
 /** An iPhone or an Android phone has no install button to press: it says how to add the app by hand. */
 const onPhone = () => /iPhone|iPad|Android/i.test(navigator.userAgent);
@@ -208,15 +210,15 @@ export function AppStep() {
   const primary =
     kind === "ready" && !settled
       ? {
-          label: "Not now",
-          onClick: () => step.skip("app", "You can install it anytime from the sidebar."),
+          label: t("onboarding.app.notNow"),
+          onClick: () => step.skip("app", t("onboarding.app.later")),
           quiet: true,
         }
       : kind === "firefox"
-        ? { label: "Skip this step", onClick: () => step.skip("app"), quiet: true }
+        ? { label: t("onboarding.providers.skip"), onClick: () => step.skip("app"), quiet: true }
         : settled || phone
-          ? { label: "Continue", onClick: () => step.next("app") }
-          : { label: "Continue", onClick: () => step.skip("app") };
+          ? { label: t("onboarding.continue"), onClick: () => step.next("app") }
+          : { label: t("onboarding.continue"), onClick: () => step.skip("app") };
   return (
     <StepFrame step="app" footer={{ back: true, primary }}>
       {settled && (
@@ -225,11 +227,11 @@ export function AppStep() {
             <Check size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">Kinbot is installed</p>
-            <p className="kin-ob-card-text">You're using the app now. This step completes on its own.</p>
+            <p className="kin-ob-card-title">{t("onboarding.app.installed")}</p>
+            <p className="kin-ob-card-text">{t("onboarding.app.installedText")}</p>
           </div>
           <span className="kin-ob-chip" data-tone="good">
-            Installed
+            {t("onboarding.app.installedChip")}
           </span>
         </Card>
       )}
@@ -241,7 +243,7 @@ export function AppStep() {
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">Kinbot</p>
             <ul className="kin-ob-bullets">
-              {BULLETS.map((line) => (
+              {bullets().map((line) => (
                 <li key={line}>
                   <Check size={13} aria-hidden="true" /> {line}
                 </li>
@@ -255,15 +257,19 @@ export function AppStep() {
             onClick={() => void press()}
           >
             <Download size={14} aria-hidden="true" />
-            {progress === "asking" ? "Waiting for your browser…" : progress === "accepted" ? "Installing…" : "Install"}
+            {progress === "asking"
+              ? t("onboarding.app.waiting")
+              : progress === "accepted"
+                ? t("onboarding.app.installing")
+                : t("onboarding.app.install")}
           </Pill>
         </Card>
       )}
       {!settled && kind === "firefox" && (
         <Card tone="warn" data-app="firefox">
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">Firefox can't install apps on Linux</p>
-            <p className="kin-ob-card-text">{FIREFOX_NOTE.replace(/^Firefox can't install apps on Linux\. /, "")}</p>
+            <p className="kin-ob-card-title">{t("onboarding.app.firefox")}</p>
+            <p className="kin-ob-card-text">{t("onboarding.app.firefoxText")}</p>
           </div>
         </Card>
       )}
@@ -273,20 +279,16 @@ export function AppStep() {
             <Smartphone size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">Add Kinbot to your Home Screen</p>
-            <p className="kin-ob-card-text">
-              iPhone: tap Share, then Add to Home Screen. Android: tap the menu ⋮, then Install app.
-            </p>
+            <p className="kin-ob-card-title">{t("onboarding.app.phone")}</p>
+            <p className="kin-ob-card-text">{t("onboarding.app.phoneText")}</p>
           </div>
         </Card>
       )}
       {!settled && kind === "none" && !phone && (
         <Card data-app="none">
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">This browser can't install Kinbot from here</p>
-            <p className="kin-ob-card-text">
-              Kinbot works fine in a tab. You can install it later from Chromium, Edge or Brave.
-            </p>
+            <p className="kin-ob-card-title">{t("onboarding.app.none")}</p>
+            <p className="kin-ob-card-text">{t("onboarding.app.noneText")}</p>
           </div>
         </Card>
       )}
@@ -298,7 +300,7 @@ export function AppStep() {
 
 export function NotifyStep() {
   const step = useStep();
-  const bot = step.live.botName ?? "Your bot";
+  const bot = step.live.botName ?? t("onboarding.notify.yourBot");
   const [stage, setStage] = useState<string>("off");
   const first = useRef(true);
   const report = (next: string) => {
@@ -308,12 +310,12 @@ export function NotifyStep() {
       if (next === "on")
         step.send({
           type: "connected",
-          bubble: { title: "Notifications are on.", sub: "I'll tap you on the shoulder." },
+          bubble: { title: t("onboarding.notify.on"), sub: t("onboarding.notify.onSub") },
         });
       else if (next === "blocked")
         step.send({
           type: "failed",
-          bubble: { title: "Notifications are blocked.", sub: "Allow them in your browser, then check again." },
+          bubble: { title: t("onboarding.notify.blocked"), sub: t("onboarding.notify.blockedSub") },
         });
     }
     first.current = false;
@@ -326,18 +328,22 @@ export function NotifyStep() {
       footer={{
         back: true,
         primary: on
-          ? { label: "Continue", onClick: () => step.next("notify") }
-          : { label: "Not now", onClick: () => step.skip("notify", "Turn them on anytime in Settings."), quiet: true },
+          ? { label: t("onboarding.continue"), onClick: () => step.next("notify") }
+          : {
+              label: t("onboarding.app.notNow"),
+              onClick: () => step.skip("notify", t("onboarding.notify.later")),
+              quiet: true,
+            },
       }}
     >
-      <Card className="kin-ob-preview" role="img" aria-label="Preview of a notification">
+      <Card className="kin-ob-preview" role="img" aria-label={t("onboarding.notify.preview")}>
         <span className="kin-ob-preview-icon">
           <KinbotMark size={28} />
         </span>
         <div className="kin-ob-card-main">
-          <p className="kin-ob-quiet">Kinbot · now</p>
-          <p className="kin-ob-card-title">{bot} wants to run a command</p>
-          <p className="kin-ob-card-text">Tap to approve or deny.</p>
+          <p className="kin-ob-quiet">{t("onboarding.notify.previewMeta")}</p>
+          <p className="kin-ob-card-title">{t("onboarding.notify.previewTitle", { bot })}</p>
+          <p className="kin-ob-card-text">{t("onboarding.notify.previewText")}</p>
         </div>
       </Card>
       <NotificationsStep compact onStage={report} />
@@ -379,18 +385,18 @@ export function ReadyStep() {
   return (
     <StepFrame
       step="ready"
-      eyebrow="ALL SET"
+      eyebrow={t("onboarding.ready.eyebrow")}
       lede={
         name
           ? chatless
-            ? `${name} is made, but T3 didn't start its first chat. Open ${name} from the sidebar to try again.`
-            : `${name} is waiting in its first chat. Ask it anything: plan your week, sort your inbox, research a trip.`
-          : "Your setup is done. Make a bot from the sidebar whenever you want to start."
+            ? t("onboarding.ready.chatless", { name })
+            : t("onboarding.ready.waiting", { name })
+          : t("onboarding.ready.noBot")
       }
       footer={{
-        note: "Settings › Set up again brings this back",
+        note: t("onboarding.ready.note"),
         primary: {
-          label: name && !chatless ? `Say hi to ${name}` : "Go to Home",
+          label: name && !chatless ? t("onboarding.ready.hi", { name }) : t("onboarding.ready.home"),
           onClick: finish,
           icon: name && !chatless ? <MessageCircle size={15} aria-hidden="true" /> : undefined,
           arrow: !name || chatless,
@@ -399,13 +405,11 @@ export function ReadyStep() {
     >
       {chatless && (
         <Card tone="warn" className="kin-ob-warn-chat">
-          <p className="kin-ob-card-title">T3 didn't start {name}'s first chat</p>
-          <p className="kin-ob-card-text">
-            The bot is in your sidebar. Open it to start the chat once T3 is answering.
-          </p>
+          <p className="kin-ob-card-title">{t("onboarding.ready.warn", { name: name ?? "" })}</p>
+          <p className="kin-ob-card-text">{t("onboarding.ready.warnText")}</p>
         </Card>
       )}
-      <Card className="kin-ob-summary" aria-label="What is set up">
+      <Card className="kin-ob-summary" aria-label={t("onboarding.ready.summary")}>
         {rows.map((row) => (
           <div key={row.id} className="kin-ob-sumrow" data-status={row.status}>
             {row.status === "done" ? <Check size={14} aria-hidden="true" /> : <Minus size={14} aria-hidden="true" />}

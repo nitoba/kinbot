@@ -1056,3 +1056,23 @@ li[data-status="locked"] .kin-ob-step-title {
   font-weight: 600;
   text-decoration: underline;
 }
+
+/* #68: the language switch: above the title in the rail, between the title and "Skip" on a phone. */
+.kin-ob-rail .kin-ob-language {
+  margin-top: 12px;
+  margin-bottom: 18px;
+  align-self: flex-start;
+}
+.kin-ob-top .kin-ob-language {
+  flex: none;
+  font-size: 12px;
+}
+.kin-ob-language [role="tab"] {
+  min-height: 32px;
+  padding-inline: 10px;
+}
+.kin-ob-top .kin-ob-language [role="tab"] {
+  min-height: 44px;
+  min-width: 44px;
+  padding-inline: 8px;
+}

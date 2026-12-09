@@ -1,6 +1,7 @@
 // fork: the pieces of "never fail silently" (#57) that a person presses or reads: the line a conversation shows when a
 // turn ended with nothing to read, and the Try again and Stop buttons of a stuck or failed run. They reuse the notices
 // the app already has (the watchdog's amber card, the red failed state), so a problem looks like a problem everywhere.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { OctagonX, RotateCw } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
@@ -17,13 +18,7 @@ const TONE: Record<Tone, string> = {
   danger: "border-danger/50 bg-danger-bg text-danger-text hover:border-danger",
 };
 
-const AFTER: Record<TryResult, string> = {
-  sent: "Sent again",
-  already: "Already sent",
-  moved: "Already moved on",
-  finished: "Already finished",
-  nothing: "Try again",
-};
+const after = (result: TryResult): string => (result === "nothing" ? t("retry.tryAgain") : t(`silent.${result}`));
 
 /**
  * Sends the person's last message again, once, for the run `runId` (the one the notice is about). "Sent again" stays until the
@@ -57,7 +52,7 @@ export function TryAgainButton({
       setState(result === "nothing" ? "idle" : result);
     } catch {
       setState("idle");
-      toast("Couldn't send it again. Try again in a moment.");
+      toast(t("silent.sendFailed"));
     } finally {
       busy.current = false;
     }
@@ -75,7 +70,13 @@ export function TryAgainButton({
       )}
     >
       <RotateCw size={13} aria-hidden="true" />
-      {state === "sending" ? <ShimmerText>Sending…</ShimmerText> : state === "idle" ? "Try again" : AFTER[state]}
+      {state === "sending" ? (
+        <ShimmerText>{t("silent.sending")}</ShimmerText>
+      ) : state === "idle" ? (
+        t("retry.tryAgain")
+      ) : (
+        after(state)
+      )}
     </button>
   );
 }
@@ -100,7 +101,7 @@ export function StopRunButton({
       setState(await stopRun(threadId, runId));
     } catch {
       setState("idle");
-      toast("Couldn't stop it. Try again in a moment.");
+      toast(t("silent.stopFailed"));
     } finally {
       busy.current = false;
     }
@@ -118,15 +119,15 @@ export function StopRunButton({
     >
       <OctagonX size={13} aria-hidden="true" />
       {state === "stopping" ? (
-        <ShimmerText>Stopping…</ShimmerText>
+        <ShimmerText>{t("silent.stopping")}</ShimmerText>
       ) : state === "stopped" ? (
-        "Stopped"
+        t("silent.stopped")
       ) : state === "moved" ? (
-        "Already moved on"
+        t("silent.moved")
       ) : state === "finished" ? (
-        "Already finished"
+        t("silent.finished")
       ) : (
-        "Stop"
+        t("silent.stop")
       )}
     </button>
   );
@@ -153,18 +154,14 @@ export function EmptyReplyNotice({
     <div className="my-2" role="status" aria-atomic="true">
       <section
         data-run={turn.runId}
-        aria-label={`${bot.name} finished without replying`}
+        aria-label={t("silent.title", { bot: bot.name })}
         className="kin-silent fade-up w-full max-w-[560px] overflow-hidden rounded-[14px] border border-warn bg-card"
       >
         <header className="flex items-center gap-3 bg-warn-bg px-3.5 py-2.5">
           <StatusFace bot={bot} status="stuck" size={28} badge={false} />
           <div className="min-w-0 flex-1">
-            <h3 className="truncate text-[14px] font-semibold text-fg">{bot.name} finished without replying</h3>
-            <p className="text-[12.5px] text-muted">
-              {turn.message
-                ? "It ended its turn with nothing written. Send your message again."
-                : "It ended its turn with nothing written."}
-            </p>
+            <h3 className="truncate text-[14px] font-semibold text-fg">{t("silent.title", { bot: bot.name })}</h3>
+            <p className="text-[12.5px] text-muted">{turn.message ? t("silent.textWithMessage") : t("silent.text")}</p>
           </div>
         </header>
         {turn.message && (

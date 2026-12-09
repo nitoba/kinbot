@@ -1,5 +1,6 @@
 // fork: the pieces of the Needs you page that only draw (header, rows, the context bar, the bot's last message, the
 // reply box, the key hints). NeedsYou.tsx keeps the page's state and keys. Frames: g9JD5T, Uu6TU, Mb3DK, PVCls.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import {
   ArrowLeft,
@@ -25,20 +26,40 @@ import { respondRequest, sendMessage, toast, useApp } from "../../store";
 import type { ApprovalHandle } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
 
-export const KIND_LABEL = {
-  approval: "Approval",
-  question: "Question",
-  failed: "Failed",
-  stuck: "Stuck",
-  missed: "Missed",
-} as const;
-export const DEFAULT_TITLE = {
-  approval: "Wants your approval",
-  question: "Has a question",
-  failed: "Run failed",
-  stuck: "May be stuck",
-  missed: "Run missed",
-} as const;
+export const KIND_LABEL: Record<"approval" | "question" | "failed" | "stuck" | "missed", string> = {
+  get approval() {
+    return t("needs.kindLabel.approval");
+  },
+  get question() {
+    return t("needs.kindLabel.question");
+  },
+  get failed() {
+    return t("needs.kindLabel.failed");
+  },
+  get stuck() {
+    return t("needs.kindLabel.stuck");
+  },
+  get missed() {
+    return t("needs.kindLabel.missed");
+  },
+};
+export const DEFAULT_TITLE: Record<"approval" | "question" | "failed" | "stuck" | "missed", string> = {
+  get approval() {
+    return t("needs.defaultTitle.approval");
+  },
+  get question() {
+    return t("needs.defaultTitle.question");
+  },
+  get failed() {
+    return t("needs.defaultTitle.failed");
+  },
+  get stuck() {
+    return t("needs.defaultTitle.stuck");
+  },
+  get missed() {
+    return t("needs.defaultTitle.missed");
+  },
+};
 const KIND_ICON = {
   approval: Shield,
   question: CircleHelp,
@@ -69,7 +90,7 @@ export function PageHeader({ narrow, onBack, total }: { narrow: boolean; onBack:
         {narrow && (
           <button
             className="-ml-2 grid size-11 place-items-center rounded-full hover:bg-hover"
-            aria-label="Back"
+            aria-label={t("needs.back")}
             onClick={onBack}
           >
             <ArrowLeft size={20} aria-hidden="true" />
@@ -77,9 +98,9 @@ export function PageHeader({ narrow, onBack, total }: { narrow: boolean; onBack:
         )}
         <HandTile />
         <div className="min-w-0">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">Needs you</h1>
+          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("needs.title")}</h1>
           <p className="text-[12.5px] text-muted" aria-live="polite">
-            {total ? `${total} ${total === 1 ? "thing is" : "things are"} waiting on you` : "Nothing is waiting on you"}
+            {t("needs.waitingCount", { count: total })}
           </p>
         </div>
       </div>
@@ -224,7 +245,7 @@ export function DetailBar({
   onBack,
   onStep,
   onOpen,
-  openLabel = "Open chat",
+  openLabel = t("needs.openChat"),
 }: {
   narrow: boolean;
   position: number;
@@ -240,7 +261,7 @@ export function DetailBar({
       <button
         type="button"
         className={arrowButton}
-        aria-label="Previous"
+        aria-label={t("needs.previous")}
         disabled={position <= 1}
         onClick={() => onStep("previous")}
       >
@@ -249,7 +270,7 @@ export function DetailBar({
       <button
         type="button"
         className={arrowButton}
-        aria-label="Next"
+        aria-label={t("needs.next")}
         disabled={position >= total}
         onClick={() => onStep("next")}
       >
@@ -262,17 +283,15 @@ export function DetailBar({
       <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-3">
         <button
           className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-          aria-label="Back to the list"
+          aria-label={t("needs.backToList")}
           onClick={onBack}
         >
           <ChevronLeft size={22} aria-hidden="true" />
         </button>
         <HandTile size={32} />
         <div className="min-w-0 flex-1 leading-tight">
-          <div className="font-display text-[15px] font-semibold">Needs you</div>
-          <div className="tabular text-[12px] text-muted">
-            {position} of {total}
-          </div>
+          <div className="font-display text-[15px] font-semibold">{t("needs.title")}</div>
+          <div className="tabular text-[12px] text-muted">{t("needs.position", { position, total })}</div>
         </div>
         {arrows}
       </header>
@@ -281,9 +300,7 @@ export function DetailBar({
   return (
     <header className="flex min-h-14 shrink-0 items-center gap-2 border-b border-line px-5">
       {arrows}
-      <span className="tabular ml-1 text-[12.5px] text-muted">
-        {position} of {total}
-      </span>
+      <span className="tabular ml-1 text-[12.5px] text-muted">{t("needs.position", { position, total })}</span>
       <span className="flex-1" />
       <button
         type="button"
@@ -314,15 +331,15 @@ export function ContextBar({
       <span className="min-w-0 flex-1 truncate">
         <span className="font-display font-semibold text-bot-text">{item.bot.name}</span> · {item.thread} ·{" "}
         {item.kind === "failed"
-          ? "failed"
+          ? t("needs.ctx.failed")
           : item.kind === "stuck"
-            ? "started"
+            ? t("needs.ctx.stuck")
             : item.kind === "missed"
-              ? "was due"
-              : "asked"}{" "}
+              ? t("needs.ctx.missed")
+              : t("needs.ctx.asked")}{" "}
         {timeAgo(item.at, now)}
       </span>
-      {earlierHidden && <span className="kin-swap shrink-0 text-text-subtle">Earlier messages hidden</span>}
+      {earlierHidden && <span className="kin-swap shrink-0 text-text-subtle">{t("needs.earlierHidden")}</span>}
       {onOpen && <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />}
     </>
   );
@@ -331,7 +348,7 @@ export function ContextBar({
     <button
       type="button"
       onClick={onOpen}
-      aria-label={`${item.kind === "missed" ? "Open routine" : "Open chat"}: ${item.thread}`}
+      aria-label={`${item.kind === "missed" ? t("needs.openRoutine") : t("needs.openChat")}: ${item.thread}`}
       className={className}
     >
       {content}
@@ -347,7 +364,7 @@ export function LastMessage({ item, text, narrow = false }: { item: NeedsItem; t
   if (narrow)
     return (
       <p
-        aria-label={`${item.bot.name}'s last message`}
+        aria-label={t("needs.lastMessage", { bot: item.bot.name })}
         className="line-clamp-6 text-[15px] leading-[23px] break-words whitespace-pre-wrap"
       >
         {text}
@@ -388,7 +405,7 @@ export function ReplyBox({
   const [text, setText] = useState(() => unsent.get(key)?.text ?? "");
   const [state, setState] = useState<ReplyState>("idle");
   const declines = replyDeclines(item.kind, item.requestId);
-  const no = decline?.label ?? "Decline";
+  const no = decline?.label ?? t("approval.decline");
   const edit = (value: string) => {
     setText(value);
     const saved = unsent.get(key);
@@ -425,21 +442,21 @@ export function ReplyBox({
       unsent.delete(key);
       setText("");
     }
-    if (outcome === "sent" || outcome === "still-waiting") toast(`Sent to ${item.bot.name}.`);
+    if (outcome === "sent" || outcome === "still-waiting") toast(t("needs.reply.sent", { bot: item.bot.name }));
     setState(outcome === "sent" ? "idle" : outcome);
   };
   const note =
     state === "failed"
-      ? `Couldn't send your reply${declines ? ", and the request is untouched" : ""}. Try again.`
+      ? t(declines ? "needs.reply.failedUntouched" : "needs.reply.failed")
       : state === "still-waiting"
-        ? "Sent, but the request still waits. Answer it above."
+        ? t("needs.reply.stillWaiting")
         : state === "queued"
-          ? "You're offline. Your reply goes out when you're back; the request still waits."
+          ? t("needs.reply.queued")
           : !text.trim()
             ? null
             : declines
-              ? `↵ sends it, then answers ${no} to this request.`
-              : `↵ sends it to ${item.bot.name}.`;
+              ? t("needs.reply.sendsDecline", { no })
+              : t("needs.reply.sends", { bot: item.bot.name });
   return (
     <div className="kin-reply shrink-0 px-3 pb-3 sm:px-5 sm:pb-4">
       <div className="mx-auto max-w-[720px]">
@@ -451,9 +468,9 @@ export function ReplyBox({
             value={text}
             readOnly={state === "sending"}
             aria-busy={state === "sending" || undefined}
-            aria-label={`Reply to ${item.bot.name} instead`}
+            aria-label={t("needs.reply.label", { bot: item.bot.name })}
             aria-describedby={note ? `reply-note-${item.id}` : undefined}
-            placeholder={`Reply to ${item.bot.name} instead · e.g. “first show me the diff”`}
+            placeholder={t("needs.reply.placeholder", { bot: item.bot.name })}
             onChange={(event) => edit(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") {
@@ -473,7 +490,7 @@ export function ReplyBox({
               onClick={() => void send()}
               className="kin-swap h-8 shrink-0 rounded-lg border border-line-strong px-2.5 text-[12.5px] font-medium hover:bg-hover"
             >
-              Retry
+              {t("needs.retry")}
             </button>
           ) : (
             <kbd className="hidden rounded-md border border-line px-1.5 font-mono text-[11px] text-muted sm:block">

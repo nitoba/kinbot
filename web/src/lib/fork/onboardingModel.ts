@@ -2,6 +2,7 @@
 // (shared/fork-onboarding.mts) says where the person is and what they settled; `Live` is what the app can see this moment:
 // whether T3 answers, which providers can run a bot, whether the app is installed, whether notifications are on. The rail, the
 // locks, the copy and the footer's rules are functions of the two, so the page draws and decides nothing.
+import { t } from "../i18n.ts";
 import { STEPS, stepIndex, stepsLeft, type OnboardingState, type StepId } from "../../../../shared/fork-onboarding.mts";
 import type { CrewEvent } from "./crewReactions.ts";
 import { canRun, isActive, type ProviderInfo } from "./providersModel.ts";
@@ -33,47 +34,14 @@ export const noLive: Live = {
 
 export type StepCopy = { title: string; lede: string };
 
-export const COPY: Record<StepId, StepCopy> = {
-  t3: {
-    title: "Connect to T3 Code",
-    lede: "Kinbot runs your bots through T3 Code on this computer. The installer set it up; this checks that it answers.",
-  },
-  providers: {
-    title: "Connect an AI account",
-    lede: "Your bots think with an AI account you already pay for, like Claude or ChatGPT. Connect at least one. You can add more later in Settings.",
-  },
-  bot: {
-    title: "Meet your first bot",
-    lede: "A bot is an assistant that remembers you and works on its own. Pick a face, a name and what it should help with.",
-  },
-  connect: {
-    title: "Connect your apps",
-    lede: "Give your bots the tools you already use. You can change this anytime in Settings › Connectors.",
-  },
-  app: {
-    title: "Install the app",
-    lede: "Kinbot opens in its own window with its own icon, like any other app on your computer. No browser tab to lose.",
-  },
-  notify: {
-    title: "Turn on notifications",
-    lede: "Hear from your bots when one asks for approval, finishes a job, or a routine fails, even with Kinbot closed.",
-  },
-  ready: {
-    title: "You're ready",
-    lede: "",
-  },
-};
+/** A step's title and lede, in the current language (read when drawn: the language can change). */
+export const copyOf = (step: StepId): StepCopy => ({
+  title: t(`onboarding.step.${step}.title`),
+  lede: step === "ready" ? "" : t(`onboarding.step.${step}.lede` as "onboarding.step.t3.lede"),
+});
 
 /** The rail's short titles. */
-export const RAIL_TITLE: Record<StepId, string> = {
-  t3: "Connect to T3 Code",
-  providers: "Connect an AI account",
-  bot: "Meet your first bot",
-  connect: "Connect your apps",
-  app: "Install the app",
-  notify: "Turn on notifications",
-  ready: "You're ready",
-};
+export const railTitle = (step: StepId): string => t(`onboarding.step.${step}.title`);
 
 export type RailStatus = "done" | "current" | "next" | "locked" | "skipped";
 export type RailItem = {
@@ -88,42 +56,49 @@ export type RailItem = {
 /** Why a step can't be opened yet, in a few words for the rail, or null. Steps after T3 wait for T3; the bot waits for an AI account. */
 export function lockedBy(step: StepId, live: Live): string | null {
   if (step === "t3") return null;
-  if (live.t3 !== "open") return step === "providers" ? "Needs T3 Code" : "";
-  if (step === "bot" && live.providersKnown && live.connected.length === 0) return "Needs an AI account";
+  if (live.t3 !== "open") return step === "providers" ? t("onboarding.locked.t3") : "";
+  if (step === "bot" && live.providersKnown && live.connected.length === 0) return t("onboarding.locked.account");
   return null;
 }
 
-const SKIPPED: Partial<Record<StepId, string>> = {
-  providers: "Skipped · come back anytime",
-  bot: "Skipped · come back anytime",
-  connect: "Skipped · connect anytime",
-  app: "Skipped · install anytime",
-  notify: "Skipped · turn on anytime",
-};
+const skippedLine = (step: StepId): string | null =>
+  step === "providers" || step === "bot"
+    ? t("onboarding.skipped.later")
+    : step === "connect"
+      ? t("onboarding.skipped.connect")
+      : step === "app"
+        ? t("onboarding.skipped.install")
+        : step === "notify"
+          ? t("onboarding.skipped.notify")
+          : null;
 
 function subOf(step: StepId, status: RailStatus, state: OnboardingState, live: Live): string | null {
-  if (status === "skipped") return SKIPPED[step] ?? null;
+  if (status === "skipped") return skippedLine(step);
   const lock = lockedBy(step, live);
   if (status === "locked") return lock || null;
   switch (step) {
     case "t3":
-      if (status === "done") return "Connected";
-      return live.t3 === "open" ? "Connected" : live.t3 === "down" ? "Not answering" : "Checking…";
+      if (status === "done") return t("onboarding.sub.connected");
+      return live.t3 === "open"
+        ? t("onboarding.sub.connected")
+        : live.t3 === "down"
+          ? t("onboarding.sub.notAnswering")
+          : t("onboarding.sub.checking");
     case "providers":
       if (status === "next") return null;
-      if (live.connected.length === 0) return status === "current" ? "None connected yet" : null;
+      if (live.connected.length === 0) return status === "current" ? t("onboarding.sub.noneYet") : null;
       return status === "done" && live.connected.length === 1
-        ? `${live.connected[0]} connected`
-        : `${live.connected.length} connected`;
+        ? t("onboarding.sub.oneConnected", { name: live.connected[0]! })
+        : t("onboarding.sub.connectedCount", { count: live.connected.length });
     case "bot":
       if (status === "current" && lock) return lock;
-      return status === "done" && live.botName ? `${live.botName} is ready` : null;
+      return status === "done" && live.botName ? t("onboarding.sub.botReady", { name: live.botName }) : null;
     case "connect":
-      return status === "done" ? "Tools added" : null;
+      return status === "done" ? t("onboarding.sub.toolsAdded") : null;
     case "app":
-      return status === "done" || live.installed ? "Installed" : null;
+      return status === "done" || live.installed ? t("onboarding.sub.installed") : null;
     case "notify":
-      return status === "done" && live.notifying ? "Turned on" : null;
+      return status === "done" && live.notifying ? t("onboarding.sub.turnedOn") : null;
     case "ready":
       return null;
   }
@@ -134,7 +109,7 @@ export const canPause = (step: StepId) => step !== "ready";
 
 /** What the T3 step's card says under "T3 Code is connected": the version when the gateway knows it. */
 export const t3Line = (version: string | null | undefined) =>
-  version ? `Version ${version} · running on this computer` : "Kinbot talks to it on this computer.";
+  version ? t("onboarding.t3.version", { version }) : t("onboarding.t3.local");
 
 /** The six rows of the left rail (the top bar's progress on a phone reads `status` too). */
 export function railOf(state: OnboardingState, live: Live): RailItem[] {
@@ -155,7 +130,7 @@ export function railOf(state: OnboardingState, live: Live): RailItem[] {
     return {
       id,
       number: stepIndex(id) + 1,
-      title: RAIL_TITLE[id],
+      title: railTitle(id),
       status,
       sub,
       tone: bad ? "bad" : status === "done" || (id === "t3" && live.t3 === "open") ? "good" : null,
@@ -177,38 +152,33 @@ export function nextLine(state: OnboardingState, live: Live): string {
   const next = STEPS.find((step) => !state.outcomes[step]) ?? "ready";
   switch (next) {
     case "t3":
-      return "Next: check that T3 Code answers.";
+      return t("onboarding.next.t3");
     case "providers":
-      return live.connected.length > 0
-        ? "Next: check your AI accounts."
-        : "Next: connect an AI account, so your first bot can think.";
+      return live.connected.length > 0 ? t("onboarding.next.checkAccounts") : t("onboarding.next.connectAccount");
     case "bot":
-      return live.connected.length > 0
-        ? "Next: meet your first bot."
-        : "Next: connect an AI account, so your first bot can think.";
+      return live.connected.length > 0 ? t("onboarding.next.bot") : t("onboarding.next.connectAccount");
     case "connect":
-      return "Next: connect your tools (optional).";
+      return t("onboarding.next.connect");
     case "app":
-      return "Next: install the app.";
+      return t("onboarding.next.app");
     case "notify":
-      return "Next: turn on notifications.";
+      return t("onboarding.next.notify");
     default:
-      return "Almost done: one last look.";
+      return t("onboarding.next.last");
   }
 }
 
 export const leftLabel = (state: OnboardingState) => {
-  const left = stepsLeft(state);
-  return `${left} ${left === 1 ? "step" : "steps"} left`;
+  return t("onboarding.stepsLeft", { count: stepsLeft(state) });
 };
 
 /** The words for a provider the crew cheers: "Claude's in. Nice!". */
-export const cheer = (name: string) => ({ title: `${name}'s in. Nice!`, sub: "Add another, or keep going." });
+export const cheer = (name: string) => ({ title: t("crew.cheer.title", { name }), sub: t("crew.cheer.sub") });
 
 /** What the crew says when a provider's install or sign-in failed. */
 export const stumble = (name: string, kind: "install" | "sign-in") => ({
-  title: kind === "install" ? `${name} didn't install.` : `${name} didn't sign in.`,
-  sub: "Try again, or pick another one.",
+  title: kind === "install" ? t("crew.stumble.install", { name }) : t("crew.stumble.signIn", { name }),
+  sub: t("crew.stumble.sub"),
 });
 
 // ---------- what the providers' list did ----------
@@ -255,41 +225,44 @@ export function summaryOf(
     {
       id: "t3",
       name: "T3 Code",
-      text: done("t3") || live.t3 === "open" ? "Connected on this computer" : "Not checked",
+      text: done("t3") || live.t3 === "open" ? t("onboarding.sum.t3Done") : t("onboarding.sum.t3None"),
       status: done("t3") || live.t3 === "open" ? "done" : "skipped",
     },
     {
       id: "providers",
-      name: live.connected[0] ?? "AI account",
-      text: live.connected.length > 0 ? (extra.account ?? "Connected") : "Skipped. Connect one in Settings › Models.",
+      name: live.connected[0] ?? t("onboarding.sum.account"),
+      text:
+        live.connected.length > 0
+          ? (extra.account ?? t("onboarding.sum.accountDone"))
+          : t("onboarding.sum.accountSkipped"),
       status: live.connected.length > 0 ? "done" : "skipped",
     },
     {
       id: "bot",
-      name: live.botName ?? "First bot",
+      name: live.botName ?? t("onboarding.sum.bot"),
       text: live.botName
-        ? [extra.botRole, extra.botModel ? `thinks with ${extra.botModel}` : null].filter(Boolean).join(" · ") ||
-          "Ready"
-        : "Skipped. Make one from New bot.",
+        ? [extra.botRole, extra.botModel ? t("onboarding.sum.botThinks", { model: extra.botModel }) : null]
+            .filter(Boolean)
+            .join(" · ") || t("onboarding.sum.botReady")
+        : t("onboarding.sum.botSkipped"),
       status: live.botName ? "done" : "skipped",
     },
     {
       id: "connect",
-      name: "Connectors",
-      text: done("connect") ? "Tools added from your other apps" : "Skipped. Add them in Settings › Connectors.",
+      name: t("onboarding.sum.connectors"),
+      text: done("connect") ? t("onboarding.sum.connectorsDone") : t("onboarding.sum.connectorsSkipped"),
       status: done("connect") ? "done" : "skipped",
     },
     {
       id: "app",
-      name: "Kinbot app",
-      text:
-        live.installed || done("app") ? "Installed · opens in its own window" : "Skipped. Install it from the sidebar.",
+      name: t("onboarding.sum.app"),
+      text: live.installed || done("app") ? t("onboarding.sum.appDone") : t("onboarding.sum.appSkipped"),
       status: live.installed || done("app") ? "done" : "skipped",
     },
     {
       id: "notify",
-      name: "Notifications",
-      text: live.notifying ? "On for this device" : "Skipped. Turn them on in Settings › Notifications.",
+      name: t("onboarding.sum.notify"),
+      text: live.notifying ? t("onboarding.sum.notifyDone") : t("onboarding.sum.notifySkipped"),
       status: live.notifying ? "done" : "skipped",
     },
   ];

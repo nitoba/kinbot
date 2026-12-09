@@ -1,6 +1,7 @@
 // fork: the "New bot" form's state and its create call, shared by the dialog (NewBot.tsx) and the onboarding's first-bot step
 // (OnboardingSteps.tsx), so the bot is made in one place: the same draft, the same name rule, the same retried create with one
 // request key per form, and the same access level set once the bot exists. The hook draws nothing; each host draws its own form.
+import { t } from "../../lib/i18n.ts";
 import { useRef, useState } from "react";
 import { effectiveAccessLevel, globalRuntimeMode, type AccessLevel } from "../../../../shared/access-level.mts";
 import { defaultModel, useApp } from "../../store";
@@ -65,11 +66,11 @@ export function useNewBotForm({ onCreated }: { onCreated: (bot: Bot, problem: st
   const run = async (current: NewBotDraft) => {
     if (busy) return;
     if (!current.model && !created) {
-      setError("Sign in to a provider first, so this bot has a model to think with.");
+      setError(t("newbot.errNoModel"));
       return;
     }
     if (instructionsTooLong(current)) {
-      setError("The instructions are too long. Shorten them and create again.");
+      setError(t("newbot.errLong"));
       return;
     }
     setBusy(true);
@@ -91,10 +92,8 @@ export function useNewBotForm({ onCreated }: { onCreated: (bot: Bot, problem: st
       // The gateway wants the Full access question answered (the page didn't know the bot wasn't there).
       if (bot && needsConfirmation(cause)) setConfirming({ create: true });
       else if (bot)
-        setError(
-          `${current.name.trim()} is made, but its access isn't set: ${message || "the gateway didn't answer"}. Try again to set it.`,
-        );
-      else setError(message || "Couldn't create the bot");
+        setError(t("newbot.errAccess", { name: current.name.trim(), message: message || t("newbot.errGateway") }));
+      else setError(message || t("newbot.errCreate"));
       setBusy(false);
     }
   };

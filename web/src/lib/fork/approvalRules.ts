@@ -5,7 +5,7 @@
 import { create } from "zustand";
 import {
   decide,
-  describeScope,
+  describeScope as describeScopeIn,
   factsOf,
   parseRules,
   type ApprovalRule,
@@ -14,8 +14,12 @@ import {
   type RuleScope,
 } from "../../../../shared/fork-approval-rules.mts";
 import { apiRequest } from "../api";
+import { getLocale } from "../i18n.ts";
 
-export { describeScope, type ApprovalRule, type RuleEffect, type RuleScope };
+export { type ApprovalRule, type RuleEffect, type RuleScope };
+
+/** What a scope covers, in the current language. */
+export const describeScope = (scope: RuleScope): string => describeScopeIn(scope, getLocale());
 
 /** What the gateway answered for a request on its own: the card says it ("Blocked by your Never rule"). */
 export type GatewayDecision = { effect: "never" | "allow" | "level"; scope: RuleScope | null; at: string };

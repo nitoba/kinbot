@@ -1,6 +1,7 @@
 // fork: the one step that turns notifications on ("Tell me when a bot needs me"): what state this device is in, what to
 // say about it, and the two calls (turn on, send a test). `components/fork/NotificationsStep.tsx` draws it in Settings
 // and on Home; the onboarding (R6) mounts the same component, so there is one place that knows how this works.
+import { t } from "../i18n.ts";
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -49,33 +50,8 @@ export async function loadNotifyState(): Promise<NotifyState> {
 export type NotifyCopy = { title: string; text: string };
 
 export function notifyCopy(stage: NotifyStage): NotifyCopy {
-  switch (stage) {
-    case "on":
-      return {
-        title: "Notifications are on",
-        text: "You'll hear from Kinbot when a bot needs you, finishes a job, or a routine fails. It works with this tab closed, as long as your browser is running. While you're busy at your computer, your phone stays quiet.",
-      };
-    case "blocked":
-      return {
-        title: "Notifications are blocked",
-        text: "Your browser is blocking them for this site. Open the lock icon next to the address, allow Notifications, then check again.",
-      };
-    case "insecure":
-      return {
-        title: "Notifications need a secure address",
-        text: "Open Kinbot through its HTTPS address (Tailscale or a Cloudflare link), or from this computer at 127.0.0.1.",
-      };
-    case "unsupported":
-      return {
-        title: "This browser can't notify a closed app",
-        text: "Use Chrome, Edge or Brave, or install Kinbot as an app. On iPhone and iPad, add Kinbot to the Home Screen first.",
-      };
-    default:
-      return {
-        title: "Tell me when a bot needs me",
-        text: "Get a notification when a bot asks for approval, finishes a job, or a routine fails, even when this tab is closed.",
-      };
-  }
+  const key = stage === "on" || stage === "blocked" || stage === "insecure" || stage === "unsupported" ? stage : "off";
+  return { title: t(`notify.stage.${key}.title`), text: t(`notify.stage.${key}.text`) };
 }
 
 /** Ask the browser (once) and register this device. A browser exception ("AbortError: …") becomes a sentence a person can act on. */
@@ -88,11 +64,9 @@ export async function turnOnNotifications(): Promise<{ ok: boolean; reason?: str
 export function plainReason(reason: string): string {
   const browser = /^([A-Za-z]+Error): /.exec(reason);
   if (!browser) return reason;
-  if (browser[1] === "AbortError" || /push service/i.test(reason))
-    return "This browser has no push service turned on. In Brave, turn on “Use Google services for push messaging” in Settings › Privacy. Or open Kinbot in Chrome, Edge or Firefox.";
-  if (browser[1] === "NotAllowedError")
-    return "Your browser didn't allow notifications. Check its site settings, then try again.";
-  return "Your browser couldn't turn notifications on. Try again, or open Kinbot in Chrome, Edge or Firefox.";
+  if (browser[1] === "AbortError" || /push service/i.test(reason)) return t("notify.reason.push");
+  if (browser[1] === "NotAllowedError") return t("notify.reason.denied");
+  return t("notify.reason.other");
 }
 
 export async function turnOffNotifications(): Promise<{ ok: boolean; reason?: string }> {
@@ -124,55 +98,54 @@ export type TestAnswer = {
   failures?: unknown;
 };
 
-const AGAIN = "Turn notifications off and on again; this device signs up afresh.";
-
 /** The words for one cause. `status` is the push service's HTTP answer, shown only where it helps a person search for it. */
 export function testCauseCopy(cause: TestCause, status = 0): { text: string; hint?: string } {
+  const AGAIN = t("notify.again");
   switch (cause) {
     case "permission-denied":
       return {
-        text: "Your browser is blocking notifications for Kinbot.",
-        hint: "Click the lock icon next to the address, allow Notifications, then send the test again.",
+        text: t("notify.test.denied-text"),
+        hint: t("notify.test.denied-hint"),
       };
     case "no-subscription":
       return {
-        text: "Kinbot doesn't have this device on its list.",
-        hint: "Turn notifications on first. If you already did, turn them off and on again.",
+        text: t("notify.test.nosub-text"),
+        hint: t("notify.test.nosub-hint"),
       };
     case "expired":
-      return { text: "The push service says this device's sign-up has expired.", hint: AGAIN };
+      return { text: t("notify.test.expired-text"), hint: AGAIN };
     case "vapid":
       return {
-        text: "The push service didn't accept Kinbot's key.",
-        hint: `${AGAIN} If it keeps happening, update Kinbot: its notification key changed.`,
+        text: t("notify.test.vapid-text"),
+        hint: t("notify.test.vapid-hint", { again: AGAIN }),
       };
     case "service":
       return {
-        text: "The push service isn't answering right now.",
-        hint: "This isn't about your setup. Try again in a minute.",
+        text: t("notify.test.service-text"),
+        hint: t("notify.test.service-hint"),
       };
     case "network":
       return {
-        text: "Kinbot couldn't reach the push service.",
-        hint: "Check the internet connection of the computer that runs Kinbot, then try again.",
+        text: t("notify.test.network-text"),
+        hint: t("notify.test.network-hint"),
       };
     case "rate-limited":
-      return { text: "The push service asked Kinbot to slow down.", hint: "Wait a minute, then send the test again." };
+      return { text: t("notify.test.rate-text"), hint: t("notify.test.rate-hint") };
     case "too-large":
       return {
-        text: "The test was too big for the push service.",
-        hint: "This shouldn't happen. Update Kinbot and try again.",
+        text: t("notify.test.large-text"),
+        hint: t("notify.test.large-hint"),
       };
     case "rejected":
       return {
-        text: `The push service refused the test${status ? ` (error ${status})` : ""}.`,
+        text: t("notify.test.refused-text", { status: status ? t("notify.test.refused-status", { status }) : "" }),
         hint: AGAIN,
       };
     case "gateway":
-      return { text: "Kinbot didn't answer.", hint: "Try again in a moment." };
+      return { text: t("notify.test.gateway-text"), hint: t("notify.test.gateway-hint") };
     default:
       return {
-        text: "Your browser's push service didn't take the test. Turn notifications off and on again, then retry.",
+        text: t("notify.test.unknown-text"),
       };
   }
 }
@@ -180,7 +153,7 @@ export function testCauseCopy(cause: TestCause, status = 0): { text: string; hin
 /** The gateway's answer to a test, as an outcome. Pure: the tests feed it every failure the push services give. */
 export function explainTest(answer: TestAnswer, ms?: number): TestOutcome {
   const sent = typeof answer.sent === "number" ? answer.sent : 0;
-  if (sent > 0) return { ok: true, text: "Test sent. It should pop up on this device now.", ms };
+  if (sent > 0) return { ok: true, text: t("notify.test.sent"), ms };
   const failure = Array.isArray(answer.failures)
     ? (answer.failures as { reason?: unknown; status?: unknown }[]).find((item) => typeof item?.reason === "string")
     : undefined;
@@ -209,7 +182,7 @@ export async function sendTestNotification(endpoint: string | undefined): Promis
       body: JSON.stringify({ endpoint }),
     });
     if (!response.ok)
-      return { ok: false, cause: "gateway", text: `The gateway answered ${response.status}. Try again in a moment.` };
+      return { ok: false, cause: "gateway", text: t("notify.test.gatewayStatus", { status: response.status }) };
     const answer = (await response.json()) as TestAnswer;
     return explainTest(answer, Math.round(performance.now() - started));
   } catch (error) {

@@ -97,6 +97,18 @@ test("prices stay text wherever the dollar sign is written, and links between th
   assert.match(document.body.textContent, /a \$5 to \$6 range/);
 });
 
+test("Brazilian prices (R$) stay text, never a formula", async () => {
+  for (const text of [
+    "Vai de R$ 50 e R$ 80 por mês.", "Entre R$50 e R$80, conforme o plano.", "De R$ 1.500,00 a R$ 2.000,00 no ano.",
+    "Custa R$ 50, ou R$ 80 com frete.", "Cada hora sai R$ 50/h ou R$ 80/h.", "Pague R$ 50 (ou R$ 80) hoje.",
+    "O plano básico é R$ 50; o completo, R$ 80.", "**R$ 50** e **R$ 80**", "Valores: R$ 50 - R$ 80 - R$ 120.",
+  ]) {
+    await render(text);
+    assert.equal(document.querySelector(".katex"), null, text);
+    assert.equal(document.body.textContent, text.replaceAll("**", ""), text);
+  }
+});
+
 test("formulas still render next to prices, including ones that start with a number", async () => {
   await render("Between $N$ and $2x + 1$, ($\\to$), **$k+1$**, $5$, $88.9\\% < 90\\%$ and $2^n$ for $36.\n\n$$x$$");
   assert.deepEqual([...document.querySelectorAll("annotation")].map((el) => el.textContent), ["N", "2x + 1", "\\to", "k+1", "5", "88.9\\% < 90\\%", "2^n", "x"]);

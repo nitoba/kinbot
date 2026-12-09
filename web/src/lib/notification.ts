@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import { PRODUCT_NAME } from "../../../shared/brand.mts"; // fork
 /**
  * The page's notifications. `web/src/sw.ts` builds the same options for a push but cannot import
@@ -23,7 +24,7 @@ export type NotificationContent = { title: string; options: NotificationViewOpti
 export function notificationContent(payload: NotificationPayload): NotificationContent {
   const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "kinbot";
   const options: NotificationViewOptions = {
-    body: typeof payload.body === "string" ? payload.body : "Finished",
+    body: typeof payload.body === "string" ? payload.body : t("push.finished"),
     tag,
     icon: typeof payload.icon === "string" && payload.icon ? payload.icon : "/icon-192.png",
     data: { url: typeof payload.url === "string" ? payload.url : "./" },

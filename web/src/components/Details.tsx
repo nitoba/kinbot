@@ -13,7 +13,7 @@ import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
 import { botRole } from "../lib/botRoles";
 import { Library } from "./Library";
-import { MemoryTab } from "./Memory";
+import { MemoryPane } from "./fork/MemoryPane"; // fork (#66): What <bot> knows about you; the old tab is one disclosure down in it
 import { InstructionsTab } from "./Instructions";
 import { ThreadFamily } from "./ThreadFamily";
 import { SideChatList } from "./SideChat";
@@ -208,7 +208,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
           {tab === "library" && <Library bot={bot} />}
           {tab === "instructions" && <InstructionsTab bot={bot} />}
           {tab === "computer" && <ComputerTab bot={bot} />}
-          {tab === "memory" && <MemoryTab bot={bot} />}
+          {tab === "memory" && <MemoryPane bot={bot} />}{/* fork (#66) */}
           </div>
         </div>
       )}

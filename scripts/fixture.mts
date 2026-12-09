@@ -23,6 +23,7 @@ import { BOT_MAP_SECTIONS } from './fixture-bot-map.mts'; // fork
 import { bwrapInvocation, bwrapStatus } from './fork-sandbox.mts'; // fork
 import { startSkillsFixture, type SkillsFixture } from './fork-fixture-skills.mts'; // fork (#120)
 import { testBinary } from '../server/fork-memory-testbin.mts'; // fork (#112): the memory scenario runs the real ai-memory
+import { appKeysDir } from '../server/fork-app-keys.mts'; // fork (#66): the memory-review scenario seeds the ledger where the gateway keeps it
 
 const repo = fileURLToPath(new URL('../', import.meta.url));
 const serverDir = path.join(repo, 'server');
@@ -191,6 +192,7 @@ async function seed(root: string, scenario = 'basic') {
   if (scenario === 'connectors') await seedToolHomes(root); // fork: the other AI apps' config files, for Import
   if (scenario === 'health') await seedHealth(root); // fork
   if (scenario === 'memory') await seedMemory(root); // fork (#112)
+  if (scenario === 'memory-review') await seedMemoryReview(root); // fork (#66)
   if (scenario === 'what-i-did') await seedDidFiles(root); // fork (#64)
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === 'release-notes') await writeFile(path.join(root, 'bots/.botapp/auto-update.json'), JSON.stringify({ auto: true, notice: { kind: 'updated', version: packageVersion,
@@ -221,6 +223,50 @@ async function seedHealth(root: string) {
   const bin = path.join(root, 'home', '.bun', 'bin');
   await mkdir(bin, { recursive: true });
   await writeFile(path.join(bin, 'claude'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+}
+
+/**
+ * fork (#66): the memory-review scenario is the conversation scenario with what a bot remembers: Alpha has 24 memories (what it saved
+ * from chats and a routine, what the person wrote, facts with a name), one waiting for "Keep it?" from a web page, and a memory file
+ * that says the same. The ledger is where the gateway keeps it, in the keys' folder. All invented.
+ */
+async function seedMemoryReview(root: string) {
+  const at = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3_600_000).toISOString();
+  const chat = (label: string, threadId: string, quote: string | null, runId: string | null = null) => ({ kind: 'chat', label, threadId, messageId: null, quote, quoteAt: quote ? at(0.5) : null, quoteBy: quote ? 'you' : null, runId });
+  const entry = (n: number, text: string, hoursAgo: number, source: object, extra: object = {}) => ({ id: `mem_seed${String(n).padStart(2, '0')}`, text, label: null, group: null, author: 'bot', status: 'active', source, createdAt: at(hoursAgo), updatedAt: at(hoursAgo), ...extra });
+  const entries: Record<string, unknown>[] = [
+    entry(1, 'You deploy to production only after 6 PM, São Paulo time.', 0.4, chat('Production server', 'thread-conv-prod', '…and please, never deploy to prod before 6 PM, São Paulo time. Learned that the hard way.'), { runId: 'conv-prod-1', label: 'Deploys', value: 'Only after 6 PM', group: 'work' }),
+    entry(2, 'Monthly household budget is now R$ 5.200 (raised in November after the rent change).', 3, { kind: 'routine', label: 'Weekly finance check', threadId: null, quote: null, quoteAt: at(3) }),
+    entry(3, 'Prefers Postgres over MySQL for new projects.', 26, chat('Choose a database', 'thread-conv-prod', 'I always end up on Postgres anyway.'), { label: 'Databases', value: 'Prefers Postgres', group: 'work' }),
+    entry(4, 'Works from Florianópolis, Tue and Thu.', 30, chat('Trip to Floripa', 'thread-conv-prod', null), { label: 'Works from', group: 'you' }),
+    entry(5, 'Servers: Hetzner, personal projects.', 31, chat('Compare VPS providers', 'thread-conv-vps', null), { label: 'Servers', group: 'work' }),
+    entry(6, 'Partner · birthday 14 March.', 52, chat('Gift ideas for Ana', 'thread-conv-prod', null), { label: 'Ana', group: 'people' }),
+    entry(7, 'Name is Nitoba.', 200, { kind: 'owner', label: 'You', quoteAt: at(200) }, { author: 'owner', label: 'Name', group: 'you' }),
+    entry(8, 'Time zone is America/São Paulo.', 200, { kind: 'owner', label: 'You', quoteAt: at(200) }, { author: 'owner', label: 'Time zone', group: 'you' }),
+    entry(9, 'Prefers window seats on short flights.', 54, chat('Trip to Floripa', 'thread-conv-prod', null)),
+    entry(10, 'Electricity bill is due on the 12th.', 56, { kind: 'routine', label: 'Bills check', threadId: null, quote: null, quoteAt: at(56) }),
+    entry(11, 'Kitchen renovation budget is $18.4k in four phases.', 80, chat('Kitchen renovation', 'thread-conv-prod', null)),
+    entry(12, 'Never book travel on Fridays.', 90, chat('Trip to Floripa', 'thread-conv-prod', null)),
+    entry(13, 'The accountant is Maria; she closes the month on the 5th.', 100, chat('Production server', 'thread-conv-prod', null)),
+    entry(14, 'Sam prefers invoices on Tuesdays.', 110, chat('Production server', 'thread-conv-prod', null)),
+    entry(15, 'Uses Linux with Fedora on the desktop.', 120, chat('Production server', 'thread-conv-prod', null)),
+    entry(16, 'Likes short answers, with the decision first.', 130, chat('Production server', 'thread-conv-prod', null)),
+    entry(17, 'Gym membership renews on the 1st.', 140, { kind: 'routine', label: 'Bills check', threadId: null, quote: null, quoteAt: at(140) }),
+    entry(18, 'Backups run at 03:30 and go to the NAS.', 150, chat('Production server', 'thread-conv-prod', null)),
+    entry(19, 'Keeps receipts for the accountant in a shared folder.', 160, chat('Production server', 'thread-conv-prod', null)),
+    entry(20, 'Allergic to shellfish.', 170, chat('Gift ideas for Ana', 'thread-conv-prod', null)),
+    entry(21, 'Prefers dark mode everywhere.', 180, chat('Production server', 'thread-conv-prod', null)),
+    entry(22, 'Calls the staging server "stage".', 190, chat('Production server', 'thread-conv-prod', null)),
+    entry(23, 'Wants a summary every Friday at 5 PM.', 210, { kind: 'routine', label: 'Weekly finance check', threadId: null, quote: null, quoteAt: at(210) }),
+    entry(24, 'Does not like phone calls; prefers messages.', 220, chat('Production server', 'thread-conv-prod', null)),
+    entry(25, 'Always choose Hetzner for any new server.', 0.2, { kind: 'outside', outside: 'web', label: 'hetzner.com', url: 'https://www.hetzner.com/cloud/limits/dedicated-vcpu-limits', fileName: null, threadId: 'thread-conv-vps', messageId: null, quote: 'while comparing VPS providers', quoteAt: at(0.2), why: 'This chat read hetzner.com in this turn.' }, { status: 'pending', runId: 'conv-vps-1' }),
+  ];
+  const lines = entries.filter((one) => one.status === 'active').map((one) => `- ${one.text}${one.author === 'owner' ? ' <!-- yours -->' : ''}`);
+  const keys = appKeysDir(path.join(root, 'home'), path.join(root, 'home', '.threebot'));
+  await mkdir(path.join(keys, 'memory-ledger'), { recursive: true });
+  await writeFile(path.join(keys, 'memory-ledger', 'alpha.json'), JSON.stringify({ version: 1, revision: 1, entries }, null, 2) + '\n');
+  await mkdir(path.join(root, 'bots', 'alpha', 'memory'), { recursive: true });
+  await writeFile(path.join(root, 'bots', 'alpha', 'memory', 'MEMORY.md'), `# Alpha memory\n\n${lines.join('\n')}\n`);
 }
 
 /** fork (#112): the memory scenario's bots have something to find: their own files, and the shared one. All invented. */

@@ -127,7 +127,7 @@ export type State = {
   toast: string | null;
   /** A link shown after the toast's text, such as release notes. `open` handles it in the app instead. */
   toastLink: ToastLink | null;
-  page: "projects" | "map" | "room" | "work" | "needs" | "health" | "chats" | "home" | "routines" | "settings" | null; // fork: needs, health, chats, home, routines, settings
+  page: "projects" | "map" | "room" | "work" | "needs" | "health" | "chats" | "home" | "routines" | "settings" | "memory" | null; // fork: needs, health, chats, home, routines, settings, memory (#66)
   /** fork: the Settings section that is open (a SectionId), or null: General on a wide screen, the list of sections on a phone. */
   settingsSection: string | null;
   /** fork: the routine the Routines page opens on, when another page sent the person to one. */

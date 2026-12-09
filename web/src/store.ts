@@ -144,6 +144,7 @@ export {
   openHealth, // fork
   openAllChats, // fork
   openRoutines, // fork
+  openMemory, // fork (#66)
   openSettings, // fork
   openHome, // fork
   openDialog,

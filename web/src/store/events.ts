@@ -15,6 +15,8 @@ export type GatewayEventHandlers = {
   onOnboarding?: (state: unknown) => void;
   /** fork: a failure was dismissed from Needs you on this device or another: the whole list. */
   onNeedsDismissed?: (dismissed: unknown) => void;
+  /** fork: what a bot remembers changed: saved, waiting, kept, forgotten, edited (#66). */
+  onMemory?: (event: unknown) => void;
   /** fork: a bot's Always allow / Never rules changed, or the gateway answered a request with one (#62). */
   onApprovalRules?: () => void;
   /** fork (#125): the room router was set up, changed or removed (on this device or another): read it again. */
@@ -48,6 +50,9 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
       try { handlers.onNeedsDismissed?.(JSON.parse((event as MessageEvent).data)); } catch { /* a bad frame says nothing */ }
     });
     es.addEventListener("approval-rules", () => handlers.onApprovalRules?.()); // fork
+    es.addEventListener("memory", (event) => { // fork (#66)
+      try { handlers.onMemory?.(JSON.parse((event as MessageEvent).data)); } catch { /* a bad frame says nothing */ }
+    });
     es.addEventListener("router", () => handlers.onRouter?.()); // fork (#125)
     es.addEventListener("routine-health", () => handlers.onRoutineHealth?.()); // fork
     es.onerror = () => {

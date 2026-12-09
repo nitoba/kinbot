@@ -17,10 +17,11 @@ export function memoryTidyPrompt(bot: Pick<Bot, "adopted">): string {
 
 1. Read \`${folder}/MEMORY.md\`, \`${folder}/log.md\`, and \`${folder}/tombstones.json\` if present. The tombstones contain removed lines: never restore or repeat them.
 2. Keep \`MEMORY.md\` inside the snapshot budget: ${MEMORY_LIMITS.snapshotBotLines} lines and ${MEMORY_LIMITS.snapshotBotChars.toLocaleString("en-US")} characters. The gateway copies only that much into a fresh session, so anything past it is invisible. Count by reading the file; do not run shell commands.
-3. Near the budget, move detailed sections verbatim into \`${folder}/notes/<topic>.md\`, preserving existing note content. Leave a concise one-line pointer in MEMORY.md: "Fact summary → ${folder}/notes/<topic>.md". Read relevant notes before changing them.
+3. Near the budget, move detailed sections verbatim into \`${folder}/notes/<topic>.md\`, preserving existing note content. Move lines word for word: a search finds only lines of a note that were saved in MEMORY.md, so a reworded or new line in a note is not found. Don't add facts to a note that aren't in MEMORY.md, and leave the shared memory file alone. Leave a concise one-line pointer in MEMORY.md: "Fact summary → ${folder}/notes/<topic>.md". Read relevant notes before changing them.
 4. Review past-dated future items: change them to past tense only when the date and wording support that, without assuming the event happened. Leave uncertain items for the user.
-5. Preserve unique facts and the user's wording, except for the date review above. Move details only after preserving them in the note; list duplicates or contradictions for the user to decide. Never restore something the user asked you to forget.
-6. Report the final line and character count, what you moved or reviewed, and anything left for the user to decide. If nothing changed, say so in one line.`;
+5. Lines ending in \`<!-- yours -->\` are the user's own words, and they are locked: never edit, reword, merge, move or delete them, and leave them where they are, whatever the budget says (the gateway puts them back if they go, so moving one only makes a copy). Tidy around them.
+6. Preserve unique facts and the user's wording, except for the date review above. Move details only after preserving them in the note; list duplicates or contradictions for the user to decide. Never restore something the user asked you to forget.
+7. Report the final line and character count, what you moved or reviewed, and anything left for the user to decide. If nothing changed, say so in one line.`;
 }
 
 export const MEMORY_TIDY_PROMPT = memoryTidyPrompt({ adopted: false });

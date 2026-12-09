@@ -232,12 +232,14 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
 function QuestionRequestCard({ entry, threadId }: QuestionProps) {
   const { item, request } = entry;
   const questions = requestQuestions(item.questions);
+  // The draft belongs to this request: new question objects for the same request must not make a new draft.
   const draft = useMemo(
     () =>
       questionDraft(
         { threadId, itemId: item.id, requestId: typeof item.requestId === "string" ? item.requestId : item.id },
         questions,
       ),
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- keyed by the request; the questions only seed it
     [threadId, item.id, item.requestId],
   );
   const {
@@ -336,7 +338,9 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
     const values = (question: Question) => {
       const value = answered[question.id];
       const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];
-      return list.map((entryValue) => question.options.find((option) => optionValue(option) === entryValue)?.label ?? entryValue);
+      return list.map(
+        (entryValue) => question.options.find((option) => optionValue(option) === entryValue)?.label ?? entryValue,
+      );
     };
     const all = questions.flatMap(values);
     const title = resolved
@@ -348,7 +352,8 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
         : status === "cancelled"
           ? t("receipt.question.cancelled")
           : t("receipt.question.unavailable");
-    const subtitle = multiple ? questions.map((question) => question.question).join(" · ") : q.question;
+    // A multi-step receipt names the first question; the rest is one click away, one step at a time.
+    const subtitle = multiple ? questions[0].question : q.question;
     const review = (
       <>
         <p className="question-detail-q">{q.question}</p>
@@ -414,7 +419,13 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
               <QuestionFace bot={bot} status="happy" />
             ) : (
               <IconTile tint="neutral">
-                {status === "expired" ? <ClockIcon size={18} /> : status === "cancelled" ? <XIcon size={18} /> : <CircleAlertIcon size={18} />}
+                {status === "expired" ? (
+                  <ClockIcon size={18} />
+                ) : status === "cancelled" ? (
+                  <XIcon size={18} />
+                ) : (
+                  <CircleAlertIcon size={18} />
+                )}
               </IconTile>
             )
           }
@@ -428,9 +439,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
   }
 
   const sending = response.state === "submitting" || response.state === "submitted";
-  const hint = (
-    <ResponseHint pending={pending} state={response.state} />
-  );
+  const hint = <ResponseHint pending={pending} state={response.state} />;
   return (
     <Settle stateKey="pending">
       <RichCard
@@ -509,11 +518,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
                 >
                   {q.initialAnswer !== undefined ? <textarea {...customField} rows={4} /> : <input {...customField} />}
                   {!showFooter && (
-                    <Pill
-                      type="submit"
-                      className="rich-primary"
-                      disabled={currentAnswer === null || response.disabled}
-                    >
+                    <Pill type="submit" className="rich-primary" disabled={currentAnswer === null || response.disabled}>
                       {t("card.q.send")}
                     </Pill>
                   )}
@@ -539,7 +544,9 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
           {!showFooter && sending && <div className="rich-hint question-sending">{hint}</div>}
         </RichBody>
         {showFooter && (
-          <RichFooter hint={sending ? hint : q.multiSelect ? t("question.chosen", { count: picked.length }) : undefined}>
+          <RichFooter
+            hint={sending ? hint : q.multiSelect ? t("question.chosen", { count: picked.length }) : undefined}
+          >
             {activeStep > 0 && (
               <Pill
                 variant="soft"
@@ -555,7 +562,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
               disabled={response.disabled || currentAnswer === null}
               onClick={submitCurrent}
             >
-              {last ? t("card.q.sendAnswer") : t("card.q.next")}
+              {last ? (multiple ? t("card.q.done") : t("card.q.sendAnswer")) : t("card.q.next")}
             </Pill>
           </RichFooter>
         )}

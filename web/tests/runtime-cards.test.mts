@@ -311,7 +311,8 @@ for (const [status, label] of [
     const value = fixtures.approval();
     value.request.status = status;
     await render("approval", value);
-    assert.match(document.body.textContent, new RegExp(label));
+    // One receipt row that says how it ended; there is nothing left to press.
+    assert.match(document.body.textContent, new RegExp(label, "i"));
     assert.equal(document.querySelectorAll("button").length, 0);
     assert.equal(calls.length, 0);
   });
@@ -321,8 +322,8 @@ test("resolved approval uses authoritative request decision over stale item", as
   value.item.decision = "accept";
   value.request = request({ status: "resolved", decision: "decline" });
   await render("approval", value);
-  assert.match(document.body.textContent, /Denied/);
-  assert.doesNotMatch(document.body.textContent, /Allowed/);
+  assert.match(document.body.textContent, /declined/i);
+  assert.doesNotMatch(document.body.textContent, /approved/i);
 });
 
 test("approval presents T3's own yes and no, never a session-wide or permanent allowance", async () => {
@@ -363,7 +364,7 @@ for (const kind of ["approval", "question"])
         .length,
       0,
     );
-    assert.match(document.body.textContent, /Unavailable/);
+    assert.match(document.body.textContent, /unavailable/i);
     assert.equal(calls.length, 0);
   });
 
@@ -546,7 +547,7 @@ test("Favorites is reachable with one provider and leaves out models hidden in T
   localStorage.clear();
 });
 
-test("short choices are pills in a row with what they mean underneath", async () => {
+test("every choice is a row with what it means underneath, however few there are", async () => {
   const value = fixtures.question();
   value.item.questions = [
     {
@@ -558,9 +559,12 @@ test("short choices are pills in a row with what they mean underneath", async ()
     },
   ];
   await render("question", value);
-  assert.equal(document.querySelector<HTMLElement>(".question-options").dataset.layout, "row");
-  assert.equal(document.querySelector(".question-option-notes").textContent, "Send it now · Hold it");
-  assert.equal(document.querySelectorAll(".question-option .question-option-description").length, 0);
+  const rows = [...document.querySelectorAll(".question-option")];
+  assert.deepEqual(
+    rows.map((row) => row.querySelector(".rich-option-desc")?.textContent),
+    ["Send it now", "Hold it"],
+  );
+  assert.equal(document.querySelector(".question-option-notes"), null);
 });
 
 test("many choices stack and keep their descriptions on each row", async () => {
@@ -572,8 +576,7 @@ test("many choices stack and keep their descriptions on each row", async () => {
     },
   ];
   await render("question", value);
-  assert.equal(document.querySelector<HTMLElement>(".question-options").dataset.layout, "stack");
-  assert.equal(document.querySelectorAll(".question-option .question-option-description").length, 4);
+  assert.equal(document.querySelectorAll(".question-option .rich-option-desc").length, 4);
   assert.ok(!document.querySelector(".question-option-notes"));
 });
 
@@ -613,14 +616,22 @@ test("resolved question reads nested attachment-answer payload and request answe
   value.item.status = "completed";
   value.item.questionAnswer = { requestId: "request-1", answers: { choice: "first-id" }, attachmentsByQuestionId: {} };
   await render("question", value);
+  // The card is one receipt row with the answer; the question and what was chosen are one click away.
+  assert.match(document.body.textContent, /First/);
+  assert.equal(button("First"), undefined, "the answer is not a row to tap");
+  await click(document.querySelector("button[aria-expanded]"));
   assert.equal(button("First").getAttribute("aria-pressed"), "true");
-  assert.equal(button("First").querySelector("svg"), null, "native accepted choices retain their letter badge");
-  assert.equal(button("First").querySelector("span").textContent, "A");
+  assert.equal(
+    button("First").querySelector(".rich-option-lead svg"),
+    null,
+    "native accepted choices retain their letter",
+  );
+  assert.equal(button("First").querySelector(".rich-option-lead").textContent, "A");
   assert.equal(button("Second"), undefined, "unchosen options are omitted from history");
   value.request = request({ status: "resolved", answers: { choice: "second-id" } });
   await render("question", value);
   assert.equal(button("Second").getAttribute("aria-pressed"), "true");
-  assert.equal(button("Second").querySelector("span").textContent, "B");
+  assert.equal(button("Second").querySelector(".rich-option-lead").textContent, "B");
   assert.equal(button("First"), undefined);
 });
 
@@ -629,8 +640,11 @@ for (const status of ["cancelled", "resolved"] as const)
     const value = fixtures.question();
     value.request.status = status;
     await render("question", value);
+    // Only the receipt's own Show is live, and it opens nothing that can answer.
     assert.ok(
-      [...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button,input")].every((el) => el.disabled),
+      [...document.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button,input")].every(
+        (el) => el.disabled || el.hasAttribute("aria-expanded"),
+      ),
     );
     assert.match(document.body.textContent, new RegExp(status === "resolved" ? "Answered" : status, "i"));
     assert.equal(calls.length, 0);
@@ -702,7 +716,7 @@ test("approval failure is handled and retries the chosen decision", async () => 
   const value = fixtures.approval();
   value.request.status = "cancelled";
   await render("approval", value);
-  assert.match(document.body.textContent, /Cancelled/);
+  assert.match(document.body.textContent, /cancelled/i);
   value.request.status = "pending";
   const pending = deferred();
   await render("approval", value);
@@ -820,6 +834,9 @@ test("resolved multi-step history reviews one answer at a time without sending",
   await render("question", value);
   await act(async () => root.render(null));
   await render("question", structuredClone(value));
+  assert.match(document.body.textContent, /2 answers sent/);
+  assert.equal(button("First"), undefined, "the answers wait behind Show");
+  await click(document.querySelector("button[aria-expanded]"));
   assert.match(document.body.textContent, /Which example\?/);
   assert.doesNotMatch(document.body.textContent, /Add accepted detail/);
   assert.equal(button("First").getAttribute("aria-pressed"), "true");
@@ -900,7 +917,11 @@ for (const status of ["expired", "cancelled", "unavailable"] as const)
       document.body.textContent,
       /Unsubmitted proposal|Unsubmitted local draft|Unconfirmed turn answer/,
     );
-    assert.equal(button("First").getAttribute("aria-pressed"), "false", "non-resolved card has no accepted selection");
+    assert.equal(
+      button("First"),
+      undefined,
+      "a card that wasn't answered shows no accepted selection, or any row at all",
+    );
     assert.equal(document.querySelectorAll("input,textarea").length, 0);
     assert.equal(calls.length, 0);
   });
@@ -911,14 +932,17 @@ for (const status of ["saved", "declined", "cancelled"])
     value.item.secretStatus = status;
     await render("secret", value);
     assert.equal(document.querySelectorAll("input,button").length, 0);
-    assert.match(document.body.textContent, new RegExp(status === "saved" ? "Saved securely" : status, "i"));
+    assert.match(
+      document.body.textContent,
+      new RegExp(status === "saved" ? "Saved securely" : status === "declined" ? "No secret was shared" : status, "i"),
+    );
     assert.equal(calls.length, 0);
   });
 
 test("secret card opens the agent's sign-in page: its url, else the one link in the reason, http(s) only", async () => {
   const links = () =>
     [...document.querySelectorAll("a")].map((a) => [
-      a.textContent.trim(),
+      a.querySelector(".rich-option-title")?.textContent.trim() ?? a.textContent.trim(),
       a.getAttribute("href"),
       a.getAttribute("target"),
     ]);
@@ -1031,7 +1055,7 @@ for (const inFlight of [false, true])
     value.item.status = "completed";
     await render("secret", value);
     assert.equal(document.querySelector("input"), null);
-    assert.match(document.body.textContent, /Declined/);
+    assert.match(document.body.textContent, /No secret was shared/);
     assert.ok(field.value === "", "detached input value is cleared immediately");
     assert.ok(!document.body.textContent.includes(sensitive), "private value is absent from visible text");
     assert.ok(!document.body.innerHTML.includes(sensitive), "private value is absent from serialized markup");
@@ -1228,13 +1252,9 @@ test("multi-select rows are checkboxes and the picked names are listed in pick o
     [...document.querySelectorAll(".question-picked li")].map((chip) => chip.textContent),
     ["Second", "First"],
   );
-  assert.equal(
-    button("First").querySelectorAll(".question-option-badge svg").length,
-    1,
-    "a picked row shows its check",
-  );
+  assert.equal(button("First").querySelectorAll(".rich-option-lead svg").length, 1, "a picked row shows its check");
   await click(button("First"));
-  assert.equal(button("First").querySelectorAll(".question-option-badge svg").length, 0);
+  assert.equal(button("First").querySelectorAll(".rich-option-lead svg").length, 0);
   assert.deepEqual(
     [...document.querySelectorAll(".question-picked li")].map((chip) => chip.textContent),
     ["Second"],
@@ -1246,7 +1266,7 @@ test("multi-select rows are checkboxes and the picked names are listed in pick o
 test("single-choice rows keep their letters and no picked list", async () => {
   await render("question", fixtures.question());
   assert.equal(document.querySelector(".question-options").hasAttribute("data-checklist"), false);
-  assert.equal(button("First").querySelector(".question-option-badge").textContent, "A");
+  assert.equal(button("First").querySelector(".rich-option-lead").textContent, "A");
   assert.equal(document.querySelector(".question-picked"), null);
 });
 
@@ -1261,7 +1281,7 @@ test("pending multi-select choices survive remount and can still be changed", as
   assert.equal(button("First").getAttribute("aria-pressed"), "true");
   assert.equal(button("Second").getAttribute("aria-pressed"), "true");
   await click(button("Second"));
-  await click(button("Done"));
+  await click(button("Send answer"));
   assert.equal(calls.length, 1);
   assertCommand({ type: "runtime-request.respond", answers: { choice: ["first-id"] } });
 });
@@ -1327,7 +1347,7 @@ test("dismissed question is Cancelled even when the request resolution is record
   value.item.status = "cancelled";
   value.request = request({ status: "resolved", decision: "cancel", responseCapability: { type: "message" } });
   await render("question", value);
-  assert.match(document.body.textContent, /Cancelled/);
+  assert.match(document.body.textContent, /cancelled/i);
   assert.doesNotMatch(document.body.textContent, /Resolved|Answered/);
   assert.ok(
     [
@@ -1463,7 +1483,7 @@ test("multi-step Next requires an answer and final single-choice click submits i
   await click(button("First"));
   assert.equal(calls.length, 0);
   await click(button("Next"));
-  assert.equal(calls.length, 0);
+  await render("question", value);
   assert.equal(button("Done").disabled, true);
   await click(button("Second"));
   assert.equal(calls.length, 1);

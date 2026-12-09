@@ -4,7 +4,16 @@
 // the response lifecycle and what each button sends (respondRequest).
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { BanIcon, CheckIcon, CircleAlertIcon, ClockIcon, ShieldAlertIcon, ShieldCheckIcon, WifiOffIcon, XIcon } from "../../icons";
+import {
+  BanIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  WifiOffIcon,
+  XIcon,
+} from "../../icons";
 import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { expiryState } from "../../../../shared/approval-expiry.mts";
@@ -25,14 +34,7 @@ import { useNow } from "./WorkLog";
 
 /** How a request ended, for the receipt it leaves. */
 export type ApprovalOutcome =
-  | "approved"
-  | "declined"
-  | "allowed-rule"
-  | "blocked-never"
-  | "expired"
-  | "cancelled"
-  | "unavailable"
-  | "resolved";
+  "approved" | "declined" | "allowed-rule" | "blocked-never" | "expired" | "cancelled" | "unavailable" | "resolved";
 
 const RECEIPT_TONE = {
   approved: "success",
@@ -234,10 +236,7 @@ export function ApprovalFrame({
     );
   const commandPanel = command ? (
     <InsetPanel label={t("request.command")} action={<CopyButton text={command} />}>
-      <pre
-        style={wrapAnywhere ? { overflowWrap: "anywhere" } : undefined}
-        className="kin-approval-command"
-      >
+      <pre style={wrapAnywhere ? { overflowWrap: "anywhere" } : undefined} className="kin-approval-command">
         {command}
       </pre>
     </InsetPanel>
@@ -275,8 +274,7 @@ export function ApprovalFrame({
       </Settle>
     );
   }
-  const hasFooter =
-    !!(slot || expires || expiry === "expired" || hint) || yes.length + no.length + other.length > 0;
+  const hasFooter = !!(slot || expires || expiry === "expired" || hint) || yes.length + no.length + other.length > 0;
   return (
     <Settle stateKey={key}>
       <RichCard
@@ -306,12 +304,7 @@ export function ApprovalFrame({
         <RichBody>
           {commandPanel}
           {offline && (
-            <Strip
-              tone="warn"
-              role="status"
-              icon={<WifiOffIcon size={14} />}
-              className="kin-approval-offline"
-            >
+            <Strip tone="warn" role="status" icon={<WifiOffIcon size={14} />} className="kin-approval-offline">
               {t("approval.offline")}
             </Strip>
           )}

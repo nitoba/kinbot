@@ -194,7 +194,8 @@ export function Settle({
     const last = before.current;
     before.current = { key: stateKey, height };
     if (!last || last.key === stateKey || Math.abs(last.height - height) < 2) return;
-    if (typeof element.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (typeof element.animate !== "function" || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
+      return;
     element.animate(
       [
         { height: `${last.height}px`, overflow: "hidden" },

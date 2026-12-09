@@ -2,7 +2,7 @@
 // field. What is typed never reaches React state: each input is uncontrolled and read from its node only when sent, then
 // cleared. Once answered it is one receipt row that never holds the value, only that it was saved (or not).
 import { t } from "../../lib/i18n";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ArrowUpRightIcon, EyeIcon, EyeOffIcon, GlobeIcon, KeyRoundIcon, LockIcon } from "../../icons";
 import { botOfProject } from "../../lib/kinbot/access";
 import { secretInputs, secretLink, secretStatus, type SecretInput } from "../../lib/runtimeRequests";
@@ -20,25 +20,33 @@ export function SecretCard(props: SecretProps) {
   return <SecretRequestCard key={`${props.threadId}:${props.entry.item.id}`} {...props} />;
 }
 
+const toggle = (set: ReadonlySet<string>, key: string, on: boolean) => {
+  const next = new Set(set);
+  if (on) next.add(key);
+  else next.delete(key);
+  return next;
+};
+
 function SecretRequestCard({ entry, threadId }: SecretProps) {
   const { item } = entry;
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
   const { multiple, inputs } = secretInputs(item);
-  // Inputs stay uncontrolled so typed values never sit in React state. Each ref callback is
+  // Inputs stay uncontrolled so typed values never sit in React state (this Map holds the nodes, never their values).
+  // Each ref callback is
   // stable while typing and clears its detached node before effects run when another client
   // resolves the request or the card unmounts.
-  const privateInputs = useRef(new Map<string, HTMLInputElement>());
-  const attachers = useRef(new Map<string, (element: HTMLInputElement | null) => void>());
+  const [privateInputs] = useState(() => new Map<string, HTMLInputElement>());
+  const [attachers] = useState(() => new Map<string, (element: HTMLInputElement | null) => void>());
   const attachPrivateInput = (key: string) => {
-    let attach = attachers.current.get(key);
+    let attach = attachers.get(key);
     if (!attach) {
       attach = (element) => {
-        const previous = privateInputs.current.get(key);
+        const previous = privateInputs.get(key);
         if (previous && previous !== element) previous.value = "";
-        if (element) privateInputs.current.set(key, element);
-        else privateInputs.current.delete(key);
+        if (element) privateInputs.set(key, element);
+        else privateInputs.delete(key);
       };
-      attachers.current.set(key, attach);
+      attachers.set(key, attach);
     }
     return attach;
   };
@@ -51,33 +59,29 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
   // Clear private input as soon as the authoritative card closes, including
   // cancellation by another client while a save is still in flight.
   const clearPrivateInput = () => {
-    for (const element of privateInputs.current.values()) element.value = "";
+    for (const element of privateInputs.values()) element.value = "";
     setFilled(new Set());
     setShown(new Set());
   };
   useEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- the server's snapshot closes the card from outside: the private input is wiped as it goes
     if (!pending) clearPrivateInput();
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- wiping is the same every render; only the card closing matters
   }, [pending]);
   const save = (answer: string | Record<string, string> | null) =>
     response.send(() => answerSecret(threadId, item.id, answer), clearPrivateInput);
   const submit = () => {
     if (!multiple) {
-      const secret = privateInputs.current.get("")?.value;
+      const secret = privateInputs.get("")?.value;
       if (secret) void save(secret);
       return;
     }
     const values = Object.fromEntries(
-      inputs.map((input) => [input.key, privateInputs.current.get(input.key)?.value.trim() ?? ""]),
+      inputs.map((input) => [input.key, privateInputs.get(input.key)?.value.trim() ?? ""]),
     );
     if (Object.values(values).every(Boolean)) void save(values);
   };
   const canSave = inputs.every((input) => filled.has(input.key));
-  const toggle = (set: ReadonlySet<string>, key: string, on: boolean) => {
-    const next = new Set(set);
-    if (on) next.add(key);
-    else next.delete(key);
-    return next;
-  };
   const link = pending ? secretLink(item) : null;
   const field = (input: SecretInput) => {
     const visible = !input.secret || shown.has(input.key);
@@ -207,12 +211,7 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
               <ResponseHint pending={pending} state={response.state} />
             </span>
           ) : null}
-          <Pill
-            variant="soft"
-            className="rich-outline"
-            disabled={response.disabled}
-            onClick={() => void save(null)}
-          >
+          <Pill variant="soft" className="rich-outline" disabled={response.disabled} onClick={() => void save(null)}>
             {t("approval.decline")}
           </Pill>
           <Pill

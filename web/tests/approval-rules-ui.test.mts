@@ -247,8 +247,15 @@ test("the rules live only in the Always menu, for this bot, with the words of wh
   await open("ls");
   assert.equal(pane().querySelector(".kin-rule-line"), null, "no line of its own on the card");
   assert.doesNotMatch(pane().textContent!, /Remember for Atlas/);
+  assert.ok(
+    ![...pane().querySelectorAll("button")].some((button) => /^(Always|Never) allow/.test(button.textContent!)),
+    "neither rule is a button on the card: they are in the menu",
+  );
   const items = (await openMenu()).map((item) => item.textContent!);
-  assert.match(items.find((text) => text.startsWith("Always allow for Atlas"))!, /Covers commands that start with `ls`/);
+  assert.match(
+    items.find((text) => text.startsWith("Always allow for Atlas"))!,
+    /Covers commands that start with `ls`/,
+  );
   assert.match(
     items.find((text) => text.startsWith("Never allow for Atlas"))!,
     /Declines commands that start with `ls`, even in Full access/,

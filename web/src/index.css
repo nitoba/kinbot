@@ -3108,7 +3108,6 @@ input.settings-input {
   line-height: 21px;
 }
 
-
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .md-code-block[data-code-language]:not([data-code-language=""]) pre {
     font-size: 14px;

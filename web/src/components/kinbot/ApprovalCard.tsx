@@ -15,6 +15,15 @@ import { ResponseError, ResponseHint, useRequestResponse } from "./requestRespon
 import { StaleRequest } from "./StaleRequest";
 import { useNow } from "./WorkLog";
 
+const kindLabel = (kind: string) =>
+  kind === "command" ||
+  kind === "file-change" ||
+  kind === "file-read" ||
+  kind === "permission" ||
+  kind === "mcp-elicitation"
+    ? t(`approval.kind.${kind}`)
+    : undefined;
+
 type ApprovalProps = { entry: Extract<Entry, { kind: "approval" }>; threadId: string };
 export function ApprovalCard(props: ApprovalProps) {
   return (
@@ -35,14 +44,6 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
   const now = useNow(pending, 60_000);
   const decided = approvalDecision(item, request);
   const options = approvalOptions(item.options);
-  const kindLabel = (kind: string) =>
-    kind === "command" ||
-    kind === "file-change" ||
-    kind === "file-read" ||
-    kind === "permission" ||
-    kind === "mcp-elicitation"
-      ? t(`approval.kind.${kind}`)
-      : undefined;
   const outcome: ApprovalOutcome =
     gateway?.effect === "never"
       ? "blocked-never"
@@ -133,4 +134,3 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
     />
   );
 }
-

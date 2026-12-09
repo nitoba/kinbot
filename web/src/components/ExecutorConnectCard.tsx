@@ -152,7 +152,11 @@ export function ExecutorConnectCard({ url, name }: { url: string; name: string }
             )}
             <Pill
               onClick={open}
-              className={phase === "ready" || phase === "pending" ? "rich-primary rich-row-action" : "rich-outline rich-row-action"}
+              className={
+                phase === "ready" || phase === "pending"
+                  ? "rich-primary rich-row-action"
+                  : "rich-outline rich-row-action"
+              }
               data-phase-action={phase}
             >
               {summary.action}

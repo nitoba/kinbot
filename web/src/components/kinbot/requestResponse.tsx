@@ -1,7 +1,7 @@
 // How a request card hears back after it sent an answer. A fulfilled RPC only acknowledges the submission: the card
 // resolves when the server's snapshot says so. The ref also guards several events before React commits the disabled
 // controls. Never render a raw transport error: a secret provider may echo what was typed.
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { CircleAlertIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { Strip } from "./Strip";
@@ -12,7 +12,9 @@ export function useRequestResponse(pending: boolean) {
   const [state, setState] = useState<ResponseState>("idle");
   const locked = useRef(false);
   const canRespond = useRef(pending);
-  canRespond.current = pending;
+  useLayoutEffect(() => {
+    canRespond.current = pending;
+  }, [pending]);
   const send = async (action: () => Promise<void>, onSubmitted?: () => void) => {
     // Resolves whether the answer went out (Needs you's reply waits on it)
     if (!canRespond.current || locked.current) return false;

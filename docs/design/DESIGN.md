@@ -28,7 +28,7 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 - **Cor de destaque:** a cor do bot ativo. O tema não tem uma cor de destaque fixa.
 - **Paletas:** as 8 do original (`web/src/lib/themes.ts`) continuam valendo, com AMOLED como padrão. Os neutros seguem uma escala de 12 passos (padrão Radix).
 - **Tipografia:** Geist no texto, Geist Mono para código e números, e Bricolage Grotesque nos nomes de bots e títulos. O original usa a fonte do sistema.
-- **Ícones:** lucide, já usado no código.
+- **Ícones:** a biblioteca própria do Kinbot (`web/src/icons`): duotone cheio, desenhado à mão; o `lucide-react` foi retirado.
 - Fonte do sistema de design: `web/src/index.css` e `web/src/lib/themes.ts` (tokens CSS). A UI ainda não tem uma biblioteca de componentes formal (`components/ui.tsx` tem 8 exports).
 
 ## Referências

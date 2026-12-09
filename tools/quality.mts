@@ -45,6 +45,19 @@ const NAME = new RegExp(`(^|/)${MARK}([-./]|$)`);
 const COMMENT = new RegExp(`(//|/\\*|\\{/\\*|^\\s*\\*|#)\\s*${MARK}(:| \\(#)`);
 const CODE = /\.(mts|ts|tsx|mjs|js|css|go|ya?ml|sh|ps1|toml|iss)$/;
 
+// The icon guard. The web app draws every icon from its own library (web/src/icons); the lucide package is gone and
+// must not come back, as an import or as a dependency. (Written in pieces so this file doesn't match itself.)
+const OLD_ICON_LIBRARY = ["lucide", "react"].join("-");
+const OLD_ICON_REFERENCE = new RegExp(`["'\`]${OLD_ICON_LIBRARY}(/[^"'\`]*)?["'\`]`);
+
+/** The problem with one web file (an import, a require or a package.json entry of the old icon library), or null. */
+export function iconProblem(file: string, text: string) {
+  if (!file.startsWith("web/") || file.includes("node_modules/") || !/\.(mts|ts|tsx|mjs|js|json)$/.test(file))
+    return null;
+  const line = text.split("\n").findIndex((one) => OLD_ICON_REFERENCE.test(one));
+  return line < 0 ? null : `${file}:${line + 1}: the old icon library is used again; import from web/src/icons`;
+}
+
 function git(args: string[]) {
   return spawnSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 })
     .stdout.split("\n")
@@ -56,13 +69,16 @@ export function guard() {
   const problems: string[] = [];
   for (const file of files) {
     if (NAME.test(file)) problems.push(`${file}: the file name starts with the old marker`);
-    if (!CODE.test(file)) continue;
+    if (!CODE.test(file) && !file.endsWith("package.json")) continue;
     let text: string;
     try {
       text = readFileSync(path.join(root, file), "utf8");
     } catch {
       continue; // deleted in the working tree
     }
+    const icon = iconProblem(file, text);
+    if (icon) problems.push(icon);
+    if (!CODE.test(file)) continue;
     text.split("\n").forEach((line, index) => {
       if (COMMENT.test(line)) problems.push(`${file}:${index + 1}: a comment carries the old marker`);
     });

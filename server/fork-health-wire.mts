@@ -5,6 +5,7 @@ import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { limitsFrom, type HealthCheck } from "../shared/fork-health.mts";
 import { binary } from "./fork-binaries.mts";
+import { databaseFile } from "./fork-db-migration.mts";
 import { createDataWatch } from "./fork-data-watch.mts";
 import {
   addressChecks,
@@ -126,7 +127,7 @@ export function createGatewayHealth({
 
   const data = createDataWatch({
     t3Dir,
-    kinbotDb: path.join(appDir, "kinbot.db"),
+    kinbotDb: databaseFile(appDir),
     home: dataRoot,
     logFile: path.join(appDir, "health-log.json"),
     limits: limitsFrom(env.KINBOT_HEALTH_LIMITS),

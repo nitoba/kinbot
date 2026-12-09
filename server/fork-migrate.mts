@@ -40,6 +40,7 @@ import {
   serviceSupported,
 } from "./service.mts";
 import { replaceFileSync } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { LEGACY_LAUNCHD_LABEL, LEGACY_LAUNCHER } from "./fork-legacy.mts";
 
 export type MigrationStatus = "trying" | "done" | "fell-back" | "no-bun" | "refused" | "chose-node" | "bundle";
 export type MigrationState = { status: MigrationStatus; at: string; version: string; note: string };
@@ -366,12 +367,14 @@ export async function forgetHelper({
   const file = path.join(home, "runtime-migrate.plist");
   if (!existsSync(file)) return;
   rmSync(file, { force: true });
-  await exec("launchctl", ["bootout", `${guiDomain()}/${HELPER_LABEL}`]).catch(() => {}); // not loaded: nothing to do
+  for (const label of [HELPER_LABEL, `${LEGACY_LAUNCHD_LABEL}.migrate`])
+    // the Threebot-named job of an earlier move too
+    await exec("launchctl", ["bootout", `${guiDomain()}/${label}`]).catch(() => {}); // not loaded: nothing to do
 }
 
 /** The line the installer writes into the `kinbot` launcher for Node (install.sh, step 4). */
 const NODE_LAUNCHER =
-  /^(KINBOT_HOME="\$\{KINBOT_HOME:-[^"\n]*\}") exec "[^"\n]+" ("[^"\n]*\/current\/server\/cli\.mjs" "\$@")$/m;
+  /^((?:KINBOT|THREEBOT)_HOME="\$\{(?:KINBOT|THREEBOT)_HOME:-[^"\n]*\}") exec "[^"\n]+" ("[^"\n]*\/current\/server\/cli\.mjs" "\$@")$/m;
 const LAUNCHER_HEADER = "# Written by the Kinbot installer: runs the installed version.";
 
 /**
@@ -381,7 +384,7 @@ const LAUNCHER_HEADER = "# Written by the Kinbot installer: runs the installed v
  */
 export function moveLaunchersToBun({ binDir, bun }: { binDir: string; bun: string }): string[] {
   const changed: string[] = [];
-  for (const name of ["kinbot", "kinbot"]) {
+  for (const name of ["kinbot", LEGACY_LAUNCHER]) {
     const file = path.join(binDir, name);
     const text = readTextOrNull(file);
     if (!text?.includes(LAUNCHER_HEADER) || text.includes("--no-env-file") || !NODE_LAUNCHER.test(text)) continue;

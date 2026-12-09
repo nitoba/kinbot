@@ -6,10 +6,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
+import { LEGACY_LAUNCHER } from "./fork-legacy.mts";
 
 /** The line install.sh writes into each launcher, so a `kinbot` somebody else wrote is never removed. */
 export const LAUNCHER_MARK = "Written by the Kinbot installer";
-export const LAUNCHERS = ["kinbot", "kinbot"] as const;
+export const LAUNCHERS = ["kinbot", LEGACY_LAUNCHER] as const;
 
 /** What the purge question shows, and what it takes for a yes: the question is in Portuguese, so s/sim count (y/yes too). */
 export const CONFIRM_HINT_PT = "s/N";

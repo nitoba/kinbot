@@ -19,7 +19,7 @@ function install() {
   writeFileSync(path.join(home, "t3-token"), "token\n");
   writeFileSync(path.join(home, "runtime-choice"), "node\n");
   mkdirSync(binDir, { recursive: true });
-  for (const name of ["kinbot", "kinbot"])
+  for (const name of ["kinbot", "threebot"])
     writeFileSync(path.join(binDir, name), `#!/bin/sh\n# ${LAUNCHER_MARK}: runs the installed version.\n`);
   const said: string[] = [];
   let stopped = 0;
@@ -44,11 +44,11 @@ test("uninstall stops the service, removes the launchers and the installed versi
   const m = install();
   const result = await uninstallKinbot(m.options());
   assert.equal(m.stopped(), 1);
-  assert.deepEqual(result.launchersRemoved, [path.join(m.binDir, "kinbot"), path.join(m.binDir, "kinbot")]);
+  assert.deepEqual(result.launchersRemoved, [path.join(m.binDir, "kinbot"), path.join(m.binDir, "threebot")]);
   assert.equal(result.data, "kept");
   assert.equal(result.versionsRemoved, true);
-  assert.equal(existsSync(path.join(m.binDir, "kinbot")), false);
-  assert.equal(existsSync(path.join(m.binDir, "kinbot")), false);
+  assert.equal(existsSync(path.join(m.binDir, "threebot")), false);
+  assert.equal(existsSync(path.join(m.binDir, "threebot")), false);
   assert.equal(existsSync(path.join(m.home, "runtime")), false);
   for (const kept of ["bots/notas/bot.json", ".env", "t3-token", "runtime-choice"])
     assert.equal(existsSync(path.join(m.home, kept)), true, kept);
@@ -61,10 +61,10 @@ test("uninstall stops the service, removes the launchers and the installed versi
 
 test("a `kinbot` somebody else wrote is left alone, and a second run has nothing left to do", async () => {
   const m = install();
-  writeFileSync(path.join(m.binDir, "kinbot"), "#!/bin/sh\necho mine\n");
+  writeFileSync(path.join(m.binDir, "threebot"), "#!/bin/sh\necho mine\n");
   const first = await uninstallKinbot(m.options());
-  assert.deepEqual(first.launchersKept, [path.join(m.binDir, "kinbot")]);
-  assert.equal(readFileSync(path.join(m.binDir, "kinbot"), "utf8"), "#!/bin/sh\necho mine\n");
+  assert.deepEqual(first.launchersKept, [path.join(m.binDir, "threebot")]);
+  assert.equal(readFileSync(path.join(m.binDir, "threebot"), "utf8"), "#!/bin/sh\necho mine\n");
   const again = await uninstallKinbot(m.options({ serviceInstalled: () => false }));
   assert.equal(again.service, false);
   assert.equal(again.versionsRemoved, false);

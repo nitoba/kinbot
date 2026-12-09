@@ -912,7 +912,10 @@ test("macOS: once the move is over the helper's job is booted out and its plist 
   assert.equal(existsSync(plist), false);
   assert.deepEqual(
     r.calls.map((call) => call.replace(/gui\/\d+/, "gui/UID")),
-    ["launchctl bootout gui/UID/tools.kinbot.gateway.migrate"],
+    [
+      "launchctl bootout gui/UID/tools.kinbot.gateway.migrate",
+      "launchctl bootout gui/UID/tools.threebot.gateway.migrate",
+    ],
   );
   // A gateway that starts after an earlier move (here, on Bun) clears what that move left.
   const again = recorder();
@@ -929,14 +932,14 @@ const nodeLauncher = (root: string) =>
 test("after the move, the installer's Node launchers run on Bun the way the installer writes them; others are left alone", () => {
   const bin = testDir("kb-launchers-");
   writeFileSync(path.join(bin, "kinbot"), nodeLauncher("/Users/me/.kinbot"));
-  writeFileSync(path.join(bin, "kinbot"), '#!/bin/sh\n# the person\'s own\nexec node /x/cli.mjs "$@"\n');
+  writeFileSync(path.join(bin, "threebot"), '#!/bin/sh\n# the person\'s own\nexec node /x/cli.mjs "$@"\n');
   assert.deepEqual(moveLaunchersToBun({ binDir: bin, bun: "/Users/me/.bun/bin/bun" }), [path.join(bin, "kinbot")]);
   assert.equal(
     readFileSync(path.join(bin, "kinbot"), "utf8"),
     `#!/bin/sh\n# Written by the Kinbot installer: runs the installed version.\nKINBOT_HOME="\${KINBOT_HOME:-/Users/me/.kinbot}" exec "/Users/me/.bun/bin/bun" --no-env-file "/Users/me/.kinbot/runtime/current/server/cli.mjs" "$@"\n`,
   );
   assert.equal(statSync(path.join(bin, "kinbot")).mode & 0o777, 0o755);
-  assert.match(readFileSync(path.join(bin, "kinbot"), "utf8"), /the person's own/);
+  assert.match(readFileSync(path.join(bin, "threebot"), "utf8"), /the person's own/);
   assert.deepEqual(
     moveLaunchersToBun({ binDir: bin, bun: "/Users/me/.bun/bin/bun" }),
     [],

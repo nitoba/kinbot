@@ -1,7 +1,15 @@
 #!/usr/bin/env node
+import "./fork-legacy-env.mts"; // fork: THREEBOT_* settings are read as KINBOT_*, before anything else looks
 // The `kinbot` command: set up, run, update and reach Kinbot, the way `t3` does for T3 Code.
 import { execFileSync } from "node:child_process";
 import { parseEnv } from "./fork-env.mts"; // fork
+import { startHome } from "./fork-home-start.mts"; // fork
+import { legacyHomeLinkOf } from "./fork-home-migration.mts"; // fork
+import { adoptMoreLegacyEnv } from "./fork-legacy-env.mts"; // fork
+import { DB_FILE, LEGACY_LAUNCHD_LABEL, LEGACY_SYSTEMD_UNIT, usesLegacyLayout } from "./fork-legacy.mts"; // fork
+import { considerRename, legacyHomeOf, legacyServiceText, renameService, retireLegacyService } from "./fork-service-rename.mts"; // fork
+import { resolveHome } from "./fork-legacy.mts"; // fork
+import { databaseFile, restoreLegacyDatabase } from "./fork-db-migration.mts"; // fork
 import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
@@ -14,7 +22,7 @@ import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
 import { startResume } from "./fork-update-resume.mts"; // fork
 import { acquireUpdateLock, UpdateBusy } from "./fork-update-lock.mts"; // fork
 import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
-import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
+import { isActive, readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
 import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
@@ -30,7 +38,7 @@ import { binary, guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
-import { applyService, bunIsNewEnough, considerMigration, findBun, forgetHelper, gatewayAnswers, migrateService, MIN_BUN, moveLaunchersToBun, reloadService } from "./fork-migrate.mts"; // fork
+import { applyService, bunIsNewEnough, considerMigration, findBun, forgetHelper, gatewayAnswers, gatewayListening, migrateService, MIN_BUN, moveLaunchersToBun, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 import { memoryCommand, memoryDoctor } from "./fork-memory-cli.mts"; // fork (#112)
 import { openAutoUpdateStore, skipInLegacyCopy } from "./fork-auto-update-file.mts"; // fork: a rollback skips the version it left (#144: in the keys' folder)
@@ -70,9 +78,10 @@ Usage: ${CLI_NAME} <command> [options]
                        --resume         Finish an update whose updater stopped (the gateway does this on its own)
   rollback           Go back to the version before the last update.
                        --restore-database   Also put the database back as it was before that update
-  service <install|uninstall|restart|status|migrate>
+  service <install|uninstall|restart|status|migrate|rename>
                        install --runtime <node|bun> writes the service for that runtime (node is the way back).
                        migrate moves a service on node to bun, and back to node if bun never answers.
+                       rename moves a service still called threebot to kinbot (units that name threebot.service keep working).
   tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve.
   tunnel <on|off|status>      Public Cloudflare quick-tunnel link. Needs a password.
   bridge <install|uninstall|status>  Configure Antigravity's global MCP bridge.
@@ -116,7 +125,10 @@ function parseArgs(argv: string[]) {
 
 // ---------- settings ----------
 
-const home = homeDir();
+// fork: the data folder moves from ~/.threebot to ~/.kinbot here, once, before anything reads it (fork-home-migration.mts)
+const QUICK = new Set(["version", "help", "--version", "--help", "-h"]);
+const quick = process.argv.length < 3 || QUICK.has(process.argv[2]);
+const home = quick ? homeDir() : startHome().home;
 const envFile = path.join(home, ".env");
 const tokenFile = path.join(home, "t3-token");
 
@@ -160,7 +172,13 @@ const accessStore = async ({ read = false } = {}) => {
 function serviceCli() {
   return installedRuntime() ? path.join(runtimePaths(home).current, "server", "cli.mjs") : path.join(here, "cli.mjs");
 }
-const spec = () => serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime() }); // fork: only looks the service up, so it never needs a runtime other than the one running
+const spec = () => { // fork: only looks the service up, so it never needs a runtime other than the one running
+  const current = serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime() });
+  // A service that still has its Threebot name (the rename waits for the gateway to listen) is the one to restart and to ask about.
+  return process.platform !== "win32" && !serviceInstalled(current) && legacyServiceText(process.platform, home) !== null
+    ? serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime(), unit: LEGACY_SYSTEMD_UNIT, label: LEGACY_LAUNCHD_LABEL })
+    : current;
+};
 /** The runtime asked for by --runtime, then KINBOT_RUNTIME; undefined when neither is. Refuses an unknown or empty one. */ // fork
 const askedRuntime = () => requestedRuntime("runtime" in flags ? (flags.runtime ?? true) : undefined); // fork
 /** The runtime the installed service runs, so a reinstall without --runtime keeps it. */ // fork
@@ -175,7 +193,7 @@ function installSpec() { // fork: a Node the installed service already runs stay
   const runtime = askedRuntime() ?? installedServiceRuntime() ?? DEFAULT_RUNTIME;
   const text = installedServiceText();
   const kept = runtime === "node" && text ? keptNode(text) : undefined;
-  return serviceSpec({ cli: serviceCli(), home, runtime, ...(kept ? { bin: kept } : {}) });
+  return serviceSpec({ cli: serviceCli(), home, runtime, ...(kept ? { bin: kept } : {}), legacy: Boolean(text && /THREEBOT_SERVICE|^Alias=threebot\.service/m.test(text)) }); // fork: a service that took over from a Threebot one keeps answering to its name
 }
 /** A runtime asked for on purpose is written down, so the move to Bun never undoes it. Bun is only written over an earlier choice. */ // fork
 function rememberRuntime() { // fork
@@ -286,6 +304,7 @@ PORT=${port}
     return;
   }
   if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Kinbot with `kinbot serve`.");
+  await renameLegacyService(); // fork: a service still named threebot.service moves to kinbot.service first
   const file = await installService(service!); // fork
   rememberRuntime(); // fork
   say(`Installed the background service (${file})`);
@@ -297,10 +316,23 @@ PORT=${port}
   say("Reach it from your phone: Settings → Remote access, or `kinbot tailscale on`.");
 }
 
+/** The Threebot-named service, when there is one: written again under the new name (and the old one removed), with the way back if it doesn't answer. */ // fork
+async function renameLegacyService(): Promise<"done" | "fell-back" | "nothing"> {
+  if (!serviceSupported() || legacyServiceText(process.platform, home) === null) return "nothing";
+  const result = await renameService({
+    home, oldHome: resolveHome(process.env).isDefault ? legacyHomeOf() : home, version: currentVersion(), exec: run, cli: serviceCli(),
+    answers: async (timeoutMs) => Boolean(await waitForHealth({ timeoutMs })), log: updateLogger(home),
+  });
+  if (result === "fell-back") process.exitCode = 1;
+  return result;
+}
+
 async function serve() {
   process.env.KINBOT_HOME ??= home;
   try { const fixed = repairWindowsRunner(spec); if (fixed) say(`Rewrote ${fixed} for ${currentRuntime()}: the runtime it named is gone.`); } catch (error) { console.error("Could not repair the gateway runner:", error); } // fork
   void considerMigration({ home, version: currentVersion(), serviceFile: installedServiceFile(), cli: path.join(here, "cli.mjs"), log: updateLogger(home) }).catch((error) => console.error("Could not look at moving the service to Bun:", error)); // fork: a service still on Node moves to Bun once, after the gateway below listens (docs/design/BUN.md, slice 7)
+  // fork: a service that still has its Threebot name (an update from a Threebot release restarts the old unit) moves to the new name once the gateway listens and no update is in flight
+  if (process.env.KINBOT_SERVICE === "1") void considerRename({ home, version: currentVersion(), cli: serviceCli(), log: updateLogger(home), ready: () => gatewayListening(home), updateBusy: () => isActive(readRun(home, () => {})) }).catch((error) => console.error("Could not look at renaming the service:", error));
   // fork: an update whose updater died (a reboot, a kill) is finished from here too, before the gateway starts: a version that crash-loops never gets its gateway up to look. The lock makes looking twice (the gateway does, every minute) harmless.
   if (installedRuntime() && process.env.KINBOT_SERVICE === "1") startResume({ home, version: currentVersion(), start: startUpdater, log: updateLogger(home) });
   await import("./gateway.mts");
@@ -467,7 +499,7 @@ async function update(flags: Flags, rest: string[]) {
 
 /** fork: the guarded update's pieces, wired to this install's files, service and gateway port. */
 const guard = (from: string, managed: boolean, log: (line: string) => void) => guardDeps({
-  home, from, log, dbFile: path.join(appDirOf(), "kinbot.db"),
+  home, from, log, dbFile: databaseFile(appDirOf()),
   outside: { managed, baseline: gatewayProbe(portOf()), probe: gatewayProbe(portOf()), ...serviceControl(spec()), ...verifyWindow() },
 });
 
@@ -507,6 +539,10 @@ async function rollbackCommand(flags: Flags) {
     const target = await previousVersionDir(home).catch((error): never => refuse(error instanceof Error ? error.message : String(error)));
     // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
     const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
+    // fork: a release from before the rename only knows `threebot.db`: the database takes that name back with the rollback.
+    const legacyTarget = usesLegacyLayout(path.basename(target));
+    // Only when there is a database under the new name to give back (a rollback with nothing in the way changes nothing else).
+    if (legacyTarget && !managed && existsSync(path.join(appDirOf(), DB_FILE)) && (await health())) refuse(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and ${path.basename(target)} needs the database under its old name. Stop it, then run \`${CLI_NAME} rollback\` again.`);
     if (restore && !backup) refuse(`There is no database backup taken by ${path.basename(target)} to restore.`);
     if (restore && !managed && (await health())) refuse(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
     const left = await readLink(runtimePaths(home).current); // fork: read under the lock, so no update moves it meanwhile
@@ -517,6 +553,7 @@ async function rollbackCommand(flags: Flags) {
     if (!backup) {
       try {
         if (managed) { await control.stop(); stopped = true; }
+        if (legacyTarget && restoreLegacyDatabase(appDirOf()) === "renamed") say("Gave the database its old name (threebot.db), which that version reads.");
         const back = await rollback(home);
         await skipLeft(left);
         say(`Switched back to ${path.basename(back)}.`);
@@ -529,8 +566,9 @@ async function rollbackCommand(flags: Flags) {
     try {
       if (managed) { await control.stop(); stopped = true; }
       // The database first: when it fails nothing else has changed, and the version that runs still matches its data.
-      const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "kinbot.db") });
+      const aside = restoreDatabase({ backup, dbFile: databaseFile(appDirOf()) });
       say(`Put the database back as it was before the last update.${aside ? ` What changed since is kept at ${aside}.` : ""}`);
+      if (legacyTarget && restoreLegacyDatabase(appDirOf()) === "renamed") say("Gave the database its old name (threebot.db), which that version reads.");
       const back = await rollback(home);
       await skipLeft(left); // before the start below, so the new gateway reads the skip
       say(`Switched back to ${path.basename(back)}.`);
@@ -562,6 +600,12 @@ async function serviceCommand([action = "status"]: string[]) {
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
   if (action === "migrate") return migrateCommand(); // fork
+  if (action === "rename") { // fork: the helper the gateway starts, and the way to do it by hand
+    if (!serviceSupported() || legacyServiceText(process.platform, home) === null) return say("The service already has its new name.");
+    const result = await renameLegacyService();
+    await forgetHelper({ home });
+    return say(result === "done" ? `The service is now ${spec().unit}.` : "The service kept its old name; see logs/update.log.");
+  }
   if (action === "status") { // fork: on macOS the file existing isn't the job running; ask launchd
     say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");
     const launchd = await launchdOf();
@@ -604,7 +648,7 @@ async function uninstallCommand(flags: Flags) { // fork
     home, binDir, purge: Boolean(flags.purge), say,
     removeAddress: async () => (await removeAddressCommand()).lines, // fork: only what Kinbot added, before the runtime folder goes
     serviceInstalled: () => serviceSupported() && serviceInstalled(s),
-    removeService: () => uninstallService(s),
+    removeService: async () => { await uninstallService(s); await retireLegacyService({ platform: process.platform, home, exec: run }); }, // fork: and a Threebot-named one, if it is still there
     confirm: (question) => confirm(question, flags.yes, CONFIRM_HINT_PT), // fork: the question is in Portuguese
   });
 }
@@ -838,7 +882,7 @@ async function passwordCommand() {
 function isolationPathsOf(): IsolationPaths {
   const env = { ...readEnvFile(), ...process.env };
   return {
-    home: homedir(), kinbotHome: home, botsRoot: env.BOTS_ROOT || path.join(home, "bots"),
+    home: homedir(), kinbotHome: home, legacyHomeLink: legacyHomeLinkOf(homedir(), home), botsRoot: env.BOTS_ROOT || path.join(home, "bots"),
     vaultFile: env.VAULT_FILE || path.join(home, "vault.enc"), vaultKeyFile: env.VAULT_KEY_FILE || path.join(home, ".vault-key"),
     t3Userdata: env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
     runtime: (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })(),
@@ -907,6 +951,7 @@ async function bridgeCommand(args: string[]) {
 // fork: while bots are isolated, only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
 const fromEnvFile = envFileSettings(readEnvFile(), { isolated: isolationEnabled(home) });
 for (const [k, v] of Object.entries(fromEnvFile.settings)) if (process.env[k] === undefined) process.env[k] = v;
+adoptMoreLegacyEnv(); // fork: a THREEBOT_* line in .env counts as its KINBOT_* name
 if (fromEnvFile.ignored.length) process.stderr.write(`${CLI_NAME}: ignored in ${envFile}, not ${PRODUCT_NAME} settings: ${fromEnvFile.ignored.join(", ")}. Set them in the service's environment instead.\n`);
 // fork: while bots are isolated, the programs this CLI (and the update it runs) starts by name are ones no bot can change
 guardBinaries({ isolated: () => isolationEnabled(home), locked: () => lockedOf(isolationPlan(isolationPathsOf())) });

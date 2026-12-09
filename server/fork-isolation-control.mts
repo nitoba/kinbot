@@ -105,7 +105,7 @@ export type AuthFacts = {
 };
 
 /**
- * Whether a request may use Kinbot's API. With isolation off this is Kinbot's rule as it was. With it on, a bot's
+ * Whether a request may use Kinbot's API. With isolation off this is Threebot's rule as it was. With it on, a bot's
  * process on this computer must not get in: no open setup without a password, and on the Tailscale listener the
  * `Tailscale-User-Login` header (which any local process can send) needs a session beside it.
  */

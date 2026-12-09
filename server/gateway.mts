@@ -1,4 +1,9 @@
 // Serves the Kinbot app, authenticates its clients, and connects Bots to their T3 environments.
+import "./fork-legacy-env.mts"; // fork: THREEBOT_* settings are read as KINBOT_*, before anything else looks
+import { startHome } from "./fork-home-start.mts"; // fork
+import { sameFolder } from "./fork-legacy.mts"; // fork
+import { legacyHomeLinkOf } from "./fork-home-migration.mts"; // fork
+import { databaseFile, migrateDatabase } from "./fork-db-migration.mts"; // fork
 import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
@@ -203,7 +208,7 @@ type McpServer = { type: string; url: string | undefined; headers: Record<string
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const resolveThreadLink = createThreadLinkResolver();
-const dataRoot = process.env.KINBOT_HOME ?? path.join(homedir(), ".kinbot");
+const dataRoot = startHome().home; // fork: ~/.threebot moves to ~/.kinbot once (a no-op when `kinbot serve` already did it)
 const cfg: {
   port: number; host: string; t3Url: string; botsRoot: string; staticDir: string; password: string;
   vaultFile: string; vaultKeyFile: string; t3SecretsDir: string; botMcpUrl?: string; executorMcpUrl?: string;
@@ -342,7 +347,7 @@ const connectorBots = createConnectorBotsStore(path.join(keysDir, "connectors.js
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
 const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
 const isolationPaths: IsolationPaths = {
-  home: homedir(), configDir: configHome(), kinbotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  home: homedir(), configDir: configHome(), kinbotHome: dataRoot, legacyHomeLink: legacyHomeLinkOf(homedir(), dataRoot), botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
   runtime: guardRuntime,
@@ -472,7 +477,9 @@ const vault = {
 };
 const cloudTranscription = createCloudTranscription({ file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"), keyFile: cfg.vaultKeyFile });
 const events = createEventStream();
-const db = createDatabase(path.join(appDir, "kinbot.db"));
+const dbMove = migrateDatabase(appDir); // fork: .botapp/threebot.db becomes kinbot.db, with its -wal and -shm
+if (dbMove.move !== "none") console.log(`[db] ${dbMove.move === "renamed" ? "Renamed threebot.db to kinbot.db." : dbMove.move === "resumed" ? "Finished renaming threebot.db to kinbot.db." : dbMove.move === "link" ? "A database file is a link; left alone." : `Found threebot.db and kinbot.db: kept the one written last${dbMove.aside ? `, the other is at ${dbMove.aside}` : ""}.`}`);
+const db = createDatabase(databaseFile(appDir));
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {
   try { db.recordAudit(entry); }
@@ -926,7 +933,7 @@ async function writeJson(p: string, data: unknown) {
 const DEFAULT_SETTINGS = {
   userName: "",
   theme: "dark",
-  palette: DEFAULT_PALETTE, // fork: was Kinbot's AMOLED
+  palette: DEFAULT_PALETTE, // fork: was Threebot's AMOLED
   paletteVersion: PALETTE_VERSION, // fork: every save carries the marker, so a later AMOLED choice sticks (palette.mts)
   accent: "bot",
   themeId: "", // fork: one of your own themes (themes/<id>.json), or "" for the preset in `palette` (#118)
@@ -3086,7 +3093,7 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     dispatchOnTarget: (cmd) => targetAdapter.dispatch(cmd),
     findOrCreateProject: async (workspaceRoot, title) => {
       const snap = await targetAdapter.getShellSnapshot(false).catch(() => ({ projects: [] }));
-      const existing = (snap.projects ?? []).find((p) => p.workspaceRoot === workspaceRoot && !p.archivedAt);
+      const existing = (snap.projects ?? []).find((p) => sameFolder(p.workspaceRoot, workspaceRoot) && !p.archivedAt);
       if (existing) return existing.id;
       const projectId = randomUUID();
       await targetAdapter.call("projects.mutate", {

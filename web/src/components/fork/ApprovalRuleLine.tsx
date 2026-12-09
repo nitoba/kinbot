@@ -1,6 +1,7 @@
 // fork: the scope an approval card would remember, and the two ways to remember it (issue #62): "Always allow" and "Never allow",
 // each for this bot and for exactly the words the line says ("commands that start with `git status`"). The same two choices are
 // in the Always menu. A rule is saved after this request was answered, so the person's click is never raced by the gateway.
+import { t } from "../../lib/i18n";
 import { Ban, ShieldCheck } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ruleOffer } from "../../lib/fork/approvalGuard";
@@ -37,15 +38,15 @@ export function useRuleActions(
         await addApprovalRule(bot.slug, effect, offer.scope);
         toast(
           effect === "allow"
-            ? `${bot.name} won't ask again for ${describeScope(offer.scope)}`
-            : `${bot.name} is never allowed ${describeScope(offer.scope)}`,
+            ? t("approval.rule.wontAsk", { bot: bot.name, scope: describeScope(offer.scope) })
+            : t("approval.rule.neverAllowed", { bot: bot.name, scope: describeScope(offer.scope) }),
         );
       } catch (error) {
         const why = error instanceof Error ? error.message : "";
         toast(
           notApplied(error)
-            ? `Answered. The rule is saved but not active yet. ${why}`
-            : `Answered, but the rule wasn't saved: ${why || "try again in Settings › Permissions"}`,
+            ? t("approval.rule.notActive", { why })
+            : t("approval.rule.notSaved", { why: why || t("approval.rule.tryAgain") }),
         );
       }
       return true;
@@ -77,7 +78,8 @@ export function ApprovalRuleLine({
       className="kin-rule-line flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line px-3.5 py-2 text-[12.5px] text-muted"
     >
       <span className="min-w-0 flex-1 basis-48">
-        Remember for {botName}: <span className="kin-rule-scope font-mono text-fg">{describeScope(scope)}</span>
+        {t("approval.rule.remember", { bot: botName })}{" "}
+        <span className="kin-rule-scope font-mono text-fg">{describeScope(scope)}</span>
       </span>
       {canAllow && (
         <button
@@ -86,7 +88,7 @@ export function ApprovalRuleLine({
           onClick={onAllow}
           className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
         >
-          <ShieldCheck size={14} aria-hidden="true" className="text-success-text" /> Always allow
+          <ShieldCheck size={14} aria-hidden="true" className="text-success-text" /> {t("approval.rule.always")}
         </button>
       )}
       <button
@@ -95,7 +97,7 @@ export function ApprovalRuleLine({
         onClick={onNever}
         className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
       >
-        <Ban size={14} aria-hidden="true" className="text-danger" /> Never allow
+        <Ban size={14} aria-hidden="true" className="text-danger" /> {t("approval.rule.neverButton")}
       </button>
     </div>
   );

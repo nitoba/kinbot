@@ -2,6 +2,7 @@
 // ("07 · Modal · New bot · 2 Role and model"). The role is the bot's one-line job, the model is Kinbot's own
 // picker, the access level is the fork's per-bot level (set once the bot exists) and the instructions its
 // standing instructions.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import {
   BookOpen,
@@ -40,7 +41,7 @@ export function RolePreview({ draft, host = null }: { draft: NewBotDraft; host?:
       {label ? (
         <span className="max-w-full truncate rounded-full bg-card px-2.5 py-1 text-[12px] text-bot-text">{label}</span>
       ) : (
-        <span className="text-[12px] text-faint">No role yet</span>
+        <span className="text-[12px] text-faint">{t("onboarding.bot.noRole")}</span>
       )}
       {host && (
         // Keyed by the machine, so the chip pops in again when another one is picked.
@@ -50,7 +51,7 @@ export function RolePreview({ draft, host = null }: { draft: NewBotDraft; host?:
           className="pop-in flex max-w-full items-center gap-1.5 truncate rounded-full bg-card px-2.5 py-1 text-[12px] text-muted"
         >
           {host.laptop ? <Laptop size={12} aria-hidden="true" /> : <Server size={12} aria-hidden="true" />}
-          On {host.label}
+          {t("newbot.on", { host: host.label })}
         </span>
       )}
     </PreviewCard>
@@ -90,13 +91,13 @@ export function RoleStep({
     <div className="flex min-w-0 flex-1 flex-col gap-4">
       <RoleChips draft={draft} setDraft={setDraft} disabled={disabled} />
       <div className={field}>
-        <div className="text-[12.5px] text-muted">Model</div>
+        <div className="text-[12.5px] text-muted">{t("newbot.model")}</div>
         {/* A button that opens the picker keeps Enter for itself, so the wrapper marks it. */}
         <div data-action>
           <ModelPicker
             value={draft.model}
             onChange={(model: ModelSelection) => setDraft({ model })}
-            title="Model for this bot"
+            title={t("onboarding.bot.modelTitle")}
             triggerClassName="model-trigger flex h-10 w-full items-center gap-2 rounded-xl border border-line bg-card px-3 text-left text-[14px] hover:bg-hover"
           />
         </div>
@@ -112,7 +113,7 @@ export function RoleStep({
       )}
       <div className={field}>
         <div className="text-[12.5px] text-muted" id="kin-new-bot-access">
-          Access
+          {t("newbot.access")}
         </div>
         <div
           role="radiogroup"
@@ -143,7 +144,7 @@ export function RoleStep({
           htmlFor="kin-new-bot-instructions"
           className="flex items-baseline justify-between text-[12.5px] text-muted"
         >
-          Instructions <span className="text-[11.5px] text-faint">Optional</span>
+          {t("newbot.instructions")} <span className="text-[11.5px] text-faint">{t("newbot.optional")}</span>
         </label>
         <textarea
           id="kin-new-bot-instructions"
@@ -189,7 +190,7 @@ export function HostField({
   disabled: boolean;
 }) {
   const choices: { id: string | null; label: string; machine: Machine | null }[] = [
-    { id: null, label: "This machine", machine: null },
+    { id: null, label: t("newbot.thisMachine"), machine: null },
     ...hosts.map((machine) => ({ id: machine.environmentId, label: machine.label, machine })),
   ];
   const group = useRef<HTMLDivElement>(null);
@@ -214,7 +215,7 @@ export function HostField({
   return (
     <div className={field} data-host-field>
       <div className="text-[12.5px] text-muted" id="kin-new-bot-host">
-        Runs on
+        {t("newbot.runsOn")}
       </div>
       <div
         ref={group}
@@ -257,14 +258,17 @@ export function RoleChips({
   draft,
   setDraft,
   disabled,
-  label = "Role",
+  label = t("newbot.role"),
 }: {
   draft: NewBotDraft;
   setDraft: (patch: Partial<NewBotDraft>) => void;
   disabled: boolean;
   label?: string;
 }) {
-  const choices = [...ROLES.map((role) => ({ id: role.id, label: role.label })), { id: CUSTOM_ROLE, label: "Custom…" }];
+  const choices = [
+    ...ROLES.map((role) => ({ id: role.id, label: role.label })),
+    { id: CUSTOM_ROLE, label: t("newbot.custom") },
+  ];
   // The role chip the focus lands on when the step opens: the picked one, else the first.
   const firstId = draft.role ?? choices[0].id;
   return (
@@ -299,12 +303,12 @@ export function RoleChips({
       </div>
       {draft.role === CUSTOM_ROLE && (
         <input
-          aria-label="Its job"
+          aria-label={t("newbot.itsJob")}
           autoFocus
           value={draft.customRole}
           maxLength={ROLE_MAX}
           disabled={disabled}
-          placeholder="A few words on its job, e.g. Garden and plants"
+          placeholder={t("newbot.jobPlaceholder")}
           onChange={(event) => setDraft({ customRole: event.target.value })}
           className="h-10 w-full rounded-xl border border-line bg-card px-3 text-[13px] outline-none placeholder:text-faint focus:border-bot"
         />

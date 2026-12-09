@@ -1,6 +1,7 @@
 // fork: the Settings page's data shape (delivery 8, "07 · Settings" in docs/design). Thirteen sections in four groups,
 // and for each one the rows a person can find in it. The components draw these rows with this copy, so a row that is
 // here is a row on the page, and search reads the same words the page shows. Nothing here knows React.
+import { t } from "../i18n.ts";
 import { queryTerms, fold } from "./chatSearch.ts";
 import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
 
@@ -55,6 +56,16 @@ export const SECTIONS: readonly SettingsSection[] = [
     subtitle: "Who you are and how the app talks to you.",
     rows: [
       row("general.name", "Your name", "Your Bots use it when they talk to you."),
+      {
+        id: "general.language",
+        get label() {
+          return t("language.label");
+        },
+        get helper() {
+          return t("language.helper");
+        },
+        need: undefined,
+      },
       row(
         "general.timezone",
         "Time zone",

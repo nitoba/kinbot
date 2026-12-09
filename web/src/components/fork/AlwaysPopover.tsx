@@ -1,6 +1,7 @@
 // fork: the menu under "Always for Atlas" ("04 · Needs you · Always menu"): each choice is two lines with an icon, its
 // title above what it does, and it opens right-aligned under the button. Full access is amber. AccessLevel.tsx builds
 // the choices; this file only draws and places them.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
@@ -57,7 +58,7 @@ export function AlwaysPopover({
       ref={box}
       data-always-menu=""
       role="menu"
-      aria-label="Always"
+      aria-label={t("approval.always")}
       style={place}
       className="app-menu pop-in fixed z-[60] w-[min(340px,calc(100vw-16px))] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
     >

@@ -4,6 +4,7 @@
 // run the notice is about and nothing else), to dismiss it (kept on the gateway like a failure's, so Needs you agrees) or to
 // open the chat it is about. The live region stays mounted while the task runs, so a notice that arrives later is
 // announced (one already drawn would not be).
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { selectThread } from "../../store";
@@ -84,7 +85,7 @@ export function StuckNotice({
             )}
             {here ? (
               <button type="button" className={button} onClick={dismiss}>
-                Dismiss
+                {t("needs.dismiss")}
               </button>
             ) : (
               <a
@@ -97,7 +98,7 @@ export function StuckNotice({
                   }
                 }}
               >
-                Open chat
+                {t("needs.openChat")}
               </a>
             )}
           </div>
@@ -117,7 +118,7 @@ export function StuckChip({ threadId }: { threadId: string }) {
       title={stuckSentence(signal.detail)}
       className="fade-up tabular inline-flex max-w-full items-center gap-1 truncate rounded-md bg-warn-bg px-2 py-0.5 text-[11.5px] font-medium text-warn-text"
     >
-      {signal.signal === "card" ? "Waiting a long time" : "May be stuck"}
+      {signal.signal === "card" ? t("stuck.long") : t("stuck.maybe")}
       <span className="truncate font-normal opacity-80">· {signal.detail}</span>
     </span>
   );

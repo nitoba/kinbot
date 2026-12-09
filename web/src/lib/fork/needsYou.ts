@@ -1,6 +1,7 @@
 // fork: the "Needs you" page (delivery 4; "04 · Needs you" in docs/design). What is waiting on the user across
 // every bot: approvals, questions, and work that failed. It reads Kinbot's Work overview (workState's `needs`
 // group and its failed outcomes) and adds only the sorting, grouping and keys. Nothing here touches the store.
+import { t } from "../i18n.ts";
 import { isBotChat, type ChatThread } from "./chats.ts";
 import { requestQuestions } from "../runtimeRequests.ts";
 import type { Bot, ThreadShell, TurnItem } from "../types.ts";
@@ -11,12 +12,42 @@ import { isStuckSignal, type StuckMap } from "./watchdog.ts";
 export type NeedsKind = "approval" | "question" | "failed" | "stuck" | "missed"; // missed: a routine's time passed and T3 did not run it (routineHealth.ts)
 export type NeedsFilter = "all" | NeedsKind;
 export const NEEDS_FILTERS: { id: NeedsFilter; label: string }[] = [
-  { id: "all", label: "All" },
-  { id: "approval", label: "Approvals" },
-  { id: "question", label: "Questions" },
-  { id: "failed", label: "Failed" },
-  { id: "stuck", label: "Stuck" },
-  { id: "missed", label: "Missed" },
+  {
+    id: "all",
+    get label() {
+      return t("needs.filter.all");
+    },
+  },
+  {
+    id: "approval",
+    get label() {
+      return t("needs.filter.approval");
+    },
+  },
+  {
+    id: "question",
+    get label() {
+      return t("needs.filter.question");
+    },
+  },
+  {
+    id: "failed",
+    get label() {
+      return t("needs.filter.failed");
+    },
+  },
+  {
+    id: "stuck",
+    get label() {
+      return t("needs.filter.stuck");
+    },
+  },
+  {
+    id: "missed",
+    get label() {
+      return t("needs.filter.missed");
+    },
+  },
 ];
 
 /** The filters worth a tab: "Stuck" and "Missed" only while something is (or is chosen), so a quiet week keeps the four it always had. */
@@ -218,8 +249,8 @@ export function groupNeeds(items: readonly NeedsItem[], now: number): NeedsGroup
   const earlier = items.filter((item) => Date.parse(item.at) < startOfToday.getTime());
   return (
     [
-      { id: "today", label: "Today", items: today },
-      { id: "earlier", label: "Earlier", items: earlier },
+      { id: "today", label: t("needs.group.today"), items: today },
+      { id: "earlier", label: t("needs.group.earlier"), items: earlier },
     ] satisfies NeedsGroup[]
   ).filter((group) => group.items.length > 0);
 }
@@ -305,10 +336,10 @@ export const APPROVAL_ARM_MS = 400;
  */
 export function keyHints(decline: string | null): { keys: string[]; label: string }[] {
   return [
-    { keys: ["J"], label: "next" },
-    { keys: ["K"], label: "previous" },
-    decline ? { keys: ["↵"], label: "approve" } : { keys: ["↵"], label: "open" },
-    decline ? { keys: ["Esc"], label: decline.toLowerCase() } : { keys: ["Esc"], label: "back" },
+    { keys: ["J"], label: t("needs.key.next") },
+    { keys: ["K"], label: t("needs.key.previous") },
+    decline ? { keys: ["↵"], label: t("needs.key.approve") } : { keys: ["↵"], label: t("needs.key.open") },
+    decline ? { keys: ["Esc"], label: decline.toLowerCase() } : { keys: ["Esc"], label: t("needs.key.back") },
   ];
 }
 
@@ -324,13 +355,14 @@ export function stepSelection(order: readonly NeedsItem[], selected: string | nu
 
 export type RequestInfo = { title: string; detail: string };
 
-const KIND_LABEL: Record<string, string> = {
-  command: "Run a command",
-  "file-change": "Change files",
-  "file-read": "Read files",
-  permission: "Use a tool",
-  "mcp-elicitation": "Use a connected app",
-};
+const kindLabel = (kind: string | undefined): string | undefined =>
+  kind === "command" ||
+  kind === "file-change" ||
+  kind === "file-read" ||
+  kind === "permission" ||
+  kind === "mcp-elicitation"
+    ? t(`approval.kind.${kind}`)
+    : undefined;
 
 export const sameRequest = (item: TurnItem, requestId: string) =>
   typeof item.requestId === "string" &&
@@ -349,7 +381,7 @@ export function requestInfo(
   if (!item) return undefined;
   if (item.type === "approval_request") {
     return {
-      title: item.title || KIND_LABEL[item.requestKind] || "Approve this action?",
+      title: item.title || kindLabel(item.requestKind) || t("approval.thisAction"),
       detail: first(item.prompt) || first(item.reason),
     };
   }
@@ -360,8 +392,11 @@ export function requestInfo(
     return {
       title: question.question,
       detail: options.length
-        ? `${options.length} option${options.length === 1 ? "" : "s"} · ${options.slice(0, 3).join(", ")}${options.length > 3 ? "…" : ""}`
-        : "Needs your answer",
+        ? t("needs.options", {
+            count: options.length,
+            list: `${options.slice(0, 3).join(", ")}${options.length > 3 ? "…" : ""}`,
+          })
+        : t("needs.yourAnswer"),
     };
   }
   return undefined;

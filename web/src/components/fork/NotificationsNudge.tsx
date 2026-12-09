@@ -1,5 +1,6 @@
 // fork: the card on Home that offers the notifications step once, to someone who hasn't decided. The X is remembered on
 // this device. Once offered, the card stays while it is used (turn on, send a test) and is gone the next visit.
+import { t } from "../../lib/i18n";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { dismissNudge, loadNotifyState, nudgeDismissed, shouldNudge } from "../../lib/fork/notifySetup";
@@ -22,7 +23,7 @@ export function NotificationsNudge() {
       <NotificationsStep compact />
       <button
         type="button"
-        aria-label="Dismiss"
+        aria-label={t("common.dismiss")}
         onClick={() => {
           dismissNudge();
           setHidden(true);

@@ -4,6 +4,7 @@
 // gateway then says `active`; a boot with no copy already waited for the gateway, so it waits (at most
 // `ONBOARDING_TIMEOUT_MS`) for the one answer that says which of the two to draw. A gateway that doesn't answer, or has no
 // guide, means the shell.
+import { t } from "../../lib/i18n";
 import { Component, useEffect, type ReactNode } from "react";
 import { Spinner, Pill } from "../ui";
 import { bypassGuide, dismissNote, useOnboarding } from "../../lib/fork/onboarding";
@@ -23,11 +24,11 @@ class GuideBoundary extends Component<{ children: ReactNode; onOpenApp: () => vo
     return (
       <div className="grid flex-1 place-items-center bg-chat p-8 text-center" role="alert">
         <div>
-          <div className="text-[15px] font-medium">Something went wrong</div>
+          <div className="text-[15px] font-medium">{t("error.wrong")}</div>
           <div className="mt-2 max-w-[420px] font-mono text-[12px] text-muted">{this.state.error.message}</div>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
-            <Pill onClick={() => this.setState({ error: null })}>Try again</Pill>
-            <Pill onClick={this.props.onOpenApp}>Open Kinbot</Pill>
+            <Pill onClick={() => this.setState({ error: null })}>{t("provider.tryAgain")}</Pill>
+            <Pill onClick={this.props.onOpenApp}>{t("error.openKinbot")}</Pill>
           </div>
         </div>
       </div>
@@ -39,7 +40,7 @@ const Waiting = () => (
   <div className="grid h-full place-items-center bg-app">
     <div role="status" className="flex items-center gap-2 text-[14px] text-muted">
       <Spinner size={16} />
-      Loading Bot…
+      {t("error.loadingBot")}
     </div>
   </div>
 );
@@ -55,7 +56,7 @@ function Note({ text }: { text: string }) {
     <div className="kin-ob-note-hold pop-in" role="status" data-testid="onboarding-note">
       <span>{text}</span>
       <button type="button" onClick={dismissNote}>
-        Dismiss
+        {t("common.dismiss")}
       </button>
     </div>
   );

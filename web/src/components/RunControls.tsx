@@ -1,3 +1,4 @@
+import { t } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Square } from "lucide-react";
 import { forceStopThread, selectThread, useApp, watchThread } from "../store";
@@ -43,9 +44,9 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
     );
   }, [data?.items, data?.requests, bot]);
   if (!approvals.length) return null;
-  const name = child.title || "Subagent";
-  return <div aria-label={`Approval from ${name}`} className="my-1">
-    <button onClick={() => selectThread(bot, child.id)} className="px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline">From {name}</button>
+  const name = child.title || t("run.subagent");
+  return <div aria-label={t("run.approvalFrom", { name })} className="my-1">
+    <button onClick={() => selectThread(bot, child.id)} className="px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline">{t("run.from", { name })}</button>
     {approvals.map((entry) => <ApprovalCard key={entry.id} entry={entry} threadId={child.id} />)}
   </div>;
 }
@@ -67,7 +68,7 @@ export function PendingThreadCards({ bot, threadId, requestId }: { bot: Bot; thr
     });
   }, [bot, data, requestId, threadId]);
   if (cards.length) return <div className="min-w-0 px-2 pb-1 [overflow-wrap:anywhere]">{cards}</div>;
-  return <p className="px-3 pb-3 text-[13px] text-muted">{data?.loaded && !data.stale ? "Open the thread for this request." : "Loading request…"}</p>;
+  return <p className="px-3 pb-3 text-[13px] text-muted">{data?.loaded && !data.stale ? t("run.openThread") : t("run.loading")}</p>;
 }
 
 /** The latest Stop the agent didn't confirm, while its run is still going. */
@@ -90,11 +91,11 @@ export function ForceStop({ threadId, items, readOnly }: { threadId: string; ite
     if (state === "sending") return;
     setState("sending"); setError("");
     try { await forceStopThread(threadId, stop.runId); setState("idle"); }
-    catch (cause) { setState("error"); setError(cause instanceof Error ? cause.message : "Couldn't force stop the agent"); }
+    catch (cause) { setState("error"); setError(cause instanceof Error ? cause.message : t("run.forceFail")); }
   };
   return <div role="status" className="my-2 flex flex-wrap items-center gap-2 rounded-[14px] bg-card px-3.5 py-2.5 text-[13px]">
-    <span className="min-w-0 flex-1">{supported ? "The agent isn’t responding to Stop." : "The agent isn’t responding to Stop. Force stop it from T3 Code."}</span>
-    {supported && <Pill variant="soft" disabled={state === "sending"} onClick={() => void send()}>{state === "sending" ? "Stopping…" : "Force stop"}</Pill>}
+    <span className="min-w-0 flex-1">{supported ? t("run.notResponding") : t("run.forceInT3")}</span>
+    {supported && <Pill variant="soft" disabled={state === "sending"} onClick={() => void send()}>{state === "sending" ? t("run.stopping") : t("run.forceStop")}</Pill>}
     {error && <p role="alert" className="w-full break-words text-[12px] text-danger">{error}</p>}
   </div>;
 }
@@ -123,8 +124,8 @@ export function StopAllButton({ threadId, working }: { threadId: string; working
   const stop = () => { if (!action.disabled) void action.send(stopThreadCommand(threadId)); };
   const armed = useDoubleEsc({ threadId, running, blocked: action.disabled, onStop: stop });
   return <div className="composer-stop relative">
-    {armed && <p role="status" aria-live="polite" className="composer-stop-hint">Press Esc again to stop</p>}
-    <IconButton disabled={action.disabled} onClick={stop} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title="Stop" aria-label="Stop"><Square size={13} fill="currentColor" /></IconButton>
+    {armed && <p role="status" aria-live="polite" className="composer-stop-hint">{t("run.escAgain")}</p>}
+    <IconButton disabled={action.disabled} onClick={stop} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title={t("run.stop")} aria-label={t("run.stop")}><Square size={13} fill="currentColor" /></IconButton>
     {action.state === "error" && <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg"><WorkFeedback action={action} /></div>}
   </div>;
 }

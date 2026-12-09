@@ -3,6 +3,7 @@
 // optional instructions. Everything here maps to something bot creation really takes: `label` is the bot's job
 // (it reaches the bot as "Your job: …"), `instructions` its standing instructions, `model` its T3 model and
 // `access` the per-bot level the gateway keeps (PUT /api/bots/:slug/access, set right after the bot exists).
+import { t } from "../i18n.ts";
 import type { AccessLevel } from "../../../../shared/access-level.mts";
 import type { AvatarMaterialName } from "../../../../shared/avatar-material.mts";
 import avatarConfig from "../../../../shared/avatar-config.json" with { type: "json" };
@@ -26,9 +27,9 @@ export const SWATCHES = SWATCH_ORDER.flatMap((id) => PICKER_COLORS.filter((color
 
 /** The three faces under the big one: what the bot looks like at work, when it asks, and when it rests. */
 export const MOODS = [
-  { label: "work", state: "working" },
-  { label: "asks", state: "waiting" },
-  { label: "rests", state: "sleeping" },
+  { id: "work", state: "working" },
+  { id: "asks", state: "waiting" },
+  { id: "rests", state: "sleeping" },
 ] as const;
 
 export type Role = { id: string; label: string; example: string };
@@ -37,31 +38,50 @@ export const CUSTOM_ROLE = "custom";
 export const ROLES: Role[] = [
   {
     id: "home",
-    label: "Home and devices",
-    example: "Turn off lights at midnight. Never unlock the front door without asking.",
+    get label() {
+      return t("newbot.role.home.label");
+    },
+    get example() {
+      return t("newbot.role.home.example");
+    },
   },
   {
     id: "assistant",
-    label: "Personal assistant",
-    example: "Keep my week tidy and remind me of what I forget. Ask before sending anything for me.",
+    get label() {
+      return t("newbot.role.assistant.label");
+    },
+    get example() {
+      return t("newbot.role.assistant.example");
+    },
   },
   {
     id: "code",
-    label: "Code",
-    example: "Review my pull requests and tell me what blocks a merge. Never push without asking.",
+    get label() {
+      return t("newbot.role.code.label");
+    },
+    get example() {
+      return t("newbot.role.code.example");
+    },
   },
   {
     id: "research",
-    label: "Research",
-    example: "Read what I send and summarize it with sources. Say when you are not sure.",
+    get label() {
+      return t("newbot.role.research.label");
+    },
+    get example() {
+      return t("newbot.role.research.example");
+    },
   },
   {
     id: "money",
-    label: "Money",
-    example: "Track my subscriptions and warn me before a renewal. Never move money.",
+    get label() {
+      return t("newbot.role.money.label");
+    },
+    get example() {
+      return t("newbot.role.money.example");
+    },
   },
 ];
-const GENERIC_EXAMPLE = "e.g. “Keep answers short. Ask before you change anything.”";
 
 /** A face as the avatar editor holds it (the same shape as its `AvatarDraft`). */
 export type AvatarDraft = {
@@ -115,10 +135,10 @@ const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLo
 /** Why the name can't be used, or "". An empty name only counts once `attempted`; the rest is said as it's typed. */
 export function nameError(name: string, bots: Record<string, Pick<Bot, "name">>, attempted: boolean) {
   const trimmed = name.trim();
-  if (!trimmed) return attempted ? "Give it a name." : "";
-  if (trimmed.length > NAME_MAX) return `Keep it to ${NAME_MAX} characters or fewer.`;
+  if (!trimmed) return attempted ? t("newbot.nameEmpty") : "";
+  if (trimmed.length > NAME_MAX) return t("newbot.nameLong", { max: NAME_MAX });
   const taken = Object.values(bots).find((bot) => fold(bot.name) === fold(trimmed));
-  return taken ? `Another bot is already called ${taken.name}. Pick a name you can @mention without a mix-up.` : "";
+  return taken ? t("newbot.nameTaken", { name: taken.name }) : "";
 }
 
 /** What the bot is told its job is: a role's name, or what the person typed for "Custom…". */
@@ -130,7 +150,7 @@ export function roleLabel(draft: Pick<NewBotDraft, "role" | "customRole">) {
 /** The instructions field's grey example: the picked role's, else a general one. */
 export function instructionsExample(draft: Pick<NewBotDraft, "role">) {
   const example = ROLES.find((role) => role.id === draft.role)?.example;
-  return example ? `e.g. “${example}”` : GENERIC_EXAMPLE;
+  return example ? t("newbot.example", { example }) : t("newbot.genericExample");
 }
 
 export const instructionsTooLong = (draft: Pick<NewBotDraft, "instructions">) =>

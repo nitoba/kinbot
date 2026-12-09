@@ -1,6 +1,7 @@
 // fork: one Needs you item for every sign-in (issue #72, board `20 · Phone sign-in · State sheet`, "Needs you · one item for every sign-in"):
 // "3 apps need you to sign in", a row for each app with Sign in. It replaces one warning per chat, and clears on its own when the last app is
 // signed in: a signed-in app's row folds away, and the card leaves with the last one.
+import { t } from "../../lib/i18n";
 import { KeyRound, LogIn, Plug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { needKey, signInDetail, signInTitle, type SignInNeed } from "../../lib/fork/signInNeeds";
@@ -46,7 +47,7 @@ export function SignInNeeds() {
   if (!rows.length) return null;
   const last = needs.length === 0;
   return (
-    <section aria-label="Sign-ins" className="px-1 pt-2 pb-1">
+    <section aria-label={t("needs.signins")} className="px-1 pt-2 pb-1">
       <div className="kin-si-needs" data-leaving={last ? "" : undefined} data-sign-in-needs={needs.length}>
         <div className="kin-si-needs-head">
           <KeyRound size={16} aria-hidden="true" />
@@ -71,18 +72,16 @@ export function SignInNeeds() {
                 type="button"
                 disabled={leaving}
                 onClick={() => setSigning(need)}
-                aria-label={`Sign in to ${appName(need.server)}`}
+                aria-label={t("needs.signInTo", { app: appName(need.server) })}
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pill-soft px-3 text-[13px] font-medium max-md:h-11"
               >
-                <LogIn size={14} aria-hidden="true" /> Sign in
+                <LogIn size={14} aria-hidden="true" /> {t("provider.signIn")}
               </button>
             </li>
           ))}
         </ul>
       </div>
-      <p className="px-1 pt-2 text-[12.5px] text-muted">
-        Replaces one warning per chat. Clears on its own when the last app is signed in.
-      </p>
+      <p className="px-1 pt-2 text-[12.5px] text-muted">{t("needs.signInReplaces")}</p>
       {signing && (
         <McpSignInHost server={signing.server} environmentId={signing.environmentId} onClose={() => setSigning(null)} />
       )}

@@ -1,6 +1,7 @@
 // fork: the look of an approval card (frame 01 · Conversation; on a phone, frame 02): amber while it waits on you, the
 // bot's face and "Atlas wants to run a command", the command in a mono band, then the decisions. This file only draws;
 // Cards.tsx still owns the request, the response lifecycle and what each button sends (respondRequest).
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { Check, ShieldAlert } from "lucide-react";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
@@ -179,7 +180,7 @@ export function ApprovalFrame({
       )}
       {pending && offline && (
         <p role="status" className="kin-approval-offline px-3.5 pt-2.5 text-[12.5px] text-warn-text">
-          Can't reach T3 Code. Approve when it's back: answers aren't queued.
+          {t("approval.offline")}
         </p>
       )}
       {!pending && ruleNote && (
@@ -222,7 +223,7 @@ export function ApprovalFrame({
               data-expiry="expired"
               className="ml-auto shrink-0 text-[12px] font-medium text-danger-text"
             >
-              Expired. T3 may not take an answer now.
+              {t("approval.expired")}
             </span>
           )}
         </div>

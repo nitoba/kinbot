@@ -228,3 +228,23 @@ test("adoptRemoteProject finds a thread by projection when the machine has no sh
   assert.equal(adoption.mainThreadId, "t9");
   assert.equal(adoption.launched, false);
 });
+
+// fork (#89): a project on another machine is refused for the same reasons as one here, before any thread is launched there.
+test("adoptRemoteProject asks the same refusal a local project gets, and launches nothing when it refuses", async () => {
+  const { pool, calls } = fakePool({ "env-nas": { projects: [{ id: "p1", title: "Home", workspaceRoot: "/home/me" }], threads: [] } });
+  const asked: string[] = [];
+  let registered = false;
+  await assert.rejects(
+    adoptRemoteProject({
+      pool, environmentId: "env-nas", projectId: "p1",
+      refuse: async (root) => { asked.push(root); return "This project's folder holds the Bots folder, which a Bot must not be able to change."; },
+      register: async () => { registered = true; return {}; },
+    }),
+    (e: any) => e.status === 409 && /holds the Bots folder/.test(e.message),
+  );
+  assert.deepEqual(asked, ["/home/me"]);
+  assert.equal(registered, false);
+  assert.equal(calls.some((c) => c.tag === "orchestration.launchThread"), false);
+  const adoption = await adoptRemoteProject({ pool, environmentId: "env-nas", projectId: "p1", refuse: async () => null }) as any;
+  assert.equal(adoption.project.workspaceRoot, "/home/me");
+});

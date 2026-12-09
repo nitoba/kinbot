@@ -36,9 +36,8 @@ import { HomePage } from "./components/fork/Home"; // fork
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
-import { boot, botMainThreadKey, botStatus, mainThread, machineOf, openDialog, openHome, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, watchThread, type MainBotIntent } from "./store";
-import { appBadgeCount, syncAppBadge } from "./lib/notification";
-import { threadDot } from "./lib/notificationDots";
+import { boot, botMainThreadKey, machineOf, openDialog, openHome, select, setDetailsOpen, setMainBot, setSidebarCompact, updateBot, useApp, useProjectsOn, watchThread, type MainBotIntent } from "./store";
+import { NeedsTitleBadge } from "./components/fork/NeedsTitleBadge"; // fork (#89): the title and badge count what Needs you counts
 import { api } from "./lib/api";
 import { comparePinnedBots, isPinnedBot } from "./lib/botRoles";
 import { MOBILE_LAYOUT_QUERY } from "./lib/layout";
@@ -164,26 +163,14 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
   }
 }
 
-function useTitleBadge() {
-  const bots = useApp((s) => s.bots);
-  const threads = useApp((s) => s.threads);
-  const previews = useApp((s) => s.previews);
-  const quietRuns = useApp((s) => s.quietRuns);
-  useEffect(() => {
-    const n = Object.values(bots).filter((b) => !b.hidden && ["unread", "waiting"].includes(botStatus(b))).length;
-    document.title = n ? `(${n}) ${PRODUCT_NAME}` : PRODUCT_NAME;
-    // The PWA icon badge is for what needs a person (amber) only: unread replies and routine noise stay out.
-    syncAppBadge(appBadgeCount(Object.values(bots).filter((bot) => !bot.hidden).map((bot) => threadDot(mainThread(bot)))));
-  }, [bots, threads, previews, quietRuns]);
-}
+// fork (#89): the title and the icon badge count what Needs you counts: components/fork/NeedsTitleBadge.tsx, in WorkScope.
 
 function WorkScope({ open, children }: { open: boolean; children: ReactNode }) {
   const rows = useWorkOverview(open);
-  return <WorkRows.Provider value={rows}>{children}</WorkRows.Provider>;
+  return <WorkRows.Provider value={rows}><NeedsTitleBadge />{children}</WorkRows.Provider>; // fork (#89)
 }
 
 function Shell() {
-  useTitleBadge();
   const bots = useApp((s) => s.bots);
   const selected = useApp((s) => s.selected);
   const historicalBots = useApp((s) => s.historicalBots);

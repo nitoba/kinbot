@@ -5,6 +5,7 @@ import { updateRoutineAlerts } from "../../store";
 import { effectiveAlerts, routinePlace, type RoutineRecord } from "../routineAlerts";
 import { uuid } from "../t3";
 import type { Bot, ScheduledTask } from "../types";
+import { forgetRoutineModel, pinRoutineModel } from "./routineModels";
 import {
   changeRoutineEnabled,
   parseSchedule,
@@ -31,6 +32,9 @@ export function finishedAlert(
  * One Save: the routine itself, then the model it runs on, then the alert. A new routine starts in the bot's chat and
  * runs, since asking to create it is asking for it to run; changing the model of one that shares the chat is not done
  * here (that moves it to a conversation of its own, which the bot's Details asks about).
+ * (#71) A new routine given a model other than the chat's is made paused, moved to a conversation of its own on that
+ * model, and only then switched on: T3 runs a routine bound to a thread on the thread's model, so a run must never
+ * start before the routine has its own. Whatever model it ends with is kept as the routine's own (the gateway's pin).
  */
 export async function saveDraft({
   draft,
@@ -58,12 +62,24 @@ export async function saveDraft({
     commandId: uuid(),
   });
   // An omitted mode keeps the stored one in T3; saying it keeps a save from reading as a change of destination.
+  const ownModel = !task && !!draft.model && !sameModel(draft.model, base.model);
   let saved = await saveRoutine({
     ...input,
-    ...(task ? (task.threadMode ? { threadMode: task.threadMode } : {}) : { enabled: true }),
+    ...(task ? (task.threadMode ? { threadMode: task.threadMode } : {}) : { enabled: !ownModel }),
   });
   if (task && draft.model && !sameModel(draft.model, base.model) && routinePlace(saved, bot) !== "chat") {
     saved = (await setRoutineModel(saved, bot, draft.model)) ?? saved;
+  } else if (ownModel && draft.model) {
+    try {
+      saved = (await setRoutineModel(saved, bot, draft.model)) ?? saved;
+    } catch (error) {
+      // It was made paused and never ran: take it back, so the retry the form offers doesn't leave a second one behind.
+      await removeRoutine(saved).catch(() => {});
+      throw error;
+    }
+    saved = await changeRoutineEnabled(saved, true);
+  } else if (!task) {
+    await pinRoutineModel(saved.id, saved.modelSelection);
   }
   // A new routine has no alert record yet: it gets the form's choice, which may be a deleted routine's held "off".
   if (!task || draft.notifyFinished !== base.notifyFinished) {
@@ -82,4 +98,7 @@ export async function saveDraft({
 export const runNow = (task: ScheduledTask) => testRoutine(task);
 /** The switch: pause or resume. A paused routine keeps its schedule and runs again when resumed. */
 export const setPaused = (task: ScheduledTask, paused: boolean) => changeRoutineEnabled(task, !paused);
-export const deleteRoutine = (task: ScheduledTask) => removeRoutine(task);
+export const deleteRoutine = async (task: ScheduledTask) => {
+  await removeRoutine(task);
+  void forgetRoutineModel(task.id);
+};

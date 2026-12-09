@@ -37,4 +37,5 @@ export const MessageSquareWarningIcon = /* @__PURE__ */ createIcon(
       />
     </>
   ),
+  [0, 0.6],
 );

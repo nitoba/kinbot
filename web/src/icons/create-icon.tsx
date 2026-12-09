@@ -13,9 +13,16 @@ export type IconComponent = ForwardRefExoticComponent<IconProps & RefAttributes<
 /**
  * The shell every icon shares. Colour comes from currentColor: the detail tone is the full colour and the body tone is
  * the same colour at half opacity. A place can change either tone with --kbs-detail / --kbs-body (and the *-opacity pair).
+ * Every drawing sits between 2 and 22 of its 24-unit box, so the view crops that margin and the icon fills its size.
+ * `[dx, dy]` nudges a drawing so its weight, not only its outline, sits in the middle: beside a word it must look centred.
  * Each svg carries `class="kin-icon"` and `data-icon="<name>"`, so styles and tests find an icon by what it is.
  */
-export function createIcon(name: string, displayName: string, render: (id: string) => ReactNode): IconComponent {
+export function createIcon(
+  name: string,
+  displayName: string,
+  render: (id: string) => ReactNode,
+  [dx, dy]: readonly [number, number] = [0, 0],
+): IconComponent {
   const Component = forwardRef<SVGSVGElement, IconProps>(function KinIcon(
     { size = 24, title, className, children, ...props },
     ref,
@@ -30,7 +37,8 @@ export function createIcon(name: string, displayName: string, render: (id: strin
         xmlns="http://www.w3.org/2000/svg"
         width={size}
         height={size}
-        viewBox="0 0 24 24"
+        viewBox={`${2 - dx} ${2 - dy} 20 20`}
+        overflow="visible"
         shapeRendering="geometricPrecision"
         focusable="false"
         role={labelled ? "img" : undefined}

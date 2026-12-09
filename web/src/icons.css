@@ -10,3 +10,16 @@
 .kin-icon-solid {
   --kbs-body-opacity: 1;
 }
+
+/* An icon a button shows on its own or beside its words is never smaller than 17 px. Chips keep their small icons, and a
+ * chevron only points at what opens. */
+:is(button, a, summary, [role="button"], [role="menuitem"]) > .kin-icon:not(.kin-icon-small, [data-icon^="chevron"]) {
+  min-width: 17px;
+  min-height: 17px;
+}
+
+/* Beside words (a button with no aria-label has some), the icon sits on the middle of the capitals, a hair above the
+ * middle of the line. */
+:is(button, a, summary, [role="button"], [role="menuitem"]):not([aria-label]) > .kin-icon {
+  translate: 0 -0.04em;
+}

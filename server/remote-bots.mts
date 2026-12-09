@@ -241,7 +241,7 @@ export type RemoteAdoption = {
  * there and not a Bot already, launches a main thread when none is kept, and hands the Bot's metadata
  * (`environmentId`, `activeEnvironmentId`, `policy: "pinned"`) to `register`, which saves it.
  */
-export async function adoptRemoteProject<T = RemoteAdoption>({ pool, environmentId, projectId, threadId, name, machines, existingAdopted = [], modelSelection, runtimeMode = "auto", register }: {
+export async function adoptRemoteProject<T = RemoteAdoption>({ pool, environmentId, projectId, threadId, name, machines, existingAdopted = [], modelSelection, runtimeMode = "auto", refuse, register }: {
   pool: RemotePool;
   environmentId: string;
   projectId: string;
@@ -252,6 +252,8 @@ export async function adoptRemoteProject<T = RemoteAdoption>({ pool, environment
   existingAdopted?: TakenProject[];
   modelSelection?: unknown;
   runtimeMode?: string;
+  /** fork (#89): why the project's folder can't become a Bot, or null: the gateway's `adoptionRefusal`, as for a local project. */
+  refuse?: (workspaceRoot: string) => Promise<string | null>;
   register?: (adoption: RemoteAdoption) => Promise<T>;
 }): Promise<T | RemoteAdoption> {
   if (isLocal(environmentId)) throw failure("Projects on this machine are adopted locally.", 400);
@@ -276,6 +278,9 @@ export async function adoptRemoteProject<T = RemoteAdoption>({ pool, environment
       throw failure("That thread works in a separate worktree. Pick a thread in the project's own folder, or start a new conversation.", 400);
     }
   }
+
+  const refusal = await refuse?.(project.workspaceRoot); // fork (#89): before a thread is launched there
+  if (refusal) throw failure(refusal);
 
   const title = name?.trim() || project.title || project.workspaceRoot.split("/").filter(Boolean).pop() || project.workspaceRoot;
   const mainThreadId = threadId || await launchMainThread(pool, environmentId, { projectId: project.id, title, modelSelection: modelSelection ?? project.defaultModelSelection, runtimeMode });

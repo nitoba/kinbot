@@ -3,7 +3,8 @@ import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
-import { importRoutines, portableRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
+import { createRemoteAdoptedData } from "./fork-remote-adoption.mts"; // fork (#89)
+import { exportedRoutines, importRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
 import { listScheduledTasks } from "./memory-tidy.mts"; // fork
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
@@ -95,7 +96,8 @@ import {
   startUpdater,
   updateLogger,
 } from "./release.mts";
-import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdateStore, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts";
+import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts"; // fork (#144): the store is opened by fork-auto-update-file.mts
+import { openAutoUpdateStore } from "./fork-auto-update-file.mts"; // fork (#144)
 import { checkReadiness } from "./fork-readiness.mts"; // fork: /api/health/ready, what a guarded update checks after it switches
 import { readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
 import { startResume } from "./fork-update-resume.mts"; // fork: the updater that finishes an update whose updater died
@@ -292,8 +294,6 @@ if (!token && !remoteOnly) {
 }
 const firstStart = !existsSync(appDir); // fork: a new install updates itself (auto-update.mts seedNewInstall)
 await fs.mkdir(appDir, { recursive: true });
-// fork: seeded right away: a first start that stops before the rest of startup must not leave a new install off.
-if (firstStart) await createAutoUpdateStore(path.join(appDir, "auto-update.json")).seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 // fork: the first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
 // A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
 // `events` (below) exists by the time anything changes the state; seeding never emits.
@@ -322,6 +322,11 @@ const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, 
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// fork (#144): the automatic update's state is in the keys' folder, out of every bot's reach; an older version's copy in
+// `.botapp` is copied in once (fork-auto-update-file.mts). Seeded right away: a first start that stops before the rest of
+// startup must not leave a new install off.
+const autoUpdateStore = await openAutoUpdateStore({ keysDir, appDir, beforeWrite: checkKeys, warn: (message) => console.warn(message) });
+if (firstStart) await autoUpdateStore.seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 // fork: Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
 // wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
@@ -751,7 +756,6 @@ const updateLog = updateLogger(dataRoot, { print: null });
 /** fork: the guarded update's last run; a file that can't be trusted is said (once) in gateway.log and update.log, and ignored. */
 const ignoredRun = (line: string) => { console.error(line); updateLog(line); };
 const lastRun = () => readRun(dataRoot, ignoredRun);
-const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
   store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
@@ -1602,12 +1606,11 @@ async function adoptProject(input: AdoptRequest) {
       existingAdopted: takenProjects(bots, localId),
       modelSelection: input.model ?? settings.defaultModel,
       runtimeMode,
+      refuse: adoptionRefusal, // fork (#89): the same refusal a project on this machine gets
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
-        await fs.mkdir(path.join(dir, "memory"), { recursive: true });
-        await fs.mkdir(path.join(dir, "library"), { recursive: true });
-        await fs.writeFile(path.join(dir, "memory", "MEMORY.md"), `# ${adoption.project.title} memory\n\n`);
+        await createRemoteAdoptedData(cfg.botsRoot, dir, adoption.project.title); // fork (#89): the guarded write a local adoption makes
         const saved = await mainBots.save(slug, {
           ...adoption.patch,
           label: input.label ?? "",
@@ -2820,7 +2823,8 @@ const server = http.createServer(async (req, res) => {
       if (hostedOn !== "local" && hostedOn !== (await localEnvironmentId().catch(() => null))) return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
       // fork: its routines live in T3; they go in the ZIP when T3 answers, and the report says when it didn't
       const routines = bot.projectId
-        ? await listScheduledTasks(await t3rpc()).then((tasks) => portableRoutines(tasks, bot), () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
+        // fork (#89): an adopted Bot takes only the routines that are its own, never the ones the person made in that project
+        ? await listScheduledTasks(await t3rpc()).then(async (tasks) => { const bots = await listBots(); return exportedRoutines(tasks, bot, async (task) => routineOwner(task, bots, await routinePrefs.get(String(task.id)).catch(() => null))); }, () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
         : undefined;
       const archive = await exportBotArchive(bot, routines);
       return send(res, 200, archive.bytes, { "content-type": "application/zip", "content-disposition": `attachment; filename="${bot.slug}.zip"`, "cache-control": "no-store" });

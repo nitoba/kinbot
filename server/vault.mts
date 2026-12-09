@@ -301,7 +301,11 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     return run;
   }
 
+  /** readers wait for a change in progress, so a key replaced under them is never half seen. */
+  const settled = () => queue.then(() => {}, () => {});
+
   async function find(id: string) {
+    await settled();
     const all = await load();
     return all.find((i) => i.id === id) ?? null;
   }
@@ -310,10 +314,12 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     file,
     keyFile,
     async list() {
+      await settled();
       return (await load()).map(redact);
     },
     /** fork (#67): every saved password, for the gateway's mask only (`fork-secret-mask.mts`): they never go to a page or a bot from here. */
     async secretValues(): Promise<string[]> {
+      await settled();
       return (await load()).flatMap((item) => (typeof item.password === "string" && item.password ? [item.password] : []));
     },
     /** The full item; the password only with reveal. */
@@ -404,6 +410,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     },
     /** CSV with passwords: logins in Chrome's format, or contact info in the Bot format. */
     async exportCsv(type = "login") {
+      await settled();
       const all = await load();
       if (type === "contact") {
         const contacts = all.filter(i => i.type === "contact");
@@ -413,6 +420,22 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       const logins = all.filter(i => i.type === "login");
       const repeated = logins.some(item => repeatedValues(item, "website").length > 1);
       return toCsv([[...LOGIN_CSV_HEADER, ...(repeated ? ["websites"] : [])], ...logins.map(l => [l.title, l.website, l.username, l.password, l.hints, ...(repeated ? [JSON.stringify(repeatedValues(l, "website"))] : [])])]);
+    },
+    /**
+     * runs `work` with no other vault read or write in between (the key and file change under it), then
+     * drops the cached items and key, so the next call reads what `work` left on disk.
+     */
+    exclusive<T>(work: () => Promise<T>): Promise<T> {
+      const run = queue.then(async () => {
+        try {
+          return await work();
+        } finally {
+          items = null;
+          key = null;
+        }
+      });
+      queue = run.catch(() => {});
+      return run;
     },
     /** Drop cached vault items & key so a synced vault.enc / .vault-key takes effect without restart. */
     reload() {

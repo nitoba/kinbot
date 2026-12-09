@@ -79,8 +79,9 @@ export const GAPS: readonly Gap[] = [
     id: "credentials-off",
     sources: ["Credenciais lidas com a opção"],
     title: "Credentials read while it was off are not rotated",
-    status: "tracked",
-    issues: [165],
+    status: "closed",
+    issues: [],
+    note: "Done in #165: one step replaces the vault key and the bot and webhook keys; T3's token and the password stay with the owner, and the step says so.",
   },
   {
     id: "persistence",

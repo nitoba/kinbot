@@ -2,6 +2,7 @@
 // here is a field a routine has: its name, prompt, trigger, model and the "when it finishes" alert. What a routine
 // doesn't have (a month day, a time zone of its own, an access level) is not drawn.
 import { clsx } from "clsx";
+import { Coins, TriangleAlert } from "lucide-react";
 import { useId, type ReactNode } from "react";
 import {
   DAY_TOGGLES,
@@ -78,6 +79,10 @@ export type SetupProps = {
     own: boolean;
     note: string;
     /** What the read-only field shows: the model of the chat it follows. */ shown: ModelSelection | null;
+    /** (#71) A cheaper model of the same provider, offered as a hint while the model can be changed. */
+    cheaper?: ModelSelection | null;
+    /** (#71) A run that did not use the model the routine was given, in words. */
+    check?: string | null;
   };
   /** The webhook's own private URL, when T3 has published one. */
   webhook: { copy: () => void; signed: boolean } | null;
@@ -321,6 +326,34 @@ export function RoutineSetup({
           <div className="flex min-h-[38px] items-center gap-2 rounded-lg border border-line bg-fill-1 px-3 text-[13.5px]">
             <ModelLabel value={model.shown} />
           </div>
+        )}
+        {model.own && model.cheaper && (
+          <div className="kin-model-tip flex items-center gap-2 rounded-lg bg-fill-1 px-3 py-2 text-[12.5px] text-muted">
+            <Coins size={14} aria-hidden="true" className="kin-model-coin shrink-0" />
+            <span className="min-w-0 flex-1">
+              <span className="inline-flex items-center gap-1 align-middle text-fg">
+                <ModelLabel value={model.cheaper} />
+              </span>{" "}
+              costs less. A routine like this usually runs fine on it.
+            </span>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => model.cheaper && set({ model: model.cheaper })}
+              className="kin-model-use shrink-0 rounded-md px-2 py-1 text-[12.5px] font-medium text-fg hover:bg-hover disabled:opacity-50"
+            >
+              Use it
+            </button>
+          </div>
+        )}
+        {model.check && (
+          <p
+            role="status"
+            className="kin-model-tip flex items-start gap-2 rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] text-warn-text"
+          >
+            <TriangleAlert size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <span>{model.check}</span>
+          </p>
         )}
       </Field>
 

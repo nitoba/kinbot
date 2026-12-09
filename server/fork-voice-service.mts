@@ -385,6 +385,17 @@ export function createVoiceService({
   return {
     view,
     test,
+    /** as the room router's `exclusive`: runs `work` between the writes queued, then forgets the cached setup. */
+    exclusive<T>(work: () => Promise<T>): Promise<T> {
+      return serial(async () => {
+        try {
+          return await work();
+        } finally {
+          cache = undefined;
+          opened = undefined;
+        }
+      });
+    },
     /** Tests, and saves only when the service answered. The result says which. */
     save(draft: Draft) {
       return serial(async () => {

@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/fork/isolation";
 import { getIsolation, setIsolation } from "../../lib/fork/isolationApi";
 import { IsolationCriteria } from "./IsolationCriteria"; // fork (#67)
-import { IsolationRotation } from "./IsolationRotation"; // fork (#165)
+import { IsolationRotation } from "./IsolationRotation";
 import { SwitchSetting } from "./SettingRows";
 
 const TONE = {
@@ -18,7 +18,7 @@ const TONE = {
 export function IsolationSetting() {
   const [status, setStatus] = useState<IsolationStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  // fork (#165): turning it on offers the step to replace the keys a bot could have copied; it opens highlighted.
+  // turning it on offers the step to replace the keys a bot could have copied; it opens highlighted.
   const [justOn, setJustOn] = useState(false);
   useEffect(() => {
     let live = true;

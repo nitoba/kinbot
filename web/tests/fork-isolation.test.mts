@@ -102,7 +102,7 @@ test("turning it on sends PUT /api/isolation with the choice, and a failure reje
   ]);
 });
 
-// fork (#165): the step "Replace the keys a bot could have copied".
+// the step "Replace the keys a bot could have copied".
 const outcome = (extra: object = {}) => ({
   result: "done" as const,
   at: "2026-12-09T10:00:00.000Z",
@@ -111,6 +111,7 @@ const outcome = (extra: object = {}) => ({
 });
 const rotationState = (extra: object = {}) => ({
   available: true,
+  blocked: null,
   running: false,
   pending: false,
   items: [],
@@ -131,15 +132,46 @@ test("the step is in one of five views, and a run in this page wins over what th
   // A run cut off, or one whose undoing failed, is its own view: the gateway finishes it when it starts.
   assert.equal(rotationView({ state: rotationState({ pending: true }), outcome: null, running: false }), "stuck");
   assert.equal(
-    rotationView({ state, outcome: outcome({ result: "failed", needsRecovery: true }), running: false }),
+    rotationView({ state, outcome: outcome({ result: "failed", needsRecovery: "undo" }), running: false }),
     "stuck",
   );
   assert.equal(rotationView({ state, outcome: outcome(), running: true }), "running");
+  // Keys replaced but the working copies couldn't be deleted: it is still "done" (the keys stand), with the reason in the line.
+  assert.equal(rotationView({ state, outcome: outcome({ needsRecovery: "cleanup" }), running: false }), "done");
+  assert.match(
+    rotationWords("done", outcome({ needsRecovery: "cleanup", error: "It deletes them when Kinbot starts." }), null)
+      .lead,
+    /It deletes them when Kinbot starts\.$/,
+  );
+  // A session outside the sandbox or other computers that sync this one: its own view, before anything runs.
+  const sessions = {
+    kind: "sessions",
+    bots: [{ slug: "writer", name: "Writer" }],
+    message: "Writer has a Claude Code session ... never stops one.",
+  };
+  assert.equal(rotationView({ state: rotationState({ blocked: sessions }), outcome: null, running: false }), "blocked");
+  assert.equal(rotationWords("blocked", null, null, sessions).title, "Restart these bots first");
+  assert.equal(rotationWords("blocked", null, null, sessions).lead, sessions.message);
+  const peers = {
+    kind: "peers",
+    peers: 2,
+    message: "Replace the keys on a single computer: this one syncs with 2 others.",
+  };
+  assert.equal(rotationWords("blocked", null, null, peers).title, "Replace the keys on one computer");
+  assert.match(rotationWords("blocked", null, null, peers).lead, /syncs with 2 others/);
+});
+
+test("the offer promises only what is true: no T3 key, no password, and running sessions must restart", () => {
+  const lead = rotationWords("offer", null, null).lead;
+  assert.doesNotMatch(lead, /any copy stops working/);
+  assert.match(lead, /any copy of the old ones useless/);
+  assert.match(lead, /doesn't cover T3 Code's key or your Kinbot password/);
+  assert.match(lead, /already running when isolation went on has to be restarted first/);
 });
 
 test("each view says what happened in plain words, and a failure says whether anything changed", () => {
   assert.equal(rotationWords("offer", null, null).title, "Replace the keys a bot could have copied");
-  assert.match(rotationWords("offer", null, null).lead, /any copy stops working/);
+  assert.match(rotationWords("offer", null, null).lead, /useless/);
   assert.match(rotationWords("offer", null, outcome()).lead, /Last replaced on 2026-12-09/);
   assert.match(rotationWords("offer", null, outcome({ result: "failed" })).lead, /changed nothing/);
   assert.match(rotationWords("offer", null, outcome({ result: "rolled-back" })).lead, /was undone/);
@@ -153,7 +185,7 @@ test("each view says what happened in plain words, and a failure says whether an
   const back = rotationWords("rolled-back", outcome({ result: "rolled-back", error: "disk full" }), null);
   assert.equal(back.title, "Kinbot put everything back");
   assert.match(back.lead, /old key, as before\. disk full$/);
-  assert.match(rotationWords("stuck", null, null).lead, /your vault stays readable/);
+  assert.match(rotationWords("stuck", null, null).lead, /your vault stays readable. Trying again does that now/);
   assert.match(staleSentence(["Writer"]), /^Writer is still using the old key\. Restart its chat thread/);
   assert.match(
     staleSentence(["Writer", "Coder"]),

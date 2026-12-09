@@ -141,7 +141,7 @@ export function createCloudTranscription({ file, keyFile, fetch: request = globa
     return { key: stored.keys.openai, model: stored.models.openai };
   }
 
-  return { status, update, transcribe, liveTarget };
+  return { status, update, transcribe, liveTarget, exclusive: serial }; // `exclusive` holds its writes while the key is replaced (nothing is cached here)
 }
 
 /** Stop accepting audio after five minutes; the final transcript has a separate grace period. */

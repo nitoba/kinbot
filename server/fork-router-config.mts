@@ -314,6 +314,21 @@ export function createRouterStore({
 
   return {
     open,
+    /**
+     * runs `work` after every write queued before it and before any queued after (a decision counted, a setup
+     * saved), then forgets what was cached, so the next call reads the file `work` left. The key replacement swaps the file and
+     * the key under it: a cached copy written back afterwards would put an envelope of the old key on disk.
+     */
+    exclusive<T>(work: () => Promise<T>): Promise<T> {
+      return serial(async () => {
+        try {
+          return await work();
+        } finally {
+          cache = undefined;
+          opened = undefined;
+        }
+      });
+    },
     /** What the page may read of the setup: never the key. */
     shown() {
       const stored = read();

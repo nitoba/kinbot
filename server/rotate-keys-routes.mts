@@ -1,10 +1,12 @@
-// fork (#165): the routes behind Settings › Isolation › "Replace the keys a bot could have copied".
-//   GET  /api/isolation/rotation -> { available, reason?, running, pending, items, last, staleBots, passwordSet, passwordInEnv }
+// the routes behind Settings › Isolation › "Replace the keys a bot could have copied".
+//   GET  /api/isolation/rotation -> { available, reason?, blocked, running, pending, items, last, staleBots, passwordSet, passwordInEnv }
 //   POST /api/isolation/rotation -> { outcome, reveal?, ...the same }   one run; the result is in `outcome.result`
-//                                   (done | rolled-back | failed), always 200. 409 when it can't start: no isolation, or busy.
+//                                   (done | rolled-back | failed), always 200. 409 when it can't start: no isolation, busy, other
+//                                   computers that sync this one (`has-peers`), or a bot session running outside the sandbox
+//                                   (`running-sessions`); `blocked` in the answer says which, with the words for the page.
 // The new webhook key is in `reveal`, once, in the answer of the run that made it. It is kept nowhere Kinbot can show it again.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { T3_NOTE, type Outcome, type Step } from "./fork-rotate-keys.mts";
+import { T3_NOTE, type Outcome, type Step } from "./rotate-keys.mts";
 
 export type RotationFacts = {
   /** What the vault holds, and how many bots there are: only counts. */
@@ -16,7 +18,45 @@ export type RotationFacts = {
   t3TokenFile: string;
   /** The Kinbot password is set by `BOT_PASSWORD` in `.env`, not in the app. */
   passwordInEnv: boolean;
+  /** How many other computers this one syncs its vault with (a cluster). */
+  peers: number;
+  /** The bots with a Claude Code session running outside the sandbox. */
+  sessions: { slug: string; name: string }[];
 };
+
+/** Why the step can't run now, and what to do. */
+export type Block =
+  | { kind: "peers"; peers: number; message: string }
+  | { kind: "sessions"; bots: { slug: string; name: string }[]; message: string };
+
+const list = (names: string[]) =>
+  names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+
+/** What stops the step, or null. Cheap: the gateway asks it for the page and again inside the lock, right before it runs. */
+export function blockOf(facts: Pick<RotationFacts, "peers" | "sessions">): Block | null {
+  if (facts.peers > 0)
+    return {
+      kind: "peers",
+      peers: facts.peers,
+      message: `Replace the keys on a single computer: this one syncs with ${facts.peers} ${facts.peers === 1 ? "other" : "others"}. The new vault key doesn't travel to them, so the vault that syncs back would stop opening. Remove the other computers from this cluster first, then try again.`,
+    };
+  if (facts.sessions.length) {
+    const many = facts.sessions.length > 1;
+    return {
+      kind: "sessions",
+      bots: facts.sessions,
+      message: `${list(facts.sessions.map((bot) => bot.name))} ${many ? "have" : "has"} a Claude Code session that started before isolation and still runs without the sandbox, so it could read the new keys. Restart ${many ? "their chat threads" : "its chat thread"} in T3 Code, then try again. A thread that is working right now finishes its turn first: Kinbot never stops one.`,
+    };
+  }
+  return null;
+}
+
+/** The refusal `rotate` throws for a block, so the route answers 409 with the words. */
+export const refusal = (block: Block) =>
+  Object.assign(new Error(block.message), {
+    status: 409,
+    code: block.kind === "peers" ? "has-peers" : "running-sessions",
+  });
 
 export type OfferItem = {
   id: "vault" | "bots" | "webhook" | "t3" | "password";
@@ -74,12 +114,23 @@ export function offerItems(facts: RotationFacts): OfferItem[] {
 export function describeSteps(steps: Step[], facts: RotationFacts): Step[] {
   return steps.map((step) => {
     if (step.id === "t3") return { ...step, detail: T3_NOTE(facts.t3TokenFile) };
-    if (step.id === "bots" && step.state === "skipped" && facts.botKey === "outside")
-      return { ...step, detail: "BOT_MCP_TOKEN is set outside Kinbot's settings file, so Kinbot can't replace it." };
-    if (step.id === "webhook" && step.state === "skipped" && facts.webhook === "outside")
+    if (step.id === "bots" && step.state === "skipped")
       return {
         ...step,
-        detail: "KINBOT_WEBHOOK_TOKEN is set outside Kinbot's settings file, so Kinbot can't replace it.",
+        detail:
+          facts.botKey === "outside"
+            ? "BOT_MCP_TOKEN is set outside Kinbot's settings file, so Kinbot can't replace it."
+            : "Kinbot couldn't find where the bots' key is kept, so nothing was replaced.",
+      };
+    if (step.id === "webhook" && step.state === "skipped")
+      return {
+        ...step,
+        detail:
+          facts.webhook === "none"
+            ? "No webhook key is set up, so there is nothing to replace."
+            : facts.webhook === "outside"
+              ? "KINBOT_WEBHOOK_TOKEN is set outside Kinbot's settings file, so Kinbot can't replace it."
+              : "A webhook key is set up, but Kinbot couldn't find it in the .env file, so it wasn't replaced.",
       };
     return step;
   });
@@ -123,6 +174,7 @@ export function createRotationRoutes({
             reason:
               'Turn on "Isolate bots from Kinbot\'s secrets" first. While it is off, a bot could copy the new keys too.',
           }),
+      blocked: on ? blockOf(known) : null,
       running,
       pending: stuck,
       items: offerItems(known),
@@ -160,7 +212,17 @@ export function createRotationRoutes({
         );
       running = true;
       try {
-        const { outcome, reveal } = await rotate();
+        let ran;
+        try {
+          ran = await rotate();
+        } catch (error) {
+          // A refusal the gateway found inside the lock (isolation turned off meanwhile, a peer, a running session).
+          const { status, code } = error as { status?: number; code?: string };
+          if (status !== 409 || !code) throw error;
+          running = false;
+          return (send(res, 409, { ...(await state()), error: (error as Error).message, code }, noStore), true);
+        }
+        const { outcome, reveal } = ran;
         const known = await facts();
         const shown = { ...outcome, steps: describeSteps(outcome.steps, known) };
         running = false;

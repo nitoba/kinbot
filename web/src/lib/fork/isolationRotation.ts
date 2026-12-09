@@ -1,8 +1,8 @@
-// fork (#165): Settings › Permissions › Isolation › "Replace the keys a bot could have copied": what the gateway answers
-// (`GET` and `POST /api/isolation/rotation`, server/fork-rotate-keys-routes.mts) and the words each state of the step uses.
+// Settings › Permissions › Isolation › "Replace the keys a bot could have copied": what the gateway answers
+// (`GET` and `POST /api/isolation/rotation`, server/rotate-keys-routes.mts) and the words each state of the step uses.
 import { apiRequest } from "../api";
 
-export type RotationStepState = "pending" | "running" | "done" | "skipped" | "failed" | "rolled-back";
+export type RotationStepState = "pending" | "running" | "done" | "partial" | "skipped" | "failed" | "rolled-back";
 export type RotationStep = {
   id: "check" | "swap" | "bots" | "webhook" | "t3";
   label: string;
@@ -14,8 +14,11 @@ export type RotationOutcome = {
   at: string;
   steps: RotationStep[];
   error?: string;
-  /** The gateway couldn't undo a half-done run: it tries again when Kinbot starts. */
-  needsRecovery?: boolean;
+  /**
+   * Something is left that the gateway deals with when Kinbot starts (or on a new try). "undo": a half-done replacement it
+   * couldn't undo. "cleanup": the keys are replaced, and the working copies that hold the old keys weren't deleted.
+   */
+  needsRecovery?: "undo" | "cleanup";
   vaultItems?: number;
 };
 export type RotationItem = {
@@ -25,9 +28,14 @@ export type RotationItem = {
   /** Kinbot replaces it; false is a key it can't replace (T3's, the password). */
   replace: boolean;
 };
+/** Why the step can't run now. */
+export type RotationBlock =
+  | { kind: "peers"; peers: number; message: string }
+  | { kind: "sessions"; bots: { slug: string; name: string }[]; message: string };
 export type RotationState = {
   available: boolean;
   reason?: string;
+  blocked: RotationBlock | null;
   running: boolean;
   pending: boolean;
   items: RotationItem[];
@@ -44,7 +52,7 @@ export const getRotation = () => apiRequest<RotationState>("/api/isolation/rotat
 /** One run. The result is in `outcome.result`, whatever it is; a refusal (no isolation, one already running) rejects. */
 export const runRotation = () => apiRequest<RotationRun>("/api/isolation/rotation", { method: "POST", body: "{}" });
 
-export type RotationView = "offer" | "running" | "done" | "failed" | "rolled-back" | "stuck";
+export type RotationView = "offer" | "blocked" | "running" | "done" | "failed" | "rolled-back" | "stuck";
 
 /** Which state the card is in: a run in this page wins over what the gateway remembers. */
 export function rotationView({
@@ -57,8 +65,9 @@ export function rotationView({
   running: boolean;
 }): RotationView {
   if (running) return "running";
-  if (outcome) return outcome.needsRecovery ? "stuck" : outcome.result;
-  return state?.pending ? "stuck" : "offer";
+  if (outcome) return outcome.needsRecovery === "undo" ? "stuck" : outcome.result;
+  if (state?.pending) return "stuck";
+  return state?.blocked ? "blocked" : "offer";
 }
 
 const day = (at: string) => at.slice(0, 10);
@@ -68,8 +77,14 @@ export function rotationWords(
   view: RotationView,
   outcome: RotationOutcome | null,
   last: RotationOutcome | null,
+  blocked: RotationBlock | null = null,
 ): { title: string; lead: string } {
   switch (view) {
+    case "blocked":
+      return {
+        title: blocked?.kind === "peers" ? "Replace the keys on one computer" : "Restart these bots first",
+        lead: blocked?.message ?? "",
+      };
     case "running":
       return {
         title: "Replacing the keys…",
@@ -79,7 +94,7 @@ export function rotationWords(
       const items = outcome?.vaultItems;
       return {
         title: "The keys are replaced",
-        lead: `Your vault opens with the new key${items ? ` and its ${items === 1 ? "1 saved item reads" : `${items} saved items read`} the same` : ""}. A bot that is running gets its new key when its chat thread restarts.`,
+        lead: `Your vault opens with the new key${items ? ` and its ${items === 1 ? "1 saved item reads" : `${items} saved items read`} the same` : ""}. A bot that is running gets its new key when its chat thread restarts.${outcome?.needsRecovery === "cleanup" ? ` ${outcome.error ?? ""}` : ""}`,
       };
     }
     case "failed":
@@ -97,7 +112,7 @@ export function rotationWords(
         title: "A replacement was cut off",
         lead:
           outcome?.error ??
-          "Kinbot was stopped in the middle of replacing the keys. It finishes undoing it when Kinbot starts again, and your vault stays readable.",
+          "Kinbot was stopped in the middle of replacing the keys. When Kinbot starts again it finishes or undoes it, and your vault stays readable. Trying again does that now.",
       };
     default:
       return {
@@ -108,7 +123,7 @@ export function rotationWords(
             : last
               ? `The last try (${day(last.at)}) ${last.result === "failed" ? "changed nothing" : "was undone"}. `
               : ""
-        }Before isolation was on, a bot could have copied Kinbot's keys. Replace them, and any copy stops working.`,
+        }Before isolation was on, a bot could have copied Kinbot's keys. Replacing the vault key and the keys bots and webhooks use makes any copy of the old ones useless. It doesn't cover T3 Code's key or your Kinbot password (both below), and a bot session that was already running when isolation went on has to be restarted first.`,
       };
   }
 }

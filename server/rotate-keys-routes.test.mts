@@ -1,4 +1,4 @@
-// fork (#165): the routes, and a bot's tool server before and after the keys were replaced. Temp folders and made-up keys only.
+// the routes, and a bot's tool server before and after the keys were replaced. Temp folders and made-up keys only.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -7,9 +7,9 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { test } from "node:test";
 import { bearerToken, tokenForBot, tokenMatches } from "./bot-token.mts";
-import { createRetiredTokens } from "./fork-retired-tokens.mts";
-import { createKeyRotation } from "./fork-rotate-keys.mts";
-import { createRotationRoutes, offerItems, type RotationFacts } from "./fork-rotate-keys-routes.mts";
+import { createRetiredTokens } from "./retired-tokens.mts";
+import { createKeyRotation } from "./rotate-keys.mts";
+import { blockOf, createRotationRoutes, offerItems, refusal, type RotationFacts } from "./rotate-keys-routes.mts";
 import { testDir } from "./fork-testdirs.mts";
 import { encrypt, createVault } from "./vault.mts";
 import { handleMcpHttp } from "./vault-mcp.mts";
@@ -21,6 +21,8 @@ const facts = (extra: Partial<RotationFacts> = {}): RotationFacts => ({
   webhook: "set",
   t3TokenFile: "/home/me/.kinbot/t3-token",
   passwordInEnv: false,
+  peers: 0,
+  sessions: [],
   ...extra,
 });
 
@@ -51,7 +53,8 @@ test("the offer names each key, says what Kinbot can't replace, and says so for 
 });
 
 /** The gateway's pieces that matter here, over real HTTP: the routes, and the bot tool server with its key rules. */
-async function gateway({ isolated = true } = {}) {
+async function gateway({ isolated = true, peers = 0, sessions = [] as { slug: string; name: string }[] } = {}) {
+  let on = isolated;
   const root = testDir("rotate-routes-");
   const home = path.join(root, ".kinbot");
   const keys = path.join(root, "keys");
@@ -79,6 +82,7 @@ async function gateway({ isolated = true } = {}) {
       { id: "vault", label: "The vault", file: vaultFile },
       { id: "router", label: "The router", file: router },
     ],
+    files: [botTokenFile],
     tokens: () => [{ id: "bot-token", label: "Bot keys", where: { file: botTokenFile } }],
     hold: (work) => vault.exclusive(work),
   });
@@ -86,6 +90,10 @@ async function gateway({ isolated = true } = {}) {
   const tokenOf = () => tokenForBot(botMcpToken, slug);
   const held = tokenOf();
   const rotate = async () => {
+    // As the gateway does it, inside the switch's queue: isolation still on, no peers, no session outside the sandbox.
+    if (!on) throw Object.assign(new Error("Turn on isolation first."), { status: 409, code: "needs-isolation" });
+    const block = blockOf({ peers, sessions });
+    if (block) throw refusal(block);
     const { outcome, fresh } = await rotation.run();
     if (outcome.result === "done") {
       await retired.remember([
@@ -97,8 +105,8 @@ async function gateway({ isolated = true } = {}) {
     return { outcome };
   };
   const routes = createRotationRoutes({
-    enabled: () => isolated,
-    facts: async () => facts(),
+    enabled: () => on,
+    facts: async () => facts({ peers, sessions }),
     rotate,
     last: rotation.last,
     pending: rotation.pending,
@@ -148,6 +156,8 @@ async function gateway({ isolated = true } = {}) {
         body: "{}",
       }),
     vault,
+    keyFile,
+    turnOff: () => void (on = false),
     retired,
     botTokenFile,
     get botMcpToken() {
@@ -254,4 +264,92 @@ test("a run that starts while another is going is refused", async (t) => {
     });
   const [one, two] = await Promise.all([post(), post()]);
   assert.deepEqual([one.status, two.status].toSorted(), [200, 409]);
+});
+
+test("in a cluster the step is refused, says so, and changes nothing", async (t) => {
+  const g = await gateway({ peers: 2 });
+  t.after(g.stop);
+  const before = readFileSync(g.keyFile);
+  const state = await (await fetch(`${g.base}/api/isolation/rotation`)).json();
+  assert.equal(state.blocked.kind, "peers");
+  assert.equal(state.blocked.peers, 2);
+  assert.match(state.blocked.message, /^Replace the keys on a single computer: this one syncs with 2 others\./);
+  const run = await fetch(`${g.base}/api/isolation/rotation`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(run.status, 409);
+  const body = await run.json();
+  assert.equal(body.code, "has-peers");
+  assert.match(body.error, /syncs with 2 others/);
+  assert.deepEqual(readFileSync(g.keyFile), before, "the vault key is as it was");
+  assert.equal((await g.call(g.held)).status, 200, "no bot key was replaced");
+  assert.equal((await g.vault.list()).length, 1);
+  assert.match(blockOf(facts({ peers: 1 }))!.message, /syncs with 1 other\./);
+});
+
+test("a bot session outside the sandbox stops it, names the bots, and says Kinbot stops nothing", async (t) => {
+  const g = await gateway({
+    sessions: [
+      { slug: "writer", name: "Writer" },
+      { slug: "coder", name: "Coder" },
+    ],
+  });
+  t.after(g.stop);
+  const state = await (await fetch(`${g.base}/api/isolation/rotation`)).json();
+  assert.equal(state.blocked.kind, "sessions");
+  assert.deepEqual(
+    state.blocked.bots.map((bot: { name: string }) => bot.name),
+    ["Writer", "Coder"],
+  );
+  assert.match(
+    state.blocked.message,
+    /Writer and Coder have a Claude Code session that started before isolation and still runs without the sandbox/,
+  );
+  assert.match(state.blocked.message, /Restart their chat threads in T3 Code/);
+  assert.match(state.blocked.message, /finishes its turn first: Kinbot never stops one/);
+  const run = await fetch(`${g.base}/api/isolation/rotation`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(run.status, 409);
+  assert.equal((await run.json()).code, "running-sessions");
+  assert.equal((await g.call(g.held)).status, 200, "no bot key was replaced");
+  assert.match(
+    blockOf(facts({ sessions: [{ slug: "a", name: "Atlas" }] }))!.message,
+    /^Atlas has a Claude Code session/,
+  );
+  assert.equal(blockOf(facts()), null);
+});
+
+test("isolation turned off while the step waits in the queue is seen inside it: nothing is replaced", async (t) => {
+  const g = await gateway();
+  t.after(g.stop);
+  g.turnOff(); // the turn-off was queued first and ran; the page's own check had already passed
+  const run = await fetch(`${g.base}/api/isolation/rotation`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: "{}",
+  });
+  assert.equal(run.status, 409);
+  assert.equal((await run.json()).code, "needs-isolation");
+  assert.equal((await g.call(g.held)).status, 200);
+});
+
+test("a skipped webhook step says why, by what is true: none set up, set outside, or set but not found", async () => {
+  const { describeSteps } = await import("./rotate-keys-routes.mts");
+  const step = (id: "webhook" | "bots") => [{ id, label: "x", state: "skipped" as const }];
+  assert.match(describeSteps(step("webhook"), facts({ webhook: "none" }))[0].detail!, /No webhook key is set up/);
+  assert.match(
+    describeSteps(step("webhook"), facts({ webhook: "outside" }))[0].detail!,
+    /set outside Kinbot's settings file/,
+  );
+  assert.match(
+    describeSteps(step("webhook"), facts({ webhook: "set" }))[0].detail!,
+    /couldn't find it in the \.env file/,
+  );
+  assert.ok(!/No webhook key is set up/.test(describeSteps(step("webhook"), facts({ webhook: "set" }))[0].detail!));
+  assert.match(describeSteps(step("bots"), facts({ botKey: "outside" }))[0].detail!, /BOT_MCP_TOKEN/);
 });

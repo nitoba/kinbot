@@ -36,7 +36,7 @@ const MAX_OPEN_PER_BOT = 16;
 const MAX_SESSIONS = 10_000;
 
 export type ExecutorProxyDeps = {
-  /** fork (#165): the sentence for a key Kinbot replaced, else null (`fork-retired-tokens.mts`). */
+  /** the sentence for a key Kinbot replaced, else null (`retired-tokens.mts`). */
   retired?: (token: string) => string | null;
   /** The bot a bearer belongs to (`resolveMcpAuth`). */
   resolveAuth: (token: string) => Promise<McpAuth | null>;

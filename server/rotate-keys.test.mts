@@ -1,13 +1,18 @@
-// fork (#165): replacing the vault key and the tokens, crash-safe. Temp folders and made-up keys only.
+// replacing the vault key and the tokens, crash-safe. Temp folders and made-up keys only.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { testDir } from "./fork-testdirs.mts";
-import { createKeyRotation, Killed } from "./fork-rotate-keys.mts";
+import { createKeyRotation, Killed } from "./rotate-keys.mts";
 import { bearerToken, tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createVault, decrypt, encrypt } from "./vault.mts";
+import { createRouterStore } from "./fork-router-config.mts";
+import { createVoiceService } from "./fork-voice-service.mts";
+
+const ROUTER_KEY = "sk-or-v1-abcdefghijklmnop7f2a";
+const VOICE_KEY = "sk-fake-voice-0123456789abcdef3f9a";
 
 const GITHUB = {
   type: "login",
@@ -29,13 +34,27 @@ async function install({ webhook = true, voice = true } = {}) {
   const vault = createVault({ file: vaultFile, keyFile });
   await vault.create(GITHUB);
   const key = readFileSync(keyFile);
+  // The room router and the voice service, set up through their own stores: their files are not bare envelopes (the seal
+  // is a field, beside a limit, a count of today's decisions, the last test and what the page shows).
   const router = path.join(keys, "router.json");
-  writeFileSync(router, JSON.stringify(encrypt(key, { provider: "made-up", apiKey: "sk-not-real-router" })));
+  const routerStore = createRouterStore({ file: router, keyFile, warn: () => {} });
+  await routerStore.save({ kind: "builtin", vendor: "openrouter", model: "typesafe/jev-1.14" }, ROUTER_KEY, {
+    ms: 180,
+    at: "2026-12-08T10:00:00.000Z",
+  });
+  await routerStore.setLimit(40);
+  await routerStore.count();
   const voiceFile = path.join(keys, "voice-service.json");
+  const voiceStore = createVoiceService({
+    file: voiceFile,
+    keyFile,
+    warn: () => {},
+    fetch: async () => Response.json({ text: "ok" }),
+  });
   if (voice)
-    writeFileSync(
-      voiceFile,
-      JSON.stringify(encrypt(key, { url: "https://voice.invalid", apiKey: "sk-not-real-voice" })),
+    assert.equal(
+      (await voiceStore.save({ url: "http://127.0.0.1:9/v1", model: "whisper-test", key: VOICE_KEY })).saved,
+      true,
     );
   const botTokenFile = path.join(home, ".bot-mcp-token");
   const oldBotToken = randomBytes(32).toString("hex");
@@ -51,16 +70,17 @@ async function install({ webhook = true, voice = true } = {}) {
     keyFile,
     sealed: [
       { id: "vault", label: "The vault", file: vaultFile },
-      { id: "router", label: "The room router", file: router },
-      { id: "voice", label: "The voice service", file: voiceFile },
+      { id: "router", label: "The room router", file: router, at: "sealed" },
+      { id: "voice", label: "The voice service", file: voiceFile, at: "sealed" },
     ],
+    files: [botTokenFile, envFile],
     tokens: () => [
       { id: "bot-token", label: "Bot keys", where: { file: botTokenFile } },
       ...(webhook
         ? [{ id: "webhook-token", label: "Webhook key", where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFile } }]
         : []),
     ],
-    hold: (work) => vault.exclusive(work),
+    hold: (work) => vault.exclusive(() => routerStore.exclusive(() => voiceStore.exclusive(work))),
     crashAt: (point) => {
       points.push(point);
       if (point === crashAt) throw new Killed(point);
@@ -75,6 +95,8 @@ async function install({ webhook = true, voice = true } = {}) {
     vaultFile,
     vault,
     router,
+    routerStore,
+    voiceStore,
     voiceFile,
     botTokenFile,
     envFile,
@@ -87,13 +109,21 @@ async function install({ webhook = true, voice = true } = {}) {
     failAt: (point: string | null) => void (failAt = point),
     /** Reads the vault again from disk, as a restarted gateway would. */
     reopen: () => createVault({ file: vaultFile, keyFile }),
+    reopenRouter: () => createRouterStore({ file: router, keyFile, warn: () => {} }),
+    reopenVoice: () =>
+      createVoiceService({
+        file: voiceFile,
+        keyFile,
+        warn: () => {},
+        fetch: async () => Response.json({ text: "ok" }),
+      }),
   };
 }
 type Fixture = Awaited<ReturnType<typeof install>>;
 
-/** A sealed file's payload, opened with `key`. */
+/** What a file whose seal is a field holds, opened with `key`. */
 const unseal = (key: Buffer, file: string) =>
-  decrypt(key, JSON.parse(readFileSync(file, "utf8"))) as Record<string, any>;
+  decrypt(key, JSON.parse(readFileSync(file, "utf8")).sealed) as Record<string, any>;
 const keyOnDisk = (f: Fixture) => readFileSync(f.keyFile);
 const botToken = (f: Fixture) => readFileSync(f.botTokenFile, "utf8").trim();
 const webhookOf = (f: Fixture) => /^KINBOT_WEBHOOK_TOKEN=(.*)$/m.exec(readFileSync(f.envFile, "utf8"))?.[1];
@@ -106,7 +136,7 @@ function assertUntouched(f: Fixture) {
   assert.deepEqual(keyOnDisk(f), f.oldKey);
   assert.equal(botToken(f), f.oldBotToken);
   assert.equal(webhookOf(f), f.oldWebhook);
-  assert.equal(routerPayload(f).apiKey, "sk-not-real-router");
+  assert.equal(routerPayload(f).key, ROUTER_KEY);
 }
 const leftovers = (f: Fixture) => {
   const dir = path.join(f.keys, "rotation");
@@ -128,8 +158,8 @@ test("a rotation replaces the vault key, the bot key and the webhook key, and th
   // The value is readable again from disk with the new key; the old key no longer opens the file.
   assert.equal(await loginPassword(f), "hunter2-not-real");
   assert.throws(() => decrypt(f.oldKey, JSON.parse(readFileSync(f.vaultFile, "utf8"))), /Couldn't decrypt/);
-  assert.equal(routerPayload(f).apiKey, "sk-not-real-router");
-  assert.equal(unseal(keyOnDisk(f), f.voiceFile).apiKey, "sk-not-real-voice");
+  assert.equal(routerPayload(f).key, ROUTER_KEY);
+  assert.equal(unseal(keyOnDisk(f), f.voiceFile).key, VOICE_KEY);
   assert.notEqual(botToken(f), f.oldBotToken);
   assert.equal(botToken(f), fresh["bot-token"]);
   assert.notEqual(webhookOf(f), f.oldWebhook);
@@ -195,7 +225,13 @@ test("a rotation without a webhook key or a voice service replaces what there is
 
 test("a file that doesn't open with the current key stops it before anything changes", async () => {
   const f = await install();
-  writeFileSync(f.router, JSON.stringify(encrypt(randomBytes(32), { apiKey: "sealed with some other key" })));
+  writeFileSync(
+    f.router,
+    JSON.stringify({
+      ...JSON.parse(readFileSync(f.router, "utf8")),
+      sealed: encrypt(randomBytes(32), { key: "some other key" }),
+    }),
+  );
   const { outcome } = await f.rotation.run();
   assert.equal(outcome.result, "failed");
   assert.match(outcome.error ?? "", /room router doesn't open with the current key, so nothing was changed/);
@@ -227,11 +263,15 @@ test("a failure after some files were swapped puts everything back", async () =>
 
 test("a change made by something else during the swap undoes it instead of overwriting it", async () => {
   const f = await install();
-  const edited = encrypt(f.oldKey, { provider: "edited by the owner mid-way", apiKey: "sk-not-real-edited" });
+  const edited = {
+    ...JSON.parse(readFileSync(f.router, "utf8")),
+    sealed: encrypt(f.oldKey, { key: "sk-not-real-edited" }),
+  };
   const rotation = createKeyRotation({
     dir: path.join(f.keys, "rotation"),
     keyFile: f.keyFile,
-    sealed: [{ id: "router", label: "The room router", file: f.router }],
+    sealed: [{ id: "router", label: "The room router", file: f.router, at: "sealed" }],
+    files: [],
     tokens: () => [],
     crashAt: (point) => {
       if (point === "swapping") writeFileSync(f.router, JSON.stringify(edited));
@@ -241,7 +281,7 @@ test("a change made by something else during the swap undoes it instead of overw
   assert.equal(outcome.result, "rolled-back");
   assert.match(outcome.error ?? "", /changed by something else/);
   assert.deepEqual(keyOnDisk(f), f.oldKey);
-  assert.equal(unseal(f.oldKey, f.router).apiKey, "sk-not-real-edited");
+  assert.equal(unseal(f.oldKey, f.router).key, "sk-not-real-edited");
 });
 
 // Every point the journal passes. A crash there is a kill: nothing is tidied up, so the next start must finish or undo it.
@@ -264,15 +304,24 @@ for (const point of POINTS) {
     const f = await install();
     f.crashAt(point);
     await assert.rejects(f.rotation.run(), Killed);
-    assert.ok(await f.rotation.pending(), "the journal stays on disk");
     f.crashAt(null);
+    if (point === "cleaned") {
+      // The journal goes with the clean-up, so a kill after it leaves nothing to recover: the keys stand.
+      assert.equal(await f.rotation.pending(), false);
+      assert.equal(await f.rotation.recover(), null);
+      assert.notDeepEqual(keyOnDisk(f), f.oldKey);
+      assert.equal(await loginPassword(f), "hunter2-not-real");
+      assert.deepEqual(leftovers(f), []);
+      return;
+    }
+    assert.ok(await f.rotation.pending(), "the journal stays on disk");
     // The gateway's start: before it opens the vault, it runs `recover()`.
     const outcome = await f.rotation.recover();
     assert.ok(outcome, "there was something to recover");
     assert.equal(await f.rotation.pending(), false);
     assert.deepEqual(leftovers(f), []);
     assert.equal(await loginPassword(f), "hunter2-not-real", "the login reads the same after recovery");
-    assert.equal(routerPayload(f).apiKey, "sk-not-real-router");
+    assert.equal(routerPayload(f).key, ROUTER_KEY);
     const begunSwapping = POINTS.indexOf(point) >= POINTS.indexOf("swapping");
     if (begunSwapping) {
       // From "swapping" on, it rolls forward: the new key stands.
@@ -347,4 +396,219 @@ test("the journal and the staging copies are owner-only", async () => {
   const dir = path.join(f.keys, "rotation");
   for (const file of [path.join(dir, "journal.json"), path.join(dir, "next", "key"), path.join(dir, "prev", "key")])
     assert.equal(statSync(file).mode & 0o077, 0, `${path.basename(file)} is closed to others`);
+});
+
+// ---- the review of #195: the router and the voice service as they really are, a restart, and what the journal holds ----
+
+test("the router and the voice service, set up through their own stores, keep everything beside the seal, and read after a use and a restart", async () => {
+  const f = await install();
+  const beforeFile = JSON.parse(readFileSync(f.router, "utf8"));
+  const beforeShown = f.routerStore.shown();
+  const { outcome } = await f.rotation.run();
+  assert.equal(outcome.result, "done", outcome.error ?? "no error");
+  // Only the seal changed: the limit, the count, the last test and what the card shows are as they were.
+  const afterFile = JSON.parse(readFileSync(f.router, "utf8"));
+  assert.deepEqual({ ...afterFile, sealed: null }, { ...beforeFile, sealed: null });
+  assert.notDeepEqual(afterFile.sealed, beforeFile.sealed);
+  // The same store objects, which had the old seal cached, use it after the rotation: the file written back holds the NEW key's seal.
+  assert.deepEqual(f.routerStore.shown(), beforeShown);
+  assert.equal(await f.routerStore.count(), true);
+  const opened = await f.routerStore.open();
+  assert.equal(opened.state === "ready" && opened.setup.key, ROUTER_KEY);
+  assert.equal(await f.voiceStore.usable(), true);
+  // A restart: fresh instances read what is on disk with the key on disk.
+  const router = f.reopenRouter();
+  const reread = await router.open();
+  assert.equal(
+    reread.state === "ready" && reread.setup.key,
+    ROUTER_KEY,
+    "the router's file wasn't written back with the old key",
+  );
+  assert.equal(router.used(), 2, "the use after the rotation was counted, and kept");
+  assert.equal(router.shown().limit, 40);
+  assert.equal(await f.reopenVoice().usable(), true);
+  assert.equal(unseal(keyOnDisk(f), f.voiceFile).key, VOICE_KEY);
+  assert.equal(JSON.parse(readFileSync(f.voiceFile, "utf8")).enabled, true);
+});
+
+test("a router use that is waiting when the rotation starts runs after it, with the new seal", async () => {
+  const f = await install();
+  const running = f.rotation.run();
+  const counted = f.routerStore.count(); // queued behind (or in front of) the hold; either way it must not undo it
+  await Promise.all([running, counted]);
+  assert.equal((await running).outcome.result, "done");
+  const router = f.reopenRouter();
+  const reread = await router.open();
+  assert.equal(reread.state === "ready" && reread.setup.key, ROUTER_KEY);
+  assert.equal(await loginPassword(f), "hunter2-not-real");
+});
+
+test("a router with usage counts and no setup has nothing sealed, and is left alone", async () => {
+  const f = await install();
+  await f.routerStore.remove();
+  const before = readFileSync(f.router, "utf8");
+  const { outcome } = await f.rotation.run();
+  assert.equal(outcome.result, "done", outcome.error ?? "no error");
+  assert.equal(readFileSync(f.router, "utf8"), before);
+  assert.equal(await loginPassword(f), "hunter2-not-real");
+});
+
+test("with no vault key yet, the tokens are still replaced, and the step doesn't claim a vault was", async () => {
+  const f = await install();
+  rmSync(f.keyFile);
+  rmSync(f.vaultFile);
+  rmSync(f.router);
+  rmSync(f.voiceFile);
+  const { outcome, fresh } = await f.rotation.run();
+  assert.equal(outcome.result, "done", outcome.error ?? "no error");
+  assert.notEqual(botToken(f), f.oldBotToken);
+  assert.equal(botToken(f), fresh["bot-token"]);
+  assert.equal(webhookOf(f), fresh["webhook-token"]);
+  assert.equal(existsSync(f.keyFile), false, "no key was made for a vault that doesn't exist");
+  assert.equal(outcome.steps.find((step) => step.id === "swap")?.state, "skipped");
+  assert.equal(outcome.steps.find((step) => step.id === "bots")?.state, "done");
+  assert.equal(outcome.steps.find((step) => step.id === "webhook")?.state, "done");
+  assert.deepEqual(leftovers(f), []);
+});
+
+test("the journal holds hashes, never a key or a token: the values are in next/ and prev/, and both are gone afterwards", async () => {
+  const f = await install();
+  f.crashAt("swapping");
+  await assert.rejects(f.rotation.run(), Killed);
+  const dir = path.join(f.keys, "rotation");
+  const journal = readFileSync(path.join(dir, "journal.json"), "utf8");
+  const newWebhook = readFileSync(path.join(dir, "next", "webhook-token"), "utf8");
+  const newBot = readFileSync(path.join(dir, "next", "bot-token"), "utf8").trim();
+  for (const secret of [
+    f.oldWebhook,
+    newWebhook,
+    f.oldBotToken,
+    newBot,
+    f.oldKey.toString("hex"),
+    f.oldKey.toString("base64"),
+  ])
+    assert.ok(!journal.includes(secret), "no secret value is in the journal");
+  assert.ok(
+    JSON.parse(journal).ops.every(
+      (op: { prevSha: string; nextSha: string }) => op.prevSha.length === 64 && op.nextSha.length === 64,
+    ),
+  );
+  assert.equal(readFileSync(path.join(dir, "prev", "webhook-token"), "utf8"), f.oldWebhook);
+  f.crashAt(null);
+  assert.equal((await f.rotation.recover())?.result, "done");
+  assert.deepEqual(leftovers(f), []);
+  assert.ok(!existsSync(path.join(dir, "next")) && !existsSync(path.join(dir, "prev")));
+});
+
+test("the working copies are deleted on every way out: done, rolled back, refused at the start, and recovered", async () => {
+  // rolled back
+  let f = await install();
+  f.failAt("applied:bot-token");
+  assert.equal((await f.rotation.run()).outcome.result, "rolled-back");
+  assert.deepEqual(leftovers(f), []);
+  // stopped before anything changed (a file that doesn't open)
+  f = await install();
+  writeFileSync(
+    f.router,
+    JSON.stringify({ ...JSON.parse(readFileSync(f.router, "utf8")), sealed: encrypt(randomBytes(32), { key: "x" }) }),
+  );
+  assert.equal((await f.rotation.run()).outcome.result, "failed");
+  assert.deepEqual(leftovers(f), []);
+  // a stray temp file a crash left in the folder goes with the rest
+  f = await install();
+  f.crashAt("staged");
+  await assert.rejects(f.rotation.run(), Killed);
+  writeFileSync(path.join(f.keys, "rotation", "key.123.tmp"), "stray");
+  f.crashAt(null);
+  await f.rotation.recover();
+  assert.deepEqual(leftovers(f), []);
+});
+
+test("a committed journal only has its leftovers deleted: nothing is checked against the disk again, and later rotations aren't wedged", async () => {
+  const f = await install();
+  f.crashAt("committed");
+  await assert.rejects(f.rotation.run(), Killed);
+  // After the commit, something else changed a sealed file (the owner saved the router with the new key, then removed it).
+  await f.reopenRouter().remove();
+  f.crashAt(null);
+  const outcome = await f.rotation.recover();
+  assert.equal(outcome?.result, "done");
+  assert.equal(outcome?.needsRecovery, undefined);
+  assert.equal(await f.rotation.pending(), false);
+  assert.deepEqual(leftovers(f), []);
+  const next = await f.rotation.run();
+  assert.equal(next.outcome.result, "done", next.outcome.error ?? "no error");
+  assert.equal(await loginPassword(f), "hunter2-not-real");
+});
+
+test("a clean-up that fails after the checks is reported, never hidden in 'done'", async () => {
+  const f = await install();
+  f.failAt("committed");
+  const { outcome, fresh } = await f.rotation.run();
+  // The keys stand (the checks passed), and the caller gets the new tokens to switch to ...
+  assert.equal(outcome.result, "done");
+  assert.ok(fresh["bot-token"]);
+  assert.notDeepEqual(keyOnDisk(f), f.oldKey);
+  // ... and the result says what is left, and who deletes it.
+  assert.equal(outcome.needsRecovery, "cleanup");
+  assert.match(outcome.error ?? "", /couldn't delete the working copies that hold the old keys/);
+  assert.match(outcome.error ?? "", /deletes them when Kinbot starts, or when you try again/);
+  assert.equal(await f.rotation.pending(), true);
+  // Starting again (the gateway's recover) does it, and the keys are the new ones.
+  f.failAt(null);
+  assert.equal((await f.rotation.recover())?.result, "done");
+  assert.deepEqual(leftovers(f), []);
+  assert.equal(await loginPassword(f), "hunter2-not-real");
+});
+
+test("a forged journal never makes recovery write anywhere else, and is deleted without being acted on", async () => {
+  const f = await install();
+  const dir = path.join(f.keys, "rotation");
+  const outside = path.join(f.root, "outside.txt");
+  writeFileSync(outside, "mine");
+  const hash = "a".repeat(64);
+  mkdirSync(path.join(dir, "next"), { recursive: true });
+  writeFileSync(path.join(dir, "next", "evil"), "overwritten");
+  const forge = (op: object, phase = "swapping") =>
+    writeFileSync(
+      path.join(dir, "journal.json"),
+      JSON.stringify({ id: "x", startedAt: "", phase, vaultItems: 0, ops: [op] }),
+    );
+  for (const op of [
+    { id: "evil", kind: "file", role: "token", target: outside, mode: 0o600, prevSha: hash, nextSha: hash },
+    { id: "key", kind: "file", role: "key", target: outside, mode: 0o600, prevSha: hash, nextSha: hash },
+    {
+      id: "../../outside",
+      kind: "file",
+      role: "token",
+      target: f.botTokenFile,
+      mode: 0o600,
+      prevSha: hash,
+      nextSha: hash,
+    },
+    {
+      id: "evil",
+      kind: "env",
+      role: "token",
+      file: outside,
+      key: "KINBOT_WEBHOOK_TOKEN",
+      prevSha: hash,
+      nextSha: hash,
+    },
+    { id: "evil", kind: "env", role: "token", file: f.envFile, key: "NODE_OPTIONS", prevSha: hash, nextSha: hash },
+    { id: "evil", kind: "other", target: outside },
+  ]) {
+    forge(op);
+    mkdirSync(path.join(dir, "next"), { recursive: true });
+    const outcome = await f.rotation.recover();
+    assert.equal(outcome?.result, "failed", JSON.stringify(op));
+    assert.match(outcome?.error ?? "", /can't trust/);
+    assert.equal(readFileSync(outside, "utf8"), "mine", "nothing outside the known files was written");
+    assert.equal(await f.rotation.pending(), false, "the forged journal is deleted");
+  }
+  assertUntouched(f);
+  // A journal that isn't an object, or has no steps, is no better.
+  writeFileSync(path.join(dir, "journal.json"), JSON.stringify({ phase: "swapping", ops: "all" }));
+  assert.equal((await f.rotation.recover())?.result, "failed");
+  assert.equal((await f.rotation.run()).outcome.result, "done");
 });

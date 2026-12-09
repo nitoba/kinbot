@@ -301,7 +301,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     return run;
   }
 
-  /** fork (#165): readers wait for a change in progress, so a key replaced under them is never half seen. */
+  /** readers wait for a change in progress, so a key replaced under them is never half seen. */
   const settled = () => queue.then(() => {}, () => {});
 
   async function find(id: string) {
@@ -422,7 +422,7 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       return toCsv([[...LOGIN_CSV_HEADER, ...(repeated ? ["websites"] : [])], ...logins.map(l => [l.title, l.website, l.username, l.password, l.hints, ...(repeated ? [JSON.stringify(repeatedValues(l, "website"))] : [])])]);
     },
     /**
-     * fork (#165): runs `work` with no other vault read or write in between (the key and file change under it), then
+     * runs `work` with no other vault read or write in between (the key and file change under it), then
      * drops the cached items and key, so the next call reads what `work` left on disk.
      */
     exclusive<T>(work: () => Promise<T>): Promise<T> {

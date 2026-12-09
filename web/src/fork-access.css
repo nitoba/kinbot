@@ -410,7 +410,7 @@ button.kin-acc-row:hover {
   }
 }
 
-/* fork (#165): Replace the keys a bot could have copied: Settings › Permissions, under the isolation switch. Five views
+/* Replace the keys a bot could have copied: Settings › Permissions, under the isolation switch. Five views
    (data-view): offer, running, done, failed, rolled-back (and stuck). */
 .kin-rot {
   position: relative;
@@ -450,7 +450,8 @@ button.kin-acc-row:hover {
   color: var(--danger-text);
 }
 .kin-rot[data-view="rolled-back"] .kin-rot-badge,
-.kin-rot[data-view="stuck"] .kin-rot-badge {
+.kin-rot[data-view="stuck"] .kin-rot-badge,
+.kin-rot[data-view="blocked"] .kin-rot-badge {
   background: var(--warn-bg);
   color: var(--warn-text);
 }
@@ -503,7 +504,8 @@ button.kin-acc-row:hover {
   background: var(--danger-bg);
   color: var(--danger-text);
 }
-.kin-rot-row[data-state="rolled-back"] .kin-rot-mark {
+.kin-rot-row[data-state="rolled-back"] .kin-rot-mark,
+.kin-rot-row[data-state="partial"] .kin-rot-mark {
   background: var(--warn-bg);
   color: var(--warn-text);
 }

@@ -1,4 +1,4 @@
-// fork (#165): the keys Kinbot replaced, so a bot that still holds one is told so instead of just getting "unauthorized".
+// the keys Kinbot replaced, so a bot that still holds one is told so instead of just getting "unauthorized".
 // A running Claude session caches its tool server's key (the header from `.mcp.json`) until the session restarts, so after
 // "Replace the keys a bot could have copied" it keeps sending the old one. Only a SHA-256 of each old key is kept (never the
 // key), with the bot it belonged to, in the keys' folder. A bot's name is shown in Settings › Isolation until it restarts.

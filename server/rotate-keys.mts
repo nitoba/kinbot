@@ -1,19 +1,21 @@
-// fork (#165): "Replace the keys a bot could have copied" (Settings › Isolation, docs/design/ISOLATION.md).
+// "Replace the keys a bot could have copied" (Settings › Isolation, docs/design/ISOLATION.md).
 // A bot that ran with isolation off could have copied the vault key and the tokens Kinbot issues. This module swaps them
 // for new ones and never leaves the vault unreadable:
 //
 //   1. stage   journal "staging"; every file sealed with the vault key is opened with the old key and sealed again with a
 //              new one; each new copy is read back and compared; old contents are copied to `prev/`. Nothing real changed.
-//   2. staged  journal "staged": the new vault key, the new tokens and the compare are on disk.
+//   2. staged  journal "staged": the new vault key, the new tokens and the compare are on disk (in `next/`).
 //   3. swap    journal "swapping"; each file is replaced by temp file + rename (atomic), the vault key last. Every step is
 //              idempotent: what is on disk tells whether a step is old or new.
 //   4. check   the vault and the other sealed files are opened with the key now on disk and compared with what they held.
-//   5. commit  journal "committed"; the staging copies (which hold the OLD secrets) are deleted; the journal goes last.
+//   5. commit  journal "committed"; `next/` and `prev/` (which hold the OLD secrets) are deleted; the journal goes last.
 //
-// The journal and the staging copies live in `dir`, inside the keys' folder (hidden from bots, owner-only). A crash at any
+// The journal and the staging copies live in `dir`, inside the keys' folder (hidden from bots, owner-only). The journal
+// holds only hashes: every secret value is in a file of `next/` or `prev/`, and both go on every way out. A crash at any
 // point is finished by `recover()` when the gateway starts, and again before the next run: before "swapping" everything is
-// undone (nothing real had changed); from "swapping" on it rolls forward, and rolls back if that fails. No secret is
-// returned from here except the new webhook key, once, in the outcome of the run that made it.
+// undone (nothing real had changed); from "swapping" on it rolls forward, and rolls back if that fails; a "committed"
+// journal (the checks had passed) only has its leftovers deleted. `recover()` writes nowhere but to the files it was told
+// about (`files`, the sealed files, the vault key): a journal that names another is refused and deleted.
 import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -21,8 +23,11 @@ import { parseEnv } from "./fork-env.mts";
 import { writeUserFile } from "./fork-safe-write.mts";
 import { decrypt, encrypt, type VaultEnvelope } from "./vault.mts";
 
-/** A file sealed with the vault key (the vault, the transcription key, the room router, the voice service). */
-export type Sealed = { id: string; label: string; file: string };
+/**
+ * A file sealed with the vault key. `at` says where its envelope is: the whole file (the vault, the transcription key), or
+ * the `sealed` field of a JSON file that keeps other things beside it (the room router, the voice service).
+ */
+export type Sealed = { id: string; label: string; file: string; at?: "file" | "sealed" };
 /** A token Kinbot issues, and where it lives: a file of its own, or a `KEY=value` line in the `.env`. */
 export type TokenTarget = {
   id: string;
@@ -31,7 +36,7 @@ export type TokenTarget = {
 };
 
 export type StepId = "check" | "swap" | "bots" | "webhook" | "t3";
-export type StepState = "pending" | "running" | "done" | "skipped" | "failed" | "rolled-back";
+export type StepState = "pending" | "running" | "done" | "partial" | "skipped" | "failed" | "rolled-back";
 export type Step = { id: StepId; label: string; state: StepState; detail?: string };
 
 export type Outcome = {
@@ -43,13 +48,17 @@ export type Outcome = {
   at: string;
   steps: Step[];
   error?: string;
-  /** The journal is still on disk, because undoing failed: `recover()` runs again at the next start or run. */
-  needsRecovery?: boolean;
+  /**
+   * Something is left on disk that `recover()` deals with at the next start or run. "undo": a half-done replacement that
+   * couldn't be undone. "cleanup": the keys are replaced, and the working copies (with the old keys) couldn't be deleted.
+   */
+  needsRecovery?: "undo" | "cleanup";
   /** What the vault held, as a count. */
   vaultItems?: number;
 };
 
 type Phase = "staging" | "staged" | "swapping" | "committed";
+const PHASES: readonly Phase[] = ["staging", "staged", "swapping", "committed"];
 type FileOp = {
   id: string;
   kind: "file";
@@ -59,7 +68,8 @@ type FileOp = {
   prevSha: string;
   nextSha: string;
 };
-type EnvOp = { id: string; kind: "env"; role: "token"; file: string; key: string; prev: string; next: string };
+/** A `KEY=value` line of an env file. The values are in `next/<id>` and `prev/<id>`, never here. */
+type EnvOp = { id: string; kind: "env"; role: "token"; file: string; key: string; prevSha: string; nextSha: string };
 type Op = FileOp | EnvOp;
 type Journal = {
   id: string;
@@ -68,6 +78,9 @@ type Journal = {
   ops: Op[];
   vaultItems: number;
 };
+
+/** The only env lines a journal may name. */
+const ENV_KEYS: readonly string[] = ["BOT_MCP_TOKEN", "KINBOT_WEBHOOK_TOKEN"];
 
 /** A stop that is not a failure: nothing is tidied up, as if the process was killed there. For tests only. */
 export class Killed extends Error {}
@@ -78,6 +91,8 @@ export const T3_NOTE = (tokenFile: string) =>
 const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
 const newToken = () => randomBytes(32).toString("hex");
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const HASH = /^[0-9a-f]{64}$/;
+const ID = /^[a-z][a-z0-9-]{0,40}$/;
 
 /** Writes `file` whole: a new temp file beside it, flushed, then renamed over it. A link at the name is replaced. */
 async function put(file: string, content: Buffer | string, mode = 0o600) {
@@ -121,21 +136,37 @@ async function stateOf(op: Op): Promise<"old" | "new" | "other"> {
   }
   const current = await readOrNull(op.file);
   const value = current ? envValue(current.toString("utf8"), op.key) : undefined;
-  return value === op.next ? "new" : value === op.prev ? "old" : "other";
+  const digest = value === undefined ? "" : sha(value);
+  return digest === op.nextSha ? "new" : digest === op.prevSha ? "old" : "other";
 }
 
 const sealedItems = (payload: { items?: unknown }) => (Array.isArray(payload.items) ? payload.items.length : 0);
 
-/** Opens `file` with `key`: the payload it holds. */
-async function open(file: string, key: Buffer) {
-  const raw = await fs.readFile(file, "utf8");
-  return decrypt(key, JSON.parse(raw) as VaultEnvelope);
+/** The envelope a sealed file holds, or null when it holds none (a router with no setup yet). */
+function envelopeIn(text: string, at: Sealed["at"]): VaultEnvelope | null {
+  const parsed = JSON.parse(text) as Record<string, unknown> | null;
+  if (at !== "sealed") return parsed as unknown as VaultEnvelope;
+  const sealed = parsed && typeof parsed === "object" ? parsed.sealed : null;
+  return sealed && typeof sealed === "object" ? (sealed as VaultEnvelope) : null;
+}
+
+/** `text` with its envelope replaced by `envelope`, and everything beside it kept as it was. */
+function withEnvelope(text: string, at: Sealed["at"], envelope: VaultEnvelope): string {
+  if (at !== "sealed") return JSON.stringify(envelope) + (text.endsWith("\n") ? "\n" : "");
+  return JSON.stringify({ ...(JSON.parse(text) as object), sealed: envelope }, null, 2) + "\n";
+}
+
+/** What a sealed file holds with `key`, or null when it holds nothing sealed. */
+async function open(file: string, at: Sealed["at"], key: Buffer) {
+  const envelope = envelopeIn(await fs.readFile(file, "utf8"), at);
+  return envelope ? decrypt(key, envelope) : null;
 }
 
 const stepsOf = (journal: Journal | null, result: Outcome["result"], failed?: string): Step[] => {
   const had = (id: string) => !!journal?.ops.some((op) => op.id === id);
   const done = result === "done";
   const bad = result === "failed" ? "failed" : "rolled-back";
+  const hadKey = had("key");
   return [
     {
       id: "check",
@@ -146,8 +177,8 @@ const stepsOf = (journal: Journal | null, result: Outcome["result"], failed?: st
     {
       id: "swap",
       label: "Switch to the new key",
-      state: !journal?.ops.length && done ? "skipped" : done ? "done" : result === "failed" ? "pending" : bad,
-      ...(!journal?.ops.length && done ? { detail: "There is no vault yet, so there is no key to replace." } : {}),
+      state: !hadKey && done ? "skipped" : done ? "done" : result === "failed" ? "pending" : bad,
+      ...(!hadKey && done ? { detail: "There is no vault key yet, so there was none to replace." } : {}),
     },
     {
       id: "bots",
@@ -158,7 +189,6 @@ const stepsOf = (journal: Journal | null, result: Outcome["result"], failed?: st
       id: "webhook",
       label: "Replace the webhook key",
       state: done ? (had("webhook-token") ? "done" : "skipped") : result === "failed" ? "pending" : bad,
-      ...(done && !had("webhook-token") ? { detail: "No webhook key is set up, so there is nothing to replace." } : {}),
     },
     { id: "t3", label: "T3 Code's key", state: done ? "skipped" : "pending" },
   ];
@@ -168,6 +198,7 @@ export function createKeyRotation({
   dir,
   keyFile,
   sealed,
+  files,
   tokens,
   hold = (work) => work(),
   isolated = () => true,
@@ -179,9 +210,11 @@ export function createKeyRotation({
   dir: string;
   keyFile: string;
   sealed: Sealed[];
+  /** Every other file a run may write: the token files and the env file. `recover()` writes nowhere else. */
+  files: string[];
   /** The tokens that can be replaced, asked when a run starts (a value set outside the settings file isn't in it). */
   tokens: () => TokenTarget[];
-  /** Holds the vault's lock (and drops what it cached once done) while the files change. */
+  /** Holds every writer of what is sealed (the vault's lock and the stores') while the files change, then makes them read again. */
   hold?: <T>(work: () => Promise<T>) => Promise<T>;
   /** Whether bots are isolated: it decides how a `.env` that is a link is written (`writeUserFile`). */
   isolated?: () => boolean;
@@ -196,37 +229,70 @@ export function createKeyRotation({
   const stagedFile = (id: string) => path.join(dir, "next", id);
   const backupFile = (id: string) => path.join(dir, "prev", id);
   const point = async (name: string) => void (await crashAt?.(name));
+  const sealedAt = (id: string) => sealed.find((item) => item.id === id);
 
-  const readJournal = async (): Promise<Journal | null> => {
+  /** Why a journal can't be trusted to name what it writes, or null. Nothing reads a path from a journal that fails. */
+  function problemWith(journal: unknown): string | null {
+    const value = journal as Partial<Journal> | null;
+    if (!value || typeof value !== "object" || !PHASES.includes(value.phase as Phase) || !Array.isArray(value.ops))
+      return "it has no steps Kinbot knows";
+    const known = new Set([keyFile, ...sealed.map((item) => item.file), ...files]);
+    const seen = new Set<string>();
+    for (const op of value.ops as Partial<Op>[]) {
+      if (!op || typeof op.id !== "string" || !ID.test(op.id) || seen.has(op.id))
+        return "a step has a name Kinbot doesn't use";
+      seen.add(op.id);
+      if (
+        typeof op.prevSha !== "string" ||
+        !HASH.test(op.prevSha) ||
+        typeof op.nextSha !== "string" ||
+        !HASH.test(op.nextSha)
+      )
+        return `step ${op.id} has no hashes`;
+      if (op.kind === "env") {
+        if (!ENV_KEYS.includes(String(op.key)) || !known.has(String(op.file)) || op.role !== "token")
+          return `step ${op.id} names a file or a setting Kinbot doesn't write`;
+      } else if (op.kind === "file") {
+        const fileOp = op as Partial<FileOp>;
+        const expected = fileOp.role === "key" ? keyFile : fileOp.role === "sealed" ? sealedAt(op.id)?.file : undefined;
+        if (fileOp.role === "key" ? op.id !== "key" : fileOp.role === "sealed" ? !expected : fileOp.role !== "token")
+          return `step ${op.id} isn't one Kinbot makes`;
+        if (typeof fileOp.target !== "string" || (expected ? fileOp.target !== expected : !known.has(fileOp.target)))
+          return `step ${op.id} names a file Kinbot doesn't write`;
+      } else return `step ${op.id} isn't one Kinbot makes`;
+    }
+    return null;
+  }
+
+  const readJournal = async (): Promise<Journal | null | "damaged"> => {
     const raw = await readOrNull(journalFile);
     if (!raw) return null;
     try {
       return JSON.parse(raw.toString("utf8")) as Journal;
     } catch {
       // A journal cut off in its own write is from before the swap (it is replaced by rename): nothing real changed.
-      return { id: "damaged", startedAt: "", phase: "staging", ops: [], vaultItems: 0 };
+      return "damaged";
     }
   };
   const writeJournal = (journal: Journal) => put(journalFile, JSON.stringify(journal, null, 2) + "\n");
 
   async function writeOp(op: Op, direction: "next" | "prev") {
-    if (op.kind === "file") {
-      const content = await fs.readFile(direction === "next" ? stagedFile(op.id) : backupFile(op.id));
-      // A copy the disk damaged is never written over a good file.
-      if (sha(content) !== (direction === "next" ? op.nextSha : op.prevSha))
-        throw new Error(`The ${direction === "next" ? "new" : "saved"} copy of ${op.id} is damaged.`);
-      await put(op.target, content, op.mode);
-      return;
-    }
+    const from = direction === "next" ? stagedFile(op.id) : backupFile(op.id);
+    const wanted = direction === "next" ? op.nextSha : op.prevSha;
+    const content = await fs.readFile(from);
+    // A copy the disk damaged is never written over a good file.
+    if (sha(content) !== wanted)
+      throw new Error(`The ${direction === "next" ? "new" : "saved"} copy of ${op.id} is damaged.`);
+    if (op.kind === "file") return put(op.target, content, op.mode);
     const text = ((await readOrNull(op.file)) ?? Buffer.alloc(0)).toString("utf8");
-    await writeUserFile(op.file, withEnvValue(text, op.key, direction === "next" ? op.next : op.prev), {
+    await writeUserFile(op.file, withEnvValue(text, op.key, content.toString("utf8")), {
       isolated: isolated(),
       warn: () => {},
     });
   }
 
   async function stage(): Promise<Journal> {
-    await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
+    await clean();
     await fs.mkdir(path.join(dir, "next"), { recursive: true, mode: 0o700 });
     await fs.mkdir(path.join(dir, "prev"), { recursive: true, mode: 0o700 });
     const journal: Journal = {
@@ -243,21 +309,30 @@ export function createKeyRotation({
     if (oldKey) {
       if (oldKey.length !== 32) throw new Error("The vault key file isn't a 32-byte key, so nothing was changed.");
       const newKey = randomBytes(32);
+      await put(stagedFile("key"), newKey);
       for (const item of sealed) {
         const before = await readOrNull(item.file);
         if (!before) continue;
+        const text = before.toString("utf8");
         let payload;
         try {
-          payload = await open(item.file, oldKey);
+          const envelope = envelopeIn(text, item.at);
+          if (!envelope) continue; // a router with usage counts and no setup: nothing is sealed in it
+          payload = decrypt(oldKey, envelope);
         } catch {
           throw new Error(`${item.label} doesn't open with the current key, so nothing was changed.`);
         }
         if (item.id === "vault") journal.vaultItems = sealedItems(payload);
-        const text = JSON.stringify(encrypt(newKey, payload)) + (before.toString("utf8").endsWith("\n") ? "\n" : "");
-        await put(stagedFile(item.id), text);
-        // Read back: the new copy must open with the new key and hold exactly what the old one held.
-        const again = await open(stagedFile(item.id), newKey);
-        if (JSON.stringify(again) !== JSON.stringify(payload))
+        const next = withEnvelope(text, item.at, encrypt(newKey, payload));
+        await put(stagedFile(item.id), next);
+        // Read back: the new copy must open with the new key and hold exactly what the old one held, and the rest of the
+        // file (what sits beside the seal) must be what it was.
+        const again = await open(stagedFile(item.id), item.at, newKey);
+        const beside = (value: string) => (item.at === "sealed" ? { ...JSON.parse(value), sealed: null } : null);
+        if (
+          JSON.stringify(again) !== JSON.stringify(payload) ||
+          JSON.stringify(beside(next)) !== JSON.stringify(beside(text))
+        )
           throw new Error(`${item.label} didn't read back the same with the new key, so nothing was changed.`);
         await put(backupFile(item.id), before);
         ops.push({
@@ -267,41 +342,47 @@ export function createKeyRotation({
           target: item.file,
           mode: 0o600,
           prevSha: sha(before),
-          nextSha: sha(text),
+          nextSha: sha(next),
         });
       }
-      for (const target of tokens()) {
-        if ("env" in target.where) {
-          const text = ((await readOrNull(target.where.file)) ?? Buffer.alloc(0)).toString("utf8");
-          const prev = envValue(text, target.where.env);
-          if (prev === undefined) continue;
-          ops.push({
-            id: target.id,
-            kind: "env",
-            role: "token",
-            file: target.where.file,
-            key: target.where.env,
-            prev,
-            next: newToken(),
-          });
-          continue;
-        }
-        const before = await readOrNull(target.where.file);
-        if (!before) continue;
-        const text = `${newToken()}\n`;
-        await put(stagedFile(target.id), text);
-        await put(backupFile(target.id), before);
+    }
+    // The tokens are replaced with or without a vault key.
+    for (const target of tokens()) {
+      const value = newToken();
+      if ("env" in target.where) {
+        const text = ((await readOrNull(target.where.file)) ?? Buffer.alloc(0)).toString("utf8");
+        const prev = envValue(text, target.where.env);
+        if (prev === undefined) continue;
+        await put(stagedFile(target.id), value);
+        await put(backupFile(target.id), prev);
         ops.push({
           id: target.id,
-          kind: "file",
+          kind: "env",
           role: "token",
-          target: target.where.file,
-          mode: 0o600,
-          prevSha: sha(before),
-          nextSha: sha(text),
+          file: target.where.file,
+          key: target.where.env,
+          prevSha: sha(prev),
+          nextSha: sha(value),
         });
+        continue;
       }
-      await put(stagedFile("key"), newKey);
+      const before = await readOrNull(target.where.file);
+      if (!before) continue;
+      const next = `${value}\n`;
+      await put(stagedFile(target.id), next);
+      await put(backupFile(target.id), before);
+      ops.push({
+        id: target.id,
+        kind: "file",
+        role: "token",
+        target: target.where.file,
+        mode: 0o600,
+        prevSha: sha(before),
+        nextSha: sha(next),
+      });
+    }
+    if (oldKey) {
+      const newKey = await fs.readFile(stagedFile("key"));
       await put(backupFile("key"), oldKey);
       // The key goes last: until it does, the files sealed with the new one can only be undone or finished.
       ops.push({
@@ -329,7 +410,7 @@ export function createKeyRotation({
     const key = await readOrNull(keyFile);
     if (!key) return;
     for (const op of journal.ops) {
-      if (op.kind === "file" && op.role === "sealed") await open(op.target, key);
+      if (op.kind === "file" && op.role === "sealed") await open(op.target, sealedAt(op.id)?.at, key);
     }
   }
 
@@ -341,9 +422,9 @@ export function createKeyRotation({
     const oldKey = await fs.readFile(backupFile("key"));
     for (const op of journal.ops) {
       if (op.kind !== "file" || op.role !== "sealed") continue;
-      const item = sealed.find((entry) => entry.id === op.id)!;
-      const before = decrypt(oldKey, JSON.parse(await fs.readFile(backupFile(op.id), "utf8")) as VaultEnvelope);
-      if (JSON.stringify(await open(item.file, key)) !== JSON.stringify(before))
+      const item = sealedAt(op.id)!;
+      const before = decrypt(oldKey, envelopeIn(await fs.readFile(backupFile(op.id), "utf8"), item.at)!);
+      if (JSON.stringify(await open(item.file, item.at, key)) !== JSON.stringify(before))
         throw new Error(`${item.label} doesn't hold the same after the swap.`);
     }
   }
@@ -371,26 +452,41 @@ export function createKeyRotation({
     const key = await readOrNull(keyFile);
     if (key) {
       for (const op of journal.ops) {
-        if (op.kind === "file" && op.role === "sealed") await open(op.target, key);
+        if (op.kind === "file" && op.role === "sealed") await open(op.target, sealedAt(op.id)?.at, key);
       }
     }
   }
 
+  /** Deletes everything in `dir` but the last result: the staging copies (old secrets included), strays, and the journal last. */
+  async function clean() {
+    await fs.rm(path.join(dir, "next"), { recursive: true, force: true });
+    await fs.rm(path.join(dir, "prev"), { recursive: true, force: true });
+    const rest = await fs.readdir(dir).catch(() => [] as string[]);
+    for (const name of rest) {
+      if (name !== "last.json" && name !== "journal.json")
+        await fs.rm(path.join(dir, name), { recursive: true, force: true });
+    }
+    await fs.rm(journalFile, { force: true });
+  }
+
+  /** The checks passed: say so, then delete the working copies. A failure here is reported, never hidden. */
   async function finish(journal: Journal) {
     journal.phase = "committed";
     await writeJournal(journal);
     await point("committed");
-    await fs.rm(path.join(dir, "next"), { recursive: true, force: true });
-    await fs.rm(path.join(dir, "prev"), { recursive: true, force: true });
+    await clean();
     await point("cleaned");
-    await fs.rm(journalFile, { force: true });
   }
 
-  async function discard() {
-    await fs.rm(path.join(dir, "next"), { recursive: true, force: true });
-    await fs.rm(path.join(dir, "prev"), { recursive: true, force: true });
-    await fs.rm(journalFile, { force: true });
-  }
+  /** A result whose leftovers couldn't be deleted. */
+  const leftover = (journal: Journal | null, at: string, error: unknown): Outcome => ({
+    result: "done",
+    at,
+    steps: stepsOf(journal, "done"),
+    vaultItems: journal?.vaultItems,
+    needsRecovery: "cleanup",
+    error: `The keys are replaced, but Kinbot couldn't delete the working copies that hold the old keys (${message(error)}). It deletes them when Kinbot starts, or when you try again.`,
+  });
 
   async function remember(outcome: Outcome) {
     await put(lastFile, JSON.stringify(outcome, null, 2) + "\n").catch(() => {});
@@ -398,13 +494,38 @@ export function createKeyRotation({
 
   /** Finishes or undoes a run a crash left half done. Returns what it did, or null when there was nothing to do. */
   async function recover(): Promise<Outcome | null> {
-    const journal = await readJournal();
-    if (!journal) return null;
+    const found = await readJournal();
+    if (!found) return null;
     const at = now().toISOString();
+    const journal = found === "damaged" ? null : found;
     try {
+      if (!journal) {
+        await clean();
+        const outcome: Outcome = {
+          result: "failed",
+          at,
+          steps: stepsOf(null, "failed", "The saved steps were cut off."),
+          error: "A replacement was cut off before it changed anything, and its notes were deleted.",
+        };
+        await remember(outcome);
+        return outcome;
+      }
+      const problem = problemWith(journal);
+      if (problem) {
+        // Never acted on: it could name a file the replacement doesn't own.
+        await clean();
+        const outcome: Outcome = {
+          result: "failed",
+          at,
+          steps: stepsOf(null, "failed", `The saved steps weren't Kinbot's: ${problem}.`),
+          error: `Kinbot found notes of a replacement it can't trust (${problem}) and deleted them without acting on them.`,
+        };
+        await remember(outcome);
+        return outcome;
+      }
       if (journal.phase === "staging" || journal.phase === "staged") {
         await undo(journal);
-        await discard();
+        await clean();
         const outcome: Outcome = {
           result: "failed",
           at,
@@ -415,8 +536,13 @@ export function createKeyRotation({
         return outcome;
       }
       if (journal.phase === "committed") {
-        await verifyDisk(journal);
-        await finish(journal);
+        // The checks passed before this was written: only the leftovers are deleted. A disk that has changed since is not this run's.
+        try {
+          await clean();
+        } catch (error) {
+          if (error instanceof Killed) throw error;
+          return leftover(journal, at, error);
+        }
         const outcome: Outcome = {
           result: "done",
           at,
@@ -429,7 +555,12 @@ export function createKeyRotation({
       try {
         await swap(journal);
         await verify(journal);
-        await finish(journal);
+        try {
+          await finish(journal);
+        } catch (error) {
+          if (error instanceof Killed) throw error;
+          return leftover(journal, at, error);
+        }
         const outcome: Outcome = {
           result: "done",
           at,
@@ -441,7 +572,7 @@ export function createKeyRotation({
       } catch (error) {
         if (error instanceof Killed) throw error;
         await undo(journal);
-        await discard();
+        await clean();
         const outcome: Outcome = {
           result: "rolled-back",
           at,
@@ -458,7 +589,7 @@ export function createKeyRotation({
         at,
         steps: stepsOf(journal, "failed", message(error)),
         error: `Kinbot couldn't finish undoing a half-done replacement: ${message(error)}`,
-        needsRecovery: true,
+        needsRecovery: "undo",
       };
     }
   }
@@ -467,8 +598,7 @@ export function createKeyRotation({
   async function freshTokens(journal: Journal) {
     const fresh: Record<string, string> = {};
     for (const op of journal.ops) {
-      if (op.role !== "token") continue;
-      fresh[op.id] = op.kind === "env" ? op.next : (await fs.readFile(stagedFile(op.id), "utf8")).trim();
+      if (op.role === "token") fresh[op.id] = (await fs.readFile(stagedFile(op.id), "utf8")).trim();
     }
     return fresh;
   }
@@ -481,13 +611,13 @@ export function createKeyRotation({
       checkKeys?.();
       return await hold(async () => {
         const stuck = await recover();
-        if (stuck?.needsRecovery) return result(stuck);
+        if (stuck?.needsRecovery === "undo") return result(stuck);
         let staged: Journal;
         try {
           staged = await stage();
         } catch (error) {
           if (error instanceof Killed) throw error;
-          await discard().catch(() => {});
+          await clean().catch(() => {});
           const outcome: Outcome = {
             result: "failed",
             at,
@@ -506,15 +636,15 @@ export function createKeyRotation({
           if (error instanceof Killed) throw error;
           try {
             await undo(staged);
-            await discard();
+            await clean();
           } catch (hard) {
             if (hard instanceof Killed) throw hard;
             return result({
               result: "failed",
               at,
               steps: stepsOf(staged, "failed", message(hard)),
-              error: `The replacement failed (${message(error)}) and Kinbot couldn't undo it (${message(hard)}). It will try again when Kinbot starts.`,
-              needsRecovery: true,
+              error: `The replacement failed (${message(error)}) and Kinbot couldn't undo it (${message(hard)}). It tries again when Kinbot starts.`,
+              needsRecovery: "undo",
             });
           }
           const outcome: Outcome = {
@@ -526,10 +656,15 @@ export function createKeyRotation({
           await remember(outcome);
           return result(outcome);
         }
-        // Verified: from here the new keys stand. A clean-up that fails is finished by the next `recover()`.
-        await finish(staged).catch((error) => {
+        // Verified: from here the new keys stand, whatever the clean-up does.
+        try {
+          await finish(staged);
+        } catch (error) {
           if (error instanceof Killed) throw error;
-        });
+          const outcome = leftover(staged, at, error);
+          await remember(outcome);
+          return result(outcome, fresh);
+        }
         const outcome: Outcome = { result: "done", at, steps: stepsOf(staged, "done"), vaultItems: staged.vaultItems };
         await remember(outcome);
         return result(outcome, fresh);

@@ -1,4 +1,4 @@
-// fork (#165): the step under the isolation switch: "Replace the keys a bot could have copied". Five states (offer, running,
+// the step under the isolation switch: "Replace the keys a bot could have copied". Five states (offer, running,
 // done, failed, rolled back), each with its own motion; with reduced motion every one is a fade. Kinbot replaces the vault
 // key and the bots' and webhook keys; T3's key and the password are said out loud, never skipped in silence.
 import { AlertTriangle, Check, Copy, KeyRound, Minus, Undo2, X } from "lucide-react";
@@ -32,6 +32,8 @@ function Mark({ state }: { state: RotationStep["state"] | "offer" | "by-hand" })
         <X size={12} strokeWidth={3} />
       ) : state === "rolled-back" ? (
         <Undo2 size={12} strokeWidth={3} />
+      ) : state === "partial" ? (
+        <AlertTriangle size={11} strokeWidth={2.6} />
       ) : state === "running" ? (
         <span className="kin-rot-pulse" />
       ) : (
@@ -45,6 +47,7 @@ const STATE_WORDS: Record<RotationStep["state"], string> = {
   pending: "not started",
   running: "working",
   done: "done",
+  partial: "only some",
   skipped: "not replaced",
   failed: "failed",
   "rolled-back": "put back",
@@ -219,7 +222,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
   if (!state.available) return null;
 
   const view = rotationView({ state, outcome, running });
-  const words = rotationWords(view, outcome, state.last);
+  const words = rotationWords(view, outcome, state.last, state.blocked);
   const names = state.staleBots.map((slug) => bots[slug]?.name ?? slug);
   const password = state.items.find((item) => item.id === "password");
 
@@ -240,7 +243,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
             <Check size={15} strokeWidth={2.6} />
           ) : view === "failed" ? (
             <X size={15} strokeWidth={2.6} />
-          ) : view === "rolled-back" || view === "stuck" ? (
+          ) : view === "rolled-back" || view === "stuck" || view === "blocked" ? (
             <AlertTriangle size={15} />
           ) : (
             <KeyRound size={15} />
@@ -268,6 +271,27 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
         <Steps steps={outcome?.steps ?? state.last?.steps ?? []} />
       )}
 
+      {view === "blocked" && state.blocked?.kind === "sessions" ? (
+        <ul className="kin-rot-rows">
+          {state.blocked.bots.map((bot, index) => (
+            <li
+              key={bot.slug}
+              className="kin-rot-row"
+              data-state="partial"
+              style={{ ["--i" as string]: index } as CSSProperties}
+            >
+              <Mark state="partial" />
+              <span className="min-w-0">
+                <span className="kin-rot-label">{bot.name}</span>
+                <span className="kin-rot-detail">
+                  Has a Claude Code session running outside the sandbox. Restart its chat thread in T3 Code.
+                </span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
       {reveal && view === "done" ? <RevealedKey value={reveal} /> : null}
 
       {names.length && view === "done" ? (
@@ -293,16 +317,18 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
           type="button"
           className="kin-rot-go"
           disabled={running}
-          onClick={() => void start()}
+          onClick={() => void (view === "blocked" ? load() : start())}
           data-busy={running || undefined}
         >
           {running
             ? "Replacing…"
             : view === "offer"
               ? "Replace the keys"
-              : view === "done"
-                ? "Replace them again"
-                : "Try again"}
+              : view === "blocked"
+                ? "Check again"
+                : view === "done"
+                  ? "Replace them again"
+                  : "Try again"}
         </button>
         {!state.passwordInEnv && !running ? (
           <button type="button" className="kin-acc-action kin-rot-pw" onClick={changePassword}>

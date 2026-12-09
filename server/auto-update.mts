@@ -146,7 +146,8 @@ async function withProcessLock<T>(lock: string, work: () => Promise<T>): Promise
   }
 }
 
-export function createAutoUpdateStore(file: string) {
+// fork (#144): `beforeWrite` runs before every write; in the keys' folder it is `assertAppKeys` (fork-auto-update-file.mts).
+export function createAutoUpdateStore(file: string, { beforeWrite = () => {} }: { beforeWrite?: () => void } = {}) {
   // fork: read from the file every time, never a copy kept in memory: `kinbot rollback` writes its skip from another process, and a
   // gateway that wrote back the copy it held would undo it (#84, L2).
   const read = async (): Promise<AutoUpdateState> => ({ auto: false, ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}) });
@@ -161,6 +162,7 @@ export function createAutoUpdateStore(file: string) {
         return withProcessLock(`${file}.lock`, async () => {
           const s = await read();
           const state = { ...s, ...change(s) };
+          beforeWrite(); // fork (#144)
           await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
           return state;
         });

@@ -27,6 +27,7 @@ import { startUpdater, updateLogFile } from "./release.mts";
 import { bootId, readRun } from "./fork-update-run.mts";
 import { latestBackup } from "./fork-update-backup.mts";
 import { backupsDir, lockFile } from "./fork-update-paths.mts";
+import { appKeysDir } from "./fork-app-keys.mts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -257,7 +258,7 @@ test(
     // The updater of another process (this one stands in for it: alive, on this boot) holds the lock.
     writeFileSync(lockFile(w.home), JSON.stringify({ pid: process.pid, boot: bootId(), at: new Date().toISOString() }));
     // The gateway's automatic update started this updater. The holder may be `kinbot rollback`, which writes no run (#85).
-    const auto = path.join(w.home, "bots", ".botapp", "auto-update.json");
+    const auto = autoUpdateFile(w.home);
     const pending = { from: "0.1.0", to: "0.2.0", url: "u", at: new Date().toISOString() };
     writeFileSync(auto, JSON.stringify({ auto: true, pending }));
     assert.equal(await w.update("0.2.0"), 1);
@@ -273,6 +274,13 @@ test(
     );
   },
 );
+
+/** fork (#144): the automatic update's state, in the keys' folder of the test's HOME (made here when the CLI hasn't yet). */
+function autoUpdateFile(home: string) {
+  const keys = appKeysDir(home, home);
+  mkdirSync(keys, { recursive: true, mode: 0o700 });
+  return path.join(keys, "auto-update.json");
+}
 
 const calls = (w: { systemctl: () => string[] }) =>
   w.systemctl().map((line) => line.replace(/ threebot\.service$/, ""));
@@ -321,7 +329,7 @@ test(
   async (t) => {
     const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
     assert.equal(await w.update("0.2.0"), 0);
-    const auto = path.join(w.home, "bots", ".botapp", "auto-update.json");
+    const auto = autoUpdateFile(w.home);
     // An automatic update the gateway had started before it was stopped: the skip lets it go.
     writeFileSync(
       auto,

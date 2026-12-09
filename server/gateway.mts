@@ -95,7 +95,8 @@ import {
   startUpdater,
   updateLogger,
 } from "./release.mts";
-import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdateStore, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts";
+import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts"; // fork (#144): the store is opened by fork-auto-update-file.mts
+import { openAutoUpdateStore } from "./fork-auto-update-file.mts"; // fork (#144)
 import { checkReadiness } from "./fork-readiness.mts"; // fork: /api/health/ready, what a guarded update checks after it switches
 import { readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
 import { startResume } from "./fork-update-resume.mts"; // fork: the updater that finishes an update whose updater died
@@ -291,8 +292,6 @@ if (!token && !remoteOnly) {
 }
 const firstStart = !existsSync(appDir); // fork: a new install updates itself (auto-update.mts seedNewInstall)
 await fs.mkdir(appDir, { recursive: true });
-// fork: seeded right away: a first start that stops before the rest of startup must not leave a new install off.
-if (firstStart) await createAutoUpdateStore(path.join(appDir, "auto-update.json")).seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 // fork: the first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
 // A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
 // `events` (below) exists by the time anything changes the state; seeding never emits.
@@ -321,6 +320,11 @@ const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, 
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// fork (#144): the automatic update's state is in the keys' folder, out of every bot's reach; an older version's copy in
+// `.botapp` is copied in once (fork-auto-update-file.mts). Seeded right away: a first start that stops before the rest of
+// startup must not leave a new install off.
+const autoUpdateStore = await openAutoUpdateStore({ keysDir, appDir, beforeWrite: checkKeys, warn: (message) => console.warn(message) });
+if (firstStart) await autoUpdateStore.seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 // fork: Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
 // wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
@@ -732,7 +736,6 @@ const updateLog = updateLogger(dataRoot, { print: null });
 /** fork: the guarded update's last run; a file that can't be trusted is said (once) in gateway.log and update.log, and ignored. */
 const ignoredRun = (line: string) => { console.error(line); updateLog(line); };
 const lastRun = () => readRun(dataRoot, ignoredRun);
-const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
   store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.

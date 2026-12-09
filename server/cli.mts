@@ -33,7 +33,7 @@ import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, forgetHelper, gatewayAnswers, migrateService, MIN_BUN, moveLaunchersToBun, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 import { memoryCommand, memoryDoctor } from "./fork-memory-cli.mts"; // fork (#112)
-import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
+import { openAutoUpdateStore, skipInLegacyCopy } from "./fork-auto-update-file.mts"; // fork: a rollback skips the version it left (#144: in the keys' folder)
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
 import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, probeWithCurl, readRecord, removeAddress, setupAddress, stateDirOf, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
 import { bunCopyState, copyState, stableEntry } from "./fork-portless-copy.mts"; // fork
@@ -146,6 +146,11 @@ const keysDirOf = async ({ read = false } = {}) => {
   return read ? appKeysDir(where.home, where.threebotHome) : await prepareAppKeys(where);
 };
 const checkKeys = (keys: string) => assertAppKeys(keys, { isolated: isolationEnabled(home) }); // fork
+/** fork (#144): the automatic update's state, in the keys' folder, with an older version's copy taken in first (the gateway does the same). */
+const autoUpdateStore = async () => {
+  const keys = await keysDirOf();
+  return openAutoUpdateStore({ keysDir: keys, appDir: appDirOf(), beforeWrite: () => checkKeys(keys), warn: (message) => console.warn(message) });
+};
 const accessStore = async ({ read = false } = {}) => {
   const keys = await keysDirOf({ read });
   return createAccessStore(path.join(keys, "access.json"), { beforeWrite: () => checkKeys(keys) });
@@ -455,7 +460,7 @@ async function update(flags: Flags, rest: string[]) {
   } catch (error) {
     // fork: turned away by the lock (another update, or `kinbot rollback`, held it): this release was never tried, so the gateway's
     // automatic update looks at it again instead of counting it as failed (#85).
-    if (error instanceof UpdateBusy) await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).turnedAway(release.version, readRun(home, () => {})).catch(() => {});
+    if (error instanceof UpdateBusy) await autoUpdateStore().then((store) => store.turnedAway(release.version, readRun(home, () => {}))).catch(() => {}); // fork (#144)
     stop(error instanceof Error ? error.message : String(error));
   }
 }
@@ -544,7 +549,8 @@ async function rollbackCommand(flags: Flags) {
 async function skipLeft(left: string | null) {
   if (!left) return;
   try {
-    await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).skip(path.basename(left));
+    await (await autoUpdateStore()).skip(path.basename(left)); // fork (#144)
+    await skipInLegacyCopy(appDirOf(), path.basename(left)); // fork (#144): the version gone back to may read the old copy
   } catch (error) {
     console.error(`Could not mark ${path.basename(left)} as skipped, so the automatic update may install it again:`, error instanceof Error ? error.message : error);
   }

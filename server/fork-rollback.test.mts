@@ -9,6 +9,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createAutoUpdateStore, createAutoUpdater } from "./auto-update.mts";
+import { appKeysDir } from "./fork-app-keys.mts";
 import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,6 +39,7 @@ test("after `kinbot rollback` the automatic update never installs the version th
   const left = installed(home, "0.2.0");
   symlinkSync(before, path.join(home, "runtime", "previous"));
   symlinkSync(left, path.join(home, "runtime", "current"));
+  // fork (#144): an install from before the move, whose state is still in `.botapp`; the CLI copies it to the keys' folder.
   const file = path.join(home, "bots", ".botapp", "auto-update.json");
   await createAutoUpdateStore(file).seedNewInstall();
 
@@ -50,19 +52,22 @@ test("after `kinbot rollback` the automatic update never installs the version th
   assert.match(result.stdout, /Switched back to 0\.1\.0\./);
   assert.equal(readlinkSync(path.join(home, "runtime", "current")), before);
 
-  // The gateway that starts on 0.1.0 hears from its check that 0.2.0 is out.
-  const installs: string[] = [];
-  const gateway = createAutoUpdater({
-    store: createAutoUpdateStore(file),
-    version: "0.1.0",
-    isBusy: async () => [],
-    install: async (v) => void installs.push(v),
-  });
-  assert.equal((await gateway.status()).auto, true, "the rollback leaves the automatic update on");
-  await gateway.consider(check("0.2.0"));
-  assert.deepEqual(installs, []);
-  await gateway.consider(check("0.3.0"));
-  assert.deepEqual(installs, ["0.3.0"]);
+  // The gateway that starts on 0.1.0 hears from its check that 0.2.0 is out. It reads the keys' folder, or, when 0.1.0
+  // is a version from before #144, the copy in `.botapp`: the rollback skipped 0.2.0 in both.
+  for (const store of [path.join(appKeysDir(home, home), "auto-update.json"), file]) {
+    const installs: string[] = [];
+    const gateway = createAutoUpdater({
+      store: createAutoUpdateStore(store),
+      version: "0.1.0",
+      isBusy: async () => [],
+      install: async (v) => void installs.push(v),
+    });
+    assert.equal((await gateway.status()).auto, true, `the rollback leaves the automatic update on (${store})`);
+    await gateway.consider(check("0.2.0"));
+    assert.deepEqual(installs, [], store);
+    await gateway.consider(check("0.3.0"));
+    assert.deepEqual(installs, ["0.3.0"], store);
+  }
 });
 
 test("`kinbot rollback` still finishes when the skip can't be written: it warns, and the version is switched back", (t) => {
@@ -73,7 +78,7 @@ test("`kinbot rollback` still finishes when the skip can't be written: it warns,
   symlinkSync(before, path.join(home, "runtime", "previous"));
   symlinkSync(left, path.join(home, "runtime", "current"));
   // A folder (not empty) where auto-update.json goes: the file can't be written over it.
-  mkdirSync(path.join(home, "bots", ".botapp", "auto-update.json", "in-the-way"), { recursive: true });
+  mkdirSync(path.join(appKeysDir(home, home), "auto-update.json", "in-the-way"), { recursive: true });
 
   const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
     env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: home },

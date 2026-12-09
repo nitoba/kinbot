@@ -11,7 +11,8 @@ type Call = { op: string; [key: string]: unknown };
 
 function lab(t: TestContext, { search = {} as Record<string, unknown[]>, reach = true, skillsShUp = true } = {}) {
   const dataRoot = mkdtempSync(path.join(tmpdir(), "fork-skills-catalog-"));
-  t.after(() => rmSync(dataRoot, { recursive: true, force: true }));
+  // A catalog write can still be landing when the test ends: retry the removal instead of failing on ENOTEMPTY.
+  t.after(() => rmSync(dataRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
   const calls: Call[] = [];
   const urls: string[] = [];
   let clock = 1_000_000;

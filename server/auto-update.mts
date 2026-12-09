@@ -12,6 +12,10 @@ export const PENDING_MS = 30 * 60 * 1000;
 /** How long a release waits for Bots to go quiet before the automatic update stops waiting for it. */
 export const MAX_WAIT_MS = 24 * 60 * 60 * 1000;
 const BUSY = new Set(["preparing", "queued", "starting", "running", "waiting"]);
+/** fork: why a held-back release waits instead of being downloaded again at every check: until T3 Code changes, or a newer release. */
+const HELD = ["t3-incompatible", "rolled-back", "no-way-back"];
+/** fork: what a release held back for having no way back tells the person to do. */
+const UPDATE_BY_HAND = "run the installer again (curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh)";
 
 /** The fields of a T3 thread this file reads. */
 export interface BotThread {
@@ -76,20 +80,90 @@ export function botThreads<T extends Pick<BotThread, "id" | "projectId" | "linea
   return threads.filter(botThreadOwner(bots));
 }
 
+/** fork: how long a lock on auto-update.json is believed held; a process that died holding it lets go after this. */
+const STORE_LOCK_STALE_MS = 10_000;
+const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
+const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code;
+/** Removes `file`, or the empty folder at its name (a bot can write the folder it is in). False when a full folder is there. */
+async function remove(file: string): Promise<boolean> {
+  const st = await fs.lstat(file).catch(() => null);
+  if (!st) return true;
+  if (!st.isDirectory()) return fs.rm(file, { force: true }).then(() => true);
+  return fs.rmdir(file).then(() => true, (error) => errorCode(error) === "ENOENT");
+}
+const ageOf = (file: string) => fs.lstat(file).then((st) => Date.now() - st.mtimeMs, () => 0);
+/**
+ * Removes the stale `lock` when it is still stale, one process at a time: two that both saw it stale would otherwise each remove it,
+ * the second taking the lock the first had just made. Who makes `<lock>.steal` (O_EXCL) looks again and removes it; the others wait.
+ * False when the lock can't be removed (a full folder at its name).
+ */
+async function stealStale(lock: string): Promise<boolean> {
+  const steal = `${lock}.steal`;
+  try {
+    await (await fs.open(steal, "wx")).close();
+  } catch (error) {
+    if (errorCode(error) !== "EEXIST") throw error;
+    // Its maker died between making it and removing it: let it go, and try again on the next turn.
+    if ((await ageOf(steal)) > STORE_LOCK_STALE_MS && !(await remove(steal))) return false;
+    return true;
+  }
+  try {
+    return (await ageOf(lock)) > STORE_LOCK_STALE_MS ? await remove(lock) : true;
+  } finally {
+    await fs.rm(steal, { force: true });
+  }
+}
+/**
+ * fork (#85): `work` with `lock` made (O_EXCL), so a change in one process never lands on a copy another process is about to write
+ * back. A lock older than STORE_LOCK_STALE_MS is a holder that died: taken over. Waits at most twice that, then works anyway: a
+ * change that may race is better than one that never happens. So does a lock that can't be taken at all (a full folder at its name).
+ */
+async function withProcessLock<T>(lock: string, work: () => Promise<T>): Promise<T> {
+  const deadline = Date.now() + 2 * STORE_LOCK_STALE_MS;
+  let held = false;
+  while (!held) {
+    try {
+      await (await fs.open(lock, "wx")).close();
+      held = true;
+    } catch (error) {
+      if (errorCode(error) !== "EEXIST" || Date.now() > deadline) break;
+      const st = await fs.lstat(lock).catch(() => null);
+      // A folder is never a lock this code made: a bot can write the folder auto-update.json is in.
+      const free = st?.isDirectory()
+        ? await remove(lock)
+        : !st || Date.now() - st.mtimeMs <= STORE_LOCK_STALE_MS || (await stealStale(lock));
+      if (!free) {
+        console.warn(`${lock} is a folder with files in it, so auto-update.json is written without its lock.`);
+        break;
+      }
+      if (st && !st.isDirectory()) await pause();
+    }
+  }
+  try {
+    return await work();
+  } finally {
+    if (held) await fs.rm(lock, { force: true });
+  }
+}
+
 export function createAutoUpdateStore(file: string) {
-  let state: AutoUpdateState | null = null;
-  const read = async (): Promise<AutoUpdateState> => state ??= { auto: false, ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}) };
+  // fork: read from the file every time, never a copy kept in memory: `kinbot rollback` writes its skip from another process, and a
+  // gateway that wrote back the copy it held would undo it (#84, L2).
+  const read = async (): Promise<AutoUpdateState> => ({ auto: false, ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}) });
   let chain: Promise<unknown> = Promise.resolve();
   const store = {
     read,
-    /** Apply `change(state)` and save; changes run one at a time. */
+    /** Apply `change(state)` and save; changes run one at a time, each on what the file holds when it runs. */
     update(change: (state: AutoUpdateState) => Partial<AutoUpdateState>): Promise<AutoUpdateState> {
       const next = chain.then(async () => {
-        const s = await read();
-        state = { ...s, ...change(s) };
         await fs.mkdir(path.dirname(file), { recursive: true });
-        await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
-        return state;
+        // fork (#85): the gateway and `kinbot rollback` or `kinbot update` (other processes) change this file too; one at a time.
+        return withProcessLock(`${file}.lock`, async () => {
+          const s = await read();
+          const state = { ...s, ...change(s) };
+          await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
+          return state;
+        });
       });
       chain = next.catch(() => {});
       return next;
@@ -105,6 +179,12 @@ export function createAutoUpdateStore(file: string) {
     },
     /** fork: never install `version` on its own again: the user went back from it (`kinbot rollback`). A newer release still comes. */
     skip: (version: string) => store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), version])] })),
+    /**
+     * fork: an updater for `version` was turned away by the lock (another update, or `kinbot rollback`, held it): the release was never
+     * tried, so the pending update is let go and the next check looks at it again, never counted as failed. Not while `run` says an
+     * updater for that same release is going (that one is the update, and it was this one that was turned away).
+     */
+    turnedAway: (version: string, run: UpdateRun | null) => store.update((cur) => (cur.pending?.to === version && !(run?.to === version && isActive(run)) ? { pending: null } : {})),
   };
   return store;
 }
@@ -165,6 +245,13 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     if (run && isFinished(run) && run.phase !== "done") {
       running = false; // the updater ended without restarting us: this gateway may look again
       const reason = run.reason;
+      if (run.phase === "deferred" && run.code === "no-way-back") {
+        // fork: nothing was tried, so nothing failed: this install keeps no copy of the version it runs, so an update it can't undo is
+        // never made on its own. Held until a newer release (it would be downloaded in full every check), and the person is told.
+        log(`auto-update: ${to} is waiting: ${reason}`);
+        const same = s.deferred?.version === to && s.deferred.code === run.code;
+        return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: run.code, t3: null }, ...(same ? {} : { notice: { kind: "deferred" as const, version: to, from: version, url, at, reason: `${reason}. Update by hand: ${UPDATE_BY_HAND}` } }) }));
+      }
       if (run.phase === "deferred" && (run.code === "t3-incompatible" || run.code === "t3-down")) {
         const same = s.deferred?.version === to && s.deferred.code === run.code && s.deferred.t3 === run.t3;
         log(`auto-update: ${to} is waiting: ${reason}`);
@@ -206,7 +293,7 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     // fork: a release held back for T3 Code, or rolled back by the guard, waits for T3 Code to change (or a newer release), so it isn't
     // downloaded again every check. The guard's own run says so too, whatever this file was told: a gateway that settled early, or never.
     const last = outcome();
-    const heldAt = s.deferred?.version === target && (s.deferred.code === "t3-incompatible" || s.deferred.code === "rolled-back") ? s.deferred.t3 : last?.to === target && last.phase === "rolledBack" ? (last.t3 ?? null) : undefined;
+    const heldAt = s.deferred?.version === target && HELD.includes(s.deferred.code) ? s.deferred.t3 : last?.to !== target ? undefined : last.phase === "rolledBack" ? (last.t3 ?? null) : last.phase === "deferred" && last.code === "no-way-back" ? null : undefined;
     // A T3 Code that wasn't known then (null) is held until a newer release: that it shows a version now is no evidence this one works.
     if (heldAt !== undefined && (heldAt === null || heldAt === await t3Version().catch(() => null))) return;
     const since = s.waiting?.version === target ? s.waiting.since : now();

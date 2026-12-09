@@ -4,7 +4,7 @@
 // Step 2 is the same face and name step New bot has. The gateway call (`adoptProject`) and the rule that the first
 // bot is the main one are Threebot's.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Folder, FolderGit2, Sparkles } from "lucide-react";
+import { ArrowRight, Folder, FolderGit2, FolderLock, Sparkles } from "lucide-react";
 import { AvatarEditorDialog } from "../AvatarEditor";
 import { Modal, Pill, Spinner } from "../ui";
 import { adoptProject, openDialog, toast, updateBot, useApp } from "../../store";
@@ -61,6 +61,21 @@ function ProjectRow({
   );
 }
 
+/** fork (#84, L4): a project whose folder Kinbot can't read (macOS without Full Disk Access): shown with why, never picked. */
+function BlockedRow({ project }: { project: AdoptableProject }) {
+  return (
+    <div className="kin-adopt-project" data-blocked="" aria-disabled="true">
+      <span className="kin-adopt-tile" aria-hidden="true">
+        <FolderLock size={16} />
+      </span>
+      <span className="kin-adopt-text">
+        <span className="kin-adopt-name">{project.title}</span>
+        <span className="kin-adopt-why">{project.blocked}</span>
+      </span>
+    </div>
+  );
+}
+
 function ChoiceRow({
   picked,
   title,
@@ -99,7 +114,10 @@ export function AdoptProjectDialog() {
         // Only this machine's projects: the gateway lists other machines' too, but this screen has no host picker, and the
         // adopt call below sends no environmentId, so one of them would be adopted on the wrong machine.
         setProjects(
-          list.filter((project) => project.exists && (!project.environmentId || project.environmentId === "local")),
+          list.filter(
+            (project) =>
+              (project.exists || project.blocked) && (!project.environmentId || project.environmentId === "local"),
+          ),
         );
         setError("");
       },
@@ -132,6 +150,8 @@ export function AdoptProjectDialog() {
     return <FaceDialog project={picked} threadId={threadId} onBack={() => setFace(false)} />;
   }
   const total = picked ? projectThreadCount(all, picked.id) : 0;
+  const open = projects?.filter((project) => !project.blocked) ?? null;
+  const blocked = projects?.filter((project) => project.blocked) ?? [];
   return (
     <Modal
       onClose={closeDialog}
@@ -153,20 +173,35 @@ export function AdoptProjectDialog() {
             <span key={row} className="kin-skeleton shimmer shimmer-bg h-[52px]" aria-hidden="true" />
           ))}
         </div>
-      ) : projects.length === 0 ? (
-        <p className="kin-adopt-state">Every T3 project on this machine is a bot already.</p>
       ) : (
-        <div className="kin-adopt-list" role="radiogroup" aria-label="Projects">
-          {projects.map((project) => (
-            <ProjectRow
-              key={project.id}
-              project={project}
-              count={projectThreadCount(all, project.id)}
-              picked={picked?.id === project.id}
-              onPick={() => pick(project)}
-            />
-          ))}
-        </div>
+        <>
+          {open!.length === 0 ? (
+            blocked.length === 0 && (
+              <p className="kin-adopt-state">Every T3 project on this machine is a bot already.</p>
+            )
+          ) : (
+            <div className="kin-adopt-list" role="radiogroup" aria-label="Projects">
+              {open!.map((project) => (
+                <ProjectRow
+                  key={project.id}
+                  project={project}
+                  count={projectThreadCount(all, project.id)}
+                  picked={picked?.id === project.id}
+                  onPick={() => pick(project)}
+                />
+              ))}
+            </div>
+          )}
+          {blocked.length > 0 && (
+            <div className="kin-adopt-list kin-adopt-blocked" role="list" aria-label="Projects Kinbot can't read">
+              {blocked.map((project) => (
+                <div role="listitem" key={project.id}>
+                  <BlockedRow project={project} />
+                </div>
+              ))}
+            </div>
+          )}
+        </>
       )}
       {picked && (
         <div className="kin-adopt-main">

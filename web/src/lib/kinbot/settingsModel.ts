@@ -281,19 +281,33 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "connectors",
     group: "access",
-    label: "Connectors",
-    subtitle: "Apps and tools bots can use. Connect once, then choose which bots get each one.",
+    // Words looked up when read, not when this file loads: the language can change while the app runs.
+    get label() {
+      return t("connectors.section.label");
+    },
+    get subtitle() {
+      return t("connectors.section.subtitle");
+    },
     rows: [
-      row(
-        "connectors.apps",
-        "Apps",
-        "Your accounts, through Executor. It keeps the logins; bots never see your passwords.",
-      ),
-      row(
-        "connectors.mcp",
-        "MCP servers",
-        "Tools that run on this computer or at a web address. Each one says which bots get it.",
-      ),
+      {
+        id: "connectors.apps",
+        get label() {
+          return t("connectors.apps.title");
+        },
+        get helper() {
+          return t("connectors.apps.subtitle");
+        },
+      },
+      {
+        id: "connectors.mcp",
+        get label() {
+          return t("connectors.tools.title");
+        },
+        // Where the old name still finds it: a search for "MCP servers" lands on the tools.
+        get helper() {
+          return t("connectors.tools.helper");
+        },
+      },
     ],
   },
   {

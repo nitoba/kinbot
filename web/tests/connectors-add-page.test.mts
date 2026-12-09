@@ -392,8 +392,11 @@ const dialog = () => $("[data-add-dialog]")!;
 /** The dialog's own four tabs: the first tab list, since the choice of bots has one too. */
 const tabs = () => $$("[role=tab]", $$("[role=tablist]", dialog())[0]);
 const tab = (name: string) => tabs().find((el) => text(el) === name);
+/** The choice of bots: the switch for everyone, and one switch for each bot's row. */
+const allSwitch = (choice: ParentNode) => $<HTMLElement>("[aria-labelledby=bot-choice-all]", choice)!;
+const botSwitch = (slug: string, choice: ParentNode) => $<HTMLElement>(`[data-bot=${slug}] [role=switch]`, choice)!;
 const openAdd = async (name = "Import") => {
-  await click(button("Add MCP server"));
+  await click(button("Add"));
   assert.ok(dialog(), "the add dialog is open");
   if (name !== "Import") await click(tab(name));
 };
@@ -412,7 +415,7 @@ test("Add MCP server opens one dialog with four ways in, and By hand is the edit
       ["By hand", "false"],
     ],
   );
-  assert.equal(text($(".bot-modal-title")), "Add an MCP server");
+  assert.equal(text($(".bot-modal-title")), "Add a tool");
   await click(tab("By hand"));
   assert.ok(!$("[data-add-dialog]"), "the add dialog gives way to the editor");
   assert.ok(labeled("Server type") || $("form"), "the editor is open");
@@ -421,7 +424,7 @@ test("Add MCP server opens one dialog with four ways in, and By hand is the edit
 
 test("the phone's Add a connector bar opens the same dialog", async () => {
   await mount();
-  await click(button("Add a connector", $("[data-add-connector]")!));
+  await click($("button[aria-label='Add a connector']", $("[data-add-connector]")!));
   await click($$("[role=menuitem]")[1]);
   assert.ok(dialog());
 });
@@ -711,22 +714,20 @@ test("Only some bots is chosen in the add dialog, and each chosen bot gets its o
   await openAdd("Popular");
   await click($("[data-preset=playwright]"));
   const choice = $("[data-bot-choice]", dialog())!;
-  assert.deepEqual(
-    $$("[role=tab]", choice).map((el) => text(el)),
-    ["All bots", "Only some"],
-  );
-  await click($$("[role=tab]", choice)[1]);
+  assert.equal(text($(".kin-cx-botall", choice)), "All bots, including new ones");
+  assert.equal(allSwitch(choice).getAttribute("aria-checked"), "true", "every bot, new ones too, until it is narrowed");
   assert.deepEqual(
     $$("[data-bot]", choice).map((el) => el.dataset.bot),
     ["atlas", "dev", "beta"],
   );
+  await click(allSwitch(choice));
   assert.equal(
-    $("[data-bot=atlas]", choice)!.getAttribute("aria-pressed"),
-    "true",
-    "the first bot starts picked, so it is never on for none",
+    $("[data-bot=atlas]", choice)!.hasAttribute("data-on"),
+    true,
+    "narrowing starts with every bot picked, so it is never on for none",
   );
-  await click($("[data-bot=dev]", choice));
-  await click($("[data-bot=atlas]", choice));
+  await click(botSwitch("atlas", choice));
+  await click(botSwitch("beta", choice));
   await click(button("Add Playwright"));
   // Saved on, then switched off for everyone, then on for Dev alone.
   const saved = calls("PUT", "/api/mcp/servers/playwright");
@@ -739,13 +740,16 @@ test("Only some bots is chosen in the add dialog, and each chosen bot gets its o
 });
 
 test("a server's faces open the choice, and changing it writes the fewest switches", async () => {
-  gw.servers.github = { enabled: true, url: "https://api.github.example.invalid/mcp/", headers: {} };
+  gw.gateway = false;
+  gw.servers.github = { ...SERVER };
   await mount();
   const row = $("[data-mcp=github]")!;
   assert.match(text(labeled("Choose bots for github: All bots", row)), /All bots/);
   await click(labeled("Choose bots for github: All bots", row));
   const choose = $("[data-bot-choice]")!;
-  await click($$("[role=tab]", choose)[1]);
+  await click(allSwitch(choose));
+  await click(botSwitch("dev", choose));
+  await click(botSwitch("beta", choose));
   await click(button("Save"));
   // Atlas is the one picked: github is now off for everyone and on for Atlas alone.
   assert.equal(calls("PUT", "/api/mcp/servers/github").at(-1)!.body.enabled, false);
@@ -762,7 +766,10 @@ test("Executor's choice is for Executor as a whole, kept as the bots that don't 
     text($("[data-bot-choice]")!.parentElement!),
     /Executor connects all your apps at once: a bot gets every app or none\./,
   );
-  await click($$("[role=tab]", $("[data-bot-choice]")!)[1]);
+  const executorChoice = $("[data-bot-choice]")!;
+  await click(allSwitch(executorChoice));
+  await click(botSwitch("dev", executorChoice));
+  await click(botSwitch("beta", executorChoice));
   await click(button("Save"));
   assert.deepEqual(calls("PUT", "/api/connectors/executor-bots")[0].body, { except: ["dev", "beta"] });
   assert.match(text($("[data-choose-executor-bots]")!), /Only Atlas/);
@@ -775,7 +782,8 @@ test("when the gateway can't read its per-bot list, no bot is shown as getting E
   assert.match(text($("[data-executor-denied]")!), /Kinbot can't read which bots get Executor/);
   assert.match(text($("[data-choose-executor-bots]")!), /No bots/);
   await click($("[data-choose-executor-bots]"));
-  await click($$("[role=tab]", $("[data-bot-choice]")!)[0]);
+  assert.equal(allSwitch($("[data-bot-choice]")!).getAttribute("aria-checked"), "false", "no bot has it now");
+  await click(allSwitch($("[data-bot-choice]")!));
   await click(button("Save"));
   assert.deepEqual(calls("PUT", "/api/connectors/executor-bots")[0].body, { except: [] });
   assert.ok(!$("[data-executor-denied]"), "the note goes once a choice is saved");
@@ -783,16 +791,16 @@ test("when the gateway can't read its per-bot list, no bot is shown as getting E
 
 // ---------- first time, and the one exception ----------
 
-test("with no servers yet, what the other apps hold is offered first, then the three ways in that need no command", async () => {
+test("with no tools yet, what the other apps hold is offered first, then four ways to add one", async () => {
   gw.servers = {};
   await mount();
   assert.match(
     text($("[data-found]")!),
-    /We found 5 MCP servers you already use In Claude Code \(3\), Codex \(1\) and Claude Desktop \(1\) \. Pick the ones your bots should get\./,
+    /We found 5 tools you already use In Claude Code \(3\), Codex \(1\), and Claude Desktop \(1\)\. Pick the ones your bots should get\./,
   );
   assert.deepEqual(
     $$("[data-way]").map((el) => el.dataset.way),
-    ["popular", "paste", "hand"],
+    ["import", "popular", "paste", "hand"],
   );
   await click($("[data-way=paste]"));
   assert.ok($("[data-panel=paste]"));
@@ -802,14 +810,17 @@ test("with no servers yet, what the other apps hold is offered first, then the t
 });
 
 test("a command server Codex bots can't start is named on its row, and nothing else gets a provider badge", async () => {
+  gw.gateway = false; // the gateway has no sign-in to ask for here: nothing waits in the box
   gw.servers = { lost: { ...SERVER, command: "no-such-command" }, fine: { ...SERVER } };
   gw.unresolved = [{ name: "lost", command: "no-such-command" }];
   await mount();
   assert.equal(text($("[data-mcp=lost] [data-compat]")!), "Not in Codex: command not found");
+  assert.ok(!$("[data-mcp=lost] [data-mcp-command]"), "the command is behind the row");
   assert.ok(!$("[data-mcp=fine] [data-compat]"));
 });
 
 test("a server with a key in its command says so in Codex's note, not 'command not found'", async () => {
+  gw.gateway = false;
   gw.servers = { slack: { ...SERVER }, fine: { ...SERVER } };
   gw.unresolved = [{ name: "slack", command: "npx", reason: "key-in-args" }];
   await mount();
@@ -1081,8 +1092,9 @@ test("Connect when the server is saved but a bot's switch fails: it is not saved
   gw.probes[ELEVEN] = OAUTH;
   await pasteUrl();
   const choice = $("[data-bot-choice]")!;
-  await click($$("[role=tab]", choice)[1]);
-  await click($("[data-bot=dev]", choice));
+  await click(allSwitch(choice));
+  await click(botSwitch("atlas", choice));
+  await click(botSwitch("beta", choice));
   gw.failProjects = true;
   await click(button("Connect"));
   // the server's own save, then applyBots' switch of it off for everyone (a write of the same server), then the failing per-bot switch

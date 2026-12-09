@@ -1,75 +1,60 @@
 // "which bots get it" (issue #82, part 2; "Which bots get it" in the state sheet of `11 · Connectors`): All bots, or only the faces
 // that are picked. New bots get connectors set to All bots, which is why "All bots" is the default everywhere and a person has to
 // choose to narrow it. Used in the add dialog, on a connector's row and on the Executor card.
-import { clsx } from "clsx";
-import { botRole } from "../../lib/botRoles";
+import { t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import type { BotsChoice, Target } from "../../lib/kinbot/connectorsAdd";
 import { ActivityAvatar } from "../ActivityAvatar";
-import { Pill, Modal } from "../ui";
+import { Modal, Pill, Switch } from "../ui";
 import { useState, type ReactNode } from "react";
 import { Notice } from "./ConnectorParts";
-import { Segmented } from "./Segmented";
 import { useApp } from "../../store";
 
-const MODES = [
-  { id: "all", label: "All bots" },
-  { id: "some", label: "Only some" },
-] as const;
-
-/** The faces to pick from, as a group of toggles. */
-function Faces({
-  targets,
-  picked,
-  onToggle,
-}: {
-  targets: readonly Target[];
-  picked: readonly string[];
-  onToggle: (slug: string) => void;
-}) {
+/** One bot of the list: its face, its name in its own colour, "Can use" or "Doesn't use", and a switch. */
+function BotRow({ bot, on, onToggle }: { bot: Target["bot"]; on: boolean; onToggle: () => void }) {
   const bots = useApp((state) => state.bots);
+  const full = bots[bot.slug];
+  const labelId = `bot-choice-${bot.slug}`;
   return (
-    <div role="group" aria-label="Bots that get it" className="flex flex-wrap gap-2">
-      {targets.map(({ bot }) => {
-        const full = bots[bot.slug];
-        const on = picked.includes(bot.slug);
-        return (
-          <button
-            key={bot.slug}
-            type="button"
-            aria-pressed={on}
-            data-bot={bot.slug}
-            onClick={() => onToggle(bot.slug)}
-            className={clsx(
-              "kin-bot-pick flex min-h-9 items-center gap-2 rounded-full border px-2.5 py-1 text-[12.5px] transition-[background,border-color,opacity,transform] active:scale-[0.97]",
-              on ? "border-fg bg-active" : "border-line opacity-70 hover:opacity-100",
-            )}
-          >
-            {full && (
-              <ActivityAvatar
-                threadId={full.mainThreadId}
-                status={null}
-                shape={full.shape}
-                color={full.color}
-                material={full.material}
-                picture={full.avatarImage}
-                size={20}
-                role={botRole(full)}
-              />
-            )}
-            {bot.name}
-          </button>
-        );
-      })}
-    </div>
+    <li
+      data-bot={bot.slug}
+      data-on={on ? "" : undefined}
+      style={full ? botTokens(full.color) : undefined}
+      className="kin-cx-botrow"
+    >
+      {full && (
+        <ActivityAvatar
+          threadId={full.mainThreadId}
+          status={null}
+          shape={full.shape}
+          color={full.color}
+          material={full.material}
+          picture={full.avatarImage}
+          size={32}
+        />
+      )}
+      <span className="kin-cx-botrow-copy">
+        <span id={labelId} className="kin-cx-botrow-name">
+          {bot.name}
+        </span>
+        <span className="kin-cx-botrow-state">
+          {on ? t("connectors.choice.canUse") : t("connectors.choice.cantUse")}
+        </span>
+      </span>
+      <Switch checked={on} onChange={onToggle} labelledBy={labelId} />
+    </li>
   );
 }
 
-/** All bots / Only some, and the faces when it is some. Nothing to choose with one bot or none. */
+/**
+ * A switch for "all bots, new ones too" and the list of bots, each with a switch. Nothing to choose with one bot or none.
+ * "All bots" is the default everywhere and a person has to choose to narrow it.
+ */
 export function BotChoice({
   targets,
   value,
   onChange,
-  label = "For",
+  label = t("connectors.choice.for"),
   note,
 }: {
   targets: readonly Target[];
@@ -79,7 +64,8 @@ export function BotChoice({
   note?: ReactNode;
 }) {
   if (targets.length < 2) return null;
-  const picked = value.mode === "some" ? value.slugs : [];
+  const everyone = targets.map(({ bot }) => bot.slug);
+  const picked = value.mode === "some" ? value.slugs : everyone;
   const toggle = (slug: string) =>
     onChange({
       mode: "some",
@@ -87,29 +73,23 @@ export function BotChoice({
     });
   return (
     <div data-bot-choice className="flex flex-col gap-2.5">
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-[13px] text-text-subtle">{label}</span>
-        <Segmented
-          label="Which bots get it"
-          items={MODES}
-          value={value.mode}
-          onChange={(mode) =>
-            onChange(
-              mode === "all"
-                ? { mode: "all" }
-                : { mode: "some", slugs: picked.length ? picked : [targets[0]!.bot.slug] },
-            )
-          }
-          className="w-[200px]"
+      <div className="kin-cx-botall">
+        <span id="bot-choice-all" className="text-[13.5px] font-medium">
+          {t("connectors.choice.all")}
+        </span>
+        <Switch
+          checked={value.mode === "all"}
+          labelledBy="bot-choice-all"
+          onChange={(on) => onChange(on ? { mode: "all" } : { mode: "some", slugs: everyone })}
         />
       </div>
-      {value.mode === "some" && (
-        <div className="kin-swap">
-          <Faces targets={targets} picked={picked} onToggle={toggle} />
-          {picked.length === 0 && (
-            <p className="mt-2 text-[12.5px] text-warn-text">Pick at least one bot, or it is on for none.</p>
-          )}
-        </div>
+      <ul aria-label={label} className="kin-cx-botlist">
+        {targets.map(({ bot }) => (
+          <BotRow key={bot.slug} bot={bot} on={picked.includes(bot.slug)} onToggle={() => toggle(bot.slug)} />
+        ))}
+      </ul>
+      {value.mode === "some" && picked.length === 0 && (
+        <p className="kin-swap text-[12.5px] text-warn-text">{t("connectors.choice.pickOne")}</p>
       )}
       {note && <p className="text-[12.5px] leading-[18px] text-text-subtle">{note}</p>}
     </div>
@@ -142,22 +122,28 @@ export function ChooseBotsDialog({
       await onSave(value);
       onClose();
     } catch (error) {
-      setFailure(error instanceof Error && error.message ? error.message : "Couldn't change it. Try again.");
+      setFailure(error instanceof Error && error.message ? error.message : t("connectors.choice.failed.text"));
       setBusy(false);
     }
   };
   return (
     <Modal onClose={() => !busy && onClose()} title={title} className="w-[min(520px,94vw)]">
       <div className="dialog-body flex flex-col gap-4 p-4 sm:p-5">
-        <BotChoice targets={targets} value={value} onChange={setValue} label="Bots" note={note} />
+        <BotChoice
+          targets={targets}
+          value={value}
+          onChange={setValue}
+          label={t("connectors.choice.bots")}
+          note={note}
+        />
         {failure && (
-          <Notice tone="bad" title="Couldn't change it">
+          <Notice tone="bad" title={t("connectors.choice.failed.title")}>
             {failure}
           </Notice>
         )}
         <div className="flex justify-end gap-2">
           <Pill variant="soft" onClick={onClose} disabled={busy} className="max-md:h-11">
-            Cancel
+            {t("connectors.cancel")}
           </Pill>
           <Pill
             loading={busy}
@@ -165,7 +151,7 @@ export function ChooseBotsDialog({
             onClick={() => void save()}
             className="max-md:h-11"
           >
-            {busy ? "Saving…" : "Save"}
+            {busy ? t("connectors.saving") : t("connectors.save")}
           </Pill>
         </div>
       </div>

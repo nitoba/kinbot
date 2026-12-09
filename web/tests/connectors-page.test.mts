@@ -67,7 +67,8 @@ const bundle = await buildOnce({
              export { createRoot } from "react-dom/client";
              export { ConnectorsSection } from ${JSON.stringify(`${src}components/kinbot/ConnectorsSection.tsx`)};
              export { ConnectApps } from ${JSON.stringify(`${src}components/ConnectApps.tsx`)};
-             export { useApp } from ${JSON.stringify(`${src}store.ts`)};`
+             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};`
           : undefined,
     },
   ],
@@ -84,6 +85,7 @@ const {
   ConnectorsSection,
   ConnectApps,
   useApp,
+  setLocale,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -299,7 +301,7 @@ test("pasting a token asks Executor who it is for, and Test & save sends that or
   await blur(field);
   assert.equal(calls("POST", "/api/executor/settings/detect").length, 1);
   assert.deepEqual(calls("POST", "/api/executor/settings/detect")[0].body, { backend: "cloud", token: TOKEN });
-  assert.match(text($("[data-executor-setup]")), /Organization acme-home , read from the token\./);
+  assert.match(text($("[data-executor-setup]")), /Organization acme-home, read from the token\./);
   assert.ok(!labeled("Organization"), "no organization field when the token said");
   await click(button("Test & save"));
   const [put] = calls("PUT", "/api/executor/settings");
@@ -419,25 +421,36 @@ test("a second Test & save can't start while the first is being checked", async 
 
 // ---------- connected ----------
 
-test("connected: the Executor card, then each app with who it is signed in as, and Sign in where it ran out", async () => {
+test("connected: what needs you first, the apps that work as tiles with who they are signed in as, then the Executor card", async () => {
   gateway.settings = CONNECTED;
   await mount();
   assert.match(
     text($("[data-executor-row]")),
     /Executor Cloud Organization acme-home · 2 apps connected acme-home · 2 apps All bots Connected Manage/,
   );
+  // An app whose sign-in ran out goes to the box on top, with its one button, and is not a tile.
   assert.deepEqual(
-    $$("[data-app]").map((row) => row.dataset.app),
-    ["app_Gmail", "app_Notion", "app_GitHub"],
-    "Executor's order",
+    $$("[data-app]").map((tile) => tile.dataset.app),
+    ["app_Gmail", "app_GitHub"],
+    "Executor's order, without the app that needs you",
   );
-  const notion = $("[data-app=app_Notion]")!;
-  assert.match(text(notion), /Notion Sign-in expired All bots Needs sign-in Sign in/);
+  const notion = $("[data-need='app:app_Notion']")!;
+  assert.match(text(notion), /Notion Sign-in expired Sign in/);
   assert.match(text($("[data-app=app_Gmail]")), /Gmail gmail@mail\.test All bots/);
-  assert.ok(button("Connect an app"));
+  assert.ok($("[data-connect-app]"));
   assert.ok(!$("[data-executor-setup]"));
   // Sign in opens Executor's own flow, on that app.
   await click(button("Sign in", notion));
+  assert.ok($(".kin-modal, [role=dialog]"), "the Connect apps dialog opened");
+});
+
+test("an app tile opens Executor's own page for it, and no box shows when nothing needs you", async () => {
+  gateway.settings = CONNECTED;
+  gateway.status = { ...STATUS, connections: [exApp("Gmail", "connected")] };
+  gateway.mcp = { ...MCP, servers: { filesystem: MCP.servers.filesystem }, gateway: { supported: true, servers: [] } };
+  await mount();
+  assert.ok(!$("[data-connectors-needs]"), "no box with nothing to do");
+  await click(labeled("Gmail: gmail@mail.test"));
   assert.ok($(".kin-modal, [role=dialog]"), "the Connect apps dialog opened");
 });
 
@@ -495,7 +508,7 @@ test("loading shows rows in the shape of the real ones, and a failure to load of
   globalThis.fetch = (() => new Promise(() => {})) as typeof fetch;
   await mount();
   assert.ok($("[aria-label='Loading apps']"), "a skeleton while Executor's setup loads");
-  assert.ok($("[aria-label='Loading MCP servers']"), "and one for the servers");
+  assert.ok($("[aria-label='Loading tools']"), "and one for the tools");
   await act(async () => root.render(null));
   globalThis.fetch = (async () => Response.json({ error: "x" }, { status: 500 })) as typeof fetch;
   await mount();
@@ -505,40 +518,78 @@ test("loading shows rows in the shape of the real ones, and a failure to load of
 
 // ---------- MCP servers ----------
 
-test("the MCP servers that moved here: command or address, status with a reason, and which bots use each", async () => {
+test("the tools: where they run, which bots use each and the state; what needs you is in the box on top", async () => {
   await mount();
-  const rows = $$("[data-mcp]");
+  // brave has no key and context7 wants a sign-in: both are in the box, not in the list.
   assert.deepEqual(
-    rows.map((row) => row.dataset.mcp),
-    ["brave", "context7", "filesystem", "parked"],
+    $$("[data-mcp]").map((row) => row.dataset.mcp),
+    ["filesystem", "parked"],
   );
+  assert.deepEqual(
+    $$("[data-need]").map((need) => need.dataset.need),
+    ["mcp:brave", "mcp:context7"],
+  );
+  assert.match(text($("[data-need='mcp:brave']")), /brave BRAVE_API_KEY is missing Add the key/);
+  assert.match(text($("[data-need='mcp:context7']")), /context7 Needs sign-in Sign in/);
   const by = (name: string) => $(`[data-mcp=${name}]`)!;
-  assert.match(
-    text(by("filesystem")),
-    /filesystem npx -y @modelcontextprotocol\/server-filesystem ~\/Docs All bots All bots Ready/,
-  );
-  assert.match(text(by("brave")), /brave BRAVE_API_KEY is missing/, "why it failed, where the command would be");
-  assert.equal(by("brave").dataset.status, "Failed");
-  assert.equal(by("brave").querySelector("[data-status-tone]")!.getAttribute("data-status-tone"), "bad");
-  assert.match(text(by("brave")), /Fix/);
-  assert.match(
-    text(by("context7")),
-    /context7 Off for Atlas https:\/\/mcp\.context7\.com\/mcp Only Dev Only Dev Needs sign-in Sign in/,
-    "the gateway wants a sign-in, and only one bot has it",
-  );
-  assert.equal(by("parked").dataset.status, "Off");
+  assert.match(text(by("filesystem")), /filesystem On this computer .*All bots.*Ready/);
+  assert.equal(by("filesystem").dataset.status, "ready");
+  assert.equal(by("parked").dataset.status, "off");
+  assert.equal(by("filesystem").querySelector("[data-tone]")!.getAttribute("data-tone"), "good");
   assert.match(
     text($("[data-setting='connectors.mcp']")),
-    /Tools that run on this computer or at a web address\. Each one says which bots get it\./,
+    /Programs that give bots new abilities\. Each one says which bots get it\./,
   );
-  assert.ok(button("Add MCP server"));
-  assert.ok(labeled("Search MCP servers"));
+  assert.ok(button("Add"));
+  assert.ok(labeled("Search your tools"));
 });
 
-test("searching the servers narrows the list by name and by command", async () => {
+test("a tool shows its MCP command only when its row is opened, with Edit and Remove", async () => {
   await mount();
-  const search = labeled<HTMLInputElement>("Search MCP servers");
-  assert.equal(search!.placeholder, "Search 4 servers");
+  const row = $("[data-mcp=filesystem]")!;
+  assert.ok(!$("[data-mcp-command]", row), "the technical part is closed");
+  assert.ok(!text(row).includes("server-filesystem"), "no command in the closed row");
+  await click($("button[aria-expanded]", row));
+  assert.equal($("button[aria-expanded]", row)!.getAttribute("aria-expanded"), "true");
+  assert.equal(text($("[data-mcp-command]", row)), "npx -y @modelcontextprotocol/server-filesystem ~/Docs");
+  assert.match(text(row), /MCP command/);
+  assert.ok(button("Edit", row) && button("Remove", row));
+  // A web address is an MCP address.
+  await type(labeled("Search your tools"), "context7");
+  await click($("[data-mcp=context7] button[aria-expanded]"));
+  assert.match(text($("[data-mcp=context7]")), /MCP address https:\/\/mcp\.context7\.com\/mcp/);
+  // Edit opens the editor that was always there.
+  await click(button("Edit", $("[data-mcp=context7]")!));
+  assert.ok($("[role=dialog], .kin-modal"), "the editor opens");
+});
+
+test("Remove asks first and then takes the tool out through T3's route", async () => {
+  let gone = 0;
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url === "/api/mcp/servers/filesystem" && init?.method === "DELETE") {
+      gone++;
+      return Response.json({ servers: {} });
+    }
+    return original(url, init);
+  }) as typeof fetch;
+  await mount();
+  const row = () => $("[data-mcp=filesystem]")!;
+  await click($("button[aria-expanded]", row()));
+  await click(button("Remove", row()));
+  assert.match(text($("[role=group]", row())), /Remove filesystem\? Bots lose it when their next session starts\./);
+  assert.equal(gone, 0, "the first click takes nothing out");
+  await click(button("Keep", row()));
+  assert.ok(!$("[role=group]", row()));
+  await click(button("Remove", row()));
+  await click(button("Remove", $("[role=group]", row())!));
+  assert.equal(gone, 1);
+});
+
+test("searching the tools narrows the list by name and by command, and finds the ones in the box too", async () => {
+  await mount();
+  const search = labeled<HTMLInputElement>("Search your tools");
+  assert.equal(search!.placeholder, "Search 4 tools");
   await type(search, "context7");
   assert.deepEqual(
     $$("[data-mcp]").map((row) => row.dataset.mcp),
@@ -550,15 +601,15 @@ test("searching the servers narrows the list by name and by command", async () =
     ["brave"],
   );
   await type(search, "nothing like it");
-  assert.match(text($("[role=status]")), /No server matches “ nothing like it ”\./);
+  assert.match(text($("[role=status]")), /No tool matches “nothing like it”\./);
 });
 
-test("with no servers the section offers the three ways in that need no command, and each opens something", async () => {
+test("with no tools the section offers four ways to add one, the easiest first, and each opens something", async () => {
   gateway.mcp = { ...MCP, servers: {}, projects: {} };
   await mount();
   assert.deepEqual(
     $$("[data-mcp-empty] [data-way]").map((el) => el.dataset.way),
-    ["popular", "paste", "hand"],
+    ["import", "popular", "paste", "hand"],
   );
   await click($("[data-mcp-empty] [data-way=hand]"));
   assert.ok($("[role=dialog], .kin-modal"), "the editor opens");
@@ -596,10 +647,10 @@ test("on a phone the Add a connector bar offers an app or an MCP server, and the
   await mount();
   const bar = $("[data-add-connector]")!;
   assert.ok(!$("[role=menu]"), "closed until it is tapped");
-  await click(button("Add a connector", bar));
+  await click($("button[aria-label='Add a connector']", bar));
   assert.deepEqual(
     $$("[role=menuitem]").map((item) => text(item)),
-    ["Connect an app", "Add MCP server"],
+    ["Connect an app", "Add a tool"],
   );
   await click($$("[role=menuitem]")[1]);
   assert.ok(!$("[role=menu]"), "the menu closes");
@@ -617,6 +668,7 @@ test("on a phone the Add a connector bar offers an app or an MCP server, and the
 test("each server row has its switch, saved through T3's route with the server as it is", async () => {
   await mount();
   const row = $("[data-mcp=filesystem]")!;
+  await click($("button[aria-expanded]", row));
   const toggle = $<HTMLElement>("[role=switch]", row)!;
   assert.equal(toggle.getAttribute("aria-label"), "filesystem on or off");
   assert.equal(toggle.getAttribute("aria-checked"), "true");
@@ -635,18 +687,21 @@ test("a server the MCP Gateway holds a sign-in for offers Sign out, and signing 
   gateway.mcp = { ...MCP, gateway: { supported: true, servers: [{ name: "context7", signedIn: true }] } };
   await mount();
   assert.match(text($("[data-mcp=context7]")), /Signed in/);
+  await click($("[data-mcp=filesystem] button[aria-expanded]"));
   assert.equal(
     $$("button", $("[data-mcp=filesystem]")!).filter((el) => /Sign out/.test(text(el))).length,
     0,
     "only a server with a sign-in has it",
   );
+  await click($("[data-mcp=context7] button[aria-expanded]"));
   await click(labeled("Sign out of context7"));
   assert.deepEqual(calls("POST", "/api/mcp/gateway/sign-out")[0].body, { name: "context7" });
 });
 
 test("a server that differs for some bots says so beside its name, as the old pane did", async () => {
+  // MCP has context7 on, and Atlas's own switch off; it is signed in here, so it is in the list.
+  gateway.mcp = { ...MCP, gateway: { supported: true, servers: [{ name: "context7", signedIn: true }] } };
   await mount();
-  // MCP has context7 on, and Atlas's own switch off.
   assert.equal(text($("[data-mcp=context7] [data-exception]")), "Off for Atlas");
   assert.ok(!$("[data-mcp=filesystem] [data-exception]"), "a server that is the same for every bot has no label");
 });
@@ -709,4 +764,56 @@ test("an organization Executor named that Kinbot can't use asks for the name", a
   await blur(field);
   assert.match(text($("[data-notice=bad]")), /Which organization\?/);
   assert.ok($("#executor-organization"), "the field to type it is there");
+});
+
+// ---------- the needs box, and the words ----------
+
+test("a tool without its key waits in the box with 'Add the key', which opens the editor; a sign-in opens its dialog", async () => {
+  gateway.settings = CONNECTED;
+  await mount();
+  const brave = $("[data-need='mcp:brave']")!;
+  assert.match(text(brave), /BRAVE_API_KEY is missing/);
+  await click(button("Add the key", brave));
+  assert.ok($("[role=dialog], .kin-modal"), "the editor opens on the tool, to give it its key");
+  assert.match(text($("[data-connectors-needs]")), /^Needs you 3/, "the apps and the tools waiting, counted together");
+});
+
+test("in Portuguese the page uses the glossary's words: Conectores, Aplicativos, Ferramentas, and MCP only when a row is open", async () => {
+  gateway.settings = CONNECTED;
+  setLocale("pt-BR");
+  try {
+    await mount();
+    assert.match(text($("[data-connectors-needs]")), /^Precisa de você 3/);
+    assert.match(text($("[data-need='app:app_Notion']")), /Notion O login venceu Entrar/);
+    assert.match(
+      text($("[data-setting='connectors.apps']")),
+      /Aplicativos Suas contas\. Os bots usam, mas nunca veem sua senha\./,
+    );
+    assert.match(
+      text($("[data-setting='connectors.mcp']")),
+      /Ferramentas Programas que dão novas capacidades aos bots\./,
+    );
+    const row = $("[data-mcp=filesystem]")!;
+    assert.match(text(row), /filesystem Neste computador .*Todos os bots.*Pronta/);
+    assert.ok(!/MCP/.test(text(row)), "MCP is the technical name: it shows only when the row is opened");
+    await click($("button[aria-expanded]", row));
+    assert.match(text(row), /Comando MCP/);
+    assert.ok(button("Remover", row) && button("Editar", row));
+  } finally {
+    setLocale("en");
+  }
+});
+
+test("the page's CSS moves with the motion tokens and has the phone's 44 px targets", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const css = await readFile(`${src}connectors.css`, "utf8");
+  assert.ok(
+    !/\b\d+m?s\b\s*(ease|linear|cubic)/.test(css.replace(/animation-delay: \d+ms/g, "")),
+    "no duration written by hand",
+  );
+  assert.match(css, /transition:[^;]*var\(--motion-fast\)/);
+  const phone = css.slice(css.indexOf("@media (max-width: 760px)"));
+  assert.match(phone, /min-height: 44px/);
+  assert.match(phone, /min-height: 60px/);
+  assert.ok(!/animation:[^;]*infinite/.test(css), "nothing loops");
 });

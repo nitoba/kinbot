@@ -120,7 +120,7 @@ export const probeApi = {
     call<ProbeResult>("/api/mcp/probe", { method: "POST", body: JSON.stringify({ url }), signal }).then((body) =>
       record(body) && typeof body.status === "string"
         ? body
-        : { status: "unreachable", reason: "Kinbot couldn't ask." },
+        : { status: "unreachable", reason: t("connectors.probe.couldntAsk") },
     ),
 };
 
@@ -247,11 +247,8 @@ export function compatNote(
 ): string | null {
   const entry = unresolved.find((item) => item.name === name);
   if (!entry) return null;
-  return entry.reason === "key-in-args"
-    ? "Not in Codex: it has a key in its command"
-    : "Not in Codex: command not found";
+  return entry.reason === "key-in-args" ? t("connectors.compat.key") : t("connectors.compat.command");
 }
 
 /** What the Executor screen says when the per-bot list can't be read, in plain words. */
-export const EXECUTOR_DENIED_NOTE =
-  "Kinbot can't read which bots get Executor, so no bot has it for now. Save your choice again to fix it.";
+export const executorDeniedNote = () => t("connectors.executor.denied.text");

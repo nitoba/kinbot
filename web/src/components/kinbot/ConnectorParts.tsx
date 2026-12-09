@@ -4,7 +4,6 @@
 import { clsx } from "clsx";
 import { CheckIcon, TriangleAlertIcon, XIcon } from "../../icons";
 import type { ReactNode } from "react";
-import { botRole } from "../../lib/botRoles";
 import type { Bot } from "../../lib/types";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { Skeleton, ShimmerText } from "./Shimmer";
@@ -82,8 +81,7 @@ export function BotsOn({ bots, label, className }: { bots: readonly Bot[]; label
                 color={bot.color}
                 material={bot.material}
                 picture={bot.avatarImage}
-                size={20}
-                role={botRole(bot)}
+                size={24}
               />
             </span>
           ))}

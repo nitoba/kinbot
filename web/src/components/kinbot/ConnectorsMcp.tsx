@@ -1,7 +1,8 @@
-// Settings › Connectors › MCP servers (issue #82, part 1; "11 · Connectors"). The list that used to sit under
-// Settings › Computer, drawn as the board shows it: each server with its command or address, whether it is ready or why
-// it isn't, and which bots use it. Opening a row, adding a server, signing in, copying one from another machine and
-// syncing are the same flows as before (`McpServers.tsx`); this file draws the rows.
+// Settings › Connectors › Tools (issue #82, part 1; "11 · Connectors", redrawn as "32 · Connectors" in #210). "MCP servers"
+// are called Tools here: each row says where it runs, which bots use it and whether it is ready. The technical part, the
+// MCP command or address, shows only when a row is opened (with Edit and Remove). A tool that needs the person (a key it
+// lacks, a sign-in) goes up to the "Needs you" box. Adding, signing in, copying one from another machine and syncing are
+// the same flows as before (`McpServers.tsx`); this file draws the rows.
 //
 // Adding (part 2): `onAdd` opens the add dialog (Import, Popular, Paste JSON, By hand: ./AddMcpDialog.tsx), and a row's faces open the
 // choice of bots (./BotChoice.tsx). The note under this one is from part 1 and kept for where each seam went.
@@ -19,25 +20,34 @@ import {
   SearchIcon,
   TerminalIcon,
 } from "../../icons";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { t } from "../../lib/i18n";
 import {
   botsLabel,
   botsUsing,
+  exceptionNote,
   matchesServer,
   mcpStatus,
   mcpSummary,
   type McpTarget,
 } from "../../lib/kinbot/connectors";
-import { asInput, botsOnMachine, gatewaySignIn, mcpApi, type McpList, type McpServer } from "../../lib/mcp";
+import {
+  asInput,
+  botsOnMachine,
+  gatewaySignIn,
+  mcpApi,
+  type McpList,
+  type McpServer,
+  type McpSignInNotice,
+} from "../../lib/mcp";
 import { useKinbotSignIns } from "./useSignInNeeds";
 import { toast, useApp } from "../../store";
 import {
   CopyFromMachine,
-  exceptions,
   GatewaySignInDialog,
   MachineSwitcher,
   ServerEditor,
-  SignInBanners,
+  McpSignInDialog,
   Unsupported,
   useMcpList,
   useMcpMachines,
@@ -48,18 +58,29 @@ import { compatNote, connectorBotsApi, applyBots, choiceOf } from "../../lib/kin
 import { AddMcpDialog, type AddTab } from "./AddMcpDialog";
 import { ChooseBotsDialog } from "./BotChoice";
 import { McpFirstTime } from "./ConnectorsFirstTime";
-import { BotsOn, GroupHead, RowSkeletons, StatusPill, Tile } from "./ConnectorParts";
+import { BotsOn, GroupHead, RowSkeletons, Tile } from "./ConnectorParts";
+import type { NeedItem } from "./ConnectorsNeeds";
 import { SettingBlock } from "./SettingRows";
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
-/** A glyph that hints at what the server is: files, a database, search, a web address or a command. */
+/** The glyph's tile: files, a database, search, a web address or a command. */
 function glyphOf(name: string, server: McpServer): ReactNode {
-  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={17} />;
-  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={17} />;
-  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={17} />;
-  return server.command !== undefined ? <TerminalIcon size={17} /> : <GlobeIcon size={17} />;
+  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={18} />;
+  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={18} />;
+  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={18} />;
+  return server.command !== undefined ? <TerminalIcon size={18} /> : <GlobeIcon size={18} />;
+}
+
+/** Where a tool runs, in a few words: on this computer, or at a web address (its host only; the whole address is behind the row). */
+function whereLine(server: McpServer): string {
+  if (server.command !== undefined) return t("connectors.tool.onComputer");
+  try {
+    return t("connectors.tool.atAddress", { host: new URL(server.url ?? "").host });
+  } catch {
+    return t("connectors.tool.atAddressPlain");
+  }
 }
 
 /** The part that changes with a server: its status, from the list and the sign-ins the app already holds. */
@@ -80,7 +101,6 @@ function statusOf(
   });
 }
 
-/** `addAsk` counts the phone's "Add a connector" asking for the new-server editor: each new number opens it. */
 /** A server's faces and words as one button that opens the choice of bots. */
 function ChooseBotsButton({
   name,
@@ -97,16 +117,23 @@ function ChooseBotsButton({
     <button
       type="button"
       data-choose-bots={name}
-      aria-label={`Choose bots for ${name}: ${label}`}
+      aria-label={t("connectors.tool.chooseBots", { name, label })}
       onClick={() => onChoose(name)}
-      className="-mx-1.5 rounded-lg px-1.5 py-1 transition-[background,transform] hover:bg-active active:scale-[0.97]"
+      className="kin-cx-faces"
     >
       <BotsOn bots={on} label={label} />
     </button>
   );
 }
 
-export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
+/**
+ * `addAsk` counts the phone's "Add a connector" asking for the new-server editor: each new number opens it. `onNeeds`
+ * tells the page which tools wait for the person, for the box at its top.
+ */
+export function ConnectorsMcp({
+  addAsk = 0,
+  onNeeds,
+}: { addAsk?: number; onNeeds?: (items: NeedItem[]) => void } = {}) {
   const bots = useApp((state) => state.bots);
   const machines = useMcpMachines();
   const [picked, setPicked] = useState<string | null>(null);
@@ -127,8 +154,11 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
     null,
   );
   const [signingIn, setSigningIn] = useState<string | null>(null);
+  const [answering, setAnswering] = useState<McpSignInNotice | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [query, setQuery] = useState("");
+  const [openName, setOpenName] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const localId = machines.find((machine) => machine.local)?.environmentId;
   const targets = useMemo<McpTarget[]>(
     // Only the bots that run on the machine shown have a project there, and so a switch of their own.
@@ -136,7 +166,6 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
     [bots, environmentId, localId],
   );
   const names = list?.supported ? Object.keys(list.servers).toSorted() : [];
-  const shown = list ? names.filter((name) => matchesServer(name, list.servers[name], query)) : [];
   const directPeers = machines.filter((machine) => !machine.local);
   const [adding, setAdding] = useState<AddTab | null>(null);
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -173,7 +202,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
       await mcpApi.save(name, asInput(list.servers[name], on), environmentId);
       await reload();
     } catch (failure) {
-      toast(errorText(failure, "Couldn't change the server"));
+      toast(errorText(failure, t("connectors.tool.changeFailed")));
     } finally {
       setBusy(null);
     }
@@ -182,10 +211,25 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
     setBusy(name);
     try {
       await mcpApi.gatewaySignOut(name, environmentId);
-      toast(`Signed out of ${name}`);
+      toast(t("connectors.tool.signedOut", { name }));
       await reload();
     } catch (failure) {
-      toast(errorText(failure, "Couldn't sign out"));
+      toast(errorText(failure, t("connectors.tool.signOutFailed")));
+    } finally {
+      setBusy(null);
+    }
+  };
+  const remove = async (name: string) => {
+    setBusy(name);
+    try {
+      await mcpApi.remove(name, environmentId);
+      setRemoving(null);
+      setOpenName(null);
+      toast(t("connectors.tool.removed", { name }));
+      await reload();
+      loadCompat();
+    } catch (failure) {
+      toast(errorText(failure, t("connectors.tool.removeFailed")));
     } finally {
       setBusy(null);
     }
@@ -196,19 +240,81 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
     try {
       const { results } = await mcpApi.sync();
       const ok = results.filter((result) => !result.error);
-      const missing = ok.flatMap((result) => result.needsSecrets.map((secret) => `${secret} on ${result.label}`));
-      const where = `${ok.length} machine${ok.length === 1 ? "" : "s"}`;
+      const missing = ok.flatMap((result) =>
+        result.needsSecrets.map((secret) => t("connectors.sync.secretOn", { secret, label: result.label })),
+      );
       toast(
         missing.length
-          ? `Synced MCP servers to ${where}. Enter secrets for: ${missing.join(", ")}.`
-          : `Synced MCP servers to ${where}.`,
+          ? t("connectors.sync.doneWithSecrets", { count: ok.length, missing: missing.join(", ") })
+          : t("connectors.sync.done", { count: ok.length }),
       );
     } catch (failure) {
-      toast(errorText(failure, "Couldn't sync MCP servers"));
+      toast(errorText(failure, t("connectors.sync.failed")));
     } finally {
       setSyncing(false);
     }
   };
+
+  // What each tool says, once: its status, the bots on it, and so what waits for the person.
+  const rows = list?.supported
+    ? names.map((name) => {
+        const server = list.servers[name]!;
+        const notice = notices.find((candidate) => candidate.server === name) ?? null;
+        const status = statusOf(name, server, list, targets, notice !== null, kinbotSignedIn.has(name));
+        return { name, server, notice, status, using: botsUsing(name, server, list, targets) };
+      })
+    : [];
+  // An agent asked for a sign-in to a tool that isn't in the list (it was removed since): the person still sees it.
+  const strays = [...new Map(notices.map((notice) => [notice.server, notice])).values()].filter(
+    (notice) => !names.includes(notice.server),
+  );
+  const needsKey = [
+    ...rows
+      .filter((row) => row.status.action)
+      .map((row) => `${row.name}:${row.status.action}:${row.status.reason ?? ""}`),
+    ...strays.map((notice) => `${notice.server}:stray`),
+  ].join("|");
+  const latest = useRef({ rows, strays });
+  useEffect(() => {
+    latest.current = { rows, strays };
+  });
+  useEffect(() => {
+    // `needsKey` says what is waiting; the rows themselves (and their closures) are read from `latest`.
+    if (needsKey === "") return onNeeds?.([]);
+    const { rows: now, strays: lost } = latest.current;
+    const needs: NeedItem[] = now
+      .filter((row) => row.status.action)
+      .map((row) => ({
+        id: `mcp:${row.name}`,
+        name: row.name,
+        line: row.status.reason ?? row.status.label,
+        icon: glyphOf(row.name, row.server),
+        action: row.status.action === "sign-in" ? t("connectors.signIn") : t("connectors.tool.addKey"),
+        main: row.status.action === "sign-in",
+        run: () =>
+          row.status.action === "sign-in"
+            ? row.notice
+              ? setAnswering(row.notice)
+              : setSigningIn(row.name)
+            : setEditing({ name: row.name }),
+      }));
+    for (const notice of lost)
+      needs.push({
+        id: `mcp:${notice.server}`,
+        name: notice.server,
+        line: t("connectors.status.needsSignIn"),
+        icon: <TerminalIcon size={18} />,
+        action: t("connectors.signIn"),
+        main: true,
+        run: () => setAnswering(notice),
+      });
+    onNeeds?.(needs);
+  }, [needsKey, onNeeds, latest]);
+  useEffect(() => () => onNeeds?.([]), [onNeeds]);
+
+  const text = query.trim();
+  // Without a search the tools that need the person are in the box above, not repeated here.
+  const shown = rows.filter((row) => (text ? matchesServer(row.name, row.server, query) : !row.status.action));
 
   const switcher = machines.length > 1 && (
     <MachineSwitcher machines={machines} selected={environmentId} onSelect={setPicked} />
@@ -220,7 +326,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
         {error}
       </p>
     ) : (
-      <RowSkeletons rows={3} label="Loading MCP servers" />
+      <RowSkeletons rows={3} label={t("connectors.tools.loading")} />
     );
   } else if (!list.supported) {
     body = (
@@ -236,157 +342,231 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
       />
     );
   } else if (shown.length === 0) {
-    body = (
+    body = text ? (
       <p role="status" className="px-4 py-4 text-[13px] text-text-subtle">
-        No server matches “{query.trim()}”.
+        {t("connectors.tools.noMatch", { query: text })}
+      </p>
+    ) : (
+      <p role="status" className="px-4 py-4 text-[13px] text-text-subtle">
+        {t("connectors.tools.restWaiting")}
       </p>
     );
   } else {
-    body = shown.map((name) => {
-      const server = list.servers[name];
-      const needsSignIn = notices.some((notice) => notice.server === name);
-      const status = statusOf(name, server, list, targets, needsSignIn, kinbotSignedIn.has(name));
-      const using = botsUsing(name, server, list, targets);
-      const label = botsLabel(using.on, using.total);
-      const open = () => setEditing({ name });
-      const exception = exceptions(list, name, targets);
-      const compat = compatNote(name, unresolved);
-      return (
-        <div
-          key={name}
-          data-mcp={name}
-          data-status={status.label}
-          className="kin-conn-row flex items-center gap-3 border-b border-line px-4 py-3 last:border-b-0 hover:bg-hover active:bg-active"
-        >
-          <button
-            type="button"
-            onClick={open}
-            aria-label={`${name}: ${status.reason ?? status.label}`}
-            className="flex min-w-0 flex-1 items-center gap-3 text-left"
-          >
-            <Tile>{glyphOf(name, server)}</Tile>
-            <span className="min-w-0 flex-1">
-              <span className="flex min-w-0 items-center gap-2 text-[14px] font-semibold">
-                <span className="truncate">{name}</span>
-                {compat && (
-                  <span
-                    data-compat
-                    title="Codex can't start this one: its command isn't on this computer."
-                    className="shrink-0 rounded-full bg-warn-bg px-2 py-px text-[11px] font-medium text-warn-text"
-                  >
-                    {compat}
-                  </span>
-                )}
-                {exception && (
-                  <span
-                    data-exception
-                    className="shrink-0 rounded-full bg-fill-2 px-2 py-px text-[11px] font-medium text-text-subtle"
-                  >
-                    {exception}
-                  </span>
-                )}
-              </span>
-              <span
-                className={clsx(
-                  "block truncate text-[12.5px]",
-                  status.reason ? "text-danger-text" : "font-mono text-[12px] text-text-subtle",
-                )}
+    body = (
+      <ul className="kin-cx-tools">
+        {shown.map(({ name, server, notice, status, using }) => {
+          const label = botsLabel(using.on, using.total);
+          const open = openName === name;
+          const panel = `connectors-tool-${name.replace(/[^a-z0-9]+/gi, "-")}`;
+          const exception = exceptionNote(list, name, targets);
+          const compat = compatNote(name, unresolved);
+          const isCommand = server.command !== undefined;
+          return (
+            <li
+              key={name}
+              data-mcp={name}
+              data-status={status.kind}
+              data-open={open ? "" : undefined}
+              className="kin-cx-tool"
+            >
+              <div
+                className="kin-cx-tool-row"
+                onClick={(event) => {
+                  // The row is one big target for a pointer; the name's button is what the keyboard and a screen reader use.
+                  if (!(event.target as HTMLElement).closest("button, a, input")) setOpenName(open ? null : name);
+                }}
               >
-                {status.reason ?? mcpSummary(server)}
-              </span>
-              <BotsOn bots={using.on} label={label} className="mt-0.5 md:hidden" />
-            </span>
-          </button>
-          {label && (
-            <span className="max-md:hidden">
-              <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />
-            </span>
-          )}
-          <StatusPill tone={status.tone}>{status.label}</StatusPill>
-          {status.action && (
-            <Pill
-              onClick={status.action === "Sign in" ? () => setSigningIn(name) : open}
-              aria-label={`${status.action} ${name}`}
-              className="max-md:hidden"
-            >
-              {status.action}
-            </Pill>
-          )}
-          {gatewaySignIn(list, name) === "signed-in" && (
-            <button
-              type="button"
-              disabled={busy === name}
-              onClick={() => void signOut(name)}
-              aria-label={`Sign out of ${name}`}
-              className="flex min-h-9 shrink-0 items-center px-1 text-[12.5px] text-text-subtle underline-offset-2 hover:text-fg hover:underline disabled:opacity-40"
-            >
-              Sign out
-            </button>
-          )}
-          <Switch
-            checked={server.enabled}
-            onChange={(on) => void toggle(name, on)}
-            label={`${name} on or off`}
-            busy={busy === name}
-            disabled={busy === name}
-          />
-          <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle md:hidden" />
-        </div>
-      );
-    });
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-controls={panel}
+                  aria-label={t("connectors.tool.open", { name, state: status.reason ?? status.label })}
+                  onClick={() => setOpenName(open ? null : name)}
+                  className="kin-cx-tool-main"
+                >
+                  <Tile>{glyphOf(name, server)}</Tile>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[14px] font-semibold">{name}</span>
+                    <span
+                      className={clsx(
+                        "block truncate text-[12.5px]",
+                        status.reason ? "text-danger-text" : "text-text-subtle",
+                      )}
+                    >
+                      {status.reason ?? (
+                        <>
+                          <span className="kin-cx-wide">{whereLine(server)}</span>
+                          <span className="kin-cx-narrow">{status.label}</span>
+                        </>
+                      )}
+                    </span>
+                    {(compat || exception) && (
+                      <span className="kin-cx-chips">
+                        {compat && (
+                          <span
+                            data-compat
+                            title={t("connectors.tool.compatTitle")}
+                            className="rounded-full bg-warn-bg px-2 py-px text-[11px] font-medium text-warn-text"
+                          >
+                            {compat}
+                          </span>
+                        )}
+                        {exception && (
+                          <span
+                            data-exception
+                            className="rounded-full bg-fill-2 px-2 py-px text-[11px] font-medium text-text-subtle"
+                          >
+                            {exception}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </span>
+                </button>
+                {label && <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />}
+                <span key={status.label} className="kin-cx-status kin-swap" data-tone={status.tone}>
+                  {status.label}
+                </span>
+                <ChevronRightIcon
+                  size={17}
+                  aria-hidden="true"
+                  className="kin-cx-chevron"
+                  data-open={open ? "" : undefined}
+                />
+              </div>
+              {open && (
+                <div id={panel} className="kin-cx-tool-panel kin-swap">
+                  {notice && (
+                    <p data-signin-asked className="text-[12.5px] text-warn-text">
+                      {t("connectors.tool.signInAsked")}
+                    </p>
+                  )}
+                  <div>
+                    <div className="kin-cx-label">
+                      {isCommand ? t("connectors.tool.commandLabel") : t("connectors.tool.addressLabel")}
+                    </div>
+                    <code data-mcp-command className="kin-cx-command">
+                      {mcpSummary(server)}
+                    </code>
+                  </div>
+                  <div className="kin-cx-tool-actions">
+                    <label className="kin-cx-onoff">
+                      <Switch
+                        checked={server.enabled}
+                        onChange={(on) => void toggle(name, on)}
+                        label={t("connectors.tool.onOff", { name })}
+                        busy={busy === name}
+                        disabled={busy === name}
+                      />
+                      <span>{server.enabled ? t("connectors.tool.on") : t("connectors.tool.off")}</span>
+                    </label>
+                    {gatewaySignIn(list, name) === "signed-in" && (
+                      <button
+                        type="button"
+                        disabled={busy === name}
+                        onClick={() => void signOut(name)}
+                        aria-label={t("connectors.tool.signOutOf", { name })}
+                        className="kin-cx-link"
+                      >
+                        {t("connectors.tool.signOut")}
+                      </button>
+                    )}
+                    <span className="kin-cx-grow" />
+                    {removing === name ? (
+                      <span
+                        role="group"
+                        aria-label={t("connectors.tool.removeGroup", { name })}
+                        className="kin-cx-confirm"
+                      >
+                        <span className="kin-cx-confirm-text">{t("connectors.tool.removeAsk", { name })}</span>
+                        <Pill
+                          variant="danger"
+                          loading={busy === name}
+                          onClick={() => void remove(name)}
+                          className="max-md:h-11"
+                        >
+                          {t("connectors.tool.remove")}
+                        </Pill>
+                        <Pill
+                          variant="soft"
+                          onClick={() => setRemoving(null)}
+                          disabled={busy === name}
+                          className="max-md:h-11"
+                        >
+                          {t("connectors.tool.keep")}
+                        </Pill>
+                      </span>
+                    ) : (
+                      <>
+                        <Pill
+                          variant="soft"
+                          onClick={() => setRemoving(name)}
+                          aria-label={t("connectors.tool.removeNamed", { name })}
+                          className="max-md:h-11"
+                        >
+                          {t("connectors.tool.remove")}
+                        </Pill>
+                        <Pill
+                          variant="soft"
+                          onClick={() => setEditing({ name })}
+                          aria-label={t("connectors.tool.editNamed", { name })}
+                          className="max-md:h-11"
+                        >
+                          {t("connectors.tool.edit")}
+                        </Pill>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    );
   }
 
+  const wide = list?.supported && names.length > 0;
   return (
     <SettingBlock id="connectors.mcp" bare>
       <GroupHead
-        title="MCP servers"
+        title={t("connectors.tools.title")}
         aside={
-          list?.supported &&
-          names.length > 0 && (
+          wide && (
             <>
               <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5 max-md:hidden">
                 <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
                 <input
                   type="search"
-                  aria-label="Search MCP servers"
-                  placeholder={`Search ${names.length} server${names.length === 1 ? "" : "s"}`}
+                  aria-label={t("connectors.tools.search")}
+                  placeholder={t("connectors.tools.searchIn", { count: names.length })}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
                   className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-text-placeholder [&::-webkit-search-cancel-button]:hidden"
                 />
               </label>
-              <Pill onClick={onAdd} className="max-md:hidden">
-                <PlusIcon size={14} aria-hidden="true" /> Add MCP server
+              <Pill variant="soft" onClick={onAdd} className="max-md:hidden">
+                <PlusIcon size={14} aria-hidden="true" /> {t("connectors.tools.add")}
               </Pill>
             </>
           )
         }
       >
-        {remote
-          ? `On every bot on ${remote.label}.`
-          : "Tools that run on this computer or at a web address. Each one says which bots get it."}
+        {remote ? t("connectors.tools.subtitleRemote", { machine: remote.label }) : t("connectors.tools.subtitle")}
       </GroupHead>
       {switcher}
-      <SignInBanners notices={notices} />
-      <div className="settings-card overflow-hidden rounded-[16px]">{body}</div>
+      <div className="kin-cx-card">{body}</div>
       {list?.supported && !remote && directPeers.length > 0 && names.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Pill
-            variant="soft"
-            disabled={syncing}
-            onClick={() => void syncFleet()}
-            title="Push these MCP server definitions to all online paired machines via T3 settings"
-          >
+          <Pill variant="soft" disabled={syncing} onClick={() => void syncFleet()} title={t("connectors.sync.title")}>
             <RefreshCwIcon size={13} aria-hidden="true" />{" "}
-            {syncing ? "Syncing…" : `Sync to ${directPeers.length} machine${directPeers.length === 1 ? "" : "s"}`}
+            {syncing ? t("connectors.sync.syncing") : t("connectors.sync.button", { count: directPeers.length })}
           </Pill>
         </div>
       )}
       {list?.supported && names.length > 0 && (
         <p className="mt-3 px-1 text-[12.5px] leading-5 text-text-subtle">
-          {remote
-            ? `Bots on ${remote.label} get changes when their next session starts.`
-            : "Bots get changes when their next session starts. Open a server to choose which bots get it."}
+          {remote ? t("connectors.tools.noteRemote", { machine: remote.label }) : t("connectors.tools.note")}
         </p>
       )}
       {list?.supported && !remote && (
@@ -411,7 +591,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
       )}
       {choosing && list?.servers[choosing] && (
         <ChooseBotsDialog
-          title={`Which bots get ${choosing}`}
+          title={t("connectors.tool.chooseTitle", { name: choosing })}
           targets={targets}
           initial={choiceOf(
             botsUsing(choosing, list.servers[choosing]!, list, targets).on.map((bot) => bot.slug),
@@ -450,6 +630,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
           onClose={() => setSigningIn(null)}
         />
       )}
+      {answering && <McpSignInDialog notice={answering} onClose={() => setAnswering(null)} />}
     </SettingBlock>
   );
 }

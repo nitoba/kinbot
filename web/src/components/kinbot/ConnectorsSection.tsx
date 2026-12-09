@@ -1,66 +1,61 @@
-// Settings › Connectors (issue #82, part 1; "11 · Connectors" in docs/design): the apps Executor connects, then the
-// MCP servers. Each part loads on its own, so a slow Executor never holds the servers back. On a phone one bar at the
-// bottom, "Add a connector", opens the two things that can be added; on a wide screen each part has its own button.
+// Settings › Connectors (issue #82, part 1; "11 · Connectors", redrawn as "32 · Connectors" in #210): what needs the person
+// first, then the apps Executor connects as tiles, then the tools (MCP servers). Each part loads on its own, so a slow
+// Executor never holds the tools back, and each one tells the box on top what is waiting for the person. On a phone a round
+// "+" at the top opens the two things that can be added; on a wide screen each part has its own button.
 import { clsx } from "clsx";
 import { PlugIcon, PlusIcon, TerminalIcon } from "../../icons";
-import { useState } from "react";
-import { Pill } from "../ui";
+import { useCallback, useState } from "react";
+import { t } from "../../lib/i18n";
 import { ConnectorsApps } from "./ConnectorsApps";
 import { ConnectorsMcp } from "./ConnectorsMcp";
+import { NeedsBox, type NeedItem } from "./ConnectorsNeeds";
 
 type Kind = "app" | "mcp";
 
-/** The phone's fixed bar. Part 2 adds the way in by import, popular, pasted JSON and by hand behind the same button. */
-function AddBar({ onAdd }: { onAdd: (kind: Kind) => void }) {
+/** The phone's round "+": it opens the two things that can be added. Part 2 has the ways in behind the same button. */
+function AddMenu({ onAdd }: { onAdd: (kind: Kind) => void }) {
   const [open, setOpen] = useState(false);
   const pick = (kind: Kind) => {
     setOpen(false);
     onAdd(kind);
   };
   return (
-    <div
-      data-add-connector
-      className="sticky bottom-0 z-10 -mx-4 mt-2 bg-gradient-to-t from-chat from-70% to-transparent px-4 pt-6 pb-4 md:hidden"
-    >
+    <div data-add-connector className="kin-cx-add">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={t("connectors.add.label")}
+        onClick={() => setOpen(!open)}
+        className="kin-cx-add-button"
+      >
+        <PlusIcon size={22} aria-hidden="true" className={clsx("transition-transform", open && "rotate-45")} />
+      </button>
       {open && (
-        <div
-          role="menu"
-          aria-label="Add a connector"
-          className="kin-swap mb-2 overflow-hidden rounded-2xl border border-line bg-elevated shadow-lg"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => pick("app")}
-            className="flex min-h-12 w-full items-center gap-3 border-b border-line px-4 text-left text-[14.5px] active:bg-active"
-          >
-            <PlugIcon size={17} aria-hidden="true" className="text-text-subtle" /> Connect an app
+        <div role="menu" aria-label={t("connectors.add.label")} className="kin-swap kin-cx-add-menu">
+          <button type="button" role="menuitem" onClick={() => pick("app")}>
+            <PlugIcon size={17} aria-hidden="true" className="text-text-subtle" /> {t("connectors.add.app")}
           </button>
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => pick("mcp")}
-            className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[14.5px] active:bg-active"
-          >
-            <TerminalIcon size={17} aria-hidden="true" className="text-text-subtle" /> Add MCP server
+          <button type="button" role="menuitem" onClick={() => pick("mcp")}>
+            <TerminalIcon size={17} aria-hidden="true" className="text-text-subtle" /> {t("connectors.add.tool")}
           </button>
         </div>
       )}
-      <Pill aria-expanded={open} onClick={() => setOpen(!open)} className="h-12 w-full text-[15px]">
-        <PlusIcon size={16} aria-hidden="true" className={clsx("transition-transform", open && "rotate-45")} /> Add a
-        connector
-      </Pill>
     </div>
   );
 }
 
 export function ConnectorsSection() {
   const [ask, setAsk] = useState<{ kind: Kind | null; n: number }>({ kind: null, n: 0 });
+  const [needs, setNeeds] = useState<{ apps: NeedItem[]; tools: NeedItem[] }>({ apps: [], tools: [] });
+  const fromApps = useCallback((apps: NeedItem[]) => setNeeds((now) => ({ ...now, apps })), []);
+  const fromTools = useCallback((tools: NeedItem[]) => setNeeds((now) => ({ ...now, tools })), []);
   return (
-    <>
-      <ConnectorsApps addAsk={ask.kind === "app" ? ask.n : 0} />
-      <ConnectorsMcp addAsk={ask.kind === "mcp" ? ask.n : 0} />
-      <AddBar onAdd={(kind) => setAsk((now) => ({ kind, n: now.n + 1 }))} />
-    </>
+    <div className="kin-cx">
+      <AddMenu onAdd={(kind) => setAsk((now) => ({ kind, n: now.n + 1 }))} />
+      <NeedsBox items={[...needs.apps, ...needs.tools]} />
+      <ConnectorsApps addAsk={ask.kind === "app" ? ask.n : 0} onNeeds={fromApps} />
+      <ConnectorsMcp addAsk={ask.kind === "mcp" ? ask.n : 0} onNeeds={fromTools} />
+    </div>
   );
 }

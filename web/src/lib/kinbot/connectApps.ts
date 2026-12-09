@@ -1,6 +1,7 @@
 // What an app card says (delivery 8, frame "07 · Modal · Connect apps"): who it is signed in as when it is connected,
 // that its sign-in has run out when it has, and the one button that goes with each. The status is Executor's; nothing
 // is asked of it beyond what the apps list already carries.
+import { t } from "../i18n.ts";
 import type { ExecutorApp } from "../executor";
 
 export type AppTone = "connected" | "reconnect" | "idle";
@@ -24,9 +25,9 @@ export function appLine(app: ExecutorApp, fallback: string): string {
           .map((account) => account.name),
       ),
     ];
-    return names.length > 0 ? names.join(", ") : "Connected";
+    return names.length > 0 ? names.join(", ") : t("connectors.status.connected");
   }
-  if (tone === "reconnect") return "Sign-in expired";
+  if (tone === "reconnect") return t("connectors.app.signInExpired");
   return fallback;
 }
 

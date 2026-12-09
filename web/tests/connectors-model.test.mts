@@ -102,7 +102,7 @@ test("an app that needs signing in offers Sign in; a connected one shows who it 
   const [gmail, notion, plain, odd] = rows;
   assert.deepEqual(
     [notion.pill, notion.action, notion.line, notion.tone],
-    ["Needs sign-in", "Sign in", "Sign-in expired", "warn"],
+    ["Needs sign-in", "sign-in", "Sign-in expired", "warn"],
   );
   assert.deepEqual([gmail.pill, gmail.action, gmail.line], [null, null, "maria@mail.test"]);
   assert.equal(plain.line, "No sign-in needed");
@@ -114,7 +114,7 @@ test("an app that needs signing in offers Sign in; a connected one shows who it 
 test("an app that was never signed in says so", () => {
   const [row] = appRows([app("Slack", "needs-connection", [account("a", "saved", false)])]);
   assert.equal(row.line, "Not signed in yet");
-  assert.equal(row.action, "Sign in");
+  assert.equal(row.action, "sign-in");
 });
 
 const bot = (name: string) => ({ name }) as never;
@@ -153,14 +153,20 @@ test("which bots use a server: its own switch, unless a bot has its own", () => 
 
 test("a server's status comes from what the app knows, and never starts anything", () => {
   const facts = { gateway: null, needsSignIn: false, usedBy: 3 } as const;
-  assert.deepEqual(mcpStatus(server(), facts), { tone: "good", label: "Ready", reason: null, action: null });
+  assert.deepEqual(mcpStatus(server(), facts), {
+    tone: "good",
+    kind: "ready",
+    label: "Ready",
+    reason: null,
+    action: null,
+  });
   assert.equal(mcpStatus(server({ enabled: false }), { ...facts, usedBy: 0 }).label, "Off");
   assert.equal(mcpStatus(server({ enabled: false }), facts).label, "Ready", "off for the server but on for a bot");
   // A secret the server needs and nobody entered fails it, with the name of the key.
   const missing = mcpStatus(server({ env: { BRAVE_API_KEY: { stored: false }, FINE: "x" } }), facts);
   assert.deepEqual(
     [missing.tone, missing.label, missing.reason, missing.action],
-    ["bad", "Failed", "BRAVE_API_KEY is missing", "Fix"],
+    ["bad", "Failed", "BRAVE_API_KEY is missing", "fix"],
   );
   assert.equal(
     mcpStatus({ enabled: true, url: "https://x.test/mcp", headers: { Authorization: { stored: false } } }, facts)
@@ -175,7 +181,7 @@ test("a server's status comes from what the app knows, and never starts anything
       mcpStatus(server(), { ...facts, gateway: "signed-out" }).label,
       mcpStatus(server(), { ...facts, gateway: "signed-out" }).action,
     ],
-    ["Needs sign-in", "Sign in"],
+    ["Needs sign-in", "sign-in"],
   );
   assert.equal(mcpStatus(server(), { ...facts, needsSignIn: true }).label, "Needs sign-in");
   assert.equal(mcpStatus(server(), { ...facts, gateway: "signed-in" }).label, "Signed in");

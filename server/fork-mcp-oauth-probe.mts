@@ -141,6 +141,10 @@ export type OAuthDetails = {
   /** The MCP endpoint, which is the `resource` the token is for. */
   resource: string;
   issuer: string;
+  /** The `issuer` the metadata itself names (RFC 9207 compares a sign-in's `iss` with it). */
+  issuerId: string;
+  /** The authorization server says every sign-in answer carries `iss` (`authorization_response_iss_parameter_supported`). */
+  issParameterSupported: boolean;
   authorizationEndpoint: string | null;
   tokenEndpoint: string | null;
   registrationEndpoint: string | null;
@@ -426,6 +430,8 @@ export async function probeOAuth(address: unknown, options: Options = {}): Promi
         options.onDetails?.({
           resource: endpoint.href,
           issuer: issuer.origin + (issuer.pathname === "/" ? "" : issuer.pathname),
+          issuerId: metadata.issuer,
+          issParameterSupported: metadata.authorization_response_iss_parameter_supported === true,
           authorizationEndpoint:
             typeof metadata.authorization_endpoint === "string" ? metadata.authorization_endpoint : null,
           tokenEndpoint: typeof metadata.token_endpoint === "string" ? metadata.token_endpoint : null,

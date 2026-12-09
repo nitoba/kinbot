@@ -3,14 +3,26 @@
 // lists as signed out) the gateway's central sign-in is used. Over remote access, either way, Kinbot's own sign-in comes first.
 import { useMemo } from "react";
 import { noticesOf } from "../../lib/fork/signInNeeds";
+import { environmentOfKey } from "../../lib/fork/signInNeedsStore";
 import { useApp } from "../../store";
 import { GatewaySignInDialog, McpSignInDialog } from "../McpServers";
 
-export function McpSignInHost({ server, onClose }: { server: string; onClose: () => void }) {
+export function McpSignInHost({
+  server,
+  environmentId = null,
+  onClose,
+}: {
+  server: string;
+  environmentId?: string | null;
+  onClose: () => void;
+}) {
   const threadData = useApp((state) => state.threadData);
   const notice = useMemo(
-    () => noticesOf(threadData as never).find((entry) => entry.server === server),
-    [threadData, server],
+    () =>
+      noticesOf(threadData as never, environmentOfKey).find(
+        (entry) => entry.server === server && (entry.environmentId ?? null) === environmentId,
+      ),
+    [threadData, server, environmentId],
   );
   return notice ? (
     <McpSignInDialog notice={notice} onClose={onClose} />

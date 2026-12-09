@@ -25,6 +25,13 @@ export type FakeOAuthOptions = {
   rejectRegistration?: boolean;
   /** Issue #72: the sign-in page's address in the metadata, for a screenshot that should read "Google". Kinbot never asks it (the browser does). */
   authorizationEndpoint?: string;
+  /** Issue #72: the metadata says answers carry `iss` (RFC 9207), and the consent screen adds it. */
+  issParameter?: boolean;
+  /** Issue #72: no refresh token comes with the access token. */
+  noRefreshToken?: boolean;
+  /** Issue #72: the token endpoint answers a code trade / a refresh this many ms late (read per request, so a test may change it). */
+  tokenDelayMs?: number;
+  refreshDelayMs?: number;
   /** Issue #72: access tokens last this many seconds (default 3600). */
   expiresIn?: number;
   /** Issue #72: a refresh token is refused (`invalid_grant`), as after the person revoked access. */
@@ -92,6 +99,7 @@ export async function startFakeOAuthMcp(options: FakeOAuthOptions = {}) {
         issuer: wrongIssuer ? "https://honest.example" : `${origin}${issuerPath}`,
         authorization_endpoint: options.authorizationEndpoint ?? `${origin}/authorize`,
         token_endpoint: `${origin}/token`,
+        ...(options.issParameter ? { authorization_response_iss_parameter_supported: true } : {}),
         ...(registration === "dynamic" ? { registration_endpoint: `${origin}/register` } : {}),
         ...(registration === "cimd" ? { client_id_metadata_document_supported: true } : {}),
       });
@@ -117,6 +125,7 @@ export async function startFakeOAuthMcp(options: FakeOAuthOptions = {}) {
       }
       const back = new URL(redirectUri);
       if (query.get("state")) back.searchParams.set("state", query.get("state")!);
+      if (options.issParameter) back.searchParams.set("iss", `${origin}${issuerPath}`);
       if (query.get("deny") === "1") back.searchParams.set("error", "access_denied");
       else {
         const code = randomBytes(12).toString("hex");
@@ -133,7 +142,12 @@ export async function startFakeOAuthMcp(options: FakeOAuthOptions = {}) {
         const access_token = `fake-access-${++issued}`;
         const refresh_token = `fake-refresh-${issued}`;
         refreshTokens.add(refresh_token);
-        return json(200, { access_token, token_type: "Bearer", expires_in: options.expiresIn ?? 3600, refresh_token });
+        return json(200, {
+          access_token,
+          token_type: "Bearer",
+          expires_in: options.expiresIn ?? 3600,
+          ...(options.noRefreshToken ? {} : { refresh_token }),
+        });
       };
       grants.push({
         grant,
@@ -141,27 +155,31 @@ export async function startFakeOAuthMcp(options: FakeOAuthOptions = {}) {
         resource: form.get("resource"),
         redirect_uri: form.get("redirect_uri"),
       });
-      if (grant === "authorization_code") {
-        const entry = codes.get(form.get("code") ?? "");
-        codes.delete(form.get("code") ?? "");
-        const verifier = form.get("code_verifier") ?? "";
-        const proof = createHash("sha256").update(verifier).digest("base64url");
-        if (
-          !entry ||
-          entry.redirectUri !== form.get("redirect_uri") ||
-          entry.clientId !== form.get("client_id") ||
-          proof !== entry.challenge
-        )
-          return json(400, { error: "invalid_grant" });
-        return reply();
-      }
-      if (grant === "refresh_token") {
-        const token = form.get("refresh_token") ?? "";
-        if (options.refuseRefresh || !refreshTokens.has(token)) return json(400, { error: "invalid_grant" });
-        refreshTokens.delete(token);
-        return reply();
-      }
-      return json(400, { error: "unsupported_grant_type" });
+      const handle = () => {
+        if (grant === "authorization_code") {
+          const entry = codes.get(form.get("code") ?? "");
+          codes.delete(form.get("code") ?? "");
+          const verifier = form.get("code_verifier") ?? "";
+          const proof = createHash("sha256").update(verifier).digest("base64url");
+          if (
+            !entry ||
+            entry.redirectUri !== form.get("redirect_uri") ||
+            entry.clientId !== form.get("client_id") ||
+            proof !== entry.challenge
+          )
+            return json(400, { error: "invalid_grant" });
+          return reply();
+        }
+        if (grant === "refresh_token") {
+          const token = form.get("refresh_token") ?? "";
+          if (options.refuseRefresh || !refreshTokens.has(token)) return json(400, { error: "invalid_grant" });
+          refreshTokens.delete(token);
+          return reply();
+        }
+        return json(400, { error: "unsupported_grant_type" });
+      };
+      const delay = grant === "refresh_token" ? options.refreshDelayMs : options.tokenDelayMs;
+      return delay ? void setTimeout(handle, delay) : handle();
     }
     json(404, {});
   };

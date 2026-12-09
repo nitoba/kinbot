@@ -3,7 +3,7 @@
 // signed in: a signed-in app's row folds away, and the card leaves with the last one.
 import { KeyRound, LogIn, Plug } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { signInDetail, signInTitle, type SignInNeed } from "../../lib/fork/signInNeeds";
+import { needKey, signInDetail, signInTitle, type SignInNeed } from "../../lib/fork/signInNeeds";
 import { McpSignInHost } from "./McpSignInHost";
 import { appName } from "./SignInSheet";
 import { useSignInNeeds } from "./useSignInNeeds";
@@ -15,16 +15,16 @@ function useFolding(needs: SignInNeed[]) {
   const shown = useRef<SignInNeed[]>(needs);
   const [leaving, setLeaving] = useState<SignInNeed[]>([]);
   useEffect(() => {
-    const now = new Set(needs.map((need) => need.server));
-    const gone = shown.current.filter((need) => !now.has(need.server));
+    const now = new Set(needs.map((need) => needKey(need)));
+    const gone = shown.current.filter((need) => !now.has(needKey(need)));
     shown.current = needs;
     if (!gone.length) return;
     setLeaving((current) => [
       ...current,
-      ...gone.filter((need) => !current.some((entry) => entry.server === need.server)),
+      ...gone.filter((need) => !current.some((entry) => needKey(entry) === needKey(need))),
     ]);
     const timer = setTimeout(
-      () => setLeaving((current) => current.filter((entry) => !gone.some((need) => need.server === entry.server))),
+      () => setLeaving((current) => current.filter((entry) => !gone.some((need) => needKey(need) === needKey(entry)))),
       FOLD_MS,
     );
     return () => clearTimeout(timer);
@@ -32,7 +32,7 @@ function useFolding(needs: SignInNeed[]) {
   const rows = [
     ...needs.map((need) => ({ need, leaving: false })),
     ...leaving
-      .filter((entry) => !needs.some((need) => need.server === entry.server))
+      .filter((entry) => !needs.some((need) => needKey(need) === needKey(entry)))
       .map((need) => ({ need, leaving: true })),
   ];
   return rows;
@@ -42,7 +42,7 @@ function useFolding(needs: SignInNeed[]) {
 export function SignInNeeds() {
   const needs = useSignInNeeds();
   const rows = useFolding(needs);
-  const [signing, setSigning] = useState<string | null>(null);
+  const [signing, setSigning] = useState<SignInNeed | null>(null);
   if (!rows.length) return null;
   const last = needs.length === 0;
   return (
@@ -55,7 +55,7 @@ export function SignInNeeds() {
         <ul>
           {rows.map(({ need, leaving }) => (
             <li
-              key={need.server}
+              key={needKey(need)}
               className="kin-si-row"
               data-leaving={leaving ? "" : undefined}
               data-sign-in-row={need.server}
@@ -70,7 +70,7 @@ export function SignInNeeds() {
               <button
                 type="button"
                 disabled={leaving}
-                onClick={() => setSigning(need.server)}
+                onClick={() => setSigning(need)}
                 aria-label={`Sign in to ${appName(need.server)}`}
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pill-soft px-3 text-[13px] font-medium max-md:h-11"
               >
@@ -83,7 +83,9 @@ export function SignInNeeds() {
       <p className="px-1 pt-2 text-[12.5px] text-muted">
         Replaces one warning per chat. Clears on its own when the last app is signed in.
       </p>
-      {signing && <McpSignInHost server={signing} onClose={() => setSigning(null)} />}
+      {signing && (
+        <McpSignInHost server={signing.server} environmentId={signing.environmentId} onClose={() => setSigning(null)} />
+      )}
     </section>
   );
 }

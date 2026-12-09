@@ -111,6 +111,14 @@ test(
       );
       // The return page is used once.
       assert.equal((await phone(fixture, "GET", back.pathname + back.search)).status, 400);
+      // Removing the server forgets the sign-in: nothing of it is left to renew or to hide a later notice.
+      assert.equal((await fixture.request("/api/mcp/servers/gmail", "DELETE")).status, 200);
+      let left = (await phone(fixture, "GET", "/api/oauth/needs")).body.signedIn;
+      for (let attempt = 0; attempt < 20 && left.length; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        left = (await phone(fixture, "GET", "/api/oauth/needs")).body.signedIn;
+      }
+      assert.deepEqual(left, []);
     } finally {
       await fixture.close();
       await oauth.close();

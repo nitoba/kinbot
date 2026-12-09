@@ -5,6 +5,7 @@ import { gatewaySignIn, mcpApi, onMcpChange } from "../../lib/mcp";
 import { oauthApi } from "../../lib/fork/phoneSignIn";
 import { groupSignIns, noticesOf, type SignInNeed } from "../../lib/fork/signInNeeds";
 import { botOfThread } from "../../lib/fork/sendAccess";
+import { environmentOfKey, machineLabel } from "../../lib/fork/signInNeedsStore";
 import { useApp } from "../../store";
 
 type Remote = { signedIn: { server: string; at: string }[]; refused: string[]; signedOut: string[] };
@@ -64,7 +65,13 @@ export function useSignInNeeds(): SignInNeed[] {
   const gateway = useSyncExternalStore(subscribe, () => remote);
   // A sign-in on this device (`markSignedIn`) tells `onMcpChange`, which reads the gateway again: `gateway` is then a new object.
   return useMemo(
-    () => groupSignIns({ notices: noticesOf(threadData as never), botOf: botOfNow, ...gateway }),
+    () =>
+      groupSignIns({
+        notices: noticesOf(threadData as never, environmentOfKey),
+        botOf: botOfNow,
+        machineOf: machineLabel,
+        ...gateway,
+      }),
     [threadData, gateway],
   );
 }

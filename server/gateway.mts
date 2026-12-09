@@ -148,6 +148,7 @@ import { createDiscoveredClient, discoverOAuth } from "./fork-mcp-oauth-probe.mt
 import { configuredReturnOrigins, returnAddressFor } from "./fork-oauth-return.mts"; // fork (#72)
 import { createOAuthRoutes } from "./fork-oauth-routes.mts"; // fork (#72)
 import { createOAuthSignIn } from "./fork-oauth-signin.mts"; // fork (#72)
+import { createTokenDelivery } from "./fork-oauth-deliver.mts"; // fork (#72)
 import { createWebhookRoutes } from "./routes/webhooks.mts";
 import type { HttpError } from "./routes/router.mts";
 import { createDatabase, type AuditInput } from "./db.mts";
@@ -2489,6 +2490,7 @@ const mcpServers = () => (cachedMcpServers ??= createMcpServers({
 }));
 const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
   mcp: mcpServers(),
+  onRemoved: (name, environmentId) => void oauthSignIn.forget(name, environmentId ?? null).catch(() => {}), // fork (#72): a removed server's sign-in goes with it
   events,
   send,
   readBody,
@@ -2505,30 +2507,13 @@ const returnOrigins = (() => {
     return value;
   };
 })();
+const oauthDelivery = createTokenDelivery(() => mcpServers());
 const oauthSignIn = createOAuthSignIn({
   file: path.join(keysDir, "oauth-signins.json"),
   beforeWrite: checkKeys,
-  serverUrl: async (name, environmentId) => {
-    const list = await mcpServers().list(environmentId);
-    const url = list.supported ? list.servers[name]?.url : undefined;
-    return typeof url === "string" && url ? url : null;
-  },
+  ...oauthDelivery, // T3 keeps the token as a `sensitive` header value, for the address it was obtained for (fork-oauth-deliver.mts)
   discover: (address) => discoverOAuth(address),
   clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
-  // T3 keeps the token as a `sensitive` header value; the server's other headers and its OAuth client stay as they are.
-  deliver: async (name, environmentId, token) => {
-    const list = await mcpServers().list(environmentId);
-    const server = list.supported ? list.servers[name] : undefined;
-    if (!server?.url) throw new Error("The server is gone.");
-    const headers: Record<string, string | { stored: true } | { secret: string }> = {};
-    for (const [header, value] of Object.entries(server.headers ?? {})) {
-      if (header.toLowerCase() === "authorization") continue;
-      if (typeof value === "string") headers[header] = value;
-      else if (value.stored) headers[header] = { stored: true };
-    }
-    headers.Authorization = { secret: `Bearer ${token}` };
-    await mcpServers().save(name, { enabled: server.enabled, url: server.url, headers, ...(server.oauth ? { oauth: { clientId: server.oauth.clientId, ...(typeof server.oauth.clientSecret === "object" && server.oauth.clientSecret.stored ? { clientSecret: { stored: true as const } } : {}) } } : {}) }, environmentId);
-  },
   changed: () => { events.emit("mcp", { action: "changed", scope: "gateway" }); scheduleCodexRefresh(); },
 });
 setInterval(() => void oauthSignIn.refreshDue().catch(() => {}), 60_000).unref();

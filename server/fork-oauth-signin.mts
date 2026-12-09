@@ -35,6 +35,8 @@ export type FlowFailure =
   | { reason: "refused" }
   /** T3 Code wouldn't take the token. */
   | { reason: "delivery" }
+  /** The server's address changed (or it was removed) while the person was signing in: the token is for the address it was asked for. */
+  | { reason: "changed" }
   /** Not done here: the server wants a Client ID made on its platform, or isn't OAuth. The phone uses T3's sign-in. */
   | { reason: "unsupported" }
   | { reason: "unreachable" };
@@ -71,6 +73,9 @@ type Flow = {
   tokenEndpoint: string;
   resource: string;
   issuer: string;
+  /** The issuer the metadata named, and whether answers must carry it as `iss` (RFC 9207). */
+  issuerId: string;
+  issRequired: boolean;
   loopbackOnly: boolean;
   authorizationUrl: string;
   createdAt: number;
@@ -108,6 +113,18 @@ const json = (body: Buffer): Record<string, unknown> | null => {
 };
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields).toString();
+/** The server's address in T3 is no longer the one a token was obtained for. */
+export class ServerChangedError extends Error {
+  constructor() {
+    super("The server's address changed.");
+  }
+}
+const hrefOf = (address: string | null | undefined) => (address ? (URL.parse(address)?.href ?? null) : null);
+/** An issuer as RFC 9207 compares it, forgiving only a trailing slash. */
+const issuerKey = (issuer: string) => {
+  const url = URL.parse(issuer);
+  return url ? url.origin + url.pathname.replace(/\/$/, "") : null;
+};
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
 const b64url = (bytes: Buffer) => bytes.toString("base64url");
 const keyOf = (server: string, environmentId: string | null) => `${environmentId ?? "local"}\n${server}`;
@@ -124,8 +141,11 @@ export type OAuthSignInDeps = {
   discover: (address: string) => Promise<{ probe: Probe; details: OAuthDetails | null }>;
   /** Makes the requests after discovery, under the probe's rules about which addresses may be asked. */
   clientFor: (loopbackOnly: boolean) => DiscoveredClient;
-  /** Gives T3 the server's `Authorization: Bearer <token>`. */
-  deliver: (server: string, environmentId: string | null, token: string) => Promise<void>;
+  /**
+   * Gives T3 the server's `Authorization: Bearer <token>`. `expectedUrl` is the address the token was obtained for: the delivery
+   * throws `ServerChangedError` when the server's address in T3 is another one by then, so a token never goes to a new address.
+   */
+  deliver: (server: string, environmentId: string | null, token: string, expectedUrl: string) => Promise<void>;
   /** Told when a server's state changes, so every open page re-reads. */
   changed?: (server: string) => void;
 };
@@ -137,6 +157,11 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
   let records: Record<string, SignInRecord> | null = null;
   // Records change one at a time: a refresh and a sign-in finishing together mustn't undo each other.
   let writing: Promise<unknown> = Promise.resolve();
+  // A record is refreshed by one call at a time: the authorization server may rotate the refresh token on every trade.
+  const refreshing = new Set<string>();
+  /** A refused refresh token, or an access token that ran out with no refresh token to renew it: only the person helps. */
+  const needsPerson = (record: SignInRecord) =>
+    record.needsSignIn === true || (!record.refreshToken && record.expiresAt <= now());
 
   async function load(): Promise<Record<string, SignInRecord>> {
     if (records) return records;
@@ -166,7 +191,7 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     let connectedAt = flow.connectedAt;
     if (state === "waiting" && now() > flow.expiresAt) state = "expired";
     // Signed in by another sign-in of this server since this one began (another device): nothing left to do here.
-    if (state === "waiting" && record && record.signedInAt >= flow.createdAt && !record.needsSignIn) {
+    if (state === "waiting" && record && record.signedInAt >= flow.createdAt && !needsPerson(record)) {
       state = "elsewhere";
       connectedAt = record.signedInAt;
     }
@@ -252,7 +277,14 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     const redirectUri = callbackUrl(origin);
     const client = deps.clientFor(details.loopbackOnly);
     const saved = (await load())[keyOf(server, environmentId)];
-    let clientId = saved && saved.redirectUri === redirectUri && saved.issuer === details.issuer ? saved.clientId : "";
+    // A server whose address changed is a new server: nothing of the old sign-in is reused.
+    let clientId =
+      saved &&
+      saved.redirectUri === redirectUri &&
+      saved.issuer === details.issuer &&
+      saved.resource === details.resource
+        ? saved.clientId
+        : "";
     if (!clientId) {
       let reply;
       try {
@@ -308,6 +340,8 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
       tokenEndpoint: details.tokenEndpoint,
       resource: details.resource,
       issuer: details.issuer,
+      issuerId: details.issuerId,
+      issRequired: details.issParameterSupported,
       loopbackOnly: details.loopbackOnly,
       authorizationUrl: authorize.href,
       createdAt: at,
@@ -346,6 +380,8 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     if (!flow || flow.state !== "waiting") return { flow: null };
     if (now() > flow.expiresAt) return { flow: view(flow) };
     const end = (state: "connected" | "failed" | "cancelled", why: FlowFailure | null = null) => {
+      // A flow that was cancelled meanwhile stays cancelled.
+      if (flow.state !== "waiting") return { flow: view(flow) };
       flow.state = state;
       flow.failure = why;
       if (state === "connected") flow.connectedAt = now();
@@ -353,6 +389,11 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
       deps.changed?.(flow.server);
       return { flow: view(flow) };
     };
+    // RFC 9207: an answer that names another authorization server than the one asked is one this flow didn't start (a mix-up), and an
+    // authorization server that says it always names itself has no answer without it. Either way the code is never traded.
+    const iss = query.get("iss");
+    if (iss === null ? flow.issRequired : issuerKey(iss) === null || issuerKey(iss) !== issuerKey(flow.issuerId))
+      return end("failed", { reason: "refused" });
     const error = query.get("error");
     if (error) return error === "access_denied" ? end("cancelled") : end("failed", { reason: "refused" });
     const code = query.get("code");
@@ -361,6 +402,8 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     if (normalHost(requestHost) !== flow.host)
       return end("failed", { reason: "wrong-address", sentTo: safeHost(requestHost) });
 
+    // The state is used from here on: a second answer with it, arriving while this one trades the code, finds nothing.
+    byState.delete(flow.stateToken);
     let got: Tokens | null;
     try {
       const reply = await deps.clientFor(flow.loopbackOnly)(
@@ -380,12 +423,11 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     } catch {
       return end("failed", { reason: "unreachable" });
     }
+    // Cancelled while the code was being traded: nothing is given to T3 and nothing is kept.
+    if (flow.state !== "waiting") return { flow: view(flow) };
     if (!got) return end("failed", { reason: "refused" });
-    try {
-      await deps.deliver(flow.server, flow.environmentId, got.accessToken);
-    } catch {
-      return end("failed", { reason: "delivery" });
-    }
+    const given = await deliverBound(flow, got.accessToken);
+    if (given !== "delivered") return end("failed", { reason: given === "changed" ? "changed" : "delivery" });
     const at = now();
     await mutate((all) => {
       all[keyOf(flow.server, flow.environmentId)] = {
@@ -403,6 +445,30 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
       };
     });
     return end("connected");
+  }
+
+  /**
+   * Gives T3 a token for the address it was obtained for, and only while the server still has that address. The server is read again
+   * here and the delivery checks again as it writes. `failed` is T3 not answering: it may be asked again.
+   */
+  async function deliverBound(
+    target: { server: string; environmentId: string | null; resource: string },
+    token: string,
+  ): Promise<"delivered" | "changed" | "failed"> {
+    let current: string | null;
+    try {
+      current = await deps.serverUrl(target.server, target.environmentId);
+    } catch {
+      return "failed";
+    }
+    const wanted = hrefOf(target.resource);
+    if (!wanted || hrefOf(current) !== wanted) return "changed";
+    try {
+      await deps.deliver(target.server, target.environmentId, token, target.resource);
+      return "delivered";
+    } catch (error) {
+      return error instanceof ServerChangedError ? "changed" : "failed";
+    }
   }
 
   async function status(id: string): Promise<FlowView | null> {
@@ -425,57 +491,95 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
   /** Trades the refresh token of every record whose access token is about to expire. Returns the servers it touched. */
   async function refreshDue(): Promise<string[]> {
     const touched: string[] = [];
-    for (const record of Object.values(await load())) {
-      if (!record.refreshToken || record.needsSignIn || record.expiresAt - now() > REFRESH_AHEAD_MS) continue;
-      let reply;
+    for (const key of Object.keys(await load())) {
+      if (refreshing.has(key)) continue;
+      refreshing.add(key);
       try {
-        reply = await deps.clientFor(record.loopbackOnly)(
-          record.tokenEndpoint,
-          "POST",
-          { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
-          form({
-            grant_type: "refresh_token",
-            refresh_token: record.refreshToken,
-            client_id: record.clientId,
-            resource: record.resource,
-          }),
-        );
-      } catch {
-        continue; // Not reachable now: the next round asks again, while the old token still works.
+        const server = await refreshOne(key);
+        if (server) touched.push(server);
+      } finally {
+        refreshing.delete(key);
       }
-      const got = tokens(reply);
-      if (!got) {
-        // 400/401 is the authorization server saying no; anything else (a 5xx) is its trouble and is asked again.
-        if (reply.status === 400 || reply.status === 401) {
-          await mutate((all) => {
-            const own = all[keyOf(record.server, record.environmentId)];
-            if (own) own.needsSignIn = true;
-          });
-          touched.push(record.server);
-          deps.changed?.(record.server);
-        }
-        continue;
-      }
-      try {
-        await deps.deliver(record.server, record.environmentId, got.accessToken);
-      } catch {
-        continue;
-      }
-      await mutate((all) => {
-        const own = all[keyOf(record.server, record.environmentId)];
-        if (!own) return;
-        own.expiresAt = got.expiresAt;
-        if (got.refreshToken) own.refreshToken = got.refreshToken;
-      });
-      touched.push(record.server);
     }
     return touched;
+  }
+
+  async function refreshOne(key: string): Promise<string | null> {
+    const record = (await load())[key];
+    if (!record?.refreshToken || record.needsSignIn || record.expiresAt - now() > REFRESH_AHEAD_MS) return null;
+    // The record this refresh is about: a sign-in that finished meanwhile replaced it, and then none of what follows applies.
+    const mine = (own: SignInRecord | undefined): own is SignInRecord => own?.signedInAt === record.signedInAt;
+    const drop = async () => {
+      await mutate((all) => {
+        if (mine(all[key])) delete all[key];
+      });
+      deps.changed?.(record.server);
+      return record.server;
+    };
+    // A token is for the address it was obtained for: when the server has another one (or none) the record goes, and nothing is asked or sent.
+    let current: string | null;
+    try {
+      current = await deps.serverUrl(record.server, record.environmentId);
+    } catch {
+      return null;
+    }
+    if (!hrefOf(record.resource) || hrefOf(current) !== hrefOf(record.resource)) return drop();
+
+    let reply;
+    try {
+      reply = await deps.clientFor(record.loopbackOnly)(
+        record.tokenEndpoint,
+        "POST",
+        { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+        form({
+          grant_type: "refresh_token",
+          refresh_token: record.refreshToken,
+          client_id: record.clientId,
+          resource: record.resource,
+        }),
+      );
+    } catch {
+      return null; // Not reachable now: the next round asks again, while the old token still works.
+    }
+    const got = tokens(reply);
+    if (!got) {
+      // 400/401 is the authorization server saying no; anything else (a 5xx) is its trouble and is asked again.
+      if (reply.status !== 400 && reply.status !== 401) return null;
+      let marked = false;
+      await mutate((all) => {
+        // Only the refresh token this call used: a newer one (another sign-in) is not the one that was refused.
+        const own = all[key];
+        if (mine(own) && own.refreshToken === record.refreshToken) {
+          own.needsSignIn = true;
+          marked = true;
+        }
+      });
+      if (!marked) return null;
+      deps.changed?.(record.server);
+      return record.server;
+    }
+    // The authorization server has used up the refresh token it was given: the new one is kept before anything else can fail.
+    let kept = false;
+    await mutate((all) => {
+      const own = all[key];
+      if (mine(own) && got.refreshToken) own.refreshToken = got.refreshToken;
+      kept = mine(own);
+    });
+    if (!kept) return null; // A new sign-in took the record: its token is the one T3 should have.
+    const given = await deliverBound(record, got.accessToken);
+    if (given === "changed") return drop();
+    if (given === "failed") return null; // The next round trades the new refresh token again, the old access token still working.
+    await mutate((all) => {
+      const own = all[key];
+      if (mine(own)) own.expiresAt = got.expiresAt;
+    });
+    return record.server;
   }
 
   /** The servers whose refresh token was refused: signed in once, and need the person again. */
   async function needSignIn(): Promise<{ server: string; environmentId: string | null }[]> {
     return Object.values(await load())
-      .filter((record) => record.needsSignIn)
+      .filter(needsPerson)
       .map(({ server, environmentId }) => ({ server, environmentId }));
   }
 
@@ -487,7 +591,7 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
       server: record.server,
       environmentId: record.environmentId,
       at: record.signedInAt,
-      needsSignIn: record.needsSignIn === true,
+      needsSignIn: needsPerson(record),
     }));
   }
 

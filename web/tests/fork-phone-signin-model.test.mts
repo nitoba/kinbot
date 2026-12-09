@@ -12,7 +12,7 @@ import {
   timeOf,
   type Flow,
 } from "../src/lib/fork/phoneSignIn.ts";
-import { groupSignIns, noticesOf, signInDetail, signInTitle } from "../src/lib/fork/signInNeeds.ts";
+import { groupSignIns, needKey, noticesOf, signInDetail, signInTitle } from "../src/lib/fork/signInNeeds.ts";
 import type { McpSignInNotice } from "../src/lib/mcp.ts";
 
 const flow = (patch: Partial<Flow> = {}): Flow => ({
@@ -231,4 +231,47 @@ const items = (server: string, id: string) => ({
 test("notices are read from every loaded chat", () => {
   const found = noticesOf({ a: items("gmail", "a:1"), b: items("gmail", "b:1"), c: { items: {} }, d: undefined });
   assert.deepEqual(found.map((entry) => `${entry.threadId}:${entry.server}`).toSorted(), ["a:gmail", "b:gmail"]);
+});
+
+test("L3: the same app on another machine is a need of its own, and a local sign-in doesn't answer it", () => {
+  const local = notice("t1", "notion", "2026-12-09T09:00:00Z");
+  const remote = { ...notice("t6", "notion", "2026-12-09T09:05:00Z"), environmentId: "mac-mini" };
+  const both = groupSignIns({
+    notices: [local, remote],
+    botOf,
+    machineOf: (id) => (id === "mac-mini" ? "Mac mini" : undefined),
+  });
+  assert.deepEqual(
+    both.map((need) => [need.server, need.environmentId]),
+    [
+      ["notion", "mac-mini"],
+      ["notion", null],
+    ],
+  );
+  assert.equal(signInDetail(both[0]!), "On Mac mini · Pesquisa");
+  assert.equal(signInDetail(both[1]!), "Atlas");
+  assert.notEqual(needKey(both[0]!), needKey(both[1]!));
+  // Signed in here: this machine's notion is answered; the other machine's still waits.
+  const left = groupSignIns({
+    notices: [local, remote],
+    botOf,
+    signedIn: [{ server: "notion", at: "2026-12-09T10:00:00Z" }],
+  });
+  assert.deepEqual(
+    left.map((need) => need.environmentId),
+    ["mac-mini"],
+  );
+  // Nor do this machine's refused or signed-out servers hide the other machine's.
+  const only = groupSignIns({ notices: [remote], botOf, signedOut: ["notion"] });
+  assert.deepEqual(only.map((need) => need.environmentId).toSorted(), [null, "mac-mini"].toSorted());
+});
+
+test("L3: a loaded chat's notice carries the machine its key says", () => {
+  const found = noticesOf({ a: items("gmail", "a:1"), "environment:mac-mini:b": items("gmail", "b:1") }, (key) =>
+    key.startsWith("environment:mac-mini:") ? "mac-mini" : null,
+  );
+  assert.deepEqual(found.map((entry) => `${entry.threadId}:${entry.environmentId}`).toSorted(), [
+    "a:null",
+    "b:mac-mini",
+  ]);
 });

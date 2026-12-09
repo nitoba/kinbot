@@ -590,10 +590,13 @@ export function McpSignInDialog({ notice, onClose }: { notice: McpSignInNotice; 
     start: () => mcpApi.signInStart(notice),
     check: () => mcpApi.signInCheck(notice).then((result) => result.signedIn),
     complete: (callbackUrl) => mcpApi.signInComplete(notice, callbackUrl),
-    signedIn: () => { markSignedIn(notice); markServerSignedIn(notice.server); }, // fork (#72): one app, one answer: its other chats' notices are answered too
+    signedIn: () => { markSignedIn(notice); markServerSignedIn(notice.server, notice.environmentId ?? null); }, // fork (#72): one app, one answer: its other chats' notices are answered too
   };
   // fork (#72): from a phone over remote access Kinbot signs in itself and comes back to the address the person is on; here, T3's own sign-in.
-  return <SignInSheet server={notice.server} bots={botsWaitingOn(notice.server)} legacy={() => <SignInDialog server={notice.server} flow={flow} onClose={onClose} />} onSignedIn={() => { markServerSignedIn(notice.server); notifyMcpChange(); }} onClose={onClose} />;
+  // A chat on another machine is about that machine's server, which Kinbot's sign-in (this machine's servers only) must not answer.
+  const legacy = <SignInDialog server={notice.server} flow={flow} onClose={onClose} />;
+  if (notice.environmentId) return legacy;
+  return <SignInSheet server={notice.server} bots={botsWaitingOn(notice.server)} legacy={() => legacy} onSignedIn={() => { markServerSignedIn(notice.server); notifyMcpChange(); }} onClose={onClose} />;
 }
 
 /** T3's Labs MCP Gateway: one sign-in per server and machine, which every session there then uses. */

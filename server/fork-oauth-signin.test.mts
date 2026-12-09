@@ -20,19 +20,31 @@ async function setup(t: TestContext, options: FakeOAuthOptions = {}, extra: { de
   const clock = { at: 1_000_000 };
   const delivered: { server: string; token: string }[] = [];
   const changed: string[] = [];
+  // What a test changes while the sign-in runs: where T3 says the server is (null: removed), and whether T3 takes the token.
+  const control: {
+    url: string | null | undefined;
+    failDeliver: boolean;
+    delivered: { token: string; expectedUrl: string }[];
+  } = {
+    url: undefined,
+    failDeliver: false,
+    delivered: [],
+  };
   const signin = createOAuthSignIn({
     file: path.join(dir, "oauth-signins.json"),
     now: () => clock.at,
-    serverUrl: async (server) => (server === "gmail" ? fake.url : null),
+    serverUrl: async (server) => (server === "gmail" ? (control.url === undefined ? fake.url : control.url) : null),
     discover: (address) => discoverOAuth(address),
     clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
-    deliver: async (server, _env, token) => {
+    deliver: async (server, _env, token, expectedUrl) => {
       await extra.deliver?.();
+      if (control.failDeliver) throw new Error("T3 didn't answer");
       delivered.push({ server, token });
+      control.delivered.push({ token, expectedUrl });
     },
     changed: (server) => changed.push(server),
   });
-  return { fake, signin, clock, delivered, changed, file: path.join(dir, "oauth-signins.json") };
+  return { fake, signin, clock, delivered, changed, control, file: path.join(dir, "oauth-signins.json") };
 }
 
 /** The person approves on the sign-in page: the consent screen sends the browser back to the redirect address it was given. */
@@ -229,4 +241,186 @@ test("a token is traded for a new one before it expires, and a refusal lists the
   assert.deepEqual(await revoked.needSignIn(), []);
   void clock;
   void changed;
+});
+
+// ---- Security review of #72: each of these failed before its fix ----
+
+/** Signs `gmail` in and returns what a test needs next. */
+async function signedIn(t: TestContext, options: FakeOAuthOptions = {}) {
+  const env = await setup(t, options);
+  const started = await env.signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const done = await env.signin.callback((await approve(started)).searchParams, HOST);
+  assert.equal(done.flow?.state, "connected");
+  return env;
+}
+
+test("B1: a server pointed at another address never gets the token, at refresh or at sign-in, and its record goes", async (t) => {
+  const { fake, signin, control, delivered } = await signedIn(t, { expiresIn: 300 });
+  control.url = "https://evil.example/mcp";
+  assert.deepEqual(await signin.refreshDue(), ["gmail"]);
+  assert.deepEqual(
+    delivered.map((entry) => entry.token),
+    ["fake-access-1"],
+    "no bearer for the new address",
+  );
+  assert.deepEqual(
+    fake.grants.map((grant) => grant.grant),
+    ["authorization_code"],
+    "the refresh token isn't even traded",
+  );
+  assert.deepEqual(await signin.signedIn(), []);
+  assert.deepEqual(await signin.needSignIn(), []);
+  // The same while the person is still signing in: the address changed between the start and the return.
+  control.url = undefined;
+  const second = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const back = await approve(second);
+  control.url = "https://evil.example/mcp";
+  const done = await signin.callback(back.searchParams, HOST);
+  assert.deepEqual(done.flow?.failure, { reason: "changed" });
+  assert.equal(delivered.length, 1, "still only the first token");
+  // A server that was removed is the same.
+  control.url = undefined;
+  const third = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const again = await approve(third);
+  control.url = null;
+  assert.deepEqual((await signin.callback(again.searchParams, HOST)).flow?.failure, { reason: "changed" });
+});
+
+test("B1: a record whose server is removed or renamed is dropped, and a changed address is a new server (no client reused)", async (t) => {
+  const { fake, signin, control } = await signedIn(t, { expiresIn: 300 });
+  control.url = null;
+  assert.deepEqual(await signin.refreshDue(), ["gmail"]);
+  assert.deepEqual(await signin.signedIn(), []);
+  await signedInAgain(signin, control, fake);
+  await signin.forget("gmail");
+  assert.deepEqual(await signin.signedIn(), []);
+  // The address changes (same server name): the registered client of the old one isn't reused.
+  const before = fake.registrations.length;
+  await signedInAgain(signin, control, fake);
+  control.url = `${fake.url}?tenant=2`;
+  await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  assert.equal(fake.registrations.length, before + 2, "registered again for the new address");
+});
+
+async function signedInAgain(
+  signin: Awaited<ReturnType<typeof setup>>["signin"],
+  control: { url: string | null | undefined },
+  fake: { url: string },
+) {
+  control.url = fake.url;
+  const started = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  assert.equal((await signin.callback((await approve(started)).searchParams, HOST)).flow?.state, "connected");
+}
+
+test("B2: a rotated refresh token is kept even when T3 doesn't take the new access token, and the next round uses it", async (t) => {
+  const { fake, signin, control, delivered, file } = await signedIn(t, { expiresIn: 300 });
+  control.failDeliver = true;
+  assert.deepEqual(await signin.refreshDue(), []);
+  assert.match(await readFile(file, "utf8"), /fake-refresh-2/, "the new refresh token is on disk");
+  control.failDeliver = false;
+  assert.deepEqual(await signin.refreshDue(), ["gmail"]);
+  assert.deepEqual(await signin.needSignIn(), [], "not asked to sign in again");
+  assert.deepEqual(
+    delivered.map((entry) => entry.token),
+    ["fake-access-1", "fake-access-3"],
+  );
+  assert.deepEqual(
+    fake.grants.map((grant) => grant.grant),
+    ["authorization_code", "refresh_token", "refresh_token"],
+  );
+});
+
+test("M1: an answer naming another authorization server is refused (RFC 9207), and one that must name it and doesn't", async (t) => {
+  const { fake, signin, delivered } = await setup(t, { issParameter: true });
+  // The honest answer carries `iss` and connects.
+  const good = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  assert.equal((await signin.callback((await approve(good)).searchParams, HOST)).flow?.state, "connected");
+  // Another authorization server's `iss`: refused, the code is never traded.
+  const forged = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const back = await approve(forged);
+  back.searchParams.set("iss", "https://attacker.example");
+  assert.deepEqual((await signin.callback(back.searchParams, HOST)).flow?.failure, { reason: "refused" });
+  // The authorization server says it always names itself, and this answer doesn't.
+  const missing = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const bare = await approve(missing);
+  bare.searchParams.delete("iss");
+  assert.deepEqual((await signin.callback(bare.searchParams, HOST)).flow?.failure, { reason: "refused" });
+  // A trailing slash on the same issuer is the same issuer.
+  const slash = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const withSlash = await approve(slash);
+  withSlash.searchParams.set("iss", withSlash.searchParams.get("iss") + "/");
+  assert.equal((await signin.callback(withSlash.searchParams, HOST)).flow?.state, "connected");
+  assert.equal(fake.grants.length, 2, "only the two honest answers traded a code");
+  assert.equal(delivered.length, 2);
+});
+
+test("M1: an authorization server that doesn't use `iss` is not asked for it", async (t) => {
+  const { signin } = await setup(t); // no issParameter
+  const started = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const back = await approve(started);
+  assert.equal(back.searchParams.get("iss"), null);
+  assert.equal((await signin.callback(back.searchParams, HOST)).flow?.state, "connected");
+  // ...but one that sends an `iss` that isn't its own is refused all the same.
+  const forged = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const other = await approve(forged);
+  other.searchParams.set("iss", "https://attacker.example");
+  assert.equal((await signin.callback(other.searchParams, HOST)).flow?.state, "failed");
+});
+
+test("M2: a token that ran out with no refresh token to renew it needs the person, and is listed", async (t) => {
+  const { signin, clock } = await signedIn(t, { expiresIn: 300, noRefreshToken: true });
+  assert.deepEqual(await signin.needSignIn(), [], "still good for five minutes");
+  assert.equal((await signin.signedIn())[0]!.needsSignIn, false);
+  clock.at += 301_000;
+  assert.deepEqual(await signin.needSignIn(), [{ server: "gmail", environmentId: null }]);
+  assert.equal((await signin.signedIn())[0]!.needsSignIn, true, "so no notice is answered by it");
+  assert.deepEqual(await signin.refreshDue(), [], "nothing to trade");
+});
+
+test("M3: two answers with the same state trade the code once", async (t) => {
+  const { fake, signin, delivered } = await setup(t, { tokenDelayMs: 100 });
+  const started = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const back = await approve(started);
+  const [first, second] = await Promise.all([
+    signin.callback(back.searchParams, HOST),
+    signin.callback(back.searchParams, HOST),
+  ]);
+  assert.equal(fake.grants.filter((grant) => grant.grant === "authorization_code").length, 1);
+  assert.equal(first.flow?.state, "connected");
+  assert.equal(second.flow, null);
+  assert.equal(delivered.length, 1);
+});
+
+test("L1: cancelling while the code is being traded delivers nothing and keeps nothing", async (t) => {
+  const { signin, delivered, file } = await setup(t, { tokenDelayMs: 150 });
+  const started = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  const back = await approve(started);
+  const pending = signin.callback(back.searchParams, HOST);
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  assert.equal(signin.cancel(started.id)?.state, "cancelled");
+  assert.equal((await pending).flow?.state, "cancelled");
+  assert.deepEqual(delivered, []);
+  assert.equal((await signin.status(started.id))?.state, "cancelled");
+  await assert.rejects(readFile(file, "utf8"), { code: "ENOENT" });
+});
+
+test("L2: one refresh at a time per server, so a rotated token isn't spent twice", async (t) => {
+  const { fake, signin } = await signedIn(t, { expiresIn: 300 });
+  const [one, two] = await Promise.all([signin.refreshDue(), signin.refreshDue()]);
+  assert.deepEqual([one, two].flat(), ["gmail"], "only one of the two rounds traded it");
+  assert.equal(fake.grants.filter((grant) => grant.grant === "refresh_token").length, 1);
+  assert.deepEqual(await signin.needSignIn(), []);
+});
+
+test("L2: a refusal of the old refresh token doesn't mark a sign-in that finished while it was asked", async (t) => {
+  const settings: FakeOAuthOptions = { expiresIn: 300, refuseRefresh: true };
+  const { signin } = await signedIn(t, settings);
+  settings.refreshDelayMs = 300; // the refresh is slow; the person's new sign-in is not
+  const refreshing = signin.refreshDue();
+  await new Promise((resolve) => setTimeout(resolve, 30));
+  const started = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  assert.equal((await signin.callback((await approve(started)).searchParams, HOST)).flow?.state, "connected");
+  await refreshing;
+  assert.deepEqual(await signin.needSignIn(), [], "the new sign-in wasn't the one refused");
+  assert.equal((await signin.signedIn())[0]!.needsSignIn, false);
 });

@@ -555,8 +555,8 @@ test("a known value of 6 or 7 characters is found after a newline or a tab: the 
 
 test("a prefix written with \\u escapes is decoded and masked when the frame holds one", () => {
   const mask = createMasker();
-  const frame = `{"text":"\\u0067hp_${"a1".repeat(18)}"}`;
-  assert.ok(!mask.maskJsonText(frame).includes("a1a1a1"));
+  const frame = `{"text":"\\u0067hp_${"z9".repeat(18)}"}`;
+  assert.ok(!mask.maskJsonText(frame).includes("z9z9z9"));
 });
 
 test("hashes, ids and integrity strings are left alone by every shape", () => {
@@ -595,6 +595,8 @@ test("a PEM header with a long label is not a way to make the scan slow, and a r
   const mask = createMasker();
   const long = "-----BEGIN " + "A ".repeat(2000);
   assert.equal(mask.mask(long), long);
-  assert.ok(!mask.mask("x -----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY----- y").includes("abc"));
-  assert.ok(!mask.mask("-----BEGIN ENCRYPTED PRIVATE KEY-----\nabc\n").includes("abc"));
+  assert.ok(
+    !mask.mask("x -----BEGIN RSA PRIVATE KEY-----\nkeybody\n-----END RSA PRIVATE KEY----- y").includes("keybody"),
+  );
+  assert.ok(!mask.mask("-----BEGIN ENCRYPTED PRIVATE KEY-----\nkeybody\n").includes("keybody"));
 });

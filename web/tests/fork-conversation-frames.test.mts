@@ -1528,18 +1528,32 @@ test("the conversation is one 720 px column, and a bot's reply is plain 14 px te
   assert.match(block(".chat-view .chat-messages"), /max-width: 752px/, "720 px of messages and the 16 px gutters");
   assert.match(block(".chat-view .composer-content"), /max-width: 720px/);
   const reply = block('.kin-conv .kin-turn [data-message-body="markdown"] > .bubble');
-  for (const rule of [
-    /box-shadow: none/,
-    /max-width: none/,
-    /font-size: 14px/,
-    /line-height: 22px/,
-    /background: transparent/,
-  ])
+  for (const rule of [/box-shadow: none/, /font-size: 14px/, /line-height: 22px/, /background: transparent/])
     assert.match(reply, rule, `the reply clears ${rule}`);
   assert.match(
     block('.kin-conv .bubble[data-message-body="plain"] {'),
     /max-width: 460px/,
     "the person's bubble is the boards' 460 px",
+  );
+});
+
+test("a reply is capped at its column, so one unbroken link wraps and wide code and tables scroll inside (#188)", async () => {
+  // The reply sits in an items-start column and sizes to fit-content: "max-width: none" let one long link widen it,
+  // its code blocks and tables to the link's length, past the screen edge.
+  const reply = block('.kin-conv .kin-turn [data-message-body="markdown"] > .bubble');
+  assert.match(reply, /max-width: 100%/);
+  assert.doesNotMatch(reply, /max-width: none/);
+  const mobile = await readFile(new URL("../src/mobile-chat.css", import.meta.url), "utf8");
+  assert.match(
+    mobile,
+    /\.chat-view \.bubble,\s*\.chat-attachment \{\s*overflow-wrap: anywhere;/,
+    "prose and links break anywhere",
+  );
+  const scroll = mobile.slice(mobile.indexOf(".chat-view .md :where(pre, .md-table-scroll) {"));
+  assert.match(
+    scroll.slice(0, scroll.indexOf("}")),
+    /max-inline-size: 100%;[\s\S]*overflow-x: auto;/,
+    "code and tables scroll within the block",
   );
 });
 

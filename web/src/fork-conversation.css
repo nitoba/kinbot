@@ -264,7 +264,9 @@
   color: var(--fg) !important;
 }
 /* The bot's reply is text, not a box: Kinbot's ring (kinbot.css), its 560 px cap (index.css) and its 15 px type are
- * cleared too, so it runs the width of the 720 px column in the boards' 14 px / 22 px. A room's messages (.kin-room-msg,
+ * cleared too, so it runs the width of the 720 px column in the boards' 14 px / 22 px. The cap becomes the column
+ * (100 %), not none: the reply sits in an items-start column, so without it one unbroken link widens the reply, and
+ * its code blocks and tables, past the screen (#188). A room's messages (.kin-room-msg,
  * the person's and the bots') read the same. Four classes outrank kinbot.css's `.chat-view .md.bubble` whatever the
  * load order. */
 .kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
@@ -273,7 +275,7 @@
   background: transparent;
   border-radius: 0;
   box-shadow: none;
-  max-width: none;
+  max-width: 100%;
   padding-inline: 0;
   font-size: 14px;
   line-height: 22px;

@@ -12,6 +12,7 @@
  * competes with the words. */
 .md-body[style*="--streamdown-caret"] > :last-child::after {
   color: var(--fg-faint);
+  content: var(--streamdown-caret) / ""; /* a screen reader skips the caret */
 }
 
 @media (prefers-reduced-motion: no-preference) {

@@ -25,7 +25,7 @@ import { workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
 import { fileGlyphKind, fileTypeLabel, messageFileLinks, soloFileLinkParagraph, soloMarkdownLink, aboutFilePrompt } from "../lib/fileCards";
 import { FileCard as DocumentCard } from "./FileCard";
 import { MessageFileStack } from "./MessageFileStack";
-import { RichMarkdown } from "./RichMarkdown";
+import { RichMarkdown, textOfNode } from "./RichMarkdown";
 import { BoardItemChip } from "./BoardItemChip";
 import { parseItemLink } from "../lib/projects";
 import { ChatMessageActions } from "./ChatMessageActions";
@@ -51,7 +51,7 @@ import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
 import { parseThreadLink } from "../lib/botMessages";
-import { useLocalCalendar } from "../lib/messageTime";
+import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
 import { MemoryChips } from "./fork/MemoryChips"; // fork (#66)
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
 import { sameEntry } from "../lib/sameEntry";
@@ -198,6 +198,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
   const timeZone = useLocalCalendar();
+  const calendar = localCalendarKey();
   const entries = useMemo(() => buildEntries(items, { bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle }), [items, bot, botsByThread, threadTitle, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, timeZone]);
   useReadAloud({ threadId, entries, label: identity.name, live: !!data && data.stale !== true && !embedded && !archived }); // fork (#75): read new replies aloud; remember the replies' words for dictation
   const activeRun = runs.filter(run => isActiveRun(run) && run.status !== "queued").sort((a, b) => b.ordinal - a.ordinal)[0];
@@ -367,7 +368,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           <WorkLogProvider items={items} runs={runs} entryIds={visibleEntries.map((e) => e.id)} workspaceRoot={bot.workspaceRoot}>{/* fork: the steps and run times the bot's message heads read */}
           {visibleEntries.map((e, i) => e === liveBrowser ? null : (
             <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
-              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
+              <EntryView calendar={calendar} entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
               <RunSteps entryId={e.id} color={identity.color} />{/* fork: the run's steps recorded after this entry */}
               <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />{/* fork (#64): what the turn did, checked */}
               {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />}{/* fork (#66): "Remembered 1 thing · See" under the turn's last answer */}
@@ -381,7 +382,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
           {working && !embedded && !frame.runHasMessage && <LiveWork bot={bot} identity={identity} threadId={threadId} runId={activeRun?.id ?? null} phrase={phrase} />}{/* fork: the timeline builds while the bot has not written yet */}
-          {liveBrowser && <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}><EntryView entry={liveBrowser} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} accent={settings?.accent ?? "bot"} /></div>}{/* fork: the Browser card of a run that has not written yet goes under its steps (#119) */}
+          {liveBrowser && <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}><EntryView calendar={calendar} entry={liveBrowser} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} accent={settings?.accent ?? "bot"} /></div>}{/* fork: the Browser card of a run that has not written yet goes under its steps (#119) */}
           {working && (embedded || frame.runHasMessage) && ( // fork
             <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <ActivityAvatar threadId={threadId} status="working" shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={20} />
@@ -485,13 +486,13 @@ function duration(seconds: number) {
 }
 
 // fork: `identity`, the face and name a bot message wears (BotTurn)
-type EntryRowProps = { entry: Entry; prev?: Entry; bot: Bot; identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> };
+type EntryRowProps = { /** The local day and time zone: the rows show dates and times. */ calendar: string; entry: Entry; prev?: Entry; bot: Bot; identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> };
 
 const EntryView = memo(EntryViewRow, sameEntryRow);
 
 /** A row redraws only when its entry, its neighbour's kind (the spacing) or what it is given changes; a streamed chunk redraws one row. */
 function sameEntryRow(a: EntryRowProps, b: EntryRowProps) {
-  return sameEntry(a.entry, b.entry) && a.prev?.kind === b.prev?.kind && a.bot === b.bot
+  return a.calendar === b.calendar && sameEntry(a.entry, b.entry) && a.prev?.kind === b.prev?.kind && a.bot === b.bot
     && (a.identity === b.identity || (!!a.identity && !!b.identity && a.identity.shape === b.identity.shape && a.identity.color === b.identity.color && a.identity.avatarImage === b.identity.avatarImage && a.identity.name === b.identity.name))
     && a.threadId === b.threadId && a.onOpenFile === b.onOpenFile && a.onReply === b.onReply && a.onCite === b.onCite && a.onJump === b.onJump && a.accent === b.accent && a.onAsk === b.onAsk;
 }
@@ -654,9 +655,9 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
     const host = selectedBot && reference.environmentId ? selectedBot : null;
     if (host && reference.environmentId) {
       const key = threadKey({ environmentId: reference.environmentId, threadId: reference.threadId });
-      return <a className="md-link inline-flex items-baseline gap-1" href={`?environment=${encodeURIComponent(reference.environmentId)}&thread=${encodeURIComponent(reference.threadId)}`} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); selectThread(host, key); } }}>{typeof children === "string" && children.startsWith("t3-thread:") ? "Open thread" : children}<MachineBadge environmentId={reference.environmentId} className="self-center" /></a>;
+      return <a className="md-link inline-flex items-baseline gap-1" href={`?environment=${encodeURIComponent(reference.environmentId)}&thread=${encodeURIComponent(reference.threadId)}`} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); selectThread(host, key); } }}>{textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}<MachineBadge environmentId={reference.environmentId} className="self-center" /></a>;
     }
-    return <a className="md-link" href={reference.environmentId ? threadLink({ kind: "remote", ...reference, environmentId: reference.environmentId, label: "T3 Code" }) : undefined} target="_blank" rel="noreferrer">{typeof children === "string" && children.startsWith("t3-thread:") ? "Open thread" : children}</a>;
+    return <a className="md-link" href={reference.environmentId ? threadLink({ kind: "remote", ...reference, environmentId: reference.environmentId, label: "T3 Code" }) : undefined} target="_blank" rel="noreferrer">{textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}</a>;
   }
   if (href?.startsWith("bot:")) return <>{children}</>;
   const boardItem = href && projectsOn ? parseItemLink(href) : null;
@@ -666,7 +667,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   // Unresolved local paths must never become browser URLs pointing at host files.
   if (!href || (!/^(https?:|mailto:|tel:)/i.test(href) && !href.startsWith("//") && !href.startsWith("#"))) return <>{children}</>;
   if (href && isExecutorUrl(href, executorUrl)) {
-    const label = String(Array.isArray(children) ? children.join("") : (children ?? "")).replace(/^connect\s+/i, "") || "app";
+    const label = textOfNode(children).replace(/^connect\s+/i, "") || "app";
     return <ExecutorConnectCard url={href} name={label} />;
   }
   return (

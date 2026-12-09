@@ -75,7 +75,8 @@ function RichPre(props: ComponentPropsWithoutRef<"pre"> & ExtraProps) {
   return <MarkdownCodeBlock {...props} />;
 }
 
-function textOfNode(node: ReactNode): string {
+/** The plain text a rendered node shows, through the spans the word fade adds. */
+export function textOfNode(node: ReactNode): string {
   if (typeof node === "string" || typeof node === "number") return String(node);
   if (Array.isArray(node)) return node.map(textOfNode).join("");
   if (isValidElement<{ children?: ReactNode }>(node)) return textOfNode(node.props.children);
@@ -202,8 +203,9 @@ const PLAIN = Object.fromEntries(Object.keys(defaultComponents).map((tag) => [ta
 const NO_REHYPE: NonNullable<StreamdownProps["rehypePlugins"]> = [];
 // An unfinished link is its text, and an unfinished image is its Markdown, until the rest arrives.
 const REMEND = { linkMode: "text-only", images: false } as const;
-// Words fade in within the motion rules (DESIGN.md "Interface viva": 120-200 ms, ease-out, opacity only).
-const ANIMATED: AnimateOptions = { animation: "fadeIn", sep: "word", duration: 160, stagger: 24, easing: "ease-out" };
+// The words of one update fade in together (no stagger): a reply that lands in one piece would otherwise leave empty
+// tables and bullets on screen for seconds. Within the motion rules (DESIGN.md "Interface viva": 120-200 ms, ease-out, opacity only).
+const ANIMATED: AnimateOptions = { animation: "fadeIn", sep: "word", duration: 160, stagger: 0, easing: "ease-out" };
 
 const defaultTransform: NonNullable<StreamdownProps["urlTransform"]> = (url) => parseThreadLink(url) || url.startsWith("bot:") ? url : defaultUrlTransform(url);
 
@@ -253,7 +255,10 @@ export function RichMarkdown({ children, bots = [], components, urlTransform, st
   const parts = useShallowStable({ ...PLAIN, table: RichTable, span: RichSpan, ...(components as Components), img: guardImage(components?.img as Parameters<typeof guardImage>[0]), pre: RichPre, code: RichCode });
   return <Streamdown
     skipHtml
-    mode={streaming || streamed.current ? "streaming" : "static"}
+    // A `\[` formula with a blank line in it splits into two blocks in streaming mode, so that reply is drawn again whole.
+    mode={streaming || (streamed.current && !children.includes("\\[")) ? "streaming" : "static"}
+    // Only unfinished text is repaired: in a finished reply a lone `*`, `_` or `<` is what the bot wrote.
+    parseIncompleteMarkdown={streaming}
     isAnimating={streaming}
     animated={streaming ? ANIMATED : false}
     caret={streaming ? "block" : undefined}

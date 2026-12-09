@@ -149,3 +149,28 @@ test("the reply grows chunk by chunk to the same page a one-shot render gives", 
   assert.deepEqual(streamed, blocks());
   assert.equal(streamed.length, 6, "heading, paragraph, table, list, code, last line");
 });
+
+test("a reply that has ended shows exactly what the bot wrote, with nothing repaired", async () => {
+  for (const text of ["Rode em todos os *.ts do projeto", "usa **kwargs aqui", "chama _private agora", "lista [a, b", "use if x <y"]) {
+    await live(text.slice(0, -3));
+    await live(text);
+    await render(text, { streaming: false });
+    assert.equal(document.querySelector(".md-body").textContent, text);
+  }
+});
+
+test("a formula with a blank line in it is whole again once the reply ends", async () => {
+  const text = "Antes \\[\nx^2\n\n+ y\n\\] depois";
+  await live(text);
+  await render(text, { streaming: false });
+  const streamed = html();
+  await act(async () => root.unmount()); document.body.replaceChildren(); host = document.createElement("main"); document.body.append(host); root = createRoot(host);
+  await render(text, {});
+  assert.equal(streamed, html());
+});
+
+test("a reply that lands in one piece is not held back word by word", async () => {
+  await live("palavra ".repeat(400));
+  const delays = [...document.querySelectorAll("[data-sd-animate]")].map((word) => /--sd-delay:\s*(\d+)/.exec(word.getAttribute("style") ?? "")?.[1]).filter((delay) => delay && delay !== "0");
+  assert.equal(delays.length, 0);
+});

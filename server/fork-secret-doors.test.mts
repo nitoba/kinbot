@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { splitSecretMarks } from "../shared/fork-secret-mark.mts";
 import { createMasker } from "./fork-secret-mask.mts";
 import { createBotRoutes } from "./routes/bots.mts";
+import { createMachineRoutes } from "./routes/machines.mts";
 import { createThreadPreviews } from "./thread-meta.mts";
 
 const PASSWORD = "Tr0ub4dor&3-bank";
@@ -76,6 +77,53 @@ test("the Memory tab reads a file and a note with the secret a bot wrote in them
     const note = await (await fetch(`${base}/api/bots/atlas/memory/notes/bank.md`)).text();
     assert.ok(!note.includes(PASSWORD));
     assert.ok(marked(JSON.parse(note).text));
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("a linked thread's items are masked in the live stream and in the read", async () => {
+  const mask = masker();
+  const item = {
+    kind: "snapshot",
+    snapshot: { visibleTurnItems: [{ item: { type: "assistant_message", text: `typed ${PASSWORD}\n${TOKEN}` } }] },
+  };
+  const routes = createMachineRoutes({
+    maskValue: mask.maskValue,
+    machineFor: async () => ({ route: "direct", status: "online", label: "nitoba-server" }),
+    readLinkedThread: async () => ({
+      items: [{ type: "assistant_message", text: `read ${PASSWORD} and ${TOKEN}` }],
+      position: 3,
+    }),
+    streamLinkedThread: async (_environmentId: string, _threadId: string, onItem: (value: unknown) => void) => {
+      setTimeout(() => onItem(item), 20);
+      return { cancel() {}, done: new Promise<void>(() => {}) };
+    },
+    events: {},
+    send: (res: http.ServerResponse, status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    },
+  } as never);
+  const server = http.createServer((req, res) => void routes.handle(req, res, new URL(req.url!, "http://x")));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/machines/env-1/threads/thread-1`;
+  try {
+    const read = await (await fetch(base)).text();
+    assert.ok(!read.includes(PASSWORD) && !read.includes(TOKEN), "the read");
+    assert.ok(marked(JSON.parse(read).read.items[0].text));
+    assert.equal(JSON.parse(read).read.position, 3);
+    const response = await fetch(`${base}/stream`);
+    const reader = response.body!.getReader();
+    let text = "";
+    while (!text.includes("event: item")) text += new TextDecoder().decode((await reader.read()).value);
+    while (!text.includes("\n\n", text.indexOf("event: item")))
+      text += new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    assert.ok(text.includes("event: item"));
+    assert.ok(!text.includes(PASSWORD) && !text.includes(TOKEN), "the stream");
+    assert.ok(marked(text.slice(text.indexOf("event: item"))));
   } finally {
     server.close();
     server.closeAllConnections();

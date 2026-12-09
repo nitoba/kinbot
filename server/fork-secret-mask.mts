@@ -29,14 +29,20 @@ export function maskableValue(value: string): boolean {
   return /[^A-Za-z]/u.test(value);
 }
 
-/** A matcher for the known values; one of 6 or 7 characters only where no word character touches it ("secret1" is not inside "mysecret10"). */
-const matcher = (values: string[]) =>
+/**
+ * A matcher for the known values. `bounded`: one of 6 or 7 characters only where no word character touches it ("secret1" is not inside
+ * "mysecret10"). The raw-frame prefilter is not bounded: in raw JSON a newline is the two characters `\n`, so the character before a
+ * value is a letter there; the boundary is asked of the decoded string.
+ */
+const matcher = (values: string[], bounded: boolean) =>
   values.length
     ? new RegExp(
         values
           .toSorted((a, b) => b.length - a.length)
           .map((value) =>
-            value.length < 8 ? `(?<![\\p{L}\\p{N}_])${escapeRegex(value)}(?![\\p{L}\\p{N}_])` : escapeRegex(value),
+            bounded && value.length < 8
+              ? `(?<![\\p{L}\\p{N}_])${escapeRegex(value)}(?![\\p{L}\\p{N}_])`
+              : escapeRegex(value),
           )
           .join("|"),
         "gu",
@@ -97,9 +103,9 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   /** The values the gateway keeps secret now: every call replaces the list. */
   function setKnown(values: Iterable<string>) {
     known = [...new Set([...values].filter(maskableValue))];
-    knownText = matcher(known);
+    knownText = matcher(known, true);
     // A raw frame holds the value as JSON writes it, so that form is looked for too (a quote or a backslash in a password).
-    knownRaw = matcher([...new Set(known.flatMap((value) => [value, jsonForm(value)]))]);
+    knownRaw = matcher([...new Set(known.flatMap((value) => [value, jsonForm(value)]))], false);
     knownTextTest = knownText && new RegExp(knownText.source, "u");
     knownRawTest = knownRaw && new RegExp(knownRaw.source, "u");
     for (const value of known) remember(value);

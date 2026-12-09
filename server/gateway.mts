@@ -2497,6 +2497,7 @@ const tailscaleServiceRoutes = createTailscaleServiceRoutes({
 });
 let cachedMachineRoutes: ReturnType<typeof createMachineRoutes> | null = null;
 const machineRoutes = () => (cachedMachineRoutes ??= createMachineRoutes({
+  maskValue: masker.maskValue, // fork (#67): a linked thread's items, streamed and read
   machines,
   machineFor,
   readLinkedThread,

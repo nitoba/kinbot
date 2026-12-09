@@ -5,43 +5,45 @@
 /** A PEM private key's header; the mask also takes everything up to its footer (`PRIVATE_KEY_BLOCK`). */
 const PRIVATE_KEY = String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----`;
 
-/**
- * A token starts where no word character comes before it, so a token after `/`, `@`, `=`, `+`, `-` or a quote is found
- * (`https://ghp_…@github.com`, `/callback/eyJ…`) and one in the middle of a word or of a base64 run is not. It is also what keeps the
- * scan linear: a run of token characters is not tried from every position inside it (`"eyJeyJeyJ…"`, `"sk-sk-sk-…"`).
- */
-const START = String.raw`(?<![A-Za-z0-9_])`;
 /** What a token is made of. Every quantifier below is bounded, so no input can make the matcher run for long. */
 const TOKEN = String.raw`[A-Za-z0-9_-]`;
 
 /**
- * Token shapes, all case-sensitive (the real ones are): GitHub, AWS, Slack, OpenAI-style keys (mixed case with a digit, so
- * `sk-learn-pipeline-transformer-mixin` is a name and not a key), a JWT (its header is letters and digits, which is what stops it from
- * being tried inside `eyJ-eyJ-…`), and a `Bearer` value that has a digit in it (so `Bearer authentication_middleware_component` is a
- * sentence). Not covered, and written in docs/design/ISOLATION.md: lowercase-hex `sk-` keys, bare AWS secret keys, a JWT whose header
- * has `-` or `_`.
+ * Token shapes, all case-sensitive (the real ones are). **Nothing is asked of what comes before a token**: every round of review found
+ * another character that hid one (the `n` of a literal `\n` inside a decoded string, the `m` of an ANSI colour, the `F` of `%2F`, a
+ * word such as `MY_`). A shape is told from prose by its prefix, its length and its structure instead:
+ * - GitHub (`ghp_`…), `github_pat_`, Slack (`xoxb-`…, `xapp-`), AWS (`AKIA`/`ASIA` and exactly 16 capitals or digits, then no letter or
+ *   digit), and the OpenAI/Anthropic families with their prefix (`sk-proj-`, `sk-svcacct-`, `sk-admin-`, `sk-ant-`);
+ * - a legacy OpenAI key: `sk-` and exactly 48 letters and digits, then none (so `sk-learn-pipeline-transformer-mixin` is a name);
+ * - a JWT: `eyJ…` `.` `eyJ…` `.` signature. Its header may not hold another `eyJ`, which is what lets every start fail in one step
+ *   (`"eyJ".repeat(n)` stays linear), and the payload is JSON, which is base64 for `{"`, so it starts `eyJ` too;
+ * - a `Bearer` value that has a digit in it (so `Bearer authentication_middleware_component` is a sentence).
+ * Not covered, and written in docs/design/ISOLATION.md: lowercase-hex `sk-` keys, bare AWS secret keys, a JWT whose payload doesn't
+ * start `eyJ`, and a prefix written with `\u` escapes that nothing can produce today.
  */
 const TOKEN_SHAPES = [
-  String.raw`gh[pousr]_${TOKEN}{20,2048}`,
+  String.raw`gh[pousr]_[A-Za-z0-9]{36,255}`,
   String.raw`github_pat_${TOKEN}{20,2048}`,
   String.raw`AKIA[0-9A-Z]{16}(?![A-Za-z0-9])`,
   String.raw`ASIA[0-9A-Z]{16}(?![A-Za-z0-9])`,
-  String.raw`xox[baprs]-[A-Za-z0-9-]{10,2048}`,
+  String.raw`xox[abposr]-[A-Za-z0-9-]{10,2048}`,
   String.raw`xapp-[0-9]-[A-Za-z0-9-]{10,2048}`,
-  String.raw`sk-(?=${TOKEN}{0,64}\d)(?=${TOKEN}{0,64}[A-Z])${TOKEN}{20,2048}`,
-  String.raw`eyJ[A-Za-z0-9]{8,4096}\.${TOKEN}{8,4096}\.${TOKEN}{8,4096}`,
+  String.raw`sk-(?:proj|svcacct|admin|ant)-${TOKEN}{20,2048}`,
+  String.raw`sk-[A-Za-z0-9]{48}(?![A-Za-z0-9_-])`,
+  String.raw`eyJ(?:(?!eyJ)${TOKEN}){8,512}\.eyJ${TOKEN}{8,4096}\.${TOKEN}{8,4096}`,
   String.raw`Bearer[ \t]{1,16}(?=[A-Za-z0-9._~+/-]{0,200}\d)[A-Za-z0-9._~+/-]{20,2048}`,
 ];
 
 /**
- * What a frame or a page must hold before it is read for secrets: the beginnings of the shapes above, as plain text. A cheap test and
- * nothing more: JSON writes a newline as `\n`, which hides the start of a token that follows it, so the real check runs on the
- * decoded strings (`createMasker`), never on the raw text.
+ * What a frame or a page must hold before it is read for secrets: the beginnings of the shapes above, as plain text, and a `\u00`
+ * escape of a printable character (JSON writes none today; a decoded string would show it). A cheap test and nothing more: JSON writes
+ * a newline as `\n`, so the real check runs on the decoded strings (`createMasker`), never on the raw text.
  */
-export const SHAPE_PREFILTER = /gh[pousr]_|github_pat_|AKIA|ASIA|xox[baprs]-|xapp-|sk-|eyJ|Bearer|-----BEGIN/u;
+export const SHAPE_PREFILTER =
+  /gh[pousr]_|github_pat_|AKIA|ASIA|xox[abposr]-|xapp-|sk-|eyJ|Bearer|-----BEGIN|\\u00[2-7]/u;
 
 /** The source every matcher below is built from. */
-export const SECRET_SHAPE_SOURCE = `${PRIVATE_KEY}|${START}(?:${TOKEN_SHAPES.join("|")})`;
+export const SECRET_SHAPE_SOURCE = `${PRIVATE_KEY}|(?:${TOKEN_SHAPES.join("|")})`;
 
 /** A private key block as text: header, body and footer (or the rest of the text when the footer was cut off). */
 export const PRIVATE_KEY_BLOCK_SOURCE = String.raw`-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|$)`;

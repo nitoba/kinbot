@@ -272,46 +272,51 @@ const ms = (run: () => unknown) => {
   return best;
 };
 
-test("adversarial input of 256 KB is scanned in well under 100 ms, by mask, maskJsonText and the Memory filter", () => {
-  const SIZE = 256 * 1024;
-  const repeat = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length)).slice(0, SIZE);
-  const inputs: Record<string, string> = {
-    "eyJ- repeated": repeat("eyJ-"),
-    "eyJ.. repeated": repeat("eyJaaaaaaaa."),
-    "eyJeyJ repeated": repeat("eyJ"),
-    "-eyJ- repeated": repeat("-eyJaaaaaaaa"),
-    "sk-sk- repeated": repeat("sk-sk-"),
-    "JSON newlines between prefixes": repeat("sk-\\neyJ\\nBearer\\n"),
-    "eyJ two segments, no third": repeat("eyJaaaaaaaa.bbbbbbbbb.") + "x",
-    "one long eyJ run": "eyJ" + "a".repeat(SIZE),
-    "sk- repeated": repeat("sk-"),
-    "sk- with spaces": repeat("sk- "),
-    "ghp_ repeated": repeat("ghp_"),
-    "github_pat_ repeated": repeat("github_pat_"),
-    "xoxb- repeated": repeat("xoxb-"),
-    "AKIA repeated": repeat("AKIA"),
-    "Bearer + spaces": repeat("Bearer" + " ".repeat(40)),
-    "Bearer repeated": repeat("Bearer "),
-    "Bearer long no digit": "Bearer " + "a".repeat(SIZE),
-    "BEGIN headers, no key": repeat("-----BEGIN A A A A A A "),
-    "BEGIN PRIVATE KEY repeated": repeat("-----BEGIN PRIVATE KEY-----\n"),
-    "known-secret prefix repeated": repeat("Vault-pass-"),
-    escapes: repeat('\\"\\\\'),
-  };
-  const mask = createMasker();
-  mask.setKnown(Array.from({ length: 400 }, (_, i) => `Vault-pass-${i}-xYz!${"q".repeat(i % 7)}`));
-  for (const [name, text] of Object.entries(inputs)) {
-    const json = JSON.stringify({ text });
-    for (const [what, run] of [
-      ["mask", () => mask.mask(text)],
-      ["maskJsonText", () => mask.maskJsonText(json)],
-      ["memoryTextError", () => memoryTextError(text)],
-    ] as const) {
-      const took = ms(run);
-      assert.ok(took < 100, `${what} on "${name}" took ${took.toFixed(0)} ms`);
+for (const SIZE of [256 * 1024, 1024 * 1024])
+  test(`adversarial input of ${SIZE / 1024} KB is scanned in well under 100 ms, by mask, maskJsonText and the Memory filter`, () => {
+    const repeat = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length)).slice(0, SIZE);
+    const inputs: Record<string, string> = {
+      "eyJ- repeated": repeat("eyJ-"),
+      "eyJ.. repeated": repeat("eyJaaaaaaaa."),
+      "eyJeyJ repeated": repeat("eyJ"),
+      "eyJ header, then eyJ run": "eyJaaaaaaaa." + "eyJ".repeat(SIZE / 3),
+      "eyJ.eyJ repeated": repeat("eyJaaaaaaaa.eyJ"),
+      "ghp_ short runs": repeat("ghp_abc "),
+      "AKIA with 17 capitals": repeat("AKIAABCDEFGHIJKLMNOPQ"),
+      "u00 escapes": repeat("\\u0067"),
+      "-eyJ- repeated": repeat("-eyJaaaaaaaa"),
+      "sk-sk- repeated": repeat("sk-sk-"),
+      "JSON newlines between prefixes": repeat("sk-\\neyJ\\nBearer\\n"),
+      "eyJ two segments, no third": repeat("eyJaaaaaaaa.bbbbbbbbb.") + "x",
+      "one long eyJ run": "eyJ" + "a".repeat(SIZE),
+      "sk- repeated": repeat("sk-"),
+      "sk- with spaces": repeat("sk- "),
+      "ghp_ repeated": repeat("ghp_"),
+      "github_pat_ repeated": repeat("github_pat_"),
+      "xoxb- repeated": repeat("xoxb-"),
+      "AKIA repeated": repeat("AKIA"),
+      "Bearer + spaces": repeat("Bearer" + " ".repeat(40)),
+      "Bearer repeated": repeat("Bearer "),
+      "Bearer long no digit": "Bearer " + "a".repeat(SIZE),
+      "BEGIN headers, no key": repeat("-----BEGIN A A A A A A "),
+      "BEGIN PRIVATE KEY repeated": repeat("-----BEGIN PRIVATE KEY-----\n"),
+      "known-secret prefix repeated": repeat("Vault-pass-"),
+      escapes: repeat('\\"\\\\'),
+    };
+    const mask = createMasker();
+    mask.setKnown(Array.from({ length: 400 }, (_, i) => `Vault-pass-${i}-xYz!${"q".repeat(i % 7)}`));
+    for (const [name, text] of Object.entries(inputs)) {
+      const json = JSON.stringify({ text });
+      for (const [what, run] of [
+        ["mask", () => mask.mask(text)],
+        ["maskJsonText", () => mask.maskJsonText(json)],
+        ["memoryTextError", () => memoryTextError(text)],
+      ] as const) {
+        const took = ms(run);
+        assert.ok(took < 100, `${what} on "${name}" took ${took.toFixed(0)} ms`);
+      }
     }
-  }
-});
+  });
 
 test("names and sentences that only look like a credential are left alone", () => {
   const mask = createMasker();
@@ -326,15 +331,22 @@ test("names and sentences that only look like a credential are left alone", () =
     assert.equal(mask.mask(plain), plain, plain);
     assert.equal(memoryTextError(plain), null, plain);
   }
-  // Base64 images are not read as credentials: a run of the alphabet has no start in the middle of it.
+  // Standard base64 images are not read as credentials: none of the shapes can be written in its alphabet (they need `_`, `-` or `.`).
   const png = Buffer.from(Array.from({ length: 60_000 }, (_, i) => (i * 2654435761) % 251)).toString("base64");
   assert.equal(mask.mask(`data:image/png;base64,${png}`), `data:image/png;base64,${png}`);
+  let seed = 12345;
+  const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) & 255;
+  for (let image = 0; image < 100; image++) {
+    const base64 = Buffer.from(Array.from({ length: 30_000 }, random)).toString("base64");
+    assert.equal(mask.mask(base64), base64, `image ${image}`);
+    assert.equal(mask.maskJsonText(JSON.stringify({ image: base64 })), JSON.stringify({ image: base64 }));
+  }
   // And the real ones still are.
   for (const secret of [
     "AKIAABCDEFGHIJKLMNOP",
     "sk-proj-AbC123AbC123AbC123AbC123",
     "Bearer abcdef0123456789abcdef",
-    `ghp_${"a1".repeat(12)}`,
+    `ghp_${"a1".repeat(18)}`,
   ]) {
     assert.notEqual(mask.mask(`x ${secret} y`), `x ${secret} y`, secret);
   }
@@ -382,6 +394,9 @@ const TOKENS: Record<string, string> = {
   ghp: `ghp_${"a1B2".repeat(9)}`,
   github_pat: `github_pat_${"a1B2c3".repeat(8)}`,
   "sk-proj": `sk-proj-${"AbC123".repeat(8)}`,
+  "sk-svcacct": `sk-svcacct-${"AbC123".repeat(8)}`,
+  "sk-legacy": `sk-${"aB3dE6gH9jK2".repeat(4)}`,
+  xoxa: "xoxa-1234567890-abcdefghij",
   "sk-ant": `sk-ant-api03-${"AbC123-_".repeat(8)}`,
   AKIA: "AKIAABCDEFGHIJKLMNOP",
   ASIA: "ASIAABCDEFGHIJKLMNOP",
@@ -392,30 +407,40 @@ const TOKENS: Record<string, string> = {
   Bearer: `Bearer ${"abcdef0123456789".repeat(2)}`,
 };
 
-test("a token after a newline, a tab, a carriage return or a quote inside a JSON frame is masked on the socket and in a history page", () => {
+/** What can come before a token: whatever the transport wrote there (JSON escapes, a literal backslash-n of nested JSON, colour codes, URL encoding, a word). */
+const BEFORE: Record<string, string> = {
+  "a newline": "line one\n",
+  "a tab": "col\t",
+  "a carriage return": "a\r",
+  "a quote": 'said "',
+  "a literal backslash-n": "a\\n",
+  "a literal backslash-t": "a\\t",
+  "an ANSI colour": "\u001b[32m",
+  "ANSI bold red and erase": "\u001b[01;31m\u001b[K",
+  "%2F": "https%3A%2F%2Fx.test%2F",
+  MY_: "MY_",
+  id9: "id9",
+};
+
+test("a token after anything is masked by mask, on the T3 frame, in a history page and in nested tool output, and the Memory tab refuses it", () => {
   const mask = createMasker();
   for (const [name, token] of Object.entries(TOKENS)) {
-    for (const [label, before] of [
-      ["\n", "line one\n"],
-      ["\t", "col\t"],
-      ["\r", "a\r"],
-      ['"', 'said "'],
-      ["\r\n", "a\r\n"],
-    ] as const) {
+    for (const [what, before] of Object.entries(BEFORE)) {
+      const text = `${before}${token} and more`;
+      const where = `${name} after ${what}`;
+      assert.ok(!mask.mask(text).includes(token), `${where}: mask`);
+      assert.notEqual(memoryTextError(text), null, `${where}: the Memory tab`);
       const frame = JSON.stringify({
         _tag: "Chunk",
-        values: [
-          { kind: "event", event: { payload: { type: "assistant_message", text: `${before}${token}" and more` } } },
-        ],
+        values: [{ kind: "event", event: { payload: { type: "assistant_message", text } } }],
       });
-      assert.ok(frame.includes("\\"), `${name} after ${label}: the frame carries the escape, not the character`);
-      const out = mask.maskJsonText(frame);
-      assert.ok(!out.includes(token), `${name} after ${label} reached the page`);
-      assert.ok(
-        !mask.maskBody(Buffer.from(frame)).toString().includes(token),
-        `${name} after ${label} reached the page in a history body`,
-      );
-      assert.notEqual(out, frame);
+      assert.ok(!mask.maskJsonText(frame).includes(token), `${where}: frame`);
+      assert.ok(!mask.maskBody(Buffer.from(frame)).toString().includes(token), `${where}: history body`);
+      // A tool result that is itself JSON text: its newline is a backslash and an n in the decoded string.
+      const nested = JSON.stringify({
+        exit: { value: { turnItems: [{ type: "command_execution", output: JSON.stringify({ stdout: text }) }] } },
+      });
+      assert.ok(!mask.maskJsonText(nested).includes(token), `${where}: nested JSON`);
     }
   }
 });
@@ -486,4 +511,26 @@ test("the person's own message keeps its text only where T3 puts messages; a cop
     { exit: { value: { turnItems: [{ ...owner, senderThreadId: "t" }] } } },
   ])
     assert.ok(!mask.maskJsonText(JSON.stringify(body)).includes(PASSWORD));
+});
+
+test("a known value of 6 or 7 characters is found after a newline or a tab: the prefilter has no boundary, the decoded string does", () => {
+  const mask = createMasker();
+  mask.setKnown(["hunt3r", "hunt3r1"]);
+  for (const before of ["line\n", "col\t", "a\r\n", " ", "(", '"']) {
+    const frame = JSON.stringify({
+      exit: { value: { turnItems: [{ type: "assistant_message", text: `${before}hunt3r and hunt3r1` }] } },
+    });
+    const out = mask.maskJsonText(frame);
+    assert.ok(!out.includes("hunt3r"), JSON.stringify(before));
+    assert.notEqual(out, frame);
+  }
+  // Inside a word it still isn't taken (6 and 7 characters only).
+  const inside = JSON.stringify({ text: "xhunt3ry" });
+  assert.equal(mask.maskJsonText(inside), inside);
+});
+
+test("a prefix written with \\u escapes is decoded and masked when the frame holds one", () => {
+  const mask = createMasker();
+  const frame = `{"text":"\\u0067hp_${"a1".repeat(18)}"}`;
+  assert.ok(!mask.maskJsonText(frame).includes("a1a1a1"));
 });

@@ -10,6 +10,7 @@ import path from "node:path";
 import { constants } from "node:fs";
 import { writeInside } from "./fork-safe-write.mts"; // fork
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { hasSecretShape } from "./fork-secret-shapes.mts"; // fork (#67)
 
 /** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
 export const MEMORY_LIMITS = Object.freeze({
@@ -56,7 +57,7 @@ function normalizeText(value: string): string {
 /** Reject recognizable unsafe content at the gateway's Memory tab write boundary. */
 export function memoryTextError(value: string): string | null {
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value)) return "Memory contains control or bidirectional formatting characters.";
-  if (/-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----|\b(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|sk-(?:proj-)?[A-Za-z0-9_-]{20,}|eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._~+\/-]{20,})/iu.test(value)) return "Memory contains a possible secret. Store secrets in the Vault.";
+  if (hasSecretShape(value)) return "Memory contains a possible secret. Store secrets in the Vault."; // fork (#67): the shapes are shared with the chat mask
   if (/\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|rules|prompts)\b|\b(?:override|reveal)\s+(?:the\s+)?(?:system|developer)\s+(?:instructions|prompt)\b/iu.test(value)) return "Memory contains a possible instruction override.";
   return null;
 }

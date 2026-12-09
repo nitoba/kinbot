@@ -20,6 +20,7 @@ import {
 import fs from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import type { HiddenGroupId } from "../shared/fork-access-view.mts";
 import { keysRootOf } from "./fork-app-keys.mts";
 import { findBinary } from "./fork-binaries.mts";
 import { GUARDED_T3_TOOLS } from "./fork-isolation-guard.mts";
@@ -167,7 +168,15 @@ export type IsolationPlan = {
   botWorktreeRoots: string[];
   /** fork (#116 review, round 2): the user's home folder, which no listed worktree may hold. */
   home: string;
+  /**
+   * fork (#67): everything a bot's session can't read, sorted into the groups the Access tab shows, by `hiddenGroups`. Derived from
+   * the lists above, so a path added to one of them lands in a group by itself (a test checks that every one does).
+   */
+  hiddenGroups: HiddenGroup[];
 };
+
+export type { HiddenGroupId };
+export type HiddenGroup = { id: HiddenGroupId; paths: string[] };
 
 /**
  * Files in a bot's folder that start a process outside Claude's sandbox when the next session opens: a stdio server in
@@ -231,8 +240,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     // The user bus starts units outside the wrapper (`systemd-run --user`), so a bot that reaches it leaves.
     ...(p.runtimeDir ? [path.join(p.runtimeDir, "bus")] : []),
   ];
+  const browsers = browserProfiles(p.home, configDir);
   const hideDirs = [
-    ...browserProfiles(p.home, configDir),
+    ...browsers,
     ...["bot-secrets", "profiles"].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     path.join(appDir, "machines"),
     // The database copies an update takes: they hold everything the database does, and a bot has no use for them. `runtime/` is
@@ -294,6 +304,16 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const writableDirs = [path.join(userdata, "attachments")];
   // The gateway makes these when it starts (the keys' folder too); the vault key is made on first use, so it isn't here.
   const required = [p.kinbotHome, secrets, p.botsRoot, appDir, keysRoot, userdata];
+  const botHideDirs = p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {});
+  const botHideFiles = ["statev2.sqlite", "state.sqlite"].flatMap((db) =>
+    ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(userdata, db + suffix)),
+  );
+  const botPrivateDirs = [
+    ...["logs", "providers", "browser-artifacts"].map((name) => path.join(userdata, name)),
+    path.join(p.home, ".codex"),
+  ];
+  const botEmptyDirs = [userdata, path.join(p.home, ".codex")];
+  const botTranscripts = path.join(claudeDir, "projects");
   return {
     hideFiles,
     hideDirs,
@@ -312,26 +332,90 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     required,
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
-    botHideDirs: p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {}),
-    botHideFiles: ["statev2.sqlite", "state.sqlite"].flatMap((db) =>
-      ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(userdata, db + suffix)),
-    ),
-    botPrivateDirs: [
-      ...["logs", "providers", "browser-artifacts"].map((name) => path.join(userdata, name)),
-      path.join(p.home, ".codex"),
-    ],
-    botEmptyDirs: [userdata, path.join(p.home, ".codex")],
+    botHideDirs,
+    botHideFiles,
+    botPrivateDirs,
+    botEmptyDirs,
     botKeepDirs: [
       { dir: path.join(userdata, "attachments"), writable: true },
       { dir: path.join(userdata, "secrets", "files"), writable: false },
     ],
-    botTranscripts: path.join(claudeDir, "projects"),
+    botTranscripts,
     userSettings: path.join(claudeDir, "settings.json"),
     botUserSettings: path.join(p.kinbotHome, "bin", BOT_SETTINGS_NAME),
     botWorktrees: path.join(p.kinbotHome, "bin", BOT_WORKTREES_NAME),
     botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
     home: p.home,
+    hiddenGroups: hiddenGroups({
+      home: p.home,
+      userdata,
+      browsers,
+      botsRoot: p.botsRoot,
+      runtimeDir: p.runtimeDir,
+      files: [...hideFiles, ...botHideFiles],
+      dirs: [...hideDirs, ...hideChildFiles, ...botHideDirs, ...botPrivateDirs, ...botEmptyDirs, botTranscripts],
+      ownerMemory: botHideDirs,
+      transcripts: botTranscripts,
+    }),
   };
+}
+
+const within = (root: string, file: string) => file === root || file.startsWith(root + path.sep);
+
+/**
+ * fork (#67): the paths a bot's session can't read, in the groups the Access tab names. A path goes to the first group that claims
+ * it; one nothing claims is Kinbot's own (its keys, tokens, settings and the database copies), which is most of them. The other
+ * bots' tokens and Git history are patterns (`<botsRoot>/*\/.mcp.json`): the wrapper hides them in each bot's folder it finds.
+ */
+function hiddenGroups({
+  home,
+  userdata,
+  browsers,
+  botsRoot,
+  runtimeDir,
+  files,
+  dirs,
+  ownerMemory,
+  transcripts,
+}: {
+  home: string;
+  transcripts: string;
+  userdata: string;
+  browsers: string[];
+  botsRoot: string;
+  runtimeDir?: string;
+  files: string[];
+  dirs: string[];
+  ownerMemory: string[];
+}): HiddenGroup[] {
+  const codex = path.join(home, ".codex");
+  const groupOf = (file: string): HiddenGroupId => {
+    if (browsers.some((root) => within(root, file))) return "browsers";
+    if (ownerMemory.some((root) => within(root, file))) return "owner-memory";
+    if (within(codex, file) || within(transcripts, file)) return "history";
+    if (within(userdata, file)) return "t3-data";
+    if (runtimeDir && within(runtimeDir, file)) return "session";
+    return "kinbot-keys";
+  };
+  const groups = new Map<HiddenGroupId, string[]>();
+  for (const file of new Set([...files, ...dirs])) {
+    const id = groupOf(file);
+    groups.set(id, [...(groups.get(id) ?? []), file]);
+  }
+  groups.set(
+    "other-bots",
+    [...BOT_LOCKED_FILES, ...BOT_SECRET_FILES, ".git"].map((name) => path.join(botsRoot, "*", name)),
+  );
+  const ORDER: HiddenGroupId[] = [
+    "kinbot-keys",
+    "t3-data",
+    "other-bots",
+    "browsers",
+    "history",
+    "owner-memory",
+    "session",
+  ];
+  return ORDER.flatMap((id) => (groups.has(id) ? [{ id, paths: groups.get(id)! }] : []));
 }
 
 const isInside = (parent: string, child: string) => child.startsWith(parent + path.sep);
@@ -517,6 +601,7 @@ export function renderWrapper({
     botWorktrees: canonicalPath(plan.botWorktrees),
     botWorktreeRoots: real(plan.botWorktreeRoots),
     home: canonicalPath(plan.home),
+    hiddenGroups: plan.hiddenGroups, // fork (#67): for the Access tab; the wrapper doesn't read it
   };
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [

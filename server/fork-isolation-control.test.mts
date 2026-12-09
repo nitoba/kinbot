@@ -636,3 +636,20 @@ test("with the switch off there is nothing to move", async (t) => {
   assert.equal(await s.make(t3).relocate(), "nothing");
   assert.equal(t3.calls.length, 0);
 });
+
+test("#67: the switch remembers when it went on, keeps that while it stays on, and forgets it when it goes off", async (t) => {
+  const { make } = setup(t);
+  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" } });
+  const isolation = make(t3);
+  assert.equal(isolation.since(), null, "off: no count");
+  await isolation.enable();
+  const first = isolation.since();
+  assert.ok(first && Number.isFinite(Date.parse(first)) && Date.now() - Date.parse(first) < 5_000);
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await isolation.enable();
+  assert.equal(isolation.since(), first, "turning it on again keeps the first time");
+  await isolation.disable();
+  assert.equal(isolation.since(), null);
+  await isolation.enable();
+  assert.notEqual(isolation.since(), first, "a new run starts a new count");
+});

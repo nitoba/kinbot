@@ -312,6 +312,10 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     async list() {
       return (await load()).map(redact);
     },
+    /** fork (#67): every saved password, for the gateway's mask only (`fork-secret-mask.mts`): they never go to a page or a bot from here. */
+    async secretValues(): Promise<string[]> {
+      return (await load()).flatMap((item) => (typeof item.password === "string" && item.password ? [item.password] : []));
+    },
     /** The full item; the password only with reveal. */
     async get(id: string, { reveal = false }: { reveal?: boolean } = {}): Promise<VaultItem | null> {
       const item = await find(id);

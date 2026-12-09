@@ -16,6 +16,7 @@ import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerRespon
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
+import { inspect } from "node:util"; // fork (#67)
 import { promises as fs, existsSync, readFileSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
@@ -135,6 +136,9 @@ import { createPreviewBroker } from "./preview-broker.mts";
 import { createPreviewGate, createStreamRegistry, previewHttpRoute, previewRequest, streamKey } from "./fork-preview-gate.mts"; // fork
 import { createProfileClear } from "./fork-preview-clear.mts"; // fork
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
+import { createMasker } from "./fork-secret-mask.mts"; // fork (#67)
+import { createSecretRoutes } from "./fork-secret-routes.mts"; // fork (#67)
+import { createAccessViewRoutes } from "./fork-access-view-routes.mts"; // fork (#67)
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createBotRoutes } from "./routes/bots.mts";
@@ -470,16 +474,37 @@ function syncAfter<Args extends unknown[], Result>(change: (...args: Args) => Pr
 }
 
 const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
+// fork (#67): the mask learns a new or changed password before the call that saved it returns, so the next thing a bot prints is masked.
+const maskAfter = <A extends unknown[], R>(change: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
+  const result = await change(...args);
+  await refreshMaskKnown({ tokens: false });
+  return result;
+};
 const vault = {
   ...vaultStore,
-  create: syncAfter(vaultStore.create), update: syncAfter(vaultStore.update), remove: syncAfter(vaultStore.remove),
-  importItems: syncAfter(vaultStore.importItems), saveLogin: syncAfter(vaultStore.saveLogin),
+  create: maskAfter(syncAfter(vaultStore.create)), update: maskAfter(syncAfter(vaultStore.update)), remove: maskAfter(syncAfter(vaultStore.remove)),
+  importItems: maskAfter(syncAfter(vaultStore.importItems)), saveLogin: maskAfter(syncAfter(vaultStore.saveLogin)),
 };
 const cloudTranscription = createCloudTranscription({ file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"), keyFile: cfg.vaultKeyFile });
 const events = createEventStream();
 const dbMove = migrateDatabase(appDir); // fork: .botapp/threebot.db becomes kinbot.db, with its -wal and -shm
 if (dbMove.move !== "none") console.log(`[db] ${dbMove.move === "renamed" ? "Renamed threebot.db to kinbot.db." : dbMove.move === "resumed" ? "Finished renaming threebot.db to kinbot.db." : dbMove.move === "link" ? "A database file is a link; left alone." : `Found threebot.db and kinbot.db: kept the one written last${dbMove.aside ? `, the other is at ${dbMove.aside}` : ""}.`}`);
-const db = createDatabase(databaseFile(appDir));
+// fork (#67): a secret a bot prints never reaches the chat, the audit or the log as text. The ids of the marks come from a key derived
+// from the vault key, so a mark kept in the audit still means the same Vault value after a restart.
+const maskKey = await loadOrCreateKey(cfg.vaultKeyFile, { create: false }).then((vaultKey) => createHmac("sha256", vaultKey).update("kinbot-mask-id:v1").digest(), () => undefined);
+const masker = createMasker({ key: maskKey });
+let maskRunning = false;
+for (const level of ["log", "info", "warn", "error", "debug"] as const) {
+  const original = console[level].bind(console);
+  console[level] = (...args: unknown[]) => original(...args.map((arg) => {
+    if (typeof arg === "string") return masker.mask(arg);
+    const text = arg instanceof Error ? (arg.stack ?? arg.message) : arg && typeof arg === "object" ? inspect(arg, { depth: 4 }) : null;
+    if (text === null) return arg;
+    const masked = masker.mask(text);
+    return masked === text ? arg : masked;
+  }));
+}
+const db = createDatabase(databaseFile(appDir), { auditMask: masker });
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {
   try { db.recordAudit(entry); }
@@ -2257,6 +2282,36 @@ const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
   freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
 });
+// fork (#67): the secrets the mask knows are the Vault's passwords and the tokens this gateway issues or holds; they are read again
+// every few seconds, and after every change of the Vault (`maskAfter`) before that change returns, so a new password is masked at once.
+let maskTokens: string[] = [];
+async function refreshMaskKnown({ tokens = true }: { tokens?: boolean } = {}) {
+  try {
+    if (tokens) {
+      const bots = await listBots();
+      maskTokens = [
+        token, botMcpToken, ...bots.map((bot) => workspaceToken(bot.slug)),
+        ...[process.env.KINBOT_WEBHOOK_TOKEN, cfg.password].flatMap((value) => (typeof value === "string" && value ? [value.trim()] : [])),
+      ];
+    }
+    masker.setKnown([...(await vaultStore.secretValues()), ...maskTokens]);
+    maskRunning = true;
+  } catch (error) { console.warn("[mask] Couldn't read the secrets to mask:", error instanceof Error ? error.message : error); }
+}
+void refreshMaskKnown();
+setInterval(() => void refreshMaskKnown(), 15_000).unref();
+const secretRoutes = createSecretRoutes({
+  reveal: (id) => masker.reveal(id), send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  audit: (id) => recordAudit({ action: "secret.reveal", target: id }),
+});
+const accessViewRoutes = createAccessViewRoutes({
+  send, plan: () => isolationPlan(isolationPaths), isolation: () => isolation.status(),
+  getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
+  isRemote: async (bot) => isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
+  vault: async () => { const items = await vaultStore.list(); return { logins: items.filter((item) => item.type === "login").length, tokens: items.filter((item) => item.botCanRead === true).length }; },
+  executorFor: (slug) => connectorBots.executorFor(slug), since: () => isolation.since(),
+  masking: () => ({ running: maskRunning, known: masker.stats().known }),
+});
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
   rooms,
   discussions: roomDiscussions,
@@ -2583,7 +2638,7 @@ const server = http.createServer(async (req, res) => {
         if (route.path.endsWith("/download") && req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
         maxBytes = route.path.endsWith("/download") ? PREVIEW_DOWNLOAD_MAX_BYTES : undefined;
       }
-      return await proxyT3(req, res, route.path + url.search, target, { maxBytes });
+      return await proxyT3(req, res, route.path + url.search, target, { maxBytes, mask: masker }); // fork (#67)
     }
 
     if (await machineRoutes().handle(req, res, url)) return;
@@ -2902,6 +2957,8 @@ const server = http.createServer(async (req, res) => {
     if (await routineModelRoutes.handle(req, res, url)) return; // fork (#71): /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
+    if (await accessViewRoutes.handle(req, res, url)) return; // fork (#67): /api/bots/:slug/access, /api/isolation/criteria
+    if (await secretRoutes.handle(req, res, url)) return; // fork (#67): POST /api/secrets/reveal
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
       await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
     if (p === "/api/thread-meta/reactions" && req.method === "POST") {
@@ -3009,7 +3066,7 @@ server.on("upgrade", async (req, socket, head) => {
   }
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams, sessionOf: sessionKeyOf });
+  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams, sessionOf: sessionKeyOf, mask: masker }); // fork (#67)
 });
 
 // ---------- machines ----------

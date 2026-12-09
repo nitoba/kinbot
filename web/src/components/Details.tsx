@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRight, CircleUser, Clock, FileText, Folder, Library as LibraryIcon, Monitor, Play, Plus, Shield, Trash2 } from "lucide-react";
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { AccessSection } from "./fork/AccessLevel"; // fork
@@ -14,6 +14,7 @@ import { Avatar } from "./Avatar";
 import { botRole } from "../lib/botRoles";
 import { Library } from "./Library";
 import { MemoryPane } from "./fork/MemoryPane"; // fork (#66): What <bot> knows about you; the old tab is one disclosure down in it
+import { AccessTab } from "./fork/AccessTab"; // fork (#67): what this bot can reach
 import { InstructionsTab } from "./Instructions";
 import { ThreadFamily } from "./ThreadFamily";
 import { SideChatList } from "./SideChat";
@@ -38,7 +39,7 @@ import { changeRoutineEnabled, changeRoutineFreshSession, chatModelFrom, copyWeb
 export { scheduleText } from "../lib/routines";
 
 /**
- * The five sections of the Details panel. At narrow panel widths the inactive tabs show only
+ * The six sections of the Details panel. At narrow panel widths the inactive tabs show only
  * their icon and the selected one keeps its label, so every destination stays visible and
  * clickable without a hidden carousel (see `.details-tabs` in index.css).
  */
@@ -48,6 +49,7 @@ const DETAILS_TABS = [
   { id: "library", label: "Library", icon: LibraryIcon },
   { id: "computer", label: "Computer", icon: Monitor },
   { id: "memory", label: "Memory", icon: Brain },
+  { id: "access", label: "Access", icon: Shield }, // fork (#67)
 ] as const;
 
 export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }) {
@@ -128,7 +130,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
     <aside className={clsx("bot-details flex h-full shrink-0 flex-col border-l border-line bg-details", (showRoutines || openRoutine) && "routine-page")} style={{ width }} aria-label="Conversation details">
       <div className="details-header flex h-[52px] shrink-0 items-center justify-end px-3">
         <IconButton onClick={() => { if (openRoutine) { setRoutine(null); return; } if (tab !== "details" || showRoutines) { useApp.setState({ detailsTab: "details" }); setShowRoutines(false); } else setDetailsOpen(false); }} title="Back" aria-label="Back" className="details-back mr-auto hidden"><ChevronLeft size={20} /></IconButton>
-        <span className="details-page-title hidden flex-1 text-center text-[17px] font-medium">{openRoutine ? "Routine" : tab === "library" ? "Library" : tab === "computer" ? "Computer" : tab === "memory" ? "Memory" : tab === "instructions" ? "Instructions" : showRoutines ? "Routines" : ""}</span>
+        <span className="details-page-title hidden flex-1 text-center text-[17px] font-medium">{openRoutine ? "Routine" : tab === "library" ? "Library" : tab === "computer" ? "Computer" : tab === "memory" ? "Memory" : tab === "access" ? "Access" : tab === "instructions" ? "Instructions" : showRoutines ? "Routines" : ""}</span>
         <IconButton onClick={() => setDetailsOpen(false)} title="Hide details" className="details-close"><ChevronsRight size={16} /></IconButton>
       </div>
       {openRoutine ? (
@@ -209,6 +211,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
           {tab === "instructions" && <InstructionsTab bot={bot} />}
           {tab === "computer" && <ComputerTab bot={bot} />}
           {tab === "memory" && <MemoryPane bot={bot} />}{/* fork (#66) */}
+          {tab === "access" && <AccessTab bot={bot} />}{/* fork (#67) */}
           </div>
         </div>
       )}

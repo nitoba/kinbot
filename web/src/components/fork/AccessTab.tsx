@@ -1,0 +1,199 @@
+// fork (#67): Details › Access (boards "24 · Access · Details panel", "State sheet" and the 24 row of the motion storyboard). What the bot
+// can reach, read from the gateway (which reads `isolationPlan`): isolation on or off, the folders it reads and writes, what is hidden,
+// the network, apps and secrets, and the level with its Always and Never rules. A bot on another computer shows only where to look.
+import { Ban, Check, FolderOpen, Gauge, Globe, KeyRound, Mail, Blocks, Server, Folder } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ACCESS_LABEL,
+  effectiveAccessLevel,
+  globalRuntimeMode,
+  parseAccessLevel,
+} from "../../../../shared/access-level.mts";
+import {
+  ACCESS_POLL_MS,
+  LEVEL_SHORT,
+  NEW_FOLDER_MS,
+  NEW_TAG_MS,
+  enabledMcpServers,
+  folderTag,
+  newFolders,
+  remoteMachine,
+  shortScope,
+  type AccessAnswer,
+  type AccessFolder,
+} from "../../lib/fork/accessView";
+import { getAccessView } from "../../lib/fork/accessApi";
+import { loadApprovalRules, rulesOf, useApprovalRules } from "../../lib/fork/approvalRules";
+import type { Bot } from "../../lib/types";
+import { openSettings, useApp } from "../../store";
+import { useMcpList } from "../McpServers";
+import { AccessRow, AccessSection, AccessShimmer, HiddenRows, LockedRows, RemoteCard, StateCard } from "./AccessRows";
+
+/** The gateway's answer for `slug`, asked again while the tab is open, with the folders that arrived since the last answer. */
+export function useAccessView(slug: string, skip: boolean) {
+  const [answer, setAnswer] = useState<AccessAnswer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fresh, setFresh] = useState<Record<string, number>>({});
+  const last = useRef<{ slug: string; folders: AccessFolder[] } | null>(null);
+  useEffect(() => {
+    if (skip) return;
+    let live = true;
+    const load = () =>
+      getAccessView(slug).then(
+        (next) => {
+          if (!live) return;
+          setError(null);
+          if (!next.remote) {
+            const added = newFolders(last.current?.slug === slug ? last.current.folders : null, next.folders);
+            last.current = { slug, folders: next.folders };
+            if (added.length) {
+              const until = Date.now() + NEW_TAG_MS;
+              setFresh((now) => ({ ...now, ...Object.fromEntries(added.map((path) => [path, until])) }));
+              window.setTimeout(
+                () =>
+                  live &&
+                  setFresh((now) => Object.fromEntries(Object.entries(now).filter(([, time]) => time > Date.now()))),
+                NEW_TAG_MS + 50,
+              );
+            }
+          }
+          setAnswer(next);
+        },
+        (cause: unknown) =>
+          live && setError(cause instanceof Error ? cause.message : "Couldn't read what this bot can reach"),
+      );
+    void load();
+    const poll = window.setInterval(() => document.visibilityState !== "hidden" && void load(), ACCESS_POLL_MS);
+    const focus = () => void load();
+    window.addEventListener("focus", focus);
+    return () => {
+      live = false;
+      window.clearInterval(poll);
+      window.removeEventListener("focus", focus);
+    };
+  }, [slug, skip]);
+  return { answer, error, fresh };
+}
+
+/** One bot's tab. Another bot gets a new one (`key`), so nothing it read is shown under the next bot's name. */
+export function AccessTab({ bot }: { bot: Bot }) {
+  return <AccessBody key={bot.slug} bot={bot} />;
+}
+
+function AccessBody({ bot }: { bot: Bot }) {
+  const machines = useApp((state) => state.machines);
+  const settings = useApp((state) => state.settings);
+  const executorUrl = useApp((state) => state.executorUrl);
+  const remote = remoteMachine(bot, machines);
+  const { answer, error, fresh } = useAccessView(bot.slug, remote !== null);
+  const rules = useApprovalRules((state) => rulesOf(state, bot.slug));
+  const { list } = useMcpList();
+  useEffect(() => void loadApprovalRules(), []);
+  if (remote)
+    return (
+      <div className="kin-acc" data-kin-trusted="">
+        <RemoteCard machine={remote.label} name={bot.name} />
+      </div>
+    );
+  if (error && !answer)
+    return (
+      <p role="alert" className="kin-acc-error">
+        {error}
+      </p>
+    );
+  if (!answer)
+    return (
+      <div className="kin-acc">
+        <AccessShimmer />
+      </div>
+    );
+  if (answer.remote)
+    return (
+      <div className="kin-acc">
+        <RemoteCard machine="another computer" name={bot.name} />
+      </div>
+    );
+  const view = answer;
+  const level = effectiveAccessLevel(parseAccessLevel(bot.accessLevel) ?? null, globalRuntimeMode(settings));
+  const servers = enabledMcpServers(list, bot.projectId);
+  const never = rules.filter((rule) => rule.effect === "never");
+  const allow = rules.filter((rule) => rule.effect === "allow");
+  return (
+    <div className="kin-acc" data-kin-trusted="">
+      <div className="kin-acc-sec" style={{ ["--i" as string]: 0 }}>
+        <StateCard view={view} name={bot.name} onTurnOn={() => openSettings("permissions")} />
+      </div>
+      <AccessSection title="Folders" index={1}>
+        {view.folders.map((folder) => (
+          <AccessRow
+            key={folder.path}
+            icon={folder.kind === "bot" || folder.kind === "project" ? <FolderOpen size={15} /> : <Folder size={15} />}
+            mono
+            fresh={fresh[folder.path] !== undefined}
+            title={folder.path}
+            tag={`${fresh[folder.path] !== undefined ? "new · " : ""}${folderTag(folder)}`}
+          >
+            {folder.path}
+          </AccessRow>
+        ))}
+        {view.reach === "as-you" && (
+          <AccessRow icon={<Folder size={15} />} tag="read & write">
+            Everything you can open
+          </AccessRow>
+        )}
+        <LockedRows view={view} />
+        <HiddenRows view={view} />
+      </AccessSection>
+      <AccessSection title="Network" index={2}>
+        <AccessRow icon={<Globe size={15} />} tag="on">
+          Any website
+        </AccessRow>
+      </AccessSection>
+      <AccessSection title="Apps and secrets" index={3}>
+        {view.executor && executorUrl && (
+          <AccessRow icon={<Blocks size={15} />} tag="app">
+            Connected apps · through Kinbot
+          </AccessRow>
+        )}
+        {servers.map((name) => (
+          <AccessRow
+            key={name}
+            icon={name.toLowerCase().includes("mail") ? <Mail size={15} /> : <Server size={15} />}
+            tag="app"
+            title={`MCP server ${name}`}
+          >
+            {name} · MCP server
+          </AccessRow>
+        ))}
+        <AccessRow icon={<KeyRound size={15} />} tag="vault">
+          {view.vault.logins
+            ? `Vault · ${view.vault.logins} login${view.vault.logins === 1 ? "" : "s"} it can fill`
+            : "Vault · nothing saved yet"}
+          {view.vault.tokens ? ` · ${view.vault.tokens} token${view.vault.tokens === 1 ? "" : "s"} it can read` : ""}
+        </AccessRow>
+      </AccessSection>
+      <AccessSection title="What it does on its own" index={4}>
+        <AccessRow
+          icon={<Gauge size={15} />}
+          tag="level"
+          onClick={() => useApp.setState({ detailsTab: "details" })}
+          title="Change the level in Details"
+        >
+          {ACCESS_LABEL[level]}: {LEVEL_SHORT[level]}
+        </AccessRow>
+        {never.map((rule) => (
+          <AccessRow key={rule.id} icon={<Ban size={15} />} tone="never">
+            Never: {shortScope(rule.scope)}
+          </AccessRow>
+        ))}
+        {allow.map((rule) => (
+          <AccessRow key={rule.id} icon={<Check size={15} />} tone="always">
+            Always: {shortScope(rule.scope)}
+          </AccessRow>
+        ))}
+      </AccessSection>
+    </div>
+  );
+}
+
+export { NEW_FOLDER_MS };

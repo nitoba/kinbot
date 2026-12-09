@@ -1,0 +1,408 @@
+/* ---- Access (#67, boards "24 · Access · Details panel" and "State sheet", the 24 row of "20–24 · Motion storyboard") ----
+ * Its own file. Colour comes from tokens, never a literal. Every move is under 400 ms, eases out on the way in and in on the way out;
+ * every animation sits behind `no-preference`, and `reduce` gets a plain fade (or nothing). */
+
+.kin-acc {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 8px;
+}
+.kin-acc-error {
+  padding: 12px 4px;
+  font-size: 13px;
+  color: var(--danger-text);
+}
+.kin-acc-shimmer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* A section: the small title, then rows. */
+.kin-acc-sec {
+  margin-bottom: 12px;
+}
+.kin-acc-title {
+  margin: 0 0 6px;
+  padding: 0 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--fg-muted);
+}
+.kin-acc-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* A row: icon, text, tag. */
+.kin-acc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  color: var(--fg);
+  font-size: 13px;
+  text-align: left;
+  box-shadow: inset 0 0 0 1.5px transparent;
+}
+button.kin-acc-row:hover {
+  background: var(--fill-2);
+}
+.kin-acc-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--fg-muted);
+}
+.kin-acc-icon[data-tone="never"] {
+  color: var(--danger-text);
+}
+.kin-acc-icon[data-tone="always"] {
+  color: var(--success-text);
+}
+.kin-acc-text {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: break-word;
+  line-height: 1.35;
+}
+.kin-acc-mono {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+}
+.kin-acc-tag {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* The state card: green in its sandbox, amber when it runs as you, quiet for another computer. */
+.kin-acc-card {
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: var(--fill-1);
+}
+.kin-acc-card[data-tone="ok"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-acc-card[data-tone="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-acc-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.kin-acc-card-text {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  opacity: 0.92;
+}
+.kin-acc-card[data-tone="plain"] .kin-acc-card-text {
+  color: var(--fg-muted);
+}
+.kin-acc-draw {
+  display: inline-flex;
+  flex: none;
+  margin-top: 1px;
+}
+.kin-acc-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--fill-2);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-acc-action:hover {
+  background: var(--border-strong);
+}
+
+/* A row that opens in place. */
+.kin-acc-fold {
+  border-radius: 12px;
+  background: var(--fill-1);
+}
+.kin-acc-foldhead {
+  background: transparent;
+}
+.kin-acc-chevron {
+  flex: none;
+  color: var(--fg-muted);
+}
+.kin-acc-foldbody {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+}
+.kin-acc-fold[data-open] .kin-acc-foldbody {
+  grid-template-rows: 1fr;
+  visibility: visible;
+}
+.kin-acc-folditems {
+  min-height: 0;
+  margin: 0;
+  padding: 0 6px;
+  overflow: hidden;
+  list-style: none;
+}
+.kin-acc-fold[data-open] .kin-acc-folditems {
+  padding-bottom: 6px;
+}
+.kin-acc-miniature {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  background: var(--fill-1);
+  margin-top: 4px;
+}
+.kin-acc-fold[data-open] .kin-acc-chevron {
+  rotate: 90deg;
+}
+
+/* A secret the gateway masked: dots and an eye. Show cross-fades to the value. */
+.kin-secret {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--fill-2);
+  vertical-align: baseline;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.92em;
+  line-height: 1.5;
+}
+.kin-secret-dots,
+.kin-secret-value {
+  grid-area: 1 / 1;
+}
+.kin-secret-dots {
+  letter-spacing: 0.04em;
+  color: var(--fg-muted);
+}
+.kin-secret[data-state="shown"] .kin-secret-dots,
+.kin-secret[data-state="leaving"] .kin-secret-dots {
+  display: none;
+}
+.kin-secret-value {
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.kin-secret-eye {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  color: var(--fg-muted);
+}
+.kin-secret-eye:hover {
+  background: var(--fill-1);
+  color: var(--fg);
+}
+.kin-secret-note {
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--danger-text);
+}
+
+/* When it turns on by default: Settings › Permissions, under the isolation switch. */
+.kin-crit {
+  padding: 12px 16px 14px;
+  border-top: 1px solid var(--border);
+}
+.kin-crit-title {
+  margin: 0 0 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+.kin-crit-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-crit-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--fill-1);
+}
+.kin-crit-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.kin-crit-row[data-state="met"] .kin-crit-mark {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-crit-label {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.kin-crit-detail {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+}
+.kin-crit-foot {
+  margin: 8px 2px 0;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Open the tab: sections fade up one after another, 30 ms apart (220 ms). */
+  .kin-acc-sec {
+    animation: kin-acc-rise 220ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 30ms);
+  }
+  /* 2. The state card's icon draws its outline (240 ms). */
+  .kin-acc-draw svg :is(path, circle, rect, line, polyline) {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: kin-acc-draw 240ms ease-out 60ms forwards;
+  }
+  /* 3. The hidden list opens in place: height animated, items fade in (220 ms). */
+  .kin-acc-foldbody {
+    transition:
+      grid-template-rows 220ms ease-out,
+      visibility 0s linear 220ms;
+  }
+  .kin-acc-fold[data-open] .kin-acc-foldbody {
+    transition:
+      grid-template-rows 220ms ease-out,
+      visibility 0s;
+  }
+  .kin-acc-fold[data-open] .kin-acc-miniature {
+    animation: kin-acc-fade 220ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 20ms);
+  }
+  .kin-acc-chevron {
+    transition: rotate 220ms ease-out;
+  }
+  /* 4. Show a secret: the dots cross-fade to the value (160 ms), which fades out again when its 10 s are up. */
+  .kin-secret[data-state="shown"] .kin-secret-value {
+    animation: kin-acc-fade 160ms ease-out both;
+  }
+  .kin-secret[data-state="leaving"] .kin-secret-value {
+    animation: kin-acc-fade 160ms ease-in reverse both;
+  }
+  .kin-secret[data-state="hidden"] .kin-secret-dots,
+  .kin-secret[data-state="asking"] .kin-secret-dots {
+    animation: kin-acc-fade 160ms ease-out both;
+  }
+  /* 5. A change: a new folder row slides in highlighted, then the highlight fades (600 ms). */
+  .kin-acc-row[data-new] {
+    animation: kin-acc-new 600ms ease-out both;
+  }
+  /* A criterion that becomes met draws its check (200 ms). */
+  .kin-crit-row[data-state="met"] .kin-crit-mark svg path {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: kin-acc-draw 200ms ease-out calc(var(--i, 0) * 30ms + 80ms) forwards;
+  }
+  .kin-crit-row {
+    animation: kin-acc-rise 220ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 30ms);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kin-acc-sec,
+  .kin-crit-row,
+  .kin-acc-fold[data-open] .kin-acc-miniature,
+  .kin-secret[data-state="shown"] .kin-secret-value {
+    animation: kin-acc-fade 120ms linear both;
+  }
+  .kin-acc-row[data-new] {
+    box-shadow: inset 0 0 0 1.5px var(--success-text);
+  }
+}
+
+@keyframes kin-acc-rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+@keyframes kin-acc-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes kin-acc-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes kin-acc-new {
+  0% {
+    opacity: 0;
+    translate: -12px 0;
+    box-shadow: inset 0 0 0 1.5px var(--success-text);
+    background: var(--success-bg);
+  }
+  35% {
+    opacity: 1;
+    translate: 0 0;
+  }
+  100% {
+    box-shadow: inset 0 0 0 1.5px transparent;
+    background: var(--fill-1);
+  }
+}

@@ -246,6 +246,24 @@ Até a 0.2.0 a pasta de dados era `~/.threebot`. A versão seguinte a renomeia p
 - **O caminho do wrapper no T3.** O T3 guarda `binaryPath=~/.threebot/bin/kinbot-claude…`. O interruptor reconhece o próprio wrapper por qualquer caminho (compara caminhos reais) e, depois da mudança, reescreve o `binaryPath` e o estado salvo para o caminho real, pela mesma chamada que o interruptor já usa.
 - **O que não muda:** `noSwappableLinks` e `required` continuam a olhar o caminho real (`~/.kinbot`); o link nunca está no caminho das chaves nem do `.env`.
 
+## O que o bot alcança e os segredos mascarados (#67)
+
+**A aba Access** (Details › Access) mostra o que um bot alcança, e tudo vem de `isolationPlan`, nunca de uma lista escrita para a tela: `GET /api/bots/:slug/access` (`server/fork-access-view.mts`) lê as pastas graváveis (`writableDirs`, a pasta do bot e a pasta dos bots), as travadas (`readOnlyDirs`, `readOnlyFiles`, `toolLockedFiles`) e o que fica escondido, em grupos que o próprio plano monta (`hiddenGroups`: chaves e configurações do Kinbot, dados do T3, tokens e Git dos outros bots, cookies de navegador, histórico do Claude e do Codex, o ai-memory do dono, os sockets da sessão). Um caminho novo no plano cai num grupo sem mexer na tela (um teste confere que todo caminho escondido está em exatamente um). Com a opção desligada o bot "roda como você" (cartão âmbar); onde não há como ligar (macOS, ou sem bubblewrap) o cartão diz o motivo; um bot em outro computador mostra "Access is set on <máquina>", porque o plano dali é o daquela máquina.
+
+Dois pontos em que o desenho aprovado diz mais do que o sandbox faz hoje, e a aba mostra o que o plano faz: **`~/.ssh`, `~/.gnupg` e `~/.aws` não estão escondidos** (só `~/.ssh/authorized_keys` está travado; esconder `~/.ssh` também para o `git` por SSH; #166) e **as pastas dos outros bots não estão escondidas** (os tokens e o Git deles estão; o bot grava na pasta dos bots inteira; #169). A rede é a do proxy do Claude (aberta): a linha "Any website" não vem do plano, porque o plano não a restringe.
+
+**Segredos mascarados.** Um valor do Vault (senha ou token), um token que o próprio Kinbot emite (o do MCP, o de cada bot, o do T3, o do webhook, a senha do Kinbot) e qualquer coisa com a forma de uma credencial saem como uma marca (`⟦••••••••·<id>⟧`, `shared/fork-secret-mark.mts`) por `createMasker` (`server/fork-secret-mask.mts`), nas portas por onde o texto sai do gateway:
+
+- o socket do T3 para o navegador (cada quadro) e as páginas de histórico de chat que o gateway repassa (`server/t3-proxy.mts`);
+- o audit: `createDatabase(..., { auditMask })` mascara `action`, `target` e `details` ao gravar, e mascara de novo ao listar (uma linha antiga também sai mascarada);
+- o log do gateway (`console.*` do processo).
+
+As formas são as mesmas da Memory (`memoryTextError`), numa lista só (`server/fork-secret-shapes.mts`): uma forma nova é recusada na memória e mascarada no chat ao mesmo tempo. O valor exato do Vault só é mascarado se tiver 8 caracteres ou mais, ou 6 a 7 com um dígito ou símbolo; um valor menor esconderia uma palavra inteira ("password") em todo o chat, e fica de fora (limite conhecido). **Uma senha que não está no Vault e não tem forma de token não é mascarada**: o gateway só reconhece o que conhece. O id da marca é um HMAC do valor com uma chave derivada da chave do cofre: o mesmo segredo é sempre a mesma marca, e uma marca guardada no audit continua valendo depois de reiniciar.
+
+**Show.** A marca vira um chip na página; o botão chama `POST /api/secrets/reveal { id }`, que passa pela mesma porta de todo pedido do dono (a sessão, a conferência de origem), responde `no-store` com o valor e `ttlMs: 10000`, limita 30 pedidos por minuto e grava `secret.reveal` no audit só com o id. A página mostra o valor por 10 s e volta a mascarar. O valor de uma forma de token (sem ser do Vault) só existe na memória do processo: depois de reiniciar, o Show diz que não pode mais mostrar. Um valor que nunca passou por um quadro nem está na lista conhecida não é revelado.
+
+**Custo.** Um quadro ou página sem segredo custa uma passada de duas expressões (medido no teste: 1,5 MB de chat com 400 segredos conhecidos, em torno de 3 ms) e sai como veio; só um com acerto é lido, mascarado texto a texto e escrito de novo (uns 10 ms para o mesmo 1,5 MB). **O que fica de fora:** um segredo cortado entre dois deltas de uma resposta em andamento (#179); salas, histórico de rotinas, busca e push (#180).
+
 ## O que não está coberto
 
 O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`; renomear as pastas acima de um segredo; criar um arquivo de inicialização que não existia, trocar um link de config e gravar pelo link do `claude`; o glob que perdia `..x`; o `claude` errado numa segunda instância; ligar e desligar ao mesmo tempo. O que continua aberto:
@@ -290,8 +308,47 @@ O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`;
 ## Próximas fatias
 
 1. **Segredos numa pasta só.** As chaves do Kinbot já estão em `~/.config/kinbot/keys/`, fora das pastas dos bots e escondida inteira. Falta o resto do que o gateway guarda (chave do cofre, tokens) ir para o mesmo lugar.
-2. **`~/.t3/userdata` por lista de permissão:** esconder tudo menos `attachments`, `secrets/files` e `browser-artifacts` (montando primeiro em uma área de passagem, porque o bwrap resolve a origem depois de a pasta de cima ser coberta).
+2. **`~/.t3/userdata` por lista de permissão (feito no #101, revisão 3; ver o registro):** esconder tudo menos `attachments`, `secrets/files` e `browser-artifacts` (montando primeiro em uma área de passagem, porque o bwrap resolve a origem depois de a pasta de cima ser coberta).
 3. **Codex** (instância, wrapper, config do Codex).
 4. **macOS** com `sandbox-exec`.
 5. Fechar os pontos de persistência restantes (outras pastas do PATH, hooks do git) e testar o fluxo inteiro com um T3 de teste (`--base-dir` próprio).
 6. Pasta de cada bot separada: o bot grava só na dele e em `.botapp`, e bots auxiliares nascem pelo gateway, o que fecha o canal entre bots.
+
+## Registro das lacunas (#67)
+
+Toda lacuna listada acima (em "Status: experimental", em "O que não está coberto" e em "Próximas fatias") está numa issue filha da #67 ou está fechada, e a linha diz qual. A lista como dado é `shared/fork-isolation-default.mts` (`GAPS`); um teste lê este arquivo e falha se um item novo das três seções não estiver no registro, ou se uma issue do registro não aparecer aqui. É o primeiro critério de [ISOLATION-DEFAULT.md](ISOLATION-DEFAULT.md).
+
+| Lacuna | O que é | Onde está |
+|---|---|---|
+| `os-user` | Bots run as the same OS user | em issue: #157 |
+| `mcp-hooks` | MCP servers and hooks run outside Claude's sandbox | em issue: #158 |
+| `path-folders` | PATH folders stay writable | em issue: #159 |
+| `running-sessions` | Running sessions keep the old mounts | em issue: #160 |
+| `config-links` | A config link blocks turning it on | em issue: #161 |
+| `config-changes` | The config folder changes under a running gateway | em issue: #162 |
+| `codex` | Codex bots aren't isolated | em issue: #163 |
+| `browser` | Shared browser and connected apps; browser profiles not hidden | em issue: #164 |
+| `credentials-off` | Credentials read while it was off are not rotated | em issue: #165 |
+| `persistence` | Places a bot can plant something that runs later | em issue: #167, #166, #168 |
+| `login-limit` | One bot can use up the login limit | em issue: #173 |
+| `executor-token` | The Executor token's old copies | em issue: #174 |
+| `locked-links` | Links the wrapper can't lock | em issue: #175 |
+| `command-mcp` | Command MCP servers run as you | em issue: #177 |
+| `bot-folders` | Bots can read each other's folders and Claude's history | em issue: #169, #178 |
+| `keys-one-folder` | Keys and tokens in one folder | em issue: #170 |
+| `macos-windows` | macOS and Windows have no layer | em issue: #78, #171 |
+| `git-no-bwrap` | The gateway's git without bubblewrap | em issue: #172 |
+| `measure-and-test` | Network behaviour, the guard and an end-to-end run are unmeasured | em issue: #176 |
+| `password-removed` | A password removed while it is on closes the API | fechada: By design: it fails closed, and `kinbot password` sets one from the terminal. |
+| `rollback` | Rolling back past the keys' move | fechada: Decision: no compatibility layer for the old folder. |
+| `t3-token-missing` | A t3-token that doesn't exist yet | fechada: A bot that plants it makes T3 refuse the gateway and gains nothing else. |
+| `claude-credentials` | Claude's own credentials | fechada: By design: the sandboxed `claude` needs them. |
+| `bash-writes` | Bash writes only the bot's folder and the bots' folder | fechada: A documented limit, not a hole: edits elsewhere go through the Write tool. |
+| `userdata-allowlist` | T3's userdata by allow-list | fechada: Done in #101 (round 3): the folder reads empty in a bot session, with only attachments and secrets/files back. |
+
+Limites do mascaramento de segredos (veja "O que o bot alcança e os segredos mascarados"):
+
+| Limite | O que é | Onde está |
+|---|---|---|
+| `mask-streams` | Um segredo cortado entre dois deltas de uma resposta em andamento | em issue: #179 |
+| `mask-doors` | Salas, histórico de rotinas, busca e push ainda não passam pelo mascarador | em issue: #180 |

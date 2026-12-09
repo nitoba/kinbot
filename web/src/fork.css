@@ -22,6 +22,7 @@
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
 @import "./fork-router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
 @import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
+@import "./fork-access.css"; /* Details › Access, masked secrets and the isolation criteria (issue #67) */
 @import "./fork-context.css"; /* the context meter (issue #65) */
 @import "./fork-memory-review.css"; /* what a bot knows about you: the page, the toast and the chat chips (issue #66) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */

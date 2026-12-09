@@ -20,6 +20,7 @@ import {
   type DiffLine,
 } from "../../lib/fork/toolBody";
 import type { WorkStep } from "../../lib/fork/workLog";
+import { MaskedText } from "./SecretMark"; // fork (#67): a masked secret in a command or its output
 
 /** "Copy" that says "Copied" for two seconds; it never moves the row it sits in (the label has a fixed slot). */
 function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
@@ -83,7 +84,7 @@ function Lines({ lines, tone, animate }: { lines: readonly string[]; tone?: "dan
             data-cascade={animate && at < 12 ? "" : undefined}
             style={{ ["--kin-line-i" as string]: at } as CSSProperties}
           >
-            {line || " "}
+            {line ? <MaskedText text={line} /> : " "}
             {"\n"}
           </span>
         ))}
@@ -109,7 +110,7 @@ function ShellBody({ step }: { step: WorkStep }) {
               <span aria-hidden="true" className="kin-call-prompt">
                 ${" "}
               </span>
-              {body.command}
+              <MaskedText text={body.command} />
             </code>
           </pre>
         </Section>

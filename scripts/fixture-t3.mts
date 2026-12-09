@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
-import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
+import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
 import { seedDid } from './fork-fixture-did.mts'; // fork (#64): "What I did", a chat for each state of the board
 import { CONTEXT_SAMPLES, seedContext } from './fork-fixture-context.mts'; // fork (#65): the context meter's states
 import { seedNeverSilent } from './fork-fixture-silent.mts'; // fork: a stuck run, a turn with no reply (#57)
@@ -284,13 +284,14 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const routinesBase = scenario === 'routines' || scenario === 'spend' ? seedRoutines({ threads, items, runs, model: MODEL, withDigest: scenario === 'routines' }) : null; // fork: the Routines page
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
-  const conversation = scenario === 'conversation' || scenario === 'memory-review' ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === 'memory-review' }) : null; // fork: the Conversation screen
+  const conversation = scenario === 'conversation' || scenario === 'memory-review' || scenario === 'access' /* fork (#67) */ ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === 'memory-review' }) : null; // fork: the Conversation screen
+  if (scenario === 'access') seedAccessSecrets({ items }); // fork (#67): a password and a token printed in Alpha's chat
   const did = scenario === 'what-i-did' ? seedDid({ threads, items, runs, model: MODEL }) : null; // fork (#64): "What I did"
   const contextFx = scenario === 'context' ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // fork (#65): the context meter's chats
   const neverSilent = scenario === 'never-silent' ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // fork: a stuck run, a turn with no reply (#57)
   const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
   if (scenario === BROWSER_SCENARIO) seedBrowser({ threads, items, runs, model: MODEL }); // fork: Alpha is using the browser (#119)
-  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation', 'what-i-did', 'memory-review'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
+  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation', 'access' /* fork (#67) */, 'what-i-did', 'memory-review'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
   const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? did ?? neverSilent ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // fork: an approval a Bot asks for inside a discussion (a message that says "approval")
@@ -586,7 +587,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // fork: chats — the commands Kinbot's chat list sends.
-        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'approval-rules' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation' || scenario === 'context' /* fork */ || scenario === 'memory-review' || scenario === 'routines' /* fork (#71) */) && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'approval-rules' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation' || scenario === 'access' /* fork (#67) */ || scenario === 'context' /* fork */ || scenario === 'memory-review' || scenario === 'routines' /* fork (#71) */) && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
           const now = new Date().toISOString();
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');

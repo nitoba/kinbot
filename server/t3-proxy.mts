@@ -7,8 +7,11 @@ import { createPendingQueue, MAX_CLIENT_BUFFERED_BYTES, MAX_UPSTREAM_BUFFERED_BY
 import type { HttpError } from "./routes/router.mts";
 import { CLOSE_BUSY, clearProfileRequests, mayForward, PREVIEW_CONTROL_PATH, PREVIEW_STREAM_PATH, previewRequest, RECHECK_MS, refuse, streamKey, type PreviewGate, type PreviewRequest, type StreamRegistry } from "./fork-preview-gate.mts"; // fork
 
+/** fork (#67): what the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
+export type TextMask = { maskBody: (body: Buffer) => Buffer; maskJsonText: (raw: string) => string };
+
 // ---------- T3 HTTP proxy ----------
-export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path: string, target: EnvironmentTarget, { maxBytes }: { /** fork: stop a response that grows past this (a stream download). */ maxBytes?: number } = {}) {
+export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path: string, target: EnvironmentTarget, { maxBytes, mask }: { /** fork: stop a response that grows past this (a stream download). */ maxBytes?: number; /** fork (#67): masks a secret in a page of chat history. */ mask?: TextMask } = {}) {
   const abort = new AbortController(); // fork: a page that left stops the read from T3
   res.once("close", () => abort.abort());
   const headers = { ...req.headers };
@@ -32,7 +35,8 @@ export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path:
   });
   // A page of chat history is about 800 kB of JSON, and nothing between here and a phone compresses it.
   if (req.method === "GET" && t3Path.startsWith("/api/orchestration/") && upstream.status === 200 && /^application\/json(;|$)/.test(out["content-type"] ?? "")) {
-    const raw = Buffer.from(await upstream.arrayBuffer());
+    const received = Buffer.from(await upstream.arrayBuffer());
+    const raw = mask ? mask.maskBody(received) : received; // fork (#67): a secret in the history reaches the page masked
     const encoding = isCompressible(".json", raw.length) ? pickEncoding(req.headers["accept-encoding"]) : "identity";
     const encoded = encoding === "br" || encoding === "gzip";
     const body = encoded ? await encodeBody(raw, encoding) : raw;
@@ -123,7 +127,9 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD });
 /** Chats are text and shrink about 7×. Without context takeover, short messages go out as they are. */
 const chatWss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD, perMessageDeflate: { serverNoContextTakeover: true, clientNoContextTakeover: true } });
 
-export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, resolveEnvironment, previewGate, streams, recheckMs = RECHECK_MS, sessionOf = () => "none" }: {
+export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, resolveEnvironment, previewGate, streams, recheckMs = RECHECK_MS, sessionOf = () => "none", mask }: {
+  /** fork (#67): masks a secret in a frame T3 sends to the page. */
+  mask?: TextMask;
   authed: (req: IncomingMessage) => Promise<boolean>;
   resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
   /** fork: which tabs a stream may show (a Bot's own). */
@@ -169,7 +175,7 @@ export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buff
       if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, msg, MAX_UPSTREAM_BUFFERED_BYTES);
       else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(msg, messageBytes(msg))) client.terminate();
     });
-    upstream.on("message", (data, isBinary) => sendWithin(client, isBinary ? data : data.toString(), MAX_CLIENT_BUFFERED_BYTES));
+    upstream.on("message", (data, isBinary) => sendWithin(client, isBinary ? data : mask ? mask.maskJsonText(data.toString()) : data.toString(), MAX_CLIENT_BUFFERED_BYTES)); // fork (#67)
     const closeBoth = () => { try { client.close(); } catch {} try { upstream.close(); } catch {} };
     upstream.on("close", closeBoth);
     upstream.on("error", (e) => { console.error("upstream ws error", e.message); closeBoth(); });

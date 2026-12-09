@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/fork/isolation";
 import { getIsolation, setIsolation } from "../../lib/fork/isolationApi";
+import { IsolationCriteria } from "./IsolationCriteria"; // fork (#67)
 import { SwitchSetting } from "./SettingRows";
 
 const TONE = {
@@ -52,6 +53,7 @@ export function IsolationSetting() {
       >
         {note.text}
       </p>
+      <IsolationCriteria key={`${status?.enabled}:${status?.active}:${status?.error}`} />
     </>
   );
 }

@@ -145,6 +145,13 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
 import { createAccessLevelStore, createAccessReconciler, migrateAccessLevels, ownsThread, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
 import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
+import { createSkillsRunner } from "./fork-skills-runner.mts"; // fork (#120): the skills store
+import { createSkillsCatalog } from "./fork-skills-catalog.mts"; // fork
+import { createSkillsStore } from "./fork-skills-store.mts"; // fork
+import { createSkillsJobs } from "./fork-skills-bots.mts"; // fork
+import { createSkillsPlacer } from "./fork-skills-placer.mts"; // fork
+import { createSkillRecords } from "./fork-skills-records.mts"; // fork
+import { createSkillsRoutes } from "./fork-skills-routes.mts"; // fork
 import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
 import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
@@ -167,7 +174,7 @@ import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
 import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
-import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, ownerMemoryDirs } from "./fork-owner-memory.mts"; // fork (#111)
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
@@ -1929,6 +1936,36 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
+// fork (#120): the skills store. The `skills` package runs in a worker of its own with a clean environment (fork-skills-runner.mts).
+const skillsRunner = createSkillsRunner({ dataRoot });
+const skillsCatalog = createSkillsCatalog({ dataRoot, runner: skillsRunner });
+// What Kinbot recorded for each bot lives under skills-cache, read-only to an isolated bot (fork-isolation.mts); so do the reviewed copies an add comes from.
+const skillsRecords = createSkillRecords(path.join(dataRoot, "skills-cache", "records"));
+// A copy into a bot (and a removal) runs inside that bot's own sandbox while bots are isolated (fork-skills-placer.mts).
+const skillsPlacer = createSkillsPlacer({ dataRoot, isolated: () => isolationEnabled(dataRoot), bwrap: () => findBwrap() });
+const skillsStore = createSkillsStore({ dataRoot, runner: skillsRunner, catalog: skillsCatalog, records: skillsRecords, placer: skillsPlacer });
+const skillsRoutes = createSkillsRoutes({
+  store: skillsStore,
+  catalog: skillsCatalog,
+  jobs: createSkillsJobs({
+    // An add copies the copy the person reviewed, checked against its hash: never a second clone.
+    review: skillsStore.reviewed,
+    placer: skillsPlacer,
+    records: skillsRecords,
+    // Tell T3 to look at the bot's folder again (the same call the Skills dialog's refresh makes). A T3 that can't be reached
+    // doesn't undo the add: the skill is in the folder, and T3 finds it on the bot's next message.
+    tellT3: async (slug) => {
+      const bot = await getBot(slug).catch(() => null);
+      const instanceId = (bot?.model as { instanceId?: unknown } | undefined)?.instanceId;
+      if (bot && typeof instanceId === "string") await withTimeout((await t3rpc()).call("server.refreshProviders", { instanceId, cwd: bot.workspaceRoot, refreshModels: false, workspaceSnapshotsOnDemand: true }), 8000, "T3 timed out").catch(() => {});
+      events.emit("bots", { action: "updated", slug });
+    },
+  }),
+  getBot, listBots, isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
+  hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
+  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  changed: (slug) => events.emit("bots", { action: "updated", slug }),
+});
 // fork: the app's provider list, and the installs and sign-ins behind it (docs/design/ROUND-APP.md, R2)
 // fork: a sign-in or install the app started runs in its own process group, which outlives a gateway that is killed.
 // Its groups are written down, and the next start stops what is left.
@@ -2675,6 +2712,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return; // fork
+    if (await skillsRoutes.handle(req, res, url)) return; // fork (#120)
     if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
     if (await routerRoutes.handle(req, res, url)) return; // fork (#125)

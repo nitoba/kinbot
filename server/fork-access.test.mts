@@ -27,6 +27,8 @@ import { resolveMemberLaunch } from "./rooms-threads.mts";
 import { T3Client, T3TimeoutError } from "./t3rpc.mts";
 
 const save = async () => ({}) as never;
+/** The other machine's environment id, in the tests that reach its T3 through the pool. */
+const PEER = "env-peer";
 
 async function tempDir(t: TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "fork-access-"));
@@ -261,37 +263,42 @@ async function world(
   const sent: Array<{ threadId: string; text: string; mode: string }> = [];
   const pendingChanges: string[] = [];
   const pendingSlugs = new Set<string>();
-  /** The bots whose threads live on another machine's T3 (fork: nothing here reaches it). */
+  /** The bots whose threads live on another machine's T3, reached through the environment pool (`PEER`). */
   const remoteSlugs = new Set<string>();
-  const t3 = async (command: object) => {
+  /** That machine's threads, and every command it got. A bot's threads are moved there with `moveToPeer`. */
+  const peerThreads: FakeThread[] = [];
+  const peerCommands: Array<Record<string, any>> = [];
+  let peerDown = false;
+  const machineT3 = async (command: object, list: FakeThread[], seen: Array<Record<string, any>>) => {
     const set = command as Record<string, any>;
-    commands.push(set);
+    seen.push(set);
     if (failOn(set)) throw new Error("T3 refused");
     if (set.type === "thread.create") {
-      threads.push({ id: set.threadId, projectId: set.projectId, runtimeMode: set.runtimeMode });
+      list.push({ id: set.threadId, projectId: set.projectId, runtimeMode: set.runtimeMode });
       await lostAck(set);
     } else if (set.type === "thread.tag.set") {
-      threads.find((candidate) => candidate.id === set.threadId)!.tags = [set.tag];
+      list.find((candidate) => candidate.id === set.threadId)!.tags = [set.tag];
     } else if (set.type === "thread.unarchive") {
-      threads.find((candidate) => candidate.id === set.threadId)!.archivedAt = null;
+      list.find((candidate) => candidate.id === set.threadId)!.archivedAt = null;
     } else if (set.type === "thread.delete") {
-      threads.splice(
-        threads.findIndex((candidate) => candidate.id === set.threadId),
+      list.splice(
+        list.findIndex((candidate) => candidate.id === set.threadId),
         1,
       );
     } else if (set.type === "message.dispatch") {
       sent.push({
         threadId: set.threadId,
         text: set.text,
-        mode: threads.find((c) => c.id === set.threadId)!.runtimeMode,
+        mode: list.find((c) => c.id === set.threadId)!.runtimeMode,
       });
     } else {
       assert.equal(set.type, "thread.runtime-mode.set");
       await delay(set as never);
-      threads.find((candidate) => candidate.id === set.threadId)!.runtimeMode = set.runtimeMode;
+      list.find((candidate) => candidate.id === set.threadId)!.runtimeMode = set.runtimeMode;
       log.push(`${set.threadId}=${set.runtimeMode}`);
     }
   };
+  const t3 = (command: object) => machineT3(command, threads, commands);
   /** Runs after T3 created a thread: throw to make the answer get lost. */
   let lostAck: (command: Record<string, any>) => Promise<void> = noDelay;
   /** fork: each bot's approval rules (issue #62). */
@@ -301,28 +308,55 @@ async function world(
     store,
     bots: async () => bots,
     settings: async () => settings,
-    threads: async () => {
+    threads: async (environmentId) => {
       snapshots += 1;
+      if (environmentId) {
+        assert.equal(environmentId, PEER);
+        if (peerDown) throw new Error("the peer doesn't answer");
+        return peerThreads.filter((thread) => !thread.archivedAt).map((thread) => ({ ...thread }));
+      }
       return threads.filter((thread) => !thread.archivedAt).map((thread) => ({ ...thread }));
     },
-    thread: async (id) => {
-      const found = threads.find((candidate) => candidate.id === id);
+    thread: async (id, options) => {
+      if (options.environmentId && peerDown) throw new Error("the peer doesn't answer");
+      const found = (options.environmentId ? peerThreads : threads).find((candidate) => candidate.id === id);
       return found ? { ...found } : null;
     },
     rooms,
     newId: () => `new-chat-${++chats}`,
     ...(callTimeoutMs ? { callTimeoutMs } : {}),
-    dispatch: (command, options) => withTransportDeadline(t3(command), options),
+    dispatch: (command, options) => {
+      if (!options.environmentId) return withTransportDeadline(t3(command), options);
+      assert.equal(options.environmentId, PEER);
+      if (peerDown) {
+        peerCommands.push(command as Record<string, any>);
+        return Promise.reject(new Error("the peer doesn't answer"));
+      }
+      return withTransportDeadline(machineT3(command, peerThreads, peerCommands), options);
+    },
     ...(retryMs ? { retryMs } : {}),
     ...(maxRetryMs ? { maxRetryMs } : {}),
     pending: pendingSlugs,
     onPendingChange: (slug, pending) => void pendingChanges.push(`${slug}:${pending}`),
-    isRemote: async (slug) => remoteSlugs.has(slug),
+    environmentOf: async (slug) => (remoteSlugs.has(slug) ? PEER : undefined),
   });
   const modes = (ids: string[]) => ids.map((id) => threads.find((thread) => thread.id === id)!.runtimeMode);
+  /** The bot's threads (its project's) go to the peer machine's T3, and the bot is on it. */
+  const moveToPeer = (slug: string) => {
+    const project = `project-${slug}`;
+    for (const thread of threads.filter((candidate) => candidate.projectId === project)) {
+      threads.splice(threads.indexOf(thread), 1);
+      peerThreads.push(thread);
+    }
+    remoteSlugs.add(slug);
+  };
   return {
     ruleSets,
     remoteSlugs,
+    peerThreads,
+    peerCommands,
+    moveToPeer,
+    setPeerDown: (down: boolean) => void (peerDown = down),
     store,
     rooms,
     room,
@@ -1934,51 +1968,106 @@ test("a Kinbot thread whose mode is changed in T3 Code is put back from the shel
   assert.equal(w.pendingSlugs.has("alpha"), false);
 });
 
-test("a send to a bot on another machine goes out at its mode with no write to this T3, and the bot is not left pending", async (t) => {
-  const w = await world(t, { retryMs: 5, maxRetryMs: 20 });
-  w.remoteSlugs.add("alpha");
-  // This T3 doesn't have that thread: a mode write would be refused, which is what marked the bot pending forever.
-  w.failOn((command) => command.type === "thread.runtime-mode.set");
-  let seen = "";
-  const answer = await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
-    seen = mode;
-    return "sent";
-  });
-  assert.equal(answer, "sent");
-  assert.equal(seen, "auto", "the mode the bot's level (here: the default) stands for");
+test("a level reaches a bot's threads on another machine's T3, through the pool, and leaves this T3 alone", async (t) => {
+  const w = await world(t);
+  w.moveToPeer("alpha");
+  const before = w.commands.length;
+  await w.reconciler.setLevel("alpha", "ask-first");
+  assert.equal(await w.store.get("alpha"), "ask-first", "saved: the level travels with the bot");
   assert.deepEqual(
-    w.commands.filter((command) => command.type === "thread.runtime-mode.set"),
-    [],
-    "nothing was written to this machine's T3",
+    w.peerThreads
+      .filter((thread) => ["main-alpha", "chat-alpha", "room-alpha"].includes(thread.id))
+      .map((thread) => thread.runtimeMode),
+    ["approval-required", "approval-required", "approval-required"],
+    "the bot's own threads on the peer",
   );
+  assert.deepEqual(
+    w.peerThreads
+      .filter((thread) => ["user-alpha", "side-alpha", "step-alpha"].includes(thread.id))
+      .map((thread) => thread.runtimeMode),
+    ["full-access", "full-access", "full-access"],
+    "not the person's own conversations there",
+  );
+  assert.equal(w.commands.length, before, "this machine's T3 got nothing for it");
+  assert.equal(await w.memberMode("alpha"), "approval-required", "the room's stored mode follows");
   assert.deepEqual([...w.reconciler.pending()], []);
-  // A bot here is untouched by that: its write still goes through the queue and still marks it pending when T3 refuses.
-  await assert.rejects(
-    w.reconciler.withThreadAccess("beta", "main-beta", async () => assert.fail("not sent")),
-    /T3 refused/,
-  );
-  assert.deepEqual([...w.reconciler.pending()], ["beta"]);
-  w.failOn(never);
+  // Back to the default: the peer follows again.
+  await w.reconciler.setLevel("alpha", null);
+  assert.equal(w.peerThreads.find((thread) => thread.id === "main-alpha")!.runtimeMode, "auto");
 });
 
-test("a level of its own can't be saved for a bot on another machine, because nothing could apply it", async (t) => {
+test("changing the default reaches the bots that follow it on another machine too", async (t) => {
+  const w = await world(t, { autoReview: true });
+  w.moveToPeer("alpha");
+  await w.reconciler.reconcileAll();
+  assert.equal(w.peerThreads.find((thread) => thread.id === "main-alpha")!.runtimeMode, "auto");
+  w.settings.autoReview = false;
+  await w.reconciler.reconcileAll();
+  assert.equal(w.peerThreads.find((thread) => thread.id === "main-alpha")!.runtimeMode, "full-access");
+  assert.equal(w.threads.find((thread) => thread.id === "main-beta")!.runtimeMode, "full-access", "and the bot here");
+  assert.equal(w.snapshots(), 2 * 2, "one shell read per machine for each pass, not one per bot");
+});
+
+test("a send to a bot on another machine has its mode written there first, then goes out", async (t) => {
   const w = await world(t);
-  w.remoteSlugs.add("alpha");
-  await assert.rejects(
-    w.reconciler.setLevel("alpha", "ask-first"),
-    (error: Error & { status?: number; code?: string }) => {
-      assert.equal(error.status, 409);
-      assert.equal(error.code, "remote-access-level");
-      return /another machine/.test(error.message);
-    },
+  w.moveToPeer("alpha");
+  const answer = await w.reconciler.withThreadAccess("alpha", "main-alpha", async (mode) => {
+    assert.equal(
+      w.peerThreads.find((thread) => thread.id === "main-alpha")!.runtimeMode,
+      mode,
+      "acknowledged by the peer",
+    );
+    return `sent at ${mode}`;
+  });
+  assert.equal(answer, "sent at auto");
+  assert.deepEqual(
+    w.peerCommands.map((command) => command.type),
+    ["thread.runtime-mode.set"],
   );
-  assert.equal(await w.store.get("alpha"), undefined, "nothing was saved");
-  // What the default gives is fine, and so is following the default.
-  await w.reconciler.setLevel("alpha", "auto-review");
-  await w.reconciler.setLevel("alpha", null);
-  // The same level on a bot here is applied as ever.
+  assert.deepEqual(
+    w.commands.filter((command) => command.threadId === "main-alpha"),
+    [],
+    "nothing went to this T3",
+  );
+});
+
+test("a machine that doesn't answer leaves its bot pending, and the level lands when it is back", async (t) => {
+  const w = await world(t, { retryMs: 5, maxRetryMs: 20 });
+  w.moveToPeer("alpha");
+  w.setPeerDown(true);
+  await assert.rejects(w.reconciler.setLevel("alpha", "ask-first"));
+  assert.equal(await w.store.get("alpha"), "ask-first", "the choice is kept");
+  assert.deepEqual([...w.reconciler.pending()], ["alpha"]);
+  // The other bots are not held back by it.
   await w.reconciler.setLevel("beta", "ask-first");
-  assert.equal(await w.store.get("beta"), "ask-first");
+  assert.equal(w.threads.find((thread) => thread.id === "main-beta")!.runtimeMode, "approval-required");
+  w.setPeerDown(false);
+  for (let attempt = 0; attempt < 100 && w.reconciler.pending().size; attempt += 1)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual([...w.reconciler.pending()], []);
+  assert.equal(w.peerThreads.find((thread) => thread.id === "main-alpha")!.runtimeMode, "approval-required");
+});
+
+test("a chat of a bot on another machine is made, found and reopened there", async (t) => {
+  const w = await world(t);
+  w.moveToPeer("alpha");
+  await w.reconciler.setLevel("alpha", "ask-first");
+  const { threadId } = await w.reconciler.createChat("alpha", { threadId: "peer-chat-1" });
+  const made = w.peerThreads.find((thread) => thread.id === threadId)!;
+  assert.equal(made.runtimeMode, "approval-required");
+  assert.deepEqual(made.tags, TAGGED);
+  assert.equal(
+    w.threads.some((thread) => thread.id === threadId),
+    false,
+    "not on this machine",
+  );
+  assert.equal(await w.reconciler.ensureThread(threadId), "approval-required", "found on the peer by its id alone");
+  // An archived chat on the peer is reopened there.
+  w.peerThreads.find((thread) => thread.id === "old-alpha")!.runtimeMode = "auto";
+  await w.reconciler.reopenChat("alpha", "old-alpha");
+  const old = w.peerThreads.find((thread) => thread.id === "old-alpha")!;
+  assert.equal(old.archivedAt, null);
+  assert.equal(old.runtimeMode, "approval-required");
 });
 
 // fork: issue #62. T3 asks nothing in Full access, so a "Never" rule can only be enforced if T3 is made to ask.

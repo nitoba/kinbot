@@ -16,7 +16,7 @@ import { refreshChatPreviews } from "../lib/fork/chatPreviews"; // fork
 import { providerStates } from "../lib/fork/providers"; // fork: which providers can run a bot
 import { confirmedRuns, runs } from "../lib/fork/providersModel"; // fork
 import { forgetThreadCopy, interrupt, sendMessage, threadArrives } from "./threadsSlice";
-import { select, toast } from "./uiSlice"; // fork: toast
+import { select } from "./uiSlice";
 
 // ---------- routine alerts & runs ----------
 /** Per-routine records from the gateway. A failure leaves the cached copy and the legacy rules in place. */
@@ -535,14 +535,13 @@ export function ensureBotSection(name: string) {
 }
 
 async function persistSettings(patch: Partial<Settings>) {
-  let next: Settings, warning: string | undefined;
-  try { ({ remoteAccessWarning: warning, ...next } = await api.saveSettings(patch)); }
+  let next: Settings;
+  try { next = await api.saveSettings(patch); }
   catch (error) {
     const confirmed = await api.settings().catch(() => null);
     if (confirmed) set({ settings: confirmed });
     throw error;
   }
   set({ settings: next });
-  if (warning) toast(warning); // fork: bots on other machines keep the old default; the gateway says which
   // fork: the gateway moves every thread of the bots that follow the default when this changes (a bot with its own level keeps it).
 }

@@ -132,7 +132,62 @@ type Options = {
   timeoutMs?: number;
   /** For the whole probe. */
   deadlineMs?: number;
+  /** Told, just before an `oauth` answer, what the sign-in needs beyond it (issue #72: Kinbot's own sign-in from the phone). */
+  onDetails?: (details: OAuthDetails) => void;
 };
+
+/** What a sign-in done by Kinbot itself needs, read from the same documents the probe followed. */
+export type OAuthDetails = {
+  /** The MCP endpoint, which is the `resource` the token is for. */
+  resource: string;
+  issuer: string;
+  authorizationEndpoint: string | null;
+  tokenEndpoint: string | null;
+  registrationEndpoint: string | null;
+  scopes: string[];
+  /** The typed address is on this computer, so its sign-in details may only name addresses on this computer. */
+  loopbackOnly: boolean;
+};
+
+/**
+ * Asks an address the probe's way (a discovered address, resolved here, checked and connected to by that IP) for the requests a sign-in
+ * makes after discovery: registering the client, trading the code. Nothing here follows a redirect.
+ */
+export function createDiscoveredClient({
+  transport = nodeTransport,
+  lookup = defaultLookup,
+  timeoutMs = TIMEOUT_MS,
+  loopbackOnly,
+}: Pick<Options, "transport" | "lookup" | "timeoutMs"> & { loopbackOnly: boolean }) {
+  return async function request(
+    target: string,
+    method: "GET" | "POST",
+    headers: Record<string, string>,
+    body?: string,
+  ): Promise<Reply> {
+    const url = URL.parse(target);
+    if (!url || url.username || url.password) throw new Refused("A sign-in address it named isn't usable.");
+    const signal = AbortSignal.timeout(timeoutMs);
+    const { address } = await resolved(url, { kind: "discovered", loopbackOnly }, lookup, signal);
+    return transport({ url, address, method, headers, ...(body === undefined ? {} : { body }), signal });
+  };
+}
+export type DiscoveredClient = ReturnType<typeof createDiscoveredClient>;
+
+/** `probeOAuth`, keeping the details of an `oauth` answer. */
+export async function discoverOAuth(
+  address: unknown,
+  options: Omit<Options, "onDetails"> = {},
+): Promise<{ probe: Probe; details: OAuthDetails | null }> {
+  let details: OAuthDetails | null = null;
+  const probe = await probeOAuth(address, {
+    ...options,
+    onDetails: (found) => {
+      details = found;
+    },
+  });
+  return { probe, details };
+}
 
 type Policy = { kind: "typed" } | { kind: "discovered"; loopbackOnly: boolean };
 
@@ -368,6 +423,17 @@ export async function probeOAuth(address: unknown, options: Options = {}): Promi
         const wanted = (scope ? scope.split(/\s+/).filter(Boolean) : advertised).map((entry) =>
           entry.slice(0, MAX_SCOPE_CHARS),
         );
+        options.onDetails?.({
+          resource: endpoint.href,
+          issuer: issuer.origin + (issuer.pathname === "/" ? "" : issuer.pathname),
+          authorizationEndpoint:
+            typeof metadata.authorization_endpoint === "string" ? metadata.authorization_endpoint : null,
+          tokenEndpoint: typeof metadata.token_endpoint === "string" ? metadata.token_endpoint : null,
+          registrationEndpoint:
+            typeof metadata.registration_endpoint === "string" ? metadata.registration_endpoint : null,
+          scopes: wanted.slice(0, 20),
+          loopbackOnly,
+        });
         return {
           status: "oauth",
           registration,

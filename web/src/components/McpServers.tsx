@@ -11,6 +11,8 @@ import type { Bot, Machine, TurnItem } from "../lib/types";
 import { asInput, botsOnMachine, gatewaySignIn, markSignedIn, mcpApi, notifyMcpChange, onMcpChange, serverSummary, signedInSince, signInNotices, withoutSecrets, type McpEffective, type McpList, type McpServer, type McpServerInput, type McpSignInNotice, type McpValueInput } from "../lib/mcp";
 import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
 import { OAuthConnect } from "./fork/OAuthConnect"; // fork: Connect, for a server that asks for a sign-in (#82)
+import { SignInSheet } from "./fork/SignInSheet"; // fork (#72): signing in from the phone, over remote access
+import { botsWaitingOn, markServerSignedIn } from "../lib/fork/signInNeedsStore"; // fork (#72)
 
 const errorText = (error: unknown, fallback: string) => (error instanceof Error && error.message ? error.message : fallback);
 
@@ -492,11 +494,13 @@ function SecretInput({ variable: v, label, onChange }: { variable: Variable; lab
 }
 
 // ---------- Sign-in ----------
-export function SignInBanners({ notices }: { notices: McpSignInNotice[] }) {
+export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) {
   const [open, setOpen] = useState<McpSignInNotice | null>(null);
+  // fork (#72): one banner for an app, however many chats asked (it was one per chat); signing in answers them all.
+  const notices = [...new Map(all.map((notice) => [notice.server, notice])).values()];
   if (!notices.length && !open) return null;
   return <div className="mb-4 flex flex-col gap-2">
-    {notices.map((notice) => <div key={`${notice.threadId}:${notice.server}`} className="flex items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
+    {notices.map((notice) => <div key={notice.server} className="flex items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
       <KeyRound size={16} className="shrink-0 text-attention" />
       <span className="min-w-0 flex-1 truncate text-[13px]"><span className="font-medium">{notice.server}</span> needs sign-in</span>
       <Pill onClick={() => setOpen(notice)}>Sign in</Pill>
@@ -586,9 +590,10 @@ export function McpSignInDialog({ notice, onClose }: { notice: McpSignInNotice; 
     start: () => mcpApi.signInStart(notice),
     check: () => mcpApi.signInCheck(notice).then((result) => result.signedIn),
     complete: (callbackUrl) => mcpApi.signInComplete(notice, callbackUrl),
-    signedIn: () => markSignedIn(notice),
+    signedIn: () => { markSignedIn(notice); markServerSignedIn(notice.server); }, // fork (#72): one app, one answer: its other chats' notices are answered too
   };
-  return <SignInDialog server={notice.server} flow={flow} onClose={onClose} />;
+  // fork (#72): from a phone over remote access Kinbot signs in itself and comes back to the address the person is on; here, T3's own sign-in.
+  return <SignInSheet server={notice.server} bots={botsWaitingOn(notice.server)} legacy={() => <SignInDialog server={notice.server} flow={flow} onClose={onClose} />} onSignedIn={() => { markServerSignedIn(notice.server); notifyMcpChange(); }} onClose={onClose} />;
 }
 
 /** T3's Labs MCP Gateway: one sign-in per server and machine, which every session there then uses. */
@@ -598,9 +603,12 @@ export function GatewaySignInDialog({ server, environmentId, onClose }: { server
     check: () => mcpApi.gateway(environmentId).then((gateway) => gatewaySignIn({ gateway }, server) === "signed-in"),
     complete: (callbackUrl) => mcpApi.gatewaySignInComplete(server, callbackUrl, environmentId),
     // Every open list re-reads who is signed in.
-    signedIn: notifyMcpChange,
+    signedIn: () => { markServerSignedIn(server); notifyMcpChange(); },
   };
-  return <SignInDialog server={server} flow={flow} elsewhere={Boolean(environmentId)} onClose={onClose} />;
+  // fork (#72): a server on another machine is signed in there, the usual way; here, over remote access, Kinbot comes back to the address the person is on.
+  const legacy = () => <SignInDialog server={server} flow={flow} elsewhere={Boolean(environmentId)} onClose={onClose} />;
+  if (environmentId) return legacy();
+  return <SignInSheet server={server} bots={botsWaitingOn(server)} legacy={legacy} onSignedIn={() => { markServerSignedIn(server); notifyMcpChange(); }} onClose={onClose} />;
 }
 
 /** The chat line for T3's notice: the server and a Sign in button. */

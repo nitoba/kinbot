@@ -289,7 +289,7 @@ async function stopChild(child: ChildProcess | undefined) {
   try { await exited; } finally { clearTimeout(timer); }
 }
 
-export async function createFixture({ port = 0, scenario = 'basic', links, allowGlobalConfig = false }: { port?: number; scenario?: string; links?: FixtureLink[]; allowGlobalConfig?: boolean } = {}) {
+export async function createFixture({ port = 0, scenario = 'basic', links, allowGlobalConfig = false, appUrl }: { port?: number; scenario?: string; links?: FixtureLink[]; allowGlobalConfig?: boolean; /** fork (#72): the https address the gateway believes it is reached on (APP_URL), so a sign-in from "the phone" has a return address to come back to */ appUrl?: string } = {}) {
   validateScenario(scenario);
   // mcp: a linked laptop whose work servers can be copied here.
   // fork: work: delegates on two machines, one of them asleep, for the Work board.
@@ -329,7 +329,7 @@ export async function createFixture({ port = 0, scenario = 'basic', links, allow
     async restart() {
       if (closed) throw new Error('Fixture already closed');
       await stopChild(child);
-      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv: { ...executorEnv, ...skills?.env }, git: scenario === 'adopt' || scenario === 'connectors' || scenario === 'skills', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}), ...(memoryBin ? { memoryBin } : {}) });
+      const invocation = gatewayInvocation(root, gatewayPort, fake!.port, scenario === 'connectors' ? undefined : executor?.port, { executorEnv: { ...executorEnv, ...skills?.env, ...(appUrl ? { APP_URL: appUrl } : {}) }, git: scenario === 'adopt' || scenario === 'connectors' || scenario === 'skills', releases: scenario === 'release-notes', allowGlobalConfig, ...(scenario === 'health' ? { healthLimits: HEALTH_LIMITS } : {}), ...(memoryBin ? { memoryBin } : {}) });
       child = spawn(invocation.command, invocation.args, { env: invocation.env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
       logs = '';
       await new Promise<void>((resolve, reject) => {

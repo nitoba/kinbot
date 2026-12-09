@@ -144,6 +144,10 @@ import { createTailscaleServiceRoutes } from "./routes/tailscale-service.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
 import { createMcpServers } from "./mcp-servers.mts";
 import { createMcpImportRoutes } from "./fork-mcp-import-routes.mts"; // fork
+import { createDiscoveredClient, discoverOAuth } from "./fork-mcp-oauth-probe.mts"; // fork (#72)
+import { configuredReturnOrigins, returnAddressFor } from "./fork-oauth-return.mts"; // fork (#72)
+import { createOAuthRoutes } from "./fork-oauth-routes.mts"; // fork (#72)
+import { createOAuthSignIn } from "./fork-oauth-signin.mts"; // fork (#72)
 import { createWebhookRoutes } from "./routes/webhooks.mts";
 import type { HttpError } from "./routes/router.mts";
 import { createDatabase, type AuditInput } from "./db.mts";
@@ -2490,6 +2494,50 @@ const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
   readBody,
   requireJson,
 }));
+// fork (#72): signing in to an MCP server from the phone. Kinbot is the OAuth client, so the sign-in comes back to the address the person is on
+// (a configured Tailscale, Cloudflare or APP_URL origin, never a Host a client wrote) instead of T3's localhost page. See fork-oauth-signin.mts.
+const returnOrigins = (() => {
+  let cached: { at: number; value: ReturnType<typeof configuredReturnOrigins> } | null = null;
+  return async () => {
+    if (cached && Date.now() - cached.at < 15_000) return cached.value;
+    const value = configuredReturnOrigins({ access: await remoteAccess.status().catch(() => null), appUrl, allowedOrigins: originPolicy.allowed, landingOnly: exposure.landingOnly });
+    cached = { at: Date.now(), value };
+    return value;
+  };
+})();
+const oauthSignIn = createOAuthSignIn({
+  file: path.join(keysDir, "oauth-signins.json"),
+  beforeWrite: checkKeys,
+  serverUrl: async (name, environmentId) => {
+    const list = await mcpServers().list(environmentId);
+    const url = list.supported ? list.servers[name]?.url : undefined;
+    return typeof url === "string" && url ? url : null;
+  },
+  discover: (address) => discoverOAuth(address),
+  clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
+  // T3 keeps the token as a `sensitive` header value; the server's other headers and its OAuth client stay as they are.
+  deliver: async (name, environmentId, token) => {
+    const list = await mcpServers().list(environmentId);
+    const server = list.supported ? list.servers[name] : undefined;
+    if (!server?.url) throw new Error("The server is gone.");
+    const headers: Record<string, string | { stored: true } | { secret: string }> = {};
+    for (const [header, value] of Object.entries(server.headers ?? {})) {
+      if (header.toLowerCase() === "authorization") continue;
+      if (typeof value === "string") headers[header] = value;
+      else if (value.stored) headers[header] = { stored: true };
+    }
+    headers.Authorization = { secret: `Bearer ${token}` };
+    await mcpServers().save(name, { enabled: server.enabled, url: server.url, headers, ...(server.oauth ? { oauth: { clientId: server.oauth.clientId, ...(typeof server.oauth.clientSecret === "object" && server.oauth.clientSecret.stored ? { clientSecret: { stored: true as const } } : {}) } } : {}) }, environmentId);
+  },
+  changed: () => { events.emit("mcp", { action: "changed", scope: "gateway" }); scheduleCodexRefresh(); },
+});
+setInterval(() => void oauthSignIn.refreshDue().catch(() => {}), 60_000).unref();
+let cachedOAuthRoutes: ReturnType<typeof createOAuthRoutes> | null = null;
+const oauthRoutes = () => (cachedOAuthRoutes ??= createOAuthRoutes({
+  signin: oauthSignIn,
+  returnAddress: async (req) => returnAddressFor(req, { configured: await returnOrigins(), isRemote: requestIsRemote(req) || onTailnet(req, exposure) }),
+  send, readBody, requireJson,
+}));
 // fork: Settings › Connectors: import from the user's other AI apps (read-only), saved through the same save as the editor
 let cachedMcpImportRoutes: ReturnType<typeof createMcpImportRoutes> | null = null;
 const mcpImportRoutes = () => (cachedMcpImportRoutes ??= createMcpImportRoutes({
@@ -2548,6 +2596,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 403, { error: "cross-site request refused" });
     }
     if (await authRoutes.handle(req, res, url)) return;
+    if (p === "/oauth/callback" && (await oauthRoutes().handle(req, res, url))) return; // fork (#72): the sign-in's return page; its one-use state is the credential
     if (await webhookRoutes().handle(req, res, url)) return;
     // The Bots' own tool server: local callers with its bearer only, never the app's login.
     if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
@@ -2589,6 +2638,7 @@ const server = http.createServer(async (req, res) => {
     if (await machineRoutes().handle(req, res, url)) return;
     if (await tailscaleServiceRoutes.handle(req, res, url)) return;
     if (await mcpImportRoutes().handle(req, res, url)) return; // fork
+    if (await oauthRoutes().handle(req, res, url)) return; // fork (#72)
     if (await mcpRoutes().handle(req, res, url)) {
       if (req.method !== "GET" && url.pathname.startsWith("/api/mcp/")) scheduleCodexRefresh(); // fork: Codex bots follow a change of servers
       return;

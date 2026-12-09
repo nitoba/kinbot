@@ -191,7 +191,7 @@ import { openChannelToParent } from "./fork-ipc.mts"; // fork
 import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
 import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
-import { bindBesideParent } from "./fork-port-hold.mts"; // fork
+import { listenInherited, PORT_FD_ENV } from "./fork-port-hold.mts"; // fork
 import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./fork-remote-access.mts"; // fork
 import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, writeBotWorktrees, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, denyOwnerMemoryInSettings, hooksOffInSettings, ownerMemoryDirs, ownerToolShapes } from "./fork-owner-memory.mts"; // fork (#111, #116)
@@ -245,20 +245,18 @@ const cfg: {
 const profileId = process.env.KINBOT_PROFILE_ID ?? "personal";
 const secondaryProfile = profileId !== "personal";
 let onProfileDisconnect: () => void = () => process.exit(0);
-let parentChannel: ReturnType<typeof openChannelToParent>; // fork
 if (secondaryProfile) {
   // fork: the lifeline is a pipe on fd 3 (fork-ipc.mts), not Node's IPC, so it also works under Bun
   const parent = openChannelToParent();
   if (!parent) process.exit(0);
   parent.once("disconnect", () => onProfileDisconnect());
-  parentChannel = parent;
 }
-// fork: a new profile's port (Linux) is also held by its parent (profiles.mts `startOnce`); this gateway binds beside that
-// socket (SO_REUSEPORT) at once, tells the parent (`bound`, and it lets go), and refuses connections on this `net` server
-// until `listenOnHeld` gives it to the HTTP server (Bun's HTTP server ignores reusePort). See fork-port-hold.mts.
-const portHeldByParent = process.env.KINBOT_PROFILE_PORT_HELD === "1";
+// fork: a new profile's port was held by its parent (profiles.mts `startOnce`), which passed the listening socket on
+// `KINBOT_PROFILE_PORT_FD`; this `net` server listens on it and refuses connections until `listenOnHeld` gives it to
+// the HTTP server. See fork-port-hold.mts.
+const inheritedPortFd = secondaryProfile && process.env[PORT_FD_ENV] ? Number(process.env[PORT_FD_ENV]) : null;
 const anyPort = process.env.KINBOT_LISTENER === "parent" ? await listenerFromParent()
-  : portHeldByParent ? await bindBesideParent(cfg.port, cfg.host, () => parentChannel?.send({ type: "bound" }))
+  : inheritedPortFd !== null ? await listenInherited(inheritedPortFd)
   : cfg.port === 0 ? createNetServer() : undefined;
 if (anyPort && !anyPort.listening) await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(0, cfg.host, resolve); });
 if (anyPort) cfg.port = (anyPort.address() as AddressInfo).port;

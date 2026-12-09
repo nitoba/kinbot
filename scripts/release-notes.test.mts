@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { buildReleaseNotes, countContributors, formatFooter, formatHeader, main, readChanges, readHighlights } from "./release-notes.mts";
 
-const pr = (n: number) => `https://github.com/swk-tools/threebot/pull/${n}`;
+const pr = (n: number) => `https://github.com/nitoba/kinbot/pull/${n}`;
 const GENERATED = `## What's Changed
 * Show the GitHub star count by @alice in ${pr(1)}
 * fix: keep the release pill current by @alice in ${pr(2)}
@@ -17,7 +17,7 @@ const GENERATED = `## What's Changed
 ## New Contributors
 * @carol made their first contribution in ${pr(6)}
 
-**Full Changelog**: https://github.com/swk-tools/threebot/compare/v0.1.6...v0.1.7`;
+**Full Changelog**: https://github.com/nitoba/kinbot/compare/v0.1.6...v0.1.7`;
 
 test("reads GitHub's What's Changed list and leaves New Contributors out", () => {
   const changes = readChanges(GENERATED);

@@ -3,7 +3,6 @@
 //   gets a T3 project and a main thread, and its brief is delivered as its first message;
 // - the T3 project title and favicon follow the profile in bot.json, except for a Bot made from an
 //   existing project, whose project stays as the user named it.
-import { sameFolder } from "./fork-legacy.mts"; // fork
 import { randomUUID } from "node:crypto";
 import { isT3Timeout, T3Client } from "./t3rpc.mts";
 import { syncBotProject } from "./bot-avatar.mts";
@@ -268,7 +267,7 @@ export function startProvisioner({ t3Url, token, listBots, saveBot, getSettings,
   }
 
   async function provision(c: T3Client, bot: Bot, settings: ProvisionerSettings, byId: Map<string, T3Project>) {
-    const existing = [...byId.values()].find((p) => sameFolder(p.workspaceRoot, bot.workspaceRoot)); // fork: a project made under ~/.threebot is the same folder
+    const existing = [...byId.values()].find((p) => p.workspaceRoot === bot.workspaceRoot);
     const model = isolatedModel(bot.model ?? settings.defaultModel ?? DEFAULT_MODEL, settings.isolatedInstances, DEFAULT_MODEL); // fork
     let projectId = existing?.id;
     if (!projectId) {

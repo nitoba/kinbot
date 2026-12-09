@@ -38,14 +38,6 @@ test("validation keeps only documented fields", () => {
   assert.ok(older.ok); assert.equal(older.ping.tokens, null);
 });
 
-test("a ping from before the rename (the version is called threebot) is the same fact", () => {
-  const { kinbot, ...rest } = ping();
-  const result = validatePing({ ...rest, threebot: kinbot });
-  assert.equal(result.ok, true);
-  if (result.ok) assert.equal(result.ping.kinbot, kinbot);
-  assert.equal(validatePing({ ...rest }).ok, false, "with neither it is refused");
-});
-
 test("validation refuses anything outside the documented forms", () => {
   const bad: [string, Record<string, unknown>][] = [
     ["schema", { schema: 2 }], ["installId", { installId: "nas-hostname" }], ["installId", { installId: "3f6c2a51-8d1e-1b7a-9c0f-2e5d7a1b4c93" }],

@@ -2,7 +2,7 @@
 
 Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) (MIT). It keeps Threebot's engine on T3 Code and adds many chats per bot, a redesigned UI and per-bot access levels. The design lives in `docs/design/`.
 
-**From the first release after 0.2.0 the whole code base says Kinbot**: the data folder, the environment variables, the service, the database, the archive, every identifier and file name. Threebot is credited (README, `LICENSE`, `NOTICE`) and is the history this file keeps referring to; nothing in the code is "Threebot's" any more, so there is no list of files that must stay close to upstream. What an install from before the rename keeps working is in `docs/self-hosting.md` ("Coming from Threebot").
+**From the first release after 0.2.0 the whole code base says Kinbot**: the data folder, the environment variables, the service, the database, the archive, every identifier and file name. Threebot is credited (README, `LICENSE`, `NOTICE`) and is the history this file keeps referring to; nothing in the code is "Threebot's" any more, so there is no list of files that must stay close to upstream. **Kinbot is independent of Threebot**: it never reads, moves or links anything of a Threebot on the same machine, and reads no `THREEBOT_*` setting. The one exception is `kinbot import-threebot` (`server/fork-import-*.mts`), the command an owner of an old Kinbot (0.2.0 or a preview, data in `~/.threebot`) runs once: see `docs/self-hosting.md` ("Coming from an old Kinbot in ~/.threebot").
 
 ## Remotes
 
@@ -523,7 +523,7 @@ Names that are Threebot's on purpose, all in one place or one comment each:
 
 - Credit: the README paragraph, `LICENSE`, `NOTICE`, the landing's footer, `docs/design/PLAN.md`'s base line, `UPSTREAM`.
 - Upstream URLs: issues and pull requests of `swk-tools/threebot` quoted in comments and release-note fixtures.
-- What an install from before the rename keeps working, all through `server/fork-legacy.mts` and its neighbours: `THREEBOT_*` settings (read as `KINBOT_*`), `~/.threebot` (a link to `~/.kinbot`), `threebot.service` (an alias), `tools.threebot.gateway` (booted out), `threebot.db` (renamed), `threebot-<version>.tar.gz` (published beside the new archive), the `threebot` command (an alias that says it is going away), archives and Bot files named `threebot-…`, the `threebot-routine:` thread prefix, the `# threebot:<slug>` block in a repo's exclude file, the `threebot:chat-permissions` block in a provider's instructions, `threebot.*` browser storage keys (moved), the `threebot-mcp-bridge.mts` path (a shim). Each is read, never written.
+- The importer: `kinbot import-threebot` (`server/fork-import-*.mts` and its tests) names `~/.threebot`, `threebot.service` and `threebot.db`, and nothing else in the code does. Nothing in Kinbot reads or writes those names on its own.
 - The landing pages under `/welcome` are Threebot's marketing site with the product name changed: the screenshots, the install command and the release lookup point at the upstream repo until Kinbot has its own site.
 
 ## Rules

@@ -21,7 +21,6 @@ import {
   WRAPPER_NAME,
   wrapperName,
 } from "./fork-isolation.mts";
-import { sameFolder as sameFile } from "./fork-legacy.mts";
 import { replaceFileSync } from "./fork-safe-write.mts";
 
 type Rpc = { call: (tag: string, payload: object, options?: { timeoutMs?: number }) => Promise<any> };
@@ -106,7 +105,7 @@ export type AuthFacts = {
 };
 
 /**
- * Whether a request may use Kinbot's API. With isolation off this is Threebot's rule as it was. With it on, a bot's
+ * Whether a request may use Kinbot's API. With isolation off this is Kinbot's rule as it was. With it on, a bot's
  * process on this computer must not get in: no open setup without a password, and on the Tailscale listener the
  * `Tailscale-User-Login` header (which any local process can send) needs a session beside it.
  */
@@ -123,7 +122,7 @@ export async function requestAuthed(facts: AuthFacts): Promise<boolean> {
 
 const failure = (message: string) => Object.assign(new Error(message), { status: 502 });
 
-function withBinaryPath(existing: Instance | undefined, binaryPath: string | null): Instance {
+export function withBinaryPath(existing: Instance | undefined, binaryPath: string | null): Instance {
   const instance: Instance = { ...existing, driver: existing?.driver ?? CLAUDE_DRIVER };
   // A value T3 hides can't be sent back: the write replaces the whole instance and would blank it.
   const hidden = (instance.environment ?? []).some(
@@ -154,7 +153,10 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** The claudeAgent instances T3 has, by id, plus the default one when T3 has not written it out. */
-async function claudeInstances(client: Rpc, ms = CALL_TIMEOUT_MS): Promise<Record<string, Instance | undefined>> {
+export async function claudeInstances(
+  client: Rpc,
+  ms = CALL_TIMEOUT_MS,
+): Promise<Record<string, Instance | undefined>> {
   const settings = await within(client.call("server.getSettings", {}, { timeoutMs: ms }), ms);
   const all: Record<string, Instance> = settings?.providerInstances ?? {};
   const found: Record<string, Instance | undefined> = {};
@@ -163,7 +165,7 @@ async function claudeInstances(client: Rpc, ms = CALL_TIMEOUT_MS): Promise<Recor
   return found;
 }
 
-const upsert = (client: Rpc, instanceId: string, instance: Instance, ms: number) =>
+export const upsert = (client: Rpc, instanceId: string, instance: Instance, ms: number) =>
   within(
     client.call(
       "server.updateSettings",
@@ -228,8 +230,7 @@ export function createIsolation({
       try {
         const found = await claudeInstances(await connect(), ms);
         active = Object.entries(found).every(
-          ([id, instance]) =>
-            !!state.wrappers[id] && sameFile(instance?.config?.binaryPath, state.wrappers[id].wrapper),
+          ([id, instance]) => !!state.wrappers[id] && instance?.config?.binaryPath === state.wrappers[id].wrapper,
         );
       } catch {
         active = null;
@@ -270,11 +271,8 @@ export function createIsolation({
       for (const [id, instance] of Object.entries(instances)) {
         const current: string | null = instance?.config?.binaryPath || null;
         // Already one of ours: keep what the first run remembered, never wrap a wrapper.
-        // fork: by real path: T3 may still name it by ~/.threebot/bin (the link the rename left), which is this folder.
         const ours =
-          current !== null &&
-          sameFile(path.dirname(current), binDir) &&
-          path.basename(current).startsWith(WRAPPER_NAME);
+          current !== null && path.dirname(current) === binDir && path.basename(current).startsWith(WRAPPER_NAME);
         previous[id] = ours ? (state.previous[id] ?? null) : current;
         const claude = resolveClaude({ configured: previous[id], searchPath: claudeSearchPath, home: paths.home });
         if (!claude)
@@ -311,7 +309,7 @@ export function createIsolation({
       const instances = await claudeInstances(client, ms);
       for (const [id, instance] of Object.entries(instances)) {
         // Only an instance that still runs its wrapper goes back; one the user changed since is theirs.
-        if (!state.wrappers[id] || !sameFile(instance?.config?.binaryPath, state.wrappers[id].wrapper)) continue;
+        if (!state.wrappers[id] || instance?.config?.binaryPath !== state.wrappers[id].wrapper) continue;
         await upsert(client, id, withBinaryPath(instance, state.previous[id] ?? null), ms);
       }
       writeState({ ...state, enabled: false, error: null });
@@ -319,34 +317,6 @@ export function createIsolation({
       return fail(state, error instanceof Error ? error.message : String(error));
     }
     return settled();
-  }
-
-  /**
-   * After `~/.threebot` became `~/.kinbot`: T3 still has `binaryPath=~/.threebot/bin/kinbot-claude…` and the saved state names the same
-   * path. Both are rewritten to the folder's real path, through the same call the switch makes, so nothing depends on the link.
-   * T3 not answering leaves both as they were (they still agree, and the link still reaches the file); the next start tries again.
-   */
-  async function relocate(): Promise<"moved" | "nothing"> {
-    const state = readState();
-    if (!state.enabled) return "nothing";
-    const stale = Object.entries(state.wrappers).filter(([, { wrapper }]) => {
-      const now = path.join(binDir, path.basename(wrapper));
-      return wrapper !== now && sameFile(wrapper, now);
-    });
-    if (!stale.length) return "nothing";
-    const client = await connect();
-    const instances = await claudeInstances(client, ms);
-    const wrappers = { ...state.wrappers };
-    for (const [id, { wrapper, claude }] of stale) {
-      const now = path.join(binDir, path.basename(wrapper));
-      const instance = instances[id];
-      // Only an instance that still runs the wrapper moves; one the person changed since is theirs.
-      if (instance && sameFile(instance.config?.binaryPath, wrapper) && instance.config?.binaryPath !== now)
-        await upsert(client, id, withBinaryPath(instance, now), ms);
-      wrappers[id] = { wrapper: now, claude };
-    }
-    writeState({ ...state, wrappers });
-    return "moved";
   }
 
   /** At startup: keeps each wrapper in step with the plan and the Claude on this machine, without touching T3. */
@@ -398,7 +368,6 @@ export function createIsolation({
   return {
     status,
     enable: () => serial(enable),
-    relocate: () => serial(relocate),
     /** Turns it on if `allowed`, asked in turn (after any change queued before) says so; `null` when it didn't. */
     enableIf: (allowed: () => Promise<boolean>) =>
       serial(async () => {

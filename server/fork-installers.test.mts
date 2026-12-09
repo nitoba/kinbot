@@ -67,7 +67,6 @@ const TOOLS = [
   "dirname",
   "cp",
   "tail",
-  "rmdir",
 ];
 
 const FAKE_CURL = `#!/bin/sh
@@ -80,8 +79,7 @@ done
 echo "$url" >> "$CURL_LOG"
 emit() { if [ -n "$out" ]; then cat > "$out"; else cat; fi; }
 case "$url" in
-  */kinbot-*.tar.gz) if [ -n "$ONLY_LEGACY_NAME" ]; then exit 22; fi; emit < "$RELEASE_DIR/archive.tar.gz" ;;
-  */threebot-*.tar.gz) emit < "$RELEASE_DIR/archive.tar.gz" ;; # releases up to 0.2.0 call the archive that; later ones carry it too
+  */kinbot-*.tar.gz) emit < "$RELEASE_DIR/archive.tar.gz" ;;
   */SHA256SUMS) emit < "$RELEASE_DIR/SHA256SUMS" ;;
   */bun-install) if [ -f "$BUN_INSTALLER" ]; then emit < "$BUN_INSTALLER"; else exit 22; fi ;;
   */t3-install.sh) if [ -f "$T3_INSTALLER" ]; then emit < "$T3_INSTALLER"; else exit 22; fi ;;
@@ -140,7 +138,7 @@ function releaseDir(root: string) {
   const tar = spawnSync("tar", ["-czf", archive, "-C", path.join(root, "stage"), `kinbot-${VERSION}`]);
   assert.equal(tar.status, 0, String(tar.stderr));
   const sum = createHash("sha256").update(readFileSync(archive)).digest("hex");
-  writeFileSync(path.join(dir, "SHA256SUMS"), `${sum}  kinbot-${VERSION}.tar.gz\n${sum}  threebot-${VERSION}.tar.gz\n`);
+  writeFileSync(path.join(dir, "SHA256SUMS"), `${sum}  kinbot-${VERSION}.tar.gz\n`);
   return dir;
 }
 
@@ -169,6 +167,8 @@ type Machine = {
   browser?: boolean;
   /** A gateway of this version (or `version`) already answers on its port. Default: no. */
   gateway?: string | false;
+  /** The gateway that answers is another program's (a Threebot), not an earlier Kinbot. */
+  stranger?: boolean;
   /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: Linux on x86_64, whatever runs the tests. */
   darwin?: false | { arch: "arm64" | "x86_64"; translated?: boolean };
   /** `sha256sum` is on PATH. Without it the installer asks `shasum`, which is the one macOS has (here a logged fake). Default: yes. */
@@ -188,6 +188,7 @@ function machine({
   loginctl = false,
   browser = false,
   gateway = false,
+  stranger = false,
   darwin = false,
   sha256sum = true,
 }: Machine = {}) {
@@ -282,6 +283,12 @@ function machine({
   if (!sha256sum) {
     const realSum = onPath("sha256sum");
     script("shasum", `#!/bin/sh\necho "shasum $*" >> "${calls}"\nshift 2\nexec "${realSum}" "$@"\n`);
+  }
+  // A gateway that answers is an earlier Kinbot (installed here before) unless the test says it is a stranger's.
+  if (gateway && !stranger) {
+    const before = path.join(home, ".kinbot", "runtime", "versions", "earlier");
+    mkdirSync(before, { recursive: true });
+    symlinkSync(before, path.join(home, ".kinbot", "runtime", "current"));
   }
   if (token) {
     mkdirSync(path.join(home, ".kinbot"), { recursive: true });
@@ -482,11 +489,8 @@ test("--no-address and KINBOT_ADDRESS=off leave the name alone, ask nothing and 
   }
 });
 
-const wrapperText = (m: ReturnType<typeof machine>, runtime: "node" | "bun", name = "kinbot") => {
+const wrapperText = (m: ReturnType<typeof machine>, runtime: "node" | "bun") => {
   const lines = ["#!/bin/sh", "# Written by the Kinbot installer: runs the installed version."];
-  // The old name stays as an alias, and says it is going away.
-  if (name === "threebot")
-    lines.push(`echo "threebot: o comando agora se chama kinbot; este nome vai sair. Rodando kinbot..." >&2`);
   const home = path.join(m.home, ".kinbot");
   const cli = `${home}/runtime/current/server/cli.mjs`;
   lines.push(
@@ -560,8 +564,8 @@ test("with nothing chosen, the installer installs for Bun, needs no Node, and re
     pathHint(m),
     "Abra o endereço acima no navegador para começar.",
   ]);
-  for (const name of ["kinbot", "threebot"]) {
-    assert.equal(m.wrapper(name), wrapperText(m, "bun", name), name);
+  for (const name of ["kinbot"]) {
+    assert.equal(m.wrapper(name), wrapperText(m, "bun"), name);
     assert.equal(statSync(path.join(m.bin, name)).mode & 0o777, 0o755);
   }
   assert.equal(existsSync(path.join(m.home, ".kinbot", "runtime-choice")), false);
@@ -576,8 +580,8 @@ test(
     const result = m.run(["--runtime", "node"]);
     assert.equal(result.status, 0, result.stderr);
     assert.ok(said(result.stdout).includes(savedLine()), result.stdout);
-    for (const name of ["kinbot", "threebot"]) {
-      assert.equal(m.wrapper(name), wrapperText(m, "node", name), name);
+    for (const name of ["kinbot"]) {
+      assert.equal(m.wrapper(name), wrapperText(m, "node"), name);
       assert.equal(statSync(path.join(m.bin, name)).mode & 0o777, 0o755);
     }
     assert.equal(readFileSync(path.join(m.home, ".kinbot", "runtime-choice"), "utf8"), "node\n");
@@ -620,8 +624,8 @@ test("KINBOT_RUNTIME=bun installs with only Bun on the machine, and the wrapper 
   assert.equal(existsSync(path.join(m.tools, "node")), false);
   const result = m.run([], { KINBOT_RUNTIME: "bun" });
   assert.equal(result.status, 0, result.stderr);
-  for (const name of ["kinbot", "threebot"]) {
-    assert.equal(m.wrapper(name), wrapperText(m, "bun", name), name);
+  for (const name of ["kinbot"]) {
+    assert.equal(m.wrapper(name), wrapperText(m, "bun"), name);
     assert.equal(statSync(path.join(m.bin, name)).mode & 0o777, 0o755);
   }
   // The wrapper in front of a real bun, with no Node on PATH at all.
@@ -734,10 +738,10 @@ test("no Bun: Bun's official installer runs once, into ~/.bun, and the launcher 
     "Instalando o Bun (leva cerca de um minuto)...",
     `Bun ${spawnSync(m.freshBun, ["--version"], { encoding: "utf8" }).stdout.trim()} pronto.`,
   ]);
-  for (const name of ["kinbot", "threebot"]) {
+  for (const name of ["kinbot"]) {
     assert.equal(
       m.wrapper(name),
-      wrapperText(m, "bun", name).replace(`${m.tools}/bun`, m.freshBun),
+      wrapperText(m, "bun").replace(`${m.tools}/bun`, m.freshBun),
       `${name} runs Bun by its fixed path`,
     );
   }
@@ -1210,7 +1214,7 @@ test(
     assert.equal(m.wrapper(), wrapperText(m, "node"));
     assert.equal(choice(), "node\n");
     assert.equal(m.run().status, 0);
-    for (const name of ["kinbot", "threebot"]) assert.equal(m.wrapper(name), wrapperText(m, "node", name), name);
+    for (const name of ["kinbot"]) assert.equal(m.wrapper(name), wrapperText(m, "node"), name);
     // KINBOT_RUNTIME in the shell is a choice too, in either direction, and replaces the one on file.
     assert.equal(m.run([], { KINBOT_RUNTIME: "bun" }).status, 0);
     assert.equal(m.wrapper(), wrapperText(m, "bun"));
@@ -1231,7 +1235,7 @@ test(
     if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
     // What the installer of the Node era left: its wrapper, and no choice on file.
     mkdirSync(m.bin, { recursive: true });
-    for (const name of ["kinbot", "threebot"]) writeFileSync(path.join(m.bin, name), wrapperText(m, "node", name));
+    for (const name of ["kinbot"]) writeFileSync(path.join(m.bin, name), wrapperText(m, "node"));
     const result = m.run();
     assert.equal(result.status, 0, result.stderr);
     assert.equal(m.wrapper(), wrapperText(m, "bun"));
@@ -1312,7 +1316,7 @@ test("fnm: the launcher never names the per-shell node, only the real one behind
   const env = { PATH: `${fnm.shell}${path.delimiter}${m.tools}` };
   const result = m.run(["--runtime", "node"], env);
   assert.equal(result.status, 0, result.stderr);
-  for (const name of ["kinbot", "threebot"]) {
+  for (const name of ["kinbot"]) {
     const text = m.wrapper(name);
     assert.doesNotMatch(text, /fnm_multishells/, name);
     assert.ok(text.includes(`exec "${fnm.stable}" `), `${name}: ${text}`);
@@ -1693,124 +1697,87 @@ test("the README sends people to Kinbot's own releases and installer, not Kinbot
   assert.match(readme, /raw\.githubusercontent\.com\/nitoba\/kinbot\/main\/install\.sh/);
 });
 
-// ---- the rename: what an install from before it keeps working ----
+// ---- Kinbot and Threebot on one machine: Kinbot never touches Threebot's folder, service, launcher or settings ----
 
-test("the old names of the settings still work, and say they are going away", posix, (t) => {
-  const m = machine({ node: false });
-  if (!m.hasBun) return t.skip("needs bun on PATH");
-  const result = m.run([], {
-    KINBOT_VERSION: "",
-    KINBOT_RELEASE_BASE_URL: "",
-    KINBOT_INSTALL_BIN_DIR: "",
-    THREEBOT_VERSION: VERSION,
-    THREEBOT_RELEASE_BASE_URL: "https://releases.invalid/dl",
-    THREEBOT_INSTALL_BIN_DIR: path.join(m.home, "elsewhere", "bin"),
-  });
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /Aviso: THREEBOT_VERSION ainda funciona, mas vai sair: use KINBOT_VERSION\./);
-  assert.match(result.stdout, /THREEBOT_RELEASE_BASE_URL ainda funciona/);
-  assert.match(result.stdout, /THREEBOT_INSTALL_BIN_DIR ainda funciona/);
-  assert.ok(existsSync(path.join(m.home, "elsewhere", "bin", "kinbot")), "the launcher went where the old name said");
-  assert.ok(existsSync(path.join(m.home, ".kinbot", "runtime", "versions", VERSION, ".install-complete")));
-  // The new name wins when both are set.
-  const both = machine({ node: false }).run([], { THREEBOT_VERSION: "9.9.9" });
-  assert.equal(both.status, 0, both.stderr);
-});
+/** Every file and folder under `dir`, with what the files hold: two trees are the same when these are equal. */
+const treeOf = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, withFileTypes: false })
+    .map((name) => String(name))
+    .toSorted()
+    .map(
+      (name) =>
+        `${name} ${lstatSync(path.join(dir, name)).isFile() ? readFileSync(path.join(dir, name), "utf8") : "dir"}`,
+    );
 
 test(
-  "an install from before the rename: ~/.threebot is renamed to ~/.kinbot (never copied), ~/.threebot stays as a link, and its .env is read",
+  "with a real Threebot installed, the installer leaves its folder, service, launcher and settings alone and installs beside it",
   posix,
   (t) => {
-    const m = machine({ node: false });
-    if (!m.hasBun) return t.skip("needs bun on PATH");
-    const legacy = path.join(m.home, ".threebot");
-    mkdirSync(path.join(legacy, "bots", "alpha"), { recursive: true });
-    writeFileSync(path.join(legacy, "bots", "alpha", "AGENTS.md"), "alpha\n");
-    writeFileSync(path.join(legacy, ".env"), "T3_URL=http://t3.invalid:3773\nPORT=4001\n");
-    const inode = statSync(legacy).ino;
-    const result = m.run();
+    const m = machine({ bun: false, t3Running: false, t3Cli: false, loginctl: "off" });
+    if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+    const threebot = path.join(m.home, ".threebot");
+    const units = path.join(m.home, ".config", "systemd", "user");
+    mkdirSync(path.join(threebot, "bots", "mine"), { recursive: true });
+    mkdirSync(path.join(threebot, "runtime", "versions", "0.1.36"), { recursive: true });
+    writeFileSync(path.join(threebot, "bots", "mine", "notes.md"), "hello\n");
+    writeFileSync(path.join(threebot, ".env"), "PORT=3780\n");
+    writeFileSync(path.join(threebot, "threebot.db"), "threebot's own database");
+    mkdirSync(units, { recursive: true });
+    writeFileSync(
+      path.join(units, "threebot.service"),
+      "[Unit]\nDescription=Threebot\n[Service]\nExecStart=/usr/bin/true\n",
+    );
+    mkdirSync(m.bin, { recursive: true });
+    writeFileSync(path.join(m.bin, "threebot"), "#!/bin/sh\n# Written by the Threebot installer\n", { mode: 0o755 });
+    const before = [treeOf(threebot), treeOf(units), readFileSync(path.join(m.bin, "threebot"), "utf8")];
+    // Its settings are not Kinbot's: they are not read, whatever they say.
+    const result = m.run([], {
+      THREEBOT_HOME: path.join(m.root, "elsewhere"),
+      THREEBOT_VERSION: "9.9.9",
+      THREEBOT_INSTALL_BIN_DIR: path.join(m.root, "other-bin"),
+      THREEBOT_RELEASE_BASE_URL: "https://threebot.invalid/dl",
+    });
     assert.equal(result.status, 0, result.stderr);
-    assert.match(result.stdout, /Mudei a pasta de dados de ~\/\.threebot para ~\/\.kinbot/);
-    assert.equal(statSync(path.join(m.home, ".kinbot")).ino, inode, "the same folder, renamed: nothing was copied");
-    assert.equal(lstatSync(legacy).isSymbolicLink(), true);
-    assert.equal(readFileSync(path.join(legacy, "bots", "alpha", "AGENTS.md"), "utf8"), "alpha\n");
-    assert.ok(
-      existsSync(path.join(m.home, ".kinbot", ".moving-from-threebot")),
-      "the mark that tells a cut move from a fresh install is in the new folder",
+    assert.deepEqual([treeOf(threebot), treeOf(units), readFileSync(path.join(m.bin, "threebot"), "utf8")], before);
+    assert.equal(existsSync(path.join(m.home, ".kinbot", "runtime", "current")), true, "Kinbot is in its own folder");
+    assert.match(m.wrapper(), /KINBOT_HOME=/);
+    assert.doesNotMatch(m.wrapper(), /threebot/i);
+    assert.equal(existsSync(path.join(m.root, "elsewhere")), false);
+    assert.equal(existsSync(path.join(m.root, "other-bin")), false);
+    assert.equal(
+      m.fetched().some((url) => /threebot|9\.9\.9/.test(url)),
+      false,
+      "nothing was fetched under a Threebot name",
     );
-    assert.ok(
-      m.fetched().some((url) => url.includes(":4001/api/health")),
-      "the port in the old .env is the one it looked at",
+    assert.equal(
+      spawnSync("grep", ["-ril", "threebot", path.join(m.home, ".kinbot")], { encoding: "utf8" }).stdout.trim(),
+      "",
+      "nothing Kinbot wrote names Threebot",
     );
-    assert.equal(result.stdout.includes("existem dados"), false);
-    // Running it again changes nothing.
-    assert.equal(m.run().status, 0);
-    assert.equal(statSync(path.join(m.home, ".kinbot")).ino, inode);
   },
 );
 
-test("a machine that was never Threebot's gets no ~/.threebot, however often the installer runs", posix, (t) => {
-  const m = machine({ node: false });
-  if (!m.hasBun) return t.skip("needs bun on PATH");
-  assert.equal(m.run().status, 0);
-  assert.equal(m.run().status, 0);
-  assert.equal(existsSync(path.join(m.home, ".threebot")), false);
-  assert.equal(existsSync(path.join(m.home, ".kinbot", ".moving-from-threebot")), false);
-});
-
-test("data in both ~/.threebot and ~/.kinbot: the installer stops before touching either", posix, (t) => {
-  const m = machine({ node: false });
-  if (!m.hasBun) return t.skip("needs bun on PATH");
-  mkdirSync(path.join(m.home, ".threebot"), { recursive: true });
-  writeFileSync(path.join(m.home, ".threebot", "old"), "old\n");
-  mkdirSync(path.join(m.home, ".kinbot"), { recursive: true });
-  writeFileSync(path.join(m.home, ".kinbot", "new"), "new\n");
-  const result = m.run();
-  assert.notEqual(result.status, 0);
-  assert.match(result.stderr, /existem dados em ~\/\.threebot e em ~\/\.kinbot/);
-  assert.equal(readFileSync(path.join(m.home, ".threebot", "old"), "utf8"), "old\n");
-  assert.equal(readFileSync(path.join(m.home, ".kinbot", "new"), "utf8"), "new\n");
-  assert.equal(lstatSync(path.join(m.home, ".threebot")).isSymbolicLink(), false);
-  assert.deepEqual(
-    m.fetched().filter((url) => url.includes("tar.gz")),
-    [],
-    "nothing was downloaded",
-  );
-});
-
-test("a release from before the rename, which only has threebot-<version>.tar.gz, still installs", posix, (t) => {
-  const m = machine({ node: false });
-  if (!m.hasBun) return t.skip("needs bun on PATH");
-  const result = m.run([], { ONLY_LEGACY_NAME: "1" });
-  assert.equal(result.status, 0, result.stderr);
-  assert.ok(m.fetched().some((url) => url.endsWith(`/threebot-${VERSION}.tar.gz`)));
-  assert.ok(existsSync(path.join(m.home, ".kinbot", "runtime", "versions", VERSION, ".install-complete")));
-});
-
 test(
-  "the threebot command stays as an alias of kinbot, runs the same program and says it is going away",
+  "another program answering on Kinbot's port (a Threebot, say) is not 'Kinbot already running': nothing is started, and the way out is said",
   posix,
   (t) => {
-    const m = machine({ node: false });
-    if (!m.hasBun) return t.skip("needs bun on PATH");
-    assert.equal(m.run().status, 0);
-    const alias = m.wrapper("threebot");
-    assert.match(
-      alias,
-      /echo "threebot: o comando agora se chama kinbot; este nome vai sair\. Rodando kinbot\.\.\." >&2/,
-    );
+    const m = machine({
+      bun: false,
+      t3Running: false,
+      t3Cli: false,
+      loginctl: "off",
+      gateway: "0.1.36",
+      stranger: true,
+    });
+    if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr + result.stdout, /a porta 3780 já está em uso por outro programa/);
+    assert.match(result.stderr + result.stdout, /PORT=3790/);
     assert.equal(
-      alias
-        .split("\n")
-        .filter((line) => line.startsWith("KINBOT_HOME="))
-        .join(""),
-      m
-        .wrapper("kinbot")
-        .split("\n")
-        .filter((line) => line.startsWith("KINBOT_HOME="))
-        .join(""),
+      m.log().some((line) => line.startsWith("kinbot ")),
+      false,
+      "`kinbot up` never ran",
     );
-    assert.doesNotMatch(m.wrapper("kinbot"), /threebot/);
-    assert.doesNotMatch(m.wrapper("kinbot"), /THREEBOT/);
   },
 );

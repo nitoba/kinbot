@@ -236,9 +236,8 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
   try { files = await readBotArchive(bytes); } catch (e) { throw bad(`Invalid ZIP: ${e instanceof Error ? e.message : "cannot read archive"}`); }
   const required = (name: string) => { const file = files.get(name); if (!file) throw bad(`Missing ${name}.`); return file; };
   const parse = (name: string) => { try { return JSON.parse(required(name).toString("utf8")); } catch { throw bad(`Invalid ${name}.`); } };
-  // An archive made before the rename is called threebot-export.json and says threebot-bot-export.
-  const manifest = parse(files.has("threebot-export.json") && !files.has("kinbot-export.json") ? "threebot-export.json" : "kinbot-export.json"), bot = parse(".bot/bot.json");
-  if (!["kinbot-bot-export", "threebot-bot-export"].includes(manifest?.format) || manifest?.version !== 1) throw bad("Unsupported Bot archive format or version.");
+  const manifest = parse("kinbot-export.json"), bot = parse(".bot/bot.json");
+  if (manifest?.format !== "kinbot-bot-export" || manifest?.version !== 1) throw bad("Unsupported Bot archive format or version.");
   if (!bot || typeof bot.name !== "string" || !bot.name.trim() || bot.name.length > 100 || typeof bot.label !== "string" || typeof bot.shape !== "string" || typeof bot.color !== "string") throw bad("Invalid Bot definition.");
   const appearance = objectAvatarPatch({ shape: bot.shape, color: avatarColorPatch(bot.color), avatarDefinition: bot.avatarDefinition });
   const paths = new Set<string>();
@@ -252,7 +251,7 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
     for (let i = 1; i < parts.length; i++) if (paths.has(parts.slice(0, i).join("/"))) throw bad(`Conflicting ZIP entry: ${name}`);
   }
   for (const name of files.keys()) {
-    if (!["kinbot-export.json", "threebot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png", ROUTINES_FILE].includes(name) && !skillRoots.some(root => name.startsWith(`${root}/`))) throw bad(`Unsupported ZIP entry: ${name}`);
+    if (!["kinbot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png", ROUTINES_FILE].includes(name) && !skillRoots.some(root => name.startsWith(`${root}/`))) throw bad(`Unsupported ZIP entry: ${name}`);
   }
   const rawInstructions = required("AGENTS.md").toString("utf8"), instructions = sanitizeInstructions(rawInstructions), memory = required("memory/MEMORY.md").toString("utf8");
   if (instructions.length > 12000 || memory.length > 1024 * 1024) throw bad("Instructions or memory exceed the supported limit.");

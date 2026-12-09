@@ -279,6 +279,18 @@ for (const SIZE of [256 * 1024, 1024 * 1024])
       "eyJ- repeated": repeat("eyJ-"),
       "eyJ.. repeated": repeat("eyJaaaaaaaa."),
       "eyJeyJ repeated": repeat("eyJ"),
+      "BEGIN then words": "-----BEGIN " + "A ".repeat(SIZE / 2),
+      "BEGIN PRIVATE KEY then END words": "-----BEGIN PRIVATE KEY-----\n-----END " + "A ".repeat(SIZE / 2),
+      "gsk_ repeated": repeat("gsk_"),
+      "AIza repeated": repeat("AIza"),
+      "AIza with 35": repeat("AIzaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+      "hf_ repeated": repeat("hf_"),
+      "hf_ with 34": repeat("hf_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+      "glpat- repeated": repeat("glpat-"),
+      "npm_ repeated": repeat("npm_"),
+      "sk_live_ repeated": repeat("sk_live_"),
+      "sk-or-v1- repeated": repeat("sk-or-v1-"),
+      "sk- with hex": repeat("sk-0123456789abcdef0123456789abcdef0"),
       "eyJ header, then eyJ run": "eyJaaaaaaaa." + "eyJ".repeat(SIZE / 3),
       "eyJ.eyJ repeated": repeat("eyJaaaaaaaa.eyJ"),
       "ghp_ short runs": repeat("ghp_abc "),
@@ -397,6 +409,16 @@ const TOKENS: Record<string, string> = {
   "sk-svcacct": `sk-svcacct-${"AbC123".repeat(8)}`,
   "sk-legacy": `sk-${"aB3dE6gH9jK2".repeat(4)}`,
   xoxa: "xoxa-1234567890-abcdefghij",
+  "sk-or-v1": `sk-or-v1-${"0123456789abcdef".repeat(4)}`,
+  "sk-None": `sk-None-${"AbC123".repeat(7)}`,
+  "sk-deepseek": `sk-${"0123456789abcdef".repeat(2)}`,
+  gsk: `gsk_${"aB3dE6gH9jK2".repeat(4)}abcd`,
+  AIza: `AIza${"aB3-_6gH9jK2".repeat(2)}aB3-_6gH9jK`,
+  hf: `hf_${"aB3dE6gH9jK2".repeat(2)}aB3dE6gH9j`,
+  glpat: `glpat-${"aB3dE6gH9jK2".repeat(2)}`,
+  npm: `npm_${"aB3dE6gH9jK2".repeat(3)}`,
+  sk_live: `sk_live_${"aB3dE6gH9jK2".repeat(3)}`,
+  rk_live: `rk_live_${"aB3dE6gH9jK2".repeat(3)}`,
   "sk-ant": `sk-ant-api03-${"AbC123-_".repeat(8)}`,
   AKIA: "AKIAABCDEFGHIJKLMNOP",
   ASIA: "ASIAABCDEFGHIJKLMNOP",
@@ -533,4 +555,44 @@ test("a prefix written with \\u escapes is decoded and masked when the frame hol
   const mask = createMasker();
   const frame = `{"text":"\\u0067hp_${"a1".repeat(18)}"}`;
   assert.ok(!mask.maskJsonText(frame).includes("a1a1a1"));
+});
+
+test("hashes, ids and integrity strings are left alone by every shape", () => {
+  const mask = createMasker();
+  let seed = 987654321;
+  const byte = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) >>> 24;
+  const bytes = (n: number) => Buffer.from(Array.from({ length: n }, byte));
+  const uuid = () => {
+    const h = bytes(16).toString("hex");
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  };
+  const samples: string[] = [];
+  for (let i = 0; i < 1000; i++) samples.push(bytes(20).toString("hex"), bytes(32).toString("hex"), uuid());
+  for (let i = 0; i < 300; i++)
+    samples.push(
+      `"integrity": "sha512-${bytes(64).toString("base64")}"`,
+      `integrity sha256-${bytes(32).toString("base64")}`,
+    );
+  samples.push(
+    "index 3f2a9c1..8e7d4b0 100644",
+    "commit " + bytes(20).toString("hex"),
+    "sk-learn-pipeline-transformer-mixin",
+    "hf_hub_download",
+    "npm_config_registry",
+    "npm_package_version=1.2.3",
+    "gsk_utils",
+    "AIzaSy is a prefix",
+  );
+  for (const sample of samples) {
+    assert.equal(mask.mask(sample), sample, sample);
+    assert.equal(memoryTextError(sample), null, sample);
+  }
+});
+
+test("a PEM header with a long label is not a way to make the scan slow, and a real one is still found", () => {
+  const mask = createMasker();
+  const long = "-----BEGIN " + "A ".repeat(2000);
+  assert.equal(mask.mask(long), long);
+  assert.ok(!mask.mask("x -----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY----- y").includes("abc"));
+  assert.ok(!mask.mask("-----BEGIN ENCRYPTED PRIVATE KEY-----\nabc\n").includes("abc"));
 });

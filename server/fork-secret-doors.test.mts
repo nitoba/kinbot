@@ -90,7 +90,7 @@ test("a linked thread's items are masked in the live stream and in the read", as
     snapshot: { visibleTurnItems: [{ item: { type: "assistant_message", text: `typed ${PASSWORD}\n${TOKEN}` } }] },
   };
   const routes = createMachineRoutes({
-    maskValue: mask.maskValue,
+    mask: { item: mask.maskLinkedItem, read: mask.maskLinkedRead },
     machineFor: async () => ({ route: "direct", status: "online", label: "nitoba-server" }),
     readLinkedThread: async () => ({
       items: [{ type: "assistant_message", text: `read ${PASSWORD} and ${TOKEN}` }],
@@ -124,6 +124,66 @@ test("a linked thread's items are masked in the live stream and in the read", as
     assert.ok(text.includes("event: item"));
     assert.ok(!text.includes(PASSWORD) && !text.includes(TOKEN), "the stream");
     assert.ok(marked(text.slice(text.indexOf("event: item"))));
+  } finally {
+    server.close();
+    server.closeAllConnections();
+  }
+});
+
+test("a linked thread keeps the person's own words and masks what a bot wrote, in the stream and in the read", async () => {
+  const mask = masker();
+  const mine = { type: "user_message", id: "u1", text: `mine ${PASSWORD}` };
+  const bots = { type: "assistant_message", id: "a1", text: `bot ${PASSWORD}` };
+  const forged = {
+    type: "assistant_message",
+    id: "a2",
+    text: "x",
+    input: { type: "user_message", text: TOKEN, items: [{ type: "user_message", text: TOKEN }] },
+  };
+  const streamed = [
+    { kind: "turnItem.upserted", item: mine },
+    {
+      kind: "snapshot",
+      snapshot: { visibleTurnItems: [{ item: mine }, { item: bots }], turnItems: [mine, bots, forged] },
+    },
+  ];
+  const routes = createMachineRoutes({
+    mask: { item: mask.maskLinkedItem, read: mask.maskLinkedRead },
+    machineFor: async () => ({ route: "direct", status: "online", label: "nitoba-server" }),
+    readLinkedThread: async () => ({ thread: { status: "idle" }, items: [mine, bots, forged] }),
+    streamLinkedThread: async (_environmentId: string, _threadId: string, onItem: (value: unknown) => void) => {
+      setTimeout(() => streamed.forEach(onItem), 20);
+      return { cancel() {}, done: new Promise<void>(() => {}) };
+    },
+    events: {},
+    send: (res: http.ServerResponse, status: number, body: unknown) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    },
+  } as never);
+  const server = http.createServer((req, res) => void routes.handle(req, res, new URL(req.url!, "http://x")));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/machines/env-1/threads/thread-1`;
+  try {
+    const read = JSON.parse(await (await fetch(base)).text()).read.items;
+    assert.equal(read[0].text, mine.text, "the read keeps the person's own text");
+    assert.ok(marked(read[1].text) && !read[1].text.includes(PASSWORD), "and masks the bot's");
+    assert.ok(!JSON.stringify(read[2]).includes(TOKEN), "and a forged copy in a tool input");
+    const reader = (await fetch(`${base}/stream`)).body!.getReader();
+    let text = "";
+    while ((text.match(/event: item/g) ?? []).length < 2 || !text.endsWith("\n\n"))
+      text += new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    const events = text
+      .split("\n\n")
+      .filter((block) => block.startsWith("event: item"))
+      .map((block) => JSON.parse(block.slice(block.indexOf("data: ") + 6)));
+    assert.equal(events[0].item.text, mine.text, "an upsert of the person's message");
+    const snapshot = events[1].snapshot;
+    assert.equal(snapshot.visibleTurnItems[0].item.text, mine.text);
+    assert.ok(marked(snapshot.visibleTurnItems[1].item.text) && !JSON.stringify(snapshot).includes(TOKEN));
+    assert.equal(snapshot.turnItems[0].text, mine.text);
+    assert.ok(!JSON.stringify(snapshot.turnItems[1]).includes(PASSWORD));
   } finally {
     server.close();
     server.closeAllConnections();

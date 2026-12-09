@@ -67,12 +67,22 @@ const OWNER_POSITIONS = new Set([
   "messages",
 ]);
 /** Every path that leads to one of those, so the walk stops carrying a path once it can't match. */
-const OWNER_PREFIXES = new Set(
-  [...OWNER_POSITIONS].flatMap((position) => {
-    const keys = position.split(".");
-    return keys.map((_, at) => keys.slice(0, at + 1).join("."));
-  }),
-);
+const prefixesOf = (positions: ReadonlySet<string>) =>
+  new Set(
+    [...positions].flatMap((position) => {
+      const keys = position.split(".");
+      return keys.map((_, at) => keys.slice(0, at + 1).join("."));
+    }),
+  );
+type OwnerRules = { positions: ReadonlySet<string>; prefixes: ReadonlySet<string> };
+const ownerRules = (positions: string[]): OwnerRules => {
+  const set = new Set(positions);
+  return { positions: set, prefixes: prefixesOf(set) };
+};
+const T3_OWNER = ownerRules([...OWNER_POSITIONS]);
+/** A linked thread read through T3's link: the stream's snapshot and upsert, and the read's items (`routes/machines.mts`). */
+const LINKED_STREAM_OWNER = ownerRules(["snapshot.visibleTurnItems.item", "snapshot.turnItems", "item"]);
+const LINKED_READ_OWNER = ownerRules(["items"]);
 /** A message the person wrote: a turn item (`type`) or a projection message (`role`), and not an automation or a bot. */
 const isOwnerMessage = (item: Record<string, unknown>) =>
   (item.type === "user_message" || item.role === "user") && fromPerson(item);
@@ -135,23 +145,23 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
    * Copy send it from what the page holds, which a mark would replace. A message another bot or a routine wrote is masked.
    * `path` is the keys so far, or null once no position can match below it.
    */
-  function walk<T>(value: T, path: string | null): T {
+  function walk<T>(value: T, path: string | null, rules: OwnerRules = T3_OWNER): T {
     if (typeof value === "string") return mask(value) as T;
     if (Array.isArray(value)) {
       let changed: unknown[] | null = null;
       value.forEach((item, index) => {
-        const next = walk(item, path);
+        const next = walk(item, path, rules);
         if (next !== item) (changed ??= [...value])[index] = next;
       });
       return (changed ?? value) as T;
     }
     if (value && typeof value === "object") {
       const item = value as Record<string, unknown>;
-      if (path !== null && OWNER_POSITIONS.has(path) && isOwnerMessage(item)) return value;
+      if (path !== null && rules.positions.has(path) && isOwnerMessage(item)) return value;
       let changed: Record<string, unknown> | null = null;
       for (const [name, field] of Object.entries(item)) {
         const here = path === null ? null : path === "" ? name : `${path}.${name}`;
-        const next = walk(field, here !== null && OWNER_PREFIXES.has(here) ? here : null);
+        const next = walk(field, here !== null && rules.prefixes.has(here) ? here : null, rules);
         if (next !== field) (changed ??= { ...item })[name] = next;
       }
       return (changed ?? value) as T;
@@ -160,6 +170,14 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   }
   function maskValue<T>(value: T): T {
     return walk(value, null);
+  }
+  /** An item of a linked thread's live stream, with the person's own messages left as they wrote them. */
+  function maskLinkedItem<T>(value: T): T {
+    return walk(value, "", LINKED_STREAM_OWNER);
+  }
+  /** A linked thread's read, the same. */
+  function maskLinkedRead<T>(value: T): T {
+    return walk(value, "", LINKED_READ_OWNER);
   }
 
   /**
@@ -182,6 +200,8 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   return {
     mask,
     maskValue,
+    maskLinkedItem,
+    maskLinkedRead,
     maskJsonText,
     maskBody: (body: Buffer): Buffer => {
       const text = body.toString("utf8");

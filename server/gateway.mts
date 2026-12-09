@@ -3,7 +3,7 @@ import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
-import { importRoutines, portableRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
+import { exportedRoutines, importRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
 import { listScheduledTasks } from "./memory-tidy.mts"; // fork
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
@@ -2801,7 +2801,8 @@ const server = http.createServer(async (req, res) => {
       if (hostedOn !== "local" && hostedOn !== (await localEnvironmentId().catch(() => null))) return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
       // fork: its routines live in T3; they go in the ZIP when T3 answers, and the report says when it didn't
       const routines = bot.projectId
-        ? await listScheduledTasks(await t3rpc()).then((tasks) => portableRoutines(tasks, bot), () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
+        // fork (#89): an adopted Bot takes only the routines that are its own, never the ones the person made in that project
+        ? await listScheduledTasks(await t3rpc()).then(async (tasks) => { const bots = await listBots(); return exportedRoutines(tasks, bot, async (task) => routineOwner(task, bots, await routinePrefs.get(String(task.id)).catch(() => null))); }, () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
         : undefined;
       const archive = await exportBotArchive(bot, routines);
       return send(res, 200, archive.bytes, { "content-type": "application/zip", "content-disposition": `attachment; filename="${bot.slug}.zip"`, "cache-control": "no-store" });

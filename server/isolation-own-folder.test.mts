@@ -30,8 +30,14 @@ import {
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
+// No auto maintenance: `git commit` would start one in the background (`gc --auto`), and it prunes the `worktrees/x` entry the
+// worktree test makes by hand a moment later, which turns the session into the owner's. It only showed under load.
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, stdio: "pipe" });
+  execFileSync(
+    "git",
+    ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "gc.auto=0", "-c", "maintenance.auto=false", ...args],
+    { cwd, stdio: "pipe" },
+  );
 
 /** A temp HOME laid out like an install with a bot `alpha` (the session's), a sibling `beta`, and what the gateway keeps. */
 function install(t: TestContext) {

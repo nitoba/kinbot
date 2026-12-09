@@ -62,7 +62,7 @@ const PHASES: readonly Phase[] = ["staging", "staged", "swapping", "committed"];
 type FileOp = {
   id: string;
   kind: "file";
-  role: "sealed" | "token" | "key";
+  role: "sealed" | "token" | "key" | "mask";
   target: string;
   mode: number;
   prevSha: string;
@@ -89,6 +89,8 @@ export const T3_NOTE = (tokenFile: string) =>
   `Kinbot can't replace T3 Code's own token from here. To do it by hand, run "t3 auth session issue --ttl 365d --label kinbot --token-only" and save what it prints in ${tokenFile}. Then restart Kinbot and revoke the old one ("t3 auth session list", then "t3 auth session revoke <id>").`;
 
 const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
+/** What a file that isn't there hashes to: a step that creates a file starts from it. */
+const EMPTY_SHA = sha("");
 const newToken = () => randomBytes(32).toString("hex");
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const HASH = /^[0-9a-f]{64}$/;
@@ -131,7 +133,7 @@ const withEnvValue = (text: string, key: string, value: string) => {
 async function stateOf(op: Op): Promise<"old" | "new" | "other"> {
   if (op.kind === "file") {
     const current = await readOrNull(op.target);
-    const digest = current ? sha(current) : "";
+    const digest = current ? sha(current) : EMPTY_SHA;
     return digest === op.nextSha ? "new" : digest === op.prevSha ? "old" : "other";
   }
   const current = await readOrNull(op.file);
@@ -194,11 +196,22 @@ const stepsOf = (journal: Journal | null, result: Outcome["result"], failed?: st
   ];
 };
 
+/** A result whose leftovers couldn't be deleted. */
+const leftover = (journal: Journal | null, at: string, error: unknown): Outcome => ({
+  result: "done",
+  at,
+  steps: stepsOf(journal, "done"),
+  vaultItems: journal?.vaultItems,
+  needsRecovery: "cleanup",
+  error: `The keys are replaced, but Kinbot couldn't delete the working copies that hold the old keys (${message(error)}). It deletes them when Kinbot starts, or when you try again.`,
+});
+
 export function createKeyRotation({
   dir,
   keyFile,
   sealed,
   files,
+  maskKey,
   tokens,
   hold = (work) => work(),
   isolated = () => true,
@@ -212,6 +225,11 @@ export function createKeyRotation({
   sealed: Sealed[];
   /** Every other file a run may write: the token files and the env file. `recover()` writes nowhere else. */
   files: string[];
+  /**
+   * The secret mask's key file (`mask-key.mts`) and what it holds for a vault key. When it isn't there, the replacement writes it
+   * from the OLD vault key before the new one goes in, so it is never derived from the new one afterwards.
+   */
+  maskKey?: { file: string; content: (vaultKey: Buffer) => string };
   /** The tokens that can be replaced, asked when a run starts (a value set outside the settings file isn't in it). */
   tokens: () => TokenTarget[];
   /** Holds every writer of what is sealed (the vault's lock and the stores') while the files change, then makes them read again. */
@@ -255,7 +273,15 @@ export function createKeyRotation({
       } else if (op.kind === "file") {
         const fileOp = op as Partial<FileOp>;
         const expected = fileOp.role === "key" ? keyFile : fileOp.role === "sealed" ? sealedAt(op.id)?.file : undefined;
-        if (fileOp.role === "key" ? op.id !== "key" : fileOp.role === "sealed" ? !expected : fileOp.role !== "token")
+        if (
+          fileOp.role === "key"
+            ? op.id !== "key"
+            : fileOp.role === "sealed"
+              ? !expected
+              : fileOp.role === "mask"
+                ? op.id !== "mask-key"
+                : fileOp.role !== "token"
+        )
           return `step ${op.id} isn't one Kinbot makes`;
         if (typeof fileOp.target !== "string" || (expected ? fileOp.target !== expected : !known.has(fileOp.target)))
           return `step ${op.id} names a file Kinbot doesn't write`;
@@ -283,6 +309,7 @@ export function createKeyRotation({
     // A copy the disk damaged is never written over a good file.
     if (sha(content) !== wanted)
       throw new Error(`The ${direction === "next" ? "new" : "saved"} copy of ${op.id} is damaged.`);
+    if (op.kind === "file" && op.role === "mask" && direction === "prev") return fs.rm(op.target, { force: true });
     if (op.kind === "file") return put(op.target, content, op.mode);
     const text = ((await readOrNull(op.file)) ?? Buffer.alloc(0)).toString("utf8");
     await writeUserFile(op.file, withEnvValue(text, op.key, content.toString("utf8")), {
@@ -383,6 +410,20 @@ export function createKeyRotation({
     }
     if (oldKey) {
       const newKey = await fs.readFile(stagedFile("key"));
+      if (maskKey && (await readOrNull(maskKey.file)) === null) {
+        const content = maskKey.content(oldKey);
+        await put(stagedFile("mask-key"), content);
+        await put(backupFile("mask-key"), "");
+        ops.push({
+          id: "mask-key",
+          kind: "file",
+          role: "mask",
+          target: maskKey.file,
+          mode: 0o600,
+          prevSha: EMPTY_SHA,
+          nextSha: sha(content),
+        });
+      }
       await put(backupFile("key"), oldKey);
       // The key goes last: until it does, the files sealed with the new one can only be undone or finished.
       ops.push({
@@ -478,15 +519,21 @@ export function createKeyRotation({
     await point("cleaned");
   }
 
-  /** A result whose leftovers couldn't be deleted. */
-  const leftover = (journal: Journal | null, at: string, error: unknown): Outcome => ({
-    result: "done",
-    at,
-    steps: stepsOf(journal, "done"),
-    vaultItems: journal?.vaultItems,
-    needsRecovery: "cleanup",
-    error: `The keys are replaced, but Kinbot couldn't delete the working copies that hold the old keys (${message(error)}). It deletes them when Kinbot starts, or when you try again.`,
-  });
+  /** What a recovery that finished a swap learned: the old and new value of each token, kept until the gateway takes them. */
+  let recovered: { old: Record<string, string>; fresh: Record<string, string> } | null = null;
+  /** Reads the old and new value of each token from the working copies, if they are still there (a clean-up may have gone part way). */
+  async function harvest(journal: Journal) {
+    const old: Record<string, string> = {};
+    const fresh: Record<string, string> = {};
+    for (const op of journal.ops) {
+      if (op.role !== "token") continue;
+      const before = await readOrNull(backupFile(op.id));
+      const after = await readOrNull(stagedFile(op.id));
+      if (before) old[op.id] = before.toString("utf8").trim();
+      if (after) fresh[op.id] = after.toString("utf8").trim();
+    }
+    recovered = { old, fresh };
+  }
 
   async function remember(outcome: Outcome) {
     await put(lastFile, JSON.stringify(outcome, null, 2) + "\n").catch(() => {});
@@ -537,6 +584,7 @@ export function createKeyRotation({
       }
       if (journal.phase === "committed") {
         // The checks passed before this was written: only the leftovers are deleted. A disk that has changed since is not this run's.
+        await harvest(journal).catch(() => {});
         try {
           await clean();
         } catch (error) {
@@ -555,6 +603,7 @@ export function createKeyRotation({
       try {
         await swap(journal);
         await verify(journal);
+        await harvest(journal).catch(() => {});
         try {
           await finish(journal);
         } catch (error) {
@@ -685,6 +734,12 @@ export function createKeyRotation({
   return {
     run,
     recover,
+    /** The old and new tokens of a recovery that finished a swap (once), for the gateway to remember the old ones and show the webhook key. */
+    takeRecovery: () => {
+      const found = recovered;
+      recovered = null;
+      return found;
+    },
     /** Saves what a run reports, once the gateway has added what happened after the files changed. */
     save: remember,
     /** A journal is on disk: a run was cut off, or undoing it failed. */

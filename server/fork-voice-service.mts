@@ -268,8 +268,10 @@ export function createVoiceService({
   testTimeoutMs?: number;
 }) {
   let cache: Stored | undefined;
-  let opened: { state: "none" } | { state: "unreadable" } | { state: "ready"; setup: Sealed } | undefined;
+  type Open = { state: "none" } | { state: "unreadable" } | { state: "ready"; setup: Sealed };
+  let opened: Open | undefined;
   let queue: Promise<unknown> = Promise.resolve();
+  let generation = 0;
   const serial = <T,>(task: () => Promise<T>) => {
     const next = queue.then(task, task);
     queue = next.catch(() => {});
@@ -306,26 +308,46 @@ export function createVoiceService({
     return cache;
   }
 
-  /** Opens the seal; one that is there but won't open (Kinbot moved to another computer) is "unreadable", never half used. */
-  async function open() {
-    if (opened) return opened;
-    const stored = read();
-    if (!stored.sealed) return (opened = { state: "none" as const });
-    try {
-      const sealed = decrypt(
-        await loadOrCreateKey(keyFile, { create: false }),
-        stored.sealed,
-      ) as unknown as Partial<Sealed>;
-      const key = parseKey(sealed.key);
-      const setup: Sealed = { url: parseServiceAddress(sealed.url), model: parseModel(sealed.model), key };
-      if (!setup.key && !isPrivateAddress(new URL(setup.url).hostname)) throw new Error("no key");
-      return (opened = { state: "ready" as const, setup });
-    } catch {
-      return (opened = { state: "unreadable" as const });
+  /**
+   * Opens the seal; one that is there but won't open (Kinbot moved to another computer) is "unreadable", never half used. A result
+   * is cached only when no key replacement (`exclusive`) finished while it was worked out (see the room router's `openNow`).
+   */
+  async function openNow(): Promise<Open> {
+    for (;;) {
+      if (opened) return opened;
+      const started = generation;
+      const stored = read();
+      let result: Open;
+      if (!stored.sealed) result = { state: "none" as const };
+      else {
+        try {
+          const sealed = decrypt(
+            await loadOrCreateKey(keyFile, { create: false }),
+            stored.sealed,
+          ) as unknown as Partial<Sealed>;
+          const key = parseKey(sealed.key);
+          const setup: Sealed = { url: parseServiceAddress(sealed.url), model: parseModel(sealed.model), key };
+          if (!setup.key && !isPrivateAddress(new URL(setup.url).hostname)) throw new Error("no key");
+          result = { state: "ready" as const, setup };
+        } catch {
+          result = { state: "unreadable" as const };
+        }
+      }
+      if (started === generation) return (opened = result);
     }
   }
+  /** What readers outside the queue use: after every write queued before them (and a key replacement in progress). */
+  const settled = () =>
+    queue.then(
+      () => {},
+      () => {},
+    );
+  const open = async () => {
+    await settled();
+    return openNow();
+  };
 
-  async function write(next: Stored, nextOpened: NonNullable<typeof opened>) {
+  async function write(next: Stored, nextOpened: Open) {
     beforeWrite?.();
     await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
     cache = next;
@@ -347,8 +369,8 @@ export function createVoiceService({
   };
 
   /** The saved key, for the same address and nowhere else: another host is a new place for it. */
-  async function keptKey(url: string): Promise<string | null> {
-    const current = await open();
+  async function keptKey(url: string, inQueue = false): Promise<string | null> {
+    const current = await (inQueue ? openNow() : open());
     return current.state === "ready" && new URL(current.setup.url).origin === new URL(url).origin
       ? current.setup.key
       : null;
@@ -393,15 +415,17 @@ export function createVoiceService({
         } finally {
           cache = undefined;
           opened = undefined;
+          generation += 1;
         }
       });
     },
     /** Tests, and saves only when the service answered. The result says which. */
-    save(draft: Draft) {
+    async save(draft: Draft) {
+      // The network test (up to 20 s) runs before the queue is taken: other writes, and a key replacement, don't wait behind it.
+      const result = await test(draft);
+      if (!result.ok) return { result, saved: false as const, service: view() };
       return serial(async () => {
-        const result = await test(draft);
-        if (!result.ok) return { result, saved: false as const, service: view() };
-        const key = draft.key ?? (await keptKey(draft.url));
+        const key = draft.key ?? (await keptKey(draft.url, true));
         const sealed = encrypt(await loadOrCreateKey(keyFile), {
           url: draft.url,
           model: draft.model,
@@ -425,9 +449,9 @@ export function createVoiceService({
       return serial(async () => {
         if (typeof enabled !== "boolean") throw refuse("enabled must be true or false.");
         const stored = read();
-        if (enabled && (!stored.shown || (await open()).state !== "ready"))
+        if (enabled && (!stored.shown || (await openNow()).state !== "ready"))
           throw httpError(409, "Set the service up first: Test & save.");
-        await write({ ...stored, enabled }, await open());
+        await write({ ...stored, enabled }, await openNow());
         return view();
       });
     },

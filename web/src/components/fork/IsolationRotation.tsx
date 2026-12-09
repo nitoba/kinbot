@@ -9,6 +9,7 @@ import {
   rotationWords,
   runRotation,
   RUNNING_STEPS,
+  sessionLine,
   staleSentence,
   type RotationItem,
   type RotationOutcome,
@@ -152,6 +153,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
   const [running, setRunning] = useState(false);
   const [outcome, setOutcome] = useState<RotationOutcome | null>(null);
   const [reveal, setReveal] = useState<string | null>(null);
+  const [recovered, setRecovered] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const bots = useApp((app) => app.bots);
   const card = useRef<HTMLElement | null>(null);
@@ -167,18 +169,29 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
   useEffect(() => {
     let live = true;
     getRotation().then(
-      (next) => live && (setState(next), setLoadError(null)),
+      (next) => {
+        if (!live) return;
+        setState(next);
+        setLoadError(null);
+        // A replacement a restart finished while nobody looked: shown as done, with its new webhook key, this once.
+        if (next.recovered && next.last) {
+          setOutcome(next.last);
+          setReveal(next.recovered.webhookToken ?? null);
+          setRecovered(true);
+        }
+      },
       (error: unknown) => live && setLoadError(message(error)),
     );
     return () => {
       live = false;
     };
   }, []);
-  // After a run the list of bots still holding an old key changes as they restart: read it again now and then.
+  // After a run, the bots still holding an old key change as they restart. No timer: the list is read again when you come back to this window.
   useEffect(() => {
     if (outcome?.result !== "done") return;
-    const timer = setInterval(() => void load(), 8000);
-    return () => clearInterval(timer);
+    const again = () => void load();
+    window.addEventListener("focus", again);
+    return () => window.removeEventListener("focus", again);
   }, [outcome, load]);
   useEffect(() => {
     if (fresh) card.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
@@ -222,7 +235,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
   if (!state.available) return null;
 
   const view = rotationView({ state, outcome, running });
-  const words = rotationWords(view, outcome, state.last, state.blocked);
+  const words = rotationWords(view, outcome, state.last, state.blocked, recovered);
   const names = state.staleBots.map((slug) => bots[slug]?.name ?? slug);
   const password = state.items.find((item) => item.id === "password");
 
@@ -283,9 +296,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
               <Mark state="partial" />
               <span className="min-w-0">
                 <span className="kin-rot-label">{bot.name}</span>
-                <span className="kin-rot-detail">
-                  Has a Claude Code session running outside the sandbox. Restart its chat thread in T3 Code.
-                </span>
+                <span className="kin-rot-detail">{sessionLine(bot)}</span>
               </span>
             </li>
           ))}

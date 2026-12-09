@@ -247,6 +247,7 @@ export function createRouterStore({
   let cache: Stored | undefined;
   let opened: Opened | undefined;
   let queue: Promise<unknown> = Promise.resolve();
+  let generation = 0;
   const serial = <T,>(task: () => Promise<T>) => {
     const next = queue.then(task, task);
     queue = next.catch(() => {});
@@ -283,26 +284,47 @@ export function createRouterStore({
     return cache;
   }
 
-  /** Opens the seal; a file that is there but won't open is "unreadable", never half used. */
-  async function open(): Promise<Opened> {
-    if (opened) return opened;
-    const stored = read();
-    if (!stored.sealed) return (opened = { state: "none" });
-    try {
-      const sealed = decrypt(
-        await loadOrCreateKey(keyFile, { create: false }),
-        stored.sealed,
-      ) as unknown as Partial<Sealed>;
-      const provider = parseProvider(sealed.provider);
-      const key = parseKey(sealed.key);
-      if (needsKey(provider) && !key) throw new Error("no key");
-      return (opened = {
-        state: "ready",
-        setup: { provider, key, threshold: Number(sealed.threshold) || DEFAULT_THRESHOLD },
-      });
-    } catch {
-      return (opened = { state: "unreadable" });
+  /**
+   * Opens the seal; a file that is there but won't open is "unreadable", never half used. A result is cached only when no key
+   * replacement (`exclusive`) finished while it was being worked out: one that read the file and the key on either side of the swap
+   * would otherwise cache "unreadable" for a setup that opens fine.
+   */
+  async function openNow(): Promise<Opened> {
+    for (;;) {
+      if (opened) return opened;
+      const started = generation;
+      const stored = read();
+      let result: Opened;
+      if (!stored.sealed) result = { state: "none" };
+      else {
+        try {
+          const sealed = decrypt(
+            await loadOrCreateKey(keyFile, { create: false }),
+            stored.sealed,
+          ) as unknown as Partial<Sealed>;
+          const provider = parseProvider(sealed.provider);
+          const key = parseKey(sealed.key);
+          if (needsKey(provider) && !key) throw new Error("no key");
+          result = {
+            state: "ready",
+            setup: { provider, key, threshold: Number(sealed.threshold) || DEFAULT_THRESHOLD },
+          };
+        } catch {
+          result = { state: "unreadable" };
+        }
+      }
+      if (started === generation) return (opened = result);
     }
+  }
+  /** What readers outside the queue use: after every write queued before them (and a key replacement in progress). */
+  const settled = () =>
+    queue.then(
+      () => {},
+      () => {},
+    );
+  async function open(): Promise<Opened> {
+    await settled();
+    return openNow();
   }
 
   async function write(next: Stored, nextOpened: Opened) {
@@ -326,6 +348,7 @@ export function createRouterStore({
         } finally {
           cache = undefined;
           opened = undefined;
+          generation += 1;
         }
       });
     },
@@ -343,7 +366,7 @@ export function createRouterStore({
     save(provider: ProviderDraft, key: string | null, passed: LastTest) {
       return serial(async () => {
         const stored = read();
-        const previous = await open();
+        const previous = await openNow();
         const kept =
           key ??
           (previous.state === "ready" && sameService(previous.setup.provider, provider) ? previous.setup.key : null);
@@ -376,11 +399,11 @@ export function createRouterStore({
       return serial(async () => {
         if (!Number.isInteger(limit) || (limit as number) < MIN_LIMIT || (limit as number) > MAX_LIMIT)
           throw refuse(`The daily limit is between ${MIN_LIMIT} and ${MAX_LIMIT} decisions.`);
-        await write({ ...read(), limit: limit as number }, await open());
+        await write({ ...read(), limit: limit as number }, await openNow());
       });
     },
     recordTest(passed: LastTest) {
-      return serial(async () => write({ ...read(), lastTest: passed }, await open()));
+      return serial(async () => write({ ...read(), lastTest: passed }, await openNow()));
     },
     /** Counts one decision toward today's limit; false (counting nothing) once the limit is reached. */
     count() {
@@ -389,7 +412,7 @@ export function createRouterStore({
         const day = dayOf(now());
         const used = stored.usage.day === day ? stored.usage.count : 0;
         if (used >= stored.limit) return false;
-        await write({ ...stored, usage: { day, count: used + 1 } }, await open());
+        await write({ ...stored, usage: { day, count: used + 1 } }, await openNow());
         return true;
       });
     },

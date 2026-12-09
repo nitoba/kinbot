@@ -1,5 +1,5 @@
 // the routes behind Settings › Isolation › "Replace the keys a bot could have copied".
-//   GET  /api/isolation/rotation -> { available, reason?, blocked, running, pending, items, last, staleBots, passwordSet, passwordInEnv }
+//   GET  /api/isolation/rotation -> { available, reason?, blocked, recovered, running, pending, items, last, staleBots, passwordSet, passwordInEnv }
 //   POST /api/isolation/rotation -> { outcome, reveal?, ...the same }   one run; the result is in `outcome.result`
 //                                   (done | rolled-back | failed), always 200. 409 when it can't start: no isolation, busy, other
 //                                   computers that sync this one (`has-peers`), or a bot session running outside the sandbox
@@ -20,14 +20,26 @@ export type RotationFacts = {
   passwordInEnv: boolean;
   /** How many other computers this one syncs its vault with (a cluster). */
   peers: number;
-  /** The bots with a Claude Code session running outside the sandbox. */
-  sessions: { slug: string; name: string }[];
+  /** The bots with an agent session (Claude Code, Codex, ...) running outside the sandbox, one row per bot and kind. */
+  sessions: BlockedSession[];
 };
+
+/** `own`: the owner started it (no T3 Code above it), so closing it is theirs; else it is a bot's chat thread. */
+export type BlockedSession = { slug: string; name: string; program: string; cwd: string; own: boolean };
 
 /** Why the step can't run now, and what to do. */
 export type Block =
-  | { kind: "peers"; peers: number; message: string }
-  | { kind: "sessions"; bots: { slug: string; name: string }[]; message: string };
+  { kind: "peers"; peers: number; message: string } | { kind: "sessions"; bots: BlockedSession[]; message: string };
+
+const PROGRAM_NAMES: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  kiro: "Kiro",
+  "cursor-agent": "Cursor",
+  antigravity: "Antigravity",
+};
+const programName = (program: string) => PROGRAM_NAMES[program] ?? program;
 
 const list = (names: string[]) =>
   names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
@@ -41,12 +53,22 @@ export function blockOf(facts: Pick<RotationFacts, "peers" | "sessions">): Block
       message: `Replace the keys on a single computer: this one syncs with ${facts.peers} ${facts.peers === 1 ? "other" : "others"}. The new vault key doesn't travel to them, so the vault that syncs back would stop opening. Remove the other computers from this cluster first, then try again.`,
     };
   if (facts.sessions.length) {
-    const many = facts.sessions.length > 1;
-    return {
-      kind: "sessions",
-      bots: facts.sessions,
-      message: `${list(facts.sessions.map((bot) => bot.name))} ${many ? "have" : "has"} a Claude Code session that started before isolation and still runs without the sandbox, so it could read the new keys. Restart ${many ? "their chat threads" : "its chat thread"} in T3 Code, then try again. A thread that is working right now finishes its turn first: Kinbot never stops one.`,
-    };
+    const managed = facts.sessions.filter((session) => !session.own);
+    const own = facts.sessions.filter((session) => session.own);
+    const parts: string[] = [];
+    if (managed.length) {
+      const many = new Set(managed.map((session) => session.slug)).size > 1;
+      const names = [...new Set(managed.map((session) => session.name))];
+      const programs = [...new Set(managed.map((session) => programName(session.program)))];
+      parts.push(
+        `${list(names)} ${many ? "have" : "has"} an agent session (${list(programs)}) that started before isolation and still runs without the sandbox, so it could read the new keys. Restart ${many ? "their chat threads" : "its chat thread"} in T3 Code, then try again. A thread that is working right now finishes its turn first: Kinbot never stops one.`,
+      );
+    }
+    for (const session of own)
+      parts.push(
+        `A session you started yourself (${programName(session.program)}) in ${session.cwd}, in ${session.name}'s folder, is running without the sandbox: close it, then try again.`,
+      );
+    return { kind: "sessions", bots: facts.sessions, message: parts.join(" ") };
   }
   return null;
 }
@@ -143,6 +165,7 @@ export function createRotationRoutes({
   last,
   pending,
   staleBots,
+  takeRecovered,
   passwordSet,
   send,
   requireJson,
@@ -156,6 +179,11 @@ export function createRotationRoutes({
   last: () => Promise<Outcome | null>;
   pending: () => Promise<boolean>;
   staleBots: () => string[];
+  /**
+   * A replacement that a restart finished, which nobody saw end: when it was, and its new webhook key. Taken once: asking again
+   * answers null, so the key is shown one time, here, with `no-store`.
+   */
+  takeRecovered: () => Promise<{ at: string; webhookToken?: string } | null>;
   passwordSet: () => Promise<boolean>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string | string[]>) => void;
   requireJson: (req: IncomingMessage) => void;
@@ -165,6 +193,7 @@ export function createRotationRoutes({
   let running = false;
   const state = async () => {
     const [known, saved, stuck, hasPassword] = await Promise.all([facts(), last(), pending(), passwordSet()]);
+    const recovered = await takeRecovered();
     const on = enabled();
     return {
       available: on,
@@ -180,6 +209,7 @@ export function createRotationRoutes({
       items: offerItems(known),
       last: saved ? { ...saved, steps: describeSteps(saved.steps, known) } : null,
       staleBots: staleBots(),
+      recovered,
       passwordSet: hasPassword,
       passwordInEnv: known.passwordInEnv,
     };

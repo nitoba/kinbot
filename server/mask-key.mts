@@ -9,6 +9,11 @@ import { loadOrCreateKey } from "./vault.mts";
 
 const HEX = /^[0-9a-f]{64}$/;
 
+/** What the vault key gives (the derivation the marks have always used). */
+export const deriveMaskKey = (vaultKey: Buffer) => createHmac("sha256", vaultKey).update("kinbot-mask-id:v1").digest();
+/** The file's content for a vault key: what a replacement writes from the OLD key when there is no file yet. */
+export const maskKeyFileContent = (vaultKey: Buffer) => deriveMaskKey(vaultKey).toString("hex") + "\n";
+
 export async function stableMaskKey({
   file,
   vaultKeyFile,
@@ -23,10 +28,7 @@ export async function stableMaskKey({
     if (HEX.test(saved)) return Buffer.from(saved, "hex");
   } catch {}
   // Where the vault key opens, the old derivation is what the marks already in the audit were made with.
-  const derived = await loadOrCreateKey(vaultKeyFile, { create: false }).then(
-    (vaultKey) => createHmac("sha256", vaultKey).update("kinbot-mask-id:v1").digest(),
-    () => undefined,
-  );
+  const derived = await loadOrCreateKey(vaultKeyFile, { create: false }).then(deriveMaskKey, () => undefined);
   if (!derived) return undefined;
   beforeWrite?.();
   await replaceFile(file, derived.toString("hex") + "\n", 0o600);

@@ -30,12 +30,29 @@ export type RotationItem = {
 };
 /** Why the step can't run now. */
 export type RotationBlock =
-  | { kind: "peers"; peers: number; message: string }
-  | { kind: "sessions"; bots: { slug: string; name: string }[]; message: string };
+  { kind: "peers"; peers: number; message: string } | { kind: "sessions"; bots: BlockedSession[]; message: string };
+/** `own`: you started it yourself (no T3 Code above it); else it is a bot's chat thread. */
+export type BlockedSession = { slug: string; name: string; program: string; cwd: string; own: boolean };
+
+const PROGRAMS: Record<string, string> = {
+  claude: "Claude Code",
+  codex: "Codex",
+  opencode: "OpenCode",
+  kiro: "Kiro",
+  "cursor-agent": "Cursor",
+  antigravity: "Antigravity",
+};
+/** The line for one session in the list of what stops the step. */
+export const sessionLine = (session: BlockedSession) =>
+  session.own
+    ? `A session you started yourself in ${session.cwd}: close it.`
+    : `Has a ${PROGRAMS[session.program] ?? session.program} session running outside the sandbox. Restart its chat thread in T3 Code.`;
 export type RotationState = {
   available: boolean;
   reason?: string;
   blocked: RotationBlock | null;
+  /** A replacement a restart finished, with its new webhook key: given once, to the first page that asks. */
+  recovered: { at: string; webhookToken?: string } | null;
   running: boolean;
   pending: boolean;
   items: RotationItem[];
@@ -78,11 +95,19 @@ export function rotationWords(
   outcome: RotationOutcome | null,
   last: RotationOutcome | null,
   blocked: RotationBlock | null = null,
+  recovered = false,
 ): { title: string; lead: string } {
   switch (view) {
     case "blocked":
       return {
-        title: blocked?.kind === "peers" ? "Replace the keys on one computer" : "Restart these bots first",
+        title:
+          blocked?.kind === "peers"
+            ? "Replace the keys on one computer"
+            : blocked?.bots.every((session) => session.own)
+              ? "Close these sessions first"
+              : blocked?.bots.some((session) => session.own)
+                ? "Restart or close these first"
+                : "Restart these bots first",
         lead: blocked?.message ?? "",
       };
     case "running":
@@ -94,7 +119,7 @@ export function rotationWords(
       const items = outcome?.vaultItems;
       return {
         title: "The keys are replaced",
-        lead: `Your vault opens with the new key${items ? ` and its ${items === 1 ? "1 saved item reads" : `${items} saved items read`} the same` : ""}. A bot that is running gets its new key when its chat thread restarts.${outcome?.needsRecovery === "cleanup" ? ` ${outcome.error ?? ""}` : ""}`,
+        lead: `${recovered ? "Kinbot was stopped in the middle of this replacement, and finished it when it started again. " : ""}Your vault opens with the new key${items ? ` and its ${items === 1 ? "1 saved item reads" : `${items} saved items read`} the same` : ""}. A bot that is running gets its new key when its chat thread restarts.${outcome?.needsRecovery === "cleanup" ? ` ${outcome.error ?? ""}` : ""}`,
       };
     }
     case "failed":

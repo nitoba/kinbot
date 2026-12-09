@@ -1,7 +1,7 @@
 // the routes, and a bot's tool server before and after the keys were replaced. Temp folders and made-up keys only.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -9,7 +9,15 @@ import { test } from "node:test";
 import { bearerToken, tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createRetiredTokens } from "./retired-tokens.mts";
 import { createKeyRotation } from "./rotate-keys.mts";
-import { blockOf, createRotationRoutes, offerItems, refusal, type RotationFacts } from "./rotate-keys-routes.mts";
+import {
+  blockOf,
+  createRotationRoutes,
+  offerItems,
+  refusal,
+  type BlockedSession,
+  type RotationFacts,
+} from "./rotate-keys-routes.mts";
+import { createRevealOnce } from "./reveal-once.mts";
 import { testDir } from "./fork-testdirs.mts";
 import { encrypt, createVault } from "./vault.mts";
 import { handleMcpHttp } from "./vault-mcp.mts";
@@ -53,7 +61,12 @@ test("the offer names each key, says what Kinbot can't replace, and says so for 
 });
 
 /** The gateway's pieces that matter here, over real HTTP: the routes, and the bot tool server with its key rules. */
-async function gateway({ isolated = true, peers = 0, sessions = [] as { slug: string; name: string }[] } = {}) {
+async function gateway({
+  isolated = true,
+  peers = 0,
+  sessions = [] as BlockedSession[],
+  recovered = null as { at: string; webhookToken?: string } | null,
+} = {}) {
   let on = isolated;
   const root = testDir("rotate-routes-");
   const home = path.join(root, ".kinbot");
@@ -111,6 +124,11 @@ async function gateway({ isolated = true, peers = 0, sessions = [] as { slug: st
     last: rotation.last,
     pending: rotation.pending,
     staleBots: retired.stale,
+    takeRecovered: async () => {
+      const found = recovered;
+      recovered = null;
+      return found;
+    },
     passwordSet: async () => true,
     send: (res, status, body, headers = {}) => {
       res.writeHead(status, { "content-type": "application/json", ...headers });
@@ -203,7 +221,7 @@ test("over HTTP: the key a running bot holds is refused with a sentence that say
   assert.match(said, /Restart this bot's chat thread in T3 Code/);
   assert.ok(!said.includes(g.held), "the answer never repeats the key");
   assert.equal(
-    (await g.call(g.botMcpToken.replace(/./, "0"))).status,
+    (await g.call(`${g.botMcpToken.slice(0, -1)}${g.botMcpToken.endsWith("0") ? "1" : "0"}`)).status,
     401,
     "a key that was never ours says only unauthorized",
   );
@@ -292,8 +310,8 @@ test("in a cluster the step is refused, says so, and changes nothing", async (t)
 test("a bot session outside the sandbox stops it, names the bots, and says Kinbot stops nothing", async (t) => {
   const g = await gateway({
     sessions: [
-      { slug: "writer", name: "Writer" },
-      { slug: "coder", name: "Coder" },
+      { slug: "writer", name: "Writer", program: "claude", cwd: "/bots/writer", own: false },
+      { slug: "coder", name: "Coder", program: "codex", cwd: "/bots/coder", own: false },
     ],
   });
   t.after(g.stop);
@@ -305,7 +323,7 @@ test("a bot session outside the sandbox stops it, names the bots, and says Kinbo
   );
   assert.match(
     state.blocked.message,
-    /Writer and Coder have a Claude Code session that started before isolation and still runs without the sandbox/,
+    /Writer and Coder have an agent session \(Claude Code and Codex\) that started before isolation and still runs without the sandbox/,
   );
   assert.match(state.blocked.message, /Restart their chat threads in T3 Code/);
   assert.match(state.blocked.message, /finishes its turn first: Kinbot never stops one/);
@@ -318,8 +336,9 @@ test("a bot session outside the sandbox stops it, names the bots, and says Kinbo
   assert.equal((await run.json()).code, "running-sessions");
   assert.equal((await g.call(g.held)).status, 200, "no bot key was replaced");
   assert.match(
-    blockOf(facts({ sessions: [{ slug: "a", name: "Atlas" }] }))!.message,
-    /^Atlas has a Claude Code session/,
+    blockOf(facts({ sessions: [{ slug: "a", name: "Atlas", program: "opencode", cwd: "/bots/a", own: false }] }))!
+      .message,
+    /^Atlas has an agent session \(OpenCode\)/,
   );
   assert.equal(blockOf(facts()), null);
 });
@@ -338,9 +357,10 @@ test("isolation turned off while the step waits in the queue is seen inside it: 
   assert.equal((await g.call(g.held)).status, 200);
 });
 
+const step = (id: "webhook" | "bots") => [{ id, label: "x", state: "skipped" as const }];
+
 test("a skipped webhook step says why, by what is true: none set up, set outside, or set but not found", async () => {
   const { describeSteps } = await import("./rotate-keys-routes.mts");
-  const step = (id: "webhook" | "bots") => [{ id, label: "x", state: "skipped" as const }];
   assert.match(describeSteps(step("webhook"), facts({ webhook: "none" }))[0].detail!, /No webhook key is set up/);
   assert.match(
     describeSteps(step("webhook"), facts({ webhook: "outside" }))[0].detail!,
@@ -352,4 +372,56 @@ test("a skipped webhook step says why, by what is true: none set up, set outside
   );
   assert.ok(!/No webhook key is set up/.test(describeSteps(step("webhook"), facts({ webhook: "set" }))[0].detail!));
   assert.match(describeSteps(step("bots"), facts({ botKey: "outside" }))[0].detail!, /BOT_MCP_TOKEN/);
+});
+
+test("a session you started yourself is worded as yours to close, not as a bot's thread to restart", () => {
+  const block = blockOf(
+    facts({
+      sessions: [
+        { slug: "writer", name: "Writer", program: "claude", cwd: "/home/me/projects/writer-site", own: true },
+        { slug: "coder", name: "Coder", program: "codex", cwd: "/bots/coder", own: false },
+      ],
+    }),
+  )!;
+  assert.match(block.message, /Coder has an agent session \(Codex\) that started before isolation/);
+  assert.match(block.message, /Restart its chat thread in T3 Code/);
+  assert.match(
+    block.message,
+    /A session you started yourself \(Claude Code\) in \/home\/me\/projects\/writer-site, in Writer's folder, is running without the sandbox: close it, then try again\./,
+  );
+  const ownOnly = blockOf(
+    facts({ sessions: [{ slug: "w", name: "Writer", program: "claude", cwd: "/x", own: true }] }),
+  )!;
+  assert.ok(!/Restart/.test(ownOnly.message), "nothing says to restart a thread that isn't a bot's");
+  assert.ok(!/Claude Code session/.test(block.message), "the wording isn't tied to one program");
+});
+
+test("a replacement a restart finished is shown on the page once, with its new webhook key, and not again", async (t) => {
+  const g = await gateway({ recovered: { at: "2026-12-09T10:00:00.000Z", webhookToken: "wh-new-from-recovery" } });
+  t.after(g.stop);
+  const first = await fetch(`${g.base}/api/isolation/rotation`);
+  assert.equal(first.headers.get("cache-control"), "no-store");
+  assert.deepEqual((await first.json()).recovered, {
+    at: "2026-12-09T10:00:00.000Z",
+    webhookToken: "wh-new-from-recovery",
+  });
+  assert.equal((await (await fetch(`${g.base}/api/isolation/rotation`)).json()).recovered, null);
+});
+
+test("the one-time value is kept in a private file until it is taken, and then it is gone", async () => {
+  const dir = testDir("reveal-once-");
+  const file = path.join(dir, "reveal-once.json");
+  const once = createRevealOnce({ file });
+  assert.equal(await once.take(), null);
+  await once.put({ at: "2026-12-09T10:00:00.000Z", webhookToken: "wh-secret" });
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  // A restart in between: another instance on the same file.
+  assert.deepEqual(await createRevealOnce({ file }).take(), {
+    at: "2026-12-09T10:00:00.000Z",
+    webhookToken: "wh-secret",
+  });
+  assert.equal(existsSync(file), false);
+  assert.equal(await once.take(), null);
+  writeFileSync(file, "not json");
+  assert.equal(await once.take(), null);
 });

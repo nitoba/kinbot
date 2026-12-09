@@ -31,6 +31,7 @@ const {
   runRotation,
   rotationView,
   rotationWords,
+  sessionLine,
   staleSentence,
   RUNNING_STEPS,
 } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
@@ -112,6 +113,7 @@ const outcome = (extra: object = {}) => ({
 const rotationState = (extra: object = {}) => ({
   available: true,
   blocked: null,
+  recovered: null,
   running: false,
   pending: false,
   items: [],
@@ -146,12 +148,33 @@ test("the step is in one of five views, and a run in this page wins over what th
   // A session outside the sandbox or other computers that sync this one: its own view, before anything runs.
   const sessions = {
     kind: "sessions",
-    bots: [{ slug: "writer", name: "Writer" }],
-    message: "Writer has a Claude Code session ... never stops one.",
+    bots: [{ slug: "writer", name: "Writer", program: "codex", cwd: "/bots/writer", own: false }],
+    message: "Writer has an agent session ... never stops one.",
   };
   assert.equal(rotationView({ state: rotationState({ blocked: sessions }), outcome: null, running: false }), "blocked");
   assert.equal(rotationWords("blocked", null, null, sessions).title, "Restart these bots first");
   assert.equal(rotationWords("blocked", null, null, sessions).lead, sessions.message);
+  // The words follow what is running: a bot's thread to restart, a session of yours to close, or both.
+  assert.equal(
+    sessionLine(sessions.bots[0]),
+    "Has a Codex session running outside the sandbox. Restart its chat thread in T3 Code.",
+  );
+  const mine = { slug: "w", name: "Writer", program: "claude", cwd: "/home/me/site", own: true };
+  assert.equal(sessionLine(mine), "A session you started yourself in /home/me/site: close it.");
+  assert.equal(
+    rotationWords("blocked", null, null, { kind: "sessions", bots: [mine], message: "m" }).title,
+    "Close these sessions first",
+  );
+  assert.equal(
+    rotationWords("blocked", null, null, { kind: "sessions", bots: [mine, ...sessions.bots], message: "m" }).title,
+    "Restart or close these first",
+  );
+  // A replacement a restart finished says so.
+  assert.match(
+    rotationWords("done", outcome({ vaultItems: 1 }), null, null, true).lead,
+    /^Kinbot was stopped in the middle of this replacement, and finished it/,
+  );
+  assert.doesNotMatch(rotationWords("done", outcome({ vaultItems: 1 }), null).lead, /was stopped/);
   const peers = {
     kind: "peers",
     peers: 2,

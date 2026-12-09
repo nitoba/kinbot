@@ -73,6 +73,8 @@ import { createSavedExecutorStore, executorConfigurationWith } from "./fork-exec
 import { createRouterStore } from "./fork-router-config.mts"; // fork (#125)
 import { createRoomRouter } from "./fork-room-router.mts"; // fork (#125)
 import { createRouterRoutes } from "./fork-router-routes.mts"; // fork (#125)
+import { createVoiceService } from "./fork-voice-service.mts"; // fork (#75)
+import { createVoiceRoutes } from "./fork-voice-routes.mts"; // fork (#75)
 import { createStdioSource, effectiveStdio, planStdio, renderCodexToml, stdioInToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
 import { createConnectorBotsRoutes, createConnectorBotsStore } from "./fork-connector-bots.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
@@ -529,6 +531,8 @@ const roomDiscussions = createRoomDiscussions({
 });
 // fork (#125): the room router. Its setup is sealed with the vault's key in the keys' folder, which the isolation wrapper hides whole.
 const routerStore = createRouterStore({ file: path.join(keysDir, "router.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
+// fork (#75): the optional OpenAI-compatible transcription service. Sealed with the vault's key in the keys' folder, like the router's.
+const voiceService = createVoiceService({ file: path.join(keysDir, "voice-service.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 const roomEngine = createRoomEngine({
   router: roomRouter, // fork (#125)
@@ -2083,6 +2087,7 @@ const executorSetupRoutes = createExecutorSetupRoutes({ // fork
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
 const routerRoutes = createRouterRoutes({ store: routerStore, router: roomRouter, rooms, changed: () => events.emit("router"), send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#125)
+const voiceRoutes = createVoiceRoutes({ service: voiceService, send, readBody, readRaw, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#75)
 const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
   store: connectorBots,
   codexUnresolved: async () => {
@@ -2928,6 +2933,7 @@ const server = http.createServer(async (req, res) => {
     if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
     if (await routerRoutes.handle(req, res, url)) return; // fork (#125)
+    if (await voiceRoutes.handle(req, res, url)) return; // fork (#75)
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await themeRoutes.handle(req, res, url)) return; // fork

@@ -26,6 +26,7 @@
 @import "./fork-signin.css"; /* signing in to an app from the phone (issue #72) */
 @import "./fork-memory-review.css"; /* what a bot knows about you: the page, the toast and the chat chips (issue #66) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
+@import "./fork-voice.css"; /* voice: Listen under a reply, the dictation bar, Settings › Voice (issue #75) */
 @import "./fork-skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */

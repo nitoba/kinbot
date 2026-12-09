@@ -61,7 +61,7 @@ export async function requestMicrophone() {
 const NEEDS_INPUT = "I need your input on screen.";
 
 /** What a listener should hear: prose, without Markdown syntax or anything unreadable. */
-export function speakableText(markdown: string) {
+export function speakableText(markdown: string, limit = 2000) {
   return markdown
     .replace(/```[\s\S]*?```/g, " Code block. ")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
@@ -72,7 +72,7 @@ export function speakableText(markdown: string) {
     .replace(/\|/g, ", ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 2000);
+    .slice(0, limit);
 }
 
 /** Browsers stop long utterances, so speech is queued a sentence at a time. */

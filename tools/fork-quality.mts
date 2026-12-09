@@ -41,6 +41,7 @@ export const FORK_PATHS = [
   "web/src/fork-router.css",
   "web/src/fork-controls.css",
   "web/src/fork-skills.css",
+  "web/src/fork-voice.css",
   "web/src/fork-themes.css",
   "web/src/fork-theme.css",
   "web/tests/fork-*.test.mts",

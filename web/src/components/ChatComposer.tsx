@@ -5,11 +5,8 @@ import { PendingAttachments } from "./ChatAttachments";
 import { BlindModelNotice, CameraBlockedNotice, CameraButton } from "./ComposerPhotos"; // fork: #73
 import { useBotVision } from "../lib/useBotVision"; // fork: #73
 import { ComposerActions, type ComposerAction } from "./ComposerActions";
-import { useVoiceSettings } from "./VoiceDock";
-import { requestMicrophone, readVoiceSettings, voiceLang } from "../lib/voiceChat";
-import { appendDictation, dictationEngine, speechLanguage, speechProblem, speechStatus, SPEECH_SAMPLE_RATE, startRecording, transcribe, type Recording } from "../lib/t3Speech";
-import { cloudTranscription, PROVIDER_LABELS, transcribeInCloud } from "../lib/cloudSpeech";
-import { startLiveDictation, type LiveDictation } from "../lib/cloudLive";
+import { useDictation } from "../lib/fork/useDictation"; // fork (#75)
+import { DictationPanel } from "./fork/DictationPanel"; // fork (#75)
 import { IconButton, Spinner } from "./ui";
 import { useReportLocalActivity } from "./ActivityAvatar";
 import { canStartFresh, startSideChat, toast, useApp } from "../store";
@@ -83,10 +80,10 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
     if (blind && !blindAsked && !atts.some((item) => item.state === "uploading")) return setBlindAsked(true);
     return !atts.length && isClearCommand(text) ? clearCommand() : side ? void submitSide(side.prompt) : /^\/goal(?:\s|$)/.test(text.trim()) && !atts.length && !refs.length ? void submitGoal() : draft.submit();
   };
-  const [listening, setListening] = useState(false);
+  // fork (#75): dictation is the shared hook (lib/fork/useDictation.ts): the mode, the service, the terms, the notices
+  const dictation = useDictation({ getText: () => draft.getSnapshot().text, setText, threadId });
+  const { listening, transcribing } = dictation;
   useReportLocalActivity(threadId, listening ? "listening" : atts.some((item) => item.state === "uploading") ? "uploading" : sending ? "sending" : null);
-  const settings = useVoiceSettings();
-  const activeRec = useRef<any>(null);
   const ta = useRef<HTMLTextAreaElement>(null);
   const shellRef = useRef<HTMLDivElement>(null);
   const mobile = useMobileChat();
@@ -182,12 +179,6 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
     }
   }, [text, draft]);
 
-  const t3Voice = useApp((s) => s.runtimeFeatures.voiceTranscription);
-  const [transcribing, setTranscribing] = useState(false);
-  const starting = useRef(false);
-  const mounted = useRef(true);
-  useEffect(() => { mounted.current = true; return () => { mounted.current = false; activeRec.current?.abort?.(); activeRec.current = null; }; }, []);
-
   // fork: the "@" and "/" buttons of the wide composer (frame 01); the text commands they stand for are parsed above
   const wideComposer = !mobile && !embedded && !archived;
   const insertAt = () => {
@@ -197,150 +188,6 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
     const at = el.selectionStart;
     replaceText(el, { from: at, to: at, insert: "@" }, setText);
     recomputeMention(el.value, el.selectionStart);
-  };
-
-  const dictate = async () => {
-    if (transcribing || starting.current) return;
-    if (listening && activeRec.current) {
-      activeRec.current.stop?.();
-      activeRec.current = null;
-      setListening(false);
-      return;
-    }
-    // Checking T3 and the microphone takes a moment; a second tap then must not start another recording.
-    starting.current = true;
-    try { await startDictation(); } finally { starting.current = false; }
-  };
-
-  const startDictation = async () => {
-    const SR = (window as any).SpeechRecognition ?? (window as any).webkitSpeechRecognition;
-    const currentLang = voiceLang(readVoiceSettings());
-    // A hosted model (OpenAI or Gemini), when chosen in Settings, wins over the browser and T3.
-    const cloud = globalThis.MediaRecorder ? await cloudTranscription().catch(() => null) : null;
-    if (cloud?.provider === "openai") return dictateLive(currentLang);
-    if (cloud?.provider) return dictateRecorded(currentLang, (pcm) => transcribeInCloud(pcm, currentLang), `${PROVIDER_LABELS[cloud.provider]} couldn't transcribe that.`);
-    const engine = dictationEngine({ browser: !!SR, t3: t3Voice && !!globalThis.MediaRecorder, preferT3: readVoiceSettings().t3 });
-    if (!engine) return toast("Voice input isn't available in this browser");
-    if (engine === "t3") {
-      const language = speechLanguage(currentLang);
-      const problem = await speechStatus().then((status) => speechProblem(status, language), () => "Couldn't reach T3 Code's transcription.");
-      if (!problem) return dictateRecorded(currentLang, (pcm) => transcribe(pcm, language), "T3 Code couldn't transcribe that.");
-      if (!SR) return toast(problem);
-      toast(`${problem} Using the browser's voice input.`);
-    }
-    const problem = await requestMicrophone();
-    if (problem) return toast(problem);
-    if (!mounted.current) return;
-
-    const rec = new SR();
-    activeRec.current = rec;
-    rec.continuous = false;
-    rec.interimResults = true;
-    rec.lang = currentLang;
-    let accumulated = "";
-    const baseText = draft.getSnapshot().text;
-    let written = baseText;
-    rec.onresult = (ev: any) => {
-      // Typing or sending while listening wins: stop rather than overwrite the draft or refill it.
-      if (draft.getSnapshot().text !== written) {
-        if (activeRec.current === rec) activeRec.current = null;
-        rec.abort?.();
-        setListening(false);
-        return;
-      }
-      const results = Array.from(ev.results ?? []);
-      accumulated = results.map((result: any) => result[0]?.transcript || "").join(" ").trim();
-      if (accumulated) {
-        written = appendDictation(baseText, accumulated, currentLang);
-        setText(written);
-      }
-    };
-    rec.onerror = (ev: any) => {
-      if (ev.error !== "no-speech" && ev.error !== "aborted") {
-        toast(`Voice input error: ${ev.error}`);
-      } else if (ev.error === "no-speech" && !accumulated) {
-        toast(`Didn't hear anything (${currentLang})`);
-      }
-    };
-    rec.onend = () => {
-      if (activeRec.current === rec) activeRec.current = null;
-      setListening(false);
-    };
-    setListening(true);
-    try {
-      rec.start();
-    } catch (e: any) {
-      setListening(false);
-      activeRec.current = null;
-      toast(`Could not start voice input: ${e?.message || e}`);
-    }
-  };
-
-  /** Streams to OpenAI through the gateway; the text lands in the draft while you speak. */
-  const dictateLive = async (currentLang: string) => {
-    const problem = await requestMicrophone();
-    if (problem) return toast(problem);
-    if (!mounted.current) return;
-    const target = draft;
-    const baseText = target.getSnapshot().text;
-    let written = baseText;
-    let session: LiveDictation | null = null;
-    const handle = {
-      // The second tap stops the microphone; the last phrase still arrives, so wait for it.
-      stop: () => { setTranscribing(true); session?.stop(); },
-      abort: () => session?.cancel(),
-    };
-    try {
-      session = await startLiveDictation({
-        lang: currentLang,
-        onText: (spoken) => {
-          // Typing or sending while dictating wins: stop rather than overwrite the draft.
-          if (target.getSnapshot().text !== written) { session?.stop(); return; }
-          written = appendDictation(baseText, spoken, currentLang);
-          target.setText(written);
-        },
-        onError: (message) => toast(message),
-        onLimit: () => toast("Dictation stopped after 5 minutes."),
-        onEnd: () => {
-          if (activeRec.current === handle) activeRec.current = null;
-          if (mounted.current) { setListening(false); setTranscribing(false); }
-        },
-      });
-    } catch (e: any) { return toast(`Could not start voice input: ${e?.message || e}`); }
-    if (!mounted.current) return session.cancel();
-    activeRec.current = handle;
-    setListening(true);
-  };
-
-  /** Records until the second tap, then T3 Code or a hosted model transcribes it and the text joins the draft. */
-  const dictateRecorded = async (currentLang: string, transcribeRecording: (pcm: Float32Array) => Promise<string>, failure: string) => {
-    const problem = await requestMicrophone();
-    if (problem) return toast(problem);
-    const target = draft;
-    let finished = false;
-    const finish = async () => {
-      if (finished) return;
-      finished = true;
-      if (activeRec.current === handle) activeRec.current = null;
-      setListening(false);
-      setTranscribing(true);
-      try {
-        const pcm = await recording!.stop();
-        if (pcm.length < SPEECH_SAMPLE_RATE / 4) return toast(`Didn't hear anything (${currentLang})`);
-        const spoken = await transcribeRecording(pcm);
-        if (!spoken) return toast(`Didn't hear anything (${currentLang})`);
-        target.setText(appendDictation(target.getSnapshot().text, spoken, currentLang));
-      } catch (e: any) {
-        toast(e?.message || failure);
-      } finally { setTranscribing(false); }
-    };
-    const handle = { stop: () => void finish(), abort: () => { finished = true; recording?.cancel(); } };
-    let recording: Recording | null = null;
-    try { recording = await startRecording(() => void finish()); }
-    catch (e: any) { return toast(`Could not start voice input: ${e?.message || e}`); }
-    if (!mounted.current) return recording.cancel();
-    activeRec.current = handle;
-    setListening(true);
   };
 
   return (
@@ -353,6 +200,7 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
           if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
         }}
       >
+        <DictationPanel live={dictation.live} transcribing={dictation.transcribing} notice={dictation.notice} onDone={() => void dictation.toggle()} onDismiss={dictation.dismissNotice} />{/* fork (#75): the live words with the English terms as chips, the clock, the notices */}
         <div ref={shellRef} className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
           {mention && !archived && optionCount > 0 && (
             <MentionMenu
@@ -493,7 +341,7 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
               // fork: kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (fork.css)
               className="kin-composer-input scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
             />
-            {!inVoiceChat && <IconButton onClick={dictate} aria-pressed={listening} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted")} title={transcribing ? "Transcribing…" : "Start voice input"} aria-label={transcribing ? "Transcribing" : `Start voice input (${voiceLang(settings)})`}>
+            {!inVoiceChat && <IconButton onClick={() => void dictation.toggle()} aria-pressed={listening} aria-busy={transcribing} disabled={transcribing} className={clsx("composer-dictate size-9", listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted")} title={transcribing ? "Transcribing…" : "Start voice input"} aria-label={transcribing ? "Transcribing" : `Start voice input (${dictation.label})`}>
               {transcribing ? <Spinner /> : <Mic size={16} />}
             </IconButton>}
             {threadId && <ComposerRunAction threadId={threadId} working={working} hasDraft={!!text.trim() || atts.length > 0} inVoiceChat={inVoiceChat || embedded} onVoiceChat={onVoiceChat} stopInStatus={!embedded && !archived} />}

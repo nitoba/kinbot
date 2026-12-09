@@ -1,0 +1,1180 @@
+/* fork (#120): the skills store (Skills dialog: Installed and Store tabs, a skill's page, the add and update sheets).
+ * Boards: "Skills store · Store / Detail / Installed / states / phone / motion". Colours are role tokens only. Every
+ * animation is behind (prefers-reduced-motion: no-preference); every duration is a motion token or a multiple of one,
+ * so the reduce block in fork-motion.css (all tokens 0 s) stops the transitions too. */
+
+/* ---- The dialog ---- */
+.skills-page.kin-skills {
+  width: min(960px, calc(100vw - 32px));
+  height: min(780px, calc(100dvh - 48px));
+  max-height: none;
+  overflow: hidden;
+  border-radius: 16px;
+}
+.kin-skill-header {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--border);
+}
+.kin-skill-header-text {
+  flex: 1;
+  min-width: 0;
+}
+.kin-skill-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.kin-skill-header-text p {
+  margin: 2px 0 0;
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Segmented controls: on fill-1 with 3 px padding and the medium radius; the chosen item is fill-2. */
+.kin-skill-seg,
+.kin-skill-tabs {
+  flex: none;
+  padding: 3px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--fill-1);
+}
+.kin-skill-seg .kin-seg-pill,
+.kin-skill-tabs .kin-seg-pill {
+  border-radius: calc(var(--radius-md, 8px) - 2px);
+  background: var(--fill-2);
+}
+.kin-skill-seg [role="tab"] {
+  min-width: 84px;
+  padding-inline: 14px;
+}
+.kin-skill-seg .kin-count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+  line-height: 18px;
+  opacity: 1;
+}
+.kin-skill-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* ---- Search, tabs, chips ---- */
+.kin-skill-bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px 0;
+}
+.kin-skill-search {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+}
+.kin-skill-search:focus-within {
+  border-color: var(--border-strong);
+}
+.kin-skill-search > input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  outline: none;
+}
+.kin-skill-search > input::placeholder {
+  color: var(--text-placeholder);
+}
+.kin-skill-tabs [role="tab"] {
+  min-width: 70px;
+}
+.kin-skill-chips {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px 0;
+}
+.kin-skill-chip {
+  height: 26px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.kin-skill-chip:hover {
+  color: var(--fg);
+}
+/* The chosen chip is fill-2 with the strong outline: not an inverted fill. */
+.kin-skill-chip[aria-pressed="true"] {
+  border-color: var(--border-strong);
+  background: var(--fill-2);
+  color: var(--fg);
+}
+
+/* ---- The grid and its cards ---- */
+.kin-skill-store {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.kin-skill-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-content: start;
+  gap: 14px;
+  padding: 16px 20px;
+  overflow-y: auto;
+}
+.kin-skill-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-card);
+}
+.kin-skill-card:hover {
+  border-color: var(--border-strong);
+}
+.kin-skill-card-open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0;
+  text-align: left;
+}
+.kin-skill-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.kin-skill-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  color: var(--fg);
+}
+.kin-skill-mark.is-big {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+}
+.kin-skill-card-title {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.kin-skill-card-name {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-skill-card-source,
+.kin-skill-mono {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+.kin-skill-card-source {
+  overflow: hidden;
+  color: var(--text-subtle);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-skill-official {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.kin-skill-card-desc {
+  display: -webkit-box;
+  min-height: 2.6em;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.kin-skill-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kin-skill-meta,
+.kin-skill-runs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+.kin-skill-meta {
+  color: var(--text-subtle);
+}
+.kin-skill-runs {
+  color: var(--warn-text);
+}
+.kin-skill-add,
+.kin-skill-added {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 11px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.kin-skill-add {
+  background: var(--fill-2);
+}
+.kin-skill-add:hover:not(:disabled) {
+  background: var(--bg-active);
+}
+.kin-skill-added {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-skill-none {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 16px 20px;
+  padding: 32px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  color: var(--text-subtle);
+  font-size: 13px;
+  text-align: center;
+}
+.kin-skill-none strong {
+  color: var(--fg);
+  font-size: 14px;
+}
+
+/* ---- Banners, notes and the footer strip ---- */
+.kin-skill-banner,
+.kin-skill-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 20px 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.kin-skill-banner.is-warn,
+.kin-skill-note.is-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-skill-note.is-danger {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-skill-note {
+  margin: 0;
+}
+.kin-skill-note-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+.kin-skill-banner-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.kin-skill-foot,
+.kin-skill-strip {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 20px;
+  border-top: 1px solid var(--border);
+}
+.kin-skill-strip {
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+  padding: 10px 20px;
+}
+.kin-skill-foot-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-skill-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--success-text);
+  font-size: 12.5px;
+}
+.kin-skill-link:hover {
+  text-decoration: underline;
+}
+.kin-skill-inline {
+  text-decoration: underline;
+}
+.kin-skill-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.kin-skill-quiet {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.kin-skill-eyebrow {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ---- Installed ---- */
+.kin-skill-installed {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.kin-skill-installed .kin-skill-list {
+  flex: 1;
+  max-height: none;
+  padding: 10px 20px 20px;
+  gap: 8px;
+}
+.kin-skill-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kin-skill-group + .kin-skill-group {
+  margin-top: 10px;
+}
+.kin-skill-installed .kin-skill-row {
+  min-height: 56px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+}
+.kin-skill-sub {
+  color: var(--text-subtle);
+}
+.kin-skill-installed .kin-skill-name {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-skill-badge.is-ok {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-skill-badge.is-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-skill-badge.is-never {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.kin-skill-remove {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.kin-skill-undo {
+  justify-content: space-between;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.kin-skill-remote {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 32px;
+  color: var(--text-subtle);
+  font-size: 13px;
+  text-align: center;
+}
+.kin-skill-remote h3 {
+  color: var(--fg);
+}
+
+/* ---- One skill's page ---- */
+.kin-skill-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 20px 24px;
+}
+.kin-skill-back {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  font-size: 12.5px;
+}
+.kin-skill-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.kin-skill-detail-title {
+  flex: 1;
+  min-width: 0;
+}
+.kin-skill-detail-title h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.kin-skill-detail-title p {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.kin-skill-detail-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 24px;
+  align-items: start;
+}
+.kin-skill-detail-main,
+.kin-skill-detail-side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.kin-skill-detail-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.kin-skill-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kin-skill-readme > summary,
+.kin-skill-files > summary {
+  font-size: 12.5px;
+}
+.kin-skill-readme pre {
+  max-height: 260px;
+  margin: 8px 0 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: 8px;
+  background: var(--fill-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+.kin-skill-files ul {
+  display: flex;
+  flex-direction: column;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-skill-files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.kin-skill-files small {
+  color: var(--text-subtle);
+}
+.kin-skill-runs-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  list-style: none;
+}
+.kin-skill-runs-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px 14px;
+  color: var(--success-text);
+}
+.kin-skill-runs-list li + li {
+  border-top: 1px solid var(--border);
+}
+.kin-skill-runs-list li.is-warn {
+  color: var(--warn-text);
+}
+.kin-skill-runs-list span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--fg);
+}
+.kin-skill-runs-list small {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-skill-facts {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.kin-skill-facts > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.kin-skill-facts > div + div {
+  border-top: 1px solid var(--border);
+}
+.kin-skill-facts dt {
+  color: var(--text-subtle);
+}
+.kin-skill-facts dd {
+  margin: 0;
+  text-align: right;
+}
+.kin-skill-verdict.is-passed {
+  color: var(--success-text);
+}
+.kin-skill-verdict.is-low,
+.kin-skill-verdict.is-medium,
+.kin-skill-verdict.is-pending {
+  color: var(--warn-text);
+}
+.kin-skill-verdict.is-high {
+  color: var(--danger-text);
+}
+.kin-skill-also {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-skill-also li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  font-size: 13px;
+}
+.kin-skill-also small {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-skill-also small.is-ok {
+  color: var(--success-text);
+}
+.kin-skill-also small.is-warn {
+  color: var(--warn-text);
+}
+
+/* ---- The add and update sheets ---- */
+.skills-add-sheet {
+  max-width: calc(100vw - 32px);
+}
+.kin-skill-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 18px;
+}
+.kin-skill-sheet-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.kin-skill-sheet-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+.kin-skill-sheet-actions [data-pill="soft"] {
+  background: var(--fill-2);
+}
+.kin-skill-report {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--pill);
+  color: var(--pill-fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-skill-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-skill-pick label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  font-size: 13px;
+  cursor: pointer;
+}
+.kin-skill-pick .is-off label {
+  cursor: default;
+}
+.kin-skill-pick-name {
+  flex: 1;
+  min-width: 0;
+}
+.kin-skill-pick-name small,
+.kin-skill-pick-state {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-skill-pick-state.is-ok {
+  color: var(--success-text);
+}
+.kin-skill-commits {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-skill-diff {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-app);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.kin-skill-diff-line[data-change="added"] {
+  color: var(--success-text);
+}
+.kin-skill-diff-line[data-change="removed"] {
+  color: var(--danger-text);
+}
+.kin-skill-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.kin-skill-learning {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  font-size: 13px;
+}
+.kin-skill-book {
+  flex: none;
+  color: var(--success-text);
+}
+.kin-skill-count {
+  margin-left: auto;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.kin-skill-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0 4px;
+  list-style: none;
+}
+.kin-skill-steps li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.kin-skill-step-dot {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+  color: var(--success-text);
+}
+.kin-skill-steps [data-state="done"] .kin-skill-step-dot {
+  border-color: var(--success-text);
+  background: var(--success-bg);
+}
+.kin-skill-steps [data-state="active"] .kin-skill-step-dot {
+  border-color: var(--success-text);
+}
+.kin-skill-steps [data-state="failed"] .kin-skill-step-dot {
+  border-color: var(--danger-text);
+  color: var(--danger-text);
+}
+.kin-skill-steps [data-state="waiting"] {
+  color: var(--text-subtle);
+}
+.kin-skill-step-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 13px;
+}
+.kin-skill-step-text small {
+  color: var(--text-subtle);
+  overflow-wrap: anywhere;
+}
+.kin-skill-learned {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.kin-skill-face {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+}
+.kin-skill-spark {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  color: var(--warn-text);
+}
+.kin-skill-where {
+  margin: 2px 0 0;
+  color: var(--text-subtle);
+  overflow-wrap: anywhere;
+}
+.kin-skill-try {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  font-size: 13px;
+}
+.kin-skill-outcomes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.kin-skill-outcomes.is-failed {
+  color: var(--danger-text);
+}
+.kin-skill-link-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 24px;
+}
+.kin-skill-link-form {
+  display: flex;
+  gap: 10px;
+}
+.kin-skill-found {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-skill-found .kin-skill-row {
+  width: 100%;
+  text-align: left;
+}
+
+/* ---- Motion (boards "Skills store · motion"). Nothing moves without the no-preference query. ---- */
+@media (prefers-reduced-motion: no-preference) {
+  /* 1 · Browse: cards rise in with a 30 ms stagger; a hover lifts a card 2 px and tilts its mark. */
+  .kin-skill-card {
+    animation: kin-skill-rise var(--motion-in) var(--ease-kin) backwards;
+    animation-delay: calc(var(--i, 0) * 30ms);
+    transition:
+      transform var(--motion-fast) var(--ease-kin),
+      border-color var(--motion-fast) ease-out;
+  }
+  .kin-skill-card:hover {
+    transform: translateY(-2px);
+  }
+  .kin-skill-card:hover .kin-skill-mark {
+    transform: rotate(-6deg);
+  }
+  .kin-skill-card .kin-skill-mark {
+    transition: transform var(--motion-fast) var(--ease-kin);
+  }
+  /* 2 · Search: results reflow with a soft cross-fade; "no results" fades in and never jumps. */
+  .kin-skill-grid {
+    transition: opacity var(--motion-in) ease-out;
+  }
+  .kin-skill-grid.is-refreshing {
+    opacity: 0.55;
+  }
+  .kin-skill-none,
+  .kin-skill-banner {
+    animation: kin-fade-in var(--motion-in) ease-out;
+  }
+  /* 3 · Open a skill: the page opens over the grid, and the mark flies up into its header. */
+  .kin-skill-body > .kin-skill-detail {
+    animation: kin-skill-open calc(var(--motion-panel-in) + 20ms) var(--ease-kin);
+  }
+  .kin-skill-detail .kin-skill-mark.is-big {
+    animation: kin-skill-fly calc(var(--motion-panel-in) + 20ms) var(--ease-kin);
+  }
+  .kin-skill-body > :not(.kin-skill-detail) {
+    animation: kin-fade-in var(--motion-in) ease-out;
+  }
+  /* 4 · Add: the sheet pops in; the step being done pulses, a finished one draws in; the book beside the face opens. */
+  .skills-add-sheet .kin-skill-steps [data-state="active"] .kin-skill-step-dot {
+    animation: kin-skill-pulse 1.2s ease-in-out infinite;
+  }
+  .skills-add-sheet .kin-skill-steps [data-state="done"] .kin-skill-step-dot {
+    animation: kin-skill-tick calc(var(--motion-in) + 140ms) var(--ease-kin);
+  }
+  /* Refresh workspace skills: while T3 reads the folder again, the pill breathes (no spinner in the store). */
+  .kin-skill-refresh[aria-busy="true"] {
+    animation: kin-skill-breathe 1.2s ease-in-out infinite;
+  }
+  .kin-skill-book {
+    transform-origin: left center;
+    animation: kin-skill-book 1.6s ease-in-out infinite;
+  }
+  .kin-skill-add:active:not(:disabled) {
+    animation: kin-skill-ring calc(var(--motion-panel-in) + 80ms) var(--ease-kin);
+  }
+  /* 5 · Learned: a spark over the face and the happy blink. */
+  .kin-skill-learned .kin-skill-spark {
+    animation: kin-skill-spark calc(var(--motion-in) * 2 + 40ms) var(--ease-kin) backwards;
+  }
+  .kin-skill-learned .kin-skill-face {
+    animation: kin-skill-blink calc(var(--motion-in) * 2 + 40ms) var(--ease-kin);
+  }
+  .kin-skill-added {
+    animation: kin-pop-in var(--motion-in) var(--ease-kin);
+  }
+  /* 6 · Update: the badge pulses once, and the diff's lines cascade 80 ms apart. */
+  .kin-skill-pulse {
+    animation: kin-skill-badge var(--motion-panel-in) var(--ease-kin);
+  }
+  .kin-skill-diff-line {
+    animation: kin-skill-line var(--motion-in) var(--ease-kin) backwards;
+    animation-delay: calc(var(--n, 0) * 80ms);
+  }
+  /* 7 · Remove: the row slides out to the left, and Undo takes its place. */
+  .kin-skill-undo {
+    animation: kin-skill-slide-in var(--motion-out) ease-out;
+  }
+  .kin-skill-own[data-leaving] {
+    animation: kin-skill-slide-out calc(var(--motion-out) + 80ms) ease-in forwards;
+  }
+  /* 8 · Risk: a note slides down under the list, and its icon pulses once. */
+  .kin-skill-note {
+    animation: kin-skill-note-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-skill-note.is-danger .kin-skill-note-icon,
+  .kin-skill-note.is-warn .kin-skill-note-icon {
+    animation: kin-skill-badge var(--motion-in) var(--ease-kin);
+  }
+  .kin-skill-pick li {
+    animation: kin-skill-rise var(--motion-in) var(--ease-kin) backwards;
+  }
+}
+
+@keyframes kin-skill-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes kin-skill-open {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+}
+@keyframes kin-skill-fly {
+  from {
+    transform: translate(40px, 80px) scale(0.7);
+  }
+}
+@keyframes kin-skill-pulse {
+  50% {
+    box-shadow: 0 0 0 5px var(--success-bg);
+  }
+}
+@keyframes kin-skill-tick {
+  from {
+    transform: scale(0.6);
+  }
+}
+@keyframes kin-skill-book {
+  50% {
+    transform: scaleX(0.7);
+  }
+}
+@keyframes kin-skill-ring {
+  from {
+    box-shadow: 0 0 0 0 var(--bot-ring, var(--success-bg));
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@keyframes kin-skill-spark {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.4) rotate(-30deg);
+  }
+  60% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1.2);
+  }
+}
+@keyframes kin-skill-blink {
+  40% {
+    transform: scaleY(0.88);
+  }
+}
+@keyframes kin-skill-badge {
+  50% {
+    transform: scale(1.14);
+  }
+}
+@keyframes kin-skill-line {
+  from {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+@keyframes kin-skill-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes kin-skill-slide-out {
+  to {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+@keyframes kin-skill-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+/* ---- Phone: a whole page, one column, "Add to <bot>" pinned at the bottom of a skill's page ---- */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .skills-page.kin-skills {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+  }
+  .kin-skill-header {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+  .kin-skill-header-text p {
+    display: none;
+  }
+  .kin-skill-seg {
+    order: 5;
+    width: 100%;
+  }
+  .kin-skill-seg [role="tab"] {
+    flex: 1;
+  }
+  .kin-skill-bar {
+    flex-wrap: wrap;
+    padding: 12px 14px 0;
+  }
+  .kin-skill-bar .kin-skill-tabs {
+    width: 100%;
+  }
+  .kin-skill-bar .kin-skill-tabs [role="tab"] {
+    flex: 1;
+  }
+  .kin-skill-chips {
+    flex-wrap: nowrap;
+    padding: 10px 14px 0;
+    overflow-x: auto;
+  }
+  .kin-skill-chip {
+    flex: none;
+  }
+  .kin-skill-grid {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px 14px;
+  }
+  .kin-skill-foot,
+  .kin-skill-strip {
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+  .kin-skill-installed .kin-skill-list {
+    padding: 10px 14px 16px;
+  }
+  .kin-skill-installed .kin-skill-row {
+    flex-wrap: wrap;
+  }
+  .kin-skill-detail {
+    padding: 12px 14px 96px;
+  }
+  .kin-skill-detail-head {
+    flex-wrap: wrap;
+  }
+  .kin-skill-detail-head .kin-skill-mark.is-big {
+    display: none;
+  }
+  .kin-skill-detail-add {
+    position: fixed;
+    right: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
+    left: 16px;
+    z-index: 2;
+    width: auto;
+    height: 48px;
+    background: var(--fill-2);
+    color: var(--fg);
+    /* A backing the colour of the page, so what scrolls under the button doesn't show through it. */
+    box-shadow:
+      0 0 0 1px var(--border-strong),
+      0 0 0 18px var(--bg-elevated);
+  }
+  .kin-skill-detail-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .kin-skill-detail-side {
+    order: -1;
+  }
+  .kin-skill-also,
+  .kin-skill-detail-side .kin-skill-eyebrow:has(+ .kin-skill-also) {
+    display: none;
+  }
+  .kin-skill-link-form {
+    flex-direction: column;
+  }
+}
+@keyframes kin-skill-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}

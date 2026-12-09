@@ -13,7 +13,7 @@ import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"
 import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
 import { startResume } from "./fork-update-resume.mts"; // fork
 import { acquireUpdateLock, UpdateBusy } from "./fork-update-lock.mts"; // fork
-import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
+import { databaseProblem, latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
 import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceRunning, serviceSpec, serviceSupported, startService, stopService, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
@@ -533,6 +533,7 @@ async function rollbackCommand(flags: Flags) {
     // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
     const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
     if (restore && !backup) refuse(`There is no database backup taken by ${path.basename(target)} to restore.`);
+    if (restore) { const hidden = databaseProblem(path.join(appDirOf(), "kinbot.db")); if (hidden) refuse(hidden); } // before anything is stopped
     if (restore && !managed && (await health())) refuse(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
     const left = await readLink(runtimePaths(home).current); // fork: read under the lock, so no update moves it meanwhile
     // fork (#85): the gateway is stopped before the skip is written and started after it, so no gateway runs in between: one that
@@ -778,6 +779,8 @@ async function doctorCommand(flags: Flags) {
   const bunCopy = record?.changes.unit ? bunCopyState(dataDirOf()) : null; // and the copy of Bun that runs it
   const memory = await memoryDoctor(home); // fork (#112)
   const problems: string[] = [];
+  const databaseIssue = databaseProblem(path.join(appDirOf(), "kinbot.db"));
+  if (databaseIssue) problems.push(databaseIssue);
   if (!h) problems.push(`${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`);
   if (address.configured && !address.ready) problems.push(`The name ${address.url} isn't working${address.proxy !== "running" ? ": the proxy that serves it isn't running" : address.trusted === false ? ": this computer doesn't trust its certificate" : address.route !== "ok" ? ": it isn't registered for " + PRODUCT_NAME : ""}. ${PRODUCT_NAME} still opens at ${address.fallback}. \`${CLI_NAME} address setup\` sets it up again.`);
   if (bunCopy === "changed" || bunCopy === "missing") problems.push(`The copy of Bun the proxy runs is ${bunCopy === "changed" ? "not the one Kinbot made" : "missing"}, so the proxy's service refuses to start. Type \`${CLI_NAME} address setup\` after \`${CLI_NAME} address remove\` to make it again.`);

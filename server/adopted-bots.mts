@@ -58,6 +58,26 @@ export function adoptedRegistryFile(botsRoot: string) {
   return path.join(botsRoot, ".botapp", ADOPTED_REGISTRY);
 }
 
+const ADOPTED_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const refusedBefore = new Set<string>();
+
+/**
+ * why an entry of `adopted.json` isn't trusted, or null. The file is the gateway's, but it sits in `.botapp`, which a bot
+ * session reaches (read-only now; it wasn't), so what is in it is checked as if a bot had written it: a slug that is a folder in the bots'
+ * folder is that folder's bot (an adopted entry used to win, so a bot could take another's name), a path is a normal absolute path
+ * and neither inside the bots' folder nor holding it or its parent (the data folder), and no slug or path is listed twice. A project
+ * anywhere else on the machine stays valid: T3 projects live on any disk.
+ */
+export function adoptedRefusal(entry: AdoptedBot, botsRoot: string, taken: { slugs: Set<string>; paths: Set<string> }, folders: Set<string>): string | null {
+  if (!ADOPTED_SLUG.test(entry.slug)) return "its name isn't a Bot's name";
+  const real = path.resolve(entry.path);
+  if (real !== entry.path.replace(/(.)\/+$/, "$1") || real === path.parse(real).root) return "its folder isn't a plain absolute path";
+  if (within(botsRoot, real) || within(real, botsRoot) || within(real, path.dirname(path.resolve(botsRoot)))) return "its folder is, or holds, the bots' folder";
+  if (folders.has(entry.slug)) return "a folder in the bots' folder has that name";
+  if (taken.slugs.has(entry.slug) || taken.paths.has(real)) return "it is listed twice";
+  return null;
+}
+
 /** The adopted Bots on record. An unreadable file is an error, never an empty list: that would hide Bots. */
 export async function readAdopted(botsRoot: string): Promise<AdoptedBot[]> {
   let text: string;
@@ -65,9 +85,20 @@ export async function readAdopted(botsRoot: string): Promise<AdoptedBot[]> {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
   const parsed = JSON.parse(text);
   const list: unknown[] = Array.isArray(parsed?.bots) ? parsed.bots : [];
+  const folders = new Set((await fs.readdir(botsRoot, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map((entry) => entry.name));
+  const taken = { slugs: new Set<string>(), paths: new Set<string>() };
   return list.filter((entry): entry is AdoptedBot => {
     const e = entry as Partial<AdoptedBot> | null;
-    return Boolean(e && typeof e.slug === "string" && typeof e.path === "string" && path.isAbsolute(e.path));
+    if (!(e && typeof e.slug === "string" && typeof e.path === "string" && path.isAbsolute(e.path))) return false;
+    const reason = adoptedRefusal(e as AdoptedBot, botsRoot, taken, folders);
+    if (reason) {
+      const key = `${e.slug}\0${e.path}`;
+      if (!refusedBefore.has(key)) { refusedBefore.add(key); console.warn(`[adopted] ignoring the entry "${e.slug}" of .botapp/adopted.json: ${reason}`); }
+      return false;
+    }
+    taken.slugs.add(e.slug);
+    taken.paths.add(path.resolve(e.path));
+    return true;
   }).map((entry) => ({ ...entry, environmentId: entry.environmentId || LOCAL_ENVIRONMENT, files: entry.files ?? [], createdDirs: entry.createdDirs ?? [], codexTrust: Boolean(entry.codexTrust), git: entry.git ? { prefix: entry.git.prefix, ...(entry.git.exclude && { exclude: entry.git.exclude }) } : null })); // fork
 }
 

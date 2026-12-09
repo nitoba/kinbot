@@ -2,6 +2,7 @@
 // and five bots on a faint floor that watch and react. What each face wears now comes from the crew reducer
 // (lib/fork/crewReactions.ts); this draws it. Only Kinbot speaks, one line at a time. Moving parts are CSS keyed on
 // `data-motion` (fork-onboarding.css) and all of them stop under reduced motion; the moods still change.
+import { t } from "../../lib/i18n";
 import type { CSSProperties } from "react";
 import { clsx } from "clsx";
 import type { MarkState } from "../../lib/fork/markState";
@@ -81,7 +82,7 @@ export function OnboardingCrew({
               />
               {joined && (
                 <span className="kin-crew-tag" title={newcomer.name}>
-                  NEW · {newcomer.name.toUpperCase()}
+                  {t("onboarding.crewNew", { name: newcomer.name.toUpperCase() })}
                 </span>
               )}
             </span>

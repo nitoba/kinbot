@@ -15,6 +15,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
 } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -89,12 +90,39 @@ const tables = (file: string, readOnly: boolean) => {
   }
 };
 
+/** What a session in a bot's sandbox is told, in plain words. */
+export const SANDBOX_MESSAGE =
+  "This is running inside a bot sandbox, which hides Kinbot's database, so it can't be copied or put back from here. Run it from a normal terminal.";
+
+/**
+ * Why `dbFile` isn't the database to copy or replace, or null when it can be one. A bot's sandbox (and a session in a project a bot was
+ * made from) puts `/dev/null` over `kinbot.db`: it is there, and it reads as an empty database with no tables, which a backup would copy
+ * as an "empty but whole" copy and a rollback couldn't restore. A character device, or a database with no tables, is not Kinbot's database.
+ */
+export function databaseProblem(dbFile: string): string | null {
+  let stat;
+  try {
+    stat = statSync(dbFile);
+  } catch {
+    return null; // not there: a first start, nothing to copy
+  }
+  if (stat.isCharacterDevice()) return SANDBOX_MESSAGE;
+  if (!stat.isFile()) return null;
+  try {
+    return tables(dbFile, false).schema === 0 ? SANDBOX_MESSAGE : null;
+  } catch {
+    return null; // a file SQLite can't read is for the copy's own check to say
+  }
+}
+
 /**
  * A copy that opens, passes SQLite's own check and has every table the database has: not the empty file a full disk leaves.
  * The database is opened for writing, as `vacuumInto` does, though nothing is written: with no connection open its -shm is gone,
  * and the SQLite Bun uses on macOS (the system's) refuses to open a WAL database read-only without one.
  */
 export function assertWhole(copy: string, dbFile: string) {
+  const problem = databaseProblem(dbFile);
+  if (problem) throw new Error(problem);
   const had = tables(dbFile, false).schema;
   const got = tables(copy, true);
   if (got.check !== "ok" || got.schema !== had)
@@ -118,6 +146,8 @@ export function backupDatabase({
 }): string | null {
   if (!existsSync(dbFile)) return null;
   if (isLink(dbFile)) throw new Error(`The database ${dbFile} is a link, so it wasn't copied`);
+  const problem = databaseProblem(dbFile);
+  if (problem) throw new Error(problem);
   if (!isVersion(from)) throw new Error(`Not a version: ${from}`);
   const dir = backupsDir(home);
   mkdirSync(dir, { recursive: true });
@@ -176,6 +206,11 @@ export function restoreDatabase({
 }): string | null {
   if (!existsSync(backup)) throw new Error(`The database backup is gone: ${backup}`);
   if (isLink(backup)) throw new Error(`The database backup ${backup} is a link, so it wasn't restored`);
+  // A character device at the database's name is the sandbox's `/dev/null` over it: nothing can be moved aside or put back there.
+  if (isThere(dbFile) && statSync(dbFile, { throwIfNoEntry: false })?.isCharacterDevice())
+    throw new Error(SANDBOX_MESSAGE);
+  if (tables(backup, true).schema === 0)
+    throw new Error(`The database backup ${backup} has no tables, so it isn't one to put back`);
   mkdirSync(path.dirname(dbFile), { recursive: true });
   // The temporary name is in a folder a bot writes: whatever is there is removed (a link goes, not what it points at), and the
   // copy must create the file, never write through one that appeared since.

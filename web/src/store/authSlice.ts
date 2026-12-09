@@ -14,6 +14,7 @@ import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
 import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
 import { loadApprovalRules, receiveApprovalRules } from "../lib/fork/approvalRules"; // fork: Always allow and Never rules (#62)
+import { loadHelperRequests, receiveHelperRequests } from "../lib/fork/helperBots"; // helper bots a bot asked for
 import { receiveMemoryEvent } from "../lib/fork/memoryReview"; // fork (#66)
 import { routerChanged } from "../lib/fork/router"; // fork (#125)
 import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/fork/routineHealthStore"; // fork: how each routine has been doing
@@ -276,6 +277,7 @@ function startRuntime() {
     onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
     onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
     onApprovalRules: receiveApprovalRules, // fork: a rule saved on another device
+    onHelperRequests: receiveHelperRequests, // a bot asked for a helper bot, or it was answered
     onMemory: receiveMemoryEvent, // fork (#66): what a bot remembers changed
     onRouter: routerChanged, // fork (#125): the room router changed on another device
     onRoutineHealth: () => receiveRoutineHealth(), // fork: a run finished, or the gateway found a missed one
@@ -287,9 +289,11 @@ function startRuntime() {
       void loadOnboarding(); // fork: a change while the stream was out
       void loadDismissed(); // fork
       void loadApprovalRules(); // fork
+      void loadHelperRequests();
       void refreshRoutineHealth(); // fork: runs the gateway saw while the stream was out
     },
   });
+  void loadHelperRequests(); // the Needs you count shows them from the first screen
   void loadApprovalRules(); // fork: the bot's rules decide where T3 runs it (runtimeMode), so they are here before the first send
   runtimeStarted = true;
 }

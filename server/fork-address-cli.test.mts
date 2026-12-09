@@ -2,7 +2,7 @@
 // say when no name is set up, when it was asked not to be, and how they end. Nothing is installed, trusted or started.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 
 import path from "node:path";
 import { after, test } from "node:test";
@@ -95,6 +95,24 @@ test("doctor says in plain words that Kinbot isn't running, with what to do, and
   assert.equal(json.gateway, false);
   assert.equal(json.address.configured, false);
   assert.equal(json.problems.length, 1);
+});
+
+test("doctor says when the database it sees is the sandbox's empty stand-in, and what to do", () => {
+  const r = kinbot(["doctor"], {}, (home) => {
+    mkdirSync(path.join(home, "bots", ".botapp"), { recursive: true });
+    writeFileSync(path.join(home, "bots", ".botapp", "kinbot.db"), ""); // no tables: what /dev/null reads as
+  });
+  assert.equal(r.status, 1, r.err + r.out);
+  assert.match(r.out, /inside a bot sandbox.*Run it from a normal terminal/);
+  const json = JSON.parse(
+    kinbot(["doctor", "--json"], {}, (home) => {
+      mkdirSync(path.join(home, "bots", ".botapp"), { recursive: true });
+      writeFileSync(path.join(home, "bots", ".botapp", "kinbot.db"), "");
+    }).out,
+  );
+  assert.ok(json.problems.some((line: string) => /inside a bot sandbox/.test(line)));
+  // No database at all is a first start, not this problem.
+  assert.ok(!kinbot(["doctor"]).out.includes("bot sandbox"));
 });
 
 test("doctor on a name that was set up but whose proxy is gone says which part broke, and that the old address works", () => {

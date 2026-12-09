@@ -1,6 +1,7 @@
 // fork: what "New bot" says when no provider can run a bot yet (docs/design/ROUND-APP.md, R3): which providers could,
 // and the button for each ("Sign in", "Install"). The flow opens in a dialog above the form; when a sign-in ends the
 // form's model fills in by itself (NewBot.tsx).
+import { t } from "../../lib/i18n";
 import { useState } from "react";
 import { useProviders, useWatchProviders } from "../../lib/fork/providers";
 import { lockedProviders, rowOf, type FlowKind } from "../../lib/fork/providersModel";
@@ -16,15 +17,15 @@ export function ProviderNeeds() {
   return (
     <div
       role="group"
-      aria-label="No provider is ready"
+      aria-label={t("needs.provider.label")}
       className="kin-swap flex flex-col gap-2.5 rounded-xl border border-line bg-warn-bg/40 p-3"
     >
       <p className="text-[13px] leading-relaxed">
         {states
           ? locked.length > 0
-            ? "No provider is ready yet. Sign in to one, and this bot can start."
-            : "No provider is ready. Turn one on in T3 Code, then come back."
-          : "Checking your providers…"}
+            ? t("needs.provider.signIn")
+            : t("needs.provider.turnOn")
+          : t("needs.provider.checking")}
       </p>
       {locked.map((provider) => {
         const action = rowOf(provider).action;
@@ -41,7 +42,7 @@ export function ProviderNeeds() {
             </span>
             <span className="min-w-0 flex-1 truncate text-[13.5px]">{provider.name}</span>
             <Pill variant="soft" className="max-md:h-11 max-md:px-4" onClick={() => setFlow({ id: provider.id, kind })}>
-              {kind === "install" ? "Install" : "Sign in"}
+              {kind === "install" ? t("provider.install") : t("provider.signIn")}
             </Pill>
           </div>
         );

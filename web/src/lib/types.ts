@@ -87,6 +87,10 @@ export type ThreadMeta = { reactions: Record<string, string[]>; voiceCalls: { at
 
 export type Settings = {
   userName: string;
+  /** The language of the app and of what the gateway writes for you (push, approval cards): "auto" follows the browser. */
+  language?: "auto" | "en" | "pt-BR";
+  /** What the first browser that opened Kinbot speaks, so the gateway can follow "auto". */
+  detectedLanguage?: "en" | "pt-BR" | "";
   theme: "system" | "light" | "dark";
   palette: "kinbot" | "amoled" | "graphite" | "midnight" | "t3" | "t3-chat" | "grove" | "ocean" | "ember" | "iris";
   accent: "bot" | "black";
@@ -99,6 +103,8 @@ export type Settings = {
   autoReview: boolean;
   /** Requests relayed from the user's other chats and Bots carry their permission. */
   chatPermissions: boolean;
+  /** whether bots may make helper bots: always, ask (the default when missing) or never. */
+  helperBots?: "always" | "ask" | "never";
   rules: { alwaysAsk: string[]; allowWithoutAsking: string[] };
   sections: string[];
   defaultModel: ModelSelection | null;

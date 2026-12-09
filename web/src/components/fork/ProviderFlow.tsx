@@ -3,6 +3,7 @@
 // phone like the other dialogs) and the onboarding (R6) puts it in a step. It asks the gateway for the task when it
 // opens (or follows the one already running), draws what the task is waiting for (a link, a device code, a code to paste,
 // a terminal's output, a form) and ends in "Connected · email" or an error with Try again.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -29,7 +30,7 @@ import {
 } from "./ProviderFlowParts";
 
 const BUTTON = "max-md:h-11 max-md:px-4";
-const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : "Something went wrong.");
+const messageOf = (cause: unknown) => (cause instanceof Error ? cause.message : t("provider.wrong"));
 
 /** Asks the gateway for the task. A refusal (not installed, busy…) goes to `fail` as the gateway's sentence. */
 function ask(providerId: string, kind: FlowKind, fail: (message: string) => void) {
@@ -120,10 +121,10 @@ export function ProviderFlow({
   if (loaded && !provider) {
     return (
       <div className={className}>
-        <Problem>T3 doesn’t list this provider any more.</Problem>
+        <Problem>{t("provider.flow.gone")}</Problem>
         <div className="mt-4">
           <Pill variant="soft" className={BUTTON} onClick={onClose}>
-            Close
+            {t("provider.flow.close")}
           </Pill>
         </div>
       </div>
@@ -147,7 +148,7 @@ export function ProviderFlow({
       <div key={view.step} className="kin-swap flex flex-col gap-4">
         {(view.step === "idle" || view.step === "starting") && !stuck && (
           <Waiting>
-            {kind === "install" ? `Starting the ${name} installer…` : `Getting ${name}’s sign-in page…`}
+            {kind === "install" ? t("provider.flow.starting", { name }) : t("provider.flow.gettingPage", { name })}
           </Waiting>
         )}
         {view.step === "link" && (
@@ -176,53 +177,53 @@ export function ProviderFlow({
         {view.step === "installing" && <InstallStep label={view.label} percent={view.percent} />}
         {view.step === "connected" && (
           <Success
-            title={`Connected${whoOf(provider?.account) ? ` · ${whoOf(provider?.account)}` : ""}`}
+            title={`${t("provider.flow.connected")}${whoOf(provider?.account) ? ` · ${whoOf(provider?.account)}` : ""}`}
             detail={
               provider?.account?.email && provider.account.label
                 ? provider.account.label
-                : `${name} is ready for your bots.`
+                : t("provider.flow.ready", { name })
             }
           />
         )}
         {view.step === "installed" && (
           <Success
-            title={`${name} is installed`}
-            detail={installedNeedsSignIn ? "One more step: sign in." : "It’s ready."}
+            title={t("provider.flow.installed", { name })}
+            detail={installedNeedsSignIn ? t("provider.flow.oneMore") : t("provider.flow.itsReady")}
           />
         )}
         {view.step === "failed" && <Problem>{view.message}</Problem>}
-        {view.step === "cancelled" && <p className="text-[13.5px] text-text-subtle">The sign-in was cancelled.</p>}
+        {view.step === "cancelled" && <p className="text-[13.5px] text-text-subtle">{t("provider.flow.cancelled")}</p>}
         {error && view.step !== "failed" && <Problem>{error}</Problem>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {mode === "done" && (
           <Pill className={BUTTON} onClick={onClose}>
-            Done
+            {t("provider.flow.done")}
           </Pill>
         )}
         {mode === "next" && (
           <>
             <Pill className={BUTTON} onClick={signInNext}>
-              Sign in to {name}
+              {t("provider.flow.signInTo", { name })}
             </Pill>
             <Pill variant="soft" className={BUTTON} onClick={onClose}>
-              Later
+              {t("provider.flow.later")}
             </Pill>
           </>
         )}
         {mode === "retry" && (
           <>
             <Pill className={BUTTON} onClick={retry}>
-              Try again
+              {t("provider.tryAgain")}
             </Pill>
             <Pill variant="soft" className={BUTTON} onClick={onClose}>
-              Close
+              {t("provider.flow.close")}
             </Pill>
           </>
         )}
         {mode === "stop" && (
           <Pill variant="soft" className={BUTTON} onClick={() => void cancel()}>
-            {kind === "sign-in" ? "Cancel" : "Close"}
+            {kind === "sign-in" ? t("provider.flow.cancel") : t("provider.flow.close")}
           </Pill>
         )}
       </div>
@@ -259,7 +260,7 @@ export function ProviderFlowDialog({
     <Modal
       onClose={leave}
       onDismiss={onClose}
-      title={kind === "install" ? `Install ${name}` : `Sign in to ${name}`}
+      title={kind === "install" ? t("provider.flow.installTitle", { name }) : t("provider.flow.signInTo", { name })}
       className="kin-provider-flow w-full sm:w-[480px]"
     >
       <div className="flex items-center gap-3 px-5 pb-1">
@@ -274,7 +275,7 @@ export function ProviderFlowDialog({
           </span>
         )}
         <p className="text-[13px] text-text-subtle">
-          {kind === "install" ? `Kinbot installs ${name} for you.` : `Your bots use ${name} through your own account.`}
+          {kind === "install" ? t("provider.flow.installLede", { name }) : t("provider.flow.signInLede", { name })}
         </p>
       </div>
       <ProviderFlow

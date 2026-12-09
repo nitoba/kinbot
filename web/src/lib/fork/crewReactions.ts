@@ -4,6 +4,7 @@
 // line in the bubble, and a motion class with how long it lasts. When a reaction ends the faces go back to the step's resting
 // pose. The next event cancels the one that runs, and nothing here blocks input: this file is pure (no timers, no DOM), the
 // hook (useCrew.ts) owns the clock.
+import { t } from "../i18n.ts";
 import type { StepId } from "../../../../shared/fork-onboarding.mts";
 import type { AvatarState } from "../character";
 import type { KinbotMood } from "./kinbotMood";
@@ -94,7 +95,7 @@ const REACTIONS: { [K in CrewEventType]: (event: Extract<CrewEvent, { type: K }>
       ms: null,
       host: "thinking",
       bots: looking(botForRow(event.bot ?? LEAD)),
-      bubble: { title: "Working on it…", sub: "This can take a minute." },
+      bubble: { title: t("crew.working.title"), sub: t("crew.working.sub") },
     },
   ],
   connected: (event) => [
@@ -103,7 +104,7 @@ const REACTIONS: { [K in CrewEventType]: (event: Extract<CrewEvent, { type: K }>
       host: "happy",
       bots: all("happy"),
       motion: "hop",
-      bubble: event.bubble ?? { title: "Connected. Nice!", sub: "Add another, or keep going." },
+      bubble: event.bubble ?? { title: t("crew.connected.title"), sub: t("crew.cheer.sub") },
     },
   ],
   "step-done": () => [{ ms: TIMING.hop + 200, host: "happy", bots: all("happy"), motion: "hop" }],
@@ -113,7 +114,7 @@ const REACTIONS: { [K in CrewEventType]: (event: Extract<CrewEvent, { type: K }>
       ms: 2600,
       host: "oops",
       bots: all("sad"),
-      bubble: event.bubble ?? { title: "That didn't work.", sub: "Try again, or pick another one." },
+      bubble: event.bubble ?? { title: t("crew.failed.title"), sub: t("crew.failed.sub") },
     },
   ],
   skip: (event) => [
@@ -122,7 +123,7 @@ const REACTIONS: { [K in CrewEventType]: (event: Extract<CrewEvent, { type: K }>
       ms: 2600,
       host: "idle",
       bots: all("idle"),
-      bubble: { title: "No problem. It'll be here.", ...(event.sub ? { sub: event.sub } : {}) },
+      bubble: { title: t("crew.skip.title"), ...(event.sub ? { sub: event.sub } : {}) },
     },
   ],
   "hover-skip": () => [{ ms: 1500, host: "curious", bots: all("shy") }],
@@ -156,15 +157,10 @@ export type RestContext = {
   bot?: string;
 };
 
-const STEP_LINES: Record<StepId, Bubble> = {
-  t3: { title: "Hi, I'm Kinbot.", sub: "Let me find T3 Code first…" },
-  providers: { title: "Now your AI account.", sub: "Pick the one you already pay for." },
-  bot: { title: "Ooh, a new friend!", sub: "Give it a face and a name." },
-  connect: { title: "Found your tools!", sub: "Want your bots to use them?" },
-  app: { title: "Want me in your dock?", sub: "One click and I get my own window." },
-  notify: { title: "Should we tap you on the shoulder?", sub: "Only when a bot needs you." },
-  ready: { title: "You did it!", sub: "Your first bot just joined the crew." },
-};
+const stepLine = (step: StepId): Bubble => ({
+  title: t(`crew.step.${step}.title`),
+  sub: t(`crew.step.${step}.sub`),
+});
 
 /** The faces of a step at rest, for what the step shows now. */
 export function restOf(step: StepId, context: RestContext = {}): CrewPose {
@@ -172,20 +168,20 @@ export function restOf(step: StepId, context: RestContext = {}): CrewPose {
     return {
       host: "surprised",
       bots: all("sleeping"),
-      bubble: { title: "Hmm, T3 Code isn't answering.", sub: "Let's try again in a moment." },
+      bubble: { title: t("crew.t3Down.title"), sub: t("crew.t3Down.sub") },
     };
   if (step === "t3" && context.t3 === "open")
     return {
       host: "happy",
       bots: all("idle"),
-      bubble: { title: "T3 Code is up.", sub: "Now your AI account." },
+      bubble: { title: t("crew.t3Up.title"), sub: t("crew.t3Up.sub") },
     };
-  if (step === "t3") return { host: "curious", bots: all("idle"), bubble: STEP_LINES.t3 };
+  if (step === "t3") return { host: "curious", bots: all("idle"), bubble: stepLine("t3") };
   if (step === "bot" && context.locked)
     return {
       host: "sad",
       bots: all("sleeping"),
-      bubble: { title: "No problem. It'll be here.", sub: "But your first bot will need one." },
+      bubble: { title: t("crew.skip.title"), sub: t("crew.locked.sub") },
     };
   if (step === "ready") {
     const who = context.person ? `, ${context.person}` : "";
@@ -193,12 +189,12 @@ export function restOf(step: StepId, context: RestContext = {}): CrewPose {
       host: "celebrate",
       bots: all("happy"),
       bubble: {
-        title: `You did it${who}!`,
-        sub: context.bot ? `${context.bot} just joined the crew.` : STEP_LINES.ready.sub,
+        title: t("crew.ready.title", { who }),
+        sub: context.bot ? t("crew.ready.sub", { bot: context.bot }) : stepLine("ready").sub,
       },
     };
   }
-  return { host: "idle", bots: all("idle"), bubble: STEP_LINES[step] };
+  return { host: "idle", bots: all("idle"), bubble: stepLine(step) };
 }
 
 // ---------- the reducer ----------

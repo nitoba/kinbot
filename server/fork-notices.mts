@@ -1,6 +1,7 @@
 // fork: pushes about Kinbot itself (the link to T3, the gateway coming back), as opposed to a bot's
 // own. They name no bot or room, so a device that has the app in focus is not sent them: the app's
 // lamp already shows it.
+import { tr } from "./owner-language.mts";
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import type { PushPayload } from "./push.mts";
@@ -14,7 +15,7 @@ export function t3LinkNotice(state: "lost" | "back"): PushPayload {
   return state === "lost"
     ? {
         title: PRODUCT_NAME,
-        body: "Lost the connection to T3. Your bots wait until it is back.",
+        body: tr("push.t3Lost"),
         tag: LINK_TAG,
         url: "/",
         kind: "failed",
@@ -23,7 +24,7 @@ export function t3LinkNotice(state: "lost" | "back"): PushPayload {
       }
     : {
         title: PRODUCT_NAME,
-        body: "Connected to T3 again. Your bots are back to work.",
+        body: tr("push.t3Back"),
         tag: LINK_TAG,
         url: "/",
         kind: "finished",
@@ -36,7 +37,7 @@ export function t3LinkNotice(state: "lost" | "back"): PushPayload {
 export function restartNotice(): PushPayload {
   return {
     title: PRODUCT_NAME,
-    body: "Kinbot stopped unexpectedly and is running again.",
+    body: tr("push.restarted"),
     tag: RESTART_TAG,
     url: "/",
     kind: "finished",

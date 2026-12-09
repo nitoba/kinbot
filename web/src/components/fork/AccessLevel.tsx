@@ -2,6 +2,7 @@
 // docs/design). The picker for the Details panel, the segmented control for Settings, and the "Always for <bot>"
 // menu on an approval card. Every one of them goes through setAccessLevel, so the saved level and the
 // threads' runtime modes never disagree.
+import { t } from "../../lib/i18n";
 import { useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { Ban, Check, CheckCircle2, ChevronDown, Hand, ListChecks, ShieldCheck, ShieldOff, Zap } from "lucide-react";
@@ -30,6 +31,7 @@ import { ModalFooter } from "./ModalFooter";
 const ICON: Record<AccessLevel, typeof Hand> = { "ask-first": Hand, "auto-review": ShieldCheck, "full-access": Zap };
 
 /** The bot's level, what it resolves to, and the one way to change it (Full access asks first). */
+// i18n-todo:start (the access level pickers and the Full access question, not yet translated)
 export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   const settings = useApp((state) => state.settings);
   const globalMode = globalRuntimeMode(settings);
@@ -338,6 +340,7 @@ function Block({ title, items, warn, icon }: { title: string; items: string[]; w
   );
 }
 
+// i18n-todo:end
 /**
  * The "Always for <bot>" control on an approval card: remember this answer for the bot ("Always allow" or "Never allow", with
  * the scope it would cover said in words), or raise the bot's access so it stops asking for this kind of request.
@@ -380,16 +383,16 @@ function AlwaysMenu({
   const offer = rules.offer;
   const choices: AlwaysChoice[] = [
     {
-      label: "Allow this once",
-      detail: "Same as Approve",
+      label: t("approval.always.once"),
+      detail: t("approval.always.onceDetail"),
       icon: <Check size={15} />,
       onSelect: () => void answer("accept"),
     },
     ...(offer?.canAllow && !offer.blockedBy
       ? [
           {
-            label: `Always allow for ${bot.name}`,
-            detail: `Covers ${describeScope(offer.scope)}. Edit it in Settings › Permissions.`,
+            label: t("approval.always.allow", { bot: bot.name }),
+            detail: t("approval.always.allowDetail", { scope: describeScope(offer.scope) }),
             icon: <ShieldCheck size={15} />,
             onSelect: () => void rules.remember("allow"),
           } satisfies AlwaysChoice,
@@ -398,8 +401,8 @@ function AlwaysMenu({
     ...(offer
       ? [
           {
-            label: `Never allow for ${bot.name}`,
-            detail: `Declines ${describeScope(offer.scope)}, even in Full access.`,
+            label: t("approval.always.never", { bot: bot.name }),
+            detail: t("approval.always.neverDetail", { scope: describeScope(offer.scope) }),
             icon: <Ban size={15} />,
             warn: true,
             onSelect: () => void rules.remember("never"),
@@ -409,15 +412,18 @@ function AlwaysMenu({
     ...above.map<AlwaysChoice>((level) =>
       level === "full-access"
         ? {
-            label: `Give ${bot.name} full access…`,
-            detail: `${bot.name} stops asking. A Never rule still blocks what it names.`,
+            label: t("approval.always.full", { bot: bot.name }),
+            detail: t("approval.always.fullDetail", { bot: bot.name }),
             icon: <ShieldOff size={15} />,
             warn: true,
             onSelect: () => access.choose("full-access"),
           }
         : {
-            label: `${ACCESS_LABEL[level]} for ${bot.name}`,
-            detail: "Safe actions go through without asking.",
+            label: t("approval.always.level", {
+              level: t(`approval.level.${level === "ask-first" ? "ask-first" : "auto-review"}`),
+              bot: bot.name,
+            }),
+            detail: t("approval.always.levelDetail"),
             icon: <ListChecks size={15} />,
             onSelect: () => void access.apply(level),
           },
@@ -435,7 +441,8 @@ function AlwaysMenu({
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
         className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[13px] text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-12"
       >
-        Always for {bot.name} <ChevronDown size={13} aria-hidden="true" className="text-muted" />
+        {t("approval.always.trigger", { bot: bot.name })}{" "}
+        <ChevronDown size={13} aria-hidden="true" className="text-muted" />
       </button>
       {anchor && <AlwaysPopover choices={choices} anchor={anchor} onClose={() => setAnchor(null)} />}
       {access.dialog}

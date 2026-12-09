@@ -3,6 +3,7 @@
 // each, and hands over what it owns: `send`, `ownerFor`, the bot's picture). Everything here is a function of what T3 and the
 // watchdog said. The rule is the one of #98: when in doubt, send. A failure is never dropped as "seen" on a desktop that was
 // not looking at that chat (it is kind "failed").
+import { tr } from "./owner-language.mts";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { replaceFile } from "./fork-safe-write.mts";
@@ -53,14 +54,14 @@ export function justEnded(
   return Number.isFinite(at) && now - at >= 0 && now - at <= FRESH_END_MS;
 }
 
-export const FAILED_BODY = "Couldn't finish what you asked. Open the chat to try again.";
-export const SILENT_BODY = "Finished without replying. Open the chat to try again.";
+export const failedBody = () => tr("push.failedBody");
+export const silentBody = () => tr("push.silentBody");
 /** What an older worker shows when it is told to close a notice instead of closing it. */
-export const BACK_TO_WORK = "Back to work";
+export const backToWork = () => tr("push.backToWork");
 
 /** "May be stuck. No progress for over an hour." */
 export const stuckBody = (signal: WatchdogSignal) =>
-  `May be stuck. ${/[.!?]$/u.test(signal.detail) ? signal.detail : `${signal.detail}.`}`;
+  tr("push.stuck", { detail: /[.!?]$/u.test(signal.detail) ? signal.detail : `${signal.detail}.` });
 
 /** The tags a bot's problem notices carry: one per conversation, so a newer one replaces the older and a "resolved" closes it. */
 export const failedTag = (slug: string, threadId: string) => `failed:${slug}:${threadId}`;
@@ -128,7 +129,7 @@ export function createBotNotices<T extends Thread>({
       if (!owner) return;
       await send({
         title: owner.name,
-        body: FAILED_BODY,
+        body: failedBody(),
         tag: failedTag(owner.slug, thread.id),
         ...link(owner, thread),
         ...(await identity(owner)),
@@ -145,7 +146,7 @@ export function createBotNotices<T extends Thread>({
       if (!owner) return;
       await send({
         title: owner.name,
-        body: BACK_TO_WORK,
+        body: backToWork(),
         tag: failedTag(owner.slug, thread.id),
         ...link(owner, thread),
         ...(await identity(owner)),
@@ -161,7 +162,7 @@ export function createBotNotices<T extends Thread>({
       if (!signal) {
         await send({
           title: owner.name,
-          body: BACK_TO_WORK,
+          body: backToWork(),
           tag,
           ...link(owner, thread),
           ...(await identity(owner)),

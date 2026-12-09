@@ -5,8 +5,9 @@
 import { Check } from "lucide-react";
 import { STEPS, stepIndex } from "../../../../shared/fork-onboarding.mts";
 import { useEffect, useMemo, useState } from "react";
+import { fmt, t } from "../../lib/i18n";
 import { importApi, importable, keysLine, type FoundServer, type FoundSource } from "../../lib/fork/connectorsAdd";
-import { RUNS_LINE, ServerDetails } from "./ServerDetails";
+import { runsLine, ServerDetails } from "./ServerDetails";
 import { executorSetupApi, type ExecutorSettings } from "../../lib/fork/connectors";
 import { notifyMcpChange } from "../../lib/mcp";
 import { Pill } from "../ui";
@@ -17,8 +18,6 @@ import { Card, StepFrame, useStep } from "./OnboardingParts";
 import { Skeleton } from "./Shimmer";
 
 type Row = FoundServer & { from: string };
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 export function ConnectStep() {
   // "Try again" starts the step over (a new look at the other apps), so the body is remounted rather than patched.
@@ -71,7 +70,7 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
   const count = rows.filter((row) => picked.has(row.key)).length;
   const where = useMemo(() => {
     const labels = [...new Set(rows.map((row) => row.from))];
-    return labels.join(", ").replace(/, ([^,]*)$/, " and $1");
+    return fmt.list(labels);
   }, [rows]);
   const toggle = (key: string) => {
     const next = new Set(picked);
@@ -90,23 +89,18 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
       const added = results.filter((result) => result.ok).length;
       if (added) notifyMcpChange();
       if (added === 0) {
-        setFailure(
-          results.find((result) => !result.ok && "error" in result)?.error ??
-            "Couldn't add them. Try again, or skip this step.",
-        );
+        setFailure(results.find((result) => !result.ok && "error" in result)?.error ?? t("connect.fail"));
         step.send({ type: "rest" });
         setBusy(false);
         return;
       }
       step.send({
         type: "connected",
-        bubble: { title: `${plural(added, "tool")} added!`, sub: "Your bots can use them now." },
+        bubble: { title: t("connect.added", { count: added }), sub: t("connect.addedSub") },
       });
       step.next("connect");
     } catch (error) {
-      setFailure(
-        error instanceof Error && error.message ? error.message : "Couldn't add them. Try again, or skip this step.",
-      );
+      setFailure(error instanceof Error && error.message ? error.message : t("connect.fail"));
       step.send({ type: "rest" });
       setBusy(false);
     }
@@ -115,25 +109,29 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
   const loading = sources === null;
   const primary =
     count > 0
-      ? { label: busy ? "Importing…" : `Import ${count} and continue`, onClick: () => void run(), disabled: busy }
-      : { label: "Continue", onClick: () => step.skip("connect"), quiet: true };
+      ? {
+          label: busy ? t("connect.importing") : t("connect.import", { count }),
+          onClick: () => void run(),
+          disabled: busy,
+        }
+      : { label: t("onboarding.continue"), onClick: () => step.skip("connect"), quiet: true };
   const connected = executor?.configured === true && executor.hasToken;
   return (
     <StepFrame
       step="connect"
-      eyebrow={`OPTIONAL · STEP ${stepIndex("connect") + 1} OF ${STEPS.length}`}
+      eyebrow={t("connect.eyebrow", { at: stepIndex("connect") + 1, total: STEPS.length })}
       footer={{
         back: true,
         secondary: {
-          label: "Skip this step",
-          onClick: () => step.skip("connect", "You can connect tools anytime in Settings › Connectors."),
+          label: t("onboarding.providers.skip"),
+          onClick: () => step.skip("connect", t("connect.skipNote")),
         },
         primary,
       }}
     >
       <div className="flex flex-col gap-3">
         {loading ? (
-          <Card tone="busy" aria-label="Looking for your tools">
+          <Card tone="busy" aria-label={t("connect.looking")}>
             <div role="status" className="shimmer-container flex w-full flex-col gap-3">
               {[0, 1, 2].map((row) => (
                 <div key={row} className="flex items-center gap-3">
@@ -146,11 +144,9 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
         ) : rows.length > 0 ? (
           <Card data-connect="found">
             <div className="w-full">
-              <p className="mb-0.5 text-[13.5px] font-semibold">
-                Found {plural(rows.length, "tool")} in {where}
-              </p>
+              <p className="mb-0.5 text-[13.5px] font-semibold">{t("connect.found", { count: rows.length, where })}</p>
               <p data-runs-line className="mb-2 text-[12.5px] text-text-subtle">
-                {RUNS_LINE} Open one to see what it runs, then tick the ones you want.
+                {runsLine()} {t("connect.runs")}
               </p>
               <ul className="flex flex-col">
                 {rows.map((row) => (
@@ -159,17 +155,17 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
                       <Checkbox
                         checked={picked.has(row.key)}
                         onChange={() => toggle(row.key)}
-                        aria-label={`Import ${row.name}`}
+                        aria-label={t("connect.importOne", { name: row.name })}
                       />
                       <span className="text-[13.5px] font-semibold">{row.name}</span>
                       <span className="truncate text-[12px] text-text-subtle">
                         {row.from}
-                        {keysLine(row) ? ` · ${keysLine(row)} stays behind` : ""}
+                        {keysLine(row) ? ` · ${t("connect.keysStay", { keys: keysLine(row)! })}` : ""}
                       </span>
                     </label>
                     <details data-what-it-runs className="kin-disclosure pb-2 pl-[30px]">
                       <summary className="cursor-pointer text-[12px] text-text-subtle select-none">
-                        What it runs
+                        {t("connect.whatRuns")}
                       </summary>
                       <ServerDetails server={row} className="mt-1.5 text-text-subtle" />
                     </details>
@@ -185,38 +181,35 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
         ) : searchFailed ? (
           <Card data-connect="failed">
             <div className="card-main flex flex-wrap items-center gap-3 text-[13.5px] text-text-subtle">
-              <span className="min-w-0 flex-1">The search for your other tools failed.</span>
+              <span className="min-w-0 flex-1">{t("connect.searchFailed")}</span>
               <Pill variant="soft" onClick={onSearchAgain}>
-                Try again
+                {t("connect.tryAgain")}
               </Pill>
             </div>
           </Card>
         ) : (
           <Card data-connect="none">
-            <div className="card-main text-[13.5px] text-text-subtle">
-              Nothing to import yet: none of your other AI apps has MCP servers Kinbot doesn't already have. Settings ›
-              Connectors has a gallery and more.
-            </div>
+            <div className="card-main text-[13.5px] text-text-subtle">{t("connect.none")}</div>
           </Card>
         )}
         {failure && (
-          <Notice tone="bad" title="Couldn't add them">
+          <Notice tone="bad" title={t("connect.noticeTitle")}>
             {failure}
           </Notice>
         )}
         <Card data-connect="executor" className="items-center">
           <Tile light>E</Tile>
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">Gmail, Calendar, Slack and more</p>
-            <p className="kin-ob-card-text">Through Executor. Takes a token you create once.</p>
+            <p className="kin-ob-card-title">{t("connect.executor")}</p>
+            <p className="kin-ob-card-text">{t("connect.executorText")}</p>
           </div>
           {connected ? (
             <span className="kin-ob-chip" data-tone="good">
-              <Check size={12} aria-hidden="true" /> Connected
+              <Check size={12} aria-hidden="true" /> {t("connect.connected")}
             </span>
           ) : (
             <Pill variant="soft" aria-expanded={settingUp} onClick={() => setSettingUp(!settingUp)}>
-              {settingUp ? "Close" : "Set up"}
+              {settingUp ? t("connect.close") : t("connect.setUp")}
             </Pill>
           )}
         </Card>
@@ -230,7 +223,7 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
                   setSettingUp(false);
                   step.send({
                     type: "connected",
-                    bubble: { title: "Executor is in!", sub: "Connect your apps in Settings › Connectors." },
+                    bubble: { title: t("connect.executorIn"), sub: t("connect.executorInSub") },
                   });
                 }}
                 onCancel={() => setSettingUp(false)}

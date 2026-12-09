@@ -4,6 +4,7 @@ import "./index.css";
 import App from "./App";
 import "./kinbot.css";
 import "./fork.css"; // fork: Kinbot's foundations, after Kinbot's styles
+import { LocaleBoundary } from "./components/LocaleBoundary";
 import { applyCorners } from "./lib/corners";
 import { watchAppUpdate } from "./lib/fork/appUpdate"; // fork: "New version · Reload"
 import { watchInstall } from "./lib/fork/install"; // fork: "Install app"
@@ -17,7 +18,9 @@ installOverlayExit(); // fork
 watchInstall(); // fork: the install event can fire before the app renders, so listen first
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    <LocaleBoundary>
+      <App />
+    </LocaleBoundary>
   </StrictMode>,
 );
 keepFullscreen();

@@ -2,6 +2,7 @@
 // every bot, newest first. A list on the left; the selected item on the right, where an approval or a question is
 // answered in place. J and K move, R replies; ↵ approves and Esc declines the approval on screen (else ↵ opens the
 // thread and Esc goes back) once the card has been on screen a moment. The pieces that only draw are in NeedsParts.tsx.
+import { t } from "../../lib/i18n";
 import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
 import { ArrowUpRight, CalendarX, CircleAlert, Hourglass } from "lucide-react";
@@ -11,7 +12,6 @@ import {
   filterNeeds,
   groupNeeds,
   keepSelection,
-  NEEDS_FILTERS,
   visibleFilters,
   needsCounts,
   needsKey,
@@ -60,6 +60,8 @@ import { StuckChip } from "./StuckNotice";
 import { BudgetNeeds } from "./BudgetNeeds"; // fork: what the budget stopped
 import { HealthNeeds } from "./HealthNeeds"; // fork: what the Health page found past a limit (issue #70)
 import { SignInNeeds } from "./SignInNeeds"; // fork: one item for every sign-in (issue #72)
+import { HelperBotNeeds } from "./HelperBotNeeds"; // a bot asked for a helper bot
+import { useHelperRequestCount } from "../../lib/fork/helperBots";
 import { useSignInNeeds } from "./useSignInNeeds";
 import { useHealthNeeds } from "../../lib/fork/health";
 import { useBudgetNeeds } from "../../lib/fork/spendHooks";
@@ -83,7 +85,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   // A missed run is found by its routine's owner: the links that settle a shared project are read here too.
   useEffect(() => void refreshRoutineAlerts(), []);
   const signIns = useSignInNeeds().length > 0 ? 1 : 0; // fork (#72): every app waiting on a sign-in is ONE item
-  const budget = useBudgetNeeds().length + useHealthNeeds().length + signIns; // fork: paused bots and routines, and a size past its limit, count here too
+  const budget = useBudgetNeeds().length + useHealthNeeds().length + signIns + useHelperRequestCount(); // fork: paused bots and routines, and a size past its limit, count here too
   const data = useApp((state) => state.threadData);
   const [filter, setFilter] = useState<NeedsFilter>("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -197,7 +199,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const position = selected ? order.indexOf(selected) + 1 : 0;
   const listPane = (
     <section
-      aria-label="Needs you"
+      aria-label={t("needs.title")}
       className={clsx(
         "flex min-h-0 flex-col bg-sidebar",
         narrow ? "min-w-0 flex-1" : "w-[340px] shrink-0 border-r border-line",
@@ -206,7 +208,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <PageHeader narrow={narrow} onBack={onBack} total={counts.all + budget} />
       <div className="shrink-0 px-3 pb-2">
         <Segmented
-          label="Filter"
+          label={t("needs.filter")}
           value={filter}
           onChange={setFilter}
           // "Stuck" and "Missed" are there while something is: a chip that is always zero is noise.
@@ -221,6 +223,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         {filter === "all" && <BudgetNeeds />}
         {filter === "all" && <HealthNeeds />}
         {filter === "all" && <SignInNeeds />}
+        {filter === "all" && <HelperBotNeeds />}
         {!order.length && !(budget && filter === "all") && (
           <FilterEmpty
             filter={filter}
@@ -235,7 +238,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           ref={list}
           role="listbox"
           tabIndex={-1}
-          aria-label="Waiting on you"
+          aria-label={t("needs.waitingOnYou")}
           aria-activedescendant={selectedId ? domId(selectedId) : undefined}
           className="outline-none"
         >
@@ -264,7 +267,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   );
 
   const detailPane = (
-    <section aria-label="Selected request" className="flex min-w-0 flex-1 flex-col bg-app">
+    <section aria-label={t("needs.selected")} className="flex min-w-0 flex-1 flex-col bg-app">
       {selected ? (
         <ApprovalKeys.Provider value={narrow ? null : setApproval}>
           <ItemDetail
@@ -282,7 +285,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       ) : counts.all + budget === 0 ? (
         <AllClear />
       ) : (
-        <div className="grid flex-1 place-items-center p-6 text-[13.5px] text-muted">Pick something from the list.</div>
+        <div className="grid flex-1 place-items-center p-6 text-[13.5px] text-muted">{t("needs.pick")}</div>
       )}
     </section>
   );
@@ -322,18 +325,17 @@ function FilterEmpty({
   onShowAll: () => void;
   quiet: boolean;
 }) {
-  if (filter === "all") return quiet ? null : <p className="px-3 pt-6 text-[13px] text-muted">Nothing needs you.</p>;
-  const label = NEEDS_FILTERS.find((candidate) => candidate.id === filter)?.label.toLowerCase();
+  if (filter === "all") return quiet ? null : <p className="px-3 pt-6 text-[13px] text-muted">{t("needs.nothing")}</p>;
   return (
     <div className="px-3 pt-6 text-[13px]">
-      <p className="font-medium">No {label} waiting</p>
+      <p className="font-medium">{t(`needs.empty.${filter}`)}</p>
       {counts.all > 0 && (
         <button
           type="button"
           onClick={onShowAll}
           className="mt-1 min-h-8 text-muted underline underline-offset-2 hover:text-fg"
         >
-          {counts.all} {counts.all === 1 ? "thing still needs" : "things still need"} you
+          {t("needs.stillNeed", { count: counts.all })}
         </button>
       )}
     </div>
@@ -377,7 +379,7 @@ function ItemDetail({
         onBack={onBack}
         onStep={onStep}
         onOpen={() => openThread(item)}
-        openLabel={item.kind === "missed" ? "Open routine" : "Open chat"}
+        openLabel={item.kind === "missed" ? t("needs.openRoutine") : t("needs.openChat")}
       />
       <div key={item.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
         <div className="mx-auto flex max-w-[720px] flex-col gap-4 [&_.kin-approval]:max-w-none">
@@ -413,10 +415,10 @@ function ItemBody({ item }: { item: NeedsItem }) {
         <div className="flex items-start gap-3">
           <Hourglass size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
           <div className="min-w-0 text-[13.5px] leading-5">
-            <p className="font-medium">{item.bot.name} may be stuck</p>
+            <p className="font-medium">{t("needs.stuck.title", { bot: item.bot.name })}</p>
             <p className="text-muted">
               {item.detail ? `${item.detail}. ` : ""}
-              Try again stops this turn and sends your last message once more.
+              {t("needs.stuck.text")}
             </p>
           </div>
         </div>
@@ -438,7 +440,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
             onClick={() => openThread(item)}
             className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            Open <ArrowUpRight size={13} aria-hidden="true" />
+            {t("needs.open")} <ArrowUpRight size={13} aria-hidden="true" />
           </button>
           {/* Dismissed on the gateway like a failure, for this stuck run only: a new stuck run of the chat comes back. */}
           <DismissFailure id={stuckKey(item.id)} at={item.at} className="h-8 px-3 text-[13px]" />
@@ -453,12 +455,10 @@ function ItemBody({ item }: { item: NeedsItem }) {
           <CalendarX size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
           <div className="min-w-0 text-[13.5px] leading-5">
             <p className="font-medium">
-              {item.bot.name} missed {item.thread}
-              {item.count && item.count > 1 ? ` (${item.count} runs)` : ""}
+              {t("needs.missed.title", { bot: item.bot.name, thread: item.thread })}
+              {item.count && item.count > 1 ? t("needs.missed.runs", { count: item.count }) : ""}
             </p>
-            <p className="text-muted">
-              Its time passed and nothing ran, maybe because the service was stopped. Run it now, or open the routine.
-            </p>
+            <p className="text-muted">{t("needs.missed.text")}</p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
@@ -470,7 +470,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
             onClick={() => openThread(item)}
             className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            Open <ArrowUpRight size={13} aria-hidden="true" />
+            {t("needs.open")} <ArrowUpRight size={13} aria-hidden="true" />
           </button>
           <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>
@@ -483,11 +483,9 @@ function ItemBody({ item }: { item: NeedsItem }) {
         <div className="flex items-start gap-3">
           <CircleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-danger-text" />
           <div className="min-w-0 text-[13.5px] leading-5">
-            <p className="font-medium">{item.bot.name}'s run failed</p>
+            <p className="font-medium">{t("needs.failed.title", { bot: item.bot.name })}</p>
             <p className="text-muted">
-              {item.taskId
-                ? "Run it again, or open the thread to see what happened."
-                : `Open the thread to see what happened, then ask ${item.bot.name} to try again.`}
+              {item.taskId ? t("needs.failed.routine") : t("needs.failed.chat", { bot: item.bot.name })}
             </p>
           </div>
         </div>
@@ -501,7 +499,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
             onClick={() => openThread(item)}
             className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            Open <ArrowUpRight size={13} aria-hidden="true" />
+            {t("needs.open")} <ArrowUpRight size={13} aria-hidden="true" />
           </button>
           <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>
@@ -516,7 +514,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
       rel="noreferrer"
       href={threadLink(item.id, true)}
     >
-      Respond in T3 Code
+      {t("needs.respondT3")}
     </a>
   );
 }
@@ -531,8 +529,8 @@ function WaitingOnBots() {
   const waiting = useMemo(() => waitingOnBots(rows, now), [rows, now]);
   if (!waiting.length) return null;
   return (
-    <section aria-label="Waiting on other bots" data-waiting-on-bots="">
-      <h2 className="px-2 pt-4 pb-1 text-[11.5px] font-semibold text-text-subtle">Waiting on other bots</h2>
+    <section aria-label={t("needs.otherBots")} data-waiting-on-bots="">
+      <h2 className="px-2 pt-4 pb-1 text-[11.5px] font-semibold text-text-subtle">{t("needs.otherBots")}</h2>
       <ul className="flex flex-col gap-0.5">
         {waiting.map((entry) => (
           <li key={entry.id} className="kin-swap">
@@ -549,8 +547,7 @@ function WaitingOnBots() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px] leading-5">{entry.title}</span>
                 <span className="line-clamp-2 block text-[12.5px] leading-[18px] text-muted">
-                  A helper asked {entry.bot.name} a question. It comes to you if {entry.bot.name} can't answer, or
-                  hasn't in 10 minutes.
+                  {t("needs.helperAsked", { bot: entry.bot.name })}
                 </span>
               </span>
             </button>
@@ -566,8 +563,8 @@ function ResolvedToday({ list }: { list: readonly Resolved[] }) {
   const bots = useApp((state) => state.bots);
   if (!list.length) return null;
   return (
-    <section aria-label="Resolved today">
-      <h2 className="px-2 pt-3 pb-1 text-[11.5px] font-semibold text-text-subtle">Resolved today</h2>
+    <section aria-label={t("needs.resolvedToday")}>
+      <h2 className="px-2 pt-3 pb-1 text-[11.5px] font-semibold text-text-subtle">{t("needs.resolvedToday")}</h2>
       <ul className="flex flex-col gap-0.5">
         {list.map((entry) => {
           const bot = bots[entry.botSlug];
@@ -624,10 +621,10 @@ function AllClear() {
             ) : null,
           )}
         </div>
-        <h2 className="font-display text-[20px] font-semibold">Nothing needs you</h2>
+        <h2 className="font-display text-[20px] font-semibold">{t("needs.allClear")}</h2>
         <p className="mt-1 text-[13.5px] leading-5 text-muted">
-          Your bots will ask here when they need a decision.
-          {working.length > 0 && " Meanwhile, here's what they're up to:"}
+          {t("needs.allClearText")}
+          {working.length > 0 && ` ${t("needs.meanwhile")}`}
         </p>
         {working.length > 0 && (
           <ul className="mt-4 flex w-full flex-col gap-1.5 text-left">

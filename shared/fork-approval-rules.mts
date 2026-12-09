@@ -12,6 +12,8 @@
 //   never turns into an automatic accept. Full access accepts only what it could read and T3 itself would have
 //   accepted in Full access (`unmatchedAnswer`); anything it can't read with certainty goes to the person.
 
+import { translate, type Locale } from "./i18n/index.mts";
+
 export type RuleEffect = "allow" | "never";
 export const RULE_EFFECTS = ["allow", "never"] as const;
 
@@ -495,25 +497,17 @@ export function decide(rules: readonly ApprovalRule[], facts: RequestFacts | nul
 
 // ---- the words ----
 
-const KIND_WORDS: Record<ApprovalKind, string> = {
-  command: "every command",
-  "file-change": "every file change",
-  "file-read": "every file read",
-  permission: "every tool",
-  "mcp-elicitation": "every connected app",
-};
-
 /** What a scope covers, in plain words: "commands that start with `git status`", "the Gmail app". */
-export function describeScope(scope: RuleScope): string {
+export function describeScope(scope: RuleScope, locale: Locale = "en"): string {
   switch (scope.type) {
     case "command":
-      return `commands that start with \`${scope.prefix}\``;
+      return translate(locale, "approval.scope.prefix", { prefix: scope.prefix });
     case "tool":
-      return `the tool ${scope.name}`;
+      return translate(locale, "approval.scope.tool", { name: scope.name });
     case "app":
-      return `the ${scope.name} app`;
+      return translate(locale, "approval.scope.app", { name: scope.name });
     case "kind":
-      return KIND_WORDS[scope.kind];
+      return translate(locale, `approval.scope.${scope.kind}`);
   }
 }
 

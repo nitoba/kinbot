@@ -296,3 +296,78 @@
     background-color var(--motion-fast) ease-out,
     opacity var(--motion-fast) ease-out;
 }
+
+/* ---- Dragging a bot into another section (#89). The row stays where it was, quieter; a small ghost in the bot's colour
+ * follows the pointer; the section under it takes a soft fill and a dashed edge; the row that arrives in its new section
+ * fades up on its own (enterOnce). Only a mouse or a pen drags, so the cursor says so; a finger keeps scrolling and long-press.
+ * Colour and shape change on the pointer's word, so they stay under reduced motion; what moves by itself (the ghost lifting in,
+ * the zone's fill easing, the quiet row) is under no-preference. ---- */
+.kin-bot-row[data-bot-slug] .bot-row {
+  cursor: grab;
+}
+:root[data-kin-drag],
+:root[data-kin-drag] * {
+  cursor: grabbing !important;
+  user-select: none !important;
+}
+.kin-bot-row[data-dragging] {
+  opacity: 0.4;
+}
+.kin-drop-zone {
+  border-radius: 14px;
+  outline: 1.5px dashed transparent;
+  outline-offset: -1.5px;
+}
+.kin-drop-zone[data-drop="over"] {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  outline-color: var(--border-strong);
+}
+.kin-drop-empty {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  outline-color: var(--border);
+}
+.kin-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 90;
+  pointer-events: none;
+}
+.kin-drag-ghost-card {
+  display: flex;
+  max-width: 220px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  padding: 6px 12px 6px 7px;
+  box-shadow: 0 8px 24px color-mix(in srgb, #000 28%, transparent);
+}
+.kin-drag-ghost[data-over] .kin-drag-ghost-card {
+  border-color: var(--bot-ring, var(--border-strong));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-bot-row[data-dragging] {
+    transition: opacity var(--motion-fast) ease-out;
+  }
+  .kin-drop-zone {
+    transition:
+      background-color var(--motion-fast) ease-out,
+      outline-color var(--motion-fast) ease-out;
+  }
+  .kin-drag-ghost-card {
+    animation: kin-drag-lift var(--motion-fast) var(--ease-kin);
+    transition: border-color var(--motion-fast) ease-out;
+  }
+}
+@keyframes kin-drag-lift {
+  from {
+    opacity: 0;
+    scale: 0.92;
+  }
+}

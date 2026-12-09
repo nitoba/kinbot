@@ -1,10 +1,10 @@
 // fork: the expanded sidebar's BOTS list (Guide · Sidebar): one row per bot with its face (and status badge), its name and
 // the live line from lib/fork/sidebar.ts, a count bubble, then "New bot". The section folds with an animation, and a row
 // arrives once. Kinbot's roster rows, kept for the phone's full-screen list, stay in Sidebar.tsx.
-import { memo, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ChevronDown, Ellipsis, Plus } from "lucide-react";
-import { openDialog, select } from "../../store";
+import { openDialog, select, toast, updateBot } from "../../store";
 import { botRole } from "../../lib/botRoles";
 import { botTokens } from "../../lib/fork/botTokens";
 import { pausedLine } from "../../lib/fork/spend";
@@ -18,12 +18,24 @@ import {
   type BotRoster,
   type RosterTone,
 } from "../../lib/fork/sidebar";
+import {
+  UNASSIGNED,
+  dragEnabled,
+  dropTargets,
+  edgeLine,
+  groupOf,
+  movedLine,
+  sectionPatch,
+  stepTarget,
+} from "../../lib/fork/sectionDrag";
 import type { Bot } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
+import { BotDragGhost } from "./BotDragGhost";
 import { BotPeek } from "./BotPeek";
 import { useWorkingPhrase } from "./ChatItems";
 import { RosterFace } from "./RosterFace";
 import { ShimmerText } from "./Shimmer";
+import { scrollParent, useSectionDrag } from "./useSectionDrag";
 import { useRosters } from "./useRosters";
 
 // Live work is in the bot's own colour (fork-sidebar.css, .kin-bot-live), the way the guide draws it.
@@ -128,11 +140,22 @@ export const SidebarBotRow = memo(function SidebarBotRow({
   roster,
   selected,
   onMenu,
+  section,
+  dragProps,
+  dragging = false,
+  onKeyMove,
 }: {
   bot: Bot;
   roster: BotRoster;
   selected: boolean;
   onMenu: (point: MenuPoint, bot: Bot) => void;
+  /** fork (#89): the section the row is shown in (null while pinned); with `dragProps` the row can be dragged to another. */
+  section?: string | null;
+  dragProps?: ReturnType<typeof useSectionDrag>["rowProps"];
+  /** This is the row being dragged: it stays where it was, quiet, while its ghost follows the pointer. */
+  dragging?: boolean;
+  /** Alt+ArrowDown / Alt+ArrowUp on the row: send the bot to the next or the previous section. */
+  onKeyMove?: (bot: Bot, step: 1 | -1) => void;
 }) {
   const watched = roster.only && !roster.only.open ? roster.only.id : "";
   const phrase = useWorkingPhrase(watched, !!watched);
@@ -141,11 +164,28 @@ export const SidebarBotRow = memo(function SidebarBotRow({
   const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? rosterLine(roster, phrase);
   const bubble = rosterBubble(roster);
   const role = botRole(bot);
+  const movable = !!dragProps && !!onKeyMove;
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (!onKeyMove || !event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    onKeyMove(bot, event.key === "ArrowDown" ? 1 : -1);
+  };
   return (
-    <div ref={enterOnce} className="kin-bot-row roster-row relative" data-status={state} data-tone={line.tone}>
+    <div
+      ref={enterOnce}
+      className="kin-bot-row roster-row relative"
+      data-status={state}
+      data-tone={line.tone}
+      data-bot-slug={bot.slug}
+      data-dragging={dragging || undefined}
+      {...(dragProps && section !== undefined ? dragProps(bot.slug, section) : {})}
+      onKeyDown={movable ? onKeyDown : undefined}
+    >
       <HoldButton
         aria-label={`Chat with ${bot.name}${role ? `, ${role.toLowerCase()}` : ""}${ROSTER_SPOKEN[state]}`}
-        aria-description={`${line.text}${bubble ? `. ${bubble.count} ${bubble.tone === "waiting" ? "waiting" : "unread"}` : ""}`}
+        aria-description={`${line.text}${bubble ? `. ${bubble.count} ${bubble.tone === "waiting" ? "waiting" : "unread"}` : ""}${movable ? ". Alt plus the up or down arrow moves it to another section" : ""}`}
+        aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
         aria-current={selected ? "page" : undefined}
         onClick={() => select(bot.slug)}
         onMenu={(point) => onMenu(point, bot)}
@@ -195,6 +235,7 @@ export const SidebarBotRow = memo(function SidebarBotRow({
       </HoldButton>
       <button
         type="button"
+        data-no-drag
         aria-label={`Options for ${bot.name}`}
         title={`Options for ${bot.name}`}
         onClick={(event) => onMenu(event, bot)}
@@ -315,17 +356,77 @@ export function BotsSection({
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const all = useMemo(() => [...pinned, ...groups.flatMap((group) => group.bots)], [pinned, groups]);
   const rosters = useRosters(all, selected);
-  const row = (bot: Bot) => (
+  const root = useRef<HTMLElement>(null);
+
+  // fork (#89): dragging a bot into another section, and the keyboard's way to the same (Alt+ArrowDown / Alt+ArrowUp on a
+  // row). "Move to" in the bot's menu is the way that needs neither, and saves the same thing.
+  const latest = useRef({ groups, all });
+  useEffect(() => {
+    latest.current = { groups, all };
+  });
+  const [announcement, setAnnouncement] = useState("");
+  // The row the keys moved: once it is in its new section it gets the focus back (the row is made again there).
+  const refocus = useRef<{ slug: string; target: string } | null>(null);
+  const moveTo = useCallback(async (slug: string, target: string, byKey = false) => {
+    const bot = latest.current.all.find((candidate) => candidate.slug === slug);
+    if (!bot) return;
+    // Asked for before the save, which publishes the new list first: the effect below finds the row where it ends up.
+    if (byKey) refocus.current = { slug, target };
+    try {
+      await updateBot(slug, sectionPatch(target));
+      setAnnouncement(movedLine(bot.name, target));
+    } catch (error) {
+      refocus.current = null;
+      toast(error instanceof Error ? error.message : "Couldn't move the bot");
+    }
+  }, []);
+  const moveByKey = useCallback(
+    (bot: Bot, step: 1 | -1) => {
+      const { groups: current } = latest.current;
+      const target = stepTarget(groupOf(current, bot.slug), dropTargets(current), step);
+      if (target) void moveTo(bot.slug, target, true);
+      else setAnnouncement(edgeLine(bot.name, step));
+    },
+    [moveTo],
+  );
+  const { drag, ghostRef, rowProps } = useSectionDrag({
+    enabled: dragEnabled(groups),
+    onDrop: (slug, target) => void moveTo(slug, target),
+    scroller: () => scrollParent(root.current),
+  });
+  const targets = dropTargets(groups);
+  const dragged = drag ? all.find((candidate) => candidate.slug === drag.slug) : undefined;
+  useEffect(() => {
+    const asked = refocus.current;
+    if (!asked || groupOf(groups, asked.slug) !== asked.target) return;
+    refocus.current = null;
+    [...(root.current?.querySelectorAll<HTMLElement>("[data-bot-slug]") ?? [])]
+      .find((row) => row.dataset.botSlug === asked.slug)
+      ?.querySelector<HTMLElement>(".bot-row")
+      ?.focus();
+  }, [groups]);
+  const row = (bot: Bot, section: string | null) => (
     <SidebarBotRow
       key={bot.slug}
       bot={bot}
       roster={rosters[bot.slug]}
       selected={selected === bot.slug}
       onMenu={onMenu}
+      section={section}
+      dragProps={targets.length ? rowProps : undefined}
+      dragging={drag?.slug === bot.slug}
+      onKeyMove={targets.length ? moveByKey : undefined}
     />
   );
+  const zone = (name: string) => ({
+    "data-drop-section": name,
+    "data-drop": drag && drag.over === name && drag.from !== name ? "over" : undefined,
+  });
   return (
-    <section aria-label="Bots" className="kin-bots">
+    <section ref={root} aria-label="Bots" className="kin-bots" data-dragging-bot={drag ? "" : undefined}>
+      <p role="status" aria-live="polite" className="sr-only">
+        {announcement}
+      </p>
       <SectionHeader
         title="Bots"
         count={all.length}
@@ -335,9 +436,9 @@ export function BotsSection({
         onAdd={() => openDialog("new-bot")}
       />
       <Fold open={open}>
-        {pinned.map(row)}
+        {pinned.map((bot) => row(bot, null))}
         {groups.map((group) => (
-          <div key={group.name || "_"}>
+          <div key={group.name || "_"} className="kin-drop-zone" {...(group.name ? zone(group.name) : {})}>
             {group.name && (
               <button
                 type="button"
@@ -361,11 +462,20 @@ export function BotsSection({
                 />
               </button>
             )}
-            <Fold open={!folded[group.name]}>{group.bots.map(row)}</Fold>
+            <Fold open={!folded[group.name]}>{group.bots.map((bot) => row(bot, group.name || UNASSIGNED))}</Fold>
           </div>
         ))}
+        {drag && targets.length > 0 && !groups.some((group) => group.name === UNASSIGNED) && (
+          // While a bot is dragged and nobody is unassigned yet, there is still a place to put it back.
+          <div className="kin-drop-zone kin-drop-empty" {...zone(UNASSIGNED)}>
+            Drop here to unassign
+          </div>
+        )}
         <NewBotRow />
       </Fold>
+      {drag && dragged && (
+        <BotDragGhost bot={dragged} over={!!drag.over && drag.over !== drag.from} ghostRef={ghostRef} />
+      )}
     </section>
   );
 }

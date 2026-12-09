@@ -14,7 +14,9 @@ const bundle = await buildOnce({
       name: "fork-isolation-entry",
       resolveId: (id) => (id.endsWith("virtual:fork-isolation") ? "\0fork-isolation" : undefined),
       load: (id) =>
-        id === "\0fork-isolation" ? `export * from ${file("../src/lib/fork/isolationApi.ts")};` : undefined,
+        id === "\0fork-isolation"
+          ? `export * from ${file("../src/lib/fork/isolationApi.ts")}; export * from ${file("../src/lib/fork/isolationRotation.ts")};`
+          : undefined,
     },
   ],
   ssr: { noExternal: true },
@@ -22,9 +24,16 @@ const bundle = await buildOnce({
 });
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
-const { getIsolation, setIsolation } = await import(
-  `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`
-);
+const {
+  getIsolation,
+  setIsolation,
+  getRotation,
+  runRotation,
+  rotationView,
+  rotationWords,
+  staleSentence,
+  RUNNING_STEPS,
+} = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
 const status = (extra: Partial<IsolationStatus> = {}): IsolationStatus => ({
   supported: true,
@@ -70,7 +79,7 @@ test("without a password the switch can't go on, and the note says where the pas
   // A bot that ran before it could read the password in `.env` (or its hash): the line says to change it.
   assert.match(
     isolationNote(status({ enabled: true, active: true, passwordSet: true }), null).text,
-    /change the password/,
+    /replace the keys below, and change your Kinbot password/,
   );
 });
 
@@ -91,4 +100,84 @@ test("turning it on sends PUT /api/isolation with the choice, and a failure reje
     'PUT /api/isolation {"enabled":false}',
     "GET /api/isolation",
   ]);
+});
+
+// fork (#165): the step "Replace the keys a bot could have copied".
+const outcome = (extra: object = {}) => ({
+  result: "done" as const,
+  at: "2026-12-09T10:00:00.000Z",
+  steps: [],
+  ...extra,
+});
+const rotationState = (extra: object = {}) => ({
+  available: true,
+  running: false,
+  pending: false,
+  items: [],
+  last: null,
+  staleBots: [],
+  passwordSet: true,
+  passwordInEnv: false,
+  ...extra,
+});
+
+test("the step is in one of five views, and a run in this page wins over what the gateway remembers", () => {
+  const state = rotationState();
+  assert.equal(rotationView({ state, outcome: null, running: false }), "offer");
+  assert.equal(rotationView({ state, outcome: null, running: true }), "running");
+  assert.equal(rotationView({ state, outcome: outcome(), running: false }), "done");
+  assert.equal(rotationView({ state, outcome: outcome({ result: "failed" }), running: false }), "failed");
+  assert.equal(rotationView({ state, outcome: outcome({ result: "rolled-back" }), running: false }), "rolled-back");
+  // A run cut off, or one whose undoing failed, is its own view: the gateway finishes it when it starts.
+  assert.equal(rotationView({ state: rotationState({ pending: true }), outcome: null, running: false }), "stuck");
+  assert.equal(
+    rotationView({ state, outcome: outcome({ result: "failed", needsRecovery: true }), running: false }),
+    "stuck",
+  );
+  assert.equal(rotationView({ state, outcome: outcome(), running: true }), "running");
+});
+
+test("each view says what happened in plain words, and a failure says whether anything changed", () => {
+  assert.equal(rotationWords("offer", null, null).title, "Replace the keys a bot could have copied");
+  assert.match(rotationWords("offer", null, null).lead, /any copy stops working/);
+  assert.match(rotationWords("offer", null, outcome()).lead, /Last replaced on 2026-12-09/);
+  assert.match(rotationWords("offer", null, outcome({ result: "failed" })).lead, /changed nothing/);
+  assert.match(rotationWords("offer", null, outcome({ result: "rolled-back" })).lead, /was undone/);
+  assert.match(rotationWords("running", null, null).lead, /Keep this page open/);
+  assert.match(rotationWords("done", outcome({ vaultItems: 3 }), null).lead, /its 3 saved items read the same/);
+  assert.match(rotationWords("done", outcome({ vaultItems: 1 }), null).lead, /its 1 saved item reads the same/);
+  assert.match(rotationWords("done", outcome(), null).lead, /chat thread restarts/);
+  const failed = rotationWords("failed", outcome({ result: "failed", error: "The room router doesn't open." }), null);
+  assert.match(failed.lead, /^Nothing was changed/);
+  assert.match(failed.lead, /The room router doesn't open\.$/);
+  const back = rotationWords("rolled-back", outcome({ result: "rolled-back", error: "disk full" }), null);
+  assert.equal(back.title, "Kinbot put everything back");
+  assert.match(back.lead, /old key, as before\. disk full$/);
+  assert.match(rotationWords("stuck", null, null).lead, /your vault stays readable/);
+  assert.match(staleSentence(["Writer"]), /^Writer is still using the old key\. Restart its chat thread/);
+  assert.match(
+    staleSentence(["Writer", "Coder"]),
+    /^Writer, Coder are still using the old key\. Restart their chat threads/,
+  );
+  // While it runs the card never claims progress it doesn't have, and says T3's key isn't replaced.
+  assert.deepEqual(
+    RUNNING_STEPS.map((step: { state: string }) => step.state),
+    ["running", "running", "running", "running", "skipped"],
+  );
+});
+
+test("the step reads GET and posts POST /api/isolation/rotation, and a refusal rejects with the gateway's sentence", async () => {
+  const seen: string[] = [];
+  globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+    seen.push(`${init.method ?? "GET"} ${url}`);
+    if (init.method === "POST")
+      return Response.json(
+        { error: 'Turn on "Isolate bots from Kinbot\'s secrets" first.', code: "needs-isolation" },
+        { status: 409 },
+      );
+    return Response.json(rotationState());
+  }) as typeof fetch;
+  assert.equal((await getRotation()).available, true);
+  await assert.rejects(runRotation(), /Turn on "Isolate bots from Kinbot's secrets" first/);
+  assert.deepEqual(seen, ["GET /api/isolation/rotation", "POST /api/isolation/rotation"]);
 });

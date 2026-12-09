@@ -36,6 +36,8 @@ const MAX_OPEN_PER_BOT = 16;
 const MAX_SESSIONS = 10_000;
 
 export type ExecutorProxyDeps = {
+  /** fork (#165): the sentence for a key Kinbot replaced, else null (`fork-retired-tokens.mts`). */
+  retired?: (token: string) => string | null;
   /** The bot a bearer belongs to (`resolveMcpAuth`). */
   resolveAuth: (token: string) => Promise<McpAuth | null>;
   /** The profile in use now, read again on every request: Disconnect and Replace token change it. */
@@ -99,6 +101,7 @@ function readBody(req: IncomingMessage, signal: AbortSignal, timeoutMs: number):
 
 export function createExecutorProxy({
   resolveAuth,
+  retired,
   profile,
   allowed,
   approval,
@@ -137,7 +140,8 @@ export function createExecutorProxy({
     if (!localRequest(req)) return sendJson(403, { error: "The Executor tool server only accepts local requests." });
     const raw = /^Bearer\s+(.+)$/iu.exec(String(req.headers.authorization ?? ""))?.[1]?.trim();
     const auth = raw ? await resolveAuth(raw).catch(() => null) : null;
-    if (!auth) return sendJson(401, { error: "unauthorized" }, { "www-authenticate": "Bearer" });
+    if (!auth)
+      return sendJson(401, { error: (raw && retired?.(raw)) || "unauthorized" }, { "www-authenticate": "Bearer" });
     // The shared bearer names no bot, so there is no approval mode or list to apply: only a bot's own token.
     if (!auth.botSlug) return sendJson(403, { error: "Executor needs a bot's own token." });
     if (!["POST", "GET", "DELETE"].includes(req.method ?? ""))

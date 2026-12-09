@@ -409,3 +409,349 @@ button.kin-acc-row:hover {
     background: var(--fill-1);
   }
 }
+
+/* fork (#165): Replace the keys a bot could have copied: Settings › Permissions, under the isolation switch. Five views
+   (data-view): offer, running, done, failed, rolled-back (and stuck). */
+.kin-rot {
+  position: relative;
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--border);
+  overflow: hidden;
+}
+.kin-rot[data-new] {
+  background: var(--success-bg);
+}
+.kin-rot-note {
+  margin: 0;
+  font-size: 12.5px;
+}
+.kin-rot-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.kin-rot-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.kin-rot[data-view="done"] .kin-rot-badge {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-rot[data-view="failed"] .kin-rot-badge {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-rot[data-view="rolled-back"] .kin-rot-badge,
+.kin-rot[data-view="stuck"] .kin-rot-badge {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-rot-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.kin-rot-lead {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.kin-rot-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-rot-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--fill-1);
+}
+.kin-rot-mark {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.kin-rot-row[data-state="done"] .kin-rot-mark,
+.kin-rot-row[data-state="offer"] .kin-rot-mark {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-rot-row[data-state="failed"] .kin-rot-mark {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-rot-row[data-state="rolled-back"] .kin-rot-mark {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-rot-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--fg-muted);
+}
+.kin-rot-label {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.kin-rot-detail {
+  display: block;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+}
+.kin-rot-reveal,
+.kin-rot-stale,
+.kin-rot-refused,
+.kin-rot-foot {
+  margin: 10px 0 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.kin-rot-foot {
+  color: var(--fg-muted);
+}
+.kin-rot-stale {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-rot-stale svg {
+  flex: none;
+  margin-top: 2px;
+}
+.kin-rot-refused {
+  color: var(--danger-text);
+}
+.kin-rot-keyrow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.kin-rot-key {
+  flex: 1;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--fill-2);
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.kin-rot-copy {
+  margin-top: 0;
+}
+.kin-rot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.kin-rot-actions .kin-acc-action {
+  margin-top: 0;
+}
+.kin-rot-go {
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--pill);
+  color: var(--pill-fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-rot-go:hover:not(:disabled) {
+  opacity: 0.88;
+}
+.kin-rot-go:disabled {
+  opacity: 0.6;
+}
+/* Running: a bar sweeps along the top edge of the card. */
+.kin-rot-bar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--fg-muted), transparent);
+  background-size: 40% 100%;
+  background-repeat: no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. The card and its rows rise one after another, 30 ms apart (220 ms). */
+  .kin-rot {
+    animation: kin-acc-rise 220ms ease-out both;
+  }
+  .kin-rot-row {
+    animation: kin-acc-rise 220ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 30ms);
+  }
+  /* 2. Done: the steps arrive one at a time (140 ms apart) and each check draws itself (200 ms). */
+  .kin-rot[data-view="done"] .kin-rot-row,
+  .kin-rot[data-view="failed"] .kin-rot-row,
+  .kin-rot[data-view="rolled-back"] .kin-rot-row {
+    animation-delay: calc(var(--i, 0) * 140ms);
+  }
+  .kin-rot-row[data-state="done"] .kin-rot-mark svg path {
+    stroke-dasharray: 100;
+    stroke-dashoffset: 100;
+    animation: kin-acc-draw 200ms ease-out calc(var(--i, 0) * 140ms + 120ms) forwards;
+  }
+  /* 3. The badge pops when the view changes (it is remounted); done also sends one ring out of it (500 ms). */
+  .kin-rot-badge {
+    animation: kin-rot-pop 260ms var(--ease-kin, ease-out) both;
+  }
+  .kin-rot[data-view="done"] .kin-rot-badge {
+    box-shadow: 0 0 0 0 var(--success-bg);
+    animation:
+      kin-rot-pop 260ms var(--ease-kin, ease-out) both,
+      kin-rot-ring 500ms ease-out 120ms both;
+  }
+  /* 4. Failed: the badge shakes once (320 ms); rolled back: the undo arrow turns back (360 ms). */
+  .kin-rot[data-view="failed"] .kin-rot-badge {
+    animation: kin-rot-shake 320ms ease-in-out both;
+  }
+  .kin-rot[data-view="rolled-back"] .kin-rot-badge svg,
+  .kin-rot-row[data-state="rolled-back"] .kin-rot-mark svg {
+    animation: kin-rot-back 360ms ease-out both;
+  }
+  /* 5. Title and line swap with a small rise when the view changes (they are remounted). */
+  .kin-rot-title,
+  .kin-rot-lead {
+    animation: kin-acc-rise 200ms ease-out both;
+  }
+  /* 6. Running: the bar sweeps, and each step's dot breathes, offset from the next. */
+  .kin-rot-bar {
+    animation: kin-rot-sweep 1.1s ease-in-out infinite;
+  }
+  .kin-rot-pulse {
+    animation: kin-rot-breathe 1.2s ease-in-out infinite;
+    animation-delay: calc(var(--i, 0) * 160ms);
+  }
+  .kin-rot-go[data-busy] {
+    animation: kin-rot-breathe 1.2s ease-in-out infinite;
+  }
+  /* 7. The key's copy button swaps its word with a rise (160 ms), and the new key lands highlighted. */
+  .kin-rot-swap {
+    display: inline-block;
+    animation: kin-acc-rise 160ms ease-out both;
+  }
+  .kin-rot-reveal {
+    animation: kin-acc-new 600ms ease-out 500ms both;
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .kin-rot-stale {
+    animation: kin-acc-rise 220ms ease-out both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Reduced motion: everything arrives with a fade, and the running state is a static bar. */
+  .kin-rot,
+  .kin-rot-row,
+  .kin-rot-badge,
+  .kin-rot-title,
+  .kin-rot-lead,
+  .kin-rot-reveal,
+  .kin-rot-stale,
+  .kin-rot-swap {
+    animation: kin-acc-fade 120ms linear both;
+  }
+  .kin-rot-bar {
+    background: var(--fg-muted);
+    opacity: 0.5;
+  }
+  .kin-rot-reveal {
+    box-shadow: inset 0 0 0 1.5px var(--success-text);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+}
+
+@keyframes kin-rot-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+@keyframes kin-rot-ring {
+  from {
+    box-shadow: 0 0 0 0 var(--success-text);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@keyframes kin-rot-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  25% {
+    translate: -4px 0;
+  }
+  75% {
+    translate: 4px 0;
+  }
+}
+@keyframes kin-rot-back {
+  from {
+    rotate: 140deg;
+    opacity: 0;
+  }
+  to {
+    rotate: 0deg;
+    opacity: 1;
+  }
+}
+@keyframes kin-rot-sweep {
+  from {
+    background-position: -60% 0;
+  }
+  to {
+    background-position: 160% 0;
+  }
+}
+@keyframes kin-rot-breathe {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}

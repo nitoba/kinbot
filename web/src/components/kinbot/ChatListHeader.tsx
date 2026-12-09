@@ -53,7 +53,7 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
     { label: "All chats", icon: <MessageSquareTextIcon size={14} />, onSelect: openAllChats },
   ];
   return (
-    <header className="kin-list-head flex flex-col gap-3 px-3 pt-3 pb-2">
+    <header className="kin-list-head kin-lit flex flex-col gap-3 px-3 pt-3 pb-2">
       <div className="flex items-start gap-3">
         <StatusFace bot={bot} status={botFace(chats.lives)} size={52} badgeSilent />
         <div className="min-w-0 flex-1 pt-0.5">

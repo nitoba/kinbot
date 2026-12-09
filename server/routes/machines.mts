@@ -46,7 +46,10 @@ export function createMachineRoutes({
   send,
   readBody,
   requireJson,
+  mask = { item: (value) => value, read: (value) => value },
 }: {
+  /** fork (#67): masks a secret in the items of a linked thread (what a bot printed there): the stream and the read. The person's own messages keep their text. */
+  mask?: { item: <T>(value: T) => T; read: <T>(value: T) => T };
   machines: {
     list: (opts?: { maxAge?: number }) => Promise<{ machines: Machine[]; linksSupported: boolean }>;
     pair: (environmentId: string, code: string, url?: string) => Promise<{ baseUrl: string } & Record<string, unknown>>;
@@ -120,7 +123,7 @@ export function createMachineRoutes({
     let handle: T3StreamHandle | null = null;
     try {
       handle = await streamLinkedThread(environmentId, threadId, (item) => {
-        if (!closed) res.write(`event: item\ndata: ${JSON.stringify(item)}\n\n`);
+        if (!closed) res.write(`event: item\ndata: ${JSON.stringify(mask.item(item))}\n\n`);
       });
     } catch (error) {
       return send(res, machine.status === "online" ? 502 : 503, { error: (error as Error).message || "Couldn't open linked thread stream." });
@@ -149,7 +152,7 @@ export function createMachineRoutes({
     try {
       if (!messages && req.method === "GET") {
         const after = url.searchParams.get("after");
-        return send(res, 200, { machine, read: await readLinkedThread(environmentId, threadId, after !== null && /^\d{1,9}$/.test(after) ? Number(after) : null) }, { "cache-control": "no-store" });
+        return send(res, 200, { machine, read: mask.read(await readLinkedThread(environmentId, threadId, after !== null && /^\d{1,9}$/.test(after) ? Number(after) : null)) }, { "cache-control": "no-store" });
       }
       if (messages && req.method === "POST") {
         requireJson(req);

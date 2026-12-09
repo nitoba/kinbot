@@ -190,3 +190,18 @@ export function seedConversation({ threads, items, runs, model, memoryCalls = fa
     },
   } satisfies FixtureInteractions & { messages: Map<string, FixtureMessage[]> };
 }
+
+/**
+ * fork (#67): the `access` scenario is this one, with Alpha's Production server chat printing a password and a token (invented, made
+ * only for it). The harness saves the password in the Vault (`FIXTURE_ACCESS_PASSWORD`); the gateway masks it and the token in the chat.
+ */
+export const FIXTURE_ACCESS_PASSWORD = 'Fix-Pw-0147!x';
+export const FIXTURE_ACCESS_TOKEN = 'ghp_FixtureOnlyDummyToken0123456789abcdef';
+export function seedAccessSecrets({ items }: { items: Map<string, FixtureItem[]> }) {
+  const at = new Date(Date.now() - 20_000).toISOString();
+  const base = { threadId: 'thread-conv-prod', runId: 'conv-prod-1', status: 'completed', title: null, startedAt: at, completedAt: at, updatedAt: at, parentItemId: null };
+  items.get('thread-conv-prod')!.push(
+    { ...base, id: 'thread-conv-prod-20', ordinal: 20, type: 'assistant_message', messageId: 'conv-prod-a-secret', text: `Logged in with the password ${FIXTURE_ACCESS_PASSWORD}` } as FixtureItem,
+    { ...base, id: 'thread-conv-prod-21', ordinal: 21, type: 'command_execution', input: `curl -H "Authorization: Bearer ${FIXTURE_ACCESS_TOKEN}" https://api.example.test/health` } as FixtureItem,
+  );
+}

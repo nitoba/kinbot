@@ -1,7 +1,7 @@
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import type { AccessLevel } from "../../../shared/access-level.mts"; // fork
 
-export type DetailsTab = "details" | "instructions" | "library" | "computer" | "memory";
+export type DetailsTab = "details" | "instructions" | "library" | "computer" | "memory" | "access";
 
 export type Bot = {
   slug: string;

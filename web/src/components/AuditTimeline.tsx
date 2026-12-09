@@ -3,6 +3,7 @@ import { Download, KeyRound, ShieldCheck } from "lucide-react";
 import { api, type AuditEntry } from "../lib/api";
 import { exportBotBundle } from "../lib/botTemplates";
 import { toast } from "../store";
+import { MaskedText } from "./fork/SecretMark"; // fork (#67)
 import type { Bot } from "../lib/types";
 
 export function AuditTimeline({ bot }: { bot: Bot }) {
@@ -68,7 +69,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
             {entries.slice(0, 8).map((entry) => (
               <div key={entry.id} className="flex items-center gap-2 px-3.5 py-2 text-[12px]">
                 <span className="min-w-0 flex-1 truncate font-mono text-fg" title={entry.target ?? entry.action}>
-                  {entry.action}{entry.target ? ` · ${entry.target}` : ""}
+                  {entry.action}{entry.target ? <> · <MaskedText text={entry.target} /></> : null}{/* fork (#67): the audit holds a mark, never the secret */}
                 </span>
                 <span className="shrink-0 text-[11px] text-muted">
                   {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}

@@ -21,6 +21,7 @@ import type { EvidenceRow } from "../../lib/fork/whatIDid";
 import { reducedMotion } from "../../lib/fork/faceMotion";
 import type { RedoLink } from "./WorkLog";
 import { WorkspaceFileContext } from "../WorkspaceResource";
+import { MaskedText } from "./SecretMark"; // fork (#67)
 
 /** The element id of a turn's head: "redo of 10:43" and "Redone below ↓" scroll to it. */
 export const turnAnchor = (runId: string) => `kin-turn-${runId}`;
@@ -113,7 +114,8 @@ export function EvidenceRowView({
       </button>
     ) : (
       <span className={clsx("kin-did-label", asText && row.kind === "command" && "font-mono")} title={row.label}>
-        {row.label}
+        <MaskedText text={row.label} interactive={false} />
+        {/* fork (#67): a masked secret in a command shows as dots */}
       </span>
     );
   return (

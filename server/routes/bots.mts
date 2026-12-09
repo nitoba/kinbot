@@ -64,7 +64,10 @@ export function createBotRoutes({
   send,
   readBody,
   requireJson,
+  maskValue = (value) => value,
 }: {
+  /** fork (#67): masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
+  maskValue?: <T>(value: T) => T;
   appDir: string;
   listBots: () => Promise<Bot[]>;
   getBot: (slug: string) => Promise<Bot | null>;
@@ -125,7 +128,7 @@ export function createBotRoutes({
     const bot = await getBot(url.searchParams.get("slug") ?? "");
     if (!bot) return send(res, 404, { error: "Bot not found" });
     const files = await readMemoryFiles({ botDir: bot.dataDir, sharedFile: path.join(appDir, "shared-memory.md"), botPath: bot.adopted ? ".bot/memory/MEMORY.md" : undefined });
-    return send(res, 200, { ...files, tidyPrompt: memoryTidyPrompt(bot) }, { "cache-control": "no-store" });
+    return send(res, 200, { ...maskValue(files), tidyPrompt: memoryTidyPrompt(bot) }, { "cache-control": "no-store" });
   });
 
   router.get(/^\/api\/bots\/([^/]+)\/memory\/notes(?:\/([^/]+))?$/u, async ({ res, match }) => {
@@ -137,7 +140,7 @@ export function createBotRoutes({
     if (name === undefined) return send(res, 200, { notes: await listMemoryNotes(bot.dataDir) }, { "cache-control": "no-store" });
     const text = await readMemoryNote(bot.dataDir, name);
     if (text === null) return send(res, 404, { error: "Note not found" });
-    return send(res, 200, { name, text }, { "cache-control": "no-store" });
+    return send(res, 200, { name, text: maskValue(text) }, { "cache-control": "no-store" });
   });
 
   router.post("/api/memory/tidy", async ({ req, res }) => {

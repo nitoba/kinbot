@@ -24,6 +24,7 @@ web/src/fork-browser.css text eol=lf
 web/src/fork-spend.css text eol=lf
 web/src/fork-memory.css text eol=lf
 web/src/fork-context.css text eol=lf
+web/src/fork-access.css text eol=lf
 web/src/fork-signin.css text eol=lf
 web/src/fork-router.css text eol=lf
 web/src/fork-theme.css text eol=lf

@@ -29,7 +29,10 @@ export type AuditInput = {
   details?: Record<string, unknown> | null;
 };
 
-export function createDatabase(dbPath: string) {
+/** fork (#67): what the audit keeps out of its rows: a secret a bot's action printed (`createMasker`). */
+export type AuditMask = { mask: (text: string) => string; maskValue: <T>(value: T) => T };
+
+export function createDatabase(dbPath: string, { auditMask }: { auditMask?: AuditMask } = {}) {
   mkdirSync(path.dirname(dbPath), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(`
@@ -135,19 +138,21 @@ export function createDatabase(dbPath: string) {
   function recordAudit(input: AuditInput): AuditEntry {
     const at = input.at ?? new Date().toISOString();
     const botSlug = input.botSlug ?? null;
-    const target = input.target ?? null;
+    // fork (#67): a secret never reaches the table; the row keeps its mark (`shared/fork-secret-mark.mts`).
+    const target = input.target == null ? null : auditMask ? auditMask.mask(input.target) : input.target;
     const status = input.status ?? "ok";
     const runId = input.runId ?? null;
     const threadId = input.threadId ?? null;
-    const details = input.details ?? null;
+    const details = input.details == null ? null : auditMask ? auditMask.maskValue(input.details) : input.details;
+    const action = auditMask ? auditMask.mask(input.action) : input.action;
     const result = db.prepare(
       "INSERT INTO audit_log (at, bot_slug, action, target, status, run_id, thread_id, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(at, botSlug, input.action, target, status, runId, threadId, details ? JSON.stringify(details) : null);
+    ).run(at, botSlug, action, target, status, runId, threadId, details ? JSON.stringify(details) : null);
     return {
       id: Number(result.lastInsertRowid),
       at,
       botSlug,
-      action: input.action,
+      action,
       target,
       status,
       runId,
@@ -174,16 +179,18 @@ export function createDatabase(dbPath: string) {
       id: number; at: string; bot_slug: string | null; action: string; target: string | null;
       status: "ok" | "error" | "denied"; run_id: string | null; thread_id: string | null; details: string | null;
     }>;
+    // fork (#67): rows written before the mask existed (or while a secret was not known yet) are masked on the way out too.
+    const keep = auditMask ?? { mask: (text: string) => text, maskValue: <T,>(value: T) => value };
     return rows.map((row) => ({
       id: row.id,
       at: row.at,
       botSlug: row.bot_slug,
-      action: row.action,
-      target: row.target,
+      action: keep.mask(row.action),
+      target: row.target === null ? null : keep.mask(row.target),
       status: row.status,
       runId: row.run_id,
       threadId: row.thread_id,
-      details: row.details ? JSON.parse(row.details) as Record<string, unknown> : null,
+      details: row.details ? keep.maskValue(JSON.parse(row.details) as Record<string, unknown>) : null,
     }));
   }
 

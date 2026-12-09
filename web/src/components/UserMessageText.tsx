@@ -3,6 +3,7 @@ import { mentionSegments } from "../../../server/mention-rules.mts";
 import { BotMention } from "./BotMention";
 import type { Bot } from "../lib/types";
 import { useApp } from "../store";
+import { MaskedText } from "./fork/SecretMark"; // fork (#67)
 
 /**
  * The text of a user's message with `@Bot` mentions drawn as the same chip the rest of the app
@@ -19,14 +20,14 @@ export const UserMessageText = memo(function UserMessageText({ text, muted = fal
   );
   const segments = useMemo(() => mentionSegments(text, namesKey === "" ? [] : namesKey.split("\u0000")), [text, namesKey]);
 
-  if (!segments.some((segment) => segment.bot !== undefined)) return <>{text}</>;
+  if (!segments.some((segment) => segment.bot !== undefined)) return <MaskedText text={text} />; // fork (#67): a masked secret has its Show
 
   const byName = new Map<string, Bot>(Object.values(bots).map((bot) => [bot.name.toLowerCase(), bot]));
   return (
     <>
       {segments.map((segment, index) => {
         const bot = segment.bot === undefined ? undefined : byName.get(segment.bot.toLowerCase());
-        return bot ? <BotMention key={`${index}:${bot.slug}`} bot={bot} muted={muted} plain={plain} /> : <span key={index}>{segment.text}</span>;
+        return bot ? <BotMention key={`${index}:${bot.slug}`} bot={bot} muted={muted} plain={plain} /> : <span key={index}><MaskedText text={segment.text} /></span>;
       })}
     </>
   );

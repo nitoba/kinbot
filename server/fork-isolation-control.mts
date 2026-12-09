@@ -34,6 +34,8 @@ type State = {
   /** Each instance's wrapper, and the Claude it runs (the instance's own, so two instances can run two Claudes). */
   wrappers: Record<string, { wrapper: string; claude: string }>;
   error: string | null;
+  /** fork (#67): when it went on, kept while it stays on: Settings › Isolation counts the days it has run (`since`). */
+  since?: string | null;
 };
 
 export type IsolationStatus = {
@@ -287,7 +289,13 @@ export function createIsolation({
         done.push(id);
       }
       await beforeOn?.();
-      writeState({ enabled: true, previous, wrappers, error: null });
+      writeState({
+        enabled: true,
+        previous,
+        wrappers,
+        error: null,
+        since: state.enabled && state.since ? state.since : new Date().toISOString(),
+      });
     } catch (error) {
       // Put back what was already pointed at the wrapper, so a half-done change never leaves T3 on a half-installed one.
       for (const id of done) {
@@ -312,7 +320,7 @@ export function createIsolation({
         if (!state.wrappers[id] || instance?.config?.binaryPath !== state.wrappers[id].wrapper) continue;
         await upsert(client, id, withBinaryPath(instance, state.previous[id] ?? null), ms);
       }
-      writeState({ ...state, enabled: false, error: null });
+      writeState({ ...state, enabled: false, error: null, since: null });
     } catch (error) {
       return fail(state, error instanceof Error ? error.message : String(error));
     }
@@ -367,6 +375,11 @@ export function createIsolation({
 
   return {
     status,
+    /** fork (#67): when the switch went on and has stayed on, `null` while it is off. */
+    since: (): string | null => {
+      const state = readState();
+      return state.enabled ? (state.since ?? null) : null;
+    },
     enable: () => serial(enable),
     /** Turns it on if `allowed`, asked in turn (after any change queued before) says so; `null` when it didn't. */
     enableIf: (allowed: () => Promise<boolean>) =>

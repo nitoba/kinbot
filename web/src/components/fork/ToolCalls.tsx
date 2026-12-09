@@ -30,6 +30,7 @@ import { groupCalls, summarize } from "../../lib/fork/toolGroups";
 import { elapsed, type StepKind, type WorkStep } from "../../lib/fork/workLog";
 import { CallBody, hasBody } from "./ToolBodies";
 import { ShimmerText } from "./Shimmer";
+import { MaskedText } from "./SecretMark"; // fork (#67)
 
 const ICON: Record<StepKind, typeof Terminal> = {
   command: Terminal,
@@ -134,7 +135,8 @@ function Chips({ chip, more }: { chip: string | null; more: number }) {
     <span className="kin-call-chips">
       {chip && (
         <code className="kin-step-chip min-w-0 shrink truncate rounded-md bg-fill-1 px-1.5 py-0.5 font-mono text-[12px] text-fg">
-          {chip}
+          <MaskedText text={chip} interactive={false} />
+          {/* fork (#67): inside a button there is no Show, only the dots */}
         </code>
       )}
       {more > 0 && (

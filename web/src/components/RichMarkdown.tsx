@@ -5,6 +5,8 @@ import remarkMath from "remark-math-extended";
 import type Katex from "katex";
 import { remarkBotLinks } from "../lib/remarkBotLinks";
 import { remarkProse } from "../lib/remarkProse";
+import { remarkSecretMarks } from "../lib/fork/remarkSecretMarks"; // fork (#67)
+import { MaskedText, SecretMark } from "./fork/SecretMark"; // fork (#67)
 import { parseThreadLink } from "../lib/botMessages";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { MermaidDiagram } from "./MermaidDiagram";
@@ -43,7 +45,13 @@ function MathMarkup({ source, display }: { source: string; display: boolean }) {
 
 function RichCode({ node, children, className, ...props }: ComponentPropsWithoutRef<"code"> & ExtraProps) {
   if (className?.split(/\s+/).includes("math-inline")) return <MathMarkup source={literalCode(node)} display={false} />;
-  return <code {...props} className={className}>{children}</code>;
+  return <code {...props} className={className}>{typeof children === "string" ? <MaskedText text={children} /> : children}</code>; // fork (#67): a masked secret in inline code
+}
+
+/** fork (#67): the span the secret marks become (`remarkSecretMarks`); any other span is left as it is. */
+function RichSpan({ node: _node, children, ...props }: ComponentPropsWithoutRef<"span"> & ExtraProps) {
+  const id = (props as Record<string, unknown>)["data-secret"];
+  return typeof id === "string" ? <SecretMark id={id} /> : <span {...props}>{children}</span>;
 }
 
 function RichPre(props: ComponentPropsWithoutRef<"pre"> & ExtraProps) {
@@ -181,8 +189,8 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
 export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {
   return <ReactMarkdown
     skipHtml
-    remarkPlugins={[[remarkGfm, { singleTilde: false }], [remarkMath, { backslashDelimiters: true }], remarkProse, [remarkBotLinks, { bots }]]}
-    components={{ table: RichTable, ...components, pre: RichPre, code: RichCode }}
+    remarkPlugins={[[remarkGfm, { singleTilde: false }], [remarkMath, { backslashDelimiters: true }], remarkProse, [remarkBotLinks, { bots }], remarkSecretMarks]}
+    components={{ table: RichTable, span: RichSpan, ...components, pre: RichPre, code: RichCode }}
     urlTransform={urlTransform ?? ((url) => parseThreadLink(url) || url.startsWith("bot:") ? url : defaultUrlTransform(url))}
   >{children}</ReactMarkdown>;
 }

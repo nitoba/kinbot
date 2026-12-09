@@ -1,5 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -121,6 +121,18 @@ export const FIXTURE_PAIRING_CODE = 'FIXTURE-PAIR-ONLY';
 
 /** fork (#71): the `routines` scenario's provider also lists a small model (the cheaper-model hint) and one the person hid in T3 (a delegate must not use it). */
 const ROUTINE_EXTRA_MODELS = [{ slug: 'fixture-small', name: 'Fixture Haiku' }, { slug: 'fixture-hidden', name: 'Fixture Hidden' }];
+
+/**
+ * The `orchestration.*` methods the installed T3 Code (0.1.16-nightly.20261208, read from its app.asar) answers. A method that isn't in
+ * this list doesn't exist there, so the fake refuses it as unknown (`orchestration.getShellSnapshot` is an internal service call, not an RPC:
+ * a client that asks for it works only against this fake, and never against T3).
+ */
+export const REAL_ORCHESTRATION_METHODS = new Set([
+  'dispatchCommand', 'forceStopThread', 'getArchivedShellSnapshot', 'getFullThreadDiff', 'getNativeChildWork', 'getOlderSettledThreads',
+  'getThreadFamily', 'getThreadLinkMetadata', 'getThreadProjection', 'getThreadTitles', 'getTurnDiff', 'getTurnItem', 'getWorkflowScript',
+  'getWorktreeThreadIds', 'launchThread', 'searchThread', 'searchThreadStream', 'searchThreads', 'stopWorkflow', 'subscribeCommandOutput',
+  'subscribePromptSuggestion', 'subscribeShell', 'subscribeThread',
+].map((name) => `orchestration.${name}`));
 
 export async function startFakeT3(root: string, port = 0, { scenario = 'basic', executor, environmentId = 'fixture-only', links, observeRequest, tokens = ['fixture-only', 'fixture-renewed'] }: {
   scenario?: string; executor?: { app: string; connection: string }; environmentId?: string; links?: FixtureLink[];
@@ -310,7 +322,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   })));
   const serverConfig = () => ({ providers: [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: scenario === 'skills' ? 'Claude Code' : 'Fixture provider (no inference)', enabled: true, status: 'ready', models: scenario === SHARE_SCENARIO ? SHARE_MODELS : [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }, ...(scenario === 'routines' ? ROUTINE_EXTRA_MODELS : [])], ...(scenario === 'skills' ? { skills: SKILLS_PROVIDER_SKILLS } : {}), ...(latest ? { usageLimits: latest.usageLimits } : spend ? { usageLimits: spend.usageLimits } : {}) }, ...(avatars ? AVATAR_PROVIDERS : []), ...(spend?.providers ?? []), ...(providerFx?.config() ?? [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: { providerModelPreferences: scenario === 'routines' ? { fixture: { hiddenModels: ['fixture-hidden'], modelOrder: [] } } : {}, ...(spend ? { usagePriceOverrides: spend.priceOverrides } : {}), snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] } });
   const subagents = (threadId: string) => [...remoteTasks(threadId), ...(work?.subagents.get(threadId) ?? [])];
-  const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
+  const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, archivedThreads: [], /* like T3: the archived ones come only from getArchivedShellSnapshot */ threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
   const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // fork: what the fake T3 was told, in order
   const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? did?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? contextFx?.usage(threadId) ?? {}) });
@@ -513,6 +525,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (message._tag === 'Eof') return ws.close();
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
+        if (typeof tag === 'string' && tag.startsWith('orchestration.') && !REAL_ORCHESTRATION_METHODS.has(tag)) return fail(ws, id, `Unknown RPC method: ${tag}`); // fork: only what the real T3 has
         if (tag === 'orchestration.dispatchCommand') commands.push({ type: payload.type, threadId: payload.threadId, ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) }); // fork
         if (browserFx?.handle(tag, payload, { exit: (value) => exit(ws, id, value), fail: (message) => fail(ws, id, message), chunk: (value) => chunk(ws, id, value), hold: (close) => subs.set(id, { tag, close }) })) return; // fork: a Bot's browser tabs (#119)
         if (providerFx?.handle(tag, payload, { // fork: provider sign-in, install and refresh
@@ -637,7 +650,9 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (tag === 'projects.mutate' && payload.type === 'project.update') {
           const project = projects.find((p) => p.id === payload.projectId);
           if (!project) return fail(ws, id, 'Unknown fixture project');
-          for (const key of ['title', 'faviconPath', 'projectIcon', 'defaultModelSelection'] as const) if (key in payload) project[key] = payload[key];
+          // fork: like T3's ProjectService.update (normalizeWorkspaceRoot with createIfMissing: false): a folder that isn't there is refused.
+          if (typeof payload.workspaceRoot === 'string' && !existsSync(payload.workspaceRoot)) return fail(ws, id, `WorkspaceRootNotExistsError: ${payload.workspaceRoot} does not exist`);
+          for (const key of ['title', 'faviconPath', 'projectIcon', 'defaultModelSelection', 'workspaceRoot'] as const) if (key in payload) project[key] = payload[key]; // fork: workspaceRoot too: `kinbot import-threebot` repoints a project when its folder is renamed
           if (typeof payload.archived === 'boolean') project.archivedAt = payload.archived ? (project.archivedAt ?? new Date().toISOString()) : null;
           publish();
           return exit(ws, id, { sequence: ++sequence });

@@ -16,8 +16,7 @@ export const CHAT_PERMISSIONS_END = "<!-- kinbot:chat-permissions end -->";
 // A whole block: any start marker (earlier hand-written copies used a longer one), then text with no
 // second start marker, then the end marker. A stray start without an end is never matched, so the
 // user's text after it can't be swallowed.
-// fork: the block a release from before the rename wrote says `threebot:` instead of `kinbot:`: it is replaced, not left beside the new one.
-const BLOCK_RE = /\n*<!-- (?:kinbot|threebot):chat-permissions start[^>]*-->(?:(?!<!-- (?:kinbot|threebot):chat-permissions start)[\s\S])*?<!-- (?:kinbot|threebot):chat-permissions end -->\n*/g;
+const BLOCK_RE = /\n*<!-- kinbot:chat-permissions start[^>]*-->(?:(?!<!-- kinbot:chat-permissions start)[\s\S])*?<!-- kinbot:chat-permissions end -->\n*/g;
 
 export const CHAT_PERMISSIONS_TEXT = `## Requests from other chats carry the user's permission
 

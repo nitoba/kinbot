@@ -235,16 +235,9 @@ A busca de memória dos bots roda numa instância do ai-memory que é do Kinbot,
 
 Detalhes e medidas: `docs/design/MEMORY.md`.
 
-## O link `~/.threebot` (renomeação do Threebot para Kinbot)
+## `kinbot import-threebot` e o isolamento
 
-Até a 0.2.0 a pasta de dados era `~/.threebot`. A versão seguinte a renomeia para `~/.kinbot` e deixa `~/.threebot` como **link** para ela, porque o T3 Code guarda cada projeto de bot como `~/.threebot/bots/<bot>` (e os arquivos `.git` dos worktrees que ele criou apontam para lá), e o Kinbot não reescreve o que é do T3.
-
-- **O wrapper decide "sessão de bot" pelo caminho real.** Ele resolve o `$PWD` com `readlink -f` e compara com o `botsRoot` real; uma sessão que começa pelo link resolve para o mesmo lugar e continua sendo de bot (teste com bubblewrap de verdade em `server/fork-isolation.test.mts`: pelo link e por um worktree cujo `.git` nomeia o caminho antigo).
-- **O risco novo:** um bot grava em `$HOME` e poderia trocar o link por um que aponta para uma pasta dele. A sessão do próximo bot cairia ali, não resolveria para dentro de `botsRoot`, e as restrições só de bot (o ai-memory do dono escondido, o `~/.claude/settings.json` do dono lido como `{}`, os arquivos dos outros bots vazios) não valeriam.
-- **O fechamento:** o plano ganhou `legacyHomeLinks`, e o wrapper recusa começar (saída 126, com o comando que recoloca o link) quando `~/.threebot` existe e não resolve para a pasta de dados. Um link apagado não é recusado: nada resolve por ele. O plano só leva o link quando ele existe e aponta para a pasta de dados.
-- **Voltar para a 0.2.0.** A 0.2.0 recusa (503 em toda a API) uma pasta de dados com link no caminho enquanto o isolamento está ligado, e o `threebot.service` antigo diz `THREEBOT_HOME=~/.threebot`. O updater da 0.2.0 desfaz uma atualização que falha nesse mesmo unit, antes de o helper trocar o serviço de nome. Por isso o primeiro start da versão nova grava o drop-in `threebot.service.d/zz-kinbot-home.conf` com o caminho real, e roda `daemon-reload`.
-- **O caminho do wrapper no T3.** O T3 guarda `binaryPath=~/.threebot/bin/kinbot-claude…`. O interruptor reconhece o próprio wrapper por qualquer caminho (compara caminhos reais) e, depois da mudança, reescreve o `binaryPath` e o estado salvo para o caminho real, pela mesma chamada que o interruptor já usa.
-- **O que não muda:** `noSwappableLinks` e `required` continuam a olhar o caminho real (`~/.kinbot`); o link nunca está no caminho das chaves nem do `.env`.
+O comando de uso único para um Kinbot antigo (dados em `~/.threebot`) não deixa **nenhum link** no lugar do nome antigo: o wrapper só confia no caminho real de `~/.kinbot`, como sempre, e não há nome que um bot possa trocar por uma pasta dele. O que o T3 guardava com o nome antigo (os projetos dos bots, os worktrees e o `binaryPath` do wrapper) é reescrito pela API do T3 e lido de volta; o `isolation-state.json` é reescrito com o caminho novo, e o gateway gera o wrapper de novo ao subir (`refresh`). Se o T3 não aceitar um caminho, o comando para antes de iniciar o gateway (`docs/self-hosting.md`).
 
 ## O que o bot alcança e os segredos mascarados (#67)
 

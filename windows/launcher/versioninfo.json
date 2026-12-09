@@ -9,7 +9,7 @@
     "FileSubType": "00"
   },
   "StringFileInfo": {
-    "Comments": "A Windows portable bundle for Kinbot (github.com/swk-tools/threebot).",
+    "Comments": "A Windows portable bundle for Kinbot (github.com/nitoba/kinbot).",
     "CompanyName": "Kinbot",
     "FileDescription": "Kinbot: your Bot is a T3 thread",
     "FileVersion": "0.1.9",

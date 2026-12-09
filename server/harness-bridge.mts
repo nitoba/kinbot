@@ -94,12 +94,8 @@ export async function installAntigravityBridge(options: HarnessBridgeOptions): P
   const config = await readConfig(configPath);
   const servers = { ...(config.mcpServers ?? {}) };
   const nextServer = { command: options.command ?? "node", args: [options.bridgePath] };
-  // The entry Threebot wrote ("threebot", at threebot-mcp-bridge.mts) goes; a "threebot" entry that is somebody's own stays.
-  const old = servers.threebot as { args?: unknown } | undefined;
-  const oldBridge = Array.isArray(old?.args) && old.args.some((arg) => /threebot-mcp-bridge\.mts$/.test(String(arg)));
-  const changed = JSON.stringify(servers.kinbot) !== JSON.stringify(nextServer) || oldBridge;
+  const changed = JSON.stringify(servers.kinbot) !== JSON.stringify(nextServer);
   if (!changed) return { changed: false, status: await antigravityBridgeStatus(options), backup: null };
-  if (oldBridge) delete servers.threebot;
   servers.kinbot = nextServer;
   const backup = await writeConfig(configPath, { ...config, mcpServers: servers }, now);
   return { changed: true, status: await antigravityBridgeStatus(options), backup };

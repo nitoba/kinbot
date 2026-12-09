@@ -1,7 +1,7 @@
 // `kinbot uninstall` on a temp folder: the service stop is a fake, so nothing on this machine is touched.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 import path from "node:path";
 import { test } from "node:test";
@@ -19,7 +19,7 @@ function install() {
   writeFileSync(path.join(home, "t3-token"), "token\n");
   writeFileSync(path.join(home, "runtime-choice"), "node\n");
   mkdirSync(binDir, { recursive: true });
-  for (const name of ["kinbot", "threebot"])
+  for (const name of ["kinbot"])
     writeFileSync(path.join(binDir, name), `#!/bin/sh\n# ${LAUNCHER_MARK}: runs the installed version.\n`);
   const said: string[] = [];
   let stopped = 0;
@@ -44,11 +44,10 @@ test("uninstall stops the service, removes the launchers and the installed versi
   const m = install();
   const result = await uninstallKinbot(m.options());
   assert.equal(m.stopped(), 1);
-  assert.deepEqual(result.launchersRemoved, [path.join(m.binDir, "kinbot"), path.join(m.binDir, "threebot")]);
+  assert.deepEqual(result.launchersRemoved, [path.join(m.binDir, "kinbot")]);
   assert.equal(result.data, "kept");
   assert.equal(result.versionsRemoved, true);
-  assert.equal(existsSync(path.join(m.binDir, "threebot")), false);
-  assert.equal(existsSync(path.join(m.binDir, "threebot")), false);
+  assert.equal(existsSync(path.join(m.binDir, "kinbot")), false);
   assert.equal(existsSync(path.join(m.home, "runtime")), false);
   for (const kept of ["bots/notas/bot.json", ".env", "t3-token", "runtime-choice"])
     assert.equal(existsSync(path.join(m.home, kept)), true, kept);
@@ -61,10 +60,10 @@ test("uninstall stops the service, removes the launchers and the installed versi
 
 test("a `kinbot` somebody else wrote is left alone, and a second run has nothing left to do", async () => {
   const m = install();
-  writeFileSync(path.join(m.binDir, "threebot"), "#!/bin/sh\necho mine\n");
+  writeFileSync(path.join(m.binDir, "kinbot"), "#!/bin/sh\necho mine\n");
   const first = await uninstallKinbot(m.options());
-  assert.deepEqual(first.launchersKept, [path.join(m.binDir, "threebot")]);
-  assert.equal(readFileSync(path.join(m.binDir, "threebot"), "utf8"), "#!/bin/sh\necho mine\n");
+  assert.deepEqual(first.launchersKept, [path.join(m.binDir, "kinbot")]);
+  assert.equal(readFileSync(path.join(m.binDir, "kinbot"), "utf8"), "#!/bin/sh\necho mine\n");
   const again = await uninstallKinbot(m.options({ serviceInstalled: () => false }));
   assert.equal(again.service, false);
   assert.equal(again.versionsRemoved, false);
@@ -88,26 +87,6 @@ test("--purge asks first: no answer keeps the data, a yes deletes the whole fold
   assert.equal(yes.data, "purged");
   assert.equal(existsSync(accepted.home), false);
   assert.equal(existsSync(path.join(accepted.binDir, "kinbot")), false);
-});
-
-test("--purge on an install that was renamed also removes the ~/.threebot link, and only that link", async () => {
-  const m = install();
-  const userHome = path.dirname(m.home);
-  symlinkSync(".kinbot", path.join(userHome, ".threebot"));
-  await uninstallKinbot(m.options({ purge: true, confirm: async () => true }));
-  assert.equal(existsSync(m.home), false);
-  assert.equal(
-    lstatSync(path.join(userHome, ".threebot"), { throwIfNoEntry: false }),
-    undefined,
-    "no link left pointing at nothing",
-  );
-
-  // A ~/.threebot that is a real folder (somebody else's data) or a link elsewhere is left alone.
-  const other = install();
-  const otherHome = path.dirname(other.home);
-  mkdirSync(path.join(otherHome, ".threebot", "bots"), { recursive: true });
-  await uninstallKinbot(other.options({ purge: true, confirm: async () => true }));
-  assert.equal(existsSync(path.join(otherHome, ".threebot", "bots")), true);
 });
 
 test("--purge refuses a folder that is not Kinbot's own, before it removes anything", async () => {

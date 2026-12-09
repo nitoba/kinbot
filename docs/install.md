@@ -71,7 +71,7 @@ The first time Kinbot starts, it opens on a guided setup.
 Kinbot runs in the background. It starts when your computer starts, and so does a T3 Code that the installer set up.
 
 - Open Kinbot from its app window, or go to <https://kinbot.localhost> (or <http://127.0.0.1:3780>, which always works).
-- Your bots and settings are in `~/.kinbot`. If you used Kinbot before it was renamed, the folder was `~/.threebot`: it is renamed by the update, and `~/.threebot` stays as a link to it (see [Coming from Threebot](self-hosting.md#coming-from-threebot)).
+- Your bots and settings are in `~/.kinbot`. If your old Kinbot (0.2.0 or a preview) still keeps its data in `~/.threebot`, nothing moves it for you: see [Coming from an old Kinbot in ~/.threebot](self-hosting.md#coming-from-an-old-kinbot-in-threebot).
 - To reach Kinbot from your phone, open **Settings › Remote access**.
 
 <img src="assets/install/phone.png" alt="Kinbot on a phone" width="195"/>

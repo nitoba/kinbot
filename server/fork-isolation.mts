@@ -51,11 +51,6 @@ export type IsolationPaths = {
   kinbotHome: string;
   /** The folder that holds the bots and the `.botapp` data folder. */
   botsRoot: string;
-  /**
-   * `~/.threebot`, the link the move to `~/.kinbot` left. T3's projects, Claude's and git's files still name bots by that path, and a
-   * session that starts there is a bot's only because it resolves to `botsRoot`. The wrapper refuses to start while it resolves anywhere else.
-   */
-  legacyHomeLink?: string;
   vaultFile: string;
   vaultKeyFile: string;
   /** The T3 token file the gateway reads, when it isn't `<kinbotHome>/t3-token`. */
@@ -114,8 +109,6 @@ export type IsolationPlan = {
    * of its own (`.env` with `BOT_PASSWORD`). The wrapper refuses to start while one is a link there.
    */
   noLinkFiles: string[];
-  /** fork: the link `~/.threebot` → the data folder, when there is one: the wrapper refuses to start when it points elsewhere (a bot could make it name a folder of its own, and a session there would not be taken for a bot's). */
-  legacyHomeLinks: { link: string; target: string }[];
   /**
    * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
    * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
@@ -327,9 +320,6 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     appDataDirs: [configDir],
     noSwappableLinks: [p.kinbotHome, keysRoot],
     noLinkFiles: [...new Set(kinbotFiles.map((file) => path.resolve(file)))],
-    legacyHomeLinks: p.legacyHomeLink
-      ? [{ link: path.resolve(p.legacyHomeLink), target: path.resolve(p.kinbotHome) }]
-      : [],
     required,
     botsRoot: p.botsRoot,
     adoptedProjects: p.adoptedProjects ?? [],
@@ -584,10 +574,6 @@ export function renderWrapper({
     appDataDirs: real(plan.appDataDirs),
     noSwappableLinks: plan.noSwappableLinks.map((file) => path.resolve(file)),
     noLinkFiles: plan.noLinkFiles.map((file) => path.resolve(file)),
-    legacyHomeLinks: plan.legacyHomeLinks.map(({ link, target }) => ({
-      link: path.resolve(link),
-      target: path.resolve(target),
-    })),
     required: real(plan.required),
     botsRoot: canonicalPath(plan.botsRoot),
     adoptedProjects: real(plan.adoptedProjects),
@@ -732,11 +718,6 @@ export function renderWrapper({
     (file) =>
       `[ -L ${quote(file)} ] && [ -w ${quote(path.dirname(file))} ] && fail ${quote(linkedSecretMessage(file))}`,
   );
-  // fork: the old path of the data folder is a link to the real one, or isn't there: never a folder or a link a bot made.
-  const legacy = c.legacyHomeLinks.map(
-    ({ link, target }) =>
-      `{ [ ! -e ${quote(link)} ] && [ ! -L ${quote(link)} ]; } || [ "$(readlink -f -- ${quote(link)})" = "$(readlink -f -- ${quote(target)})" ] || fail ${quote(`${link} should be a link to ${target} and is not, so a bot may have changed it. Put the link back (ln -sfn ${path.basename(target)} ${link}), or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
-  );
   const checks = c.required.map(
     (file) =>
       `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
@@ -752,7 +733,6 @@ fail() { echo "kinbot-claude: $1" >&2; exit 126; }
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
 ${swappable.join("\n")}
 ${links.join("\n")}
-${legacy.join("\n")}
 ${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."

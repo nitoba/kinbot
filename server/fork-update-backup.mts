@@ -29,8 +29,7 @@ const stamp = (at: Date) => at.toISOString().replace(/[:.]/g, "-");
 /** The time in a backup's name, as a date again. */
 const stampDate = (text: string) => new Date(text.replace(/T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z$/, "T$1:$2:$3.$4Z"));
 const STAMP = String.raw`\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z`;
-// `threebot-` is what releases before the rename called them: a rollback to one of those looks for its backup by that name
-const BACKUP_NAME = new RegExp(`^(?:kinbot|threebot)-(.+)-(${STAMP})\\.db$`);
+const BACKUP_NAME = new RegExp(`^kinbot-(.+)-(${STAMP})\\.db$`);
 
 /** `{ from, at }` of a name an update backup would have, or null for any other name (`.partial` included). */
 export function parseBackupName(name: string): { from: string; stamp: string } | null {

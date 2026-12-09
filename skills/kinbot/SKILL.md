@@ -96,7 +96,7 @@ kinbot uninstall
 kinbot uninstall --purge --yes
 ```
 
-`kinbot uninstall` removes the service, the `kinbot` and `kinbot` launchers the installer wrote, and `~/.kinbot/runtime`. It keeps the data in `~/.kinbot`. `--purge` deletes `~/.kinbot` after a confirmation. Without a terminal and without `--yes`, it deletes nothing. Pass `--yes` only after the person said yes to deleting their data. T3 Code and Bun stay installed.
+`kinbot uninstall` removes the service, the `kinbot` launcher the installer wrote, and `~/.kinbot/runtime`. It keeps the data in `~/.kinbot`. `--purge` deletes `~/.kinbot` after a confirmation. Without a terminal and without `--yes`, it deletes nothing. Pass `--yes` only after the person said yes to deleting their data. T3 Code and Bun stay installed.
 
 ## Common failures
 

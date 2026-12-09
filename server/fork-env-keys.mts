@@ -50,11 +50,6 @@ export const ENV_FILE_KEYS = new Set([
   "EXECUTOR_CLOUD_PUBLIC_URL",
 ]);
 
-/** A Kinbot setting, by its Threebot name (`THREEBOT_PORT` for `KINBOT_PORT`): old `.env` files carry those. */
-const isKinbotSetting = (key: string) =>
-  ENV_FILE_KEYS.has(key) ||
-  (key.startsWith("THREEBOT_") && ENV_FILE_KEYS.has(`KINBOT_${key.slice("THREEBOT_".length)}`));
-
 /** The entries of a read `.env` the CLI takes, and the names left out: all of them unless bots are isolated. */
 export function envFileSettings(
   values: Record<string, string>,
@@ -66,7 +61,7 @@ export function envFileSettings(
   const settings: Record<string, string> = {};
   const ignored: string[] = [];
   for (const [key, value] of Object.entries(values))
-    if (!isolated || isKinbotSetting(key)) settings[key] = value;
+    if (!isolated || ENV_FILE_KEYS.has(key)) settings[key] = value;
     else ignored.push(key);
   return { settings, ignored };
 }

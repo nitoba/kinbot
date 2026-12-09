@@ -26,8 +26,7 @@ import (
 	"github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
 
-	"golang.org/x/sys/windows"    // fork: the image path of the pid in gateway.pid
-	"kinbot/launcher/forklegacy"  // fork: what the Threebot names left behind moves to Kinbot's
+	"golang.org/x/sys/windows"      // fork: the image path of the pid in gateway.pid
 	"kinbot/launcher/forkruntime" // fork: node.exe or bun.exe, whichever the bundle carries
 )
 
@@ -63,7 +62,6 @@ func run(background bool) error {
 	}
 	installDir := filepath.Join(localAppData(), "Programs", "Kinbot")
 	home := kinbotHome()
-	migrateLegacy(installDir, home)
 
 	if !background {
 		if bundleUpgrades(root, installDir) {
@@ -133,39 +131,7 @@ func kinbotHome() string {
 	if dir := os.Getenv("KINBOT_HOME"); dir != "" {
 		return dir
 	}
-	// THREEBOT_HOME still works. One that only names the old default folder means the default, which moves (migrateLegacy).
-	if dir := os.Getenv("THREEBOT_HOME"); dir != "" && !strings.EqualFold(filepath.Clean(dir), legacyHome()) {
-		return dir
-	}
 	return filepath.Join(os.Getenv("USERPROFILE"), ".kinbot")
-}
-
-// legacyHome is where Threebot kept its data, and where the old paths stored in T3 Code still point.
-func legacyHome() string { return filepath.Join(os.Getenv("USERPROFILE"), ".threebot") }
-
-// junction makes link a directory junction to target: no administrator rights, unlike a symbolic link.
-func junction(target, link string) error {
-	out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("mklink /J: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-// migrateLegacy moves what the Threebot names left: the data folder (renamed, with a junction at the old name) and the
-// app folder (renamed), then the files and shortcuts the old bundle made. Best effort and safe to run again: the gateway
-// repeats the data folder's move when it starts (server/fork-home-migration.mts), and a refused move says so there.
-func migrateLegacy(installDir, home string) {
-	if strings.EqualFold(filepath.Clean(home), filepath.Join(os.Getenv("USERPROFILE"), ".kinbot")) {
-		_, _ = forklegacy.MoveHome(legacyHome(), home, junction)
-	}
-	if moved, _ := forklegacy.MoveInstall(filepath.Join(localAppData(), "Programs", "Threebot"), installDir); moved {
-		forklegacy.RemoveStale(installDir)
-	}
-	programs := filepath.Join(roamingAppData(), "Microsoft", "Windows", "Start Menu", "Programs")
-	for _, old := range []string{filepath.Join(programs, "Threebot.lnk"), filepath.Join(programs, "Startup", "Threebot.lnk")} {
-		_ = os.Remove(old) // Kinbot.lnk replaces them (installShortcuts)
-	}
 }
 
 // ---------- the app copy ----------

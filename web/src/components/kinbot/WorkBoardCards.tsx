@@ -38,8 +38,8 @@ function href(item: BoardItem, handoff = false) {
     if (target.environmentId) route.set("environment", target.environmentId);
     return `?${route}`;
   }
-  // i18n-ok: an address, not words
   const query = `environmentId=${encodeURIComponent(target.environmentId ?? "")}&threadId=${encodeURIComponent(target.threadId)}`;
+  // i18n-ok: an address, not words
   return `/api/thread-link?${query}${handoff ? "&handoff=t3" : ""}`;
 }
 

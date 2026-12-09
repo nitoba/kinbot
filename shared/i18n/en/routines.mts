@@ -291,4 +291,18 @@ export const EN_ROUTINES = {
   "routines.idea.papers.title": "Summarize new papers",
   "routines.idea.papers.prompt":
     "Summarize the paper this request is about in five lines: what it claims, how it tested it, and whether it matters to me.",
+  "date.pick": "Pick a date",
+  "date.choose": "Choose a date",
+  "date.prevMonth": "Previous month",
+  "date.nextMonth": "Next month",
+  "date.today": "Today",
+  "date.clear": "Clear",
+  "date.pickTime": "Pick a time",
+  "date.chooseTime": "Choose a time",
+  "date.hours": "Hours",
+  "date.minutes": "Minutes",
+  "date.done": "Done",
+  "date.dateAndTime": "Date and time",
+  "date.date": "Date",
+  "date.time": "Time",
 };

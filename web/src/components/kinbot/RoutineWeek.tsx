@@ -75,7 +75,9 @@ function Chip({
       onClick={onSelect}
       className="week-chip"
     >
-      <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={16} still />
+      <span className="week-chip-face">
+        <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={16} still />
+      </span>
       <span className="week-chip-time tabular">{entry.time}</span>
       <Mark state={entry.state} />
     </button>

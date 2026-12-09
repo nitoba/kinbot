@@ -121,7 +121,7 @@ a.work-card:focus-visible {
   padding: 0 14px;
   border: 1px solid transparent;
   border-radius: 10px;
-  background: var(--rich-fill);
+  background: var(--rich-fill, var(--fill-2));
   color: var(--fg);
   font-size: 13px;
   font-weight: 600;
@@ -132,7 +132,7 @@ a.work-card:focus-visible {
     scale var(--motion-fast) ease-out;
 }
 .work-btn:hover {
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  background: color-mix(in srgb, var(--fg) 10%, var(--fill-1));
 }
 .work-btn.rich-primary {
   border-color: transparent;
@@ -549,6 +549,22 @@ a.work-card:focus-visible {
   .week-chip,
   .week-dot-run {
     animation: none;
+  }
+}
+.week-chip-face {
+  display: grid;
+  flex-shrink: 0;
+}
+/* The 12-hour clock of English ("7:30 AM") is wider than Portuguese's ("7:30"): where the strip is tight, the chip keeps
+ * its bot's colour and drops the face, so the time is never cut. */
+@container (max-width: 739px) {
+  :root:lang(en) .week-chip-face {
+    display: none;
+  }
+  .week-chip {
+    gap: 4px;
+    padding: 0 5px;
+    font-size: 12.5px;
   }
 }
 /* A narrow strip (a phone, or a list with the editor beside it): a day is its number and a dot for each run. */

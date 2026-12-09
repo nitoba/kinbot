@@ -21,6 +21,7 @@ import {
   todayYmd,
   type Ymd,
 } from "../../lib/kinbot/dateFields";
+import { t } from "../../lib/i18n";
 import { Popup } from "./Popup";
 
 const sameDay = (a: Ymd, b: Ymd) => a.y === b.y && a.m === b.m && a.d === b.d;
@@ -33,7 +34,7 @@ export function DatePicker({
   onChange,
   id,
   className,
-  placeholder = "Pick a date",
+  placeholder = t("date.pick"),
   clearable = true,
   disabled,
   invalid,
@@ -85,7 +86,7 @@ export function DatePicker({
           anchor={trigger}
           onClose={() => setOpen(false)}
           role="dialog"
-          label="Choose a date"
+          label={t("date.choose")}
           want={330}
           autoFocus
           className="kin-calendar-pop"
@@ -164,7 +165,7 @@ function Calendar({
       <div className="kin-calendar-head">
         <button
           type="button"
-          aria-label="Previous month"
+          aria-label={t("date.prevMonth")}
           className="kin-calendar-nav"
           onClick={() => go(shiftMonths(cursor, -1))}
         >
@@ -175,7 +176,7 @@ function Calendar({
         </div>
         <button
           type="button"
-          aria-label="Next month"
+          aria-label={t("date.nextMonth")}
           className="kin-calendar-nav"
           onClick={() => go(shiftMonths(cursor, 1))}
         >
@@ -218,11 +219,11 @@ function Calendar({
       </div>
       <div className="kin-calendar-foot">
         <button type="button" className="kin-calendar-link" onClick={() => onPick(today)}>
-          Today
+          {t("date.today")}
         </button>
         {clearable && (
           <button type="button" className="kin-calendar-link" onClick={() => onPick(null)}>
-            Clear
+            {t("date.clear")}
           </button>
         )}
       </div>
@@ -276,7 +277,7 @@ export function TimeField({
         type="button"
         tabIndex={-1}
         disabled={disabled}
-        aria-label="Pick a time"
+        aria-label={t("date.pickTime")}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((now) => !now)}
@@ -289,7 +290,7 @@ export function TimeField({
         type="text"
         inputMode="numeric"
         autoComplete="off"
-        placeholder="HH:MM"
+        placeholder="HH:MM" // i18n-ok: the shape of a time, the same in both languages
         maxLength={5}
         aria-label={ariaLabel}
         aria-describedby={describedBy}
@@ -317,20 +318,20 @@ export function TimeField({
           anchor={box}
           onClose={() => setOpen(false)}
           role="dialog"
-          label="Choose a time"
+          label={t("date.chooseTime")}
           want={260}
           autoFocus
           className="kin-time-pop"
         >
           <div className="kin-time-columns">
             <TimeColumn
-              label="Hours"
+              label={t("date.hours")}
               items={HOURS}
               current={parts ? HOURS[parts.h] : null}
               onPick={(hour) => emit(`${hour}:${parts ? MINUTES[parts.m] : "00"}`)}
             />
             <TimeColumn
-              label="Minutes"
+              label={t("date.minutes")}
               items={MINUTES}
               current={parts ? MINUTES[parts.m] : null}
               onPick={(minute) => emit(`${parts ? HOURS[parts.h] : "09"}:${minute}`)}
@@ -344,7 +345,7 @@ export function TimeField({
               clock.current?.focus({ preventScroll: true });
             }}
           >
-            Done
+            {t("date.done")}
           </button>
         </Popup>
       )}
@@ -400,7 +401,7 @@ export function DateTimeField({
   className,
   invalid,
   disabled,
-  "aria-label": ariaLabel = "Date and time",
+  "aria-label": ariaLabel = t("date.dateAndTime"),
   "aria-describedby": describedBy,
 }: {
   value: string;
@@ -432,7 +433,7 @@ export function DateTimeField({
         clearable={false}
         disabled={disabled}
         invalid={invalid}
-        aria-label="Date"
+        aria-label={t("date.date")}
         aria-describedby={describedBy}
         className={clsx(className, "w-[150px]")}
       />
@@ -442,7 +443,7 @@ export function DateTimeField({
           onChange={(time) => set({ ...parts, time })}
           disabled={disabled}
           invalid={invalid}
-          aria-label="Time"
+          aria-label={t("date.time")}
           className={clsx(className, "w-full")}
         />
       </span>

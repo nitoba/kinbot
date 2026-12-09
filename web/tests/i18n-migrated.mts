@@ -66,6 +66,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/RoutineStates.tsx",
   "web/src/components/kinbot/RoutineWeek.tsx",
   "web/src/components/kinbot/RoutineHealth.tsx",
+  "web/src/components/kinbot/DateField.tsx",
   "web/src/components/kinbot/RoutinesFirstTime.tsx",
   "web/src/components/kinbot/RoutinesRow.tsx",
   "web/src/components/kinbot/WorkBoard.tsx",
@@ -73,9 +74,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/WorkRow.tsx",
   "web/src/lib/kinbot/routines.ts",
   "web/src/lib/kinbot/routineDraft.ts",
-  "web/src/lib/kinbot/routineHealth.ts",
   "web/src/lib/kinbot/routineNotify.ts",
-  "web/src/lib/kinbot/routineWeek.ts",
   "web/src/lib/kinbot/workBoard.ts",
   // what the gateway writes: push, approval and the errors those screens show
   "server/push.mts",

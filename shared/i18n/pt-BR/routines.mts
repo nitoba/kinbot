@@ -295,4 +295,18 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.idea.papers.title": "Resumir artigos novos",
   "routines.idea.papers.prompt":
     "Resuma em cinco linhas o artigo deste pedido: o que ele afirma, como testou e se importa para mim.",
+  "date.pick": "Escolher a data",
+  "date.choose": "Escolha a data",
+  "date.prevMonth": "Mês anterior",
+  "date.nextMonth": "Próximo mês",
+  "date.today": "Hoje",
+  "date.clear": "Limpar",
+  "date.pickTime": "Escolher o horário",
+  "date.chooseTime": "Escolha o horário",
+  "date.hours": "Horas",
+  "date.minutes": "Minutos",
+  "date.done": "Pronto",
+  "date.dateAndTime": "Data e hora",
+  "date.date": "Data",
+  "date.time": "Hora",
 };

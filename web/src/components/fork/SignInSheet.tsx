@@ -122,6 +122,11 @@ export function SignInSheet({
   const names = bots.map((bot) => bot.name);
 
   const started = useCallback((flow: Flow) => {
+    // An answer that isn't a flow (a gateway from before this sheet) is no reason to stop: T3's sign-in still works.
+    if (typeof flow?.state !== "string" || typeof flow.returnAddress?.host !== "string") {
+      setState({ kind: "legacy", why: "unsupported" });
+      return;
+    }
     flowId.current = flow.id || null;
     setState(afterFlow(flow, false));
   }, []);

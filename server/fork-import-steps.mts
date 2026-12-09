@@ -440,7 +440,7 @@ export function makeSteps(c: StepContext): Step[] {
           mkdirSync(path.dirname(target), { recursive: true });
           cpSync(d.release.root, staging, {
             recursive: true,
-            verbatimSymlinks: true, // node_modules/.bin links stay as they are (Node would make them absolute, into the staging folder)
+            verbatimSymlinks: true, // node_modules/.bin links stay as they are (Node would make them absolute, pointing back into the release it copies from)
             filter: (src) => !/[\\/](\.git|\.stage)([\\/]|$)/.test(src) && !/[\\/]web[\\/]node_modules/.test(src),
           });
           if (!existsSync(path.join(staging, "server", "node_modules"))) {

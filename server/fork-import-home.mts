@@ -117,9 +117,10 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&
 /**
  * What may stand before a path that starts the old data folder's name: not a name or path character (that would make it the tail of
  * another path, `/srv/home/u/.threebot`), but systemd's own prefixes may: `-` (ignore a missing file), `@`, `+`, `!`, `!!` and `:`, one
- * or two of them, at the start of a value (`EnvironmentFile=-%h/.threebot/.env`, `ExecStart=-/home/u/.threebot/run.sh`).
+ * or two of them, at the start of a value (`EnvironmentFile=-%h/.threebot/.env`, `ExecStart=-/home/u/.threebot/run.sh`), and the
+ * default of an expansion (`${VAR:-/home/u/.threebot/x}`).
  */
-export const BEFORE_OLD_PATH = String.raw`(?:(?<![\w./-])|(?<=(?:^|[=\s"'])[-@+!:]{1,2}))`;
+export const BEFORE_OLD_PATH = String.raw`(?:(?<![\w./-])|(?<=(?:^|[=\s"'])[-@+!:]{1,2})|(?<=\$\{\w+:[-+=?]))`;
 
 /** `text` with `oldPath` (a whole path, never the start of another name) replaced by `newPath`, or null when it names none. */
 export function replacePathInText(text: string, oldPath: string, newPath: string): string | null {

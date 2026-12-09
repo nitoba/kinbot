@@ -55,6 +55,9 @@ const ownSetting = (key: string) => (key.startsWith("THREEBOT_") ? `KINBOT_${key
 /** What the old unit set itself: Kinbot writes these into every unit, so they are not carried over as the owner's. */
 const OWN_ENV = new Set(["PATH", "KINBOT_HOME", "KINBOT_SERVICE", "THREEBOT_HOME", "THREEBOT_SERVICE"]);
 
+/** The home folder of `oldHome` as written and as the system names it (`/home/x` may be a link to `/var/home/x`): the forms a unit may use. */
+const homesOf = (oldHome: string) => [...new Set([path.dirname(oldHome), realpathOrSelf(path.dirname(oldHome))])];
+
 /** The new unit: generated the way `kinbot service install` writes one, on Bun, with the owner's own `Environment=` lines carried over. */
 export function newUnitText({
   oldText,
@@ -77,7 +80,8 @@ export function newUnitText({
   for (const [key, value] of pairs) {
     const next = ownSetting(key);
     if (next !== key && explicit.has(next)) continue; // a KINBOT_X the owner set themselves wins over a THREEBOT_X
-    extraEnv.push([next, replacePathInText(value, oldHome, newHome) ?? value]);
+    const moved = pointAtNewFolder(value, homesOf(oldHome)).next; // every form of the folder, a home that is a link included
+    extraEnv.push([next, replacePathInText(moved, oldHome, newHome) ?? moved]);
   }
   const unit = systemdUnit(
     serviceSpec({
@@ -95,7 +99,7 @@ export function newUnitText({
     .split("\n")
     .filter((line) => line.startsWith("EnvironmentFile="))
     .map((line) => {
-      const moved = pointAtNewFolder(line, [path.dirname(oldHome)]).next;
+      const moved = pointAtNewFolder(line, homesOf(oldHome)).next;
       return replacePathInText(moved, oldHome, newHome) ?? moved;
     });
   return files.length ? unit.replace(/^Restart=/m, `${files.join("\n")}\nRestart=`) : unit;
@@ -120,7 +124,7 @@ export function copyDropIns(unitDir: string, oldHome: string, newHome: string): 
     mkdirSync(to, { recursive: true });
     const target = path.join(to, name);
     // Each form of the old folder (`%h/…`, `~/…`, `$HOME/…`, the absolute path), after systemd's prefixes too.
-    const moved = pointAtNewFolder(text, [path.dirname(oldHome)]).next;
+    const moved = pointAtNewFolder(text, homesOf(oldHome)).next;
     writeFileSync(target, replacePathInText(moved, oldHome, newHome) ?? moved);
     written.push(target);
   }
@@ -296,9 +300,10 @@ export function findDependents(dirs: UnitDirs, homes: string[], moving: string[]
     const text = readTextOrNull(found1.target);
     if (text === null) continue;
     const { next, lines } = editUnitText(text, homes);
-    if (next === text) continue;
-    // A link into the folder that is about to be renamed: its target moves with it, so the link has to follow.
+    // A link into the folder that is about to be renamed: its target moves with it, so the link has to follow, even when the text
+    // has nothing to change.
     const relink = found1.linked && moving.some((folder) => isInside(folder, found1.target));
+    if (next === text && !relink) continue;
     found.push({
       unit,
       file,
@@ -416,7 +421,11 @@ export function writeDependents(
       replaceFileSync(where, direction === "forward" ? next : text, mode);
       pointLink(
         file,
-        direction === "back" ? linkTo : path.isAbsolute(linkTo) ? where : path.relative(path.dirname(file), where),
+        direction === "back"
+          ? linkTo
+          : path.isAbsolute(linkTo)
+            ? where
+            : path.relative(realpathOrSelf(path.dirname(file)), where), // relative to where the link really is: its folder may be a link (stow)
       );
       continue;
     }

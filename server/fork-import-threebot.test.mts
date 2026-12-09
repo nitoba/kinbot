@@ -13,6 +13,7 @@ import {
   rmSync,
   statSync,
   readlinkSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -28,6 +29,7 @@ import {
   replacePathInText,
 } from "./fork-import-home.mts";
 import {
+  copyDropIns,
   findDependents,
   linkedElsewhere,
   newUnitText,
@@ -76,17 +78,23 @@ type Options = {
   running?: boolean;
   t3Accepts?: boolean;
   gateway?: "ok" | "bad" | "silent";
+  /** `~/.config` is a link into a dotfiles folder (stow), like a home that keeps its dotfiles in a repository. */
+  configLink?: boolean;
 };
 
 /** An old Kinbot as 0.2.0-dev left it: `~/.threebot`, its keys, its unit, the owner's own units, T3's projects at `~/.threebot/bots/*`. */
 function world(options: Options = {}) {
-  const { version = "0.2.0-dev.7", fork = true, running = true, t3Accepts = true } = options;
+  const { version = "0.2.0-dev.7", fork = true, running = true, t3Accepts = true, configLink = false } = options;
   const root = testDir("kb-import-");
   const osHome = path.join(root, "home");
   const oldHome = path.join(osHome, ".threebot");
   const newHome = path.join(osHome, ".kinbot");
   const unitDir = path.join(osHome, ".config", "systemd", "user");
   const binDir = path.join(osHome, ".local", "bin");
+  if (configLink) {
+    mkdirSync(path.join(osHome, "dotfiles", "config"), { recursive: true });
+    symlinkSync("dotfiles/config", path.join(osHome, ".config"));
+  }
   const claudeDir = path.join(osHome, ".claude");
   const t3Dir = path.join(osHome, ".t3", "userdata");
   const release = path.join(root, "release");
@@ -217,7 +225,14 @@ function world(options: Options = {}) {
     "[Unit]\nRequires=threebot.service\n[Service]\nExecStart=/usr/bin/true\n",
   );
   symlinkSync(path.join(oldHome, "tools", "units", "linked.service"), path.join(unitDir, "linked.service"));
-  symlinkSync("../../../.threebot/tools/units/rel.service", path.join(unitDir, "rel.service"));
+  // A relative link is relative to where its folder really is (`~/.config` may be a link).
+  symlinkSync(
+    path.relative(realpathSync(unitDir), path.join(oldHome, "tools", "units", "rel.service")),
+    path.join(unitDir, "rel.service"),
+  );
+  // A unit that is a link into the folder and has nothing in it to change.
+  writeFileSync(path.join(oldHome, "tools", "units", "plain.service"), "[Service]\nExecStart=/usr/bin/true\n");
+  symlinkSync(path.join(oldHome, "tools", "units", "plain.service"), path.join(unitDir, "plain.service"));
   writeFileSync(path.join(unitDir, "unrelated.timer"), "[Timer]\nOnCalendar=daily\nUnit=other.service\n");
   // The owner's own scripts under tools/: they name the folder in code, which the import never edits.
   mkdirSync(path.join(oldHome, "tools", "discord"), { recursive: true });
@@ -1589,7 +1604,10 @@ test("a unit that is a link into the renamed folder follows it: the link names t
     "they are still links",
   );
   assert.equal(readlinkSync(absolute), path.join(w.newHome, "tools", "units", "linked.service"));
-  assert.equal(readlinkSync(relative), "../../../.kinbot/tools/units/rel.service");
+  assert.equal(
+    readlinkSync(relative),
+    path.relative(realpathSync(w.unitDir), path.join(w.newHome, "tools", "units", "rel.service")),
+  );
   assert.equal(
     readFileSync(absolute, "utf8"),
     oldAbsolute.replace("threebot.service", "kinbot.service").replace("%h/.threebot", "%h/.kinbot"),
@@ -1611,7 +1629,10 @@ test("a unit that is a link into the renamed folder follows it: the link names t
     readlinkSync(path.join(back.unitDir, "linked.service")),
     path.join(back.oldHome, "tools", "units", "linked.service"),
   );
-  assert.equal(readlinkSync(path.join(back.unitDir, "rel.service")), "../../../.threebot/tools/units/rel.service");
+  assert.equal(
+    readlinkSync(path.join(back.unitDir, "rel.service")),
+    path.relative(realpathSync(back.unitDir), path.join(back.oldHome, "tools", "units", "rel.service")),
+  );
   assert.equal(readFileSync(path.join(back.unitDir, "linked.service"), "utf8"), oldAbsolute);
   assert.equal(readFileSync(path.join(back.unitDir, "rel.service"), "utf8"), oldRelative);
 });
@@ -1635,4 +1656,89 @@ test("the fixture's shell snapshot never carries archived threads, like T3's: th
   const archived: any = await client.call("orchestration.getArchivedShellSnapshot", {});
   assert.equal(archived.threads.length > 0, true, "the archived chat of the scenario is there");
   client.close();
+});
+
+// ---------- a unit folder that is itself a link, a link with nothing to change, a home that is a link ----------
+
+test("a relative link into the folder is made from where its folder really is: with ~/.config a link to a dotfiles folder, and back", async () => {
+  const w = world({ configLink: true });
+  assert.equal(lstatSync(path.join(w.osHome, ".config")).isSymbolicLink(), true);
+  const relative = path.join(w.unitDir, "rel.service");
+  const original = readlinkSync(relative);
+  assert.match(
+    original,
+    /^\.\.\/\.\.\/\.\.\/\.\.\/\.threebot\//,
+    "four steps up: the folder is dotfiles/config/systemd/user",
+  );
+  assert.equal((await importThreebot(w.deps())).code, 0, w.said.join("\n"));
+  const now = readlinkSync(relative);
+  assert.equal(now, "../../../../.kinbot/tools/units/rel.service");
+  assert.equal(existsSync(relative), true, "the link leads to the file");
+  assert.match(readFileSync(relative, "utf8"), /Requires=kinbot\.service/);
+
+  const back = world({ configLink: true, gateway: "bad" });
+  assert.equal((await importThreebot(back.deps())).code, 1);
+  assert.equal(readlinkSync(path.join(back.unitDir, "rel.service")), original);
+  assert.equal(existsSync(path.join(back.unitDir, "rel.service")), true);
+});
+
+test("a unit that links into the folder is pointed at the file's new place even when its text has nothing to change", async () => {
+  const w = world();
+  const plain = path.join(w.unitDir, "plain.service");
+  const text = readFileSync(plain, "utf8");
+  assert.equal(
+    findDependents(unitDirsOf(w), [w.osHome], [w.oldHome]).some((item) => item.unit === "plain.service" && item.linkTo),
+    true,
+  );
+  assert.equal((await importThreebot(w.deps())).code, 0, w.said.join("\n"));
+  assert.equal(readlinkSync(plain), path.join(w.newHome, "tools", "units", "plain.service"));
+  assert.equal(readFileSync(plain, "utf8"), text);
+  const back = world({ gateway: "bad" });
+  assert.equal((await importThreebot(back.deps())).code, 1);
+  assert.equal(
+    readlinkSync(path.join(back.unitDir, "plain.service")),
+    path.join(back.oldHome, "tools", "units", "plain.service"),
+  );
+  assert.equal(readFileSync(path.join(back.unitDir, "plain.service"), "utf8"), text);
+});
+
+test("the old unit's own lines and drop-ins follow a home that is a link: /var/home/x written where HOME is /home/x", () => {
+  const root = testDir("kb-import-alias-");
+  const real = path.join(root, "real");
+  const alias = path.join(root, "alias");
+  mkdirSync(real);
+  symlinkSync(real, alias);
+  const oldHome = path.join(alias, ".threebot");
+  const newHome = path.join(alias, ".kinbot");
+  const unit = newUnitText({
+    oldText: `[Service]\nEnvironmentFile=-${real}/.threebot/.env\nEnvironment=X=${real}/.threebot/x\nExecStart=/bin/true\n`,
+    oldHome,
+    newHome,
+    bun: BUN,
+    cli: `${newHome}/runtime/current/server/cli.mjs`,
+  });
+  assert.match(unit, new RegExp(`^EnvironmentFile=-${real}/\\.kinbot/\\.env$`, "m"));
+  assert.doesNotMatch(unit, /threebot/);
+  const units = path.join(root, "units");
+  mkdirSync(path.join(units, "threebot.service.d"), { recursive: true });
+  writeFileSync(
+    path.join(units, "threebot.service.d", "a.conf"),
+    `[Service]\nExecStartPre=-${real}/.threebot/pre\nEnvironmentFile=-%h/.threebot/e\n`,
+  );
+  copyDropIns(units, oldHome, newHome);
+  assert.equal(
+    readFileSync(path.join(units, "kinbot.service.d", "a.conf"), "utf8"),
+    `[Service]\nExecStartPre=-${real}/.kinbot/pre\nEnvironmentFile=-%h/.kinbot/e\n`,
+  );
+});
+
+test("the default of an expansion is a place a path may start: ${VAR:-/home/u/.threebot/x}", () => {
+  for (const [before, after] of [
+    [
+      "ExecStart=${A:-/home/u/.threebot/x} ${B:-%h/.threebot/y}",
+      "ExecStart=${A:-/home/u/.kinbot/x} ${B:-%h/.kinbot/y}",
+    ],
+    ["ExecStart=${A:-/srv/home/u/.threebot/x}", "ExecStart=${A:-/srv/home/u/.threebot/x}"],
+  ])
+    assert.equal(pointAtNewFolder(before, ["/home/u"]).next, after, before);
 });

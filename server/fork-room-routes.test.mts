@@ -10,6 +10,7 @@ import { createRoomRoutes } from "./rooms-routes.mts";
 import { createRoomDiscussions } from "./fork-room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-room-routes.mts";
 import type { RoomEngine } from "./room-turn.mts";
+import { realT3 } from "../scripts/t3-methods.mts";
 
 type FakeResponse = { status: number; body: any };
 type FakeRequest = { method: string; headers: IncomingHttpHeaders; body: unknown };
@@ -59,6 +60,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
       return { ok: true };
     },
   };
+  realT3(rpc);
   const busy = new Set<string>();
   const engine = {
     isBusy: (id: string) => busy.has(id),

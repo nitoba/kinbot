@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createEnvironmentPool } from "./environment-pool.mts";
 import type { T3Client } from "./t3rpc.mts";
+import { realT3 } from "../scripts/t3-methods.mts";
 
 function fakeClient(label: string) {
   const calls: Array<{ tag: string; payload: object }> = [];
   let closed = false;
   const listeners: Record<string, Array<() => void>> = {};
-  const client = {
+  const client = realT3({
     ws: {
       readyState: WebSocket.OPEN as number,
       addEventListener: (event: string, fn: () => void) => { (listeners[event] ??= []).push(fn); },
@@ -21,7 +22,7 @@ function fakeClient(label: string) {
       onItem({ from: label, tag });
       return { done: Promise.resolve(), cancel: () => {} };
     },
-  };
+  });
   return { client: client as unknown as T3Client, calls, isClosed: () => closed };
 }
 

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { deliverBrief, launchMain, MAIN_GONE_AFTER_MS, owesBrief, seedInstructions } from "./provisioner.mts";
 import type { Bot } from "./main-bot.mts";
+import { realT3, unknownT3Method } from "../scripts/t3-methods.mts";
 
 const bot = (extra: Partial<Bot> = {}) => ({
   slug: "helper",
@@ -73,7 +74,7 @@ test("interrupted saves replay the same launch and brief command", async () => {
   const receipts = new Set<string>();
   const effects: { tag: string; payload: any }[] = [];
   const attempts: { tag: string; payload: any }[] = [];
-  const client = {
+  const client = realT3({
     call: async (tag: string, payload: any) => {
       attempts.push({ tag, payload });
       if (!receipts.has(payload.commandId)) {
@@ -82,7 +83,7 @@ test("interrupted saves replay the same launch and brief command", async () => {
       }
     },
     dispatch(command: object) { return this.call("orchestration.dispatchCommand", command); },
-  } as any;
+  }) as any;
   const saveBot = async (_slug: string, patch: any) => {
     if (patch.mainThreadId && failMainSave) { failMainSave = false; throw new Error("interrupted main save"); }
     if (patch.brief === null && failBriefSave) { failBriefSave = false; throw new Error("interrupted brief save"); }
@@ -110,14 +111,14 @@ test("only a replayed refusal or thread conflict drops the saved command id", as
   let current = bot({ projectId: "project-1" });
   const ids: { tag: string; commandId: string; threadId: string }[] = [];
   const failures: unknown[] = [];
-  const client = {
+  const client = realT3({
     call: async (tag: string, payload: any) => {
       if (tag === "orchestration.getThreadProjection") return {};
       ids.push({ tag, commandId: payload.commandId, threadId: payload.threadId });
       if (failures.length) throw failures.shift();
     },
     dispatch(command: object) { return this.call("orchestration.dispatchCommand", command); },
-  } as any;
+  }) as any;
   const saveBot = async (_slug: string, patch: any) => { current = { ...current, ...patch }; };
   // The real wire shape: T3 wraps the failure, and Schema.Defect keeps each inner error's class `name`.
   const t3Error = (name: string) => Object.assign(new Error(name), {
@@ -163,7 +164,7 @@ test("a Bot that already has a thread owes only a pending or reserved brief", ()
 test("the brief is reserved in the same save that records the main thread", async () => {
   let current = bot({ projectId: "project-1", brief: "First task" });
   // The launch is answered; the brief's dispatch is not.
-  const client = { call: async () => {}, dispatch: async () => { throw new Error("socket closed"); } } as any;
+  const client = realT3({ call: async () => {}, dispatch: async () => { throw new Error("socket closed"); } }) as any;
   const saves: any[] = [];
   const saveBot = async (_slug: string, patch: any) => { saves.push(patch); current = { ...current, ...patch }; };
   await assert.rejects(launchMain(client, current, {}, undefined, saveBot), /socket closed/u);
@@ -175,7 +176,7 @@ test("the brief is reserved in the same save that records the main thread", asyn
 test("a reservation with the wrong shape is replaced", async () => {
   let current = bot({ projectId: "project-1", provisioningMain: { projectId: "project-1", threadId: 7, commandId: "old" } });
   const calls: any[] = [];
-  const client = { call: async (_tag: string, payload: any) => { calls.push(payload); } } as any;
+  const client = realT3({ call: async (_tag: string, payload: any) => { calls.push(payload); } }) as any;
   const saveBot = async (_slug: string, patch: any) => { current = { ...current, ...patch }; };
   await launchMain(client, current, {}, undefined, saveBot);
   assert.notEqual(calls[0].commandId, "old");
@@ -199,7 +200,7 @@ const fakeT3 = () => {
   const live = new Set<string>();
   const deleted = new Set<string>();
   const launches: { commandId: string; threadId: string }[] = [];
-  const client = {
+  const client = realT3({
     call: async (tag: string, payload: any) => {
       if (tag === "orchestration.getThreadProjection") {
         if (!live.has(payload.threadId)) throw projectionNotFound(payload.threadId);
@@ -211,7 +212,7 @@ const fakeT3 = () => {
       if (deleted.has(payload.threadId)) throw launchGone();
     },
     dispatch: async () => {},
-  } as any;
+  }) as any;
   return { client, live, deleted, launches, remove: (threadId: string) => { live.delete(threadId); deleted.add(threadId); } };
 };
 
@@ -253,7 +254,7 @@ test("a failed launch whose thread T3 can read keeps its IDs however long it fai
   await assert.rejects(launchMain(t3.client, current, {}, undefined, saveBot, () => 0));
   const first = current.provisioningMain as { commandId: string };
   // A launch that committed but failed to read back: the thread is live, so a new launch would be a second main thread.
-  const failing = { ...t3.client, call: async (tag: string, payload: any) => tag === "orchestration.launchThread" ? Promise.reject(launchGone()) : t3.client.call(tag, payload) };
+  const failing = realT3({ ...t3.client, call: async (tag: string, payload: any) => tag === "orchestration.launchThread" ? Promise.reject(launchGone()) : t3.client.call(tag, payload) });
   for (const now of [5_000, 5_000 + MAIN_GONE_AFTER_MS, 10 * MAIN_GONE_AFTER_MS]) {
     await assert.rejects(launchMain(failing, current, {}, undefined, saveBot, () => now));
     assert.deepEqual(current.provisioningMain, first);
@@ -265,7 +266,7 @@ test("a thread check that times out after a failed launch ends the tick and keep
   const t3 = fakeT3();
   let current = bot({ projectId: "project-1" });
   const saveBot = async (_slug: string, patch: any) => { current = { ...current, ...patch }; };
-  const stalled = { ...t3.client, call: async (tag: string) => Promise.reject(tag === "orchestration.launchThread" ? new Error("socket closed") : new T3TimeoutError("no answer")) };
+  const stalled = realT3({ ...t3.client, call: async (tag: string) => Promise.reject(tag === "orchestration.launchThread" ? new Error("socket closed") : new T3TimeoutError("no answer")) });
   await assert.rejects(launchMain(stalled, current, {}, undefined, saveBot), { name: "T3TimeoutError" });
   assert.ok(current.provisioningMain, "the IDs stay reserved for the replay");
 });
@@ -274,7 +275,7 @@ test("a thread that shows up after T3 first missed it keeps its IDs", async () =
   let current = bot({ projectId: "project-1", provisioningMain: { projectId: "project-1", threadId: "T", commandId: "C" } });
   const saveBot = async (_slug: string, patch: any) => { current = { ...current, ...patch }; };
   // The launch is still running in T3, so its thread is not there yet, and a reading error proves nothing.
-  const failing = (read: () => Promise<unknown>) => ({ call: async (tag: string) => tag === "orchestration.launchThread" ? Promise.reject(new Error("socket closed")) : read() }) as any;
+  const failing = (read: () => Promise<unknown>) => realT3({ call: async (tag: string) => tag === "orchestration.launchThread" ? Promise.reject(new Error("socket closed")) : read() }) as any;
   await assert.rejects(launchMain(failing(() => Promise.reject(projectionNotFound("T"))), current, {}, undefined, saveBot, () => 0));
   assert.equal((current.provisioningMain as any).goneSince, 0);
   await assert.rejects(launchMain(failing(() => Promise.reject(new Error("socket closed"))), current, {}, undefined, saveBot, () => MAIN_GONE_AFTER_MS));
@@ -288,7 +289,7 @@ test("the grace minute starts when T3 says the thread is gone, and a name in a m
   const saveBot = async (_slug: string, patch: any) => { current = { ...current, ...patch }; };
   let time = 0;
   // The launch takes a while to fail; the clock is read after the projection answers, not when the launch started.
-  const client = (read: () => Promise<unknown>) => ({ call: async (tag: string) => {
+  const client = (read: () => Promise<unknown>) => realT3({ call: async (tag: string) => {
     if (tag === "orchestration.launchThread") { time += MAIN_GONE_AFTER_MS; throw launchGone(); }
     return read();
   } }) as any;
@@ -320,6 +321,8 @@ async function stubT3(hang: (tag: string, payload: any) => boolean) {
       if (msg._tag === "Ping") ws.send(JSON.stringify({ _tag: "Pong" }));
       if (msg._tag !== "Request") return;
       requests.push({ tag: msg.tag, payload: msg.payload });
+      const refusal = unknownT3Method(msg.tag);
+      if (refusal) return ws.send(JSON.stringify({ _tag: "Exit", requestId: msg.id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { message: refusal } }] } }));
       if (msg.payload?.type === "project.create") projects.push({ id: msg.payload.projectId, workspaceRoot: msg.payload.workspaceRoot, title: msg.payload.title });
       if (!hang(msg.tag, msg.payload)) ws.send(JSON.stringify({ _tag: "Exit", requestId: msg.id, exit: { _tag: "Success", value: {} } }));
     });

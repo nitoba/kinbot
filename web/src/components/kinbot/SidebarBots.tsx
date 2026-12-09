@@ -191,8 +191,9 @@ export const SidebarBotRow = memo(function SidebarBotRow({
         onMenu={(point) => onMenu(point, bot)}
         className={clsx(
           "bot-row kin-bot-button flex h-[50px] w-full items-center gap-3 rounded-[14px] px-2.5 text-left",
-          selected ? "bg-active" : "hover:bg-hover",
+          selected ? "kin-lit bg-active" : "hover:bg-hover",
         )}
+        style={selected ? botTokens(bot.color) : undefined}
         data-selected={selected || undefined}
       >
         <RosterFace bot={bot} roster={roster} size={36} />
@@ -317,8 +318,9 @@ export function RailBots({
                 onMenu={(point) => onMenu(point, bot)}
                 className={clsx(
                   "kin-rail-bot relative grid size-10 place-items-center rounded-[12px]",
-                  selected === bot.slug ? "bg-active" : "hover:bg-hover",
+                  selected === bot.slug ? "kin-lit bg-active" : "hover:bg-hover",
                 )}
+                style={selected === bot.slug ? botTokens(bot.color) : undefined}
               >
                 <RosterFace bot={bot} roster={roster} size={36} />
                 {state === "unread" && (

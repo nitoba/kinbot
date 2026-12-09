@@ -7,6 +7,7 @@ import { clsx } from "clsx";
 import { Check, Lock, Mic, Play, RotateCw, Square, TriangleAlert, Info } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DICTATION_LABELS, DICTATION_MODES, type DictationMode } from "../../../../shared/fork-voice.mts";
+import { isPrivateAddress } from "../../../../shared/fork-private-host.mts";
 import { saveVoiceSettings } from "../../lib/voiceChat";
 import { dictationSetup, liveSegments } from "../../lib/fork/dictation";
 import { listen, useListen, voiceLanguage } from "../../lib/fork/listen";
@@ -236,6 +237,15 @@ function ReadingCard() {
 
 // ── Transcription ────────────────────────────────────────────────────────────────────────────────────────────────
 
+/** An address on this computer or the home network (the gateway's own rule): such a service may take no key. */
+function onThisNetwork(address: string) {
+  try {
+    return isPrivateAddress(new URL(address.trim()).hostname);
+  } catch {
+    return false;
+  }
+}
+
 function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (next: VoiceServiceView) => void }) {
   const [url, setUrl] = useState(view.url ?? "");
   const [model, setModel] = useState(view.model ?? "");
@@ -246,9 +256,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
   const saved = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(saved.current), []);
   const input = () => ({ url: url.trim(), model: model.trim(), ...(key.trim() ? { apiKey: key.trim() } : {}) });
-  const ready =
-    !!url.trim() &&
-    (!!key.trim() || !!view.keyLast4 || /^https?:\/\/(localhost|127\.|\[::1\]|10\.|192\.168\.)/i.test(url.trim()));
+  const ready = !!url.trim() && (!!key.trim() || !!view.keyLast4 || onThisNetwork(url));
 
   const testAndSave = async () => {
     if (state === "testing") return;
@@ -350,6 +358,10 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
           </button>
         </div>
       </div>
+      <p data-voice-hint className="mt-2.5 px-1 text-[12.5px] leading-5 text-text-subtle">
+        In Português + English terms mode, words from your bot's recent replies go to the service with the audio, as a
+        hint.
+      </p>
       {problem && (
         <div
           role="alert"

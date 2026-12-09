@@ -181,6 +181,12 @@ afterEach(async () => {
 
 const q = (selector: string, within: ParentNode = document) => within.querySelector<HTMLElement>(selector);
 function FakeMediaRecorder() {}
+/** The moment what goes away takes to fade out. */
+const leave = () =>
+  env.act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 220));
+  });
+const testAndSaveEnabled = () => !buttonNamed("Test & save")!.disabled;
 const pill = () => q(".kin-listen")!;
 const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 const settle = () =>
@@ -379,7 +385,7 @@ test("This device is the default and shows no form; the service reveals Address,
   await section();
   assert.equal(radio("This device").getAttribute("aria-checked"), "true");
   assert.equal(radio("An OpenAI-compatible service").getAttribute("aria-checked"), "false");
-  assert.equal(q("[data-voice-service-form]"), null);
+  assert.ok(!q("[data-voice-service-form]"));
   await click(radio("An OpenAI-compatible service"));
   assert.equal(radio("An OpenAI-compatible service").getAttribute("aria-checked"), "true");
   const form = q("[data-voice-service-form]")!;
@@ -391,6 +397,26 @@ test("This device is the default and shows no form; the service reveals Address,
   assert.match(text(form), /Until it works, dictation keeps using this device\./);
   assert.ok(buttonNamed("Test & save")!.disabled, "nothing to test yet");
   assert.equal(calls.filter((c) => c.method !== "GET").length, 0, "choosing it saves nothing");
+});
+
+test("Test & save needs a key unless the address is on this computer or the home network (the gateway's rule); the hint line is there", async () => {
+  await section();
+  await click(radio("An OpenAI-compatible service"));
+  const [address] = [...document.querySelectorAll<HTMLInputElement>("[data-voice-service-form] input")];
+  assert.match(
+    text(q("[data-voice-hint]")),
+    /words from your bot's recent replies go to the service with the audio, as a hint/,
+  );
+  for (const [url, expected] of [
+    ["https://api.example.com/v1", false],
+    ["http://192.168.1.5:9000/v1", true],
+    ["http://172.20.0.1/v1", true],
+    ["http://172.32.0.1/v1", false],
+    ["http://localhost:8000/v1", true],
+  ] as const) {
+    await typeInto(address!, url);
+    assert.equal(testAndSaveEnabled(), expected, url);
+  }
 });
 
 test("Test & save: a refused key says so in plain words and saves nothing; a good one saves, and the key is never on the page again", async () => {
@@ -420,7 +446,7 @@ test("Test & save: a refused key says so in plain words and saves nothing; a goo
   await typeInto(key!, KEY);
   await click(buttonNamed("Test & save"));
   await settle();
-  assert.equal(q("[data-voice-problem]"), null);
+  assert.ok(!q("[data-voice-problem]"));
   assert.equal(service.configured, true);
   assert.match(text(q("[data-voice-service-saved]")), /Saved · answered in 410 ms/);
   const keyField = [...document.querySelectorAll<HTMLInputElement>("[data-voice-service-form] input")][1]!;
@@ -470,7 +496,7 @@ test("This device switches the service off and keeps its setup; the service come
   assert.deepEqual(calls.find((c) => c.method === "PATCH")!.body, { enabled: false });
   assert.equal(service.keyLast4, "3f9a");
   assert.equal(radio("This device").getAttribute("aria-checked"), "true");
-  assert.equal(q("[data-voice-service-form]"), null);
+  assert.ok(!q("[data-voice-service-form]"));
   await click(radio("An OpenAI-compatible service"));
   await settle();
   assert.deepEqual(calls.filter((c) => c.method === "PATCH").at(-1)!.body, { enabled: true });
@@ -590,13 +616,13 @@ test("a browser that can't speak says so and offers no Settings", async () => {
 test("the reading bar shows only for a reply the setting started, with Stop", async () => {
   const made = engine();
   await env.mount(h("div", null, h(ReadingBar)));
-  assert.equal(q(".kin-reading"), null);
+  assert.ok(!q(".kin-reading"));
   await env.act(async () => {
     void made.play({ id: "m1", text: REPLY, auto: false, label: "Atlas" });
     await flush();
     await flush();
   });
-  assert.equal(q(".kin-reading"), null, "a tap on Listen has its own pill");
+  assert.ok(!q(".kin-reading"), "a tap on Listen has its own pill");
   await env.act(async () => {
     void made.play({ id: "m2", text: REPLY, auto: true, label: "Atlas" });
     await flush();
@@ -604,7 +630,9 @@ test("the reading bar shows only for a reply the setting started, with Stop", as
   });
   assert.equal(text(q(".kin-reading")!).replace(/\s+/g, " "), "Reading Atlas's reply aloudStop");
   await click(buttonNamed("Stop"));
-  assert.equal(q(".kin-reading"), null);
+  assert.equal(q(".kin-reading")?.getAttribute("data-leaving"), "true", "it fades out");
+  await leave();
+  assert.ok(!q(".kin-reading"));
 });
 
 // ── dictation in a composer ──────────────────────────────────────────────────────────────────────────────────────
@@ -662,7 +690,8 @@ test("dictating: the live text has red dot, clock and language; English terms be
     "the draft has the words, put right",
   );
   await click(buttonNamed("Done"));
-  assert.equal(q('[aria-label="Dictating"]'), null);
+  await leave();
+  assert.ok(!q('[aria-label="Dictating"]'));
   assert.equal(text(document.getElementById("draft")), "faz o deploy do branch main");
 });
 
@@ -713,7 +742,8 @@ test("no microphone permission: a notice with How to allow, not a toast, and not
     await click(buttonNamed("How to allow"));
     assert.match(text(q('[data-kind="no-mic"]')), /Microphone to Allow/);
     await click(q('[data-kind="no-mic"] [aria-label="Dismiss"]'));
-    assert.equal(q('[data-kind="no-mic"]'), null);
+    await leave();
+    assert.ok(!q('[data-kind="no-mic"]'));
   } finally {
     delete (globalThis.navigator as any).permissions;
   }
@@ -788,5 +818,5 @@ test("a service that isn't set up is no note at all", async () => {
   await env.mount(h(Composer));
   await startDictation();
   assert.equal(FakeRecognition.started, 1);
-  assert.equal(q('[data-kind="fallback"]'), null);
+  assert.ok(!q('[data-kind="fallback"]'));
 });

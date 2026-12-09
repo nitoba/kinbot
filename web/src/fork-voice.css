@@ -161,9 +161,13 @@
   background: var(--fill-1);
   animation: kin-listen-in var(--motion-in) var(--ease-kin);
 }
-.kin-reading[data-leaving] {
+/* What goes away fades out (the arrival reversed); reduced motion makes the same leave a plain fade. */
+.kin-reading[data-leaving],
+.kin-dictation[data-leaving],
+.kin-notice[data-leaving] {
   opacity: 0;
-  transition: opacity var(--motion-out) ease-in;
+  pointer-events: none;
+  transition: opacity 140ms ease-in;
 }
 
 /* ---- dictation: the live text, the clock, the notices ---- */
@@ -324,6 +328,11 @@
   .kin-saved-check {
     animation: kin-voice-fade 140ms linear;
     transition-duration: 0s;
+  }
+  .kin-reading[data-leaving],
+  .kin-dictation[data-leaving],
+  .kin-notice[data-leaving] {
+    transition: opacity 140ms linear;
   }
   .kin-listen[data-phase="failed"] {
     animation: kin-voice-fade 140ms linear;

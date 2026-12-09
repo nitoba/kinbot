@@ -13,6 +13,7 @@ import type { ServiceFailure, ServiceTestResult, VoiceServiceView } from "../sha
 import { SERVICE_DEFAULT_MODEL, dictationPrompt, serviceLanguage, type DictationMode } from "../shared/fork-voice.mts";
 import { MAX_AUDIO_BYTES, MAX_LIVE_MS, wavSeconds } from "./cloud-transcription.mts";
 import { readPrivate } from "./fork-executor-saved.mts";
+import { isPrivateAddress } from "../shared/fork-private-host.mts";
 import { parseAddress, parseKey } from "./fork-router-config.mts";
 import { replaceFile } from "./fork-safe-write.mts";
 import { decrypt, encrypt, loadOrCreateKey, type VaultEnvelope } from "./vault.mts";
@@ -33,22 +34,6 @@ export function parseModel(value: unknown): string {
   const model = text(value) || SERVICE_DEFAULT_MODEL;
   if (model.length > 128 || hasControl(model)) throw refuse("That model name can't be used.");
   return model;
-}
-
-/** Whether the address is on this computer or the home network: such a service may take no key. */
-function privateHost(host: string) {
-  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
-  if (name === "localhost" || name.endsWith(".localhost") || name.endsWith(".local") || name === "::1") return true;
-  const parts = name.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-  const [a, b] = parts as [number, number, number, number];
-  return (
-    a === 127 ||
-    a === 10 ||
-    (a === 192 && b === 168) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 100 && b >= 64 && b <= 127)
-  );
 }
 
 /**
@@ -158,6 +143,33 @@ type Call = {
   timeoutMs: number;
 };
 
+/** A reply is a short JSON document: read at most this much of it, and keep at most this much of the transcript. */
+const MAX_BODY = 1024 * 1024;
+export const MAX_TEXT = 20_000;
+
+/** The reply as JSON, or null when it isn't JSON or is larger than the cap (a service must not make the gateway hold it all). */
+async function readJson(res: Response): Promise<unknown> {
+  const reader = res.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(value);
+    }
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    return null;
+  }
+}
+
 /** The service's own words for what went wrong, read only to tell a wrong model from a wrong address. Never shown. */
 function errorText(body: unknown): string {
   const error = (body as { error?: unknown } | null)?.error;
@@ -188,17 +200,25 @@ async function transcription(request: typeof globalThis.fetch, call: Call): Prom
   } catch (error) {
     throw reachFailure(error, host);
   }
-  if (res.status >= 300 && res.status < 400)
+  if (res.status >= 300 && res.status < 400) {
+    await res.body?.cancel().catch(() => {});
     throw new ServiceFailureError(
       "redirect",
       `${host} redirected the request somewhere else, so Kinbot didn't follow it. Use the address it points to.`,
       res.status,
     );
-  const body: unknown = await res.json().catch(() => null);
+  }
+  const body = await readJson(res);
   if (!res.ok) {
     const detail = errorText(body);
     throw statusFailure(res.status, call.model, detail);
   }
+  if (!/json/i.test(res.headers.get("content-type") ?? ""))
+    throw new ServiceFailureError(
+      "format",
+      "It answered, but not like an OpenAI-compatible transcription service (the reply isn't JSON).",
+      res.status,
+    );
   const said = (body as { text?: unknown } | null)?.text;
   if (typeof said !== "string")
     throw new ServiceFailureError(
@@ -206,7 +226,7 @@ async function transcription(request: typeof globalThis.fetch, call: Call): Prom
       "It answered, but not like an OpenAI-compatible transcription service (no text in the reply).",
       res.status,
     );
-  return said.trim();
+  return said.trim().slice(0, MAX_TEXT);
 }
 
 // ── the file ─────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -298,7 +318,7 @@ export function createVoiceService({
       ) as unknown as Partial<Sealed>;
       const key = parseKey(sealed.key);
       const setup: Sealed = { url: parseServiceAddress(sealed.url), model: parseModel(sealed.model), key };
-      if (!setup.key && !privateHost(new URL(setup.url).hostname)) throw new Error("no key");
+      if (!setup.key && !isPrivateAddress(new URL(setup.url).hostname)) throw new Error("no key");
       return (opened = { state: "ready" as const, setup });
     } catch {
       return (opened = { state: "unreadable" as const });
@@ -338,7 +358,7 @@ export function createVoiceService({
   async function test(draft: Draft): Promise<ServiceTestResult> {
     const key = draft.key ?? (await keptKey(draft.url));
     const host = new URL(draft.url).host;
-    if (!key && !privateHost(new URL(draft.url).hostname))
+    if (!key && !isPrivateAddress(new URL(draft.url).hostname))
       return { ok: false, kind: "key-missing", message: "Paste the service's key first." };
     const started = Date.now();
     try {

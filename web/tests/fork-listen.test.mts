@@ -406,3 +406,62 @@ test("replies queue and play one after another; a tap on Listen takes over and d
   other.dispose();
   assert.equal(listen.getSnapshot().id, "tapped2", "a reply the person started is not the chat's to stop");
 });
+
+test("a reply that fails to play doesn't stop the ones behind it, and a reply with nothing to say is skipped", async () => {
+  const b = fakeBrowser([SAMANTHA]); // no Portuguese voice: b1 fails, b2 is read
+  const listen = createListen(b.deps);
+  const reader = createReadAloud(listen);
+  reader.feed([bot("b0", "x")], { enabled: true, label: "Atlas" });
+  reader.feed([bot("b0", "x"), bot("b1", PT), bot("b2", "![a chart](chart.png)"), bot("b3", EN)], {
+    enabled: true,
+    label: "Atlas",
+  });
+  await settle();
+  await settle();
+  assert.equal(listen.getSnapshot().id, "b3", "b1 failed and b3 went on; the image-only b2 was never tried");
+  assert.equal(listen.getSnapshot().phase, "loading");
+  assert.equal(b.spoken.length, 1);
+  assert.match(b.spoken[0].text, /^Found it/);
+  reader.dispose();
+});
+
+test("leaving the chat stops a Listen started under one of its replies, and only those", async () => {
+  const b = fakeBrowser();
+  const listen = createListen(b.deps);
+  const reader = createReadAloud(listen);
+  reader.feed([bot("b1", PT)], { enabled: false, label: "Atlas", live: false });
+  await listen.play({ id: "b1", text: PT });
+  b.start();
+  assert.equal(listen.getSnapshot().phase, "playing");
+  reader.dispose();
+  assert.equal(listen.getSnapshot().phase, "idle", "this chat's reply stops when the chat is left");
+  const other = createReadAloud(listen);
+  other.feed([bot("b9", PT)], { enabled: false, label: "Atlas" });
+  await listen.play({ id: "settings-preview", text: PT });
+  b.start();
+  other.dispose();
+  assert.equal(listen.getSnapshot().id, "settings-preview", "a preview in Settings is not a chat's");
+  listen.stop();
+});
+
+test("the whole reply is read, in pieces, not just its first 2000 characters", async () => {
+  const b = fakeBrowser();
+  const listen = createListen(b.deps);
+  const long = Array.from(
+    { length: 80 },
+    (_, i) => `Esta é a frase número ${i} da resposta, que continua por bastante tempo.`,
+  ).join(" ");
+  assert.ok(long.length > 4500);
+  await listen.play({ id: "r1", text: long });
+  for (let guard = 0; b.current && guard < 200; guard++) {
+    b.start();
+    b.end();
+  }
+  const said = b.spoken
+    .map((u: any) => u.text)
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  assert.ok(said.endsWith("número 79 da resposta, que continua por bastante tempo."), "the last sentence was read");
+  assert.ok(said.length > 4500);
+});

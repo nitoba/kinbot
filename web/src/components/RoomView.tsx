@@ -27,6 +27,7 @@ import { RoomActivity } from "./fork/RoomActivity"; // fork
 import { RoomMentionMenu } from "./fork/RoomMentionMenu"; // fork
 import { ComposerTools } from "./fork/ComposerTools"; // fork: the @ and / buttons
 import { useDictation } from "../lib/fork/useDictation"; // fork: the mic
+import { rememberReplies } from "../lib/fork/replyContext"; // fork (#75)
 import { DictationPanel } from "./fork/DictationPanel"; // fork (#75)
 import { RoomChannelHeader } from "./fork/RoomChannelHeader"; // fork: the channel header
 import { NewSinceDivider, RoomUserMessage } from "./fork/RoomUserMessage"; // fork: a channel, not a 1:1 chat
@@ -163,6 +164,10 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   }, [room?.turns, events, replies, delegated, cards, placed.loose, joinRows]);
 
   const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]); // fork
+  // fork (#75): the words of the room's last replies, for dictation in its composer to keep as the bots spelled them
+  useEffect(() => {
+    rememberReplies(roomId, timeline.flatMap((row) => (row.kind === "reply" ? [row.reply.text] : [])));
+  }, [roomId, timeline]);
 
   /** A member with a pending card is not "answering": it stopped and needs the user. */
   const waiting = useMemo(() => new Set(cards.map((card) => card.member.slug)), [cards]);

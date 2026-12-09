@@ -6,6 +6,7 @@ import { useState } from "react";
 import type { DictationLive } from "../../lib/fork/useDictation";
 import { HOW_TO_ALLOW, type DictationNotice } from "../../lib/fork/dictation";
 import { clock } from "../../lib/fork/listen";
+import { useExit } from "../../lib/fork/useExit";
 import { Spinner } from "../ui";
 
 export function Chips({ segments }: { segments: readonly { text: string; term: boolean }[] }) {
@@ -24,11 +25,19 @@ export function Chips({ segments }: { segments: readonly { text: string; term: b
   );
 }
 
-export function DictationNoticeBar({ notice, onDismiss }: { notice: DictationNotice; onDismiss: () => void }) {
+export function DictationNoticeBar({
+  notice,
+  onDismiss,
+  leaving,
+}: {
+  notice: DictationNotice;
+  onDismiss: () => void;
+  leaving?: boolean;
+}) {
   const [help, setHelp] = useState(false);
   const Icon = notice.kind === "no-mic" ? MicOff : notice.kind === "error" ? TriangleAlert : Info;
   return (
-    <div role="status" data-kind={notice.kind} className="kin-notice">
+    <div role="status" data-kind={notice.kind} className="kin-notice" data-leaving={leaving || undefined}>
       <Icon size={16} aria-hidden="true" className="mt-[7px] shrink-0" />
       <div className="kin-notice-text">
         {notice.text}
@@ -70,17 +79,21 @@ export function DictationPanel({
   onDone: () => void;
   onDismiss: () => void;
 }) {
+  // What goes away fades out before it is gone (reduced motion: a fade too).
+  const note = useExit(notice);
+  const words = useExit(live);
+  const busy = useExit(transcribing ? true : null);
   return (
     <>
-      {notice && <DictationNoticeBar notice={notice} onDismiss={onDismiss} />}
-      {live && (
-        <div className="kin-dictation" role="group" aria-label="Dictating">
+      {note.shown && <DictationNoticeBar notice={note.shown} onDismiss={onDismiss} leaving={note.leaving} />}
+      {words.shown && (
+        <div className="kin-dictation" role="group" aria-label="Dictating" data-leaving={words.leaving || undefined}>
           <p className="kin-dictation-text" aria-live="off">
-            <Chips segments={live.segments} />
+            <Chips segments={words.shown.segments} />
             <span className="kin-dictation-hint">
-              {live.text
+              {words.shown.text
                 ? " …"
-                : live.engine === "device" || live.engine === "cloud"
+                : words.shown.engine === "device" || words.shown.engine === "cloud"
                   ? "Listening…"
                   : "Recording… the words appear when you finish"}
             </span>
@@ -88,11 +101,12 @@ export function DictationPanel({
           <div className="kin-dictation-bar">
             <span className="kin-rec-dot" aria-hidden="true" />
             <span>
-              <span className="font-mono tabular-nums">{clock(live.seconds)}</span> · {live.label}
+              <span className="font-mono tabular-nums">{clock(words.shown.seconds)}</span> · {words.shown.label}
             </span>
             <button
               type="button"
               onClick={onDone}
+              disabled={words.leaving}
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg"
             >
               <Check size={13} aria-hidden="true" />
@@ -101,8 +115,8 @@ export function DictationPanel({
           </div>
         </div>
       )}
-      {!live && transcribing && (
-        <div className="kin-dictation" role="status">
+      {!words.shown && busy.shown && (
+        <div className="kin-dictation" role="status" data-leaving={busy.leaving || undefined}>
           <p className="kin-dictation-text flex items-center gap-2">
             <Spinner /> Transcribing…
           </p>

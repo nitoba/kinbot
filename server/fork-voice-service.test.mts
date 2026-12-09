@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { createVoiceRoutes, parseHint } from "./fork-voice-routes.mts";
-import { createVoiceService, parseDraft, parseServiceAddress, silentWav } from "./fork-voice-service.mts";
+import { isPrivateAddress } from "../shared/fork-private-host.mts";
+import { createVoiceService, MAX_TEXT, parseDraft, parseServiceAddress, silentWav } from "./fork-voice-service.mts";
 
 const KEY = "sk-fake-voice-0123456789abcdef3f9a";
 const servers: http.Server[] = [];
@@ -22,7 +23,8 @@ const listen = async (handler: http.RequestListener, host = "127.0.0.1") => {
   return `http://${host}:${(server.address() as AddressInfo).port}`;
 };
 
-type Mode = "good" | "slow" | "redirect" | "html" | "no-text" | "limit" | "boom" | "no-model";
+type Mode =
+  "good" | "slow" | "redirect" | "html" | "no-text" | "limit" | "boom" | "no-model" | "huge" | "long" | "plain-json";
 type Seen = { url: string; auth?: string; fields: Record<string, string>; fileBytes: number };
 
 /** A service that answers like OpenAI's /audio/transcriptions: Bearer KEY, a multipart form, {"text": …}. */
@@ -57,6 +59,10 @@ async function fakeService(mode: () => Mode = () => "good", { path: where = "/v1
     if (m === "limit") return json(429, { error: { message: "quota" } });
     if (m === "boom") return json(502, {});
     if (m === "no-text") return json(200, { ok: true });
+    if (m === "huge") return json(200, { text: "x".repeat(2 * 1024 * 1024) });
+    if (m === "long") return json(200, { text: "palavra ".repeat(6000) });
+    if (m === "plain-json")
+      return void (res.writeHead(200, { "content-type": "text/plain" }), res.end('{"text":"ok"}'));
     return json(200, { text: "faz o deploy do branch main" });
   });
   return { base: `${base}${where}`, seen };
@@ -207,6 +213,34 @@ test("a failed test saves nothing and says in plain words what the service answe
   } finally {
     await s.done();
   }
+});
+
+test("a reply is read to a cap: a huge one is a failure, a long transcript is cut, and it must say it is JSON", async () => {
+  const s = await scratch();
+  try {
+    let mode: Mode = "huge";
+    const service = await fakeService(() => mode);
+    const store = s.make();
+    const huge = await store.test({ url: service.base, model: "m", key: KEY });
+    assert.ok(!huge.ok && huge.kind === "format", JSON.stringify(huge));
+    mode = "plain-json";
+    const plain = await store.test({ url: service.base, model: "m", key: KEY });
+    assert.ok(!plain.ok && /isn't JSON/.test(plain.message));
+    mode = "good";
+    await store.save({ url: service.base, model: "m", key: KEY });
+    mode = "long";
+    const text = await store.transcribe(silentWav(1), { mode: "mixed" });
+    assert.equal(text.length, MAX_TEXT, "the transcript is cut at the cap");
+  } finally {
+    await s.done();
+  }
+});
+
+test("a service on the home network may take no key; a public one may not (the rule is shared with the page)", () => {
+  for (const host of ["192.168.1.5", "172.20.0.1", "10.0.0.2", "100.100.1.1", "localhost", "[::1]", "nas.local"])
+    assert.equal(isPrivateAddress(host), true, host);
+  for (const host of ["8.8.8.8", "172.32.0.1", "api.groq.com", "192.169.0.1"])
+    assert.equal(isPrivateAddress(host), false, host);
 });
 
 test("a redirect is not followed: the key goes to the address typed and to no other", async () => {

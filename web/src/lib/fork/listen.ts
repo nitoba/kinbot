@@ -124,6 +124,7 @@ export type ListenDeps = {
 /** Speech at normal speed runs about this many characters a second; the estimate starts here. */
 const CHARS_PER_SECOND = 14;
 export const VOICES_WAIT_MS = 1500;
+export const MAX_SPEAKABLE = 60_000;
 export const START_WAIT_MS = 6000;
 
 export function createListen(deps: ListenDeps) {
@@ -190,7 +191,8 @@ export function createListen(deps: ListenDeps) {
     set({ ...IDLE, id, phase: "loading", auto, label });
     const synth = deps.synth;
     if (!synth) return fail(mine, "unsupported");
-    const speakable = speakableText(text);
+    // The whole reply, a few sentences at a time; only a reply of a book's length is cut.
+    const speakable = speakableText(text, MAX_SPEAKABLE);
     if (!speakable) return fail(mine, "error");
     const settings = deps.settings();
     const lang = replyLanguage(speakable, settings, deps.browserLanguage());

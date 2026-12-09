@@ -25,6 +25,7 @@ import {
 } from "../t3Speech";
 import { readVoiceSettings, requestMicrophone } from "../voiceChat";
 import { toast, useApp } from "../../store";
+import { useVoiceSettings } from "../../components/VoiceDock";
 import {
   heardFrom,
   liveSegments,
@@ -87,6 +88,7 @@ export function useDictation({
 }) {
   const t3Voice = useApp((state) => state.runtimeFeatures.voiceTranscription);
   const prefs = useVoicePrefs();
+  const voiceSettings = useVoiceSettings();
   const [listening, setListening] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [live, setLive] = useState<DictationLive | null>(null);
@@ -356,6 +358,6 @@ export function useDictation({
   };
 
   /** What the microphone listens in, for the button's name: "Português + English". */
-  const label = dictationSetup(prefs.dictation, readVoiceSettings().lang, navigator.language).label;
+  const label = dictationSetup(prefs.dictation, voiceSettings.lang, navigator.language).label;
   return { listening, transcribing, toggle, live, notice, label, dismissNotice: () => say(null) };
 }

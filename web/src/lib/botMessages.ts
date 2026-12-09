@@ -1,4 +1,4 @@
-import type { TurnItem } from "./types";
+import type { TurnItem } from "./types.ts"; // fork (#64): the gateway's type check reaches this file through the "What I did" fixture test
 
 export function shortToolName(name: string) {
   return name.split(/__|\./).at(-1) ?? name;

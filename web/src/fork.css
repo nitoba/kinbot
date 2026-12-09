@@ -10,6 +10,7 @@
 @import "./fork-motion.css"; /* interaction feel and motion, written once */
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-tools.css"; /* the work log's tool call rows: they open, group, wrap on a phone */
+@import "./fork-what-i-did.css"; /* "What I did": the evidence block under a turn (issue #64) */
 @import "./fork-sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
 @import "./fork-logo.css"; /* the logo: porcelain body by theme, the bulb's states */
 @import "./fork-inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */

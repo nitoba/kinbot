@@ -561,7 +561,7 @@ test("the long-press menu has Copy link, Mark as read and Delete…, over a lift
   await open();
   await rightClick(rowButton("Choose a monitor"));
   assert.deepEqual(menuItems(), ["Rename", "Pin to top", "Copy link", "Mark as read", "Archive", "Delete…"]);
-  assert.ok(document.querySelector(".kin-lift .kin-lift-scrim"), "the rest of the sheet dims");
+  assert.ok(document.querySelector(".kin-lift-layer .kin-lift-scrim"), "the rest of the sheet dims");
   assert.match(document.querySelector(".kin-lift-row")!.textContent!, /Choose a monitor/, "the pressed row is lifted");
   assert.ok(focused(menuItem("Rename")), "focus enters the menu");
   await press("ArrowDown");
@@ -571,7 +571,7 @@ test("the long-press menu has Copy link, Mark as read and Delete…, over a lift
   await press("Tab");
   assert.ok(focused(menuItem("Rename")), "Tab stays in the menu");
   await press("Escape");
-  assert.equal(document.querySelector(".kin-lift"), null);
+  assert.equal(document.querySelectorAll(".kin-lift-layer").length, 0, "the menu's layer is gone");
   assert.ok(sheet(), "Esc closes only the menu");
   assert.ok(focused(rowButton("Choose a monitor")), "and focus goes back to the row");
 });

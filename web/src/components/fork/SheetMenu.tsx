@@ -86,7 +86,7 @@ export function SheetMenu({
   return (
     <div
       ref={root}
-      className="kin-lift"
+      className="kin-lift-layer"
       onKeyDown={onKeyDown}
       onClickCapture={(event) => {
         if (armed.current) return;

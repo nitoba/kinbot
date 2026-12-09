@@ -422,8 +422,9 @@
 .kin-swipe:not([data-open], [data-dragging]) .kin-swipe-actions {
   visibility: hidden;
 }
-/* The long-press menu (frame J41DrP): the sheet dims, the pressed row is lifted under the faces, the menu opens below. */
-.kin-lift {
+/* The long-press menu (frame J41DrP): the sheet dims, the pressed row is lifted under the faces, the menu opens below.
+   Its layer has its own class: .kin-lift is the Home cards' hover lift (fork-lists.css), and fixing it would cover the page (#184). */
+.kin-lift-layer {
   position: fixed;
   inset: 0;
   z-index: 55;
@@ -440,23 +441,23 @@
   background: var(--bg-elevated);
   box-shadow: var(--shadow-pop);
 }
-.kin-lift .app-menu {
+.kin-lift-layer .app-menu {
   min-width: 250px;
   padding: 6px;
   border-radius: 16px;
 }
-.kin-lift .app-menu-item {
+.kin-lift-layer .app-menu-item {
   height: 46px;
   gap: 14px;
   padding: 0 12px;
   border-radius: 10px;
   font-size: 15px;
 }
-.kin-lift .app-menu-item:focus-visible {
+.kin-lift-layer .app-menu-item:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
-.kin-lift .app-menu-item > span:first-child {
+.kin-lift-layer .app-menu-item > span:first-child {
   width: 20px;
 }
 /* The Undo toast (frame hyeWA) floats over the foot of the sheet. */

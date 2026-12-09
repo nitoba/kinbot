@@ -596,6 +596,8 @@ test("Copy link says so when the clipboard refuses", async () => {
   await open();
   await rightClick(rowButton("Choose a monitor"));
   await click(menuItem("Copy link"));
+  // The refusal lands a few ticks after the click; on a loaded machine one flush isn't always enough.
+  for (let i = 0; i < 100 && useApp.getState().toast === null; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(useApp.getState().toast, "Couldn't copy the link.");
 });
 

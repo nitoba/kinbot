@@ -35,6 +35,7 @@ writeFileSync(path.join(stage, "server", "package.json"), JSON.stringify({ ...se
 cpSync(path.join(root, "web", "dist"), path.join(stage, "web", "dist"), { recursive: true });
 
 cpSync(path.join(root, "install.ps1"), path.join(out, "install.ps1"));
+cpSync(path.join(root, "install.sh"), path.join(out, "install.sh")); // fork (#84): beside the archive, as the release audit installs from it
 
 const archive = `${name}.tar.gz`;
 // COPYFILE_DISABLE keeps macOS from adding ._ metadata files.

@@ -9,6 +9,7 @@
 // that dies anywhere is finished by the next one (`resumeUpdate` in fork-update-guard.mts) from what the file says:
 // before the switch nothing changed, so it ends as deferred; after it, it verifies or rolls back.
 // `at` is a heartbeat: the updater rewrites it while it works, so a reader can tell a live updater from a dead one.
+import { execFileSync } from "node:child_process";
 import { lstatSync, mkdirSync, readFileSync } from "node:fs";
 import { uptime } from "node:os";
 import path from "node:path";
@@ -86,6 +87,7 @@ const DEFER_CODES: readonly string[] = [
   "t3-down",
   "download-failed",
   "backup-failed",
+  "no-way-back",
   "interrupted",
 ];
 const MAX_RUN_BYTES = 64 * 1024;
@@ -235,6 +237,41 @@ export function processAlive(pid: number): boolean {
     return true;
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "EPERM"; // someone else's, but there
+  }
+}
+
+/**
+ * When process `pid` started, as the system says it (Linux: its start tick in /proc; macOS and the BSDs: `ps -o lstart`), or null
+ * when that can't be told. Two answers that differ for one pid are two processes: the first ended and its pid was given out again.
+ */
+export function processStart(pid: number): string | null {
+  if (!Number.isInteger(pid) || pid <= 0) return null;
+  try {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    // The fields after the name (in parentheses, which may itself hold spaces): the start time is the 20th of them.
+    const start = stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+    if (start) return `proc:${start}`;
+  } catch {} // not Linux, or gone
+  if (process.platform === "linux" || process.platform === "win32") return null;
+  return psStart(pid);
+}
+
+/**
+ * `ps -o lstart` for `pid`, the same whoever asks. ps writes that date in the caller's locale and time zone: the launchd gateway (no
+ * LANG) and a `kinbot rollback` from Terminal (LANG=pt_BR.UTF-8, a local TZ) would read two dates for one process and take a live
+ * holder's lock. So ps always runs in the C locale and UTC.
+ */
+export function psStart(pid: number, env: NodeJS.ProcessEnv = process.env): string | null {
+  try {
+    const out = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
+      encoding: "utf8",
+      timeout: 2000,
+      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...env, LC_ALL: "C", LANG: "C", LC_TIME: "C", TZ: "UTC0" },
+    }).trim();
+    return out ? `ps-utc:${out}` : null;
+  } catch {
+    return null;
   }
 }
 

@@ -32,6 +32,7 @@ import { NewSinceDivider, RoomUserMessage } from "./fork/RoomUserMessage"; // fo
 import { useRoomVisit } from "./fork/useRoomVisit"; // fork
 import { newSinceIndex } from "../lib/fork/roomUnread"; // fork
 import { RoomWelcome } from "./fork/RoomWelcome"; // fork
+import { RoomBlock } from "./fork/WhatIDid"; // fork (#64)
 import { useComposerFill } from "../lib/fork/composerFill"; // fork
 import { needsYouCount, outsideBots, placeDiscussions, sectionedSuggestions, visibleJoins, type DiscussionSummary, type JoinSummary } from "../lib/fork/roomDiscussions"; // fork
 import "../mobile-chat.css";
@@ -360,6 +361,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 </div>
               </div>
             </div>
+            <RoomBlock member={row.reply.member} runId={row.reply.runId} />{/* fork (#64): what this bot did, one block per bot */}
             {placed.byRun.has(row.reply.runId) && <DiscussionCards roomId={roomId} discussions={placed.byRun.get(row.reply.runId)!} />}
           </>)}</Fragment>)}
 

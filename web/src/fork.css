@@ -10,6 +10,7 @@
 @import "./fork-motion.css"; /* interaction feel and motion, written once */
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-tools.css"; /* the work log's tool call rows: they open, group, wrap on a phone */
+@import "./fork-what-i-did.css"; /* "What I did": the evidence block under a turn (issue #64) */
 @import "./fork-sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
 @import "./fork-logo.css"; /* the logo: porcelain body by theme, the bulb's states */
 @import "./fork-inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */
@@ -1942,6 +1943,33 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* fork (#84, L4): a project Kinbot can't read: listed with why, never picked. */
+.kin-adopt-project[data-blocked] {
+  cursor: default;
+}
+.kin-adopt-project[data-blocked]:hover {
+  background: none;
+}
+.kin-adopt-project[data-blocked] .kin-adopt-name {
+  color: var(--fg-muted);
+}
+.kin-adopt-why {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+@keyframes kin-adopt-blocked-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-adopt-project[data-blocked] {
+    animation: kin-adopt-blocked-in 180ms ease-out both;
+  }
 }
 .kin-adopt-count {
   flex: none;

@@ -558,6 +558,8 @@ export async function makeHiddenPaths(p: IsolationPaths) {
     path.join(p.threebotHome, "profiles"),
     path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
     path.join(p.threebotHome, "memory"), // fork (#112): Kinbot's own ai-memory, so a bot can't make it first
+    // fork (#85): the guarded update's database copies, hidden only if the folder exists when a session starts (`hideDirs`).
+    path.join(p.threebotHome, "runtime", "backups", "update"),
     // fork (#88): the wrapper hides or locks a folder only if it exists when a session starts, so these are made first. A bot that
     // could make `~/.portless` itself would plant the CA that Kinbot's setup then trusts, and one that could make
     // `~/.local/share/kinbot` would plant the program the proxy's service runs. Always the literal paths, as the plan names them.

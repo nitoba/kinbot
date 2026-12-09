@@ -5,6 +5,7 @@ import { botDelivery, shortToolName } from "./botMessages";
 import { findRequest, questionAnswerMessageId, requestStatus } from "./runtimeRequests";
 import { parseReply, type ReplyQuote } from "./reply";
 import { parseChatRefs, type ChatRef } from "./fork/chatRefs"; // fork
+import { parseRedo } from "./fork/redo"; // fork (#64)
 import { startsDay } from "./messageTime";
 import type { McpSignInNotice } from "./mcp";
 import { isBrowserItem } from "./fork/browserActions"; // fork
@@ -14,7 +15,7 @@ import { isBrowserItem } from "./fork/browserActions"; // fork
 
 export type Entry =
   | { kind: "date"; id: string; at: string }
-  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: ReplyQuote | null; chatRefs?: ChatRef[]; runId: string | null }
+  | { kind: "user"; id: string; text: string; attachments: any[]; at: string; replyTo: ReplyQuote | null; chatRefs?: ChatRef[]; runId: string | null; /** fork (#64): this message asks for a turn to be redone */ redo?: boolean }
   | { kind: "thread-report"; id: string; at: string; title: string; summary: string; text: string; sender: ReportSender | null }
   | { kind: "bot"; id: string; text: string; at: string; streaming: boolean; attachments: any[]; runId: string | null }
   | { kind: "voice-call"; id: string; seconds: number; at: string }
@@ -213,8 +214,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           .replace(/!\[[^\]]*\]\(t3-context:\/\/[^)]*\)/g, "")
           .replace(/^Ultrathink:\s*/i, "")
           .trim());
-        const { quote, text } = parseReply(afterRefs);
-        out.push({ kind: "user", id: i.id, text, attachments: i.attachments ?? [], at, replyTo: quote, chatRefs, runId: i.runId });
+        const asked = parseRedo(afterRefs); // fork (#64): a redo's block is hidden; the transcript draws the line "You marked this as not right"
+        const { quote, text } = parseReply(asked.redo ? asked.note : afterRefs); // fork (#64)
+        out.push({ kind: "user", id: i.id, text, attachments: i.attachments ?? [], at, replyTo: quote, chatRefs, runId: i.runId, ...(asked.redo ? { redo: true } : {}) }); // fork (#64)
         break;
       }
       case "assistant_message": {

@@ -12,7 +12,7 @@ import { activate, compareVersions, currentVersion, findRelease, homeDir, instal
 import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
 import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
 import { startResume } from "./fork-update-resume.mts"; // fork
-import { acquireUpdateLock } from "./fork-update-lock.mts"; // fork
+import { acquireUpdateLock, UpdateBusy } from "./fork-update-lock.mts"; // fork
 import { latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
 import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
 import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
@@ -30,7 +30,7 @@ import { binary, guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
-import { applyService, bunIsNewEnough, considerMigration, findBun, gatewayAnswers, migrateService, MIN_BUN, reloadService } from "./fork-migrate.mts"; // fork
+import { applyService, bunIsNewEnough, considerMigration, findBun, forgetHelper, gatewayAnswers, migrateService, MIN_BUN, moveLaunchersToBun, reloadService } from "./fork-migrate.mts"; // fork
 import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; // fork
 import { memoryCommand, memoryDoctor } from "./fork-memory-cli.mts"; // fork (#112)
 import { createAutoUpdateStore } from "./auto-update.mts"; // fork: a rollback skips the version it left
@@ -453,6 +453,9 @@ async function update(flags: Flags, rest: string[]) {
     // gateway answers and reaches T3, and put the old version and database back when it doesn't.
     report(await updateTo(guard(from, managed, log), release), log, stop);
   } catch (error) {
+    // fork: turned away by the lock (another update, or `kinbot rollback`, held it): this release was never tried, so the gateway's
+    // automatic update looks at it again instead of counting it as failed (#85).
+    if (error instanceof UpdateBusy) await createAutoUpdateStore(path.join(appDirOf(), "auto-update.json")).turnedAway(release.version, readRun(home, () => {})).catch(() => {});
     stop(error instanceof Error ? error.message : String(error));
   }
 }
@@ -491,26 +494,33 @@ async function rollbackCommand(flags: Flags) {
   // fork: with --restore-database the database goes back to its copy from before the last update (what changed since is kept beside it).
   // Everything that can say no is settled before anything is stopped, and the service is started again whatever happens after.
   const managed = serviceSupported() && serviceInstalled(spec());
-  const target = await previousVersionDir(home).catch((error): never => fail(error instanceof Error ? error.message : String(error)));
   const restore = Boolean(flags["restore-database"]);
-  // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
-  const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
-  if (restore && !backup) fail(`There is no database backup taken by ${path.basename(target)} to restore.`);
-  if (restore && !managed && (await health())) fail(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
-  let lock;
-  try { lock = acquireUpdateLock(home); } catch (error) { fail(error instanceof Error ? error.message : String(error)); }
+  const lock = (() => { try { return acquireUpdateLock(home); } catch (error) { return fail(error instanceof Error ? error.message : String(error)); } })();
+  // fork: the target and its backup are read under the lock, so an update that ends meanwhile can't change what this goes back to (#85).
+  const refuse = (message: string): never => { lock.release(); return fail(message); };
   try {
+    const target = await previousVersionDir(home).catch((error): never => refuse(error instanceof Error ? error.message : String(error)));
+    // The copy is the newest one taken by the version it goes back to: another version's database is not what that one can read.
+    const backup = restore ? latestBackup(home, { from: path.basename(target) }) : null;
+    if (restore && !backup) refuse(`There is no database backup taken by ${path.basename(target)} to restore.`);
+    if (restore && !managed && (await health())) refuse(`${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`);
     const left = await readLink(runtimePaths(home).current); // fork: read under the lock, so no update moves it meanwhile
+    // fork (#85): the gateway is stopped before the skip is written and started after it, so no gateway runs in between: one that
+    // started an automatic update there would leave it pending, and the gateway that comes back would count it as failed.
+    const control = serviceControl(spec());
+    let stopped = false;
     if (!backup) {
-      const back = await rollback(home);
-      await skipLeft(left);
-      if (managed) await restartService(spec());
-      say(`Switched back to ${path.basename(back)}.`);
+      try {
+        if (managed) { await control.stop(); stopped = true; }
+        const back = await rollback(home);
+        await skipLeft(left);
+        say(`Switched back to ${path.basename(back)}.`);
+      } finally {
+        if (stopped) await control.start();
+      }
       if (readRun(home)) say("Your data wasn't changed. `kinbot rollback --restore-database` also puts the database back as it was before that update.");
       return;
     }
-    const control = serviceControl(spec());
-    let stopped = false;
     try {
       if (managed) { await control.stop(); stopped = true; }
       // The database first: when it fails nothing else has changed, and the version that runs still matches its data.
@@ -571,7 +581,12 @@ async function migrateCommand() { // fork
     log: updateLogger(home), gatewayLog: path.join(home, "logs", "gateway.log"),
   });
   if (result === "done" && readRuntimeChoice(home)) writeRuntimeChoice(home, "bun");
+  if (result === "done") { // fork (#84): the `kinbot` command follows the service onto Bun
+    try { for (const file of moveLaunchersToBun({ binDir: process.env.THREEBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin"), bun: bunSpec().bin })) say(`${file} now runs on Bun.`); }
+    catch (error) { console.error("Could not move the kinbot command to Bun:", error instanceof Error ? error.message : error); }
+  }
   if (result !== "done") process.exitCode = 1;
+  await forgetHelper({ home }); // fork (#84): last, on a Mac: booting out the helper's own job ends this process
 }
 
 /** Takes Kinbot off the machine and keeps the data; `--purge` deletes it too, after asking. */ // fork

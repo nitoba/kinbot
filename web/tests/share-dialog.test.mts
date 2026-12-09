@@ -6,13 +6,20 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
+import { createHash } from "node:crypto";
+import { T3Client as ServerT3Client } from "../../server/t3rpc.mts";
+import { startFakeT3 } from "../../scripts/fixture-t3.mts";
 import postcss, { type Declaration, type Rule, type AtRule } from "postcss";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { classifyShareFiles, filesToSend, isReadableShareFile } from "../src/lib/shareFiles.ts";
+import { botVision, modelVision } from "../src/lib/vision.ts";
 import {
   MAX_SHARE_FILE_BYTES, SHARE_CACHE, safeShareLink, shareBase, shareFileIssue, shareIdFromSearch, shareKey, shareMessage, withoutShareParam,
   type SharePayload,
 } from "../src/lib/shareTarget.ts";
 import { SHARE_RECENT_KEY, readShareRecipients, recentShareBots, rememberShareRecipient } from "../src/lib/shareRecent.ts";
+
+const NODE_FETCH = globalThis.fetch, NODE_EVENT = globalThis.Event; // before the page's globals replace them: the fake T3 is reached with Node's own
 
 // The real ShareDialog, store, composer draft owner and React DOM; only the RPC, upload HTTP and
 // Cache API boundaries are replaced. happy-dom has no layout, so CSS is checked by declaration.
@@ -77,6 +84,7 @@ const bundle = await buildOnce({
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
+      export { flushQueuedShares, readShareQueue } from ${JSON.stringify(`${src}lib/shareQueue.ts`)};
       export function ShareHost() {
         const dialog = useApp((state) => state.dialog);
         return dialog && typeof dialog === "object" && dialog.kind === "share"
@@ -91,7 +99,7 @@ assert.ok(entry);
 const directory = await mkdtemp(join(tmpdir(), "bot-share-dialog-"));
 const filename = join(directory, "entry.mjs");
 await writeFile(filename, entry.code);
-const { h, act, createRoot, ShareHost, useApp, chatDraft, t3 } = await import(pathToFileURL(filename).href);
+const { h, act, createRoot, ShareHost, useApp, chatDraft, t3, flushQueuedShares, readShareQueue } = await import(pathToFileURL(filename).href);
 
 const SHARE_ID = "6f1d4e2a-3b5c-4d7e-8f90-1a2b3c4d5e6f";
 const MISSING_ID = "11111111-1111-4111-8111-111111111111";
@@ -102,6 +110,8 @@ const bot = (slug, name, day) => ({
 });
 const alpha = bot("alpha", "Alpha", 1), beta = bot("beta", "Beta", 2), gamma = bot("gamma", "Gamma", 3), delta = bot("delta", "Delta", 4);
 const bots = () => ({ alpha, beta, gamma, delta });
+// More than the sheet lists flat: the recent shortcuts, the rest below and a search.
+const crowd = () => ({ ...bots(), epsilon: bot("epsilon", "Epsilon", 5), zeta: bot("zeta", "Zeta", 6), eta: bot("eta", "Eta", 7) });
 const payload = (over: Partial<SharePayload> = {}): SharePayload => ({
   v: 1, id: SHARE_ID, receivedAt: new Date().toISOString(), title: "A page", text: "Worth reading",
   url: "https://example.com/page", files: [], ...over,
@@ -192,13 +202,14 @@ test("recent Bots are the last shared-to first, then the roster's recency, never
 });
 
 test("the sheet previews a share in order and preselects the most recent Bot without hiding the rest", async () => {
+  useApp.setState({ bots: crowd() });
   localStorage.setItem(SHARE_RECENT_KEY, JSON.stringify(["gamma"]));
   await seed(payload());
   await open();
   const text = document.body.textContent ?? "";
-  assert.ok(text.includes("Share to a Bot"));
-  assert.ok(text.indexOf("A page") < text.indexOf("Recent"), "the preview comes before the Bots");
-  assert.ok(text.indexOf("Recent") < text.indexOf("More Bots"), "Recent comes before the rest of the roster");
+  assert.ok(text.includes("Send to a bot"));
+  assert.ok(text.indexOf("A page") < text.indexOf("Who gets it"), "the preview comes before the Bots");
+  assert.ok(text.indexOf("Who gets it") < text.indexOf("More Bots"), "the shortcuts come before the rest of the roster");
   assert.ok(text.indexOf("More Bots") < text.indexOf("Send to Gamma"), "the action is last");
   assert.deepEqual(selected(), ["Gamma"], "the most recently shared-to Bot is preselected");
   assert.equal(row("Alpha")?.getAttribute("aria-pressed"), "false");
@@ -233,18 +244,19 @@ test("Send reaches a non-recent Bot directly and leaves that Bot's composer draf
 });
 
 test("search shows every Bot, says when none match, and a non-recent pick is still selectable", async () => {
+  useApp.setState({ bots: crowd() });
   await seed(payload());
   await open();
   const search = labeled<HTMLInputElement>("Search Bots");
-  assert.equal(rows().length, 4, "the roster is listed once: the three Recent shortcuts and the Bot left over");
+  assert.equal(rows().length, 7, "the roster is listed once: the three Recent shortcuts and the Bots left over");
   await typeInto(search, "del");
   assert.equal(rows().length, 1);
-  assert.equal(row("Delta")?.getAttribute("aria-pressed"), "true", "the newest Bot is preselected");
+  assert.equal(row("Delta")?.getAttribute("aria-pressed"), "false", "the newest Bot (Eta) is the one preselected, and it is filtered out of view");
   await typeInto(search, "nothing like this");
   assert.match(document.body.textContent ?? "", /No Bots match/);
   assert.equal(rows().length, 0);
   await typeInto(search, "");
-  assert.equal(rows().length, 4);
+  assert.equal(rows().length, 7);
   await click(row("Alpha"));
   assert.deepEqual(selected(), ["Alpha"]);
 });
@@ -282,15 +294,15 @@ test("an unsupported or unreadable file is flagged, and only the readable file i
     { name: "gone.txt", mimeType: "text/plain", size: 10, stored: true },
   ] }), [new Uint8Array([1, 2, 3]).buffer, null, null]);
   await open();
-  assert.match(document.body.textContent ?? "", /Larger than 100 MB/);
-  assert.match(document.body.textContent ?? "", /Couldn't read this file/);
+  assert.match(document.body.textContent ?? "", /huge\.bin is just over 100 MB\. The limit is 100 MB, so it won't be sent\./);
+  assert.match(document.body.textContent ?? "", /gone\.txt: couldn't read this file/);
   t3.call = async (method, params) => {
     assert.equal(method, "attachments.createUploadUrl");
     return { attachmentId: `upload-${params.name}`, relativeUrl: `/upload/${params.name}` };
   };
   globalThis.fetch = async (url) => { fetchCalls.push(url); return Response.json({}); };
   await click(row("Alpha"));
-  await click(button("Send to Alpha"));
+  await click(button("Send 1 photo to Alpha"));
   await settle(); await settle();
   assert.equal(fetchCalls.length, 1, "only the readable file is uploaded");
   assert.deepEqual(commands[0].attachments, [{ type: "image", id: "upload-photo.png", name: "photo.png", mimeType: "image/png", sizeBytes: 3 }]);
@@ -422,18 +434,20 @@ test("the sheet's foreground tokens keep 4.5:1 on Light, Dark and Graphite surfa
 });
 
 test("each Bot is listed once: a recent Bot isn't offered again below, and a match is listed once while searching", async () => {
+  useApp.setState({ bots: crowd() });
   localStorage.setItem(SHARE_RECENT_KEY, JSON.stringify(["gamma", "alpha"]));
   await seed(payload());
   await open();
   const names = () => rows().map(nameOf);
   assert.equal(new Set(names()).size, names().length, "no Bot appears twice");
-  assert.deepEqual(names().length, 4);
-  assert.deepEqual([...document.querySelectorAll("h2")].map((heading) => heading.textContent).filter((text) => /Recent|Bots/.test(text ?? "")), ["Recent", "More Bots"]);
+  assert.deepEqual(names().length, 7);
+  assert.deepEqual([...document.querySelectorAll("h2")].map((heading) => heading.textContent).filter((text) => /Who gets it|Bots/.test(text ?? "")), ["Who gets it"]);
+  assert.deepEqual([...document.querySelectorAll("h3")].map((heading) => heading.textContent), ["More Bots"]);
   assert.equal(selected().length, 1, "the one preselected Bot is checked once");
   const recent = labeled("Recent Bots")!;
   const more = labeled("More Bots")!;
   assert.equal(rows().filter((element) => recent.contains(element) && more.contains(element)).length, 0);
-  assert.equal([...recent.querySelectorAll("button[aria-pressed]")].length + [...more.querySelectorAll("button[aria-pressed]")].length, 4);
+  assert.equal([...recent.querySelectorAll("button[aria-pressed]")].length + [...more.querySelectorAll("button[aria-pressed]")].length, 7);
   await typeInto(labeled<HTMLInputElement>("Search Bots")!, "a");
   assert.equal(new Set(names()).size, names().length, "searching lists each match once");
   assert.ok(labeled("Recent Bots") === null, "the shortcuts step aside while searching");
@@ -448,6 +462,277 @@ test("with no more Bots than the shortcuts, the sheet doesn't list them a second
   assert.equal(rows().length, 2, "each of the two Bots once");
   assert.ok(labeled("Search Bots") === null, "nothing left to search");
   assert.ok(document.querySelector("[aria-label='More Bots']") === null);
-  assert.deepEqual([...document.querySelectorAll("h2")].map((heading) => heading.textContent).filter((text) => /Recent|Bots/.test(text ?? "")), ["Recent"]);
+  assert.deepEqual([...document.querySelectorAll("h2")].map((heading) => heading.textContent).filter((text) => /Who gets it|Bots/.test(text ?? "")), ["Who gets it"]);
   assert.ok(button("Send to Alpha"), "the action still works");
+});
+
+// ---------- #73: the states of the boards `21 · Share · State sheet` ----------
+
+const png = (seed = 1) => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, seed, seed, seed, seed]).buffer;
+const photoMeta = (name: string, size = 12) => ({ name, mimeType: "image/png", size, stored: true });
+const uploads = () => { t3.call = async (method, params) => { assert.equal(method, "attachments.createUploadUrl"); return { attachmentId: `upload-${params.name}`, relativeUrl: `/upload/${params.name}` }; }; };
+const providers = () => [{
+  instanceId: "fixture", driver: "fixture", displayName: "Fixture", enabled: true, status: "ready",
+  models: [{ slug: "sees", name: "Sonnet 5.5", isDefault: true }, { slug: "sonnet", name: "Sonnet 5" }, { slug: "haiku", name: "Haiku 3", capabilities: { inputModalities: ["text"] } }],
+}];
+
+test("the file classifier: pictures and readable files go, a contact card or a video asks, a failed file never goes", () => {
+  assert.equal(isReadableShareFile("a.png", "image/png"), true);
+  assert.equal(isReadableShareFile("a.heic", "image/heic"), false, "only the four image types reach a model as pictures");
+  assert.equal(isReadableShareFile("Nota fiscal 1182.pdf", "application/pdf"), true);
+  assert.equal(isReadableShareFile("Contacts.vcf", "text/vcard"), false);
+  assert.equal(isReadableShareFile("clip.mp4", "video/mp4"), false);
+  assert.equal(isReadableShareFile("notes.md", "application/octet-stream"), true, "no type: the name decides");
+  assert.equal(isReadableShareFile("blob.bin", ""), false);
+  const files = [new File(["x"], "a.png", { type: "image/png" }), new File(["x"], "c.vcf", { type: "text/vcard" })];
+  const states = classifyShareFiles({ files: [photoMeta("a.png"), { name: "c.vcf", mimeType: "text/vcard", size: 1, stored: true }, { name: "big.mp4", mimeType: "video/mp4", size: 1, stored: false, reason: "too-large" }] }, [...files, null]);
+  assert.deepEqual(states.map((state) => state.problem), [null, "unsupported", "too-large"]);
+  assert.deepEqual(filesToSend(states, new Set()).map((file) => file.name), ["a.png"]);
+  assert.deepEqual(filesToSend(states, new Set([1])).map((file) => file.name), ["a.png", "c.vcf"], "Send anyway adds the unsupported file only");
+  assert.deepEqual(filesToSend(states, new Set([2])).map((file) => file.name), ["a.png"], "a file that failed can't be forced");
+});
+
+test("vision: a model sees images unless it says it doesn't, and a model that does is offered", () => {
+  assert.equal(modelVision({ slug: "x", name: "X" }), "sees");
+  assert.equal(modelVision({ slug: "x", name: "X", capabilities: { inputModalities: ["text"] } as never }), "blind");
+  assert.equal(modelVision({ slug: "x", name: "X", capabilities: { inputModalities: ["text", "image"] } as never }), "sees");
+  assert.equal(modelVision({ slug: "gpt-3.5-turbo", name: "GPT-3.5" }), "blind", "a known text-only model");
+  assert.equal(modelVision({ slug: "gpt-5", name: "GPT-5" }), "sees", "a model we can't judge is never warned about");
+  const result = botVision({ instanceId: "fixture", model: "haiku" }, providers() as never);
+  assert.equal(result.sees, false);
+  assert.equal(result.modelName, "Haiku 3");
+  assert.equal(result.offer?.selection.model, "sees", "the provider's default that sees images");
+  assert.equal(botVision({ instanceId: "fixture", model: "sonnet" }, providers() as never).offer, null);
+});
+
+test("many items: three thumbnails and the count left, with the total said once", async () => {
+  const names = Array.from({ length: 12 }, (_, index) => `IMG_${index}.png`);
+  await seed(payload({ title: "", text: "", url: "", files: names.map((name) => photoMeta(name, 12)) }), names.map(() => png()));
+  await open();
+  const tiles = [...document.querySelectorAll(".share-tile")];
+  assert.equal(tiles.length, 4, "three pictures and the +9 tile");
+  assert.equal(tiles[3].textContent?.replace(/\s+/g, " ").trim(), "+9 more files");
+  assert.match(document.body.textContent ?? "", /12 photos · 144 B/);
+  assert.ok(button("Send 12 photos to Delta"), "the button says what it sends and to whom");
+  assert.deepEqual(tiles.map((tile) => (tile as HTMLElement).style.animationDelay), ["0ms", "40ms", "80ms", "120ms"], "they fan in 40 ms apart");
+});
+
+test("one file too big (red) and one the bots can't read (amber): Send anyway sends the second as a plain file, the first never goes", async () => {
+  await seed(payload({ title: "", text: "", url: "", files: [
+    photoMeta("IMG_1.png"),
+    { name: "Video_0412.mp4", mimeType: "video/mp4", size: 380 * 1024 * 1024, stored: false, reason: "too-large" },
+    { name: "Contacts.vcf", mimeType: "text/vcard", size: 2_000, stored: true },
+  ] }), [png(), null, new TextEncoder().encode("BEGIN:VCARD").buffer]);
+  await open();
+  const text = document.body.textContent ?? "";
+  assert.match(text, /Video_0412\.mp4 is 380 MB\. The limit is 100 MB, so it won't be sent\./);
+  assert.match(text, /Contacts\.vcf isn't a file Delta can read\. Send it anyway as a plain file\?/);
+  assert.equal(document.querySelectorAll(".share-tile.is-error").length, 1);
+  assert.equal(document.querySelectorAll(".share-tile.is-warn").length, 1);
+  uploads();
+  globalThis.fetch = async (url) => { fetchCalls.push(url); return Response.json({}); };
+  assert.ok(button("Send 1 photo to Delta"), "the unsupported file waits for a yes");
+  await click(button("Send anyway"));
+  assert.match(document.body.textContent ?? "", /Contacts\.vcf will be sent as a plain file\./);
+  assert.equal(document.querySelectorAll(".share-tile.is-warn").length, 0);
+  await click(button("Send 2 files to Delta"));
+  await settle(); await settle();
+  assert.deepEqual(commands[0].attachments.map((item) => [item.type, item.name]), [["image", "IMG_1.png"], ["file", "Contacts.vcf"]]);
+  assert.equal(fetchCalls.length, 2, "the video was never uploaded");
+});
+
+test("an image a provider can't take as a picture goes as the plain file the person agreed to", async () => {
+  await seed(payload({ title: "", text: "", url: "", files: [{ name: "IMG_1.heic", mimeType: "image/heic", size: 5, stored: true }] }), [png()]);
+  const asked = [];
+  t3.call = async (method, params) => { asked.push(params); return { attachmentId: `upload-${params.name}`, relativeUrl: `/upload/${params.name}` }; };
+  globalThis.fetch = async (url) => { fetchCalls.push(url); return Response.json({}); };
+  await open();
+  assert.match(document.body.textContent ?? "", /IMG_1\.heic isn't a file Delta can read/);
+  await click(button("Send anyway"));
+  await click(button("Send 1 file to Delta"));
+  await settle(); await settle();
+  assert.deepEqual(asked.map((item) => [item.type, item.mimeType]), [["file", "application/octet-stream"]]);
+  assert.equal(commands[0].attachments[0].type, "file");
+});
+
+test("a link from the browser shows its title and where it lives, and nothing is fetched", async () => {
+  await seed(payload({ title: "Hetzner Cloud: dedicated vCPU pricing and limits for 2027", text: "", url: "https://www.hetzner.com/cloud" }));
+  await open();
+  const card = document.querySelector(".share-link-card")!;
+  assert.match(card.textContent ?? "", /Hetzner Cloud: dedicated vCPU pricing and limits for 2027/);
+  assert.equal(card.querySelector("a")?.textContent, "hetzner.com");
+  assert.equal(card.querySelector("a")?.getAttribute("href"), "https://www.hetzner.com/cloud");
+  assert.equal(fetchCalls.length, 0);
+  assert.match(document.querySelector(".share-kind")?.textContent ?? "", /a link/);
+});
+
+test("the model can't see images: the sheet says so before sending, offers a model that does, and the send says anyway", async () => {
+  const pesquisa = { ...bot("pesquisa", "Pesquisa", 5), label: "" };
+  useApp.setState({
+    bots: { ...bots(), pesquisa }, providers: providers(),
+    threads: { "thread-pesquisa": { modelSelection: { instanceId: "fixture", model: "haiku" } } },
+  });
+  localStorage.setItem(SHARE_RECENT_KEY, JSON.stringify(["pesquisa", "alpha"]));
+  await seed(payload({ title: "", text: "", url: "", files: [photoMeta("Foto.png")] }), [png()]);
+  await open();
+  assert.deepEqual(selected(), ["Pesquisa"]);
+  assert.match(row("Pesquisa")?.textContent ?? "", /Can't see images · Haiku 3/, "the card says it too");
+  assert.match(document.body.textContent ?? "", /Pesquisa's model \(Haiku 3\) can't see images\. It would only get the file names\./);
+  assert.ok(button("Send 1 photo to Pesquisa anyway"), "no silent send");
+  await click(button("Use Sonnet 5.5 for this chat"));
+  assert.deepEqual(commands.at(-1), { type: "thread.model-selection.set", threadId: "thread-pesquisa", modelSelection: { instanceId: "fixture", model: "sees" } });
+  // T3 reports the new model; the warning goes with it.
+  await act(async () => useApp.setState({ threads: { "thread-pesquisa": { modelSelection: { instanceId: "fixture", model: "sees" } } } }));
+  assert.ok(!(document.body.textContent ?? "").includes("can't see images. It would"));
+  assert.ok(button("Send 1 photo to Pesquisa"));
+});
+
+test("a share sent offline waits for the connection: the files stay, Cancel takes it back, and the first pass online sends it once", async () => {
+  await seed(payload({ title: "", text: "", url: "", files: [photoMeta("a.png"), photoMeta("b.png")] }), [png(1), png(2)]);
+  useApp.setState({ offline: true });
+  await open();
+  assert.match(document.body.textContent ?? "", /You're offline\. The 2 photos will send to Delta when you're back\./);
+  await typeInto(labeled<HTMLTextAreaElement>("Add a note"), "Lança essas notas");
+  await click(button("Send 2 photos to Delta"));
+  assert.equal(commands.length, 0, "nothing is uploaded or sent while offline");
+  assert.match(document.body.textContent ?? "", /Queued for Delta/);
+  assert.deepEqual(readShareQueue().map((entry) => [entry.id, entry.slug, entry.note]), [[SHARE_ID, "delta", "Lança essas notas"]]);
+  await click(button("Cancel"));
+  assert.deepEqual(readShareQueue(), []);
+  assert.ok(button("Send 2 photos to Delta"), "back to a sheet that can send");
+  await click(button("Send 2 photos to Delta"));
+  // The connection is back: the pass sends it, with the share's id as the message id, once.
+  useApp.setState({ offline: false });
+  uploads();
+  globalThis.fetch = async (url) => { fetchCalls.push(url); return Response.json({}); };
+  assert.equal(await flushQueuedShares(), 1);
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0].commandId, SHARE_ID);
+  assert.equal(commands[0].attachments.length, 2);
+  assert.match(commands[0].text, /Lança essas notas/);
+  assert.deepEqual(readShareQueue(), []);
+  assert.equal(await flushQueuedShares(), 0, "nothing is sent twice");
+  assert.match(useApp.getState().toast ?? "", /Sent 2 photos to Delta/);
+  assert.equal(useApp.getState().toastLink?.label, "Open chat");
+  assert.deepEqual(await (await storage.open(SHARE_CACHE)).keys(), [], "the files are gone from the cache once sent");
+});
+
+test("sent: the toast says what went and offers Open chat, and the share is cleared", async () => {
+  await seed(payload({ title: "", text: "", url: "", files: [photoMeta("a.png")] }), [png()]);
+  uploads();
+  globalThis.fetch = async (url) => { fetchCalls.push(url); return Response.json({}); };
+  await open();
+  await click(button("Send 1 photo to Delta"));
+  await settle(); await settle();
+  assert.equal(useApp.getState().toast, "Sent 1 photo to Delta");
+  assert.equal(useApp.getState().toastLink?.label, "Open chat");
+  assert.equal(useApp.getState().dialog, null);
+});
+
+test("an upload that fails shakes its tile, says which file, and Try again resumes without sending a second message", async () => {
+  await seed(payload({ title: "", text: "", url: "", files: [photoMeta("IMG_2046.png"), photoMeta("IMG_2047.png")] }), [png(1), png(2)]);
+  uploads();
+  let failing = true;
+  globalThis.fetch = async (url) => {
+    fetchCalls.push(url);
+    if (failing && String(url).includes("IMG_2047")) throw new Error("connection lost");
+    return Response.json({});
+  };
+  await open();
+  await click(button("Send 2 photos to Delta"));
+  await settle(); await settle();
+  assert.match(document.body.textContent ?? "", /Couldn't upload IMG_2047\.png/);
+  assert.equal(document.querySelectorAll(".share-tile.is-shaking").length, 1, "the failed file shakes once");
+  assert.equal(commands.length, 0, "no message went with a file missing");
+  failing = false;
+  fetchCalls.length = 0;
+  await click(button("Try again"));
+  await settle(); await settle();
+  assert.equal(fetchCalls.length, 1, "the first file isn't sent again");
+  assert.equal(commands.length, 1);
+  assert.equal(commands[0].attachments.length, 2);
+});
+
+// ---------- #73: does the picture reach the provider turn as a picture? The fake T3 records what a model is handed ----------
+
+async function withFakeT3<T>(run: (fake: { rpc: ServerT3Client; origin: string }) => Promise<T>): Promise<T> {
+  const root = await mkdtemp(join(tmpdir(), "bot-share-t3-"));
+  const fake = await startFakeT3(root, 0, { scenario: "share-photos" });
+  const origin = `http://127.0.0.1:${fake.port}`;
+  const rpc = new ServerT3Client({ baseUrl: origin, token: "fixture-only" });
+  const realFetch = NODE_FETCH;
+  try {
+    globalThis.fetch = realFetch; // the server client connects with the real one
+    // ...and Node's WebSocket opens with Node's own Event, not the page's.
+    const pageEvent = Object.getOwnPropertyDescriptor(globalThis, "Event")!;
+    Object.defineProperty(globalThis, "Event", { configurable: true, writable: true, value: NODE_EVENT });
+    try { await rpc.connect(); } finally { Object.defineProperty(globalThis, "Event", pageEvent); }
+    // The page's T3 boundary, pointed at the fake: the real upload and dispatch code runs against it.
+    t3.call = (method, params) => rpc.call(method, params);
+    t3.dispatch = (command) => rpc.call("orchestration.dispatchCommand", { commandId: crypto.randomUUID(), ...command });
+    globalThis.fetch = async (url, init) => realFetch(`${origin}${String(url).replace(/^\/t3/, "")}`, { ...init, body: init?.body ? Buffer.from(await (init.body as Blob).arrayBuffer()) : undefined });
+    return await run({ rpc, origin });
+  } finally {
+    globalThis.fetch = realFetch;
+    rpc.close();
+    await fake.close();
+    await rm(root, { recursive: true });
+  }
+}
+
+test("a shared photo reaches a model with vision as a picture, byte for byte, and a text-only model gets only its name", async () => {
+  await withFakeT3(async ({ rpc, origin }) => {
+    const config = await rpc.call("server.getConfig", {}) as { providers: unknown[] };
+      const snapshot = await new Promise<{ threads: { id: string; modelSelection: unknown }[] }>((resolve) => { rpc.stream("orchestration.subscribeShell", {}, (event: any) => { if (event.kind === "snapshot") resolve(event.snapshot); }); });
+    const model = (slug: string) => snapshot.threads.find((thread) => thread.id === `thread-${slug}`)!.modelSelection;
+    const botFor = (slug: string, name: string) => ({ ...bot(slug, name, 1), projectId: `project-${slug}` });
+    useApp.setState({
+      bots: { atlas: botFor("atlas", "Atlas"), pesquisa: botFor("pesquisa", "Pesquisa") }, providers: config.providers,
+      threads: { "thread-atlas": { modelSelection: model("atlas") }, "thread-pesquisa": { modelSelection: model("pesquisa") } },
+    });
+    // A real PNG: a 2x2 image, its bytes are what the model has to be handed.
+    const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP8z8Dwn4GBgYGJAQoAHxcCAr7wL60AAAAASUVORK5CYII=", "base64");
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    const turns = async () => ((await (await NODE_FETCH(`${origin}/fixture/provider-turns`)).json()) as { turns: any[] }).turns;
+    for (const [slug, name, sees] of [["atlas", "Atlas", true], ["pesquisa", "Pesquisa", false]] as const) {
+          const id = crypto.randomUUID();
+      await seed(payload({ id, title: "", text: "", url: "", files: [photoMeta("IMG_2047.png", bytes.length)] }), [bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.length)]);
+      localStorage.setItem(SHARE_RECENT_KEY, JSON.stringify([slug]));
+      await act(async () => { useApp.setState({ dialog: { kind: "share", id } }); });
+      await settle();
+      assert.deepEqual(selected(), [name]);
+      // The sheet warns before sending when the model can't look at it; the button says so.
+      if (sees) await click(button("Send 1 photo to Atlas"));
+      else {
+        assert.match(document.body.textContent ?? "", /Pesquisa's model \(Haiku 3\) can't see images/);
+        await click(button("Send 1 photo to Pesquisa anyway"));
+      }
+      for (let tries = 0; tries < 400 && useApp.getState().dialog; tries++) { await settle(); await new Promise((resolve) => setTimeout(resolve, 5)); }
+      assert.equal(useApp.getState().dialog, null, "the sheet closed: the message went");
+      const turn = (await turns()).at(-1);
+      assert.equal(turn.threadId, `thread-${slug}`);
+      assert.equal(turn.sees, sees);
+      const images = turn.parts.filter((part) => part.type === "image");
+      if (sees) {
+        assert.equal(images.length, 1, "the photo is a picture in the provider's turn");
+        assert.equal(images[0].mimeType, "image/png");
+        assert.equal(images[0].sha256, sha, "the bytes the model gets are the bytes that were shared");
+        assert.equal(images[0].bytes, bytes.length);
+        assert.ok(!turn.parts.some((part) => part.type === "text" && /attached file/.test(part.text)), "not also as a name");
+      } else {
+        assert.equal(images.length, 0, "a model that can't see gets no picture");
+        assert.ok(turn.parts.some((part) => part.type === "text" && part.text === "[attached file: IMG_2047.png]"), "only the name, which is what the sheet warned about");
+      }
+    }
+  });
+});
+
+test("up to six Bots are one list, the recent ones first, with nothing to search", async () => {
+  localStorage.setItem(SHARE_RECENT_KEY, JSON.stringify(["gamma", "alpha"]));
+  await seed(payload());
+  await open();
+  assert.deepEqual(rows().map(nameOf), ["Gamma", "Alpha", "Delta", "Beta"], "recent first, then the rest, every Bot once");
+  assert.ok(labeled("Search Bots") === null);
+  assert.equal(document.querySelectorAll("h3").length, 0);
+  assert.deepEqual(selected(), ["Gamma"]);
 });

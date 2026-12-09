@@ -21,10 +21,174 @@
   padding: 16px;
 }
 .share-sheet .share-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.share-sheet .share-kind {
+  flex: none;
+  padding-right: 8px;
+  color: var(--fg-muted);
+  font-size: 14px;
+}
+.share-sheet .share-title {
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.share-sheet .share-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.share-sheet .share-caption {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+/* What arrived: four tiles, or three and the count that is left. They fan in from the left, 40 ms apart. */
+.share-sheet .share-tiles {
+  display: flex;
+  gap: 8px;
+}
+.share-sheet .share-tile {
+  position: relative;
+  display: grid;
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 104px;
+  aspect-ratio: 1;
+  place-items: center;
+  align-content: center;
+  gap: 6px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-card);
+  padding: 6px;
+  text-align: center;
+}
+.share-sheet .share-tile img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.share-sheet .share-tile-icon {
+  color: var(--danger-text);
+}
+.share-sheet .share-tile.is-warn .share-tile-icon {
+  color: var(--warn-text);
+}
+.share-sheet .share-tile-name {
+  display: -webkit-box;
+  max-width: 100%;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.share-sheet .share-tile-more {
+  color: var(--fg);
+  font-size: 20px;
+  font-weight: 600;
+}
+.share-sheet .share-tile.is-error {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
+.share-sheet .share-tile.is-warn {
+  border-color: var(--warn);
+  box-shadow: 0 0 0 1px var(--warn);
+}
+.share-sheet .share-tile-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 4px;
+  background: var(--bg-active);
+}
+.share-sheet .share-tile-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--success);
+  transform-origin: left center;
+  transition: transform 120ms linear;
+}
+/* One row per file that stays behind (red) or needs a yes (amber). */
+.share-sheet .share-problems {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.share-sheet .share-problem {
+  display: flex;
+  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  border-radius: 10px;
+  padding: 8px 8px 8px 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.share-sheet .share-problem > svg {
+  flex: none;
+}
+/* The words take the width they need; the action drops under them on a narrow phone instead of squeezing them. */
+.share-sheet .share-problem > .min-w-0 {
+  flex: 1 1 12rem;
+}
+.share-sheet .share-problem.is-error {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.share-sheet .share-problem.is-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.share-sheet .share-problem.is-warn.is-chosen {
+  background: var(--bg-card);
+  color: var(--fg-muted);
+}
+.share-sheet .share-problem-action {
+  flex: none;
+  min-height: 44px;
+  background: var(--bg-hover);
+  color: var(--fg);
+  font-size: 13px;
+}
+.share-sheet .share-link-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   border: 1px solid var(--border);
   border-radius: 14px;
   background: var(--bg-card);
-  padding: 12px 14px;
+  padding: 10px 12px;
+}
+.share-sheet .share-link-tile {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--bg-active);
+  color: var(--fg-muted);
 }
 .share-sheet .share-link {
   color: var(--fg);
@@ -40,10 +204,19 @@
 }
 .share-sheet .share-section-title {
   color: var(--fg-muted);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+}
+.share-sheet .share-section-sub {
+  margin-top: 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.share-sheet .share-bots {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 .share-sheet .share-search {
   display: flex;
@@ -69,12 +242,13 @@
 .share-sheet .share-bot-row {
   display: flex;
   width: 100%;
-  min-height: 44px;
+  min-height: 56px;
   align-items: center;
-  gap: 12px;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  padding: 6px 10px;
+  gap: 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-card);
+  padding: 8px 14px;
   text-align: left;
 }
 .share-sheet .share-bot-row:hover {
@@ -83,40 +257,22 @@
 .share-sheet .share-bot-row:focus-visible {
   border-color: var(--border-strong);
 }
+/* The chosen card: a 2 px accent border (1 px of border and 1 px of ring, so nothing moves). */
 .share-sheet .share-bot-row[aria-pressed="true"] {
-  background: var(--bg-active);
-  border-color: var(--border-strong);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 .share-sheet .share-bot-row:disabled {
   opacity: 0.55;
 }
-.share-sheet .share-file {
-  display: flex;
-  min-height: 36px;
-  align-items: flex-start;
-  gap: 8px;
+.share-sheet .share-bot-row:disabled[aria-pressed="true"] {
+  opacity: 1;
 }
-.share-sheet .share-file-icon {
-  flex: none;
-  margin-top: 2px;
-  color: var(--fg-muted);
+.share-sheet .share-check {
+  color: var(--accent);
 }
-/* The label keeps the foreground colour; only the warning glyph carries danger, which is too
-   light for small text on the dark surfaces. */
-.share-sheet .share-file-issue {
-  display: inline-flex;
-  max-width: 46%;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  color: var(--fg);
-  font-size: 11.5px;
-  line-height: 1.3;
-  text-align: right;
-}
-.share-sheet .share-file-issue svg {
-  flex: none;
-  color: var(--danger);
+.share-sheet .share-warn-text {
+  color: var(--warn-text);
 }
 .share-sheet .share-error {
   border: 1px solid var(--danger);
@@ -158,6 +314,40 @@
   width: 100%;
   font-size: 14px;
 }
+.share-sheet .share-send.is-warn {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  box-shadow: inset 0 0 0 1px var(--warn);
+}
+.share-sheet .share-offline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  padding: 10px 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.share-sheet .share-offline > svg {
+  flex: none;
+}
+.share-sheet .share-queued {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  padding: 4px 6px 4px 14px;
+  color: var(--fg);
+  font-size: 14px;
+}
+.share-sheet .share-queued > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .share-sheet .share-body {
     padding: 12px 16px 16px;
@@ -170,6 +360,46 @@
     min-height: 48px;
     font-size: 15px;
   }
+}
+/* Motion (boards 20-24 · Motion storyboard, row 21): thumbnails fan in 220 ms, the chosen card's check pops 160 ms,
+   the sheet slides down 240 ms on Send (180 here, it leaves first), a failed file shakes once 180 ms. */
+@media (prefers-reduced-motion: no-preference) {
+  .share-sheet .share-tile {
+    animation: share-tile-in 220ms var(--ease-kin) backwards;
+  }
+  .share-sheet .share-tile.is-shaking {
+    animation: share-shake 180ms ease-in-out;
+  }
+  .share-sheet .share-check {
+    animation: share-check-pop 160ms var(--ease-kin);
+  }
+  .share-sheet .share-problem,
+  .share-sheet .share-queued,
+  .share-sheet .share-offline {
+    animation: share-row-in 180ms var(--ease-kin) backwards;
+  }
+  .bot-modal-backdrop > .share-sheet.is-leaving {
+    animation: share-sheet-out 180ms ease-in forwards;
+  }
+}
+@keyframes share-tile-in {
+  from { opacity: 0; transform: translateX(-14px); }
+}
+@keyframes share-check-pop {
+  from { opacity: 0; transform: scale(0.4); }
+  70% { transform: scale(1.15); }
+}
+@keyframes share-shake {
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+@keyframes share-row-in {
+  from { opacity: 0; transform: translateY(4px); }
+}
+@keyframes share-sheet-out {
+  to { opacity: 0.4; transform: translateY(40px); }
 }
 @media (prefers-reduced-motion: reduce) {
   .bot-modal-backdrop > .share-sheet {

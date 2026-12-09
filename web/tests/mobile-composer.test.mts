@@ -421,3 +421,99 @@ test("a new line in a list item continues the list: Enter on mobile, Shift+Enter
   assert.equal(sends[0].command.text, "1. First step\n2. Second", "the message is the Markdown as typed");
   await runtime.act(async () => sends[0].resolve({ sequence: 1 }));
 });
+
+// ---------- #73: the camera button, the upload bar, and a picture for a model that can't see it ----------
+
+const chooseFrom = async (label: string, ...files) => runtime.act(async () => {
+  const input = host.querySelector(`input[aria-label="${label}"]`);
+  const transfer = new window.DataTransfer(); files.forEach((item) => transfer.items.add(item)); input.files = transfer.files;
+  input.dispatchEvent(new window.Event("change", { bubbles: true }));
+});
+const photo = (name = "IMG_2047.jpg") => new window.File(["generic photo bytes"], name, { type: "image/jpeg" });
+const blindProviders = () => runtime.useApp.setState({
+  providers: [{ instanceId: "claude", driver: "claudeCode", displayName: "Claude", enabled: true, status: "ready", models: [
+    { slug: "opus", name: "Opus 5.5", isDefault: true }, { slug: "haiku", name: "Haiku 3", capabilities: { inputModalities: ["text"] } },
+  ] }],
+  threads: { child: { id: "child", modelSelection: { instanceId: "claude", model: "haiku" } } },
+});
+
+test("the phone's composer has a camera button beside +, which takes the photo straight into the draft", async () => {
+  await render();
+  const camera = host.querySelector('button[aria-label="Take a photo"]');
+  assert.ok(camera, "a camera button");
+  assert.ok(actions().compareDocumentPosition(camera) & window.Node.DOCUMENT_POSITION_FOLLOWING, "right after +");
+  const input = host.querySelector('input[aria-label="Camera"]');
+  assert.equal(input.getAttribute("capture"), "environment");
+  assert.equal(input.getAttribute("accept"), "image/*");
+  await chooseFrom("Camera", photo());
+  assert.equal(attachments().length, 1);
+  assert.equal(uploads.length, 1, "it goes up at once");
+  await finishUpload();
+  assert.match(host.querySelector(".chat-pending-card")?.textContent ?? "", /Photo ·/);
+  assert.match(host.querySelector(".chat-pending-vision")?.textContent ?? "", /Example can see images/);
+});
+
+test("a camera the browser says is blocked is explained, not opened, and How to allow says where", async () => {
+  Object.defineProperty(window.navigator, "permissions", { configurable: true, value: { query: async () => ({ state: "denied" }) } });
+  try {
+    await render();
+    await click(host.querySelector('button[aria-label="Take a photo"]'));
+    const note = host.querySelector('[role="alert"]');
+    assert.match(note?.textContent ?? "", /Kinbot can't use the camera\. Allow it in your phone's settings for this app\./);
+    await click([...host.querySelectorAll("button")].find((element) => element.textContent.trim() === "How to allow"));
+    assert.match(note?.textContent ?? "", /Settings, then Apps, Kinbot, Permissions, Camera/);
+    await click(host.querySelector('button[aria-label="Dismiss"]'));
+    assert.equal(host.querySelector('[role="alert"]'), null);
+  } finally { Reflect.deleteProperty(window.navigator, "permissions"); }
+});
+
+test("a photo shows its upload as a bar that fills along the thumbnail, with the percentage in words", async () => {
+  const requests = [];
+  globalThis.XMLHttpRequest = class {
+    upload: { onprogress?: (event: unknown) => void } = {}; status = 0; onload?: () => void; onerror?: () => void; onabort?: () => void;
+    open() {} setRequestHeader() {} send() { requests.push(this); }
+  } as unknown as typeof XMLHttpRequest;
+  try {
+    await render();
+    await chooseFrom("Camera", photo());
+    await runtime.act(async () => requests[0].upload.onprogress({ lengthComputable: true, loaded: 62, total: 100 }));
+    const bar = host.querySelector('[role="progressbar"]');
+    assert.equal(bar.getAttribute("aria-valuenow"), "62");
+    assert.match(host.querySelector(".chat-pending-card")?.textContent ?? "", /Uploading… 62%/);
+    assert.equal(send().disabled, true, "nothing is sent while the photo is still going up");
+    await runtime.act(async () => { requests[0].status = 200; requests[0].onload(); });
+    assert.equal(host.querySelector('[role="progressbar"]'), null, "the bar is gone once it's up");
+    assert.equal(attachments().length, 1);
+  } finally { Reflect.deleteProperty(globalThis, "XMLHttpRequest"); }
+});
+
+test("a picture for a model that can't see it is warned about, never sent silently, and Use another model switches only this chat", async () => {
+  blindProviders();
+  await render();
+  await chooseFrom("Camera", photo()); await finishUpload();
+  assert.match(host.querySelector(".chat-pending-vision")?.textContent ?? "", /Can't see images · Haiku 3/);
+  const notice = () => host.querySelector('[role="status"].composer-note');
+  assert.match(notice()?.textContent ?? "", /Example's model \(Haiku 3\) can't see images\. It would only get the file names\./);
+  await click(send());
+  assert.equal(sends.length, 0, "the first tap only asks");
+  assert.equal(notice()?.getAttribute("data-asked"), "true");
+  assert.ok([...host.querySelectorAll("button")].some((element) => element.textContent.trim() === "Send anyway"));
+  await click([...host.querySelectorAll("button")].find((element) => element.textContent.trim() === "Use Opus 5.5 for this chat"));
+  assert.deepEqual(sends[0].command, { type: "thread.model-selection.set", threadId: "child", modelSelection: { instanceId: "claude", model: "opus" } });
+  await runtime.act(async () => sends[0].resolve({ sequence: 1 }));
+  await click([...host.querySelectorAll("button")].find((element) => element.textContent.trim() === "Send anyway"));
+  const message = sends.find((item) => item.command.type === "message.dispatch");
+  assert.ok(message, "Send anyway sends it");
+  assert.equal(message.command.attachments.length, 1);
+  assert.equal(message.command.attachments[0].type, "image");
+  await runtime.act(async () => message.resolve({ sequence: 2 }));
+});
+
+test("a text-only message to a model that can't see images is not held back", async () => {
+  blindProviders();
+  await render(); await type("Just words");
+  assert.equal(host.querySelector('[role="status"].composer-note'), null);
+  await click(send());
+  assert.equal(sends.filter((item) => item.command.type === "message.dispatch").length, 1);
+  await runtime.act(async () => sends[0].resolve({ sequence: 1 }));
+});

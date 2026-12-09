@@ -1,17 +1,15 @@
-// fork: a level only reaches this machine's T3, so the offer to continue a bot on another machine isn't made for a bot
-// with a level of its own (the gateway refuses it with a 409 in any case, server/fork-remote-access.mts).
+// fork: a level travels with a bot (server/fork-access.mts reaches the other machine's T3), so the offer to continue a
+// bot on another machine is made whatever its level.
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import { forkEnv } from "./fork-harness.mts";
 
 const env = await forkEnv<{
   ChatBanners: unknown;
-  access: typeof import("../src/lib/fork/access.ts");
   useApp: { setState: (patch: object) => void };
 }>(
   "remote-access",
   (path) => `export { ChatBanners } from ${path("components/ChatBanners.tsx")};
-             export * as access from ${path("lib/fork/access.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
 const { h, mod } = env;
@@ -58,27 +56,8 @@ test("a bot on a sleeping machine is offered a continue on another one", async (
   assert.ok(env.buttonNamed(/Continue on/));
 });
 
-test("a bot with a level the default wouldn't give it is not offered one: it would run at the default there", async () => {
+test("a bot with a level of its own is offered a continue on another machine too: the level goes with it", async () => {
   await show(bot({ accessLevel: "ask-first" }));
-  assert.doesNotMatch(banner(), /Continue talking/);
-  assert.ok(env.buttonNamed(/Continue on/) === undefined);
-});
-
-test("a level the default does give doesn't block it, and the default itself decides", async () => {
-  await show(bot({ accessLevel: "auto-review" }));
   assert.match(banner(), /Continue talking/);
-  await env.unmount();
-  await show(bot({ accessLevel: "full-access" }), { autoReview: false });
-  assert.match(banner(), /Continue talking/, "Full access is the default here");
-  await env.unmount();
-  await show(bot({ accessLevel: "full-access" }), { autoReview: true });
-  assert.doesNotMatch(banner(), /Continue talking/);
-});
-
-test("the helper reads the level and the default the way the gateway does", () => {
-  const { levelBlocksRemote } = mod.access;
-  assert.equal(levelBlocksRemote({ accessLevel: "ask-first" }, { autoReview: true }), true);
-  assert.equal(levelBlocksRemote({ accessLevel: "auto-review" }, { autoReview: true }), false);
-  assert.equal(levelBlocksRemote({ accessLevel: null }, { autoReview: true }), false);
-  assert.equal(levelBlocksRemote({}, undefined), false);
+  assert.ok(env.buttonNamed(/Continue on/));
 });

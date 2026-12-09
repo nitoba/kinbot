@@ -13,7 +13,7 @@ import { openDialog, toast } from "../../store";
 import { parseBotBundle } from "../../lib/botTemplates";
 import { sharedObjects } from "../../lib/objectAvatars";
 import { botTokens } from "../../lib/fork/botTokens";
-import { applyBundle, instructionsTooLong, isDirty } from "../../lib/fork/newBot";
+import { applyBundle, chosenHost, instructionsTooLong, isDirty } from "../../lib/fork/newBot";
 import { FullAccessConfirm } from "./AccessLevel";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
 import { RolePreview, RoleStep } from "./NewBotRole";
@@ -40,7 +40,7 @@ export function NewBot() {
   });
   const { bots, draft, set, name, nameProblem, nameInput, busy, error, created, locked, confirming, setConfirming } =
     form;
-  const { typed, initial, setWhole, run, chooseAccess, confirmFull } = form;
+  const { typed, initial, setWhole, run, chooseAccess, confirmFull, hosts } = form;
   const [step, setStep] = useState<1 | 2>(1);
   const [discarding, setDiscarding] = useState(false);
   const [drawing, setDrawing] = useState(false);
@@ -131,8 +131,8 @@ export function NewBot() {
               </>
             ) : (
               <>
-                <RolePreview draft={draft} />
-                <RoleStep draft={draft} setDraft={set} onAccess={chooseAccess} disabled={locked} />
+                <RolePreview draft={draft} host={chosenHost(draft, hosts)} />
+                <RoleStep draft={draft} setDraft={set} onAccess={chooseAccess} disabled={locked} hosts={hosts} />
               </>
             )}
           </div>

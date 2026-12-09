@@ -1,7 +1,7 @@
 // `kinbot uninstall` on a temp folder: the service stop is a fake, so nothing on this machine is touched.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 
 import path from "node:path";
 import { test } from "node:test";
@@ -88,6 +88,26 @@ test("--purge asks first: no answer keeps the data, a yes deletes the whole fold
   assert.equal(yes.data, "purged");
   assert.equal(existsSync(accepted.home), false);
   assert.equal(existsSync(path.join(accepted.binDir, "kinbot")), false);
+});
+
+test("--purge on an install that was renamed also removes the ~/.threebot link, and only that link", async () => {
+  const m = install();
+  const userHome = path.dirname(m.home);
+  symlinkSync(".kinbot", path.join(userHome, ".threebot"));
+  await uninstallKinbot(m.options({ purge: true, confirm: async () => true }));
+  assert.equal(existsSync(m.home), false);
+  assert.equal(
+    lstatSync(path.join(userHome, ".threebot"), { throwIfNoEntry: false }),
+    undefined,
+    "no link left pointing at nothing",
+  );
+
+  // A ~/.threebot that is a real folder (somebody else's data) or a link elsewhere is left alone.
+  const other = install();
+  const otherHome = path.dirname(other.home);
+  mkdirSync(path.join(otherHome, ".threebot", "bots"), { recursive: true });
+  await uninstallKinbot(other.options({ purge: true, confirm: async () => true }));
+  assert.equal(existsSync(path.join(otherHome, ".threebot", "bots")), true);
 });
 
 test("--purge refuses a folder that is not Kinbot's own, before it removes anything", async () => {

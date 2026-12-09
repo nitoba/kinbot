@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { LEGACY_LAUNCHER } from "./fork-legacy.mts";
+import { LEGACY_HOME_DIR_NAME, LEGACY_LAUNCHER } from "./fork-legacy.mts";
 
 /** The line install.sh writes into each launcher, so a `kinbot` somebody else wrote is never removed. */
 export const LAUNCHER_MARK = "Written by the Kinbot installer";
@@ -54,6 +54,16 @@ export function assertPurgeable(home: string, userHome = homedir()) {
   }
 }
 
+/** Whether `link` is a link whose target is the folder `home`. */
+async function pointsAt(link: string, home: string): Promise<boolean> {
+  try {
+    if (!(await fs.lstat(link)).isSymbolicLink()) return false;
+    return path.resolve(path.dirname(link), await fs.readlink(link)) === path.resolve(home);
+  } catch {
+    return false;
+  }
+}
+
 export async function uninstallKinbot(options: UninstallOptions): Promise<UninstallResult> {
   const { home, binDir, say } = options;
   if (options.purge) assertPurgeable(home, options.userHome); // before anything is removed
@@ -98,7 +108,11 @@ export async function uninstallKinbot(options: UninstallOptions): Promise<Uninst
         `Apagar TODOS os dados do Kinbot em ${home} (bots, conversas, senhas guardadas)? Isso não tem volta.`,
       )
     ) {
+      // The link ~/.threebot that the rename left points at this folder: it goes with it, or it would point at nothing.
+      const oldLink = path.join(options.userHome ?? homedir(), LEGACY_HOME_DIR_NAME);
+      const leftLink = await pointsAt(oldLink, home);
       await fs.rm(home, { recursive: true, force: true });
+      if (leftLink) await fs.rm(oldLink, { force: true });
       data = "purged";
       say(`Apaguei ${home}.`);
     } else {

@@ -16,7 +16,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, previousVersionDir, readLink, rollback, run, runtimePaths, startUpdater, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
+import { activate, compareVersions, currentVersion, findRelease, homeDir, installedRuntime, previousVersionDir, readLink, rollback, run, runtimePaths, startUpdater, updateLogFile, updateLogger } from "./release.mts"; // fork: installRelease, prune and the restart now run inside the guarded update
 import { gatewayProbe, guardDeps, serviceControl } from "./fork-update-deps.mts"; // fork
 import { resumeUpdate, updateTo } from "./fork-update-guard.mts"; // fork
 import { startResume } from "./fork-update-resume.mts"; // fork
@@ -303,7 +303,8 @@ PORT=${port}
     return;
   }
   if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Kinbot with `kinbot serve`.");
-  await renameLegacyService(); // fork: a service still named threebot.service moves to kinbot.service first
+  const blocked = await settleLegacyService(); // fork: a service still named threebot.service moves to kinbot.service first, or nothing is written
+  if (blocked) fail(blocked);
   const file = await installService(service!); // fork
   rememberRuntime(); // fork
   say(`Installed the background service (${file})`);
@@ -324,6 +325,17 @@ async function renameLegacyService(): Promise<"done" | "fell-back" | "nothing"> 
   });
   if (result === "fell-back") process.exitCode = 1;
   return result;
+}
+
+/**
+ * A unit written beside `threebot.service` and enabled would start a second gateway on the same port at the next login, so while the
+ * old name is installed the move comes first, and when it can't be done nothing is written. Null when there is no Threebot service
+ * (any more); otherwise why the install can't go on.
+ */ // fork
+async function settleLegacyService(): Promise<string | null> { // fork
+  if (!renamePending(process.platform, home)) return null;
+  if ((await renameLegacyService()) === "done") return null;
+  return `The service still has its old name (threebot), and moving it to its new one didn't work, so nothing was written (a second service beside it would start a second gateway on the same port). What went wrong is in ${updateLogFile(home)}. Run \`${CLI_NAME} service rename\` to try again.`;
 }
 
 async function serve() {
@@ -596,7 +608,7 @@ async function skipLeft(left: string | null) {
 
 async function serviceCommand([action = "status"]: string[]) {
   const s = spec();
-  if (action === "install") { const file = await installService(installSpec()); rememberRuntime(); return say(`Installed ${file}`); } // fork: --runtime / KINBOT_RUNTIME, and the choice is remembered
+  if (action === "install") { const blocked = await settleLegacyService(); if (blocked) fail(blocked); const file = await installService(installSpec()); rememberRuntime(); return say(`Installed ${file}`); } // fork: --runtime / KINBOT_RUNTIME, and the choice is remembered
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
   if (action === "migrate") return migrateCommand(); // fork

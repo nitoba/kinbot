@@ -243,37 +243,51 @@ export const claudeFolderName = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-
  * The transcript folders (`<claude>/projects/<name of the folder it started in>`) of the data folder and of what is in it take
  * the new path's name, so `--resume` still finds them. A name that is taken is left alone. Only the exact name of the folder, or
  * that name and then a path that really is in it (`children` are its entries): another folder whose name merely starts the same
- * way (`~/.threebot-bak`, `~/.threebot.old`) is not Kinbot's.
+ * way (`~/.threebot-bak`, `~/.threebot.old`) is not Kinbot's. Where the encoding can't tell two folders apart (a child `bak` of the data
+ * folder and a sibling `~/.threebot-bak` both encode to `…-threebot-bak`), nothing is moved: it is reported in `ambiguous`.
  */
 export function moveClaudeTranscripts({
   claudeDir,
   oldReal,
   newReal,
   children,
+  siblings,
 }: {
   claudeDir: string;
   oldReal: string;
   newReal: string;
   /** The names in the data folder (its real entries): a transcript folder is only moved when its path goes through one. */
   children: string[];
-}): { moved: string[]; skipped: string[] } {
+  /** The names beside the data folder (the entries of the user's home): one whose encoding starts a name is a possible owner of it. */
+  siblings: string[];
+}): { moved: string[]; skipped: string[]; ambiguous: string[] } {
   const moved: string[] = [];
   const skipped: string[] = [];
+  const ambiguous: string[] = [];
   const projects = path.join(claudeDir, "projects");
   const oldName = claudeFolderName(oldReal);
   const newName = claudeFolderName(newReal);
-  if (oldName === newName) return { moved, skipped };
+  if (oldName === newName) return { moved, skipped, ambiguous };
   let names: string[];
   try {
     names = readdirSync(projects);
   } catch {
-    return { moved, skipped };
+    return { moved, skipped, ambiguous };
   }
+  const parent = path.dirname(oldReal);
+  const neighbours = siblings
+    .filter((name) => name !== path.basename(oldReal) && name !== path.basename(newReal))
+    .map((name) => claudeFolderName(path.join(parent, name)));
+  const claimed = (name: string) => neighbours.some((other) => name === other || name.startsWith(`${other}-`));
   const roots = children.map((child) => `${oldName}-${claudeFolderName(child)}`);
   const inside = (name: string) =>
     name === oldName || roots.some((root) => name === root || name.startsWith(`${root}-`));
   for (const name of names) {
     if (!inside(name)) continue;
+    if (name !== oldName && claimed(name)) {
+      ambiguous.push(name);
+      continue;
+    }
     const to = newName + name.slice(oldName.length);
     if (lstatOrNull(path.join(projects, to))) {
       skipped.push(name);
@@ -282,7 +296,7 @@ export function moveClaudeTranscripts({
     renameSync(path.join(projects, name), path.join(projects, to));
     moved.push(name);
   }
-  return { moved, skipped };
+  return { moved, skipped, ambiguous };
 }
 
 export type HomeResult = {
@@ -354,9 +368,19 @@ export function ensureHome(options: EnsureHomeOptions = {}): HomeResult {
     if (keys === "both")
       notes.push(`The keys' folder for ${target} already exists, so the one for ${legacy} was left where it is.`);
     const claudeDir = options.claudeDir ?? (env.CLAUDE_CONFIG_DIR?.trim() || path.join(osHome, ".claude"));
-    const transcripts = moveClaudeTranscripts({ claudeDir, oldReal, newReal, children: readdirSync(target) });
+    const transcripts = moveClaudeTranscripts({
+      claudeDir,
+      oldReal,
+      newReal,
+      children: readdirSync(target),
+      siblings: readdirSync(path.dirname(target)),
+    });
     if (transcripts.moved.length)
       notes.push(`Renamed ${transcripts.moved.length} Claude transcript folder(s) to the new path's name.`);
+    if (transcripts.ambiguous.length)
+      notes.push(
+        `${transcripts.ambiguous.length} Claude transcript folder(s) could belong to a folder beside ${target} as well, so they were not renamed.`,
+      );
     if (transcripts.skipped.length)
       notes.push(`${transcripts.skipped.length} Claude transcript folder(s) kept their old name: the new one exists.`);
     mkdirSync(target, { recursive: true });

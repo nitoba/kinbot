@@ -102,7 +102,7 @@ type Calls = string[];
 /** A systemctl that keeps which units are active and which files exist, the way the real one would answer. */
 function world(extra: { dependents?: string[]; failEnable?: boolean } = {}) {
   const root = testDir("kb-svc-");
-  const config = path.join(root, "config");
+  const config = path.join(root, "home", ".config"); // inside the HOME, as a unit folder has to be to be looked at
   const unitDir = path.join(config, "systemd", "user");
   mkdirSync(unitDir, { recursive: true });
   const home = path.join(root, "home", ".kinbot");
@@ -155,7 +155,11 @@ function world(extra: { dependents?: string[]; failEnable?: boolean } = {}) {
   };
 }
 
-const env = (w: ReturnType<typeof world>) => ({ ...process.env, XDG_CONFIG_HOME: w.config });
+const env = (w: ReturnType<typeof world>) => ({
+  ...process.env,
+  HOME: path.dirname(w.home),
+  XDG_CONFIG_HOME: w.config,
+});
 const install = (w: ReturnType<typeof world>) => {
   writeFileSync(path.join(w.unitDir, "threebot.service"), OLD_UNIT);
   mkdirSync(path.join(w.unitDir, "threebot.service.d"));
@@ -412,8 +416,9 @@ test("uninstall takes a Threebot-named service away too, and leaves the owner's 
 
 test("the service to ask about is the new one, or the old one while the move hasn't happened", () => {
   const w = world();
-  const previous = process.env.XDG_CONFIG_HOME;
+  const previous = { xdg: process.env.XDG_CONFIG_HOME, home: process.env.HOME };
   process.env.XDG_CONFIG_HOME = w.config;
+  process.env.HOME = path.dirname(w.home); // both: a unit folder is only looked at inside the HOME it is for
   try {
     const spec = serviceSpec({ cli: "/x/cli.mjs", home: w.home, runtime: "bun", bin: "/b/bun" });
     assert.equal(installedSpec(spec, { platform: "linux" }).unit, "kinbot.service", "nothing installed: the new name");
@@ -426,9 +431,42 @@ test("the service to ask about is the new one, or the old one while the move has
     writeFileSync(path.join(w.unitDir, "kinbot.service"), "[Unit]\n");
     assert.equal(installedSpec(spec, { platform: "linux" }).unit, "kinbot.service");
   } finally {
-    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
-    else process.env.XDG_CONFIG_HOME = previous;
+    if (previous.xdg === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previous.xdg;
+    if (previous.home === undefined) delete process.env.HOME;
+    else process.env.HOME = previous.home;
   }
+});
+
+// ---- the guard: a swapped HOME never reaches the real user's units ----
+
+test("with HOME swapped and the real user's XDG_CONFIG_HOME kept, the units looked at (and written to) are the swapped HOME's", () => {
+  const w = world();
+  const decoy = testDir("kb-decoy-"); // stands for the real ~/.config of whoever runs the tests
+  const decoyUnits = path.join(decoy, "systemd", "user");
+  mkdirSync(decoyUnits, { recursive: true });
+  writeFileSync(path.join(decoyUnits, "threebot.service"), OLD_UNIT);
+  const swapped = { ...process.env, HOME: path.dirname(w.home), XDG_CONFIG_HOME: decoy } as NodeJS.ProcessEnv;
+  const files = legacyServiceFiles("linux", w.home, swapped)!;
+  assert.equal(files.file, path.join(path.dirname(w.home), ".config", "systemd", "user", "threebot.service"));
+  assert.equal(legacyServiceText("linux", w.home, swapped), null, "the decoy's unit is not seen");
+  assert.equal(renamePending("linux", w.home, swapped), false);
+  assert.equal(
+    pinLegacyServiceHome({
+      platform: "linux",
+      home: w.home,
+      env: swapped,
+      reload: () => assert.fail("reached the decoy"),
+    }),
+    "none",
+  );
+  assert.deepEqual(readdirSync(decoyUnits), ["threebot.service"], "nothing was added there");
+  // The same folder inside the HOME is honoured.
+  const inside = { ...swapped, XDG_CONFIG_HOME: path.join(path.dirname(w.home), "cfg") };
+  assert.equal(
+    legacyServiceFiles("linux", w.home, inside)!.file,
+    path.join(path.dirname(w.home), "cfg", "systemd", "user", "threebot.service"),
+  );
 });
 
 // ---- B6: a line that holds one of ours and the owner's ----
@@ -578,3 +616,67 @@ test(
     );
   },
 );
+
+test("the pin goes once the rename has worked (the new unit names the real folder itself), and comes back if it falls back", async () => {
+  const m = migrated();
+  assert.equal(pinLegacyServiceHome({ platform: "linux", home: m.home, env: m.env, reload: () => {} }), "pinned");
+  mkdirSync(path.join(m.unitDir, "threebot.service.d"), { recursive: true });
+  writeFileSync(path.join(m.unitDir, "threebot.service.d", "override.conf"), "[Service]\nNice=5\n");
+  m.active.add("threebot.service");
+  const done = await renameService({
+    home: m.home,
+    oldHome: m.link,
+    version: "0.3.0",
+    platform: "linux",
+    exec: m.exec as never,
+    cli: "/x/cli.mjs",
+    answers: m.answers,
+    log: () => {},
+    env: m.env,
+  });
+  assert.equal(done, "done");
+  assert.deepEqual(
+    readdirSync(path.join(m.unitDir, "kinbot.service.d")),
+    ["override.conf"],
+    "the person's drop-in stays, the pin doesn't",
+  );
+  assert.equal(effectiveThreebotHome(m.unitDir, "kinbot.service"), realpathSync(m.home), "the unit itself carries it");
+
+  // A drop-in folder that held only the pin goes with it.
+  const lone = migrated();
+  pinLegacyServiceHome({ platform: "linux", home: lone.home, env: lone.env, reload: () => {} });
+  lone.active.add("threebot.service");
+  await renameService({
+    home: lone.home,
+    oldHome: lone.link,
+    version: "0.3.0",
+    platform: "linux",
+    exec: lone.exec as never,
+    cli: "/x/cli.mjs",
+    answers: lone.answers,
+    log: () => {},
+    env: lone.env,
+  });
+  assert.equal(existsSync(path.join(lone.unitDir, "kinbot.service.d")), false);
+
+  // Falling back puts the pin back with the old unit, whether or not other drop-ins were there.
+  const back = migrated();
+  pinLegacyServiceHome({ platform: "linux", home: back.home, env: back.env, reload: () => {} });
+  back.active.add("threebot.service");
+  back.setAnswering(false);
+  const result = await renameService({
+    home: back.home,
+    oldHome: back.link,
+    version: "0.3.0",
+    platform: "linux",
+    exec: back.exec as never,
+    cli: "/x/cli.mjs",
+    answers: back.answers,
+    log: () => {},
+    env: back.env,
+    timeoutMs: { new: 1, old: 1 },
+  });
+  assert.equal(result, "fell-back");
+  assert.equal(effectiveThreebotHome(back.unitDir), realpathSync(back.home));
+  assert.ok(existsSync(path.join(back.unitDir, "threebot.service.d", HOME_PIN_FILE)));
+});

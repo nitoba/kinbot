@@ -23,6 +23,7 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -99,9 +100,26 @@ const readTextOrNull = (file: string) => {
 /** The user's home: HOME as the environment says it (a test's temp one), else the system's. */
 const osHomeOf = (env: NodeJS.ProcessEnv = process.env) => env.HOME || homedir();
 
-/** The folder systemd reads user units from. */
-const unitDir = (env: NodeJS.ProcessEnv = process.env) =>
-  path.join(env.XDG_CONFIG_HOME || path.join(osHomeOf(env), ".config"), "systemd", "user");
+const inside = (parent: string, file: string) => {
+  const relative = path.relative(path.resolve(parent), path.resolve(file));
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative));
+};
+
+/**
+ * The folder systemd reads user units from, for the user whose HOME it is: `$XDG_CONFIG_HOME` only when that is inside that HOME, else
+ * `~/.config`. A shell that has swapped HOME and kept an XDG_CONFIG_HOME of the real user's (a test, a `HOME=/tmp/x kinbot …`) must
+ * never reach the real user's units. A config folder kept outside the home is the price: such a unit isn't found here, and nothing is
+ * written for it.
+ */
+const unitDir = (env: NodeJS.ProcessEnv = process.env) => {
+  const home = osHomeOf(env);
+  const xdg = env.XDG_CONFIG_HOME;
+  return path.join(
+    xdg && path.isAbsolute(xdg) && inside(home, xdg) ? xdg : path.join(home, ".config"),
+    "systemd",
+    "user",
+  );
+};
 
 /** Where the Threebot service is kept on this system, and the files that go with it. */
 export function legacyServiceFiles(platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv = process.env) {
@@ -299,12 +317,23 @@ export async function renameService(d: RenameDeps): Promise<RenameResult> {
   const newDropIn = dropIn ? path.join(path.dirname(dropIn), `${SYSTEMD_UNIT}.d`) : null;
   const newUnit = platform === "linux" ? path.join(path.dirname(files.file), SYSTEMD_UNIT) : null;
   let failure = "";
+  let pinText: string | null = null;
   try {
     if (platform === "linux") {
       writeFileSync(newUnit!, convertUnit(text, { oldHome: d.oldHome, newHome: d.home }));
       await d.exec(systemctl, ["--user", "disable", "--now", LEGACY_SYSTEMD_UNIT]);
       rmSync(files.file, { force: true });
       if (dropIn && existsSync(dropIn) && !existsSync(newDropIn!)) renameSync(dropIn, newDropIn!);
+      // The converted unit names the real folder itself, so the pin (HOME_PIN_FILE) has done its job: it doesn't stay for good.
+      if (newDropIn && existsSync(path.join(newDropIn, HOME_PIN_FILE))) {
+        pinText = readTextOrNull(path.join(newDropIn, HOME_PIN_FILE));
+        rmSync(path.join(newDropIn, HOME_PIN_FILE), { force: true });
+        try {
+          rmdirSync(newDropIn); // only when nothing else is in it
+        } catch {
+          /* the person's own drop-ins stay */
+        }
+      }
       await d.exec(systemctl, ["--user", "daemon-reload"]);
       await d.exec(systemctl, ["--user", "enable", "--now", SYSTEMD_UNIT]);
     } else {
@@ -338,6 +367,11 @@ export async function renameService(d: RenameDeps): Promise<RenameResult> {
       await d.exec(systemctl, ["--user", "disable", "--now", SYSTEMD_UNIT]).catch(() => {});
       rmSync(newUnit!, { force: true });
       if (newDropIn && existsSync(newDropIn) && dropIn && !existsSync(dropIn)) renameSync(newDropIn, dropIn);
+      if (pinText !== null && dropIn) {
+        // the old unit is what runs again: it gets its pin back
+        mkdirSync(dropIn, { recursive: true });
+        writeFileSync(path.join(dropIn, HOME_PIN_FILE), pinText);
+      }
       rmSync(files.file, { force: true }); // an alias link left at the old name would be written through
       copyFileSync(backup, files.file);
       await d.exec(systemctl, ["--user", "daemon-reload"]);
@@ -361,8 +395,8 @@ export async function renameService(d: RenameDeps): Promise<RenameResult> {
   record(
     "fell-back",
     restored
-      ? `${failure}, so the service kept its old name. It tries again with the next version; \`${CLI_NAME} service install\` moves it now. The old service file is at ${backup}.`
-      : `${failure}, and ${PRODUCT_NAME} isn't answering under the old service either. \`${CLI_NAME} service install\` writes the service again. The old service file is at ${backup}.`,
+      ? `${failure}, so the service kept its old name. It tries again with the next version, or now with \`${CLI_NAME} service rename\`. The old service file is at ${backup}.`
+      : `${failure}, and ${PRODUCT_NAME} isn't answering under the old service either. \`${CLI_NAME} service rename\` tries again. The old service file is at ${backup}.`,
   );
   return "fell-back";
 }

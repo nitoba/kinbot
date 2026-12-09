@@ -327,3 +327,30 @@ test("~/.threebot and ~/.kinbot are the same folder to the code that compares th
   assert.equal(sameFolder(path.join(l.legacy, "bots", "alpha"), path.join(l.target, "bots", "beta")), false);
   assert.equal(sameFolder(undefined, l.target), false);
 });
+
+test("a transcript folder two real folders could own is left alone: a child `bak` and a neighbour `~/.threebot-bak`", () => {
+  const l = oldInstall();
+  const projects = path.join(l.claude, "projects");
+  mkdirSync(path.join(l.legacy, "bak"));
+  const both = claudeFolderName(path.join(l.legacy, "bak", "x")); // = the flattened name of ~/.threebot-bak/x
+  assert.equal(both, claudeFolderName(path.join(l.osHome, ".threebot-bak", "x")));
+  mkdirSync(path.join(projects, both), { recursive: true });
+  mkdirSync(path.join(l.osHome, ".threebot-bak"));
+  const result = run(l);
+  assert.ok(readdirSync(projects).includes(both), "the one that is ambiguous is not renamed");
+  assert.match(result.notes.join("\n"), /could belong to a folder beside/);
+  assert.ok(
+    readdirSync(projects).includes(claudeFolderName(path.join(l.target, "bots", "alpha"))),
+    "the unambiguous ones are",
+  );
+
+  // Without the neighbour the same child's transcripts move.
+  const alone = oldInstall();
+  mkdirSync(path.join(alone.legacy, "bak"));
+  const own = claudeFolderName(path.join(alone.legacy, "bak", "x"));
+  mkdirSync(path.join(alone.claude, "projects", own), { recursive: true });
+  run(alone);
+  assert.ok(
+    readdirSync(path.join(alone.claude, "projects")).includes(claudeFolderName(path.join(alone.target, "bak", "x"))),
+  );
+});

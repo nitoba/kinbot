@@ -12,6 +12,9 @@ import {
   readdirSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer } from "node:http";
@@ -56,17 +59,33 @@ async function setup(t: TestContext) {
   writeFileSync(node, "#!/bin/sh\n");
   chmodSync(node, 0o755);
   writeFileSync(path.join(units, "threebot.service"), NODE_UNIT(home, node));
+  // The old unit is enabled, as it is on a machine that runs Kinbot.
+  mkdirSync(path.join(units, "default.target.wants"));
+  symlinkSync("../threebot.service", path.join(units, "default.target.wants", "threebot.service"));
+  writeFileSync(path.join(home, "t3-token"), "token\n");
   mkdirSync(path.join(units, "threebot.service.d"));
   writeFileSync(path.join(units, "threebot.service.d", "override.conf"), "[Service]\nNice=5\n");
-  // `enable --now kinbot.service` makes the link its Alias= asks for, the way systemd does; `disable` takes it away.
+  // The systemctl of the real one, as far as units go (checked offline with `--root`): `enable` links the unit into
+  // default.target.wants and makes the link its Alias= asks for, and when a real file already has the alias's name it fails
+  // ("File threebot.service already exists", rc 1) *after* making the wants link. `disable` takes the links away.
+  const failFlag = path.join(root, "fail-enable"); // while it exists, enabling the new unit fails outright: a rename that falls back
   writeFileSync(
     path.join(fakebin, "systemctl"),
     `#!/bin/sh
 echo "$@" >> "${calls}"
 U="${units}"
+W="$U/default.target.wants"
 case "$*" in
-  *"disable --now kinbot.service"*) rm -f "$U/threebot.service" ;;
-  *"enable --now kinbot.service"*) if grep -q '^Alias=threebot.service' "$U/kinbot.service"; then ln -sfn kinbot.service "$U/threebot.service"; fi ;;
+  *"disable --now kinbot.service"*) rm -f "$W/kinbot.service"; [ -L "$U/threebot.service" ] && rm -f "$U/threebot.service" ;;
+  *"disable --now threebot.service"*) rm -f "$W/threebot.service" ;;
+  *"enable --now threebot.service"*) mkdir -p "$W"; ln -sfn ../threebot.service "$W/threebot.service" ;;
+  *"enable --now kinbot.service"*)
+    [ -e "${failFlag}" ] && { echo "enable failed" >&2; exit 1; }
+    mkdir -p "$W"; ln -sfn ../kinbot.service "$W/kinbot.service"
+    if grep -q '^Alias=threebot.service' "$U/kinbot.service"; then
+      if [ -e "$U/threebot.service" ] && [ ! -L "$U/threebot.service" ]; then echo "File $U/threebot.service already exists" >&2; exit 1; fi
+      ln -sfn kinbot.service "$U/threebot.service"
+    fi ;;
 esac
 exit 0
 `,
@@ -99,10 +118,23 @@ exit 0
       return { code: e.code ?? 1, out: `${e.stdout ?? ""}${e.stderr ?? ""}` };
     }
   };
-  const files = () => readdirSync(units).toSorted();
+  const files = () =>
+    readdirSync(units)
+      .filter((name) => name !== "default.target.wants")
+      .toSorted();
+  /** The gateways a login would start: every unit file the wants folder reaches (a link to nothing starts nothing). */
+  const started = () => {
+    const wants = path.join(units, "default.target.wants");
+    const reached = existsSync(wants)
+      ? readdirSync(wants).flatMap((name) =>
+          existsSync(path.join(wants, name)) ? [realpathSync(path.join(wants, name))] : [],
+        )
+      : [];
+    return [...new Set(reached)].map((file) => path.basename(file)).toSorted();
+  };
   const regularUnits = () =>
     files().filter((name) => name.endsWith(".service") && lstatSync(path.join(units, name)).isFile());
-  return { root, home, units, calls, cli, files, regularUnits };
+  return { root, home, units, calls, cli, files, regularUnits, started, failFlag, port };
 }
 
 test(
@@ -178,3 +210,88 @@ test(
     assert.equal(readFileSync(path.join(w.home, "runtime-choice"), "utf8"), "node\n");
   },
 );
+
+// ---- `service install` and `up` while the old name is installed ----
+
+const OLD_ONLY = ["threebot.service"]; // what a login would start, and the only unit
+
+test(
+  "service install and up, with the rename falling back: nothing is written beside threebot.service, whatever the order",
+  linux,
+  async (t) => {
+    const w = await setup(t);
+    writeFileSync(w.failFlag, "x\n"); // enabling the new unit fails: the rename puts the old one back
+    const before = readFileSync(path.join(w.units, "threebot.service"), "utf8");
+    const state = () => ({ files: w.files(), regular: w.regularUnits(), started: w.started() });
+    const untouched = { files: ["threebot.service", "threebot.service.d"], regular: OLD_ONLY, started: OLD_ONLY };
+    assert.deepEqual(state(), untouched);
+
+    const install = await w.cli("service", "install");
+    assert.equal(install.code, 1, install.out);
+    assert.match(install.out, /nothing was written/);
+    assert.match(install.out, /service rename/);
+    assert.doesNotMatch(
+      install.out,
+      /service install/,
+      "and it doesn't tell anyone to run the command that just refused",
+    );
+    assert.deepEqual(state(), untouched);
+    assert.equal(readFileSync(path.join(w.units, "threebot.service"), "utf8"), before);
+
+    const up = await w.cli("up", "--port", String(w.port), "--t3-url", "http://127.0.0.1:1");
+    assert.equal(up.code, 1, up.out);
+    assert.match(up.out, /nothing was written/);
+    assert.doesNotMatch(up.out, /Installed the background service/);
+    assert.deepEqual(state(), untouched);
+
+    // The fall-back's own words: how to try again.
+    const renamed = JSON.parse(readFileSync(path.join(w.home, "runtime", "service-rename.json"), "utf8"));
+    assert.equal(renamed.status, "fell-back");
+    assert.match(renamed.note, /kinbot service rename/);
+    assert.doesNotMatch(renamed.note, /service install/);
+
+    // Once whatever failed is fixed, the same commands end with one unit.
+    rmSync(w.failFlag);
+    const again = await w.cli("service", "install");
+    assert.equal(again.code, 0, again.out);
+    assert.deepEqual(w.regularUnits(), ["kinbot.service"]);
+    assert.deepEqual(w.started(), ["kinbot.service"]);
+    assert.equal(lstatSync(path.join(w.units, "threebot.service")).isSymbolicLink(), true);
+  },
+);
+
+test(
+  "service install and up with the old name installed and the rename working end with exactly one unit",
+  linux,
+  async (t) => {
+    for (const command of [
+      ["service", "install"],
+      ["up", "--port", "PORT", "--t3-url", "http://127.0.0.1:1"],
+    ]) {
+      const w = await setup(t);
+      const result = await w.cli(...command.map((arg) => (arg === "PORT" ? String(w.port) : arg)));
+      assert.equal(result.code, 0, `${command[0]}: ${result.out}`);
+      assert.deepEqual(w.regularUnits(), ["kinbot.service"], command[0]);
+      assert.deepEqual(w.started(), ["kinbot.service"], `${command[0]}: one gateway starts at login`);
+      const unit = readFileSync(path.join(w.units, "kinbot.service"), "utf8");
+      assert.match(unit, /^Environment=OWNER_SECRET_SETTING=keepme$/m);
+      assert.match(unit, /^Alias=threebot\.service$/m);
+      assert.equal(
+        readFileSync(path.join(w.units, "kinbot.service.d", "override.conf"), "utf8"),
+        "[Service]\nNice=5\n",
+      );
+    }
+  },
+);
+
+test("a machine that was never Threebot's gets a unit with no trace of the old name", linux, async (t) => {
+  const w = await setup(t);
+  rmSync(path.join(w.units, "threebot.service"));
+  rmSync(path.join(w.units, "threebot.service.d"), { recursive: true });
+  rmSync(path.join(w.units, "default.target.wants", "threebot.service"));
+  const result = await w.cli("service", "install");
+  assert.equal(result.code, 0, result.out);
+  const unit = readFileSync(path.join(w.units, "kinbot.service"), "utf8");
+  assert.doesNotMatch(unit, /threebot/i);
+  assert.deepEqual(w.started(), ["kinbot.service"]);
+});

@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
+import { unknownT3Method } from './t3-methods.mts'; // fork (#190)
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
 import { seedDid } from './fork-fixture-did.mts'; // fork (#64): "What I did", a chat for each state of the board
@@ -122,17 +123,7 @@ export const FIXTURE_PAIRING_CODE = 'FIXTURE-PAIR-ONLY';
 /** fork (#71): the `routines` scenario's provider also lists a small model (the cheaper-model hint) and one the person hid in T3 (a delegate must not use it). */
 const ROUTINE_EXTRA_MODELS = [{ slug: 'fixture-small', name: 'Fixture Haiku' }, { slug: 'fixture-hidden', name: 'Fixture Hidden' }];
 
-/**
- * The `orchestration.*` methods the installed T3 Code (0.1.16-nightly.20261208, read from its app.asar) answers. A method that isn't in
- * this list doesn't exist there, so the fake refuses it as unknown (`orchestration.getShellSnapshot` is an internal service call, not an RPC:
- * a client that asks for it works only against this fake, and never against T3).
- */
-export const REAL_ORCHESTRATION_METHODS = new Set([
-  'dispatchCommand', 'forceStopThread', 'getArchivedShellSnapshot', 'getFullThreadDiff', 'getNativeChildWork', 'getOlderSettledThreads',
-  'getThreadFamily', 'getThreadLinkMetadata', 'getThreadProjection', 'getThreadTitles', 'getTurnDiff', 'getTurnItem', 'getWorkflowScript',
-  'getWorktreeThreadIds', 'launchThread', 'searchThread', 'searchThreadStream', 'searchThreads', 'stopWorkflow', 'subscribeCommandOutput',
-  'subscribePromptSuggestion', 'subscribeShell', 'subscribeThread',
-].map((name) => `orchestration.${name}`));
+export { REAL_ORCHESTRATION_METHODS } from './t3-methods.mts';
 
 export async function startFakeT3(root: string, port = 0, { scenario = 'basic', executor, environmentId = 'fixture-only', links, observeRequest, tokens = ['fixture-only', 'fixture-renewed'] }: {
   scenario?: string; executor?: { app: string; connection: string }; environmentId?: string; links?: FixtureLink[];
@@ -525,7 +516,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (message._tag === 'Eof') return ws.close();
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
-        if (typeof tag === 'string' && tag.startsWith('orchestration.') && !REAL_ORCHESTRATION_METHODS.has(tag)) return fail(ws, id, `Unknown RPC method: ${tag}`); // fork: only what the real T3 has
+        const refusal = unknownT3Method(tag); // fork: only what the real T3 has
+        if (refusal) return fail(ws, id, refusal);
         if (tag === 'orchestration.dispatchCommand') commands.push({ type: payload.type, threadId: payload.threadId, ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) }); // fork
         if (browserFx?.handle(tag, payload, { exit: (value) => exit(ws, id, value), fail: (message) => fail(ws, id, message), chunk: (value) => chunk(ws, id, value), hold: (close) => subs.set(id, { tag, close }) })) return; // fork: a Bot's browser tabs (#119)
         if (providerFx?.handle(tag, payload, { // fork: provider sign-in, install and refresh

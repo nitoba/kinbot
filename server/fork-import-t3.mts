@@ -14,6 +14,7 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { claudeInstances, upsert, withBinaryPath } from "./fork-isolation-control.mts";
 import { isInside, movedPath } from "./fork-import-home.mts";
+import { firstShellSnapshot } from "./t3-shell.mts";
 
 export type T3Project = {
   id: string;
@@ -63,30 +64,12 @@ type RpcClient = {
 
 type ShellSnapshot = { projects?: T3Project[]; threads?: T3Thread[]; archivedThreads?: T3Thread[] };
 
-/**
- * T3's shell as it is now: the first `snapshot` item of `orchestration.subscribeShell`, then the stream is cancelled. (There is no
- * `getShellSnapshot` RPC in T3 Code: checked against the method list and schemas in the installed app.asar.) Sent with no options, the
- * snapshot is complete: it leaves out idle subagents and older settled threads only when asked to (`omitIdleSubagents`,
- * `omitOlderSettled`), and it carries the archived threads as `archivedThreads`.
- */
-function liveShell(client: RpcClient, timeoutMs: number): Promise<ShellSnapshot> {
-  let stream: ReturnType<RpcClient["stream"]> | undefined;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  return new Promise<ShellSnapshot>((resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("T3 Code didn't send its shell snapshot in time.")), timeoutMs);
-    stream = client.stream("orchestration.subscribeShell", {}, (item) => {
-      if (item?.kind === "snapshot" && item.snapshot) resolve(item.snapshot as ShellSnapshot);
-    });
-    stream.done.then(() => reject(new Error("T3 Code ended the shell stream before its snapshot.")), reject);
-  }).finally(() => {
-    clearTimeout(timer);
-    try {
-      stream?.cancel();
-    } catch {
-      /* already over */
-    }
-  });
-}
+/** T3's shell as it is now, from `orchestration.subscribeShell` (see t3-shell.mts). */
+const liveShell = (client: RpcClient, timeoutMs: number) =>
+  firstShellSnapshot<ShellSnapshot>(
+    (payload, onItem) => client.stream("orchestration.subscribeShell", payload, onItem),
+    timeoutMs,
+  );
 
 const distinct = <T extends { id: string }>(rows: T[]): T[] => {
   const seen = new Set<string>();

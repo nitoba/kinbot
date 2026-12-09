@@ -7,6 +7,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import { createRooms } from "./rooms.mts";
 import { createRoomRoutes } from "./rooms-routes.mts";
 import type { RoomEngine } from "./room-turn.mts";
+import { realT3 } from "../scripts/t3-methods.mts";
 
 type FakeResponse = { status: number; body: unknown; headers: Record<string, string> };
 type FakeRequest = { method: string; headers: IncomingHttpHeaders; body: unknown };
@@ -37,6 +38,7 @@ const rpc = {
     return { ok: true };
   },
 };
+realT3(rpc);
 
 const engine = {
   isBusy: () => false,

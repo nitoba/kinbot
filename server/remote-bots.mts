@@ -7,10 +7,12 @@ import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import type { Machine } from "./machines.mts";
 import type { BotPatch } from "./main-bot.mts";
 import type { BotPlacement, BotPolicy } from "./bot-placement.mts";
+import { firstShellSnapshot } from "./t3-shell.mts";
 
 /** The part of the environment pool this needs (EnvironmentPool satisfies it). */
 export type RemotePool = {
   call: <T = unknown>(environmentId: string | null | undefined, tag: string, payload?: object, timeoutMs?: number) => Promise<T>;
+  stream: (environmentId: string | null | undefined, tag: string, payload: object, onItem: (item: any) => void) => Promise<{ done: Promise<unknown>; cancel: () => void }>;
   http?: <T = unknown>(environmentId: string | null | undefined, route: string, init?: RequestInit) => Promise<T>;
 };
 
@@ -93,10 +95,13 @@ export function threadChoices(threads: ShellThread[], projectId: string, workspa
     .map((thread) => ({ id: thread.id!, title: thread.title || "Untitled thread", updatedAt: thread.latestUserMessageAt ?? thread.updatedAt ?? null }));
 }
 
-/** A machine's projects and threads: the shell snapshot, or `/api/projects` from T3 Code without one. */
+/** A machine's projects and threads: its shell snapshot (`orchestration.subscribeShell`), or `/api/projects` from T3 Code without one. */
 async function machineShell(pool: RemotePool, environmentId: string, timeoutMs: number): Promise<{ projects: ShellProject[]; threads: ShellThread[] | null }> {
   try {
-    const snapshot = await pool.call<{ projects?: ShellProject[]; threads?: ShellThread[] } | null>(environmentId, "orchestration.getShellSnapshot", {}, timeoutMs);
+    const snapshot = await firstShellSnapshot<{ projects?: ShellProject[]; threads?: ShellThread[] }>(
+      (payload, onItem) => pool.stream(environmentId, "orchestration.subscribeShell", payload, onItem),
+      timeoutMs,
+    );
     if (snapshot && Array.isArray(snapshot.projects)) return { projects: snapshot.projects, threads: Array.isArray(snapshot.threads) ? snapshot.threads : null };
   } catch (error) {
     if (!pool.http) throw error;

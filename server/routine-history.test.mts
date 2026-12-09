@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
 import { createRoutineHistory, createRoutineHistoryRoutes } from './routine-history.mts';
+import { realT3 } from '../scripts/t3-methods.mts';
 const task = { id: 'task-1', projectId: 'project', threadId: 'thread', lastRunAt: '2026-10-31T12:00:00Z', lastRunStatus: 'succeeded', runCount: 12 };
 const projection = (status = 'completed') => ({ messages: [{ id: 'scheduled-task-message:task-1:123:manual', scheduledTaskId: 'task-1', text: 'PRIVATE PROMPT AND TOKEN' }], runs: [{ id: 'run-1', threadId: 'thread', userMessageId: 'scheduled-task-message:task-1:123:manual', requestedAt: '2026-10-31T12:00:00Z', startedAt: '2026-10-31T12:00:01Z', status }] });
 async function fixture(t: TestContext, options: { now?: () => string; limit?: number } = {}) { const root = await mkdtemp(join(tmpdir(), 'routine-history-test-')); t.after(() => rm(root, { recursive: true, force: true })); const file = join(root, 'history.json'); return { file, history: createRoutineHistory({ file, ...options }) }; }
@@ -54,10 +55,10 @@ test('concurrent writes merge, bound retention per task and keep skipped/failed/
 });
 test('gateway handler subscribes read-only, records linked executions and rejects invalid requests', async (t) => {
   const { file } = await fixture(t); const calls: string[] = []; const listeners = new Map<string, (event: unknown) => void>();
-  const client = {
+  const client = realT3({
     stream(tag: string, payload: unknown, onItem: (event: unknown) => void) { calls.push(tag); listeners.set(tag, onItem); queueMicrotask(() => onItem(tag === 'scheduledTasks.subscribe' ? { tasks: [task] } : { kind: 'snapshot', snapshot: { threads: [{ id: 'thread', projectId: 'project', updatedAt: 'now' }] } })); return { cancel() {}, done: new Promise(() => {}) }; },
     async call(tag: string) { calls.push(tag); assert.equal(tag, 'orchestration.getThreadProjection'); return projection(); },
-  };
+  });
   const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
   const server = http.createServer(async (req,res) => { if (!(await routes.handle(req,res,new URL(req.url!,'http://localhost')))) { res.writeHead(404); res.end(); } }); server.listen(0,'127.0.0.1'); await once(server,'listening');
   t.after(() => { routes.close(); server.closeAllConnections(); server.close(); });
@@ -75,7 +76,7 @@ test('a T3 disconnect with projection reads still queued does not throw from the
   process.on('unhandledRejection', onUnhandled); t.after(() => { process.off('unhandledRejection', onUnhandled); });
   const reads: (() => void)[] = []; let dropShell!: () => void;
   const threads = ['a', 'b', 'c'].map((id) => ({ id, projectId: 'project', updatedAt: 'now' }));
-  const client = {
+  const client = realT3({
     stream(tag: string, payload: unknown, onItem: (event: unknown) => void) {
       queueMicrotask(() => onItem(tag === 'scheduledTasks.subscribe' ? { tasks: [task] } : { kind: 'snapshot', snapshot: { threads } }));
       const done = tag === 'orchestration.subscribeShell' ? new Promise<void>((resolve) => { dropShell = resolve; }) : new Promise<void>(() => {});
@@ -83,7 +84,7 @@ test('a T3 disconnect with projection reads still queued does not throw from the
     },
     // Two reads run at once; the third waits in the queue.
     call() { return new Promise((resolve) => { reads.push(() => resolve(projection())); }); },
-  };
+  });
   const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
   t.after(() => routes.close());
   const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
@@ -100,7 +101,7 @@ test('a new-thread routine finds its conversation from the last dispatch, newest
   const newThreadTask = { id: 'task-new', projectId: 'project', threadId: null, lastRunAt: '2026-10-31T12:00:00Z', lastRunStatus: 'succeeded', runCount: 3 };
   const calls: string[] = [];
   const listeners = new Map<string, (event: unknown) => void>();
-  const client = {
+  const client = realT3({
     stream(tag: string, _payload: unknown, onItem: (event: unknown) => void) {
       calls.push(tag); listeners.set(tag, onItem);
       queueMicrotask(() => onItem(tag === 'scheduledTasks.subscribe' ? { tasks: [newThreadTask] } : {
@@ -123,7 +124,7 @@ test('a new-thread routine finds its conversation from the last dispatch, newest
       };
       return { messages: [{ id: 'manual', runId: 'manual-run', text: 'hello' }], runs: [{ id: 'manual-run', threadId: payload.threadId, userMessageId: 'manual', requestedAt: '2026-10-31T12:02:00Z', startedAt: '2026-10-31T12:02:01Z', status: 'completed' }] };
     },
-  };
+  });
   const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
   const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
@@ -144,7 +145,7 @@ test('persisted executions answer the latest thread per task without starting T3
   const { file, history } = await fixture(t);
   await history.consumeProjection(projection('completed'), new Set([task.id]));
   const calls: string[] = [];
-  const client = { stream(tag: string) { calls.push(tag); return { cancel() {}, done: new Promise(() => {}) }; }, async call() { calls.push('call'); return {}; } };
+  const client = realT3({ stream(tag: string) { calls.push(tag); return { cancel() {}, done: new Promise(() => {}) }; }, async call() { calls.push('call'); return {}; } });
   const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
   const server = http.createServer(async (req, res) => { if (!(await routes.handle(req, res, new URL(req.url!, 'http://localhost')))) { res.writeHead(404); res.end(); } });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');

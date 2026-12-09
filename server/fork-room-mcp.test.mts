@@ -9,6 +9,7 @@ import { createRoomDiscussions } from "./fork-room-discussions.mts";
 import { createRoomDiscussionFlow } from "./fork-room-routes.mts";
 import { answeringTurn, createRoomMcpTools, ROOM_TOOLS } from "./fork-room-mcp.mts";
 import { createRoomEngine, promptFor } from "./room-turn.mts";
+import { realT3 } from "../scripts/t3-methods.mts";
 
 const bots = ["alpha", "beta", "gamma"].map((slug) => ({
   slug,
@@ -40,6 +41,7 @@ async function setup(
       return { ok: true };
     },
   };
+  realT3(rpc);
   const engine = {
     isBusy: () => false,
     send: async (roomId: string, message: { text: string }) => {

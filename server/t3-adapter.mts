@@ -1,5 +1,6 @@
 // Typed boundary over T3Client: isolates T3 Code protocol details and capability detection.
 import type { T3Client } from "./t3rpc.mts";
+import { firstShellSnapshot } from "./t3-shell.mts";
 
 export type T3Capabilities = {
   freshContext: boolean;
@@ -141,8 +142,10 @@ export function createT3Adapter({
     return call<T3ThreadProjection | null>("orchestration.getThreadProjection", { threadId });
   }
 
+  /** The live shell (the first snapshot of `orchestration.subscribeShell`), or with `archived` the archived one. */
   async function getShellSnapshot(archived = false): Promise<T3ShellSnapshot> {
-    return (await call<T3ShellSnapshot>(archived ? "orchestration.getArchivedShellSnapshot" : "orchestration.getShellSnapshot", {})) ?? {};
+    if (archived) return (await call<T3ShellSnapshot>("orchestration.getArchivedShellSnapshot", {})) ?? {};
+    return firstShellSnapshot<T3ShellSnapshot>((payload, onItem) => stream("orchestration.subscribeShell", payload, onItem));
   }
 
   async function getUsageSummary(params: { sinceDay: string; untilDay: string; timeZone: string; provisional?: boolean }): Promise<{ buckets?: unknown } | null> {

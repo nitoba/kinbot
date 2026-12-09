@@ -8,6 +8,7 @@ import { createRoomEngine, crossMentions, linesFor, promptFor, speakersFor } fro
 import { createPushStore } from "./push.mts";
 import { generateVAPIDKeys } from "web-push";
 import { lastAttentionAt } from "../shared/fork-room-attention.mts"; // fork
+import { realT3 } from "../scripts/t3-methods.mts";
 
 const roster = [
   { slug: "alpha", name: "Alpha" },
@@ -26,7 +27,7 @@ function fakeRuntime() {
   const items = new Map<string, any[]>();
   let counter = 0;
   let wakes = 0;
-  return {
+  return realT3({
     dispatched,
     launches,
     runs,
@@ -110,7 +111,7 @@ function fakeRuntime() {
       const run = runs.get(threadId);
       if (run) Object.assign(run, { status: "waiting" });
     },
-  };
+  });
 }
 
 async function roomWith(settings: Record<string, unknown> = {}): Promise<{ room: Room; file: string; done: () => Promise<void> }> {

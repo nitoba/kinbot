@@ -10,8 +10,13 @@ func unbracketed(_ host: String) -> String {
 /// The gateway address from KINBOT_HOME/.env (default ~/.kinbot), the file `kinbot up` writes.
 func gatewayURL() -> URL {
     let environment = ProcessInfo.processInfo.environment
-    let home = environment["KINBOT_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
-        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".kinbot")
+    let userHome = FileManager.default.homeDirectoryForCurrentUser
+    // The data folder was ~/.threebot before the rename; until `kinbot` moves it, that is where the .env is. THREEBOT_HOME still works.
+    let defaultHome = FileManager.default.fileExists(atPath: userHome.appendingPathComponent(".kinbot").path)
+        || !FileManager.default.fileExists(atPath: userHome.appendingPathComponent(".threebot").path)
+        ? userHome.appendingPathComponent(".kinbot") : userHome.appendingPathComponent(".threebot")
+    let home = (environment["KINBOT_HOME"] ?? environment["THREEBOT_HOME"]).flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+        ?? defaultHome
     var settings: [String: String] = [:]
     let text = (try? String(contentsOf: home.appendingPathComponent(".env"), encoding: .utf8)) ?? ""
     for line in text.split(whereSeparator: \.isNewline) {

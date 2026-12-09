@@ -22,6 +22,9 @@ AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
 AppUpdatesURL={#MyAppURL}
 DefaultDirName={localappdata}\Programs\{#MyAppName}
+; fork: an install from before the rename lives in Programs\Threebot; always install into Programs\Kinbot (PrepareToInstall renames the old
+; folder first), or the launcher would look for its app in a folder this install isn't in.
+UsePreviousAppDir=no
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
@@ -45,6 +48,12 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; package left in server\node_modules) must not linger and shadow its replacement.
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
+; fork: what an install from before the rename left under the old names: the launcher, its icon and the shortcuts.
+Type: files; Name: "{app}\Threebot.exe"
+Type: files; Name: "{app}\threebot.ico"
+Type: files; Name: "{userprograms}\Threebot.lnk"
+Type: files; Name: "{userstartup}\Threebot.lnk"
+Type: files; Name: "{userdesktop}\Threebot.lnk"
 ; fork: the runtime folder is replaced whole, so an upgrade between a Node and a Bun build leaves only the
 ; new bundle's runtime (node.exe or bun.exe) and the launcher never finds the old one next to it.
 
@@ -77,6 +86,9 @@ begin
   Result := GetEnv('KINBOT_HOME');
   if Result = '' then
     Result := ExpandConstant('{%USERPROFILE}\.kinbot');
+  // fork: not moved yet (Kinbot.exe or the gateway does that on its next run): the gateway's pid is still under the old name.
+  if (GetEnv('KINBOT_HOME') = '') and (not DirExists(Result)) and DirExists(ExpandConstant('{%USERPROFILE}\.threebot')) then
+    Result := ExpandConstant('{%USERPROFILE}\.threebot');
 end;
 
 // The gateway runs node.exe (or bun.exe, in a Bun build) from {app}\runtime and holds the app's
@@ -104,8 +116,16 @@ begin
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  OldDir, NewDir: String;
 begin
   StopGateway();
+  // fork: an install from before the rename lives in Programs\Threebot. One rename moves it to Programs\Kinbot (the same
+  // folder, so nothing is copied); [InstallDelete] then clears the files it had under the old names.
+  OldDir := ExpandConstant('{localappdata}\Programs\Threebot');
+  NewDir := ExpandConstant('{localappdata}\Programs\{#MyAppName}');
+  if DirExists(OldDir) and (not DirExists(NewDir)) then
+    RenameFile(OldDir, NewDir);
   Result := '';
 end;
 

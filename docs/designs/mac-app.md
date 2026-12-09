@@ -50,7 +50,7 @@ or third-party dependencies.
 `macos/dist/Kinbot.app`. Launch the bundle through `open`, not its raw binary.
 Support `--build-only` and `--verify`; normal use builds and opens the app.
 Only stop this app's own process when rebuilding, never any Kinbot gateway.
-Give the bundle the identifier `tools.swk.kinbot` and an ad-hoc signature. Use the existing Kinbot icon. Ignore `macos/.build/` and
+Give the bundle the identifier `tools.kinbot.mac` and an ad-hoc signature. Use the existing Kinbot icon. Ignore `macos/.build/` and
 `macos/dist/`.
 
 

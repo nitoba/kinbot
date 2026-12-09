@@ -42,7 +42,7 @@ cat > "$APP_CONTENTS/Info.plist" <<'PLIST'
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>KinbotMac</string>
-  <key>CFBundleIdentifier</key><string>tools.swk.kinbot</string>
+  <key>CFBundleIdentifier</key><string>tools.kinbot.mac</string>
   <key>CFBundleName</key><string>Kinbot</string>
   <key>CFBundleDisplayName</key><string>Kinbot</string>
   <key>CFBundlePackageType</key><string>APPL</string>

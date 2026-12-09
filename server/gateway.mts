@@ -1529,12 +1529,15 @@ async function adoptionRefusal(dir: string) {
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!))); // fork
+  // fork (#84, L4): a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish; the rest refused stays out.
+  const unreadable = await Promise.all(projects.map((project, index) => refused[index] !== null && unreadableFolder(project.workspaceRoot!).then(Boolean, () => false)));
   const taken = (project: T3ProjectRow, index: number) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
-    || refused[index] !== null; // fork
-  return Promise.all(projects.filter((project, index) => !taken(project, index)).map(async (project) => ({
+    || (refused[index] !== null && !unreadable[index]); // fork
+  return Promise.all(projects.flatMap((project, index) => taken(project, index) ? [] : [{ project, blocked: unreadable[index] ? refused[index]! : undefined }]).map(async ({ project, blocked }) => ({
     id: project.id, title: project.title ?? path.basename(project.workspaceRoot!), workspaceRoot: project.workspaceRoot!,
     environmentId: LOCAL_ENVIRONMENT, archived: Boolean(project.archivedAt), exists: existsSync(project.workspaceRoot!),
-    git: await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
+    git: blocked ? false : await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
+    ...(blocked ? { blocked } : {}), // fork
   })));
 }
 type AdoptRequest = NewBot & { projectId?: unknown; threadId?: unknown; environmentId?: unknown };

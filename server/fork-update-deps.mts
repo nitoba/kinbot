@@ -6,6 +6,7 @@ import path from "node:path";
 import { backupDatabase, restoreDatabase } from "./fork-update-backup.mts";
 import { binary } from "./fork-binaries.mts";
 import { guiDomain, loadLaunchAgent } from "./fork-launchd.mts";
+import { launchdStatus } from "./fork-service-status.mts";
 import type { Readiness } from "./fork-readiness.mts";
 import type { GuardDeps, Probe } from "./fork-update-guard.mts";
 import { readT3Range } from "./fork-t3-compat.mts";
@@ -65,6 +66,9 @@ export function guardDeps({
   };
 }
 
+/** What `launchctl bootout` says of a job that isn't loaded. */
+const NOT_LOADED = /\b3: No such process|Could not find service/;
+
 /** The service stopped, started and restarted the way each platform does it; `stop` and `start` exist because a database is only replaced while nothing runs. */
 export function serviceControl(
   spec: ServiceSpec,
@@ -74,7 +78,13 @@ export function serviceControl(
     restart: () => restartService(spec, { platform, exec }),
     async stop() {
       if (platform === "linux") await exec(binary("systemctl"), ["--user", "stop", spec.unit]);
-      else if (platform === "darwin") await exec("launchctl", ["bootout", `${guiDomain()}/${spec.label}`]);
+      else if (platform === "darwin")
+        await exec("launchctl", ["bootout", `${guiDomain()}/${spec.label}`]).catch(async (error: unknown) => {
+          // fork (#85): a job that isn't loaded (an update whose restart failed, which is when people roll back) is already stopped.
+          if (NOT_LOADED.test(error instanceof Error ? error.message : String(error))) return;
+          const state = await launchdStatus({ label: spec.label, exec });
+          if (state.loaded || state.reason !== "not-loaded") throw error;
+        });
       else await stopWindowsGateway(spec, exec);
     },
     async start() {

@@ -2,17 +2,8 @@
 // real openssl certificates), what the CA Kinbot makes may and may not sign, and which folders are trusted to hold portless's secrets.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+
 import path from "node:path";
 import { after, test } from "node:test";
 import { X509Certificate } from "node:crypto";
@@ -24,6 +15,7 @@ import {
   readVerifiedCa,
   verifyCa,
 } from "./fork-portless-ca.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const BASE =
   "permitted;DNS:localhost,permitted;DNS:.localhost,permitted;IP:127.0.0.0/255.0.0.0,permitted;IP:0:0:0:0:0:0:0:1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
@@ -32,7 +24,7 @@ const hasOpenssl = spawnSync("/usr/bin/openssl", ["version"]).status === 0;
 const skip = !hasOpenssl && "no openssl";
 const roots: string[] = [];
 const temp = () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-ca-test-"));
+  const dir = testDir("kb-ca-test-");
   roots.push(dir);
   return dir;
 };

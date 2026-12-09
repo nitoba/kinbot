@@ -2,12 +2,13 @@
 // say when no name is set up, when it was asked not to be, and how they end. Nothing is installed, trusted or started.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { writeRecord } from "./fork-portless.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cli = path.join(here, "cli.mjs");
@@ -15,7 +16,7 @@ const roots: string[] = [];
 after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
 
 function kinbot(args: string[], env: Record<string, string> = {}, files: (home: string) => void = () => {}) {
-  const root = mkdtempSync(path.join(tmpdir(), "kb-address-cli-"));
+  const root = testDir("kb-address-cli-");
   roots.push(root);
   const home = path.join(root, ".threebot");
   spawnSync("mkdir", ["-p", home]);
@@ -57,7 +58,7 @@ test("address setup asked not to (KINBOT_ADDRESS=off, --no-address) changes noth
 });
 
 test("verify-copy checks the copy of portless against the pinned digest, rebuilds it when it differs, and ends quietly", () => {
-  const root = mkdtempSync(path.join(tmpdir(), "kb-verify-copy-"));
+  const root = testDir("kb-verify-copy-");
   roots.push(root);
   const run = () => {
     const home = path.join(root, ".threebot");

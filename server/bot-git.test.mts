@@ -35,15 +35,22 @@ test("ensureBotGitRepo initializes a Bot folder with a commit so T3 ThreadHandof
   }
 });
 
-// fork (#101 review): the reviewer's probe. Before the fix, the first commit took `.mcp.json` (with Executor's own token, before
+// (#101) The reviewer's probe. Before the fix, the first commit took `.mcp.json` (with Executor's own token, before
 // #101) and every handoff committed it again, so a T3 worktree checked it out and its history kept the token.
 test("a Bot's tool config never goes into its repository, and a repository that had it stops tracking it", async () => {
   const { execFileSync } = await import("node:child_process");
   const dir = await mkdtemp(path.join(tmpdir(), "bot-git-tools-"));
   const git = (...args: string[]) =>
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, encoding: "utf8" });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", ...args], {
+      cwd: dir,
+      encoding: "utf8",
+    });
   try {
-    const tools = { ".mcp.json": '{"mcpServers":{"executor":{"headers":{"Authorization":"Bearer TOKEN"}}}}\n', ".codex/config.toml": "x = 'TOKEN'\n", ".pi/mcp.json": "{}\n" };
+    const tools = {
+      ".mcp.json": '{"mcpServers":{"executor":{"headers":{"Authorization":"Bearer TOKEN"}}}}\n',
+      ".codex/config.toml": "x = 'TOKEN'\n",
+      ".pi/mcp.json": "{}\n",
+    };
     for (const [file, text] of Object.entries(tools)) {
       await mkdir(path.dirname(path.join(dir, file)), { recursive: true });
       await writeFile(path.join(dir, file), text);
@@ -56,7 +63,11 @@ test("a Bot's tool config never goes into its repository, and a repository that 
     assert.equal(await untrackToolFiles(dir), true);
     assert.equal(git("ls-files", ...Object.keys(tools)), "", "out of the index");
     assert.equal(git("ls-tree", "-r", "--name-only", "HEAD").includes(".mcp.json"), false, "out of the last commit");
-    assert.equal(await readFile(path.join(dir, ".mcp.json"), "utf8"), tools[".mcp.json"], "the file stays in the folder");
+    assert.equal(
+      await readFile(path.join(dir, ".mcp.json"), "utf8"),
+      tools[".mcp.json"],
+      "the file stays in the folder",
+    );
     assert.match(await readFile(path.join(dir, ".gitignore"), "utf8"), /^\/\.mcp\.json$/m);
     assert.equal(await untrackToolFiles(dir), false, "once");
     await writeFile(path.join(dir, ".mcp.json"), '{"changed":"TOKEN2"}\n');

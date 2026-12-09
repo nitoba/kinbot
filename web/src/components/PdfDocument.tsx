@@ -9,7 +9,17 @@ import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
  */
 const MAX_PAGE_CSS_WIDTH = 2400;
 
-export default function PdfDocument({ data, title, zoomPercent, onError }: { data: ArrayBuffer; title: string; zoomPercent: number; onError: (error: unknown) => void }) {
+export default function PdfDocument({
+  data,
+  title,
+  zoomPercent,
+  onError,
+}: {
+  data: ArrayBuffer;
+  title: string;
+  zoomPercent: number;
+  onError: (error: unknown) => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null);
   const [contentWidth, setContentWidth] = useState(0);
@@ -18,16 +28,27 @@ export default function PdfDocument({ data, title, zoomPercent, onError }: { dat
     let live = true;
     let destroy = () => {};
     // pdf.js is large; load it only when a PDF is opened.
-    import("pdfjs-dist/legacy/build/pdf.mjs").then(({ getDocument, GlobalWorkerOptions }) => {
-      if (!live) return;
-      GlobalWorkerOptions.workerSrc = workerUrl;
-      // pdf.js takes ownership of the buffer it's given; keep the caller's copy usable for retries.
-      const task = getDocument({ data: new Uint8Array(data.slice(0)), enableXfa: false });
-      // Destroying the loading task also frees the document and its worker.
-      destroy = () => { void task.destroy(); };
-      return task.promise.then((doc) => { if (live) setPdf(doc); });
-    }).catch((error: unknown) => { if (live) onError(error); });
-    return () => { live = false; destroy(); };
+    import("pdfjs-dist/legacy/build/pdf.mjs")
+      .then(({ getDocument, GlobalWorkerOptions }) => {
+        if (!live) return;
+        GlobalWorkerOptions.workerSrc = workerUrl;
+        // pdf.js takes ownership of the buffer it's given; keep the caller's copy usable for retries.
+        const task = getDocument({ data: new Uint8Array(data.slice(0)), enableXfa: false });
+        // Destroying the loading task also frees the document and its worker.
+        destroy = () => {
+          void task.destroy();
+        };
+        return task.promise.then((doc) => {
+          if (live) setPdf(doc);
+        });
+      })
+      .catch((error: unknown) => {
+        if (live) onError(error);
+      });
+    return () => {
+      live = false;
+      destroy();
+    };
   }, [data]);
 
   useEffect(() => {
@@ -63,10 +84,17 @@ export default function PdfDocument({ data, title, zoomPercent, onError }: { dat
         element.append(canvas);
         const task = page.render({ canvas, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] });
         tasks.push(task);
-        await task.promise.catch((error: unknown) => { if (live && (error as { name?: string })?.name !== "RenderingCancelledException") throw error; });
+        await task.promise.catch((error: unknown) => {
+          if (live && (error as { name?: string })?.name !== "RenderingCancelledException") throw error;
+        });
       }
-    })().catch((error: unknown) => { if (live) onError(error); });
-    return () => { live = false; tasks.forEach((task) => task.cancel()); };
+    })().catch((error: unknown) => {
+      if (live) onError(error);
+    });
+    return () => {
+      live = false;
+      tasks.forEach((task) => task.cancel());
+    };
   }, [pdf, contentWidth, zoomPercent, title]);
 
   return <div ref={host} className="pdf-document min-h-full px-[10px] py-4" data-pages={pdf?.numPages ?? undefined} />;

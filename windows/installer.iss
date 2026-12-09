@@ -45,7 +45,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; package left in server\node_modules) must not linger and shadow its replacement.
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
-; fork: the runtime folder is replaced whole, so an upgrade between a Node and a Bun build leaves only the
+; The runtime folder is replaced whole, so an upgrade between a Node and a Bun build leaves only the
 ; new bundle's runtime (node.exe or bun.exe) and the launcher never finds the old one next to it.
 
 [Files]
@@ -95,7 +95,7 @@ begin
   if StrToIntDef(Trim(String(Pid)), 0) > 0 then
   begin
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /FI "PID eq ' + Trim(String(Pid)) + '" /FI "IMAGENAME eq node.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
-    // fork: the same for a gateway on Bun. Installing a Bun build over a Node one (or back) must stop the
+    // The same for a gateway on Bun. Installing a Bun build over a Node one (or back) must stop the
     // old runtime, and each filter still only matches its own image name.
     Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /FI "PID eq ' + Trim(String(Pid)) + '" /FI "IMAGENAME eq bun.exe"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
   end;

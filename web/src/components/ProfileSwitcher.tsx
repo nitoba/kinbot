@@ -7,7 +7,11 @@ import { ProfileIcon, ProfileManager, profileDestination, type ProfilePane } fro
 
 const STARTUP_KEY = "kinbot.profile-picker-on-startup";
 function readStartup() {
-  try { return window.localStorage.getItem(STARTUP_KEY) === "true"; } catch { return false; }
+  try {
+    return window.localStorage.getItem(STARTUP_KEY) === "true";
+  } catch {
+    return false;
+  }
 }
 
 function statusDot(connection?: ProfileConnection) {
@@ -16,8 +20,14 @@ function statusDot(connection?: ProfileConnection) {
   const online = connection.status === "connected" && connection.gateway !== "unavailable";
   const color = online ? "bg-success" : offline ? "bg-danger" : "bg-attention";
   const label = online ? "Online" : offline ? "Offline" : "Attention needed";
-  return <span aria-label={label} title={label} data-status={online ? "online" : offline ? "offline" : "attention"}
-    className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-1 ring-elevated ${color}`} />;
+  return (
+    <span
+      aria-label={label}
+      title={label}
+      data-status={online ? "online" : offline ? "offline" : "attention"}
+      className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-1 ring-elevated ${color}`}
+    />
+  );
 }
 
 export function ProfileSwitcher() {
@@ -28,32 +38,45 @@ export function ProfileSwitcher() {
   const [launch] = useState(() => new URL(window.location.href));
   const [startup, setStartup] = useState(() => readStartup());
   // Settings → Beta → User profiles: the default profile answers null while it's off, so ask again when it changes.
-  const enabled = useApp(s => s.settings?.beta?.profiles === true);
+  const enabled = useApp((s) => s.settings?.beta?.profiles === true);
 
   useEffect(() => {
     const request = new AbortController();
-    void api.profiles(request.signal).then(result => {
-      if (!result || !Array.isArray(result.entries)) { setDirectory(null); setPane(null); return; }
-      setDirectory(result);
-      if (result.current !== "personal") return;
-      const url = new URL(location.href);
-      const mode = launch.searchParams.get("profiles");
-      if (mode === "manage" || mode === "add") setPane(mode);
-      else if (mode !== "switch" && startup && !sessionStorage.getItem(STARTUP_KEY)
-        && !launch.search && result.entries.filter(p => !p.archived).length > 1) setPane("pick");
-      sessionStorage.setItem(STARTUP_KEY, "true");
-      if (mode && url.searchParams.has("profiles")) {
-        url.searchParams.delete("profiles");
-        history.replaceState(history.state, "", url);
-      }
-    }).catch(() => {});
+    void api
+      .profiles(request.signal)
+      .then((result) => {
+        if (!result || !Array.isArray(result.entries)) {
+          setDirectory(null);
+          setPane(null);
+          return;
+        }
+        setDirectory(result);
+        if (result.current !== "personal") return;
+        const url = new URL(location.href);
+        const mode = launch.searchParams.get("profiles");
+        if (mode === "manage" || mode === "add") setPane(mode);
+        else if (
+          mode !== "switch" &&
+          startup &&
+          !sessionStorage.getItem(STARTUP_KEY) &&
+          !launch.search &&
+          result.entries.filter((p) => !p.archived).length > 1
+        )
+          setPane("pick");
+        sessionStorage.setItem(STARTUP_KEY, "true");
+        if (mode && url.searchParams.has("profiles")) {
+          url.searchParams.delete("profiles");
+          history.replaceState(history.state, "", url);
+        }
+      })
+      .catch(() => {});
     return () => request.abort();
     // The startup option takes effect when a new browser tab opens the default profile.
   }, [enabled]);
 
-  const current = directory?.entries.find(profile => profile.id === directory.current);
+  const current = directory?.entries.find((profile) => profile.id === directory.current);
   if (!directory || !current) return null;
-  const defaultProfile = directory.entries.find(profile => profile.id === "personal")!;
+  const defaultProfile = directory.entries.find((profile) => profile.id === "personal")!;
   const openManager = (mode: "manage" | "add") => {
     if (current.id === "personal") setPane(mode);
     else {
@@ -67,42 +90,76 @@ export function ProfileSwitcher() {
     localStorage.setItem(STARTUP_KEY, String(value));
   };
 
-  return <>
-    <RoundButton title={`Profiles · ${current.name}`} aria-label={`Switch profile, current profile ${current.name}`}
-      aria-haspopup="menu" aria-expanded={Boolean(menu)}
-      className="shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-      onClick={event => {
-        const { left, bottom } = event.currentTarget.getBoundingClientRect();
-        setMenu({ x: left, y: bottom + 5 });
-        void api.profiles().then(next => {
-          if (next && Array.isArray(next.entries)) setDirectory(next);
-          else { setDirectory(null); setMenu(null); }
-        }).catch(() => {});
-        void api.profileConnections().then(res => {
-          setConnections(res.connections ?? {});
-        }).catch(() => {});
-      }}>
-      <ProfileIcon profile={current} small />
-    </RoundButton>
-    {menu && <Menu {...menu} onClose={() => setMenu(null)} items={[
-      ...directory.entries.filter(profile => !profile.archived).map(profile => {
-        const connection = connections[profile.id];
-        const offline = connection && (connection.gateway === "unavailable" || connection.status === "offline");
-        return {
-          label: profile.name,
-          detail: profile.id === current.id ? "Current" : offline ? "Offline" : undefined,
-          icon: <span className="relative inline-flex items-center justify-center">
-            {profile.id === current.id ? <Check size={14} /> : <UserRound size={14} />}
-            {statusDot(connection)}
-          </span>,
-          disabled: profile.id === current.id,
-          onSelect: () => location.assign(profileDestination(profile)),
-        };
-      }),
-      "divider",
-      { label: "Add profile", icon: <Plus size={14} />, onSelect: () => openManager("add") },
-      { label: "Manage profiles", icon: <Settings2 size={14} />, onSelect: () => openManager("manage") },
-    ]} />}
-    {pane && <ProfileManager pane={pane} setPane={setPane} directory={directory} setDirectory={setDirectory} startup={startup} setStartup={toggleStartup} />}
-  </>;
+  return (
+    <>
+      <RoundButton
+        title={`Profiles · ${current.name}`}
+        aria-label={`Switch profile, current profile ${current.name}`}
+        aria-haspopup="menu"
+        aria-expanded={Boolean(menu)}
+        className="shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        onClick={(event) => {
+          const { left, bottom } = event.currentTarget.getBoundingClientRect();
+          setMenu({ x: left, y: bottom + 5 });
+          void api
+            .profiles()
+            .then((next) => {
+              if (next && Array.isArray(next.entries)) setDirectory(next);
+              else {
+                setDirectory(null);
+                setMenu(null);
+              }
+            })
+            .catch(() => {});
+          void api
+            .profileConnections()
+            .then((res) => {
+              setConnections(res.connections ?? {});
+            })
+            .catch(() => {});
+        }}
+      >
+        <ProfileIcon profile={current} small />
+      </RoundButton>
+      {menu && (
+        <Menu
+          {...menu}
+          onClose={() => setMenu(null)}
+          items={[
+            ...directory.entries
+              .filter((profile) => !profile.archived)
+              .map((profile) => {
+                const connection = connections[profile.id];
+                const offline = connection && (connection.gateway === "unavailable" || connection.status === "offline");
+                return {
+                  label: profile.name,
+                  detail: profile.id === current.id ? "Current" : offline ? "Offline" : undefined,
+                  icon: (
+                    <span className="relative inline-flex items-center justify-center">
+                      {profile.id === current.id ? <Check size={14} /> : <UserRound size={14} />}
+                      {statusDot(connection)}
+                    </span>
+                  ),
+                  disabled: profile.id === current.id,
+                  onSelect: () => location.assign(profileDestination(profile)),
+                };
+              }),
+            "divider",
+            { label: "Add profile", icon: <Plus size={14} />, onSelect: () => openManager("add") },
+            { label: "Manage profiles", icon: <Settings2 size={14} />, onSelect: () => openManager("manage") },
+          ]}
+        />
+      )}
+      {pane && (
+        <ProfileManager
+          pane={pane}
+          setPane={setPane}
+          directory={directory}
+          setDirectory={setDirectory}
+          startup={startup}
+          setStartup={toggleStartup}
+        />
+      )}
+    </>
+  );
 }

@@ -1,0 +1,1339 @@
+// Keeps a bot's agent away from Kinbot's own secrets (docs/design/ISOLATION.md).
+// Two layers, both written by the gateway:
+//   1. An OS wrapper (Linux, bubblewrap) around the `claude` binary T3 launches: the whole filesystem as it is, but
+//      Kinbot's secrets are hidden and the files that would let a bot undo the wrapper are read-only.
+//   2. Claude Code's own sandbox, switched on in each bot's `.claude/settings.local.json` while the switch is on, and
+//      taken out again, exactly, when it goes off.
+// `isolationPlan` is the one list both layers read; nothing else in the codebase names a path to hide.
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import {
+  accessSync,
+  chmodSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
+import fs from "node:fs/promises";
+import { homedir } from "node:os";
+import path from "node:path";
+import type { HiddenGroupId } from "../shared/access-view.mts";
+import { keysRootOf } from "./app-keys.mts";
+import { findBinary } from "./binaries.mts";
+import { GUARDED_T3_TOOLS } from "./isolation-guard.mts";
+import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./owner-memory.mts";
+import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
+
+export const WRAPPER_NAME = "kinbot-claude";
+export const GUARD_NAME = "kinbot-t3-guard.mts";
+/** What a bot's session reads as the owner's `~/.claude/settings.json` while the wrapper runs it (#111): nothing of theirs. */
+export const BOT_SETTINGS_NAME = "kinbot-bot-settings.json";
+/**
+ * (#116) The git worktrees of the bots' repositories the gateway knows of, one folder a line (`writeBotWorktrees`). A
+ * session that starts in one is a bot's. In the bin folder, which a bot's session can't write: the worktree's own `.git` file is
+ * the bot's to rewrite, so it can't be what decides.
+ */
+export const BOT_WORKTREES_NAME = "kinbot-bot-worktrees";
+
+/** The folder the user's tools keep their settings in: `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
+export function configHome(env: NodeJS.ProcessEnv = process.env, home: string = homedir()) {
+  const xdg = env.XDG_CONFIG_HOME;
+  return xdg && path.isAbsolute(xdg) ? xdg : path.join(home, ".config");
+}
+
+export type IsolationPaths = {
+  /** The user's home folder. */
+  home: string;
+  /** Kinbot's data folder (KINBOT_HOME), where the vault and the tokens live. */
+  kinbotHome: string;
+  /** The folder that holds the bots and the `.botapp` data folder. */
+  botsRoot: string;
+  vaultFile: string;
+  vaultKeyFile: string;
+  /** The T3 token file the gateway reads, when it isn't `<kinbotHome>/t3-token`. */
+  t3TokenFile?: string;
+  /** T3's `userdata` folder. */
+  t3Userdata?: string;
+  /** The per-user runtime folder (`/run/user/<uid>`), where the session bus sockets are. */
+  runtimeDir?: string;
+  /** Claude's own folder, `~/.claude`. */
+  claudeDir?: string;
+  /** `$XDG_CONFIG_HOME` or `~/.config`, where the user's tools keep their settings (`configHome`). */
+  configDir?: string;
+  /** The runtime that runs the T3 tool guard (`GUARD_NAME`): locked, or a bot could swap it for one that allows all. */
+  runtime?: string;
+  /** The projects bots were made from, outside `botsRoot`: each one's `.claude` is locked like another bot's. */
+  adoptedProjects?: string[];
+  /** The owner's ai-memory data folders (`ownerMemoryDirs`), hidden in a bot's session. Defaults to the usual places under `home`. */
+  ownerMemoryDirs?: string[];
+};
+
+export type IsolationPlan = {
+  /** Files that read as empty (`/dev/null` bound over them): Kinbot's keys and tokens, and the sockets that start a process outside the wrapper. */
+  hideFiles: string[];
+  /** Folders that read as empty. */
+  hideDirs: string[];
+  /** Folders whose regular files (not their subfolders) read as empty: T3's secret store keeps `files/` for the bots. */
+  hideChildFiles: string[];
+  /** Read-only files. A file held read-only stays so only until something outside renames a new one over it. */
+  readOnlyFiles: string[];
+  /**
+   * Read-only folders: robust, a rename inside them from outside does not undo the mount. What a link directly inside
+   * one points to is read-only too.
+   */
+  readOnlyDirs: string[];
+  /** Folders made writable again inside a read-only one. */
+  writableDirs: string[];
+  /**
+   * Files another tool keeps the user's MCP servers in, which start outside Claude's sandbox (and in the user's own tool): the
+   * wrapper leaves `~/.claude.json` writable (Claude rewrites it all the time), but a bot's tools may not write it; the same for
+   * Cursor's `~/.cursor/mcp.json`. `~/.codex` is a read-only folder in the wrapper; Claude Desktop's file is under `~/.config`.
+   */
+  toolLockedFiles: string[];
+  /**
+   * Folders of app data (`~/.config`): in each app folder that looks like a Chromium or Electron profile, the cookies
+   * and site storage read as empty when the wrapper starts (`APP_PROFILE_STORES`).
+   */
+  appDataDirs: string[];
+  /**
+   * Paths as the gateway reads them (KINBOT_HOME, the keys' folder), not resolved: the wrapper refuses to start when a
+   * part of one is a link (or not a folder) in a folder the user can write, which a bot could swap for its own.
+   */
+  noSwappableLinks: string[];
+  /**
+   * Hidden files the gateway or the CLI read, as they read them: the wrapper hides one by binding `/dev/null` over what
+   * it points to, so a link among them, in a folder a bot writes, is not held itself and a bot could swap it for a file
+   * of its own (`.env` with `BOT_PASSWORD`). The wrapper refuses to start while one is a link there.
+   */
+  noLinkFiles: string[];
+  /**
+   * What the gateway always keeps. The wrapper refuses to start when one is gone or became a link: a folder renamed
+   * away (by a bot before this check existed, or by anything outside) would take the files it hides with it.
+   */
+  required: string[];
+  /**
+   * The folder that holds the bots: the wrapper makes each bot's `.mcp.json` in it read-only (`BOT_LOCKED_FILES`), and
+   * every other bot's `.claude` folder (its hooks and its hardening).
+   */
+  botsRoot: string;
+  /**
+   * `<botsRoot>/.botapp`, the one folder in `botsRoot` besides its own that a bot's session reads and writes (the shared
+   * memory, the app's own files). Every other folder in `botsRoot` is another bot's, and is not there for a bot's session.
+   */
+  appDir: string;
+  /** The projects bots were made from: every one's `.claude` but the session's own is read-only, as in `botsRoot`. */
+  adoptedProjects: string[];
+  /**
+   * Folders that read as empty only in a session that runs in a bot's folder (under `botsRoot`): the owner's ai-memory store
+   * and its master token (#111). The owner's own Claude sessions go through the same wrapper and keep them.
+   */
+  botHideDirs: string[];
+  /**
+   * (#101) Files and folders a bot's tools may not read, whatever the privacy option (the `Read` rules and
+   * Claude's `denyRead`): T3's database and its logs keep every thread's transcript, and a transcript holds what a session printed,
+   * a bot's token among it (measured: per-bot bearers sat there from a thread that had read a bot's `.mcp.json`); T3's provider
+   * homes and browser captures, and Codex's own folder (its sessions), hold copies of other threads. The wrapper hides them whole
+   * (`botEmptyDirs`). The owner's own sessions keep them.
+   */
+  botHideFiles: string[];
+  botPrivateDirs: string[];
+  /**
+   * Kinbot's own database (`kinbot.db`, with its WAL and journal files; the rooms are in it) and what it keeps that
+   * isn't a bot's: `logs/` and the bots taken to the trash. They read as empty in a bot's session (the wrapper) and its tools may
+   * not read them (the `Read` rules and Claude's `denyRead`). The owner's sessions keep them.
+   */
+  botDataFiles: string[];
+  botDataDirs: string[];
+  /**
+   * (#101) Folders that read as empty, whole, in a bot's session: a file SQLite makes or renames in later
+   * stays out too (a `/dev/null` bound over `statev2.sqlite-wal` was undone when SQLite made the file again). T3's `userdata` and
+   * Codex's folder; `botKeepDirs` are put back inside them.
+   */
+  botEmptyDirs: string[];
+  /** (#101) What a bot's session needs back inside `botEmptyDirs`: T3's attachments (it writes there) and the
+   *  files `request_secret` leaves it (read-only). */
+  botKeepDirs: { dir: string; writable: boolean }[];
+  /**
+   * (#101) Claude's transcripts of every session, `~/.claude/projects`: in a bot's session only the folder of
+   * the one it starts in (Claude's name for its working folder) is there.
+   */
+  botTranscripts: string;
+  /**
+   * The owner's `~/.claude/settings.json` and what a bot's session reads in its place (`BOT_SETTINGS_NAME`, `{}`): their hooks
+   * (ai-memory's capture among them) never run for a bot, while the bot's own settings, the T3 tool guard included, still do.
+   */
+  userSettings: string;
+  botUserSettings: string;
+  /** (#116) The known worktrees of the bots' repositories (`BOT_WORKTREES_NAME`). */
+  botWorktrees: string;
+  /** (#116) Where a listed worktree may be: T3's worktrees folder (`~/.t3/worktrees`) and the bots' one. */
+  botWorktreeRoots: string[];
+  /** (#116) The user's home folder, which no listed worktree may hold. */
+  home: string;
+  /**
+   * (#67) Everything a bot's session can't read, sorted into the groups the Access tab shows, by `hiddenGroups`. Derived from
+   * the lists above, so a path added to one of them lands in a group by itself (a test checks that every one does).
+   */
+  hiddenGroups: HiddenGroup[];
+};
+
+export type { HiddenGroupId };
+/** `botFolderOnly`: the wrapper hides these only in a session that starts in a bot's folder under `botsRoot`, not in a project a bot was made from. */
+export type HiddenGroup = { id: HiddenGroupId; paths: string[]; botFolderOnly?: true };
+
+/**
+ * Files in a bot's folder that start a process outside Claude's sandbox when the next session opens: a stdio server in
+ * `.mcp.json` runs as the user, beside Claude, and reaches Kinbot's API on the loopback. Only the gateway writes them.
+ */
+export const BOT_LOCKED_FILES = [".mcp.json"];
+/** (#101) The other files in a bot's folder that hold its bearer: no other bot reads them. */
+export const BOT_SECRET_FILES = [".codex/config.toml", ".pi/mcp.json"];
+/** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
+export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
+
+const SHELL_FILES = [
+  ".bashrc",
+  ".bash_profile",
+  ".bash_login",
+  ".bash_logout",
+  ".profile",
+  ".zshrc",
+  ".zshenv",
+  ".zprofile",
+  ".zlogin",
+];
+
+/**
+ * The paths the wrapper hides or locks, and the paths Claude's sandbox denies. Plain strings: the wrapper tests for
+ * each one when it runs, so a file made later (the vault key of a fresh install) is still covered once it exists.
+ */
+export function isolationPlan(p: IsolationPaths): IsolationPlan {
+  const secrets = path.dirname(p.vaultKeyFile);
+  // KINBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
+  const secretDirs = [...new Set([secrets, p.kinbotHome])];
+  const appDir = path.join(p.botsRoot, ".botapp");
+  const claudeDir = p.claudeDir ?? path.join(p.home, ".claude");
+  const configDir = p.configDir ?? path.join(p.home, ".config");
+  // Every install's keys, always in `~/.config` (made read-only below with the tools' config folder): nothing in it can
+  // be swapped from inside.
+  const keysRoot = keysRootOf(p.home);
+  const userdata = p.t3Userdata ?? path.join(p.home, ".t3", "userdata");
+  const kinbotFiles = [
+    p.vaultFile,
+    p.vaultKeyFile,
+    ...[
+      ".bot-mcp-token",
+      ".env",
+      "t3-token",
+      "executor-cloud-token",
+      "transcription.json",
+      "router.json", // (#125) a copy left beside the vault key by hand is hidden too (the real one is in the keys' folder, hidden whole)
+      "voice-service.json", // (#75) The transcription service's sealed setup, the same
+      "profiles.json",
+      "personal-profile.json",
+    ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
+    ...(p.t3TokenFile ? [p.t3TokenFile] : []),
+  ];
+  const hideFiles = [
+    ...kinbotFiles,
+    // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
+    // it takes to point T3 back at the real `claude`.
+    ...["server-owner.sqlite", "server-owner.sqlite-wal", "server-owner.sqlite-shm", "server-owner.sqlite-journal"].map(
+      (name) => path.join(userdata, name),
+    ),
+    // The user bus starts units outside the wrapper (`systemd-run --user`), so a bot that reaches it leaves.
+    ...(p.runtimeDir ? [path.join(p.runtimeDir, "bus")] : []),
+  ];
+  const browsers = browserProfiles(p.home, configDir);
+  const hideDirs = [
+    ...browsers,
+    ...["bot-secrets", "profiles"].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
+    path.join(appDir, "machines"),
+    // The database copies an update takes: they hold everything the database does, and a bot has no use for them. `runtime/` is
+    // read-only for it, so it can't write them; reading them is a thing it needn't do either.
+    path.join(p.kinbotHome, "runtime", "backups"),
+    // Whole, not file by file: the gateway renames new keys in and makes them while sessions run.
+    keysRoot,
+    // (#112) Kinbot's own ai-memory, its data and its root token. The bots reach their memory through the gateway's tools.
+    path.join(p.kinbotHome, "memory"),
+    // (#88) portless's state folder holds the CA's private key (a copy of it signs a certificate for any name the CA may sign)
+    // and the routes of the proxy that serves kinbot.localhost: a bot that could rewrite those could answer for that name.
+    path.join(p.home, ".portless"),
+    path.join(userdata, "clerk"),
+    path.join(userdata, "relay-clients"),
+    ...(p.runtimeDir ? [path.join(p.runtimeDir, "systemd")] : []),
+  ];
+  // `secrets/files` stays as it is: it is where `request_secret` leaves what the user typed, for the bot to read.
+  const hideChildFiles = [path.join(userdata, "secrets")];
+  const local = path.join(p.home, ".local");
+  // Whole folders, not the files in them: a file that isn't there yet can't be made in a read-only folder, and a link
+  // in it (`~/.config/fish` into a dotfiles repo) can't be swapped. The wrapper also locks what each link in these
+  // folders points to.
+  const readOnlyDirs = [
+    path.join(p.kinbotHome, "bin"),
+    path.join(p.kinbotHome, "runtime"),
+    // (#120) The skills store's cache: the folder its worker starts in (a `bunfig.toml` there would run code outside the
+    // sandbox), the audits and the commits it trusts, the copies it shows, and what it recorded for each bot. Only the gateway writes it.
+    path.join(p.kinbotHome, "skills-cache"),
+    userdata,
+    // T3 runs this CLI (`T3CODE_CLI_PATH`) outside the wrapper.
+    path.join(p.home, ".t3", "bin"),
+    ...["hooks", "skills", "agents", "commands", "plugins"].map((name) => path.join(claudeDir, name)),
+    // Shell and session start-up (fish, systemd user units, autostart, environment.d) and every other tool's config.
+    ...new Set([configDir, path.dirname(path.dirname(keysRoot))]),
+    // On PATH ahead of the system, and `~/.local/bin/claude` is a link into `~/.local/share/claude/versions`.
+    path.join(local, "bin"),
+    path.join(local, "share", "claude"),
+    path.join(local, "share", "systemd"),
+    // (#88) The copy of portless the proxy's service runs, at every login: a bot must not be able to change it.
+    path.join(local, "share", "kinbot"),
+    // Codex runs outside the wrapper and reads its config, hooks and AGENTS.md from here.
+    path.join(p.home, ".codex"),
+    // (#120) Codex, Pi and OpenCode read the owner's skills from here, and a skill is text the agent obeys. The skills store
+    // installs into each bot's own folder, never here, so a bot has no reason to write to it.
+    path.join(p.home, ".agents"),
+  ];
+  const readOnlyFiles = [
+    path.join(p.kinbotHome, "bin", WRAPPER_NAME),
+    // (#88) See READ_ONLY_PLACEHOLDERS.
+    path.join(p.kinbotHome, "bunfig.toml"),
+    path.join(claudeDir, "settings.json"),
+    // Every Claude session the user starts reads it.
+    path.join(claudeDir, "CLAUDE.md"),
+    ...SHELL_FILES.map((name) => path.join(p.home, name)),
+    path.join(p.home, ".ssh", "authorized_keys"),
+    ...(p.runtime ? [p.runtime] : []),
+  ];
+  // Bots write the files they hand to T3 here (t3_attachment_prepare_upload).
+  const writableDirs = [path.join(userdata, "attachments")];
+  // The gateway makes these when it starts (the keys' folder too); the vault key is made on first use, so it isn't here.
+  const required = [p.kinbotHome, secrets, p.botsRoot, appDir, keysRoot, userdata];
+  const botHideDirs = p.ownerMemoryDirs ?? ownerMemoryDirs(p.home, {});
+  const botHideFiles = ["statev2.sqlite", "state.sqlite"].flatMap((db) =>
+    ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(userdata, db + suffix)),
+  );
+  const botPrivateDirs = [
+    ...["logs", "providers", "browser-artifacts"].map((name) => path.join(userdata, name)),
+    path.join(p.home, ".codex"),
+  ];
+  const botEmptyDirs = [userdata, path.join(p.home, ".codex")];
+  const botDataFiles = ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(appDir, `kinbot.db${suffix}`));
+  const botDataDirs = [path.join(p.kinbotHome, "logs"), path.join(appDir, "trash")];
+  const botTranscripts = path.join(claudeDir, "projects");
+  return {
+    hideFiles,
+    hideDirs,
+    hideChildFiles,
+    readOnlyFiles,
+    readOnlyDirs,
+    writableDirs,
+    // (#102) Cursor reads ~/.cursor/mcp.json for every project, so a server a bot wrote there would start in the user's own Cursor.
+    toolLockedFiles: [path.join(p.home, ".claude.json"), path.join(p.home, ".cursor", "mcp.json")],
+    appDataDirs: [configDir],
+    noSwappableLinks: [p.kinbotHome, keysRoot],
+    noLinkFiles: [...new Set(kinbotFiles.map((file) => path.resolve(file)))],
+    required,
+    botsRoot: p.botsRoot,
+    appDir,
+    adoptedProjects: p.adoptedProjects ?? [],
+    botHideDirs,
+    botHideFiles,
+    botPrivateDirs,
+    botDataFiles,
+    botDataDirs,
+    botEmptyDirs,
+    botKeepDirs: [
+      { dir: path.join(userdata, "attachments"), writable: true },
+      { dir: path.join(userdata, "secrets", "files"), writable: false },
+    ],
+    botTranscripts,
+    userSettings: path.join(claudeDir, "settings.json"),
+    botUserSettings: path.join(p.kinbotHome, "bin", BOT_SETTINGS_NAME),
+    botWorktrees: path.join(p.kinbotHome, "bin", BOT_WORKTREES_NAME),
+    botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
+    home: p.home,
+    hiddenGroups: hiddenGroups({
+      home: p.home,
+      userdata,
+      browsers,
+      botsRoot: p.botsRoot,
+      runtimeDir: p.runtimeDir,
+      files: [...hideFiles, ...botHideFiles, ...botDataFiles],
+      dirs: [
+        ...hideDirs,
+        ...hideChildFiles,
+        ...botHideDirs,
+        ...botPrivateDirs,
+        ...botDataDirs,
+        ...botEmptyDirs,
+        botTranscripts,
+      ],
+      ownerMemory: botHideDirs,
+      data: [...botDataFiles, ...botDataDirs],
+      transcripts: botTranscripts,
+    }),
+  };
+}
+
+const within = (root: string, file: string) => file === root || file.startsWith(root + path.sep);
+
+/**
+ * (#67) The paths a bot's session can't read, in the groups the Access tab names. A path goes to the first group that claims
+ * it; one nothing claims is Kinbot's own (its keys, tokens and settings), which is most of them. The other bots' folders are one
+ * pattern (`<botsRoot>/*`): the wrapper leaves only the session's own bot in `botsRoot`.
+ */
+function hiddenGroups({
+  home,
+  userdata,
+  browsers,
+  botsRoot,
+  runtimeDir,
+  files,
+  dirs,
+  ownerMemory,
+  data,
+  transcripts,
+}: {
+  home: string;
+  transcripts: string;
+  userdata: string;
+  browsers: string[];
+  botsRoot: string;
+  runtimeDir?: string;
+  files: string[];
+  dirs: string[];
+  ownerMemory: string[];
+  data: string[];
+}): HiddenGroup[] {
+  const codex = path.join(home, ".codex");
+  const groupOf = (file: string): HiddenGroupId => {
+    if (data.includes(file)) return "kinbot-data";
+    if (browsers.some((root) => within(root, file))) return "browsers";
+    if (ownerMemory.some((root) => within(root, file))) return "owner-memory";
+    if (within(codex, file) || within(transcripts, file)) return "history";
+    if (within(userdata, file)) return "t3-data";
+    if (runtimeDir && within(runtimeDir, file)) return "session";
+    return "kinbot-keys";
+  };
+  const groups = new Map<HiddenGroupId, string[]>();
+  for (const file of new Set([...files, ...dirs])) {
+    const id = groupOf(file);
+    groups.set(id, [...(groups.get(id) ?? []), file]);
+  }
+  // a bot's session sees none of the other bots' folders (the wrapper makes `botsRoot` an empty folder and puts back its own
+  // and `.botapp`), not just their tokens and Git history.
+  groups.set("other-bots", [path.join(botsRoot, "*")]);
+  const ORDER: HiddenGroupId[] = [
+    "kinbot-keys",
+    "t3-data",
+    "other-bots",
+    "kinbot-data",
+    "browsers",
+    "history",
+    "owner-memory",
+    "session",
+  ];
+  return ORDER.flatMap((id): HiddenGroup[] =>
+    groups.has(id)
+      ? [{ id, paths: groups.get(id)!, ...(id === "other-bots" ? { botFolderOnly: true as const } : {}) }]
+      : [],
+  );
+}
+
+const isInside = (parent: string, child: string) => child.startsWith(parent + path.sep);
+
+/**
+ * (#116) a folder the wrapper may count as a bot's worktree. The list is the switch between the owner's
+ * session and a bot's: a bot that had `$HOME` put on it (a `gitdir` it wrote in its `.git/worktrees`) would have every session of
+ * the owner's run as a bot's, their memory and hooks gone. So only a folder inside `botWorktreeRoots`, never one of them, and never
+ * one that holds the home folder, the bots' folder or a project a bot was made from. Paths resolved through their links.
+ */
+export function botWorktreeAllowed(plan: IsolationPlan, dir: string): boolean {
+  if (!path.isAbsolute(dir) || /[\r\n]/.test(dir)) return false;
+  const at = canonicalPath(dir);
+  if (!plan.botWorktreeRoots.some((root) => isInside(canonicalPath(root), at))) return false;
+  const held = [plan.home, plan.botsRoot, ...plan.adoptedProjects].map((folder) => canonicalPath(folder));
+  return !held.some((folder) => folder === at || isInside(at, folder));
+}
+
+/**
+ * (#116) Writes the worktrees of the bots' repositories the gateway knows of for the wrapper (`BOT_WORKTREES_NAME`),
+ * resolved, one a line: the worktree, a tab, and the bot's folder (#101 review: so a session there keeps its own bot's files and
+ * not its siblings'). A path with a tab or a line break in it is left out (the wrapper reads lines), and so is a worktree
+ * `botWorktreeAllowed` refuses or a bot's folder that isn't one in the bots' folder: one from an older list too.
+ */
+const listable = (dir: string) => path.isAbsolute(dir) && !/[\t\r\n]/.test(dir);
+export async function writeBotWorktrees(plan: IsolationPlan, worktrees: Map<string, string>): Promise<string[]> {
+  const lines = [
+    ...new Set(
+      [...worktrees]
+        .map(([worktree, bot]) => [canonicalPath(worktree), canonicalPath(bot)])
+        .filter(
+          ([worktree, bot]) =>
+            listable(worktree!) && listable(bot!) && path.dirname(bot!) === canonicalPath(plan.botsRoot),
+        )
+        .filter(([worktree]) => botWorktreeAllowed(plan, worktree!))
+        .map(([worktree, bot]) => `${worktree}\t${bot}`),
+    ),
+  ].toSorted();
+  await fs.mkdir(path.dirname(plan.botWorktrees), { recursive: true });
+  await replaceFile(plan.botWorktrees, lines.map((line) => line + "\n").join(""), 0o644);
+  return lines;
+}
+
+/**
+ * The usual browser profile folders: Kinbot's session cookie (and every other site's) is in them while the browser is
+ * signed in. Native, Flatpak and Snap installs. Any other Chromium or Electron app in `~/.config` loses its cookies and
+ * site storage too (`APP_PROFILE_STORES`); a Firefox-style browser not named here, or a profile kept elsewhere, stays
+ * readable.
+ */
+function browserProfiles(home: string, configDir: string): string[] {
+  return [
+    ...[".mozilla", ".librewolf", ".waterfox", ".floorp", ".zen"].map((name) => path.join(home, name)),
+    ...[
+      "google-chrome",
+      "google-chrome-beta",
+      "google-chrome-unstable",
+      "chromium",
+      "BraveSoftware",
+      "microsoft-edge",
+      "microsoft-edge-beta",
+      "microsoft-edge-dev",
+      "vivaldi",
+      "opera",
+      "thorium",
+      "net.imput.helium",
+    ].map((name) => path.join(configDir, name)),
+    ...[
+      "org.mozilla.firefox",
+      "io.gitlab.librewolf-community",
+      "one.ablaze.floorp",
+      "app.zen_browser.zen",
+      "com.google.Chrome",
+      "org.chromium.Chromium",
+      "io.github.ungoogled_software.ungoogled_chromium",
+      "com.brave.Browser",
+      "com.microsoft.Edge",
+      "com.vivaldi.Vivaldi",
+      "com.opera.Opera",
+    ].map((id) => path.join(home, ".var", "app", id)),
+    ...["firefox", "chromium", "brave"].map((name) => path.join(home, "snap", name)),
+  ];
+}
+
+// ---- the wrapper ----------------------------------------------------------------------------------------------
+
+/** What marks an app folder as a Chromium or Electron profile: its `Local State`, or its cookie store. */
+const APP_PROFILE_MARKS = ["Local State", "Cookies", "Network/Cookies", "Partitions"];
+/** In such a folder, what holds cookies and sites' stored tokens: files read as empty, folders as empty folders. */
+export const APP_PROFILE_STORES = {
+  files: ["Cookies", "Cookies-journal"],
+  dirs: ["Network", "Partitions", "Local Storage", "Session Storage", "IndexedDB", "Default", "Profile *"],
+};
+
+const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** The path with every link in it resolved; a part that isn't there yet is kept as written. */
+export function canonicalPath(file: string): string {
+  const rest: string[] = [];
+  let dir = path.resolve(file);
+  for (;;) {
+    try {
+      return path.join(realpathSync(dir), ...rest.toReversed());
+    } catch {
+      if (dir === path.dirname(dir)) return path.resolve(file);
+      rest.push(path.basename(dir));
+      dir = path.dirname(dir);
+    }
+  }
+}
+
+const real = (list: string[]) => list.map(canonicalPath);
+
+/** Every name in a folder, for a shell `for`: `.[!.]*` alone misses `..x`, so `..?*` takes those. */
+const every = (dir: string) => `"${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*`;
+
+const canWrite = (dir: string) => {
+  try {
+    accessSync(dir, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The folders above `targets` that something could rename: those whose own folder is writable. The wrapper binds each
+ * onto itself, which makes it a mount point inside the sandbox, and a mount point can't be renamed (EBUSY). Without
+ * that, `mv .botapp .botapp.old` moves the hidden file out from under its mount. Shallowest first: a bind covers what
+ * was mounted below it before, so the parents go in before anything inside them.
+ */
+export function parentsToPin(targets: string[], writable: (dir: string) => boolean = canWrite): string[] {
+  const found = new Set<string>();
+  for (const target of targets)
+    for (let dir = path.dirname(target); dir !== path.dirname(dir); dir = path.dirname(dir))
+      if (writable(path.dirname(dir))) found.add(dir);
+  return [...found].toSorted((a, b) => a.split(path.sep).length - b.split(path.sep).length || a.localeCompare(b));
+}
+
+/**
+ * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
+ * stdio pass untouched. A shell function can't change the caller's `$@`, so each step is one line that puts its flags
+ * in front of what is already there; the lines run last step first, which leaves the flags in plan order (a later
+ * mount wins over an earlier one). Paths are resolved when the wrapper is written (`canonicalPath`) and again when it
+ * runs, since bubblewrap can't mount onto a link.
+ */
+export function renderWrapper({
+  bwrap,
+  claude,
+  plan,
+  writable,
+}: {
+  bwrap: string;
+  claude: string;
+  plan: IsolationPlan;
+  writable?: (dir: string) => boolean;
+}): string {
+  const c: IsolationPlan = {
+    hideFiles: real(plan.hideFiles),
+    hideDirs: real(plan.hideDirs),
+    hideChildFiles: real(plan.hideChildFiles),
+    readOnlyFiles: real(plan.readOnlyFiles),
+    readOnlyDirs: real(plan.readOnlyDirs),
+    writableDirs: real(plan.writableDirs),
+    toolLockedFiles: real(plan.toolLockedFiles),
+    appDataDirs: real(plan.appDataDirs),
+    noSwappableLinks: plan.noSwappableLinks.map((file) => path.resolve(file)),
+    noLinkFiles: plan.noLinkFiles.map((file) => path.resolve(file)),
+    required: real(plan.required),
+    botsRoot: canonicalPath(plan.botsRoot),
+    appDir: canonicalPath(plan.appDir),
+    adoptedProjects: real(plan.adoptedProjects),
+    botHideDirs: real(plan.botHideDirs),
+    botHideFiles: real(plan.botHideFiles),
+    botPrivateDirs: real(plan.botPrivateDirs),
+    botDataFiles: real(plan.botDataFiles),
+    botDataDirs: real(plan.botDataDirs),
+    botEmptyDirs: real(plan.botEmptyDirs),
+    botKeepDirs: plan.botKeepDirs.map((keep) => ({ ...keep, dir: canonicalPath(keep.dir) })),
+    botTranscripts: canonicalPath(plan.botTranscripts),
+    userSettings: canonicalPath(plan.userSettings),
+    botUserSettings: canonicalPath(plan.botUserSettings),
+    botWorktrees: canonicalPath(plan.botWorktrees),
+    botWorktreeRoots: real(plan.botWorktreeRoots),
+    home: canonicalPath(plan.home),
+    hiddenGroups: plan.hiddenGroups, // (#67) For the Access tab; the wrapper doesn't read it
+  };
+  const TARGET = "\0target";
+  const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
+    ...c.readOnlyDirs.map((target) => ({ target, test: "-d" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...c.readOnlyFiles.map((target) => ({ target, test: "-e" as const, flags: ["--ro-bind", TARGET, TARGET] })),
+    ...c.writableDirs.map((target) => ({ target, test: "-d" as const, flags: ["--bind", TARGET, TARGET] })),
+    ...c.hideFiles.map((target) => ({ target, test: "-e" as const, flags: ["--dev-bind", "/dev/null", TARGET] })),
+    ...c.hideDirs.map((target) => ({ target, test: "-d" as const, flags: ["--tmpfs", TARGET] })),
+  ];
+  const pinned = parentsToPin(
+    [
+      ...steps.map((step) => step.target),
+      ...c.hideChildFiles,
+      ...c.required,
+      ...c.botHideDirs,
+      ...c.botDataFiles,
+      ...c.botDataDirs,
+      ...c.botEmptyDirs,
+      c.botTranscripts,
+    ],
+    writable,
+  );
+  const pins = pinned.map(
+    (dir) =>
+      `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; [ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`,
+  );
+  // A link in a locked folder still writes through to its target (`~/.config/fish` into a dotfiles repo, a tool in
+  // `~/.local/bin` into its install). Its target is locked too, unless it would take the whole home or the root.
+  const linked = c.readOnlyDirs.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -e "$t" ] && [ "$t" != / ] && case "$HOME/" in "$t"/*) ;; *) set -- --ro-bind "$t" "$t" "$@" ;; esac; done`,
+  );
+  // Each bot's `.mcp.json`, and the one where Claude starts (an adopted bot's project), and every other bot's `.claude`
+  // (hooks run outside Claude's sandbox; its hardening is there) and `.agents` (the skills Codex, Pi and OpenCode of that bot
+  // read, made when a bot has none, so one can't be planted first; the whole folder, since a folder holding a mount can still be
+  // renamed away and remade): read-only, the bot's folder held in place (bound once,
+  // before them) so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
+  // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
+  const botFiles = [
+    // in a bot's session (`k`, set by `botOnly`, which runs first) `botsRoot` is an empty folder with two things put
+    // back in it: the bot's own folder (writable) and `.botapp` (read-only: it holds what the gateway trusts, the registry of bots
+    // made from projects and the settings among it, so a bot must write none of it). In a session of a bot made from a project (`q`)
+    // only `.botapp` is made read-only (the other bots' folders are the owner's to see there). The other bots' folders aren't there (nor are the ones made after the session
+    // started), and nothing can be made in `botsRoot` itself (it is remounted read-only once both are in): a helper bot is made by
+    // the gateway (`bot_create`), never by a bot writing a folder here. Each flag goes in front of the ones before it, so the
+    // order they end in is: the empty folder, `.botapp`, the bot's folder, then read-only. The bot's own folder is held in place, so
+    // it can't be renamed away and remade, with its `.mcp.json` locked in it.
+    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && { for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; [ -n "$k" ] && [ "$b" != "$o" ] && continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; f="$b"/.agents; [ "$b" != "$w" ] && [ ! -L "$f" ] && { [ -d "$f" ] || mkdir "$f" 2>/dev/null; } && [ -d "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done; if [ -n "$k" ]; then set -- --remount-ro "$d" "$@"; a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && set -- --ro-bind "$a" "$a" "$@"; [ -d "$o" ] && [ ! -L "$o" ] && set -- --bind "$o" "$o" "$@"; set -- --tmpfs "$d" "$@"; elif [ -n "$q" ]; then a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && set -- --ro-bind "$a" "$a" "$@"; fi; }`,
+    ...BOT_LOCKED_FILES.map(
+      (name) => `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+    ),
+    // A bot made from a project keeps its `.claude` (hooks, hardening) in the project, outside the bots' folder.
+    ...c.adoptedProjects.map(
+      (dir) =>
+        `w=$(readlink -f -- "$PWD"); b=$(readlink -f -- ${quote(dir)}) && [ "$b" != "$w" ] && f="$b"/.claude && [ -d "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"; f="$b"/.agents; [ -n "$b" ] && [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+    ),
+  ];
+  // Chromium and Electron apps keep cookies (often unencrypted for Electron) and sites' tokens in their app folder.
+  const inAppFolder = (names: string[]) =>
+    names.map((name) => `"$a"/${name.endsWith(" *") ? `${quote(name.slice(0, -1))}*` : quote(name)}`).join(" ");
+  const appProfiles = c.appDataDirs.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for a in "$d"/*/; do a=\${a%/}; [ -d "$a" ] && [ ! -L "$a" ] || continue; { ${APP_PROFILE_MARKS.map((mark) => `[ -e "$a"/${quote(mark)} ]`).join(" || ")}; } || continue; for f in ${inAppFolder(APP_PROFILE_STORES.files)}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done; for f in ${inAppFolder(APP_PROFILE_STORES.dirs)}; do [ -d "$f" ] && [ ! -L "$f" ] && set -- --tmpfs "$f" "$@"; done; done`,
+  );
+  const children = c.hideChildFiles.map(
+    (dir) =>
+      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
+  );
+  const step = ({ target, test, flags }: (typeof steps)[number]) => {
+    const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
+    return `p=$(readlink -f -- ${quote(target)}) && [ ${test} "$p" ] && set -- ${words} "$@"`;
+  };
+  // (#111, #116) In a bot's session, the owner's ai-memory store is hidden and their Claude settings read as `{}`, so their
+  // hooks don't run. A bot's session is one that starts in its folder under the bots' one, or in a git worktree of that
+  // folder's repository (T3 puts those under `~/.t3/worktrees`). A worktree is known by the list the gateway keeps where no bot
+  // writes (`BOT_WORKTREES_NAME`), and, for one made since the gateway last looked, by its `.git` file pointing into
+  // `<bots>/<bot>/.git/worktrees` (a hint only: the bot can rewrite that file, never the list). The hint makes it a bot's session
+  // and nothing more (#169 review): the bot's folder is the one the list names, never one a `.git` file does, or a bot could point its
+  // worktree at a sibling's folder and have it mounted writable; until the list has the worktree (up to 45 s) the session has no bot folder.
+  // Last, so these mounts go over the read-only ones of the same paths.
+  // (#116) T3's worktrees are read-only in a bot's session but for its own (`v`, found below), and the
+  // `.mcp.json` where it starts is locked again over that: a bot can't rewrite another worktree's `.git` to claim it as its own.
+  const worktreeLock = [
+    `[ -n "$v" ] && f="$PWD"/${quote(BOT_LOCKED_FILES[0]!)} && [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@";`,
+    ...c.botWorktreeRoots
+      .filter((root) => root !== c.botsRoot)
+      .map(
+        (root) =>
+          `p=$(readlink -f -- ${quote(root)}) && [ -d "$p" ] && { case "$v/" in "$p"/?*/) set -- --bind "$v" "$v" "$@" ;; esac; set -- --ro-bind "$p" "$p" "$@"; };`,
+      ),
+  ].join(" ");
+  // `o` is the bot the session is (#101 review): its own files stay, its siblings' tool config and `.git` read as empty (`botFiles`).
+  // (#101) Whole folders a bot's session sees empty (`botEmptyDirs`), what it needs put back after them
+  // (`botKeepDirs`; each `set --` goes in front, so what runs first mounts last), and Claude's transcripts but its own: the folder
+  // Claude names after where it starts (every character but a letter or digit made `-`), made first so it can be bound. A name over
+  // 200 characters is one Claude shortens with a hash: that session gets none, and starts its transcript over each time.
+  const emptied = [
+    ...c.botKeepDirs.map(
+      ({ dir, writable: rw }) =>
+        `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- ${rw ? "--bind" : "--ro-bind"} "$p" "$p" "$@";`,
+    ),
+    ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
+    `p=$(readlink -f -- ${quote(c.botTranscripts)}) && [ -d "$p" ] && { e=$(printf %s "$w" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9]/-/g'); if [ \${#e} -le 200 ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
+  ].join(" ");
+  // Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), hidden in a bot's session and in one of a
+  // bot made from a project. A file that isn't there is left alone.
+  const dataHides = [
+    ...c.botDataFiles.map(
+      (file) => `p=$(readlink -f -- ${quote(file)}) && [ -e "$p" ] && set -- --dev-bind /dev/null "$p" "$@";`,
+    ),
+    ...c.botDataDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
+  ].join(" ");
+  // A session that starts in a project a bot was made from (and isn't in the bots' folder): the owner's own sessions start there too,
+  // so only what no session of theirs needs is held back.
+  const projectSession = c.adoptedProjects
+    .map((dir) => `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 ;; esac;`)
+    .join(" ");
+  const inBot = [
+    `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
+    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) k=1; o=$n; v=$m ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
+    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
+  ].join("; ");
+  const botOnly = [
+    `k=; o=; v=; q=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$k$q" ] && { ${dataHides} }; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+  ];
+  const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
+  const lines = [
+    ...pins,
+    ...botFiles,
+    ...steps.slice(0, readOnly).map(step),
+    ...linked,
+    // After `~/.config` goes read-only, before the browsers' whole folders are hidden over them.
+    ...appProfiles,
+    ...steps.slice(readOnly).map(step),
+    ...children,
+    ...botOnly,
+  ].toReversed();
+  // Each part of these paths, from the root down: a link (or a file) in a folder the user can write is one a bot could
+  // swap, which would hand the gateway a KINBOT_HOME or a keys' folder of the bot's own after its next start.
+  const parts = new Map<string, string>();
+  for (const file of c.noSwappableLinks)
+    for (let dir = file; dir !== path.dirname(dir); dir = path.dirname(dir)) parts.set(dir, path.dirname(dir));
+  const swappable = [...parts]
+    .toSorted(([a], [b]) => a.length - b.length)
+    .map(
+      ([dir, parent]) =>
+        `{ [ -L ${quote(dir)} ] || { [ -e ${quote(dir)} ] && [ ! -d ${quote(dir)} ]; }; } && [ -w ${quote(parent)} ] && fail ${quote(`${dir} is a link (or not a folder) a bot could swap. Make it a real folder, or turn off "Isolate bots from Kinbot's secrets" in Settings (or \`kinbot isolation off\`).`)}`,
+    );
+  const links = c.noLinkFiles.map(
+    (file) =>
+      `[ -L ${quote(file)} ] && [ -w ${quote(path.dirname(file))} ] && fail ${quote(linkedSecretMessage(file))}`,
+  );
+  const checks = c.required.map(
+    (file) =>
+      `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+  );
+  return `#!/bin/sh
+# Written by Kinbot (server/isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
+# Runs Claude Code inside bubblewrap: the filesystem as it is, except what Kinbot hides or locks (docs/design/ISOLATION.md).
+BWRAP=${quote(bwrap)}
+CLAUDE=${quote(claude)}
+fail() { echo "kinbot-claude: $1" >&2; exit 126; }
+[ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
+[ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
+command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
+${swappable.join("\n")}
+${links.join("\n")}
+${checks.join("\n")}
+"$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
+  || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
+set -- -- "$CLAUDE" "$@"
+${lines.join("\n")}
+set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 "$@"
+exec "$BWRAP" "$@"
+`;
+}
+
+const linkedSecretMessage = (file: string) =>
+  `${file} is a link, and a bot could swap it for a file of its own. Replace the link with the file it points to, or turn off "Isolate bots from Kinbot's secrets" (\`kinbot isolation off\`).`;
+
+/** A hidden file the gateway reads that is a link a bot could swap (`noLinkFiles`), as a sentence, or null. */
+export function linkedSecret(plan: IsolationPlan, writable: (dir: string) => boolean = canWrite): string | null {
+  for (const file of plan.noLinkFiles) {
+    let link = false;
+    try {
+      link = lstatSync(file).isSymbolicLink();
+    } catch {}
+    if (link && writable(path.dirname(file))) return linkedSecretMessage(file);
+  }
+  return null;
+}
+
+/**
+ * What a hidden file holds when the gateway makes it, read by its reader as "nothing set". The wrapper hides only what
+ * exists, so one that isn't there yet would be the bot's to make (a `profiles.json` naming a gateway of its own).
+ */
+const HIDDEN_PLACEHOLDERS: Record<string, string> = {
+  ".env": "# Kinbot settings (docs/self-hosting.md)\n",
+  "profiles.json": "[]\n",
+  "personal-profile.json": '{"name":"Personal"}\n',
+};
+
+/**
+ * (#88) Bun reads `bunfig.toml` from the folder it runs in, and its `preload` runs code before the program does. The gateway's
+ * service runs in KINBOT_HOME, so a `bunfig.toml` a bot wrote there would run outside the wrapper at the next start. An empty one
+ * is made first and the wrapper makes it read-only: it exists, so a bot has nothing to create, and it can't be written.
+ */
+const READ_ONLY_PLACEHOLDERS: Record<string, string> = {
+  "bunfig.toml":
+    "# Kinbot: Bun reads this file from the folder the gateway runs in. Kept empty and read-only for bots.\n",
+};
+
+/**
+ * Makes each hidden file and folder the gateway reads that a bot could otherwise create first: before the switch goes
+ * on, and when the gateway starts with it on, so every wrapped session finds them there and hides them. Never replaces
+ * what is there, a link included.
+ */
+export async function makeHiddenPaths(p: IsolationPaths) {
+  const dirs = [
+    path.join(p.kinbotHome, "profiles"),
+    path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
+    path.join(p.kinbotHome, "memory"), // (#112) Kinbot's own ai-memory, so a bot can't make it first
+    // (#85) The guarded update's database copies, hidden only if the folder exists when a session starts (`hideDirs`).
+    path.join(p.kinbotHome, "runtime", "backups", "update"),
+    // (#88) The wrapper hides or locks a folder only if it exists when a session starts, so these are made first. A bot that
+    // could make `~/.portless` itself would plant the CA that Kinbot's setup then trusts, and one that could make
+    // `~/.local/share/kinbot` would plant the program the proxy's service runs. Always the literal paths, as the plan names them.
+    path.join(p.home, ".portless"),
+    path.join(p.home, ".local", "share", "kinbot"),
+  ];
+  for (const dir of dirs) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  // (#120) `~/.agents` is read-only in the wrapper only where it exists; an absent one a bot made first would be a global skills folder of its own.
+  await fs.mkdir(path.join(p.home, ".agents"), { recursive: true });
+  // (#120) The skills store's cache is read-only in the wrapper only where it exists, so it is made before a bot can make it.
+  await fs.mkdir(path.join(p.kinbotHome, "skills-cache"), { recursive: true });
+  // Its worker clones into `skills-cache/tmp`, never the shared `/tmp`, where a bot could rewrite a clone mid-install.
+  await fs.mkdir(path.join(p.kinbotHome, "skills-cache", "tmp"), { recursive: true, mode: 0o700 });
+  for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
+    await createFileOnce(path.join(p.kinbotHome, name), text, 0o600);
+  // (#88) read-only, not hidden (see READ_ONLY_PLACEHOLDERS).
+  for (const [name, text] of Object.entries(READ_ONLY_PLACEHOLDERS))
+    await createFileOnce(path.join(p.kinbotHome, name), text, 0o644);
+}
+
+/**
+ * The first `bwrap` on `searchPath`, then /usr/bin, that no bot can change: the wrapper runs it on every session, so one
+ * in a PATH folder a bot writes (`~/.bun/bin`) would be the bot's sandbox (`findBinary`, strict).
+ */
+export function findBwrap(searchPath: string = process.env.PATH ?? ""): string | null {
+  return findBinary("bwrap", { pathEnv: searchPath, strict: true });
+}
+
+export type BwrapStatus = { ok: true; bwrap: string } | { ok: false; reason: string };
+const BWRAP_HELP =
+  "Install bubblewrap (Fedora: `sudo dnf install bubblewrap`, Debian and Ubuntu: `sudo apt install bubblewrap`, " +
+  "Arch: `sudo pacman -S bubblewrap`). Where it is installed but cannot start (`bwrap: setting up uid map: " +
+  "Permission denied`), unprivileged user namespaces are off: Ubuntu 24.04 needs " +
+  "`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.";
+
+/** Whether this machine can run the wrapper: Linux, `bwrap` there, and it starts with the wrapper's own flags. */
+export function bwrapStatus(platform: NodeJS.Platform = process.platform, searchPath?: string): BwrapStatus {
+  if (platform !== "linux") return { ok: false, reason: "The wrapper needs bubblewrap, which is Linux only." };
+  const bwrap = findBwrap(searchPath);
+  if (!bwrap) return { ok: false, reason: `bwrap is not installed. ${BWRAP_HELP}` };
+  let run: ReturnType<typeof spawnSync>;
+  try {
+    run = spawnSync(
+      bwrap,
+      ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--", "true"],
+      { encoding: "utf8" },
+    );
+  } catch (error) {
+    // A process that may not start another one (Node's permission model) can't run the wrapper either.
+    return { ok: false, reason: `${bwrap} could not be started (${(error as Error).message}).` };
+  }
+  if (run.status === 0) return { ok: true, bwrap };
+  const said = String(run.stderr || run.error?.message || `exit ${run.status}`).trim();
+  return { ok: false, reason: `${bwrap} cannot start a sandbox (${said}). ${BWRAP_HELP}` };
+}
+
+/**
+ * The `claude` T3 would launch, as an absolute path that survives updates: the binary path set in T3 if any, else the
+ * first `claude` on PATH or in the usual folders. The link is kept (never the versioned folder it points into).
+ */
+export function resolveClaude({
+  configured,
+  searchPath = process.env.PATH ?? "",
+  home,
+}: {
+  configured?: string | null;
+  searchPath?: string;
+  home: string;
+}): string | null {
+  if (configured && path.isAbsolute(configured) && existsSync(configured)) return configured;
+  const dirs = [
+    ...searchPath.split(path.delimiter),
+    path.join(home, ".local", "bin"),
+    "/usr/local/bin",
+    "/opt/homebrew/bin",
+    "/usr/bin",
+  ];
+  for (const dir of dirs) {
+    const candidate = path.join(dir, "claude");
+    if (dir && path.isAbsolute(dir) && existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+/** The wrapper for one T3 instance: `kinbot-claude` for the default one, `kinbot-claude-<id>` for each other (`<id>+<hash>` when the id had to be cleaned up). */
+export function wrapperName(instanceId: string): string {
+  if (instanceId === "claudeAgent") return WRAPPER_NAME;
+  const safe = instanceId.replaceAll(/[^\w.-]/g, "_");
+  if (safe === instanceId) return `${WRAPPER_NAME}-${safe}`;
+  // `+` never survives the cleanup, so an id that needed it can't name the wrapper of one that didn't (`a b`, `a_b`).
+  return `${WRAPPER_NAME}-${safe}+${createHash("sha256").update(instanceId).digest("hex").slice(0, 12)}`;
+}
+
+/** Writes a wrapper atomically (mode 0755) and returns its path. */
+export function installWrapper({
+  binDir,
+  script,
+  name = WRAPPER_NAME,
+}: {
+  binDir: string;
+  script: string;
+  name?: string;
+}): string {
+  mkdirSync(binDir, { recursive: true });
+  const target = path.join(binDir, name);
+  // The wrapper refuses a bot's session without it.
+  replaceFileSync(path.join(binDir, BOT_SETTINGS_NAME), "{}\n", 0o644);
+  replaceFileSync(target, script, 0o755);
+  chmodSync(target, 0o755);
+  return target;
+}
+
+/** Copies the T3 tool guard next to the wrapper, where bots can't change it. */
+export function installGuard(binDir: string): string {
+  mkdirSync(binDir, { recursive: true });
+  const target = path.join(binDir, GUARD_NAME);
+  replaceFileSync(target, readFileSync(new URL("./isolation-guard.mts", import.meta.url)));
+  return target;
+}
+
+/** The hook command that runs the guard. Anything but a clean exit refuses the call: Claude lets a call through when a hook fails any other way. */
+export const guardCommand = (runtime: string, kinbotHome: string) =>
+  `${quote(runtime)} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))} || exit 2`;
+
+// ---- Claude's own sandbox -------------------------------------------------------------------------------------
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json => !!value && typeof value === "object" && !Array.isArray(value);
+/** Lists hold strings and, for hooks, objects: an entry is the same when it reads the same. */
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
+const isEmpty = (value: unknown) =>
+  Array.isArray(value) ? value.length === 0 : isRecord(value) && Object.keys(value).length === 0;
+
+/** A path in Claude's permission rules: `//` and then the path from the filesystem root, as the rules spell an absolute one. */
+export const ruleAbsolute = (file: string) => {
+  const slashed = file.replaceAll("\\", "/");
+  return slashed.startsWith("/") ? `/${slashed}` : `//${slashed}`;
+};
+
+export type HardeningOptions = {
+  plan: IsolationPlan;
+  botDir: string;
+  /** Folders a sandboxed command may write besides the bot's own: none, from the gateway (#169). */
+  allowWrite?: string[];
+  /** The hook command for the guarded T3 tools (`guardCommand`); without it they are denied outright. */
+  guard?: string;
+  /**
+   * Whether Claude runs a sandboxed Bash command without asking (`sandbox.autoAllowBashIfSandboxed`). A bot with a Never rule on
+   * commands needs it off: a command Claude allows by itself never reaches T3's approval, so the gateway would never see it.
+   */
+  autoAllowBash?: boolean;
+  /**
+   * Isolation is off: only what keeps the owner's ai-memory out of the bot (#111), none of the sandbox. With no wrapper to take
+   * the owner's settings away, every file hook is off (`disableAllHooks`): Kinbot puts none in while isolation is off, and T3's
+   * own hooks are SDK callbacks, which that setting leaves running.
+   */
+  privacyOnly?: boolean;
+  /**
+   * (#111) Whether the owner's ai-memory is kept out (`memoryDenied`, the store denied to Read). False for a bot made from a
+   * project: the owner's own sessions there read the same file, and keep their memory.
+   */
+  privacy?: boolean;
+};
+
+/** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
+type Slot = { had: boolean; before?: unknown };
+
+/**
+ * Exactly what Kinbot put in one bot's `.claude/settings.local.json`, so turning isolation off takes that out and
+ * nothing else. Keys are dotted paths (`sandbox.filesystem.denyRead`). The gateway keeps it outside the bot's folder.
+ */
+export type HardeningRecord = {
+  /** Kinbot made the file, so it goes once nothing else is left in it. */
+  createdFile: boolean;
+  /** The settings Kinbot set, with what the user had there. */
+  values: Record<string, Slot & { value: unknown }>;
+  /** The entries Kinbot added to each list; an entry the user already had is not here. */
+  added: Record<string, unknown[]>;
+  /** The objects and lists Kinbot made where there was none (or something else), with what was there. */
+  made: Record<string, Slot>;
+};
+
+/**
+ * The hardening as data: Claude's sandbox on with no way out of it, and the secrets and the bot's own settings denied
+ * to its tools. Network is left as Claude has it (open through its proxy). The folder the bot works in sits inside
+ * KINBOT_HOME unless BOTS_ROOT is set, so the secrets are denied by path rather than the whole data folder, which
+ * would take the bot's own files with it.
+ */
+/**
+ * T3's tools that make another agent act or change what runs outside this sandbox: start, message, move or reconfigure
+ * a thread (which may run Codex, or on another machine), add an MCP server or a project script (T3 runs both itself),
+ * link a machine. A bot calls them as `mcp__t3-code__<name>`.
+ */
+export const T3_ESCAPE_TOOLS = [
+  "delegate_task",
+  "create_threads",
+  "t3_thread_launch",
+  "t3_thread_send",
+  "t3_thread_send_attachments",
+  "t3_thread_configure",
+  "t3_thread_transfer",
+  "t3_thread_handoff",
+  "t3_worktree_handoff",
+  "t3_project_create",
+  "t3_project_update",
+  "t3_project_clone",
+  "t3_mcp_server_update",
+  "t3_environment_link",
+  "t3_environment_preferences_update",
+];
+const t3Tool = (name: string) => `mcp__t3-code__${name}`;
+
+/**
+ * (#111) The owner's ai-memory server, denied by name in every bot in the bots' folder, isolated or not. `deniedMcpServers`
+ * keeps Claude from connecting to it at all (checked with Claude Code 2.1.337, from `settings.local.json`); the permission rule
+ * also holds its tools back should a Claude read that setting from managed settings only.
+ */
+const memoryDenied = () => ({
+  deniedMcpServers: OWNER_MEMORY_SERVERS.map((serverName) => ({ serverName })),
+  "permissions.deny": OWNER_MEMORY_SERVERS.map((name) => `mcp__${name}`),
+});
+
+/**
+ * (#116) The bots' `.git` folders, which the gateway runs git in as the owner (`server/safe-git.mts` keeps what is
+ * in them from running anything; this keeps the Write and Edit tools out of them too). Bash still reaches the bot's own.
+ */
+const gitDenied = (plan: IsolationPlan, botDir: string) => [
+  `Edit(${ruleAbsolute(path.join(botDir, ".git"))}/**)`,
+  `Edit(${ruleAbsolute(plan.botsRoot)}/*/.git/**)`,
+  // (#101) And the bots' tool config and history, which hold their bearers, are not the Read tool's to show (its
+  // own included: Claude reads its `.mcp.json` itself). The wrapper hides the other bots' from Bash too.
+  ...[...BOT_LOCKED_FILES, ...BOT_SECRET_FILES].map((name) => `Read(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
+  `Read(${ruleAbsolute(plan.botsRoot)}/*/.git/**)`,
+  // (#116) And a T3 worktree's `.git`, which a bot rewrote to claim a sibling's worktree or the owner's.
+  ...plan.botWorktreeRoots
+    .filter((root) => root !== plan.botsRoot)
+    .flatMap((root) => [`Edit(${ruleAbsolute(root)}/**/.git)`, `Edit(${ruleAbsolute(root)}/**/.git/**)`]),
+];
+
+function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {
+  if (options.privacyOnly) {
+    const memory = memoryDenied();
+    const deny = [
+      ...memory["permissions.deny"],
+      ...(options.privacy === false ? [] : gitDenied(options.plan, options.botDir)),
+    ];
+    return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
+  }
+  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true } = options;
+  const memory = privacy
+    ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
+    : { deniedMcpServers: [], "permissions.deny": [] };
+  const botFiles = BOT_LOCKED_FILES.map((name) => path.join(botDir, name));
+  const secrets = [
+    ...plan.hideFiles,
+    ...plan.hideDirs,
+    ...plan.botHideFiles,
+    ...plan.botPrivateDirs,
+    ...plan.botDataFiles,
+    ...plan.botDataDirs,
+    ...(privacy ? plan.botHideDirs : []),
+  ];
+  const folders = new Set([...plan.hideDirs, ...plan.botHideDirs, ...plan.botPrivateDirs, ...plan.botDataDirs]);
+  // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
+  // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
+  // the wrapper, since a deny can't be undone for a subfolder.
+  const lockedFiles = [...plan.readOnlyFiles, ...plan.hideFiles, ...plan.toolLockedFiles];
+  const lockedDirs = [...plan.readOnlyDirs, ...plan.hideDirs].filter(
+    (dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)),
+  );
+  return {
+    values: {
+      "sandbox.enabled": true,
+      "sandbox.allowUnsandboxedCommands": false,
+      "sandbox.autoAllowBashIfSandboxed": autoAllowBash,
+      // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
+      enableAllProjectMcpServers: false,
+    },
+    lists: {
+      "sandbox.filesystem.denyRead": secrets,
+      // Bash in Claude's sandbox writes only under its working folder and what is listed here. The gateway lists nothing (#169): a
+      // helper bot is made by `bot_create`, and `.botapp` holds what the gateway trusts (the registry of bots made from projects, the
+      // settings, the default access level), so a bot reads it and writes none of it.
+      "sandbox.filesystem.allowWrite": allowWrite,
+      // Exact paths: the sandbox on Linux ignores globs here.
+      "sandbox.filesystem.denyWrite": [...botFiles, ...plan.toolLockedFiles],
+      enabledMcpjsonServers: GATEWAY_MCP_SERVERS,
+      "permissions.deny": [
+        "Edit(/.claude/**)",
+        `Edit(${ruleAbsolute(path.join(botDir, ".claude"))}/**)`,
+        ...BOT_LOCKED_FILES.map((name) => `Edit(/${name})`),
+        ...botFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
+        // The other bots' too: a bot's Write reaches every folder in the bots' one.
+        ...BOT_LOCKED_FILES.map((name) => `Edit(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
+        // Another bot's hooks run as that bot, and its hardening is there.
+        `Edit(${ruleAbsolute(plan.botsRoot)}/*/.claude/**)`,
+        ...plan.adoptedProjects.map((dir) => `Edit(${ruleAbsolute(dir)}/.claude/**)`),
+        ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${folders.has(secret) ? "/**" : ""})`),
+        ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
+        ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
+        ...[...T3_ESCAPE_TOOLS, ...(guard ? [] : GUARDED_T3_TOOLS)].map(t3Tool),
+        ...memory["permissions.deny"],
+      ],
+      deniedMcpServers: memory.deniedMcpServers,
+      "hooks.PreToolUse": guard
+        ? [{ matcher: `^${t3Tool(`(${GUARDED_T3_TOOLS.join("|")})`)}$`, hooks: [{ type: "command", command: guard }] }]
+        : [],
+    } as Record<string, unknown[]>,
+  };
+}
+
+const slotOf = (node: Json, name: string): Slot => (name in node ? { had: true, before: node[name] } : { had: false });
+
+/** The object that holds `key`'s last part, or null where a part on the way is missing or isn't an object. */
+function find(settings: Json, key: string): [Json, string] | null {
+  const parts = key.split(".");
+  let node = settings;
+  for (const name of parts.slice(0, -1)) {
+    if (!isRecord(node[name])) return null;
+    node = node[name];
+  }
+  return [node, parts.at(-1)!];
+}
+
+/** The same, making each missing part on the way (and recording it in `made`). */
+function make(settings: Json, key: string, made: Record<string, Slot>): [Json, string] {
+  const parts = key.split(".");
+  let node = settings;
+  parts.slice(0, -1).forEach((name, index) => {
+    if (!isRecord(node[name])) {
+      made[parts.slice(0, index + 1).join(".")] ??= slotOf(node, name);
+      node[name] = {};
+    }
+    node = node[name] as Json;
+  });
+  return [node, parts.at(-1)!];
+}
+
+/** `current` with the hardening in, and the record of what went in. The user's keys stay; their lists keep their entries. */
+export function applyClaudeHardening(
+  current: Json,
+  options: HardeningOptions,
+): { settings: Json; record: HardeningRecord } {
+  const settings = structuredClone(current);
+  const record: HardeningRecord = { createdFile: false, values: {}, added: {}, made: {} };
+  const { values, lists } = hardening(options);
+  for (const [key, value] of Object.entries(values)) {
+    const [node, name] = make(settings, key, record.made);
+    record.values[key] = { ...slotOf(node, name), value };
+    node[name] = value;
+  }
+  for (const [key, entries] of Object.entries(lists)) {
+    if (!entries.length) continue;
+    const [node, name] = make(settings, key, record.made);
+    if (!Array.isArray(node[name])) {
+      record.made[key] = slotOf(node, name);
+      node[name] = [];
+    }
+    const list = node[name] as unknown[];
+    const added = entries.filter(
+      (entry, index) =>
+        !list.some((had) => same(had, entry)) && entries.findIndex((other) => same(other, entry)) === index,
+    );
+    list.push(...added);
+    if (added.length) record.added[key] = added;
+  }
+  return { settings, record };
+}
+
+/**
+ * `current` without what `record` says Kinbot put in. What the user changed since stays theirs: a setting no longer
+ * holding Kinbot's value is kept, and an object or list Kinbot made is removed only when nothing else is in it.
+ */
+export function removeClaudeHardening(current: Json, record: HardeningRecord): Json {
+  const settings = structuredClone(current);
+  for (const [key, added] of Object.entries(record.added)) {
+    const found = find(settings, key);
+    if (!found || !Array.isArray(found[0][found[1]])) continue;
+    const [node, name] = found;
+    node[name] = (node[name] as unknown[]).filter((entry) => !added.some((ours) => same(ours, entry)));
+  }
+  const putBack = (node: Json, name: string, slot: Slot) => {
+    if (slot.had) node[name] = slot.before;
+    else delete node[name];
+  };
+  for (const [key, slot] of Object.entries(record.values)) {
+    const found = find(settings, key);
+    if (found && JSON.stringify(found[0][found[1]]) === JSON.stringify(slot.value)) putBack(...found, slot);
+  }
+  // Deepest first, so an object Kinbot made inside another it made is gone before the outer one is checked.
+  const made = Object.entries(record.made).toSorted(([a], [b]) => b.split(".").length - a.split(".").length);
+  for (const [key, slot] of made) {
+    const found = find(settings, key);
+    if (found && isEmpty(found[0][found[1]])) putBack(...found, slot);
+  }
+  return settings;
+}
+
+/** Where the gateway keeps a bot's record: outside every bot's folder, in the folder the wrapper makes read-only. */
+export const hardeningRecordFile = (kinbotHome: string, botDir: string) =>
+  path.join(
+    kinbotHome,
+    "bin",
+    "claude-hardening",
+    `${createHash("sha256").update(path.resolve(botDir)).digest("hex").slice(0, 32)}.json`,
+  );
+
+const absent = (error: NodeJS.ErrnoException) => {
+  if (error.code === "ENOENT") return null;
+  throw error;
+};
+
+/**
+ * Puts the hardening in a bot's `.claude/settings.local.json` (`enabled`), or only the ai-memory part (`privacy`), or takes
+ * out exactly what Kinbot put there and forgets the record. Converges: run again, nothing changes; run after the plan or the
+ * user's file changed, the old hardening comes out and the new goes in. With neither and no record, the file is not even read. A file
+ * that isn't a JSON object is left alone (the wrapper still holds), and the answer says so.
+ */
+export async function syncClaudeHardening({
+  enabled,
+  privacy = false,
+  recordFile,
+  fresh = false,
+  repair = false,
+  ...options
+}: HardeningOptions & {
+  enabled: boolean;
+  /**
+   * (#111) `HardeningOptions.privacy`, false here unless asked: with it, a bot keeps the owner's ai-memory out even
+   * while isolation is off (`privacyOnly`); without it, isolation on leaves the owner's ai-memory as it is (an adopted project).
+   */
+  privacy?: boolean;
+  recordFile: string;
+  /**
+   * The gateway just made this bot, so nothing in its `settings.local.json` is the user's: a session that started
+   * before the folder existed could write there (hooks, a status line, an `env`), and hardening keeps what it doesn't
+   * own. The file starts over.
+   */
+  fresh?: boolean;
+  /**
+   * (#116) a `settings.local.json` that isn't a JSON object is the gateway's to rewrite (a bot in the bots' folder: the
+   * file is a bot's own scratch, and one a bot broke on purpose would otherwise switch the hardening off). What was there is kept
+   * beside it as `settings.local.json.invalid`. Without it the file is left alone, as a project's own file must be.
+   */
+  repair?: boolean;
+}): Promise<"done" | "repaired" | "not an object"> {
+  const prior: HardeningRecord | null = await fs
+    .readFile(recordFile, "utf8")
+    .then((text) => JSON.parse(text) as HardeningRecord, absent);
+  const wanted = enabled || privacy;
+  if (!wanted && !prior) return "done";
+  const file = path.join(options.botDir, ".claude", "settings.local.json");
+  const text = await fs.readFile(file, "utf8").catch(absent);
+  let parsed: unknown = {};
+  try {
+    if (text !== null && !(wanted && fresh)) parsed = JSON.parse(text);
+  } catch {
+    parsed = null;
+  }
+  let repaired = false;
+  let current: Json;
+  if (isRecord(parsed)) current = parsed;
+  else {
+    if (!(repair && wanted && text !== null)) return "not an object";
+    await writeInside(options.botDir, `${file}.invalid`, text, 0o600);
+    current = {};
+    repaired = true;
+  }
+  const base = prior ? removeClaudeHardening(current, prior) : current;
+  const write = async (settings: Json) => {
+    const next = JSON.stringify(settings, null, 2) + "\n";
+    if (next !== text) await writeInside(options.botDir, file, next, 0o600);
+  };
+  if (wanted) {
+    const { settings, record } = applyClaudeHardening(base, { ...options, privacy, privacyOnly: !enabled });
+    record.createdFile = text === null || fresh || repaired || (prior?.createdFile ?? false);
+    // The record goes first, so a crash between the two still knows what to take out.
+    await fs.mkdir(path.dirname(recordFile), { recursive: true });
+    await replaceFile(recordFile, JSON.stringify(record, null, 2) + "\n", 0o600);
+    await write(settings);
+    return repaired ? "repaired" : "done";
+  }
+  if (prior!.createdFile && isEmpty(base)) await removeInside(options.botDir, file);
+  else if (text !== null) await write(base);
+  await fs.rm(recordFile, { force: true });
+  return "done";
+}

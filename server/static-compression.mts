@@ -17,13 +17,17 @@ export function isCompressible(extension: string, size: number): boolean {
  * Picks the best coding the client accepts, honouring q-values: `br;q=0` is a refusal, not an
  * acceptance, and `*` only covers codings the header does not name. Missing header means identity.
  */
-export function pickEncoding(acceptEncoding: string | undefined, compressible = true): StaticEncoding | "identity" | "unacceptable" {
+export function pickEncoding(
+  acceptEncoding: string | undefined,
+  compressible = true,
+): StaticEncoding | "identity" | "unacceptable" {
   if (!acceptEncoding) return "identity";
   const weights = new Map<string, number>();
   for (const part of acceptEncoding.split(",")) {
     const [name, ...params] = part.trim().toLowerCase().split(";");
     if (!name) continue;
-    const q = params.length === 0 ? 1 : Number(/^\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*$/.exec(params[0])?.[1] ?? 0);
+    const q =
+      params.length === 0 ? 1 : Number(/^\s*q\s*=\s*(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)\s*$/.exec(params[0])?.[1] ?? 0);
     weights.set(name.trim(), Math.min(weights.get(name.trim()) ?? 1, q));
   }
   const star = weights.get("*");
@@ -40,7 +44,9 @@ export function encodeBody(raw: Buffer, encoding: StaticEncoding): Promise<Buffe
   return new Promise((resolve, reject) => {
     const done = (error: Error | null, body: Buffer) => (error ? reject(error) : resolve(body));
     if (encoding === "br") {
-      const options: BrotliOptions = { params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length } };
+      const options: BrotliOptions = {
+        params: { [constants.BROTLI_PARAM_QUALITY]: 5, [constants.BROTLI_PARAM_SIZE_HINT]: raw.length },
+      };
       brotliCompress(raw, options, done);
     } else {
       const options: ZlibOptions = { level: 6 };
@@ -75,12 +81,19 @@ export function createCompressionCache(limitBytes = 24 * 1024 * 1024) {
       let next = pending.get(key);
       if (!next) {
         next = load()
-          .then((body) => { entries.set(key, body); bytes += body.length; evict(); return body; })
+          .then((body) => {
+            entries.set(key, body);
+            bytes += body.length;
+            evict();
+            return body;
+          })
           .finally(() => pending.delete(key));
         pending.set(key, next);
       }
       return next;
     },
-    get bytes() { return bytes; },
+    get bytes() {
+      return bytes;
+    },
   };
 }

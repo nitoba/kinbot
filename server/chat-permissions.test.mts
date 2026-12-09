@@ -20,10 +20,16 @@ Old wording.
 
 test("provider files follow CODEX_HOME and CLAUDE_CONFIG_DIR, else the home folder", () => {
   const home = path.join(path.sep, "home", "sam");
-  assert.deepEqual(agentInstructionFiles({}, home), [path.join(home, ".codex", "AGENTS.md"), path.join(home, ".claude", "CLAUDE.md")]);
+  assert.deepEqual(agentInstructionFiles({}, home), [
+    path.join(home, ".codex", "AGENTS.md"),
+    path.join(home, ".claude", "CLAUDE.md"),
+  ]);
   const codexHome = path.join(path.sep, "x", "codex");
   const claudeHome = path.join(path.sep, "y", "claude");
-  assert.deepEqual(agentInstructionFiles({ CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: claudeHome }, home), [path.join(codexHome, "AGENTS.md"), path.join(claudeHome, "CLAUDE.md")]);
+  assert.deepEqual(agentInstructionFiles({ CODEX_HOME: codexHome, CLAUDE_CONFIG_DIR: claudeHome }, home), [
+    path.join(codexHome, "AGENTS.md"),
+    path.join(claudeHome, "CLAUDE.md"),
+  ]);
   assert.deepEqual(agentInstructionFiles({ CODEX_HOME: "  " }, home)[0], path.join(home, ".codex", "AGENTS.md"));
 });
 
@@ -68,17 +74,26 @@ test("applyChatPermissions writes, rewrites and cleans up real files", async () 
     await writeFile(claude, "# Claude rules\n", { mode: 0o600 });
 
     const first = await applyChatPermissions(true, [codex, claude]);
-    assert.deepEqual(first.map((r) => r.changed), [true, true]);
+    assert.deepEqual(
+      first.map((r) => r.changed),
+      [true, true],
+    );
     assert.equal(await readFile(codex, "utf8"), `${CHAT_PERMISSIONS_BLOCK}\n`);
     assert.equal(await readFile(claude, "utf8"), `# Claude rules\n\n${CHAT_PERMISSIONS_BLOCK}\n`);
     // Windows has no POSIX permission bits to keep.
     if (process.platform !== "win32") assert.equal((await stat(claude)).mode & 0o777, 0o600);
 
     const again = await applyChatPermissions(true, [codex, claude]);
-    assert.deepEqual(again.map((r) => r.changed), [false, false]);
+    assert.deepEqual(
+      again.map((r) => r.changed),
+      [false, false],
+    );
 
     const off = await applyChatPermissions(false, [codex, claude]);
-    assert.deepEqual(off.map((r) => r.changed), [true, true]);
+    assert.deepEqual(
+      off.map((r) => r.changed),
+      [true, true],
+    );
     await assert.rejects(stat(codex), { code: "ENOENT" });
     assert.equal(await readFile(claude, "utf8"), "# Claude rules\n");
 

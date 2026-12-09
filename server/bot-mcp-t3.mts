@@ -10,7 +10,12 @@ import { createHash } from "node:crypto";
 
 /** The part of the environment pool this needs (EnvironmentPool satisfies it). */
 export type SettingsPool = {
-  call: <T = unknown>(environmentId: string | null | undefined, tag: string, payload?: object, timeoutMs?: number) => Promise<T>;
+  call: <T = unknown>(
+    environmentId: string | null | undefined,
+    tag: string,
+    payload?: object,
+    timeoutMs?: number,
+  ) => Promise<T>;
 };
 
 /** An HTTP MCP server as the gateway writes it into `.mcp.json` (see executorMcpDefinition). */
@@ -25,11 +30,16 @@ const SECRET_HEADER = /^(authorization|proxy-authorization|cookie|x-api-key|api-
 const PROJECT_ID = /^[\w:.-]{1,256}$/;
 
 type T3Variable = { name: string; value: string; sensitive?: boolean; valueRedacted?: boolean };
-type T3Entry = { enabled?: boolean; transport?: { type: string; url?: string; headers?: T3Variable[]; [key: string]: unknown } };
+type T3Entry = {
+  enabled?: boolean;
+  transport?: { type: string; url?: string; headers?: T3Variable[]; [key: string]: unknown };
+};
 
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
-const isRecord = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const own = (record: unknown, key: string): any => (isRecord(record) && Object.hasOwn(record, key) ? record[key] : undefined);
+const isRecord = (value: unknown): value is Record<string, any> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const own = (record: unknown, key: string): any =>
+  isRecord(record) && Object.hasOwn(record, key) ? record[key] : undefined;
 
 /** Whether this T3 Code's settings carry MCP servers (T3 Code before late 2026 doesn't). */
 export function supportsMcpSettings(settings: unknown): boolean {
@@ -38,7 +48,11 @@ export function supportsMcpSettings(settings: unknown): boolean {
 
 /** The T3 settings entry for one HTTP server, with every credential header marked sensitive. */
 export function t3HttpEntry(definition: HttpMcpDefinition): T3Entry {
-  const headers = Object.entries(definition.headers ?? {}).map(([name, value]) => ({ name, value: String(value), sensitive: SECRET_HEADER.test(name) }));
+  const headers = Object.entries(definition.headers ?? {}).map(([name, value]) => ({
+    name,
+    value: String(value),
+    sensitive: SECRET_HEADER.test(name),
+  }));
   return { enabled: true, transport: { type: "http", url: definition.url, headers } };
 }
 
@@ -47,13 +61,21 @@ export function t3HttpEntry(definition: HttpMcpDefinition): T3Entry {
  * T3 never gives a stored secret back, so reading its settings can't tell whether a token rotated.
  */
 export function botMcpFingerprint(servers: Record<string, HttpMcpDefinition | null>): string {
-  const sorted = Object.keys(servers).sort().map((name) => [name, servers[name] ? { url: servers[name]!.url, headers: Object.entries(servers[name]!.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)) } : null]);
+  const sorted = Object.keys(servers)
+    .sort()
+    .map((name) => [
+      name,
+      servers[name]
+        ? {
+            url: servers[name]!.url,
+            headers: Object.entries(servers[name]!.headers ?? {}).sort(([a], [b]) => a.localeCompare(b)),
+          }
+        : null,
+    ]);
   return createHash("sha256").update(JSON.stringify(sorted)).digest("hex");
 }
 
-export type SyncBotMcpResult =
-  | { managedByT3: false }
-  | { managedByT3: true; changed: boolean; fingerprint: string };
+export type SyncBotMcpResult = { managedByT3: false } | { managedByT3: true; changed: boolean; fingerprint: string };
 
 async function readSettings(pool: SettingsPool, environmentId: string | null | undefined, timeoutMs: number) {
   const settings = await pool.call<any>(environmentId, "server.getSettings", {}, timeoutMs).catch(() => null);
@@ -109,9 +131,10 @@ export async function syncBotMcpViaT3({
     const entry = servers[name];
     return Boolean(entry && entry.transport?.type === "http" && entry.transport.url === desired[name]?.url);
   };
-  const upToDate = previousFingerprint === fingerprint
-    && registered(BOT_SERVER)
-    && (desired[EXECUTOR_SERVER] ? registered(EXECUTOR_SERVER) : !(EXECUTOR_SERVER in servers));
+  const upToDate =
+    previousFingerprint === fingerprint &&
+    registered(BOT_SERVER) &&
+    (desired[EXECUTOR_SERVER] ? registered(EXECUTOR_SERVER) : !(EXECUTOR_SERVER in servers));
   if (upToDate) return { managedByT3: true, changed: false, fingerprint };
 
   for (const [name, definition] of Object.entries(desired)) {
@@ -120,7 +143,12 @@ export async function syncBotMcpViaT3({
   }
   // T3 replaces a project's whole entry, so the rest of it goes back as read (redacted secrets stay stored).
   try {
-    await pool.call(environmentId, "server.updateSettings", { patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } } }, timeoutMs);
+    await pool.call(
+      environmentId,
+      "server.updateSettings",
+      { patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } } },
+      timeoutMs,
+    );
   } catch {
     // Never echo T3's message: it could repeat the token the request carried.
     throw failure("T3 Code didn't save the Bot's tools.", 502);
@@ -132,8 +160,16 @@ export async function syncBotMcpViaT3({
  * Takes the Bot's own servers out of its T3 project's settings (when the Bot is deleted or turned back into a
  * plain project). Returns false when that T3 Code has no MCP settings, so there was nothing to remove there.
  */
-export async function clearBotMcpViaT3({ pool, environmentId, projectId, timeoutMs = 15_000 }: {
-  pool: SettingsPool; environmentId: string | null | undefined; projectId: string; timeoutMs?: number;
+export async function clearBotMcpViaT3({
+  pool,
+  environmentId,
+  projectId,
+  timeoutMs = 15_000,
+}: {
+  pool: SettingsPool;
+  environmentId: string | null | undefined;
+  projectId: string;
+  timeoutMs?: number;
 }): Promise<boolean> {
   if (!PROJECT_ID.test(projectId)) throw failure("Invalid project.");
   const settings = await readSettings(pool, environmentId, timeoutMs);
@@ -145,7 +181,12 @@ export async function clearBotMcpViaT3({ pool, environmentId, projectId, timeout
   delete servers[BOT_SERVER];
   delete servers[EXECUTOR_SERVER];
   try {
-    await pool.call(environmentId, "server.updateSettings", { patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } } }, timeoutMs);
+    await pool.call(
+      environmentId,
+      "server.updateSettings",
+      { patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } } },
+      timeoutMs,
+    );
   } catch {
     throw failure("T3 Code didn't remove the Bot's tools.", 502);
   }

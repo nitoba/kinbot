@@ -7,7 +7,13 @@ import type { ModelSelection, ProviderModel, ProviderOptionDescriptor, ProviderO
 export type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 export type BooleanDescriptor = Extract<ProviderOptionDescriptor, { type: "boolean" }>;
 
-export const REASONING_SELECT_DESCRIPTOR_IDS: ReadonlySet<string> = new Set(["reasoningEffort", "effort", "reasoning", "variant", "thinking"]);
+export const REASONING_SELECT_DESCRIPTOR_IDS: ReadonlySet<string> = new Set([
+  "reasoningEffort",
+  "effort",
+  "reasoning",
+  "variant",
+  "thinking",
+]);
 
 function rawSelectionValue(selections: ReadonlyArray<ProviderOptionSelection> | null | undefined, id: string) {
   return selections?.find((selection) => selection.id === id)?.value;
@@ -15,7 +21,10 @@ function rawSelectionValue(selections: ReadonlyArray<ProviderOptionSelection> | 
 
 // T3 maps prompt-injected values (Ultrathink) back to the default here because it sends them as a
 // prompt prefix. This app sends every value, Ultrathink included, as a plain option.
-function resolveDescriptorChoiceValue(descriptor: SelectDescriptor, raw: string | null | undefined): string | undefined {
+function resolveDescriptorChoiceValue(
+  descriptor: SelectDescriptor,
+  raw: string | null | undefined,
+): string | undefined {
   const trimmed = raw?.trim();
   const fallback = descriptor.currentValue ?? descriptor.options.find((option) => option.isDefault)?.id;
   if (!trimmed) return fallback;
@@ -23,9 +32,16 @@ function resolveDescriptorChoiceValue(descriptor: SelectDescriptor, raw: string 
   return descriptor.options.some((option) => option.id === trimmed) ? trimmed : fallback;
 }
 
-function withDescriptorCurrentValue(descriptor: ProviderOptionDescriptor, raw: string | boolean | undefined): ProviderOptionDescriptor {
-  if (descriptor.type === "boolean") return typeof raw === "boolean" ? { ...descriptor, currentValue: raw } : descriptor;
-  const currentValue = resolveDescriptorChoiceValue(descriptor, typeof raw === "string" ? raw : descriptor.currentValue);
+function withDescriptorCurrentValue(
+  descriptor: ProviderOptionDescriptor,
+  raw: string | boolean | undefined,
+): ProviderOptionDescriptor {
+  if (descriptor.type === "boolean")
+    return typeof raw === "boolean" ? { ...descriptor, currentValue: raw } : descriptor;
+  const currentValue = resolveDescriptorChoiceValue(
+    descriptor,
+    typeof raw === "string" ? raw : descriptor.currentValue,
+  );
   if (!currentValue) {
     const { currentValue: _unused, ...rest } = descriptor;
     return rest;
@@ -43,15 +59,20 @@ export function getProviderOptionDescriptors(
   );
 }
 
-export function getProviderOptionCurrentValue(descriptor: ProviderOptionDescriptor | null | undefined): string | boolean | undefined {
+export function getProviderOptionCurrentValue(
+  descriptor: ProviderOptionDescriptor | null | undefined,
+): string | boolean | undefined {
   if (!descriptor) return undefined;
   if (descriptor.type === "boolean") return descriptor.currentValue;
   return descriptor.currentValue || descriptor.options.find((option) => option.isDefault)?.id;
 }
 
-export function getProviderOptionCurrentLabel(descriptor: ProviderOptionDescriptor | null | undefined): string | undefined {
+export function getProviderOptionCurrentLabel(
+  descriptor: ProviderOptionDescriptor | null | undefined,
+): string | undefined {
   if (!descriptor) return undefined;
-  if (descriptor.type === "boolean") return typeof descriptor.currentValue === "boolean" ? (descriptor.currentValue ? "On" : "Off") : undefined;
+  if (descriptor.type === "boolean")
+    return typeof descriptor.currentValue === "boolean" ? (descriptor.currentValue ? "On" : "Off") : undefined;
   const currentValue = getProviderOptionCurrentValue(descriptor);
   return descriptor.options.find((option) => option.id === currentValue)?.label;
 }
@@ -61,7 +82,9 @@ export function getDescriptorStringValue(descriptor: SelectDescriptor | null): s
   return typeof value === "string" ? value : null;
 }
 
-export function buildProviderOptionSelectionsFromDescriptors(descriptors: ReadonlyArray<ProviderOptionDescriptor>): ProviderOptionSelection[] {
+export function buildProviderOptionSelectionsFromDescriptors(
+  descriptors: ReadonlyArray<ProviderOptionDescriptor>,
+): ProviderOptionSelection[] {
   const selections: ProviderOptionSelection[] = [];
   for (const descriptor of descriptors) {
     const value = getProviderOptionCurrentValue(descriptor);
@@ -85,7 +108,10 @@ export function replaceDescriptorCurrentValue(
 }
 
 /** What the traits picker shows and edits for one model selection. */
-export function getSelectedTraits(model: ProviderModel | null | undefined, selections: ReadonlyArray<ProviderOptionSelection> | null | undefined) {
+export function getSelectedTraits(
+  model: ProviderModel | null | undefined,
+  selections: ReadonlyArray<ProviderOptionSelection> | null | undefined,
+) {
   const descriptors = getProviderOptionDescriptors(model, selections);
   const selectDescriptors = descriptors.filter((d): d is SelectDescriptor => d.type === "select");
   const booleanDescriptors = descriptors.filter((d): d is BooleanDescriptor => d.type === "boolean");
@@ -120,15 +146,26 @@ export function buildTraitsTriggerDisplay(input: {
         (fastTier && currentValue === fastTier.id) ||
         (ultrafastTier && currentValue === ultrafastTier.id)
       ) {
-        speedLabel = ultrafastTier && currentValue === ultrafastTier.id ? "Ultrafast" : fastTier && currentValue === fastTier.id ? "Fast" : null;
+        speedLabel =
+          ultrafastTier && currentValue === ultrafastTier.id
+            ? "Ultrafast"
+            : fastTier && currentValue === fastTier.id
+              ? "Fast"
+              : null;
         fastModeFallbackLabel = descriptor.options.find(({ id }) => id === currentValue)?.label ?? "Normal";
         continue;
       }
     }
     const label =
-      descriptor.type === "boolean" ? `${descriptor.label} ${descriptor.currentValue === true ? "On" : "Off"}` : getProviderOptionCurrentLabel(descriptor);
+      descriptor.type === "boolean"
+        ? `${descriptor.label} ${descriptor.currentValue === true ? "On" : "Off"}`
+        : getProviderOptionCurrentLabel(descriptor);
     if (typeof label === "string" && label.length > 0) {
-      if (reasoningLabelIndex === -1 && descriptor.type === "select" && REASONING_SELECT_DESCRIPTOR_IDS.has(descriptor.id)) {
+      if (
+        reasoningLabelIndex === -1 &&
+        descriptor.type === "select" &&
+        REASONING_SELECT_DESCRIPTOR_IDS.has(descriptor.id)
+      ) {
         reasoningLabelIndex = labels.length;
       }
       labels.push(label);
@@ -136,7 +173,8 @@ export function buildTraitsTriggerDisplay(input: {
   }
 
   const otherLabels = labels.filter((_, index) => index !== reasoningLabelIndex);
-  if (labels.length === 0 && fastModeFallbackLabel !== null) return { label: fastModeFallbackLabel, speedLabel, otherLabels };
+  if (labels.length === 0 && fastModeFallbackLabel !== null)
+    return { label: fastModeFallbackLabel, speedLabel, otherLabels };
   if (speedLabel) {
     if (reasoningLabelIndex >= 0) labels[reasoningLabelIndex] = `${labels[reasoningLabelIndex]} ${speedLabel}`;
     else labels.push(speedLabel);
@@ -148,13 +186,21 @@ export function buildTraitsTriggerDisplay(input: {
  * The selection for a newly picked model. Like T3's sticky provider options, every option the new
  * model also offers (with a valid value) carries over; the rest fall back to the model's defaults.
  */
-export function selectionForModel(instanceId: string, model: ProviderModel | undefined, slug: string, previous?: ReadonlyArray<ProviderOptionSelection>): ModelSelection {
+export function selectionForModel(
+  instanceId: string,
+  model: ProviderModel | undefined,
+  slug: string,
+  previous?: ReadonlyArray<ProviderOptionSelection>,
+): ModelSelection {
   const descriptors = model?.capabilities?.optionDescriptors ?? [];
   const options = (previous ?? []).filter((option) => {
     const descriptor = descriptors.find((d) => d.id === option.id);
     if (!descriptor) return false;
     if (descriptor.type === "boolean") return typeof option.value === "boolean";
-    return typeof option.value === "string" && (descriptor.options.length === 0 || descriptor.options.some((choice) => choice.id === option.value));
+    return (
+      typeof option.value === "string" &&
+      (descriptor.options.length === 0 || descriptor.options.some((choice) => choice.id === option.value))
+    );
   });
   return { instanceId, model: slug, options };
 }
@@ -171,8 +217,35 @@ const FAMILY_PREFIXES = ["Claude ", "GPT-", "GPT ", "Gemini ", "Muse ", "Grok "]
 
 // Words that describe a variant within a family rather than name a model.
 const VARIANT_WORDS = new Set([
-  "pro", "flash", "mini", "max", "lite", "nano", "ultra", "plus", "fast", "turbo", "preview", "latest", "thinking", "reasoning", "build", "code",
-  "image", "vision", "audio", "live", "custom", "tools", "exp", "experimental", "chat", "tts", "stt", "non", "transcribe",
+  "pro",
+  "flash",
+  "mini",
+  "max",
+  "lite",
+  "nano",
+  "ultra",
+  "plus",
+  "fast",
+  "turbo",
+  "preview",
+  "latest",
+  "thinking",
+  "reasoning",
+  "build",
+  "code",
+  "image",
+  "vision",
+  "audio",
+  "live",
+  "custom",
+  "tools",
+  "exp",
+  "experimental",
+  "chat",
+  "tts",
+  "stt",
+  "non",
+  "transcribe",
 ]);
 const VERSION = /^v?\d+(?:\.\d+)*[a-z]?$/i;
 const VENDOR_PREFIX = /^[A-Z][\w.&\- ]{0,24}: (?=\S)/;

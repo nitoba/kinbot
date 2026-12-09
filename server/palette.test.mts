@@ -7,7 +7,11 @@ test("a new install starts on Kinbot's palette and is marked", () => {
 });
 
 test("an install on the old default (AMOLED, or none) moves once", () => {
-  assert.deepEqual(settlePalette({ userName: "Sam", palette: "amoled" }), { userName: "Sam", paletteVersion: 1, palette: "kinbot" });
+  assert.deepEqual(settlePalette({ userName: "Sam", palette: "amoled" }), {
+    userName: "Sam",
+    paletteVersion: 1,
+    palette: "kinbot",
+  });
   assert.equal(settlePalette({ userName: "Sam" })!.palette, "kinbot");
 });
 

@@ -11,5 +11,7 @@ export function remarkDropHtml() {
     node.children = (node.children as Nodes[]).filter((child) => child.type !== "html") as typeof node.children;
     for (const child of node.children as Nodes[]) clean(child);
   };
-  return (tree: Root) => { clean(tree); };
+  return (tree: Root) => {
+    clean(tree);
+  };
 }

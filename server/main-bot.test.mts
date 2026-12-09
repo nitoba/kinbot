@@ -1,111 +1,138 @@
-import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { test, type TestContext } from 'node:test';
-import { createMainBotRegistry, type Bot } from './main-bot.mts';
-import { archivedBotIdentities } from './bot-identities.mts';
-import { renderAgentsMd } from './bot-template.mts';
+import assert from "node:assert/strict";
+import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { createMainBotRegistry, type Bot } from "./main-bot.mts";
+import { archivedBotIdentities } from "./bot-identities.mts";
+import { renderAgentsMd } from "./bot-template.mts";
 
 async function fixture(t: TestContext, entries: Record<string, Record<string, unknown>>) {
-  const botsRoot = await mkdtemp(path.join(tmpdir(), 'main-bot-'));
+  const botsRoot = await mkdtemp(path.join(tmpdir(), "main-bot-"));
   t.after(() => rm(botsRoot, { recursive: true, force: true }));
-  const file = (slug: string) => path.join(botsRoot, slug, '.bot', 'bot.json');
+  const file = (slug: string) => path.join(botsRoot, slug, ".bot", "bot.json");
   for (const [slug, meta] of Object.entries(entries)) {
     await mkdir(path.dirname(file(slug)), { recursive: true });
-    await writeFile(file(slug), JSON.stringify({ name: slug, createdAt: '2026-01-01T00:00:00Z', ...meta }));
+    await writeFile(file(slug), JSON.stringify({ name: slug, createdAt: "2026-01-01T00:00:00Z", ...meta }));
   }
   const instructions = new Map<string, string>();
-  const registry = createMainBotRegistry({ botsRoot, onBotChanged: async (bot) => {
-    instructions.set(bot.slug, renderAgentsMd({ bot, settings: {}, botsRoot }));
-  } });
+  const registry = createMainBotRegistry({
+    botsRoot,
+    onBotChanged: async (bot) => {
+      instructions.set(bot.slug, renderAgentsMd({ bot, settings: {}, botsRoot }));
+    },
+  });
   return { botsRoot, file, registry, instructions };
 }
 function assertMain(bots: Bot[], slug: string | null) {
-  assert.deepEqual(bots.filter((bot) => bot.primary).map((bot) => bot.slug), slug ? [slug] : []);
+  assert.deepEqual(
+    bots.filter((bot) => bot.primary).map((bot) => bot.slug),
+    slug ? [slug] : [],
+  );
   if (slug) assert.equal(bots.find((bot) => bot.slug === slug)!.hidden, false);
 }
 
-test('Bot material is optional and unknown values resolve to flat', async (t) => {
-  const { registry, file } = await fixture(t, { alpha: {}, beta: { material: 'chrome' } });
-  assert.equal((await registry.get('alpha'))?.material, undefined);
-  assert.equal((await registry.get('beta'))?.material, 'flat');
-  assert.equal((await registry.save('alpha', { material: 'fluffy' })).material, 'fluffy');
-  assert.equal(JSON.parse(await readFile(file('alpha'), 'utf8')).material, 'fluffy');
-  assert.equal((await registry.save('alpha', { material: 'glass' })).material, 'glass');
-  assert.equal((await registry.save('alpha', { material: { id: 'fluffy' } })).material, 'flat');
-  assert.equal(JSON.parse(await readFile(file('alpha'), 'utf8')).material, 'flat');
+test("Bot material is optional and unknown values resolve to flat", async (t) => {
+  const { registry, file } = await fixture(t, { alpha: {}, beta: { material: "chrome" } });
+  assert.equal((await registry.get("alpha"))?.material, undefined);
+  assert.equal((await registry.get("beta"))?.material, "flat");
+  assert.equal((await registry.save("alpha", { material: "fluffy" })).material, "fluffy");
+  assert.equal(JSON.parse(await readFile(file("alpha"), "utf8")).material, "fluffy");
+  assert.equal((await registry.save("alpha", { material: "glass" })).material, "glass");
+  assert.equal((await registry.save("alpha", { material: { id: "fluffy" } })).material, "flat");
+  assert.equal(JSON.parse(await readFile(file("alpha"), "utf8")).material, "flat");
 });
 
-test('legacy duplicates migrate once to a deterministic visible main; selection survives restart and stale self-written flags', async (t) => {
-  const { registry, botsRoot, file, instructions } = await fixture(t, { alpha: { primary: true }, beta: { primary: true }, gamma: { primary: true, hidden: true } });
-  assertMain(await registry.list(), 'alpha');
-  assertMain(await registry.select('beta'), 'beta');
-  assert.match(instructions.get('beta')!, /You are the primary Bot/);
-  assert.doesNotMatch(instructions.get('alpha')!, /You are the primary Bot/);
-  const alpha = JSON.parse(await readFile(file('alpha'), 'utf8'));
-  await writeFile(file('alpha'), JSON.stringify({ ...alpha, primary: true }));
+test("legacy duplicates migrate once to a deterministic visible main; selection survives restart and stale self-written flags", async (t) => {
+  const { registry, botsRoot, file, instructions } = await fixture(t, {
+    alpha: { primary: true },
+    beta: { primary: true },
+    gamma: { primary: true, hidden: true },
+  });
+  assertMain(await registry.list(), "alpha");
+  assertMain(await registry.select("beta"), "beta");
+  assert.match(instructions.get("beta")!, /You are the primary Bot/);
+  assert.doesNotMatch(instructions.get("alpha")!, /You are the primary Bot/);
+  const alpha = JSON.parse(await readFile(file("alpha"), "utf8"));
+  await writeFile(file("alpha"), JSON.stringify({ ...alpha, primary: true }));
   const restarted = createMainBotRegistry({ botsRoot });
-  assertMain(await restarted.list(), 'beta');
-  assert.equal((await restarted.get('alpha'))!.primary, false);
-  assert.equal(JSON.parse(await readFile(file('alpha'), 'utf8')).primary, false);
-  assert.deepEqual(JSON.parse(await readFile(path.join(botsRoot, '.botapp/main-bot.json'), 'utf8')), { slug: 'beta' });
+  assertMain(await restarted.list(), "beta");
+  assert.equal((await restarted.get("alpha"))!.primary, false);
+  assert.equal(JSON.parse(await readFile(file("alpha"), "utf8")).primary, false);
+  assert.deepEqual(JSON.parse(await readFile(path.join(botsRoot, ".botapp/main-bot.json"), "utf8")), { slug: "beta" });
 });
 
-test('malformed Bot records are skipped without replacing an unreadable selected Main Bot', async (t) => {
-  const { registry, botsRoot, file } = await fixture(t, { broken: {}, healthy: { primary: true }, 'also-broken': {}, 'bad-fields': {} });
-  await writeFile(file('broken'), '{');
-  await writeFile(file('also-broken'), '[]');
-  await writeFile(file('bad-fields'), JSON.stringify({ hidden: 'false' }));
-  const selectionFile = path.join(botsRoot, '.botapp', 'main-bot.json');
+test("malformed Bot records are skipped without replacing an unreadable selected Main Bot", async (t) => {
+  const { registry, botsRoot, file } = await fixture(t, {
+    broken: {},
+    healthy: { primary: true },
+    "also-broken": {},
+    "bad-fields": {},
+  });
+  await writeFile(file("broken"), "{");
+  await writeFile(file("also-broken"), "[]");
+  await writeFile(file("bad-fields"), JSON.stringify({ hidden: "false" }));
+  const selectionFile = path.join(botsRoot, ".botapp", "main-bot.json");
   await mkdir(path.dirname(selectionFile), { recursive: true });
   const savedSelection = '{ "slug": "broken" }\n';
   await writeFile(selectionFile, savedSelection);
 
   const bots = await registry.list();
-  assert.deepEqual(bots.map((bot) => bot.slug), ['healthy']);
+  assert.deepEqual(
+    bots.map((bot) => bot.slug),
+    ["healthy"],
+  );
   assertMain(bots, null);
-  assert.equal(await readFile(selectionFile, 'utf8'), savedSelection);
+  assert.equal(await readFile(selectionFile, "utf8"), savedSelection);
 
-  await rm(file('broken'));
-  assert.deepEqual((await registry.list()).map((bot) => bot.slug), ['healthy']);
-  assert.equal(await readFile(selectionFile, 'utf8'), savedSelection);
+  await rm(file("broken"));
+  assert.deepEqual(
+    (await registry.list()).map((bot) => bot.slug),
+    ["healthy"],
+  );
+  assert.equal(await readFile(selectionFile, "utf8"), savedSelection);
 
-  await writeFile(file('broken'), JSON.stringify({ name: 'Recovered', createdAt: '2026-02-01T00:00:00Z' }));
+  await writeFile(file("broken"), JSON.stringify({ name: "Recovered", createdAt: "2026-02-01T00:00:00Z" }));
   const recovered = await registry.list();
-  assert.deepEqual(recovered.map((bot) => bot.slug), ['healthy', 'broken']);
-  assertMain(recovered, 'broken');
-  assert.equal(JSON.parse(await readFile(selectionFile, 'utf8')).slug, 'broken');
+  assert.deepEqual(
+    recovered.map((bot) => bot.slug),
+    ["healthy", "broken"],
+  );
+  assertMain(recovered, "broken");
+  assert.equal(JSON.parse(await readFile(selectionFile, "utf8")).slug, "broken");
 });
 
-test('a save never writes metadata the registry would skip', async (t) => {
-  const { registry, file } = await fixture(t, { alpha: { name: 'Alpha' } });
+test("a save never writes metadata the registry would skip", async (t) => {
+  const { registry, file } = await fixture(t, { alpha: { name: "Alpha" } });
   await registry.list();
-  const before = await readFile(file('alpha'), 'utf8');
-  await assert.rejects(registry.save('alpha', { label: 123 }), { status: 400 });
-  await assert.rejects(registry.save('alpha', { pinned: 'yes' }), { status: 400 });
-  assert.equal(await readFile(file('alpha'), 'utf8'), before);
-  assert.deepEqual((await registry.list()).map((bot) => bot.slug), ['alpha']);
+  const before = await readFile(file("alpha"), "utf8");
+  await assert.rejects(registry.save("alpha", { label: 123 }), { status: 400 });
+  await assert.rejects(registry.save("alpha", { pinned: "yes" }), { status: 400 });
+  assert.equal(await readFile(file("alpha"), "utf8"), before);
+  assert.deepEqual(
+    (await registry.list()).map((bot) => bot.slug),
+    ["alpha"],
+  );
 });
 
-test('unreadable Bot metadata logs once until that record is readable again', async (t) => {
+test("unreadable Bot metadata logs once until that record is readable again", async (t) => {
   const { registry, file } = await fixture(t, { broken: {} });
   const messages: string[] = [];
   const originalError = console.error;
-  console.error = (...args) => messages.push(args.map(String).join(' '));
+  console.error = (...args) => messages.push(args.map(String).join(" "));
   try {
-    await writeFile(file('broken'), '{');
+    await writeFile(file("broken"), "{");
     await registry.list();
     await registry.list();
     assert.equal(messages.length, 1);
 
-    await rm(file('broken'));
+    await rm(file("broken"));
     await registry.list();
     assert.equal(messages.length, 1);
 
-    await writeFile(file('broken'), JSON.stringify({ name: 'Recovered' }));
+    await writeFile(file("broken"), JSON.stringify({ name: "Recovered" }));
     await registry.list();
-    await writeFile(file('broken'), '{');
+    await writeFile(file("broken"), "{");
     await registry.list();
     assert.equal(messages.length, 2);
   } finally {
@@ -113,175 +140,212 @@ test('unreadable Bot metadata logs once until that record is readable again', as
   }
 });
 
-test('first creation supplies a main automatically; explicit creation replaces it and provisioning saves preserve that choice', async (t) => {
+test("first creation supplies a main automatically; explicit creation replaces it and provisioning saves preserve that choice", async (t) => {
   const { registry } = await fixture(t, {});
-  assert.equal((await registry.save('alpha', { name: 'Alpha', mainThreadId: 'thread-a' }, { create: true })).primary, true);
-  assert.equal((await registry.save('beta', { name: 'Beta', primary: true }, { create: true })).primary, true);
-  await registry.save('alpha', { projectId: 'project-a', mainThreadId: 'thread-a' });
-  await registry.save('beta', { projectId: 'project-b', mainThreadId: 'thread-b', model: null });
-  assertMain(await registry.list(), 'beta');
-  assert.equal((await registry.get('alpha'))!.mainThreadId, 'thread-a');
+  assert.equal(
+    (await registry.save("alpha", { name: "Alpha", mainThreadId: "thread-a" }, { create: true })).primary,
+    true,
+  );
+  assert.equal((await registry.save("beta", { name: "Beta", primary: true }, { create: true })).primary, true);
+  await registry.save("alpha", { projectId: "project-a", mainThreadId: "thread-a" });
+  await registry.save("beta", { projectId: "project-b", mainThreadId: "thread-b", model: null });
+  assertMain(await registry.list(), "beta");
+  assert.equal((await registry.get("alpha"))!.mainThreadId, "thread-a");
 });
 
-test('concurrent selection and provisioning updates leave one main and retain unrelated identity metadata', async (t) => {
-  const { registry, file } = await fixture(t, { alpha: { primary: true, shape: 'clover' }, beta: { label: 'Research', color: 'purple' } });
-  await Promise.all([registry.select('beta'), registry.save('beta', { mainThreadId: 'thread-b' }), registry.select('alpha'), registry.save('alpha', { label: 'Planning' })]);
-  assertMain(await registry.list(), 'alpha');
-  assert.equal((await registry.get('beta'))!.mainThreadId, 'thread-b');
-  assert.equal((await registry.get('beta'))!.color, 'purple');
-  assert.equal((await registry.get('alpha'))!.shape, 'clover');
-  assert.equal(JSON.parse(await readFile(file('beta'), 'utf8')).primary, false);
+test("concurrent selection and provisioning updates leave one main and retain unrelated identity metadata", async (t) => {
+  const { registry, file } = await fixture(t, {
+    alpha: { primary: true, shape: "clover" },
+    beta: { label: "Research", color: "purple" },
+  });
+  await Promise.all([
+    registry.select("beta"),
+    registry.save("beta", { mainThreadId: "thread-b" }),
+    registry.select("alpha"),
+    registry.save("alpha", { label: "Planning" }),
+  ]);
+  assertMain(await registry.list(), "alpha");
+  assert.equal((await registry.get("beta"))!.mainThreadId, "thread-b");
+  assert.equal((await registry.get("beta"))!.color, "purple");
+  assert.equal((await registry.get("alpha"))!.shape, "clover");
+  assert.equal(JSON.parse(await readFile(file("beta"), "utf8")).primary, false);
 });
 
-test('hiding or deleting a main with other Bots requires explicit replacement; hidden alternatives can be selected', async (t) => {
+test("hiding or deleting a main with other Bots requires explicit replacement; hidden alternatives can be selected", async (t) => {
   const { registry, botsRoot } = await fixture(t, { alpha: { primary: true }, beta: { hidden: true } });
-  await assert.rejects(registry.save('alpha', { hidden: true }), { status: 409 });
-  await assert.rejects(registry.save('alpha', { primary: false }), { status: 409 });
-  await assert.rejects(registry.remove('alpha'), { status: 409 });
-  assertMain(await registry.list(), 'alpha');
-  assertMain(await registry.select('beta'), 'beta');
-  await registry.save('alpha', { hidden: true });
-  assert.equal((await registry.get('alpha'))!.hidden, true);
-  await registry.remove('alpha');
-  assertMain(await registry.list(), 'beta');
-  await registry.remove('beta');
+  await assert.rejects(registry.save("alpha", { hidden: true }), { status: 409 });
+  await assert.rejects(registry.save("alpha", { primary: false }), { status: 409 });
+  await assert.rejects(registry.remove("alpha"), { status: 409 });
+  assertMain(await registry.list(), "alpha");
+  assertMain(await registry.select("beta"), "beta");
+  await registry.save("alpha", { hidden: true });
+  assert.equal((await registry.get("alpha"))!.hidden, true);
+  await registry.remove("alpha");
+  assertMain(await registry.list(), "beta");
+  await registry.remove("beta");
   assertMain(await registry.list(), null);
-  assert.deepEqual(JSON.parse(await readFile(path.join(botsRoot, '.botapp/main-bot.json'), 'utf8')), { slug: null });
+  assert.deepEqual(JSON.parse(await readFile(path.join(botsRoot, ".botapp/main-bot.json"), "utf8")), { slug: null });
 });
 
-test('deletion preserves exact archived identities, and reusing a slug does not revive a primary flag', async (t) => {
-  const { registry, botsRoot } = await fixture(t, { alpha: { primary: true, mainThreadId: 'old-thread', shape: 'flower', color: 'pink' } });
-  await registry.remove('alpha');
-  const historical = await archivedBotIdentities(path.join(botsRoot, '.botapp/trash'));
+test("deletion preserves exact archived identities, and reusing a slug does not revive a primary flag", async (t) => {
+  const { registry, botsRoot } = await fixture(t, {
+    alpha: { primary: true, mainThreadId: "old-thread", shape: "flower", color: "pink" },
+  });
+  await registry.remove("alpha");
+  const historical = await archivedBotIdentities(path.join(botsRoot, ".botapp/trash"));
   assert.equal(historical.length, 1);
-  assert.equal(historical[0].mainThreadId, 'old-thread');
-  assert.equal(historical[0].shape, 'flower');
+  assert.equal(historical[0].mainThreadId, "old-thread");
+  assert.equal(historical[0].shape, "flower");
   assert.equal(historical[0].primary, false);
-  await registry.save('beta', { name: 'Beta' }, { create: true });
-  await registry.save('alpha', { name: 'New Alpha', mainThreadId: 'new-thread' }, { create: true });
-  assertMain(await registry.list(), 'beta');
+  await registry.save("beta", { name: "Beta" }, { create: true });
+  await registry.save("alpha", { name: "New Alpha", mainThreadId: "new-thread" }, { create: true });
+  assertMain(await registry.list(), "beta");
 });
 
-test('a missing selection target fails without changing the selection; malformed slugs and unknown update targets never create Bots', async (t) => {
+test("a missing selection target fails without changing the selection; malformed slugs and unknown update targets never create Bots", async (t) => {
   const { registry } = await fixture(t, { alpha: { primary: true } });
-  await assert.rejects(registry.select('missing'), { status: 404 });
-  await assert.rejects(registry.select('../outside'), { status: 400 });
-  await assert.rejects(registry.save('missing', { primary: true }), { status: 404 });
-  await assert.rejects(registry.save('alpha', { primary: 'yes' }), { status: 400 });
-  assertMain(await registry.list(), 'alpha');
+  await assert.rejects(registry.select("missing"), { status: 404 });
+  await assert.rejects(registry.select("../outside"), { status: 400 });
+  await assert.rejects(registry.save("missing", { primary: true }), { status: 404 });
+  await assert.rejects(registry.save("alpha", { primary: "yes" }), { status: 400 });
+  assertMain(await registry.list(), "alpha");
 });
 
-test('external removal repairs the authority and interrupted mirror updates cannot create multiple main flags', async (t) => {
+test("external removal repairs the authority and interrupted mirror updates cannot create multiple main flags", async (t) => {
   const { registry, botsRoot, file } = await fixture(t, { alpha: { primary: true }, beta: {} });
   await registry.list();
-  await writeFile(path.join(botsRoot, '.botapp/main-bot.json'), JSON.stringify({ slug: 'beta' }));
-  assertMain(await registry.list(), 'beta');
-  assert.equal(JSON.parse(await readFile(file('alpha'), 'utf8')).primary, false);
-  await rm(path.join(botsRoot, 'beta'), { recursive: true });
-  assertMain(await registry.list(), 'alpha');
+  await writeFile(path.join(botsRoot, ".botapp/main-bot.json"), JSON.stringify({ slug: "beta" }));
+  assertMain(await registry.list(), "beta");
+  assert.equal(JSON.parse(await readFile(file("alpha"), "utf8")).primary, false);
+  await rm(path.join(botsRoot, "beta"), { recursive: true });
+  assertMain(await registry.list(), "alpha");
 });
 
-test('a self-written hidden flag cannot silently replace the persisted main', async (t) => {
+test("a self-written hidden flag cannot silently replace the persisted main", async (t) => {
   const { registry, file } = await fixture(t, { alpha: { primary: true }, beta: {} });
   await registry.list();
-  const alpha = JSON.parse(await readFile(file('alpha'), 'utf8'));
-  await writeFile(file('alpha'), JSON.stringify({ ...alpha, hidden: true }));
-  assertMain(await registry.list(), 'alpha');
-  assert.equal(JSON.parse(await readFile(file('alpha'), 'utf8')).hidden, false);
+  const alpha = JSON.parse(await readFile(file("alpha"), "utf8"));
+  await writeFile(file("alpha"), JSON.stringify({ ...alpha, hidden: true }));
+  assertMain(await registry.list(), "alpha");
+  assert.equal(JSON.parse(await readFile(file("alpha"), "utf8")).hidden, false);
 });
 
-test('settings instruction refresh and replacement share the writer, so old prompts cannot overwrite the new main', async (t) => {
+test("settings instruction refresh and replacement share the writer, so old prompts cannot overwrite the new main", async (t) => {
   const { registry, instructions } = await fixture(t, { alpha: { primary: true }, beta: {} });
-  await Promise.all([registry.refreshInstructions(), registry.select('beta'), registry.refreshInstructions()]);
-  assert.doesNotMatch(instructions.get('alpha')!, /You are the primary Bot/);
-  assert.match(instructions.get('beta')!, /You are the primary Bot/);
+  await Promise.all([registry.refreshInstructions(), registry.select("beta"), registry.refreshInstructions()]);
+  assert.doesNotMatch(instructions.get("alpha")!, /You are the primary Bot/);
+  assert.match(instructions.get("beta")!, /You are the primary Bot/);
 });
 
-test('Bot Creator can move to another Bot, be removed, and cannot also be Main Bot', async (t) => {
+test("Bot Creator can move to another Bot, be removed, and cannot also be Main Bot", async (t) => {
   const { registry, file } = await fixture(t, { alpha: { primary: true }, beta: {}, gamma: {} });
-  assert.equal((await registry.get('beta'))?.creator, false);
-  await assert.rejects(registry.save('alpha', { creator: true }), { status: 409 });
-  await assert.rejects(registry.save('beta', { creator: 'yes' }), { status: 400 });
-  await Promise.all([registry.save('beta', { creator: true }), registry.save('gamma', { creator: true })]);
-  assert.deepEqual((await registry.list()).filter((bot) => bot.creator).map((bot) => bot.slug), ['gamma']);
-  assert.equal(JSON.parse(await readFile(file('beta'), 'utf8')).creator, false);
-  assert.equal((await registry.save('gamma', { creator: false })).creator, false);
-  await registry.save('beta', { creator: true });
-  const promoted = (await registry.select('beta')).find((bot) => bot.slug === 'beta');
+  assert.equal((await registry.get("beta"))?.creator, false);
+  await assert.rejects(registry.save("alpha", { creator: true }), { status: 409 });
+  await assert.rejects(registry.save("beta", { creator: "yes" }), { status: 400 });
+  await Promise.all([registry.save("beta", { creator: true }), registry.save("gamma", { creator: true })]);
+  assert.deepEqual(
+    (await registry.list()).filter((bot) => bot.creator).map((bot) => bot.slug),
+    ["gamma"],
+  );
+  assert.equal(JSON.parse(await readFile(file("beta"), "utf8")).creator, false);
+  assert.equal((await registry.save("gamma", { creator: false })).creator, false);
+  await registry.save("beta", { creator: true });
+  const promoted = (await registry.select("beta")).find((bot) => bot.slug === "beta");
   assert.equal(promoted?.primary, true);
   assert.equal(promoted?.creator, false);
 });
 
-test('loading duplicate Creator flags keeps the latest visible non-main Bot and clears the other flags on disk', async (t) => {
+test("loading duplicate Creator flags keeps the latest visible non-main Bot and clears the other flags on disk", async (t) => {
   const { registry, file } = await fixture(t, {
     alpha: { primary: true, creator: true },
     beta: { creator: true },
-    gamma: { creator: true, updatedAt: '2026-02-01T00:00:00Z' },
-    delta: { creator: true, hidden: true, updatedAt: '2026-03-01T00:00:00Z' },
+    gamma: { creator: true, updatedAt: "2026-02-01T00:00:00Z" },
+    delta: { creator: true, hidden: true, updatedAt: "2026-03-01T00:00:00Z" },
   });
-  assert.deepEqual((await registry.list()).filter((bot) => bot.creator).map((bot) => bot.slug), ['gamma']);
-  for (const slug of ['alpha', 'beta', 'delta']) {
-    assert.equal(JSON.parse(await readFile(file(slug), 'utf8')).creator, false);
+  assert.deepEqual(
+    (await registry.list()).filter((bot) => bot.creator).map((bot) => bot.slug),
+    ["gamma"],
+  );
+  for (const slug of ["alpha", "beta", "delta"]) {
+    assert.equal(JSON.parse(await readFile(file(slug), "utf8")).creator, false);
   }
 });
 
-test('hiding, archiving or deleting the Bot Creator clears its role', async (t) => {
+test("hiding, archiving or deleting the Bot Creator clears its role", async (t) => {
   const { botsRoot, file } = await fixture(t, {
     alpha: { primary: true },
-    beta: { creator: true, projectId: 'project-b', mainThreadId: 'thread-b' },
+    beta: { creator: true, projectId: "project-b", mainThreadId: "thread-b" },
   });
   const archived = new Set<string>();
   const registry = createMainBotRegistry({ botsRoot, archivedProjects: async () => archived });
-  assert.equal((await registry.save('beta', { hidden: true })).creator, false);
-  await registry.save('beta', { hidden: false, creator: true });
-  archived.add('project-b');
-  assert.equal((await registry.get('beta'))?.creator, false);
-  assert.equal(JSON.parse(await readFile(file('beta'), 'utf8')).creator, false);
+  assert.equal((await registry.save("beta", { hidden: true })).creator, false);
+  await registry.save("beta", { hidden: false, creator: true });
+  archived.add("project-b");
+  assert.equal((await registry.get("beta"))?.creator, false);
+  assert.equal(JSON.parse(await readFile(file("beta"), "utf8")).creator, false);
   archived.clear();
-  await registry.save('beta', { creator: true });
-  assert.equal((await registry.remove('beta')).some((bot) => bot.creator), false);
-  const [historical] = await archivedBotIdentities(path.join(botsRoot, '.botapp/trash'));
+  await registry.save("beta", { creator: true });
+  assert.equal(
+    (await registry.remove("beta")).some((bot) => bot.creator),
+    false,
+  );
+  const [historical] = await archivedBotIdentities(path.join(botsRoot, ".botapp/trash"));
   assert.equal(historical.creator, false);
-  assert.equal((await registry.save('beta', { name: 'New Beta' }, { create: true })).creator, false);
+  assert.equal((await registry.save("beta", { name: "New Beta" }, { create: true })).creator, false);
 });
 
 // `.botapp/adopted.json` sits where a bot session reaches (read-only now, but it wasn't), so the registry reads it as
 // if a bot had written it. An adopted entry used to win over a folder of the same name, and its path could be anywhere.
-test('a planted adopted.json entry can\'t take a bot\'s name, point into the bots\' folder or hold it, or be listed twice', async (t) => {
-  const { botsRoot, registry } = await fixture(t, { alpha: {}, beta: { name: 'Beta' } });
-  const outside = await mkdtemp(path.join(tmpdir(), 'adopted-outside-'));
+test("a planted adopted.json entry can't take a bot's name, point into the bots' folder or hold it, or be listed twice", async (t) => {
+  const { botsRoot, registry } = await fixture(t, { alpha: {}, beta: { name: "Beta" } });
+  const outside = await mkdtemp(path.join(tmpdir(), "adopted-outside-"));
   t.after(() => rm(outside, { recursive: true, force: true }));
   const project = async (name: string, botName: string) => {
     const dir = path.join(outside, name);
-    await mkdir(path.join(dir, '.bot'), { recursive: true });
-    await writeFile(path.join(dir, '.bot', 'bot.json'), JSON.stringify({ name: botName, createdAt: '2026-01-01T00:00:00Z' }));
+    await mkdir(path.join(dir, ".bot"), { recursive: true });
+    await writeFile(
+      path.join(dir, ".bot", "bot.json"),
+      JSON.stringify({ name: botName, createdAt: "2026-01-01T00:00:00Z" }),
+    );
     return dir;
   };
-  const hijack = await project('hijack', 'Hijacked Beta');
-  const good = await project('good', 'Good project');
-  const twin = await project('twin', 'Twin');
-  const entry = (slug: string, dir: string) => ({ slug, path: dir, environmentId: 'local', projectId: 'p', adoptedAt: '2026-01-01T00:00:00Z' });
-  await mkdir(path.join(botsRoot, '.botapp'), { recursive: true });
-  await writeFile(path.join(botsRoot, '.botapp', 'adopted.json'), JSON.stringify({ version: 1, bots: [
-    entry('beta', hijack), // the name of a folder bot: it used to win
-    entry('inside', path.join(botsRoot, 'alpha')), // a folder in the bots' folder
-    entry('holder', path.dirname(botsRoot)), // holds the bots' folder (and the data folder)
-    entry('root', '/'),
-    entry('relative', 'some/where'),
-    entry('dots', `${good}/../good`),
-    entry('Bad Slug', twin),
-    entry('good', good),
-    entry('good', twin), // the same slug again
-    entry('good-too', good), // the same folder again
-  ] }));
+  const hijack = await project("hijack", "Hijacked Beta");
+  const good = await project("good", "Good project");
+  const twin = await project("twin", "Twin");
+  const entry = (slug: string, dir: string) => ({
+    slug,
+    path: dir,
+    environmentId: "local",
+    projectId: "p",
+    adoptedAt: "2026-01-01T00:00:00Z",
+  });
+  await mkdir(path.join(botsRoot, ".botapp"), { recursive: true });
+  await writeFile(
+    path.join(botsRoot, ".botapp", "adopted.json"),
+    JSON.stringify({
+      version: 1,
+      bots: [
+        entry("beta", hijack), // the name of a folder bot: it used to win
+        entry("inside", path.join(botsRoot, "alpha")), // a folder in the bots' folder
+        entry("holder", path.dirname(botsRoot)), // holds the bots' folder (and the data folder)
+        entry("root", "/"),
+        entry("relative", "some/where"),
+        entry("dots", `${good}/../good`),
+        entry("Bad Slug", twin),
+        entry("good", good),
+        entry("good", twin), // the same slug again
+        entry("good-too", good), // the same folder again
+      ],
+    }),
+  );
   const bots = await registry.list();
-  assert.deepEqual(bots.map((bot) => bot.slug).toSorted(), ['alpha', 'beta', 'good']);
-  const beta = bots.find((bot) => bot.slug === 'beta')!;
-  assert.equal(beta.adopted, false, 'the folder keeps its name');
-  assert.equal(beta.workspaceRoot, path.join(botsRoot, 'beta'));
-  assert.equal(beta.name, 'Beta');
-  const goodBot = bots.find((bot) => bot.slug === 'good')!;
-  assert.equal(goodBot.adopted, true, 'a project anywhere else stays a bot');
+  assert.deepEqual(bots.map((bot) => bot.slug).toSorted(), ["alpha", "beta", "good"]);
+  const beta = bots.find((bot) => bot.slug === "beta")!;
+  assert.equal(beta.adopted, false, "the folder keeps its name");
+  assert.equal(beta.workspaceRoot, path.join(botsRoot, "beta"));
+  assert.equal(beta.name, "Beta");
+  const goodBot = bots.find((bot) => bot.slug === "good")!;
+  assert.equal(goodBot.adopted, true, "a project anywhere else stays a bot");
   assert.equal(goodBot.workspaceRoot, good);
-  assert.equal((await registry.get('beta'))?.workspaceRoot, path.join(botsRoot, 'beta'));
+  assert.equal((await registry.get("beta"))?.workspaceRoot, path.join(botsRoot, "beta"));
 });

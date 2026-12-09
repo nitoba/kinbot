@@ -6,10 +6,15 @@ import type { Run, Subagent, ThreadShell, TurnItem } from "./types";
 import { shortToolName } from "./botMessages";
 
 /** Only what this module reads from a thread's streamed data. */
-export type ActivityData = { items: Record<string, TurnItem>; runs: Record<string, Run>; subagents?: Record<string, Subagent> };
+export type ActivityData = {
+  items: Record<string, TurnItem>;
+  runs: Record<string, Run>;
+  subagents?: Record<string, Subagent>;
+};
 
 /** Things happening in this browser that T3 doesn't stream: the composer and voice chat. */
-export type LocalActivity = "listening" | "uploading" | "sending" | "voice-listening" | "voice-sending" | "voice-thinking" | "voice-speaking";
+export type LocalActivity =
+  "listening" | "uploading" | "sending" | "voice-listening" | "voice-sending" | "voice-thinking" | "voice-speaking";
 
 export type ActivityInput = {
   shell?: ThreadShell | null;
@@ -42,7 +47,20 @@ const ACTIVE_RUN = new Set(["preparing", "queued", "starting", "running", "waiti
 const LIVE_ITEM = new Set(["running", "inProgress", "in_progress", "pending", "waiting", "streaming"]);
 const WORKING_STATUS = new Set(["working", "pending", "preparing", "queued", "starting", "running"]);
 /** Every state that means the Bot is busy on a turn. */
-export const BUSY_STATES = new Set<AvatarState>(["thinking", "searching", "working", "writing", "sending", "receiving", "uploading", "spawning", "orbit", "listening", "dictating", "waking"]);
+export const BUSY_STATES = new Set<AvatarState>([
+  "thinking",
+  "searching",
+  "working",
+  "writing",
+  "sending",
+  "receiving",
+  "uploading",
+  "spawning",
+  "orbit",
+  "listening",
+  "dictating",
+  "waking",
+]);
 /** These jump the hold: the person needs to see them now. */
 const URGENT = new Set<AvatarState>(["waiting", "failed", "notifying", "alerting"]);
 const SLEEPY = new Set<AvatarState>(["sleeping", "drowsy"]);
@@ -66,7 +84,8 @@ const LOCAL: Record<LocalActivity, AvatarState> = {
 export function toolActivity(name: string, startedAt: number | null, now: number): AvatarState {
   const tool = shortToolName(name).toLowerCase();
   if (/request_secret|request_user_input|ask_?user/.test(tool)) return "waiting";
-  if (/delegate_task|thread_launch|create_threads|spawn|^agent$|^task$/.test(tool)) return startedAt !== null && now - startedAt < SPAWN_MS ? "spawning" : "orbit";
+  if (/delegate_task|thread_launch|create_threads|spawn|^agent$|^task$/.test(tool))
+    return startedAt !== null && now - startedAt < SPAWN_MS ? "spawning" : "orbit";
   if (/task_status|thread_wait|wait_agent|background_wait/.test(tool)) return "orbit";
   if (/upload|attachment/.test(tool)) return "uploading";
   if (/thread_send|send|reply|post_|email|notify/.test(tool)) return "sending";
@@ -108,8 +127,12 @@ function runActivity(data: ActivityData, shell: ThreadShell | null | undefined, 
   const runId = active?.id ?? (shell?.activeRunId || null);
   if (!runId) return null;
   if (active && active.status !== "running" && active.status !== "waiting") return { state: "receiving", until: null };
-  const items = Object.values(data.items ?? {}).filter((item) => item.runId === runId).sort((a, b) => b.ordinal - a.ordinal);
-  const live = items.find((item) => LIVE_ITEM.has(item.status) || (item.type === "assistant_message" && item.streaming));
+  const items = Object.values(data.items ?? {})
+    .filter((item) => item.runId === runId)
+    .sort((a, b) => b.ordinal - a.ordinal);
+  const live = items.find(
+    (item) => LIVE_ITEM.has(item.status) || (item.type === "assistant_message" && item.streaming),
+  );
   if (live) {
     const state = itemActivity(live, now);
     const startedAt = time(live.startedAt);
@@ -117,36 +140,52 @@ function runActivity(data: ActivityData, shell: ThreadShell | null | undefined, 
     const until = state === "spawning" && startedAt !== null ? startedAt + SPAWN_MS : null;
     return { state, until };
   }
-  const children = Object.values(data.subagents ?? {}).some((agent) => ["pending", "running", "waiting"].includes(agent.status));
+  const children = Object.values(data.subagents ?? {}).some((agent) =>
+    ["pending", "running", "waiting"].includes(agent.status),
+  );
   if (children) return { state: "orbit", until: null };
   // Between items the model is deciding what to do next.
   return { state: items.length ? "thinking" : "receiving", until: null };
 }
 
 /** The state this thread should show right now, and when that answer can change on its own. */
-export function deriveActivity({ shell, data, status, local, quietWaiting = false }: ActivityInput, now: number): Activity {
+export function deriveActivity(
+  { shell, data, status, local, quietWaiting = false }: ActivityInput,
+  now: number,
+): Activity {
   if (local) return { state: LOCAL[local], until: null };
   const waiting = status === "waiting" || !!shell?.pendingRuntimeRequest;
   if (waiting) return { state: quietWaiting ? "idle" : "waiting", until: null };
-  const runStatus = shell ? shell.activityRunStatus ?? shell.status : null;
+  const runStatus = shell ? (shell.activityRunStatus ?? shell.status) : null;
   // A status the caller resolved wins; agentStatus() can know a child finished before its shell does.
   const running = status ? WORKING_STATUS.has(status) : !!runStatus && ACTIVE_RUN.has(runStatus);
   if (running) {
     const fromItems = data ? runActivity(data, shell, now) : null;
     if (fromItems) return fromItems;
     // Without the thread's items, all T3 tells us is the run's phase.
-    return { state: runStatus === "running" || runStatus === "waiting" || status === "running" ? "working" : "receiving", until: null };
+    return {
+      state: runStatus === "running" || runStatus === "waiting" || status === "running" ? "working" : "receiving",
+      until: null,
+    };
   }
   if (status === "failed" || (!status && runStatus === "failed")) return { state: "failed", until: null };
   if (!shell) return { state: "idle", until: null };
   const finished = time(shell.latestRunCompletedAt);
   if (finished !== null && runStatus === "completed" && now - finished < CHEER_MS && now >= finished) {
     const started = time(shell.latestRunStartedAt);
-    return { state: started !== null && finished - started >= CELEBRATE_AFTER_MS ? "celebrate" : "happy", until: finished + CHEER_MS };
+    return {
+      state: started !== null && finished - started >= CELEBRATE_AFTER_MS ? "celebrate" : "happy",
+      until: finished + CHEER_MS,
+    };
   }
   // A Bot with something new to show stays awake for it.
   if (status === "unread") return { state: "idle", until: null };
-  const last = Math.max(finished ?? 0, time(shell.latestUserMessageAt) ?? 0, time(shell.latestVisibleMessage?.updatedAt) ?? 0, time(shell.createdAt) ?? 0);
+  const last = Math.max(
+    finished ?? 0,
+    time(shell.latestUserMessageAt) ?? 0,
+    time(shell.latestVisibleMessage?.updatedAt) ?? 0,
+    time(shell.createdAt) ?? 0,
+  );
   if (!last) return { state: "idle", until: null };
   const quiet = now - last;
   if (quiet >= SLEEP_AFTER_MS) return { state: "sleeping", until: null };

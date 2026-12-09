@@ -37,7 +37,15 @@ export function parseCsv(text: string): string[][] {
   return rows.filter((r) => r.some((c) => c.trim()));
 }
 
-export type CsvFormat = "1Password" | "Chrome or Edge" | "Safari or Apple Passwords" | "Firefox" | "Bitwarden" | "LastPass" | "Bot contact info" | "CSV";
+export type CsvFormat =
+  | "1Password"
+  | "Chrome or Edge"
+  | "Safari or Apple Passwords"
+  | "Firefox"
+  | "Bitwarden"
+  | "LastPass"
+  | "Bot contact info"
+  | "CSV";
 
 export type CsvImport = { format: CsvFormat; items: ImportItem[]; skipped: number };
 
@@ -92,14 +100,23 @@ export function parseVaultCsv(text: string): CsvImport {
     if (!raw) return undefined;
     try {
       const value: unknown = JSON.parse(raw);
-      return Array.isArray(value) && value.length <= 20 && value.every((entry): entry is string => typeof entry === "string" && entry.length <= 4000) ? value : null;
-    } catch { return null; }
+      return Array.isArray(value) &&
+        value.length <= 20 &&
+        value.every((entry): entry is string => typeof entry === "string" && entry.length <= 4000)
+        ? value
+        : null;
+    } catch {
+      return null;
+    }
   };
   for (const row of rows.slice(1)) {
     const websites = repeatedColumn(row, "websites");
     const emails = repeatedColumn(row, "emails");
     const phones = repeatedColumn(row, "phones");
-    if (websites === null || emails === null || phones === null) { skipped++; continue; }
+    if (websites === null || emails === null || phones === null) {
+      skipped++;
+      continue;
+    }
     if (format === "Bot contact info") {
       const get = (k: string) => col(row, [k]).trim();
       const kind = get("kind").toLowerCase();
@@ -148,7 +165,15 @@ export function parseVaultCsv(text: string): CsvImport {
       skipped++;
       continue;
     }
-    items.push({ type: "login", title, website: url, ...(websites ? { websites } : {}), username, password, hints: col(row, ALIASES.note).trim() });
+    items.push({
+      type: "login",
+      title,
+      website: url,
+      ...(websites ? { websites } : {}),
+      username,
+      password,
+      hints: col(row, ALIASES.note).trim(),
+    });
   }
   return { format, items, skipped };
 }

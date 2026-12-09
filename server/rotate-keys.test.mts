@@ -4,12 +4,12 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { testDir } from "./fork-testdirs.mts";
+import { testDir } from "./testdirs.mts";
 import { createKeyRotation, Killed } from "./rotate-keys.mts";
 import { bearerToken, tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createVault, decrypt, encrypt } from "./vault.mts";
-import { createRouterStore } from "./fork-router-config.mts";
-import { createVoiceService } from "./fork-voice-service.mts";
+import { createRouterStore } from "./router-config.mts";
+import { createVoiceService } from "./voice-service.mts";
 import { createCloudTranscription } from "./cloud-transcription.mts";
 import { deriveMaskKey, maskKeyFileContent, stableMaskKey } from "./mask-key.mts";
 

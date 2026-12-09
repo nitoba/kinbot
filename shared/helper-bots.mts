@@ -64,7 +64,8 @@ export const HELPER_BOTS_COPY = {
   },
   /** What the tool answers a bot. */
   tool: {
-    never: "Your owner doesn't let Bots make helper Bots (Settings › Permissions). Say what you need and let them create it, or use subagents.",
+    never:
+      "Your owner doesn't let Bots make helper Bots (Settings › Permissions). Say what you need and let them create it, or use subagents.",
     asked:
       "I asked your owner. They decide in their own time, so carry on with something else: you'll get a message in this conversation when they do.",
     cap: (made: number) =>

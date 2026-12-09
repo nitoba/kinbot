@@ -10,7 +10,12 @@ import { buildOnce, entryChunk } from "./support.mts";
 // The sheet's quick picks are pure text ranges: no DOM, so a plain bundle is enough.
 const directory = await mkdtemp(join(tmpdir(), "bot-reply-selection-"));
 after(() => rm(directory, { recursive: true }));
-const bundle = await buildOnce({ configFile: false, logLevel: "silent", build: { ssr: fileURLToPath(new URL("../src/lib/reply.ts", import.meta.url)), write: false }, ssr: { noExternal: true } });
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  build: { ssr: fileURLToPath(new URL("../src/lib/reply.ts", import.meta.url)), write: false },
+  ssr: { noExternal: true },
+});
 const filename = join(directory, "reply.mjs");
 await writeFile(filename, entryChunk(bundle).code);
 const { findSelection, paragraphSelection, sentenceSelection } = await import(pathToFileURL(filename).href);

@@ -5,4 +5,5 @@ import type { ThreadShell } from "./types";
  * thread lists; their lineage names no parent, so Kinbot drops them where it takes in shells.
  */
 export const isWorkflowStep = (thread?: Pick<ThreadShell, "lineage"> | null) => thread?.lineage?.workflowStep === true;
-export const listedThreads = <T extends Pick<ThreadShell, "lineage">>(threads: readonly T[]) => threads.filter((thread) => !isWorkflowStep(thread));
+export const listedThreads = <T extends Pick<ThreadShell, "lineage">>(threads: readonly T[]) =>
+  threads.filter((thread) => !isWorkflowStep(thread));

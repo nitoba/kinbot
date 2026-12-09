@@ -22,12 +22,15 @@ export function createHandoffService({
   getBot: (slug: string) => Promise<Bot | null>;
   saveBot: (slug: string, patch: BotPatch) => Promise<Bot>;
   localEnvironmentId: () => Promise<string | null | undefined>;
-  /** fork: runs once a bot's main thread has moved and its placement is saved (its access level is applied on the machine it is on now). */
+  /** Runs once a bot's main thread has moved and its placement is saved (its access level is applied on the machine it is on now). */
   afterMove?: (bot: Bot) => void | Promise<void>;
   commitLocalBot?: (dir: string, message?: string) => Promise<boolean>;
   now?: () => string;
 }) {
-  async function options(input: { environmentId?: string | null; threadId: string }): Promise<{ supported: boolean; options: T3HandoffOption[] }> {
+  async function options(input: {
+    environmentId?: string | null;
+    threadId: string;
+  }): Promise<{ supported: boolean; options: T3HandoffOption[] }> {
     const adapter = pool.adapter(input.environmentId);
     try {
       const result = await adapter.threadHandoffOptions(input.threadId);
@@ -57,7 +60,10 @@ export function createHandoffService({
     const isSourceLocal = sourceEnv === "local" || (Boolean(localId) && sourceEnv === localId);
     // Ensure non-adopted local Bot workspaces are clean Git repos with >=1 commit so T3's HandoffGit succeeds.
     if (bot && !bot.adopted && isSourceLocal && bot.workspaceRoot) {
-      await commitLocalBot(bot.workspaceRoot, `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`).catch(() => {});
+      await commitLocalBot(
+        bot.workspaceRoot,
+        `Snapshot before moving ${bot.name} to ${input.targetEnvironmentId}`,
+      ).catch(() => {});
     }
 
     const handoff = await pool.adapter(sourceEnv).threadHandoffStart({

@@ -12,48 +12,115 @@ import { fileURLToPath } from "node:url";
 // The real renderer while a reply streams in: Streamdown with Kinbot's plugins. jsdom has no layout, so these
 // assertions verify content, structure and safety, not how the fade looks. A DOM node is compared with
 // `assert.ok(a === b)`: a failing `assert.equal` on elements prints the whole document.
-const window = new JSDOM("<!doctype html><html><body></body></html>", { url: "https://markdown-streaming.test", pretendToBeVisual: true }).window;
-for (const key of ["window", "document", "navigator", "Element", "HTMLElement", "SVGElement", "DOMParser", "MutationObserver", "CSSStyleSheet", "getComputedStyle", "Node", "Event", "MouseEvent", "requestAnimationFrame", "cancelAnimationFrame"]) {
+const window = new JSDOM("<!doctype html><html><body></body></html>", {
+  url: "https://markdown-streaming.test",
+  pretendToBeVisual: true,
+}).window;
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "Element",
+  "HTMLElement",
+  "SVGElement",
+  "DOMParser",
+  "MutationObserver",
+  "CSSStyleSheet",
+  "getComputedStyle",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
-Object.defineProperty(window.SVGElement.prototype, "getComputedTextLength", { configurable: true, value() { return (this.textContent ?? "").length * 8; } });
-Object.defineProperty(window.SVGElement.prototype, "getBBox", { configurable: true, value() { return { x: 0, y: 0, width: Math.max(16, (this.textContent ?? "").length * 8), height: 20 }; } });
+Object.defineProperty(window.SVGElement.prototype, "getComputedTextLength", {
+  configurable: true,
+  value() {
+    return (this.textContent ?? "").length * 8;
+  },
+});
+Object.defineProperty(window.SVGElement.prototype, "getBBox", {
+  configurable: true,
+  value() {
+    return { x: 0, y: 0, width: Math.max(16, (this.textContent ?? "").length * 8), height: 20 };
+  },
+});
 const channels = [];
-globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const directory = await mkdtemp(join(tmpdir(), "bot-markdown-streaming-"));
 await symlink(fileURLToPath(new URL("../node_modules/", import.meta.url)), join(directory, "node_modules"), "dir");
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{ name: "markdown-streaming-test-entry", resolveId: (id) => id.endsWith("virtual:markdown-streaming-tests") ? "\0markdown-streaming-tests" : undefined,
-    load: (id) => id === "\0markdown-streaming-tests" ? `
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "markdown-streaming-test-entry",
+      resolveId: (id) => (id.endsWith("virtual:markdown-streaming-tests") ? "\0markdown-streaming-tests" : undefined),
+      load: (id) =>
+        id === "\0markdown-streaming-tests"
+          ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { RichMarkdown } from ${JSON.stringify(src + "components/RichMarkdown.tsx")};
-      export { renderMermaid } from ${JSON.stringify(src + "components/MermaidDiagram.tsx")};` : undefined }],
+      export { RichMarkdown } from ${JSON.stringify(src + "components/RichMarkdown.tsx")};`
+          : undefined,
+    },
+  ],
   ssr: { noExternal: true, external: ["mermaid", "dompurify", "katex"] },
   build: { ssr: "virtual:markdown-streaming-tests", write: false },
 });
-for (const output of bundle.output) if (output.type === "chunk") { await mkdir(dirname(join(directory, output.fileName)), { recursive: true }); await writeFile(join(directory, output.fileName), output.code); }
+for (const output of bundle.output)
+  if (output.type === "chunk") {
+    await mkdir(dirname(join(directory, output.fileName)), { recursive: true });
+    await writeFile(join(directory, output.fileName), output.code);
+  }
 const entry = entryChunk(bundle);
 assert.ok(entry);
-const { createElement: h, act, createRoot, RichMarkdown, renderMermaid } = await import(pathToFileURL(join(directory, entry.fileName)).href);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  RichMarkdown,
+} = await import(pathToFileURL(join(directory, entry.fileName)).href);
 let root, host, copied;
 beforeEach(() => {
   copied = [];
-  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text) => copied.push(text) } });
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text) => copied.push(text) },
+  });
   Object.defineProperty(window, "isSecureContext", { configurable: true, value: true });
-  host = document.createElement("main"); document.body.append(host); root = createRoot(host);
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); document.documentElement.classList.remove("dark"); });
-after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } window.close(); await rm(directory, { recursive: true, force: true }); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  document.documentElement.classList.remove("dark");
+});
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  window.close();
+  await rm(directory, { recursive: true, force: true });
+});
 const render = async (text, props = {}) => {
   await act(async () => root.render(h(RichMarkdown, props, text)));
   // The first formula loads KaTeX and shows its source until then.
   if (document.querySelector(".rich-math-literal")) await waitFor(() => !document.querySelector(".rich-math-literal"));
 };
-const click = async (button) => { assert.ok(button); await act(async () => button.click()); };
 const waitFor = async (predicate) => {
   const deadline = Date.now() + 7000;
   while (!predicate()) {
@@ -62,7 +129,8 @@ const waitFor = async (predicate) => {
   }
 };
 
-
+const blocks = () =>
+  [...document.querySelectorAll(".md-body > *")].map((block) => block.textContent.replace(/\s+/g, " ").trim());
 const live = (text) => render(text, { streaming: true });
 const html = () => document.querySelector(".md-body")?.innerHTML ?? "";
 
@@ -107,13 +175,17 @@ test("a message that was never streamed renders once, with no animation or caret
 
 test("blocks that are done are not rebuilt while later ones stream in, and the end does not remount them", async () => {
   await live("First paragraph.\n\n```ts\nconst a = 1;\n```\n\nThird");
-  const paragraph = document.querySelector(".md-body > p"), code = document.querySelector(".md-code-block");
+  const paragraph = document.querySelector(".md-body > p"),
+    code = document.querySelector(".md-code-block");
   assert.ok(paragraph && code);
   await live("First paragraph.\n\n```ts\nconst a = 1;\n```\n\nThird paragraph keeps growing");
   assert.ok(document.querySelector(".md-body > p") === paragraph, "the first paragraph is the same element");
   assert.ok(document.querySelector(".md-code-block") === code, "so is the code block");
   await render("First paragraph.\n\n```ts\nconst a = 1;\n```\n\nThird paragraph keeps growing", { streaming: false });
-  assert.ok(document.querySelector(".md-code-block") === code, "a finished reply keeps its code block (no flash back to plain)");
+  assert.ok(
+    document.querySelector(".md-code-block") === code,
+    "a finished reply keeps its code block (no flash back to plain)",
+  );
 });
 
 test("formulas render while the words around them fade in", async () => {
@@ -125,33 +197,50 @@ test("formulas render while the words around them fade in", async () => {
 
 test("a bot cannot put HTML, scripts or unsafe addresses on the page, streaming or not", async () => {
   for (const streaming of [true, false]) {
-    await render("<script>alert(1)</script>\n\n<div onclick=x>box</div>\n\nText <b>b</b> <img src=x onerror=alert(1)> [bad](javascript:alert(1)) [mail](mailto:a@b.co) ![pixel](data:image/png;base64,AAAA) [ok](https://example.com)", { streaming });
+    await render(
+      "<script>alert(1)</script>\n\n<div onclick=x>box</div>\n\nText <b>b</b> <img src=x onerror=alert(1)> [bad](javascript:alert(1)) [mail](mailto:a@b.co) ![pixel](data:image/png;base64,AAAA) [ok](https://example.com)",
+      { streaming },
+    );
     assert.ok(!document.querySelector(".md-body :is(script, div, img)"), `no HTML elements (streaming ${streaming})`);
     const hrefs = [...document.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     assert.ok(!hrefs.some((href) => /^javascript:/i.test(href ?? "")), "no javascript: link");
-    assert.deepEqual(hrefs.filter(Boolean).sort(), ["https://example.com", "mailto:a@b.co"]);
+    assert.deepEqual(hrefs.filter(Boolean).toSorted(), ["https://example.com", "mailto:a@b.co"]);
   }
 });
 
 test("bot names and thread links still become links while streaming", async () => {
-  await render("Ask @Atlas about it", { streaming: true, bots: [{ slug: "atlas", name: "Atlas" }], components: { a: ({ href, children }) => h("a", { "data-test-href": href }, children) } });
+  await render("Ask @Atlas about it", {
+    streaming: true,
+    bots: [{ slug: "atlas", name: "Atlas" }],
+    components: { a: ({ href, children }) => h("a", { "data-test-href": href }, children) },
+  });
   assert.equal(document.querySelector("a[data-test-href]")?.getAttribute("data-test-href"), "bot:atlas");
 });
 
 test("the reply grows chunk by chunk to the same page a one-shot render gives", async () => {
-  const text = "# Title\n\nSome *emphasis* and a [link](https://example.com).\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- one\n- two\n\n```py\nprint(1)\n```\n\nDone.";
+  const text =
+    "# Title\n\nSome *emphasis* and a [link](https://example.com).\n\n| a | b |\n| - | - |\n| 1 | 2 |\n\n- one\n- two\n\n```py\nprint(1)\n```\n\nDone.";
   for (let end = 1; end <= text.length; end += 7) await live(text.slice(0, end));
   await render(text, { streaming: false });
-  const blocks = () => [...document.querySelectorAll(".md-body > *")].map((block) => block.textContent.replace(/\s+/g, " ").trim());
   const streamed = blocks();
-  await act(async () => root.unmount()); document.body.replaceChildren(); host = document.createElement("main"); document.body.append(host); root = createRoot(host);
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
   await render(text, {});
   assert.deepEqual(streamed, blocks());
   assert.equal(streamed.length, 6, "heading, paragraph, table, list, code, last line");
 });
 
 test("a reply that has ended shows exactly what the bot wrote, with nothing repaired", async () => {
-  for (const text of ["Rode em todos os *.ts do projeto", "usa **kwargs aqui", "chama _private agora", "lista [a, b", "use if x <y"]) {
+  for (const text of [
+    "Rode em todos os *.ts do projeto",
+    "usa **kwargs aqui",
+    "chama _private agora",
+    "lista [a, b",
+    "use if x <y",
+  ]) {
     await live(text.slice(0, -3));
     await live(text);
     await render(text, { streaming: false });
@@ -164,13 +253,19 @@ test("a formula with a blank line in it is whole again once the reply ends", asy
   await live(text);
   await render(text, { streaming: false });
   const streamed = html();
-  await act(async () => root.unmount()); document.body.replaceChildren(); host = document.createElement("main"); document.body.append(host); root = createRoot(host);
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
   await render(text, {});
   assert.equal(streamed, html());
 });
 
 test("a reply that lands in one piece is not held back word by word", async () => {
   await live("palavra ".repeat(400));
-  const delays = [...document.querySelectorAll("[data-sd-animate]")].map((word) => /--sd-delay:\s*(\d+)/.exec(word.getAttribute("style") ?? "")?.[1]).filter((delay) => delay && delay !== "0");
+  const delays = [...document.querySelectorAll("[data-sd-animate]")]
+    .map((word) => /--sd-delay:\s*(\d+)/.exec(word.getAttribute("style") ?? "")?.[1])
+    .filter((delay) => delay && delay !== "0");
   assert.equal(delays.length, 0);
 });

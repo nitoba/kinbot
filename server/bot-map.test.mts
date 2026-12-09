@@ -16,7 +16,10 @@ test("Map counts delivered messages by Bot and skips self and unknown senders", 
   };
   const receivers = {
     "main-a": { sequence: 1, messages: { one: "main-b", two: "side-a" } },
-    "main-b": { sequence: 1, messages: { one: "main-a", two: "side-a", three: "main-b", four: "other", five: "missing" } },
+    "main-b": {
+      sequence: 1,
+      messages: { one: "main-a", two: "side-a", three: "main-b", four: "other", five: "missing" },
+    },
     "side-a": { sequence: 1, messages: { one: "main-b" } },
     other: { sequence: 1, messages: { one: "main-a" } },
   };
@@ -65,12 +68,17 @@ test("Bot Map keeps counts on failure, deduplicates replay, and reloads its curs
   pass = 2;
   await map.refresh();
   assert.deepEqual(await map.read(), { edges: [edge(2)], unread: ["alpha"] });
-  assert.deepEqual(reads.filter((read) => read.threadId === "main-b").map((read) => read.afterSequence), [undefined, 7, 9]);
+  assert.deepEqual(
+    reads.filter((read) => read.threadId === "main-b").map((read) => read.afterSequence),
+    [undefined, 7, 9],
+  );
 
   const restored = createBotMap({
     ...options,
     bots: async () => [{ ...alpha, slug: "renamed" }, beta],
-    threads: async () => { throw new Error("T3 is down"); },
+    threads: async () => {
+      throw new Error("T3 is down");
+    },
   });
   assert.deepEqual(await restored.read(), { edges: [{ ...edge(2), from: "renamed" }], unread: ["renamed"] });
   await restored.refresh();
@@ -80,23 +88,46 @@ test("Bot Map keeps counts on failure, deduplicates replay, and reloads its curs
 test("T3 thread reads stop at catch-up and accept a full snapshot fallback", async () => {
   const { readBotMapThread } = await import("./bot-map.mts");
   const message = { id: "turn-item", messageId: "message", type: "user_message", senderThreadId: "sender" };
-  const event = (sequence: number, payload = message) => ({ kind: "event", sequence, event: { type: "turn-item.updated", payload } });
+  const event = (sequence: number, payload = message) => ({
+    kind: "event",
+    sequence,
+    event: { type: "turn-item.updated", payload },
+  });
   const snapshot = { kind: "snapshot", snapshotSequence: 15, projection: { visibleTurnItems: [{ item: message }] } };
-  const replay = [event(10), event(11, { ...message, type: "assistant_message" }), { kind: "synchronized" }, event(12, { ...message, messageId: "late" })];
+  const replay = [
+    event(10),
+    event(11, { ...message, type: "assistant_message" }),
+    { kind: "synchronized" },
+    event(12, { ...message, messageId: "late" }),
+  ];
   for (const [afterSequence, frames, expected] of [
     [undefined, [snapshot], { sequence: 15, full: true, messages: { message: "sender" }, times: {} }],
     [9, replay, { sequence: 11, full: false, messages: { message: "sender" }, times: {} }],
     [9, [snapshot], { sequence: 15, full: true, messages: { message: "sender" }, times: {} }],
   ] as const) {
     let cancelled = false;
-    const result = await readBotMapThread({
-      stream(tag, payload, onItem) {
-        assert.equal(tag, "orchestration.subscribeThread");
-        assert.deepEqual(payload, { threadId: "receiver", afterSequence, requestCompletionMarker: true, acceptBoundedSnapshot: false });
-        queueMicrotask(() => frames.forEach(onItem));
-        return { done: new Promise(() => {}), cancel: () => { cancelled = true; } };
+    const result = await readBotMapThread(
+      {
+        stream(tag, payload, onItem) {
+          assert.equal(tag, "orchestration.subscribeThread");
+          assert.deepEqual(payload, {
+            threadId: "receiver",
+            afterSequence,
+            requestCompletionMarker: true,
+            acceptBoundedSnapshot: false,
+          });
+          queueMicrotask(() => frames.forEach(onItem));
+          return {
+            done: new Promise(() => {}),
+            cancel: () => {
+              cancelled = true;
+            },
+          };
+        },
       },
-    }, "receiver", afterSequence);
+      "receiver",
+      afterSequence,
+    );
     assert.deepEqual(result, expected);
     assert.equal(cancelled, true);
   }

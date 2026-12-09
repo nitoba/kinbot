@@ -1,0 +1,1535 @@
+/* The theme engine's look (issue #118; boards "Guide · Themes" and "14 · Themes · …"). The look switches on <html>
+ * (corners, font, Interface size, the cross-fade) come first, then the gallery, the editor, import and export.
+ * Reduced motion: every duration is a variable of motion.css and is 0 s there, and the keyframes below are only
+ * declared inside `prefers-reduced-motion: no-preference`, so nothing moves and every change lands at once. */
+
+/* ---- The look on <html> ---- */
+
+/* Corners: Round raises the radii Tailwind's rounded-* utilities read. Sharp is in index.css. */
+html[data-corners="round"] {
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.5rem;
+  --radius-3xl: 2rem;
+}
+
+/* Font: Geist is the default; Inter and the system's follow --font-sans. Code stays monospace. */
+html[data-font="inter"] {
+  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+html[data-font="system"] {
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+
+/* Interface size is a zoom of the whole page; the root box is divided by it so it still fills the window. */
+html {
+  zoom: var(--kin-zoom, 1);
+}
+/* Only <html> is divided: body and #root are 100 % of it, so dividing them too would shrink the page again. */
+html {
+  height: calc(100% / var(--kin-zoom, 1));
+}
+
+/* The cross-fade: while a theme changes, colour properties ease for a moment (320 ms, ease-out). */
+@media (prefers-reduced-motion: no-preference) {
+  html.kin-theme-fade,
+  html.kin-theme-fade *,
+  html.kin-theme-fade *::before,
+  html.kin-theme-fade *::after {
+    transition:
+      background-color 320ms ease-out,
+      border-color 320ms ease-out,
+      color 320ms ease-out,
+      fill 320ms ease-out,
+      stroke 320ms ease-out,
+      box-shadow 320ms ease-out !important;
+  }
+}
+
+/* ---- Buttons of the theme screens: 28 px, soft fill, one primary ---- */
+.kin-gbtn {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--fill-2); /* secondary buttons are fill-2 (Guide · Components) */
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background var(--motion-fast) var(--ease-kin),
+    opacity var(--motion-fast);
+}
+.kin-gbtn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--fg) 8%, var(--fill-2));
+}
+.kin-gbtn:disabled {
+  opacity: 0.45;
+}
+.kin-gbtn[data-primary] {
+  background: var(--pill);
+  color: var(--pill-fg);
+}
+.kin-gbtn[data-primary]:hover {
+  background: var(--pill);
+  opacity: 0.9;
+}
+.kin-gbtn[data-danger] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-desktop-only {
+  display: none;
+}
+@media (min-width: 761px) {
+  .kin-desktop-only {
+    display: inline-flex;
+  }
+}
+.kin-link {
+  color: var(--bot-text, var(--fg));
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .kin-gbtn {
+    height: 36px;
+    min-width: 36px;
+    justify-content: center;
+  }
+}
+
+/* ---- The thumbnail: a rail with three dots, two lines, a chip and a card with a bar ---- */
+.kin-thumb {
+  --r: 12px;
+  position: relative;
+  display: flex;
+  width: 100%;
+  aspect-ratio: 160 / 118;
+  overflow: hidden;
+  border: 1px solid var(--tp-border, var(--border));
+  border-radius: var(--r);
+  background: var(--tp-canvas);
+  transition:
+    transform var(--motion-fast) var(--ease-kin),
+    box-shadow var(--motion-fast) var(--ease-kin);
+}
+.kin-thumb-rail {
+  display: flex;
+  width: 26%;
+  flex-direction: column;
+  gap: 7px;
+  padding: 11px 0 0 9px;
+  background: var(--tp-sidebar);
+}
+.kin-thumb-dot {
+  display: block;
+  width: 22px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--tp-inset);
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.kin-thumb-dot[data-tone="accent"] {
+  background: var(--tp-accent);
+}
+.kin-thumb-dot[data-tone="text"] {
+  background: var(--tp-muted);
+}
+.kin-thumb-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 0 0 10px;
+}
+.kin-thumb-chip {
+  align-self: flex-end;
+  width: 42%;
+  height: 14px;
+  margin: 0 -2px 4px 0;
+  border-radius: 7px 0 0 7px;
+  background: var(--tp-inset);
+}
+.kin-thumb-line {
+  display: block;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--tp-text);
+}
+.kin-thumb-line[data-tone="text"] {
+  width: 92%;
+}
+.kin-thumb-line[data-tone="muted"] {
+  width: 70%;
+  height: 4px;
+  background: var(--tp-muted);
+}
+.kin-thumb-card {
+  display: flex;
+  width: 96%;
+  height: 34px;
+  align-items: center;
+  margin-top: 4px;
+  padding-left: 7px;
+  border: 1px solid var(--tp-border);
+  border-radius: 8px 0 0 8px;
+  background: var(--tp-surface);
+}
+.kin-thumb-bar {
+  display: block;
+  width: 36px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--tp-action);
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+
+/* ---- The gallery ---- */
+.kin-gallery-head {
+  margin: 4px 0 10px;
+  color: var(--text-subtle);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.kin-gallery-head:not(:first-child) {
+  margin-top: 18px;
+}
+.kin-gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px 16px;
+}
+.kin-gallery-yours {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+@media (max-width: 760px) {
+  .kin-gallery-grid,
+  .kin-gallery-yours {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px 12px;
+  }
+}
+.kin-theme-card-wrap {
+  position: relative;
+  min-width: 0;
+}
+.kin-gcard {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  border-radius: 14px;
+}
+.kin-gcard-label {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.kin-gcard-note {
+  display: block;
+  margin-top: 3px;
+  color: var(--text-subtle);
+  font-size: 11.5px;
+}
+.kin-gcard-check {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--bot, var(--accent));
+  color: var(--on-bot, #0b0d10);
+}
+/* The selected card has a 2 px border in the accent, like the theme picker above it. */
+.kin-gcard[data-picked="true"] .kin-thumb {
+  border-color: var(--bot, var(--accent));
+  box-shadow: 0 0 0 1px var(--bot, var(--accent));
+}
+.kin-gcard:focus-visible .kin-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-gcard-menu {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  opacity: 0;
+  transition: opacity var(--motion-fast);
+}
+.kin-gcard-menu button {
+  background: color-mix(in srgb, var(--bg-elevated) 86%, transparent);
+  backdrop-filter: blur(6px);
+}
+.kin-theme-card-wrap:hover .kin-gcard-menu,
+.kin-theme-card-wrap:focus-within .kin-gcard-menu,
+.kin-gcard-menu:has([aria-expanded="true"]) {
+  opacity: 1;
+}
+@media (pointer: coarse), (max-width: 760px) {
+  /* No hover to reveal it: the menu sits at the end of the label line, clear of the thumbnail. */
+  .kin-gcard-menu {
+    top: auto;
+    right: -4px;
+    bottom: 12px;
+    opacity: 1;
+  }
+  .kin-gcard-menu button {
+    background: transparent;
+    backdrop-filter: none;
+  }
+  .kin-gcard-label {
+    padding-right: 26px;
+  }
+}
+.kin-gnew {
+  display: flex;
+  min-height: 118px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 14px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  transition:
+    background var(--motion-fast),
+    color var(--motion-fast),
+    border-color var(--motion-fast);
+}
+.kin-gnew:hover {
+  background: var(--fill-1);
+  color: var(--fg);
+}
+.kin-gallery-sync {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 16px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-undo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  font-size: 12.5px;
+}
+.kin-undo button {
+  font-weight: 600;
+}
+.kin-thumb-skel {
+  display: block;
+  aspect-ratio: 160 / 118;
+  border-radius: 12px;
+}
+.kin-size-chip {
+  min-width: 44px;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.kin-shape-details > summary {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  font-size: 13.5px;
+}
+
+/* Hover a card: the thumbnail lifts 2 px and its accent bar slides a little right (140 ms). */
+@media (hover: hover) {
+  .kin-gcard:hover .kin-thumb {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px color-mix(in srgb, var(--fg) 10%, transparent);
+  }
+  .kin-gcard:hover .kin-thumb-bar {
+    transform: translateX(6px);
+  }
+  .kin-gcard:hover .kin-thumb-dot {
+    transform: translateX(2px);
+  }
+}
+.kin-gcard:active .kin-thumb {
+  transform: scale(0.985);
+}
+
+/* ---- Import and export ---- */
+.kin-import,
+.kin-export {
+  padding: 14px 16px 16px;
+}
+.kin-drop {
+  position: relative;
+  display: flex;
+  height: 150px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  overflow: hidden;
+  border: 1px dashed var(--border-strong);
+  border-radius: 14px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-align: center;
+  transition:
+    background var(--motion-fast),
+    border-color var(--motion-fast),
+    color var(--motion-fast);
+}
+.kin-drop b {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+.kin-drop-icon {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  margin-bottom: 4px;
+  color: var(--text-subtle);
+}
+.kin-drop[data-state="drag"] {
+  border: 1.5px solid var(--bot, var(--accent));
+  background: var(--bot-bg, var(--fill-2));
+  color: var(--bot-text, var(--fg));
+}
+.kin-drop[data-state="drag"] b,
+.kin-drop[data-state="drag"] .kin-drop-icon {
+  color: var(--bot-text, var(--fg));
+}
+.kin-drop[data-state="reading"] {
+  border-style: solid;
+  border-color: var(--border);
+}
+.kin-drop-fill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--bot-bg, var(--fill-2)), transparent);
+  transform-origin: left;
+}
+.kin-import-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.kin-paste {
+  width: 100%;
+  height: 150px;
+  resize: none;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--fill-1);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.kin-err {
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 12.5px;
+}
+.kin-err b {
+  display: block;
+  font-size: 13px;
+}
+.kin-err span > span {
+  display: block;
+  opacity: 0.85;
+}
+.kin-err svg {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.kin-conflict {
+  margin: 0 0 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.kin-ready {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  grid-template-areas: "thumb lines" "name name";
+  gap: 10px 14px;
+}
+.kin-ready-thumb {
+  grid-area: thumb;
+  align-self: start;
+}
+.kin-ready-lines {
+  display: flex;
+  grid-area: lines;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+.kin-ready-lines li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--fg-muted);
+}
+.kin-ready-lines li svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+.kin-ready-lines li[data-tone="warn"] {
+  color: var(--warn-text);
+}
+.kin-ready-name {
+  grid-area: name;
+  font-size: 13px;
+}
+.kin-ready-name span {
+  display: block;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-changes {
+  margin-top: 10px;
+  font-size: 12.5px;
+}
+.kin-changes ul {
+  margin: 6px 0 0 14px;
+  color: var(--fg-muted);
+  list-style: disc;
+}
+.kin-export {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kin-export-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  text-align: left;
+  transition:
+    background var(--motion-fast),
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-export-row:hover {
+  background: var(--fill-1);
+}
+.kin-export-row b {
+  display: block;
+  font-size: 13px;
+}
+.kin-export-row span > span {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-export-icon {
+  display: grid;
+  width: 28px;
+  place-items: center;
+  color: var(--fg-muted);
+}
+.kin-export-copied {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 13px;
+}
+@media (max-width: 760px) {
+  .kin-ready {
+    grid-template-columns: 110px minmax(0, 1fr);
+  }
+  .kin-export-row {
+    min-height: 52px;
+    background: var(--fill-1);
+    border-color: transparent;
+  }
+}
+
+/* ---- The preview and the drawings that are painted from --tp-* ---- */
+.kin-preview {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.kin-preview-note {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-subtle);
+  font-size: 11.5px;
+}
+.kin-preview-live {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 4px;
+  border-radius: 999px;
+  background: var(--bot, var(--success-text));
+  vertical-align: middle;
+}
+.kin-preview-frame {
+  display: flex;
+  min-height: 420px;
+  flex: 1;
+  overflow: hidden;
+  border: 1px solid var(--tp-border);
+  border-radius: 16px;
+  background: var(--tp-app);
+  color: var(--tp-text);
+  font-size: 12.5px;
+  transition:
+    background-color var(--motion-out) linear,
+    border-color var(--motion-out) linear,
+    color var(--motion-out) linear;
+}
+.kin-preview-frame *,
+.kin-preview-frame {
+  transition-property: background-color, border-color, color;
+  transition-duration: var(--motion-out);
+  transition-timing-function: linear;
+}
+.kin-preview-side {
+  display: flex;
+  width: 24%;
+  min-width: 112px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 10px;
+  background: var(--tp-sidebar);
+}
+.kin-preview-nav {
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--tp-muted);
+}
+.kin-preview-nav[data-on] {
+  background: var(--tp-active);
+  color: var(--tp-text);
+}
+.kin-preview-chat {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 9px;
+  padding: 18px 18px 14px;
+  background: var(--tp-canvas);
+}
+.kin-preview-user {
+  align-self: flex-end;
+  padding: 8px 13px;
+  border-radius: 14px;
+  background: var(--tp-msg);
+  color: var(--tp-msg-fg);
+}
+.kin-preview-name {
+  color: var(--tp-accent);
+  font-weight: 600;
+}
+.kin-preview-tool {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tp-muted);
+}
+.kin-preview-tool i {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--tp-inset);
+}
+.kin-preview-tool code {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--tp-inset);
+  color: var(--tp-text);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.kin-preview-muted {
+  color: var(--tp-muted);
+  font-size: 11.5px;
+}
+.kin-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1.5px solid var(--tp-warn);
+  border-radius: 12px;
+  background: var(--tp-warn-bg);
+}
+.kin-preview-card b {
+  color: var(--tp-text);
+}
+.kin-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.kin-preview-btn {
+  padding: 6px 14px;
+  border-radius: 8px;
+  background: var(--tp-action);
+  color: var(--tp-action-fg);
+  font-weight: 600;
+}
+.kin-preview-decline {
+  color: var(--tp-text);
+}
+.kin-preview-field {
+  margin-top: auto;
+  padding: 11px 14px;
+  border: 1px solid var(--tp-border);
+  border-radius: 12px;
+  background: var(--tp-surface);
+  color: var(--tp-placeholder);
+}
+[data-part] {
+  cursor: default;
+}
+[role="button"][data-part] {
+  cursor: pointer;
+}
+[role="button"][data-part]:hover {
+  outline: 1.5px dashed color-mix(in srgb, var(--tp-accent) 70%, transparent);
+  outline-offset: 2px;
+}
+[role="button"][data-part]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- The editor ---- */
+.kin-editor-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+.kin-editor-crumb b {
+  color: var(--fg);
+  font-weight: 500;
+}
+.kin-editor-grid {
+  display: grid;
+  grid-template-columns: 400px minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+.kin-editor-stage .kin-preview {
+  height: min(780px, calc(100dvh - 130px));
+  min-height: 560px;
+}
+.kin-editor-panel {
+  position: relative;
+  display: flex;
+  height: min(780px, calc(100dvh - 130px));
+  min-height: 560px;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--bg-card);
+}
+.kin-editor-stage {
+  position: sticky;
+  top: 0;
+  min-width: 0;
+}
+.kin-editor-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 14px 8px;
+}
+.kin-name {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+}
+.kin-name input {
+  width: 100%;
+  color: var(--fg);
+  height: 34px;
+  padding: 0 32px 0 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--fill-1);
+  font-size: 14px;
+  font-weight: 500;
+}
+.kin-name input:focus {
+  border-color: var(--border-strong);
+}
+.kin-name svg {
+  position: absolute;
+  right: 11px;
+  color: var(--text-subtle);
+  pointer-events: none;
+}
+.kin-x {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--text-subtle);
+}
+.kin-x:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-editor-tabs {
+  padding: 0 14px;
+}
+.kin-editor-mode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px 4px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-editor-mode > div {
+  flex: 1;
+}
+.kin-editor-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 14px 14px;
+}
+.kin-editor-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.kin-editor[data-tab="advanced"] .kin-foot-label {
+  display: none;
+}
+.kin-fixhint {
+  color: var(--danger-text);
+  font-size: 12px;
+}
+.kin-leave {
+  position: absolute;
+  inset: auto 12px 64px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+  font-size: 12.5px;
+}
+.kin-leave span {
+  flex: 1;
+}
+.kin-save[data-state="saved"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-save:disabled:not([data-state="saved"]) {
+  background: var(--fill-2);
+  color: var(--text-subtle);
+  opacity: 1;
+}
+.kin-simple-note {
+  margin: 8px 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.kin-simple-head {
+  margin: 16px 0 8px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+.kin-seed {
+  margin-bottom: 8px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-details);
+}
+.kin-seed-head {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  text-align: left;
+}
+.kin-seed-swatch {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+}
+.kin-seed-text {
+  min-width: 0;
+  flex: 1;
+}
+.kin-seed-text b {
+  display: block;
+  font-size: 13.5px;
+}
+.kin-seed-text span {
+  display: block;
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 16px;
+}
+.kin-seed-head code,
+.kin-role-value {
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.kin-seed .kin-picker {
+  margin: 0 12px 12px;
+}
+.kin-swatches {
+  display: flex;
+  gap: 6px;
+}
+.kin-swatch {
+  height: 26px;
+  flex: 1;
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  border-radius: 7px;
+}
+.kin-ok {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  font-size: 12.5px;
+}
+.kin-ok[data-level="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-ok[data-level="block"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+/* The picker. The pure white and black here are the colour model's own (the saturation square runs white to the hue to black,
+   the handle is white with a dark ring so it shows on any colour): they are not theme colours and no preset or theme changes them. */
+.kin-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.kin-picker-area {
+  position: relative;
+  height: 112px;
+  overflow: hidden;
+  border-radius: 10px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.kin-picker-area::before,
+.kin-picker-area::after {
+  position: absolute;
+  inset: 0;
+  content: "";
+}
+.kin-picker-area::before {
+  background: linear-gradient(90deg, #fff, transparent);
+}
+.kin-picker-area::after {
+  background: linear-gradient(0deg, #000, transparent);
+}
+.kin-picker-hue {
+  position: relative;
+  height: 12px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  cursor: pointer;
+  touch-action: none;
+}
+.kin-picker-handle {
+  position: absolute;
+  z-index: 1;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  box-shadow: 0 0 0 1px #0006;
+  translate: -50% -50%;
+  pointer-events: none;
+}
+.kin-picker-hue .kin-picker-handle {
+  top: 50%;
+  background: #fff;
+}
+.kin-picker-area:focus-visible,
+.kin-picker-hue:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-picker-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.kin-picker-format {
+  flex-shrink: 0;
+}
+.kin-picker-format [role="tab"] {
+  padding: 0 8px;
+  font-size: 11.5px;
+}
+.kin-picker-input {
+  min-width: 0;
+  flex: 1;
+  height: 32px;
+  padding: 0 10px;
+  border: 1.5px solid var(--bot, var(--border-strong));
+  border-radius: 8px;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+.kin-picker-input[data-bad] {
+  border-color: var(--danger);
+}
+
+/* Advanced rows */
+.kin-adv-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.kin-adv-find {
+  display: flex;
+  height: 32px;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+}
+.kin-adv-find input {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  color: var(--fg);
+  font-size: 12.5px;
+}
+.kin-adv-group h4 {
+  margin: 12px 0 4px;
+  color: var(--text-subtle);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.kin-adv-empty {
+  padding: 24px 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  text-align: center;
+}
+.kin-role {
+  border-radius: 12px;
+  transition: background var(--motion-fast);
+}
+.kin-role[data-open] {
+  background: var(--fill-1);
+}
+.kin-role-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 0;
+}
+.kin-role-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 6px;
+  text-align: left;
+}
+.kin-role-swatch {
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  transition: background-color var(--motion-out) linear;
+}
+.kin-role-text {
+  min-width: 0;
+  flex: 1;
+}
+.kin-role-label {
+  display: flex;
+  white-space: nowrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-role-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bot, var(--accent));
+}
+.kin-role-hint {
+  display: block;
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-role-reset {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-role-reset:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-role-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 12px 12px;
+}
+.kin-role-warn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 12px;
+  line-height: 16px;
+}
+.kin-role-warn[data-level="block"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-role-warn span {
+  flex: 1;
+}
+.kin-role-warn .kin-gbtn {
+  background: var(--bg-elevated);
+  color: var(--fg);
+}
+.kin-badge {
+  display: inline-flex;
+  height: 22px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border-radius: 7px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.kin-badge[data-level="ok"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-badge[data-level="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-badge[data-level="block"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-fixbtn {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: var(--pill);
+  color: var(--pill-fg);
+  font-size: 12px;
+  font-weight: 600;
+}
+.kin-role-value {
+  width: 62px;
+  flex-shrink: 0;
+  text-align: right;
+}
+@media (max-width: 760px) {
+  .kin-role-hint,
+  .kin-role-value {
+    display: none;
+  }
+}
+
+/* ---- The editor on a phone: the preview is a strip at the top and the panel fills the rest ---- */
+@media (max-width: 1100px) {
+  .kin-editor-grid {
+    grid-template-columns: 340px minmax(0, 1fr);
+  }
+}
+@media (max-width: 860px) {
+  .kin-editor {
+    display: flex;
+    min-height: calc(100dvh - 120px);
+    flex-direction: column;
+  }
+  .kin-editor-grid {
+    display: flex;
+    flex: 1;
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .kin-editor-crumb {
+    gap: 8px;
+  }
+  .kin-editor-crumb .kin-name {
+    flex: 1;
+  }
+  .kin-editor-panel {
+    height: auto;
+    min-height: 0;
+    flex: 1;
+    border: 0;
+    background: transparent;
+  }
+  .kin-editor-name {
+    padding-inline: 0;
+  }
+  .kin-editor-tabs,
+  .kin-editor-mode {
+    padding-inline: 0;
+  }
+  .kin-editor-body {
+    padding-inline: 0;
+  }
+  .kin-editor-stage {
+    position: static;
+    height: 190px;
+  }
+  .kin-editor-stage .kin-preview {
+    height: 190px;
+    min-height: 0;
+  }
+  .kin-preview-note,
+  .kin-preview-side,
+  .kin-preview-tool,
+  .kin-preview-muted {
+    display: none;
+  }
+  .kin-preview-frame {
+    min-height: 0;
+  }
+  .kin-preview-chat {
+    padding: 12px;
+  }
+  .kin-editor-foot {
+    position: sticky;
+    bottom: 0;
+    background: var(--bg-chat);
+  }
+  .kin-x {
+    display: none;
+  }
+}
+
+/* ---- Motion (board "Motion · a theme change is something you watch happen"). Declared only when motion is allowed:
+ * under reduced motion nothing is declared, so everything lands at once. ---- */
+@media (prefers-reduced-motion: no-preference) {
+  /* 1 · Pick a theme: the check mark pops on the card (the whole app cross-fades, see .kin-theme-fade). */
+  .kin-gcard-check {
+    animation: kin-theme-pop 320ms var(--ease-kin) both;
+  }
+  @keyframes kin-theme-pop {
+    0% {
+      scale: 0.3;
+      opacity: 0;
+    }
+    60% {
+      scale: 1.2;
+      opacity: 1;
+    }
+    100% {
+      scale: 1;
+    }
+  }
+
+  /* 3 · Drag a colour: the worked-out swatches ripple left to right as they update (60 ms stagger). */
+  .kin-swatch {
+    animation: kin-ripple 360ms var(--ease-kin) both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+  @keyframes kin-ripple {
+    0% {
+      scale: 1 0.35;
+      opacity: 0.3;
+    }
+    60% {
+      scale: 1 1.12;
+    }
+    100% {
+      scale: 1 1;
+      opacity: 1;
+    }
+  }
+
+  /* 4 · Contrast changes: the badge flips like a card (200 ms); a blocked row shakes 2 px. */
+  .kin-badge {
+    animation: kin-flip 200ms ease-out;
+    transform-origin: 50% 50%;
+  }
+  @keyframes kin-flip {
+    0% {
+      transform: perspective(200px) rotateX(-90deg);
+      opacity: 0.2;
+    }
+    100% {
+      transform: perspective(200px) rotateX(0);
+      opacity: 1;
+    }
+  }
+  .kin-role[data-shake] {
+    animation: kin-shake 200ms ease-in-out;
+  }
+  @keyframes kin-shake {
+    0%,
+    100% {
+      translate: 0;
+    }
+    20% {
+      translate: -2px;
+    }
+    45% {
+      translate: 2px;
+    }
+    70% {
+      translate: -2px;
+    }
+  }
+  .kin-save {
+    transition:
+      background-color 200ms ease-out,
+      color 200ms ease-out,
+      opacity 200ms;
+  }
+
+  /* 5 · Fix: the colour slides (in code); the badge turns green with a small burst. */
+  .kin-badge[data-burst] {
+    position: relative;
+  }
+  .kin-badge[data-burst]::after {
+    position: absolute;
+    inset: -2px;
+    border: 2px solid var(--success-text);
+    border-radius: 9px;
+    content: "";
+    animation: kin-burst 420ms ease-out forwards;
+    pointer-events: none;
+  }
+  @keyframes kin-burst {
+    0% {
+      opacity: 0.8;
+      scale: 0.9;
+    }
+    100% {
+      opacity: 0;
+      scale: 1.5;
+    }
+  }
+
+  /* 6 · Interface size: the page scales (a transition of zoom), the % chip counts up in code. */
+  html {
+    transition: zoom 220ms var(--ease-kin);
+  }
+
+  /* 7 · Import: the zone fills while it reads, the lines arrive in turn, the thumbnail assembles stripe by stripe (400 ms). */
+  .kin-drop[data-state="reading"] .kin-drop-fill {
+    animation: kin-fill 900ms ease-out both;
+  }
+  @keyframes kin-fill {
+    from {
+      scale: 0 1;
+    }
+    to {
+      scale: 1 1;
+    }
+  }
+  .kin-drop[data-state="reading"] .kin-drop-icon {
+    animation: kin-drop-in 320ms var(--ease-kin) both;
+  }
+  @keyframes kin-drop-in {
+    from {
+      translate: 0 -18px;
+      opacity: 0;
+    }
+    to {
+      translate: 0;
+      opacity: 1;
+    }
+  }
+  .kin-drop[data-state="drag"] {
+    animation: kin-drop-glow 900ms ease-in-out infinite alternate;
+  }
+  @keyframes kin-drop-glow {
+    to {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--bot, var(--accent)) 20%, transparent);
+    }
+  }
+  .kin-thumb[data-assemble] .kin-thumb-rail,
+  .kin-thumb[data-assemble] .kin-thumb-chip,
+  .kin-thumb[data-assemble] .kin-thumb-line,
+  .kin-thumb[data-assemble] .kin-thumb-card {
+    animation: kin-stripe 400ms var(--ease-kin) both;
+  }
+  .kin-thumb[data-assemble] .kin-thumb-chip {
+    animation-delay: 80ms;
+  }
+  .kin-thumb[data-assemble] .kin-thumb-line[data-tone="text"] {
+    animation-delay: 160ms;
+  }
+  .kin-thumb[data-assemble] .kin-thumb-line[data-tone="muted"] {
+    animation-delay: 220ms;
+  }
+  .kin-thumb[data-assemble] .kin-thumb-card {
+    animation-delay: 280ms;
+  }
+  @keyframes kin-stripe {
+    from {
+      clip-path: inset(0 100% 0 0);
+      opacity: 0;
+    }
+    to {
+      clip-path: inset(0);
+      opacity: 1;
+    }
+  }
+  .kin-ready-lines li {
+    animation: kin-fade-in 240ms ease-out both;
+    animation-delay: calc(240ms + var(--i, 0) * 70ms);
+  }
+
+  /* 8 · Save: the button becomes a check with a bounce, and the new card flies into Yours and settles (360 ms). */
+  .kin-save[data-state="saved"] svg {
+    animation: kin-theme-pop 360ms var(--ease-kin) both;
+  }
+  .kin-theme-card-wrap[data-arrived] {
+    animation: kin-fly 360ms cubic-bezier(0.3, 1.4, 0.5, 1) both;
+  }
+  @keyframes kin-fly {
+    0% {
+      translate: 40px -60px;
+      scale: 0.6;
+      opacity: 0;
+    }
+    100% {
+      translate: 0;
+      scale: 1;
+      opacity: 1;
+    }
+  }
+
+  /* The editor opens with the page's usual rise, and a tab arrives with a short fade. */
+  .kin-editor {
+    animation: kin-editor-in 280ms var(--ease-kin) both;
+  }
+  @keyframes kin-editor-in {
+    from {
+      translate: 0 10px;
+      opacity: 0;
+    }
+    to {
+      translate: 0;
+      opacity: 1;
+    }
+  }
+  .kin-editor-body {
+    animation: kin-fade-in var(--motion-in) ease-out both;
+  }
+  .kin-role-body {
+    animation: kin-fade-in var(--motion-in) ease-out both;
+  }
+}
+
+/* The parts a theme's CSS never reaches (data-kin-trusted) also never inherit what it set on something around them: colour,
+   caret, scrollbar and fill start again from the palette's own. In the base layer with no specificity, so a utility
+   (text-muted, text-warn-text) on a trusted element still wins, as it did before. */
+@layer base {
+  :where([data-kin-trusted]) {
+    color: var(--fg);
+    caret-color: auto;
+    scrollbar-color: auto;
+    fill: initial;
+  }
+}

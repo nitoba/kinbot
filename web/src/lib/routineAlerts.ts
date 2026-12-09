@@ -9,7 +9,10 @@ export type RoutineRecord = { bot?: string; alerts?: Partial<RoutineAlerts> };
 export type RoutinePlace = "chat" | "own" | "new";
 export type RoutineOwner = { kind: "bot"; bot: Bot } | { kind: "ambiguous" } | { kind: "none" };
 
-export function routinePlace(task: Pick<ScheduledTask, "threadId" | "threadMode">, bot: Pick<Bot, "mainThreadId">): RoutinePlace {
+export function routinePlace(
+  task: Pick<ScheduledTask, "threadId" | "threadMode">,
+  bot: Pick<Bot, "mainThreadId">,
+): RoutinePlace {
   const mode = task.threadMode ?? (task.threadId === null ? "new_thread" : "continue");
   if (mode === "new_thread") return "new";
   return task.threadId && task.threadId === bot.mainThreadId ? "chat" : "own";
@@ -17,11 +20,13 @@ export function routinePlace(task: Pick<ScheduledTask, "threadId" | "threadMode"
 
 /**
  * What a routine's runs notify without a saved choice: a run in the Bot's chat finishes and waits
- * with the Bot; its own conversation and a new thread each run are silent. fork: a failure speaks
+ * with the Bot; its own conversation and a new thread each run are silent. a failure speaks
  * everywhere (a routine that quietly stopped working is news). A record only overrides the toggles it names.
  */
 export function defaultAlerts(place: RoutinePlace): RoutineAlerts {
-  return place === "chat" ? { finished: true, failed: true, waiting: true } : { finished: false, failed: true, waiting: false };
+  return place === "chat"
+    ? { finished: true, failed: true, waiting: true }
+    : { finished: false, failed: true, waiting: false };
 }
 
 export function effectiveAlerts(record: RoutineRecord | null | undefined, place: RoutinePlace): RoutineAlerts {
@@ -42,13 +47,20 @@ export function anyAlert(alerts: RoutineAlerts): boolean {
  * resolves the ambiguous cases. A project fallback is only a project Kinbot created for one Bot:
  * an adopted project with a single Bot still contains the user's own threads and rooms.
  */
-export function routineOwner(task: Pick<ScheduledTask, "id" | "projectId" | "threadId">, bots: Bot[], records: Record<string, RoutineRecord>): RoutineOwner {
+export function routineOwner(
+  task: Pick<ScheduledTask, "id" | "projectId" | "threadId">,
+  bots: Bot[],
+  records: Record<string, RoutineRecord>,
+): RoutineOwner {
   // A run bound to a Bot's chat is that Bot's; a link only resolves the cases the thread cannot.
   if (task.threadId) {
     const byChat = bots.find((bot) => bot.mainThreadId === task.threadId);
     if (byChat) return { kind: "bot", bot: byChat };
   }
-  const tidy = bots.find((bot) => bot.memoryTidyRoutineId === task.id && (!bot.projectId || !task.projectId || bot.projectId === task.projectId));
+  const tidy = bots.find(
+    (bot) =>
+      bot.memoryTidyRoutineId === task.id && (!bot.projectId || !task.projectId || bot.projectId === task.projectId),
+  );
   if (tidy) return { kind: "bot", bot: tidy };
   const linked = records[task.id]?.bot;
   if (linked) {
@@ -63,7 +75,12 @@ export function routineOwner(task: Pick<ScheduledTask, "id" | "projectId" | "thr
 }
 
 /** Whether a task belongs in this Bot's Details: its own routines and the ambiguous ones it can link. */
-export function taskForBot(task: Pick<ScheduledTask, "id" | "projectId" | "threadId">, bot: Bot, bots: Bot[], records: Record<string, RoutineRecord>): boolean {
+export function taskForBot(
+  task: Pick<ScheduledTask, "id" | "projectId" | "threadId">,
+  bot: Bot,
+  bots: Bot[],
+  records: Record<string, RoutineRecord>,
+): boolean {
   if (task.projectId !== bot.projectId) return false;
   const owner = routineOwner(task, bots, records);
   return owner.kind === "ambiguous" || (owner.kind === "bot" && owner.bot.slug === bot.slug);
@@ -85,10 +102,13 @@ export type RoutineRunRef = { threadId: string; runId: string; at: string; statu
 export async function loadRoutineRuns(taskIds: string[]): Promise<Record<string, RoutineRunRef>> {
   const ids = [...new Set(taskIds)].filter((id) => TASK_ID.test(id));
   if (!ids.length) return {};
-  const response = await fetch(`/api/routine-history/latest?tasks=${encodeURIComponent(ids.join(","))}`, { cache: "no-store" });
+  const response = await fetch(`/api/routine-history/latest?tasks=${encodeURIComponent(ids.join(","))}`, {
+    cache: "no-store",
+  });
   if (!response.ok) throw new Error(`Couldn't read routine runs (HTTP ${response.status})`);
-  const body = await response.json() as { tasks?: unknown };
-  if (!body || typeof body !== "object" || !body.tasks || typeof body.tasks !== "object" || Array.isArray(body.tasks)) throw new Error("Invalid routine runs");
+  const body = (await response.json()) as { tasks?: unknown };
+  if (!body || typeof body !== "object" || !body.tasks || typeof body.tasks !== "object" || Array.isArray(body.tasks))
+    throw new Error("Invalid routine runs");
   return body.tasks as Record<string, RoutineRunRef>;
 }
 
@@ -98,19 +118,24 @@ const TASK_ID = /^[\w:%.-]{1,600}$/;
 export async function loadRoutineAlerts(): Promise<Record<string, RoutineRecord>> {
   const response = await fetch("/api/routine-alerts", { cache: "no-store" });
   if (!response.ok) throw new Error(`Couldn't read routine alerts (HTTP ${response.status})`);
-  const body = await response.json() as { tasks?: unknown };
-  if (!body || typeof body !== "object" || !body.tasks || typeof body.tasks !== "object" || Array.isArray(body.tasks)) throw new Error("Invalid routine alerts");
+  const body = (await response.json()) as { tasks?: unknown };
+  if (!body || typeof body !== "object" || !body.tasks || typeof body.tasks !== "object" || Array.isArray(body.tasks))
+    throw new Error("Invalid routine alerts");
   return body.tasks as Record<string, RoutineRecord>;
 }
 
-export async function saveRoutineAlerts(taskId: string, patch: { bot?: string | null; alerts?: Partial<RoutineAlerts> }): Promise<RoutineRecord> {
+export async function saveRoutineAlerts(
+  taskId: string,
+  patch: { bot?: string | null; alerts?: Partial<RoutineAlerts> },
+): Promise<RoutineRecord> {
   if (!TASK_ID.test(taskId)) throw new Error("Invalid routine");
   const response = await fetch(`/api/routine-alerts/${encodeURIComponent(taskId)}`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(patch),
   });
-  const body = await response.json().catch(() => ({})) as { task?: RoutineRecord; error?: string };
-  if (!response.ok || !body.task) throw new Error(body.error ?? `Couldn't save routine alerts (HTTP ${response.status})`);
+  const body = (await response.json().catch(() => ({}))) as { task?: RoutineRecord; error?: string };
+  if (!response.ok || !body.task)
+    throw new Error(body.error ?? `Couldn't save routine alerts (HTTP ${response.status})`);
   return body.task;
 }

@@ -1,7 +1,7 @@
 // (#165) a value shown on the page once, and kept (owner-only, in the keys' folder) until it has been: the new webhook key of a
 // replacement a restart finished, which nobody was looking at when it ended. `take` returns it and deletes it.
 import { promises as fs } from "node:fs";
-import { replaceFile } from "./fork-safe-write.mts";
+import { replaceFile } from "./safe-write.mts";
 
 export type Revealed = { at: string; webhookToken?: string };
 

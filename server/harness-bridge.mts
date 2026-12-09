@@ -4,7 +4,7 @@
 import { existsSync, promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type HarnessBridgeOptions = {
   home?: string;
@@ -33,7 +33,10 @@ function geminiHome(home: string | undefined, env: NodeJS.ProcessEnv): string {
   return env.GEMINI_HOME ?? path.join(homedir(), ".gemini");
 }
 
-export function antigravityConfigPath({ home, env = process.env }: { home?: string; env?: NodeJS.ProcessEnv } = {}): string {
+export function antigravityConfigPath({
+  home,
+  env = process.env,
+}: { home?: string; env?: NodeJS.ProcessEnv } = {}): string {
   return path.join(geminiHome(home, env), "config", "mcp_config.json");
 }
 
@@ -56,7 +59,10 @@ async function readConfig(file: string): Promise<McpConfig> {
     throw Object.assign(new Error(`${file} must contain a JSON object.`), { status: 1 });
   }
   const config = parsed as McpConfig;
-  if (config.mcpServers !== undefined && (!config.mcpServers || typeof config.mcpServers !== "object" || Array.isArray(config.mcpServers))) {
+  if (
+    config.mcpServers !== undefined &&
+    (!config.mcpServers || typeof config.mcpServers !== "object" || Array.isArray(config.mcpServers))
+  ) {
     throw Object.assign(new Error(`${file}: mcpServers must be an object.`), { status: 1 });
   }
   return { ...config, mcpServers: config.mcpServers ?? {} };
@@ -69,7 +75,7 @@ async function writeConfig(file: string, config: McpConfig, now: Date): Promise<
     backup = `${file}.bak-kinbot-${now.toISOString().replace(/[:.]/gu, "-")}`;
     await fs.copyFile(file, backup);
   }
-  await replaceFile(file, `${JSON.stringify(config, null, 2)}\n`, 0o600); // fork
+  await replaceFile(file, `${JSON.stringify(config, null, 2)}\n`, 0o600);
   await fs.chmod(file, 0o600).catch(() => {});
   return backup;
 }
@@ -88,7 +94,9 @@ export async function antigravityBridgeStatus(options: HarnessBridgeOptions): Pr
   };
 }
 
-export async function installAntigravityBridge(options: HarnessBridgeOptions): Promise<{ changed: boolean; status: HarnessBridgeStatus; backup: string | null }> {
+export async function installAntigravityBridge(
+  options: HarnessBridgeOptions,
+): Promise<{ changed: boolean; status: HarnessBridgeStatus; backup: string | null }> {
   const now = options.now ?? new Date();
   const configPath = options.configPath ?? antigravityConfigPath({ home: options.home, env: options.env });
   const config = await readConfig(configPath);
@@ -101,12 +109,15 @@ export async function installAntigravityBridge(options: HarnessBridgeOptions): P
   return { changed: true, status: await antigravityBridgeStatus(options), backup };
 }
 
-export async function uninstallAntigravityBridge(options: HarnessBridgeOptions): Promise<{ changed: boolean; status: HarnessBridgeStatus; backup: string | null }> {
+export async function uninstallAntigravityBridge(
+  options: HarnessBridgeOptions,
+): Promise<{ changed: boolean; status: HarnessBridgeStatus; backup: string | null }> {
   const now = options.now ?? new Date();
   const configPath = options.configPath ?? antigravityConfigPath({ home: options.home, env: options.env });
   const config = await readConfig(configPath);
   const servers = { ...(config.mcpServers ?? {}) };
-  if (!Object.hasOwn(servers, "kinbot")) return { changed: false, status: await antigravityBridgeStatus(options), backup: null };
+  if (!Object.hasOwn(servers, "kinbot"))
+    return { changed: false, status: await antigravityBridgeStatus(options), backup: null };
   delete servers.kinbot;
   const backup = await writeConfig(configPath, { ...config, mcpServers: servers }, now);
   return { changed: true, status: await antigravityBridgeStatus(options), backup };
@@ -117,7 +128,11 @@ export async function uninstallAntigravityBridge(options: HarnessBridgeOptions):
  * <t3 state>/providers/antigravity/<instance>/. Newer T3 links its config file to ~/.gemini's; a
  * link is followed, and a missing or empty file gets that same link when ~/.gemini has the file.
  */
-export async function t3AntigravityConfigPaths(t3StateDir: string, userHome = homedir(), failed?: string[]): Promise<string[]> {
+export async function t3AntigravityConfigPaths(
+  t3StateDir: string,
+  userHome = homedir(),
+  failed?: string[],
+): Promise<string[]> {
   const root = path.join(t3StateDir, "providers", "antigravity");
   const instances = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
   const userConfig = path.join(userHome, ".gemini", "config", "mcp_config.json");
@@ -149,12 +164,23 @@ export async function t3AntigravityConfigPaths(t3StateDir: string, userHome = ho
 }
 
 /** Puts the bridge in every T3 Antigravity profile. Idempotent; a file it can't parse is left alone. */
-export async function syncT3AntigravityBridge(options: { t3StateDir: string; bridgePath: string; command: string; userHome?: string; now?: Date }): Promise<{ changed: string[]; failed: string[] }> {
+export async function syncT3AntigravityBridge(options: {
+  t3StateDir: string;
+  bridgePath: string;
+  command: string;
+  userHome?: string;
+  now?: Date;
+}): Promise<{ changed: string[]; failed: string[] }> {
   const changed: string[] = [];
   const failed: string[] = [];
   for (const configPath of await t3AntigravityConfigPaths(options.t3StateDir, options.userHome, failed)) {
     try {
-      const result = await installAntigravityBridge({ configPath, bridgePath: options.bridgePath, command: options.command, now: options.now });
+      const result = await installAntigravityBridge({
+        configPath,
+        bridgePath: options.bridgePath,
+        command: options.command,
+        now: options.now,
+      });
       if (result.changed) changed.push(configPath);
     } catch {
       failed.push(configPath);

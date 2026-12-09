@@ -3,19 +3,64 @@
 // and store what the room needs (status, run ids, last reply time). Bot replies are never copied
 // into rooms.json: they stay in their threads.
 import { randomUUID } from "node:crypto";
-import { addressedMembers, chainReply, clip, formatRoomLine, isPass, recordedRoomReply, ROOM_RUN_OVER, type ChainRun, type ChainTask, type ReplyItem, type RoomLine } from "./room-lines.mts";
+import {
+  addressedMembers,
+  chainReply,
+  clip,
+  formatRoomLine,
+  isPass,
+  recordedRoomReply,
+  ROOM_RUN_OVER,
+  type ChainRun,
+  type ChainTask,
+  type ReplyItem,
+  type RoomLine,
+} from "./room-lines.mts";
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
-import type { WithThreadAccess } from "./fork-access.mts"; // fork
-import type { RoomRouter, Routed } from "./fork-room-router.mts"; // fork (#125)
-import { discussionHint } from "./fork-room-discussions.mts"; // fork
-import { attachedLine, FILES_ONLY, PANEL_MODE, RECENT_ROOM, REPLY_QUOTE, roomHeader, roomIntro, ROUNDTABLE_MODE, turnLine, USER_ADDRESS, USER_MESSAGE } from "./fork-room-preamble.mts"; // fork
-import { validateAttachments, type Room, type RoomAttachment, type RoomMember, type RoomRun, type RoomTurn, type RoomsStore } from "./rooms.mts";
-import { forUser, mentionsUser } from "../shared/fork-room-attention.mts"; // fork: bots talking to each other are not news
+import type { WithThreadAccess } from "./access-levels.mts";
+import type { RoomRouter, Routed } from "./room-router.mts";
+import { discussionHint } from "./room-discussions.mts";
+import {
+  attachedLine,
+  FILES_ONLY,
+  PANEL_MODE,
+  RECENT_ROOM,
+  REPLY_QUOTE,
+  roomHeader,
+  roomIntro,
+  ROUNDTABLE_MODE,
+  turnLine,
+  USER_ADDRESS,
+  USER_MESSAGE,
+} from "./room-preamble.mts";
+import {
+  validateAttachments,
+  type Room,
+  type RoomAttachment,
+  type RoomMember,
+  type RoomRun,
+  type RoomTurn,
+  type RoomsStore,
+} from "./rooms.mts";
+import { forUser, mentionsUser } from "../shared/room-attention.mts"; // Bots talking to each other are not news
 
-export type RoomMessage = { text: string; mentions?: string[]; replyTo?: string | null; attachments?: RoomAttachment[]; };
+export type RoomMessage = {
+  text: string;
+  mentions?: string[];
+  replyTo?: string | null;
+  attachments?: RoomAttachment[];
+};
 
 /** `speaker`: the Bot that is waiting or spoke last; its avatar is the notification's (a room has none of its own). */
-export type RoomNotification = { title: string; body: string; url: string; room: string; kind: "waiting" | "finished" | "resolved"; speaker?: string; /** fork: a waiting notice and the "resolved" that closes it share this; the rest use the room's link. */ tag?: string };
+export type RoomNotification = {
+  title: string;
+  body: string;
+  url: string;
+  room: string;
+  kind: "waiting" | "finished" | "resolved";
+  speaker?: string;
+  /** a waiting notice and the "resolved" that closes it share this; the rest use the room's link. */ tag?: string;
+};
 
 export type EngineRpc = RoomRpc & { dispatch(command: object): Promise<unknown> };
 
@@ -30,11 +75,11 @@ export type EngineDeps = {
   /** How often a run's projection is read. Tests pass 0. */
   pollMs?: number;
   nowMs?: () => number;
-  /** fork: every message to a member thread goes through this: the member's bot's saved mode is acknowledged by T3 and the message sent in the same turn of the bot's queue. */
+  /** Every message to a member thread goes through this: the member's bot's saved mode is acknowledged by T3 and the message sent in the same turn of the bot's queue. */
   withAccess?: WithThreadAccess;
-  /** fork: how the person is named in a room (their name in Settings), so a reply that @mentions them is theirs even when bots wrote it to each other. */
+  /** How the person is named in a room (their name in Settings), so a reply that @mentions them is theirs even when bots wrote it to each other. */
   userName?: () => string | undefined | Promise<string | undefined>;
-  /** fork (#125): picks who answers a message that names nobody, when the room is set to "The router picks". */
+  /** (#125) Picks who answers a message that names nobody, when the room is set to "The router picks". */
   router?: Pick<RoomRouter, "route">;
 };
 
@@ -49,16 +94,20 @@ type ActiveTurn = { turnId: string; abort: boolean; threads: Map<string, string 
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nameOfSlug = (slug: string) => slug;
-/** fork: the tag of a room's "waiting for you" notice; its "resolved" carries the same one. Room ids and slugs have no colon. */
+/** The tag of a room's "waiting for you" notice; its "resolved" carries the same one. Room ids and slugs have no colon. */
 export const roomWaitingTag = (roomId: string, slug: string) => `waiting:room:${roomId}:${slug}`;
 /** A member's part ended because the room was stopped before its message went out. */
 class StoppedError extends Error {}
 
 /**
  * The members a message names: an explicit `mentions` list from the composer wins, then `@all`, then the text parsed
- * with the same rules the composer uses. Null when nobody is named (fork: the one place the router may decide).
+ * with the same rules the composer uses. Null when nobody is named (the one place the router may decide).
  */
-export function namedSpeakers(room: Room, message: RoomMessage, nameOf: (slug: string) => string = nameOfSlug): RoomMember[] | null {
+export function namedSpeakers(
+  room: Room,
+  message: RoomMessage,
+  nameOf: (slug: string) => string = nameOfSlug,
+): RoomMember[] | null {
   const available = room.members.filter((member) => member.status !== "unavailable");
   const bySlug = new Map(available.map((member) => [member.slug, member]));
   const named = (message.mentions ?? []).map((slug) => slug.toLowerCase());
@@ -66,7 +115,11 @@ export function namedSpeakers(room: Room, message: RoomMessage, nameOf: (slug: s
   const explicit = (message.mentions ?? []).flatMap((slug) => (bySlug.has(slug) ? [bySlug.get(slug)!] : []));
   if (explicit.length > 0) return explicit;
   if (!message.mentions?.length && message.text.trim() !== "") {
-    const parsed = addressedMembers(message.text, available.map((member) => ({ slug: member.slug, name: nameOf(member.slug) })), room.settings.mentionPolicy);
+    const parsed = addressedMembers(
+      message.text,
+      available.map((member) => ({ slug: member.slug, name: nameOf(member.slug) })),
+      room.settings.mentionPolicy,
+    );
     const matched = parsed.slugs.flatMap((slug) => (bySlug.has(slug) ? [bySlug.get(slug)!] : []));
     if (matched.length > 0) return matched;
   }
@@ -75,10 +128,15 @@ export function namedSpeakers(room: Room, message: RoomMessage, nameOf: (slug: s
 
 /**
  * The members a message addresses. Whoever it names wins. Nobody named falls back to `settings.defaultResponder`: the
- * lead, everyone, nobody at all, or (fork, #125) the member the room router `routed` the message to, "nobody" when it
+ * lead, everyone, nobody at all, or (#125) the member the room router `routed` the message to, "nobody" when it
  * said so, and the lead when it didn't decide.
  */
-export function speakersFor(room: Room, message: RoomMessage, nameOf: (slug: string) => string = nameOfSlug, routed: Routed = null): RoomMember[] {
+export function speakersFor(
+  room: Room,
+  message: RoomMessage,
+  nameOf: (slug: string) => string = nameOfSlug,
+  routed: Routed = null,
+): RoomMember[] {
   const named = namedSpeakers(room, message, nameOf);
   if (named) return named;
   const available = room.members.filter((member) => member.status !== "unavailable");
@@ -114,15 +172,23 @@ export function rotateSpeakers(members: RoomMember[], by: number): RoomMember[] 
 }
 
 /** The framed prompt: who the Bot is in this room, and what just happened. */
-export function promptFor({ room, member, message, lines, nameOf = nameOfSlug }: {
+export function promptFor({
+  room,
+  member,
+  message,
+  lines,
+  nameOf = nameOfSlug,
+}: {
   room: Room;
   member: RoomMember;
   message: RoomMessage;
   lines: string[];
   nameOf?: (slug: string) => string;
 }): string {
-  const others = room.members.filter((candidate) => candidate.slug !== member.slug).map((candidate) => nameOf(candidate.slug));
-  const header = roomHeader(room.name, others.join(", ") || "the user"); // fork: the frame's wording is fork-room-preamble.mts's
+  const others = room.members
+    .filter((candidate) => candidate.slug !== member.slug)
+    .map((candidate) => nameOf(candidate.slug));
+  const header = roomHeader(room.name, others.join(", ") || "the user"); // The frame's wording is room-preamble.mts's
   const intro = roomIntro(nameOf(member.slug), others.join(", "));
   const about = [room.description, room.guidance].filter((part) => part && part.trim() !== "").join("\n");
   const mode = room.settings.mode === "roundtable" ? ROUNDTABLE_MODE : PANEL_MODE;
@@ -131,11 +197,24 @@ export function promptFor({ room, member, message, lines, nameOf = nameOfSlug }:
   // The message being answered is always there in full, even when it waited in the queue behind a
   // turn the member already answered.
   const files = message.attachments ?? [];
-  const attached = files.length > 0 ? attachedLine(files.map((file) => `${file.name} (${file.type === "image" ? "image" : "file"})`).join(", ")) : "";
-  const asked = message.text.trim()
-    ? `${USER_MESSAGE}\n${message.text.trim()}`
-    : files.length > 0 ? FILES_ONLY : "";
-  return [header, intro, USER_ADDRESS, about, mode, discussionHint(room), body, quote, attached, asked, turnLine(nameOf(member.slug))] // fork: one line on discussions
+  const attached =
+    files.length > 0
+      ? attachedLine(files.map((file) => `${file.name} (${file.type === "image" ? "image" : "file"})`).join(", "))
+      : "";
+  const asked = message.text.trim() ? `${USER_MESSAGE}\n${message.text.trim()}` : files.length > 0 ? FILES_ONLY : "";
+  return [
+    header,
+    intro,
+    USER_ADDRESS,
+    about,
+    mode,
+    discussionHint(room),
+    body,
+    quote,
+    attached,
+    asked,
+    turnLine(nameOf(member.slug)),
+  ] // One line on discussions
     .filter((part) => part !== "")
     .join("\n\n");
 }
@@ -144,7 +223,11 @@ export function promptFor({ room, member, message, lines, nameOf = nameOfSlug }:
  * Members a wave brings back in: the teammates a reply @mentions, or everyone but the speaker for
  * `@all`. Only ready members, and only when the room allows cross-mentions.
  */
-export function crossMentions(replies: { slug: string; text: string }[], room: Room, nameOf: (slug: string) => string = nameOfSlug): RoomMember[] {
+export function crossMentions(
+  replies: { slug: string; text: string }[],
+  room: Room,
+  nameOf: (slug: string) => string = nameOfSlug,
+): RoomMember[] {
   const available = room.members.filter((member) => member.status !== "unavailable");
   const roster = available.map((member) => ({ slug: member.slug, name: nameOf(member.slug) }));
   const next = new Map<string, RoomMember>();
@@ -171,7 +254,19 @@ function claimedAttachments(value: unknown): RoomAttachment[] {
   }
 }
 
-export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () => {}, pollMs = 1_000, nowMs = () => Date.now(), withAccess, userName, router }: EngineDeps) {
+export function createRoomEngine({
+  rooms,
+  rpc,
+  bots,
+  defaults,
+  notify,
+  log = () => {},
+  pollMs = 1_000,
+  nowMs = () => Date.now(),
+  withAccess,
+  userName,
+  router,
+}: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
   /** Messages waiting behind the active turn, in arrival order. */
@@ -193,42 +288,64 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       .map((turn) => {
         const files = turn.attachments?.map((attachment) => attachment.name) ?? [];
         const marker = files.length > 0 ? `[attached: ${files.join(", ")}]` : "";
-        return { at: turn.at, author: { kind: "user" as const }, text: [marker, clip(turn.text.trim(), 1_200)].filter(Boolean).join(" ") };
+        return {
+          at: turn.at,
+          author: { kind: "user" as const },
+          text: [marker, clip(turn.text.trim(), 1_200)].filter(Boolean).join(" "),
+        };
       });
     const people = [...room.members, ...room.formerMembers];
     const seenThreads = new Set<string>();
-    await Promise.all(people.map(async (member) => {
-      const threadId = member.threadId;
-      if (!threadId || seenThreads.has(threadId)) return;
-      seenThreads.add(threadId);
-      const projection = (await rpc.call("orchestration.getThreadProjection", { threadId }).catch(() => null)) as Projection;
-      const items = projection?.turnItems ?? [];
-      const runs = projection?.runs ?? [];
-      // One line per run the room recorded, read through its delegated chain so a report that
-      // arrives after the turn closed is still what the other members see next time.
-      const registered = room.turns.flatMap((turn) => turn.runs.filter((run) => run.slug === member.slug).map((run) => ({ run, status: turn.status })));
-      for (const { run, status } of registered) {
-        const reply = recordedRoomReply(items, runs, run, status, projection?.subagents ?? []);
-        if (!reply) continue;
-        const text = reply.text.trim();
-        if (text === "" || isPass(text)) continue;
-        history.push({
-          at: reply.at ?? "",
-          author: { kind: "bot", slug: member.slug, name: nameOf(member.slug) },
-          text: clip(text, 1_200),
-        });
-      }
-    }));
+    await Promise.all(
+      people.map(async (member) => {
+        const threadId = member.threadId;
+        if (!threadId || seenThreads.has(threadId)) return;
+        seenThreads.add(threadId);
+        const projection = (await rpc
+          .call("orchestration.getThreadProjection", { threadId })
+          .catch(() => null)) as Projection;
+        const items = projection?.turnItems ?? [];
+        const runs = projection?.runs ?? [];
+        // One line per run the room recorded, read through its delegated chain so a report that
+        // arrives after the turn closed is still what the other members see next time.
+        const registered = room.turns.flatMap((turn) =>
+          turn.runs.filter((run) => run.slug === member.slug).map((run) => ({ run, status: turn.status })),
+        );
+        for (const { run, status } of registered) {
+          const reply = recordedRoomReply(items, runs, run, status, projection?.subagents ?? []);
+          if (!reply) continue;
+          const text = reply.text.trim();
+          if (text === "" || isPass(text)) continue;
+          history.push({
+            at: reply.at ?? "",
+            author: { kind: "bot", slug: member.slug, name: nameOf(member.slug) },
+            text: clip(text, 1_200),
+          });
+        }
+      }),
+    );
     return history
       .filter((line) => (Date.parse(line.at) || 0) > 0)
       .sort((left, right) => (Date.parse(left.at) || 0) - (Date.parse(right.at) || 0));
   }
 
-  async function ensureThread(room: Room, member: RoomMember, roster: Map<string, RoomBot>, launchDefaults: LaunchDefaults): Promise<RoomMember> {
+  async function ensureThread(
+    room: Room,
+    member: RoomMember,
+    roster: Map<string, RoomBot>,
+    launchDefaults: LaunchDefaults,
+  ): Promise<RoomMember> {
     if (member.threadId) return member;
     const bot = roster.get(member.slug);
     if (!bot) throw new Error(`unknown Bot: ${member.slug}`);
-    const launched = await launchRoomThread({ rpc, room, slug: member.slug, bot, settings: room.settings, defaults: launchDefaults });
+    const launched = await launchRoomThread({
+      rpc,
+      room,
+      slug: member.slug,
+      bot,
+      settings: room.settings,
+      defaults: launchDefaults,
+    });
     const updated = await rooms.setMember(room.id, member.slug, {
       threadId: launched.threadId,
       status: "ready",
@@ -240,22 +357,34 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
 
   /**
    * Waits until the run behind `messageId` is terminal, the turn is stopped, or the deadline passes.
-   * `onWaiting` fires if the member stops for an approval, a question or a secret, and `onResumed` (fork) when that wait is over.
+   * `onWaiting` fires if the member stops for an approval, a question or a secret, and `onResumed` when that wait is over.
    */
   async function waitForRun(
     threadId: string,
     messageId: string,
     deadline: number,
     aborted: () => boolean,
-    hooks: { onRun?: (runId: string) => void; onWaiting?: () => void; onResumed?: () => void; onSent?: (attachments: unknown[]) => void } = {},
-  ): Promise<{ status: string; runId: string | null; reply: { id: string; runId: string; text: string; at: string | null } | null; delegated: number }> {
+    hooks: {
+      onRun?: (runId: string) => void;
+      onWaiting?: () => void;
+      onResumed?: () => void;
+      onSent?: (attachments: unknown[]) => void;
+    } = {},
+  ): Promise<{
+    status: string;
+    runId: string | null;
+    reply: { id: string; runId: string; text: string; at: string | null } | null;
+    delegated: number;
+  }> {
     let runId: string | null = null;
     let waiting = false;
     let sentSeen = false;
     let delegated = 0;
     for (;;) {
       if (aborted()) return { status: "stopped", runId, reply: null, delegated };
-      const projection = (await rpc.call("orchestration.getThreadProjection", { threadId }).catch(() => null)) as Projection;
+      const projection = (await rpc
+        .call("orchestration.getThreadProjection", { threadId })
+        .catch(() => null)) as Projection;
       if (aborted()) return { status: "stopped", runId, reply: null, delegated };
       const now = nowMs();
       const runs = projection?.runs ?? [];
@@ -265,25 +394,34 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         runId = run.id;
         hooks.onRun?.(run.id);
       }
-      const resolved = run && ROOM_RUN_OVER.has(run.status) ? chainReply(items, runs, run.id, now, projection?.subagents ?? []) : null;
+      const resolved =
+        run && ROOM_RUN_OVER.has(run.status) ? chainReply(items, runs, run.id, now, projection?.subagents ?? []) : null;
       const activeRuns = resolved?.chain.runIds ?? (run ? [run.id] : []);
       const stopped = runs.some((candidate) => candidate.status === "waiting" && activeRuns.includes(candidate.id));
       if (!waiting && stopped) {
         waiting = true;
         hooks.onWaiting?.();
       } else if (waiting && !stopped) {
-        // fork: answered (here, in T3 Code or on another device): the notice that asked is closed.
+        // Answered (here, in T3 Code or on another device): the notice that asked is closed.
         waiting = false;
         hooks.onResumed?.();
       }
       const sent = items.find((item) => item.type === "user_message" && item.messageId === messageId);
       // T3 stores the message with its claimed copies before the run finishes; report them at once.
-      if (!sentSeen && sent) { sentSeen = true; hooks.onSent?.(sent.attachments ?? []); }
+      if (!sentSeen && sent) {
+        sentSeen = true;
+        hooks.onSent?.(sent.attachments ?? []);
+      }
       if (run && resolved) {
         const { chain, reply, answerStatus, completedAt } = resolved;
         delegated = chain.children.length;
         if (chain.settled && (completedAt || Date.parse(reply?.at ?? "") || now) <= deadline) {
-          return { status: answerStatus ?? run.status, runId: run.id, reply: reply ? { ...reply, text: reply.text.trim() } : null, delegated };
+          return {
+            status: answerStatus ?? run.status,
+            runId: run.id,
+            reply: reply ? { ...reply, text: reply.text.trim() } : null,
+            delegated,
+          };
         }
         if (chain.stalled) break;
       }
@@ -306,8 +444,11 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     const roster = await bots();
     for (const [slug, bot] of roster) names.set(slug, bot.name);
     // A member whose Bot was deleted (or can no longer join) never answers, even as the lead.
-    room.members = room.members.map((member) => (roster.has(member.slug) ? member : { ...member, status: "unavailable" as const }));
-    for (const former of room.formerMembers) if (!names.has(former.slug) && former.name) names.set(former.slug, former.name);
+    room.members = room.members.map((member) =>
+      roster.has(member.slug) ? member : { ...member, status: "unavailable" as const },
+    );
+    for (const former of room.formerMembers)
+      if (!names.has(former.slug) && former.name) names.set(former.slug, former.name);
     const launchDefaults = await defaults();
     const history = await readHistory(room);
     const started = nowMs();
@@ -320,7 +461,12 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     /** Every time a member spoke in this turn, in order: a roundtable can bring a member back in. */
     const parts: RoomRun[] = [];
     /** What this turn has said so far, in order: the roundtable's shared floor. */
-    const spoken: { slug: string; text: string; /** fork: the person was waiting for it, or it speaks to them */ forUser: boolean; part: RoomRun }[] = [];
+    const spoken: {
+      slug: string;
+      text: string;
+      /** The person was waiting for it, or it speaks to them */ forUser: boolean;
+      part: RoomRun;
+    }[] = [];
     /**
      * The files each member's thread already claimed in this turn. A second dispatch to the same
      * member (a roundtable wave) resends those ids: T3 keeps them as they are, so the file is not
@@ -331,7 +477,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     let said = 0;
     let wave = 0;
 
-    // fork: a reply brought this member in: the person is not waiting for it.
+    // a reply brought this member in: the person is not waiting for it.
     const speakOne = async (candidate: RoomMember, viaBot = false): Promise<void> => {
       const at = () => new Date(nowMs()).toISOString();
       const part: RoomRun = { slug: candidate.slug, runId: null, ...(viaBot ? { viaBot: true } : {}) };
@@ -340,35 +486,39 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
         const messageId = randomUUID();
-        part.messageId = messageId; // fork: the room tools tell this member's run by it
+        part.messageId = messageId; // The room tools tell this member's run by it
         state.threads.set(member.slug, member.threadId);
         // The member's own unseen user messages, then — in a roundtable — what was said before it.
-        const floor = roundtable ? spoken.filter((line) => line.slug !== member.slug).map((line) => `${nameOf(line.slug)}: ${line.text}`) : [];
+        const floor = roundtable
+          ? spoken.filter((line) => line.slug !== member.slug).map((line) => `${nameOf(line.slug)}: ${line.text}`)
+          : [];
         // The user's messages from this one on are not history: this one is quoted in full below,
         // and later ones are still waiting in the queue.
         const before = history.filter((line) => line.author.kind !== "user" || line.at < turn.at);
         if (state.abort) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
-        const dispatchMessage = () => rpc.dispatch({
-          type: "message.dispatch",
-          threadId: member.threadId,
-          messageId,
-          text: promptFor({ room, member, message, lines: [...linesFor(room, member, before), ...floor], nameOf }),
-          attachments: files,
-          // Start over: the member's next message opens a new provider session. T3 refuses this
-          // while the last session still runs background work; the failed part says so below.
-          ...(member.fresh === true ? { freshContext: true } : {}),
-          createdBy: "agent",
-          creationSource: "server",
-          dispatchMode: { type: "queue_after_active" },
-        });
-        await rooms.setTurnRun(roomId, turn.id, part); // fork: the member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
+        const dispatchMessage = () =>
+          rpc.dispatch({
+            type: "message.dispatch",
+            threadId: member.threadId,
+            messageId,
+            text: promptFor({ room, member, message, lines: [...linesFor(room, member, before), ...floor], nameOf }),
+            attachments: files,
+            // Start over: the member's next message opens a new provider session. T3 refuses this
+            // while the last session still runs background work; the failed part says so below.
+            ...(member.fresh === true ? { freshContext: true } : {}),
+            createdBy: "agent",
+            creationSource: "server",
+            dispatchMode: { type: "queue_after_active" },
+          });
+        await rooms.setTurnRun(roomId, turn.id, part); // The member is answering from its dispatch on, not from T3's first report of the run; the room tools check this
         if (withAccess) {
-          // fork: the bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
+          // The bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
           await withAccess(member.slug, member.threadId, async (mode) => {
             if (state.abort) throw new StoppedError();
-            // fork: stored inside the queue turn, so a level change after a slow send isn't overwritten by this older mode.
-            if (member.runtimeMode !== mode) await rooms.setMember(room.id, member.slug, { runtimeMode: mode }).catch(() => {});
+            // Stored inside the queue turn, so a level change after a slow send isn't overwritten by this older mode.
+            if (member.runtimeMode !== mode)
+              await rooms.setMember(room.id, member.slug, { runtimeMode: mode }).catch(() => {});
             await dispatchMessage();
           });
         } else await dispatchMessage();
@@ -379,49 +529,69 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         }
         // Stop may have run while this message was on its way; it could not stop a run that did not exist yet.
         if (state.abort) {
-          await rpc.dispatch({ type: "thread.stop", threadId: member.threadId, stopDelegatedTasks: true }).catch(() => {});
+          await rpc
+            .dispatch({ type: "thread.stop", threadId: member.threadId, stopDelegatedTasks: true })
+            .catch(() => {});
           throw new StoppedError();
         }
         // Each member gets its own wait. In a roundtable the fifth speaker must not inherit the
         // seconds the first four left from one shared deadline.
         const memberDeadline = Math.min(turnDeadline, nowMs() + memberTimeoutMs);
-        // fork: the room's request for the person, open until it is answered (or the run ends another way): then its notice is closed everywhere.
+        // The room's request for the person, open until it is answered (or the run ends another way): then its notice is closed everywhere.
         let askedFor = false;
         const closeAsk = () => {
           if (!askedFor) return;
           askedFor = false;
-          void Promise.resolve(notify?.({ title: `#${room.name}`, body: "Answered", url: `/?room=${room.id}`, room: room.id, kind: "resolved", speaker: member.slug, tag: roomWaitingTag(room.id, member.slug) })).catch(() => {});
-        };
-        const result = await waitForRun(member.threadId, messageId, memberDeadline, () => state.abort || active.get(roomId)?.turnId !== turn.id, {
-          onRun: (runId) => {
-            part.runId = runId;
-            void rooms.setTurnRun(roomId, turn.id, { slug: member.slug, runId }).catch(() => {});
-          },
-          onSent: (attachments) => {
-            // T3 claimed a copy for this thread; keep it, which is what the room shows.
-            const received = claimedAttachments(attachments);
-            if (received.length === 0) return;
-            claimed.set(member.slug, received);
-            if (claimedByRoom) return;
-            claimedByRoom = true;
-            void rooms.patchTurn(roomId, turn.id, { attachments: received }).catch(() => {});
-          },
-          onWaiting: () => {
-            if (!room.settings.notifications) return;
-            askedFor = true;
-            void Promise.resolve(notify?.({
+          void Promise.resolve(
+            notify?.({
               title: `#${room.name}`,
-              body: `${nameOf(member.slug)} is waiting for you`,
+              body: "Answered",
               url: `/?room=${room.id}`,
               room: room.id,
-              kind: "waiting",
+              kind: "resolved",
               speaker: member.slug,
-              tag: roomWaitingTag(room.id, member.slug), // fork: its own tag, so the "resolved" below closes this and nothing else
-            })).catch(() => {});
+              tag: roomWaitingTag(room.id, member.slug),
+            }),
+          ).catch(() => {});
+        };
+        const result = await waitForRun(
+          member.threadId,
+          messageId,
+          memberDeadline,
+          () => state.abort || active.get(roomId)?.turnId !== turn.id,
+          {
+            onRun: (runId) => {
+              part.runId = runId;
+              void rooms.setTurnRun(roomId, turn.id, { slug: member.slug, runId }).catch(() => {});
+            },
+            onSent: (attachments) => {
+              // T3 claimed a copy for this thread; keep it, which is what the room shows.
+              const received = claimedAttachments(attachments);
+              if (received.length === 0) return;
+              claimed.set(member.slug, received);
+              if (claimedByRoom) return;
+              claimedByRoom = true;
+              void rooms.patchTurn(roomId, turn.id, { attachments: received }).catch(() => {});
+            },
+            onWaiting: () => {
+              if (!room.settings.notifications) return;
+              askedFor = true;
+              void Promise.resolve(
+                notify?.({
+                  title: `#${room.name}`,
+                  body: `${nameOf(member.slug)} is waiting for you`,
+                  url: `/?room=${room.id}`,
+                  room: room.id,
+                  kind: "waiting",
+                  speaker: member.slug,
+                  tag: roomWaitingTag(room.id, member.slug), // Its own tag, so the "resolved" below closes this and nothing else
+                }),
+              ).catch(() => {});
+            },
+            onResumed: () => closeAsk(),
           },
-          onResumed: () => closeAsk(),
-        });
-        closeAsk(); // fork
+        );
+        closeAsk();
         part.runId = result.runId;
         if (result.reply) {
           if (result.reply.runId !== result.runId) part.replyRunId = result.reply.runId;
@@ -432,19 +602,29 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         const replied = result.reply && !isPass(result.reply.text) ? result.reply.text : null;
         if (replied) {
           said += 1;
-          // fork: a reply bots gave each other is for the person only when it speaks to them.
+          // a reply bots gave each other is for the person only when it speaks to them.
           if (viaBot && mentionsUser(replied, await userName?.())) part.toUser = true;
           spoken.push({ slug: member.slug, text: clip(replied, 1_200), forUser: forUser(part), part });
         }
-        Object.assign(part, { at: at(), status: result.status === "completed"
-          ? (replied ? "replied" : result.reply ? "passed" : "no-reply")
-          : result.status === "timeout"
-            ? "timeout"
-            : result.status === "stopped" || result.status === "interrupted" // fork: T3's word for a run stopped from outside the turn, as Undo does
-              ? "stopped"
-              : "failed" });
+        Object.assign(part, {
+          at: at(),
+          status:
+            result.status === "completed"
+              ? replied
+                ? "replied"
+                : result.reply
+                  ? "passed"
+                  : "no-reply"
+              : result.status === "timeout"
+                ? "timeout"
+                : result.status === "stopped" || result.status === "interrupted" // T3's word for a run stopped from outside the turn, as Undo does
+                  ? "stopped"
+                  : "failed",
+        });
         await rooms.setMember(roomId, member.slug, { lastTurnAt: (replied ? result.reply?.at : null) ?? at() });
-        log(`[rooms] ${room.name}: ${member.slug} ${result.status === "timeout" ? "late" : result.status}${replied ? "" : " (no reply)"}${result.delegated > 0 ? ` (${result.delegated} delegated)` : ""}`);
+        log(
+          `[rooms] ${room.name}: ${member.slug} ${result.status === "timeout" ? "late" : result.status}${replied ? "" : " (no reply)"}${result.delegated > 0 ? ` (${result.delegated} delegated)` : ""}`,
+        );
       } catch (err) {
         if (err instanceof StoppedError) {
           Object.assign(part, { status: "stopped", at: at() });
@@ -461,19 +641,27 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
     const statusAfter = (): RoomTurn["status"] => {
       if (state.abort) return "stopped";
       const list = parts.filter((part) => part.status !== undefined);
-      if (list.length > 0 && list.every((outcome) => outcome.status === "stopped")) return "stopped"; // fork: a turn whose every answer was stopped (an Undo) reads as stopped, not failed
-      const everyFailed = list.length > 0 && list.every((outcome) => outcome.status === "failed" || outcome.status === "timeout" || outcome.status === "stopped");
+      if (list.length > 0 && list.every((outcome) => outcome.status === "stopped")) return "stopped"; // a turn whose every answer was stopped (an Undo) reads as stopped, not failed
+      const everyFailed =
+        list.length > 0 &&
+        list.every(
+          (outcome) => outcome.status === "failed" || outcome.status === "timeout" || outcome.status === "stopped",
+        );
       return everyFailed ? "failed" : "done";
     };
 
     try {
-      // fork (#125): only a person's message that names nobody, in a room set to the router, is its to decide; a mention wins before it is asked.
-      const routed: Routed = room.settings.defaultResponder === "router" && router && !namedSpeakers(room, message, nameOf)
-        ? await router.route({ room, text: message.text, history, before: turn.at, nameOf, fromPerson: true })
-        : null;
+      // (#125) Only a person's message that names nobody, in a room set to the router, is its to decide; a mention wins before it is asked.
+      const routed: Routed =
+        room.settings.defaultResponder === "router" && router && !namedSpeakers(room, message, nameOf)
+          ? await router.route({ room, text: message.text, history, before: turn.at, nameOf, fromPerson: true })
+          : null;
       let speakers = speakersFor(room, message, nameOf, routed);
       if (roundtable) {
-        const turnIndex = Math.max(0, room.turns.findIndex((candidate) => candidate.id === turn.id));
+        const turnIndex = Math.max(
+          0,
+          room.turns.findIndex((candidate) => candidate.id === turn.id),
+        );
         speakers = rotateSpeakers(speakers, turnIndex);
       }
       while (!state.abort && speakers.length > 0 && wave < maxWaves && said < budget && nowMs() < turnDeadline) {
@@ -485,10 +673,10 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
           for (const member of batch) {
             // The time limit counts before each Bot, not only between rounds: a dispatch past it is wasted.
             if (state.abort || said >= budget || nowMs() >= turnDeadline) break;
-            await speakOne(member, wave > 1); // fork: after the first wave only a reply that @mentioned a teammate brings it in
+            await speakOne(member, wave > 1); // After the first wave only a reply that @mentioned a teammate brings it in
           }
         } else {
-          await Promise.all(batch.map((member) => speakOne(member, wave > 1))); // fork
+          await Promise.all(batch.map((member) => speakOne(member, wave > 1)));
         }
         if (!roundtable || !room.settings.allowCrossMentions || state.abort) break;
         // A reply that @mentions a teammate brings it back in, even one that already spoke; the
@@ -496,7 +684,7 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
         speakers = crossMentions(spoken.slice(heard), room, nameOf);
       }
 
-      // fork: the last word of a turn is the room's answer, even when bots passed the floor to each other to reach it; only the
+      // The last word of a turn is the room's answer, even when bots passed the floor to each other to reach it; only the
       // exchanges in between are chatter. (A discussion a bot opens carries the person's own message, so it has an answer too.)
       const closing = spoken.at(-1);
       if (closing && !closing.forUser) {
@@ -506,22 +694,26 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       const finalStatus = statusAfter();
       await rooms.patchTurn(roomId, turn.id, { runs: runList(), status: finalStatus });
 
-      // fork: only a reply the person was waiting for, or one that speaks to them, is worth a push; bots answering each other are not.
+      // Only a reply the person was waiting for, or one that speaks to them, is worth a push; bots answering each other are not.
       const toPerson = spoken.filter((line) => line.forUser);
       if (room.settings.notifications && finalStatus !== "stopped" && toPerson.length > 0) {
         const last = toPerson.at(-1)!;
-        await Promise.resolve(notify?.({
-          title: `#${room.name}`,
-          body: clip(last.text.replace(/\s+/g, " "), 140),
-          url: `/?room=${room.id}`,
-          room: room.id,
-          kind: "finished",
-          speaker: last.slug,
-        })).catch(() => {});
+        await Promise.resolve(
+          notify?.({
+            title: `#${room.name}`,
+            body: clip(last.text.replace(/\s+/g, " "), 140),
+            url: `/?room=${room.id}`,
+            room: room.id,
+            kind: "finished",
+            speaker: last.slug,
+          }),
+        ).catch(() => {});
       }
     } catch (err) {
       log(`[rooms] turn failed: ${(err as Error).message}`);
-      await rooms.patchTurn(roomId, turn.id, { runs: runList(), status: state.abort ? "stopped" : "failed" }).catch(() => {});
+      await rooms
+        .patchTurn(roomId, turn.id, { runs: runList(), status: state.abort ? "stopped" : "failed" })
+        .catch(() => {});
     } finally {
       // Only this turn may release the room: a Stop followed by a new message must not have its
       // successor's active entry deleted by the turn that is still unwinding.
@@ -586,7 +778,8 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       if (!room) throw new Error("no such room");
       const clean = { ...message, text: String(message.text ?? "").trim() };
       const files = message.attachments ?? [];
-      if (!clean.text && !message.mentions?.length && files.length === 0) throw new Error("a room message needs text or a file");
+      if (!clean.text && !message.mentions?.length && files.length === 0)
+        throw new Error("a room message needs text or a file");
       const turn: RoomTurn = {
         id: randomUUID(),
         at: new Date().toISOString(),
@@ -634,9 +827,11 @@ export function createRoomEngine({ rooms, rpc, bots, defaults, notify, log = () 
       await rooms.stopQueued(roomId).catch(() => null);
       if (!state) return false;
       state.abort = true;
-      await Promise.all([...state.threads.values()].map((threadId) =>
-        threadId ? rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {}) : null
-      ));
+      await Promise.all(
+        [...state.threads.values()].map((threadId) =>
+          threadId ? rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {}) : null,
+        ),
+      );
       const room = await rooms.get(roomId);
       const turn = room?.turns.find((candidate) => candidate.id === state.turnId);
       // A turn that already ended keeps its own verdict; Stop must not rewrite a completed turn.

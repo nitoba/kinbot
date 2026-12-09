@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 
 test("a routine reply that is (pass) alone, wrapped or in any case, is silent", () => {
-  for (const text of ["(pass)", " (pass) \n", "(PASS)", "\"(pass)\"", "**(pass)**", "(pass)。", "**(PASS)**\n"]) {
+  for (const text of ["(pass)", " (pass) \n", "(PASS)", '"(pass)"', "**(pass)**", "(pass)。", "**(PASS)**\n"]) {
     assert.equal(isSilentRoutinePass(text), true, JSON.stringify(text));
   }
 });

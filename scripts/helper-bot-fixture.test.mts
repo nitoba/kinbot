@@ -177,15 +177,32 @@ test(
       assert.equal((await fixture.request("/api/settings")).body.helperBots, "ask");
 
       // Ask: the tool answers at once, nothing is made, and the request is in Needs you with who asked.
-      const asked = await call(url, alpha, "bot_create", { name: "Invoices", label: "Checks invoices", brief: "Start with March", instructions: "Check them." });
+      const asked = await call(url, alpha, "bot_create", {
+        name: "Invoices",
+        label: "Checks invoices",
+        brief: "Start with March",
+        instructions: "Check them.",
+      });
       assert.equal(asked.error, false, asked.text);
       assert.equal(asked.json().asked, true);
       assert.match(asked.json().note, /you'll get a message in this conversation/);
       assert.deepEqual(folders(), before, "nothing is made until the owner says yes");
       const [request] = await waiting();
       assert.deepEqual(
-        { creator: request.creator.slug, name: request.name, label: request.label, brief: request.brief, instructions: request.instructions },
-        { creator: "alpha", name: "Invoices", label: "Checks invoices", brief: "Start with March", instructions: "Check them." },
+        {
+          creator: request.creator.slug,
+          name: request.name,
+          label: request.label,
+          brief: request.brief,
+          instructions: request.instructions,
+        },
+        {
+          creator: "alpha",
+          name: "Invoices",
+          label: "Checks invoices",
+          brief: "Start with March",
+          instructions: "Check them.",
+        },
       );
 
       // Approve: the bot is made the owner's way, with its creator named by name and slug, and the request is gone.
@@ -197,7 +214,11 @@ test(
       assert.match(meta.createdBy, / \(bot alpha\)$/);
       assert.equal(meta.brief, "Start with March");
       assert.deepEqual(await waiting(), []);
-      assert.equal((await fixture.request(`/api/helper-requests/${request.id}/approve`, "POST", {})).status, 404, "answered once");
+      assert.equal(
+        (await fixture.request(`/api/helper-requests/${request.id}/approve`, "POST", {})).status,
+        404,
+        "answered once",
+      );
 
       // Decline: nothing is made.
       const second = await call(url, alpha, "bot_create", { name: "Second" });
@@ -214,7 +235,8 @@ test(
       ]);
 
       // The cap counts what waits: one made, so four more may be asked for and the sixth is refused.
-      for (let n = 1; n <= 4; n += 1) assert.equal((await call(url, alpha, "bot_create", { name: `Wait ${n}` })).json().asked, true);
+      for (let n = 1; n <= 4; n += 1)
+        assert.equal((await call(url, alpha, "bot_create", { name: `Wait ${n}` })).json().asked, true);
       const sixth = await call(url, alpha, "bot_create", { name: "One too many" });
       assert.ok(sixth.error);
       assert.match(sixth.text, /already made or asked for 5/);
@@ -225,7 +247,11 @@ test(
       const never = await call(url, alpha, "bot_create", { name: "Nope" });
       assert.ok(never.error);
       assert.match(never.text, /doesn't let Bots make helper Bots \(Settings › Permissions\)/);
-      for (const waitingRequest of await waiting()) assert.equal((await fixture.request(`/api/helper-requests/${waitingRequest.id}/decline`, "POST", {})).status, 200);
+      for (const waitingRequest of await waiting())
+        assert.equal(
+          (await fixture.request(`/api/helper-requests/${waitingRequest.id}/decline`, "POST", {})).status,
+          200,
+        );
 
       // Always: made at once.
       assert.equal((await fixture.request("/api/settings", "PUT", { helperBots: "always" })).status, 200);
@@ -246,14 +272,30 @@ test(
     try {
       const url = fixture.url;
       const alpha = tokenForBot("fixture-only", "alpha");
-      const web = async (route: string, { method = "GET", body, cookie, bearer }: { method?: string; body?: unknown; cookie?: string; bearer?: string } = {}) => {
+      const web = async (
+        route: string,
+        {
+          method = "GET",
+          body,
+          cookie,
+          bearer,
+        }: { method?: string; body?: unknown; cookie?: string; bearer?: string } = {},
+      ) => {
         const response = await fetch(url + route, {
           method,
           signal: AbortSignal.timeout(5000),
-          headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}), ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
+          headers: {
+            "content-type": "application/json",
+            ...(cookie ? { cookie } : {}),
+            ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
+          },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
-        return { status: response.status, body: await response.text(), cookie: response.headers.get("set-cookie")?.split(";")[0] };
+        return {
+          status: response.status,
+          body: await response.text(),
+          cookie: response.headers.get("set-cookie")?.split(";")[0],
+        };
       };
       const set = await web("/api/access/password", { method: "PUT", body: { password: "fixture-password-1" } });
       assert.equal(set.status, 200, set.body);
@@ -265,9 +307,16 @@ test(
       assert.equal(asked.json().asked, true, "the bot's own tool still works: the setting is Ask me first");
       // What a program the bot starts would send: no session, or only the bot's own token.
       for (const bearer of [undefined, alpha, "fixture-only"]) {
-        assert.equal((await web("/api/settings", { method: "PUT", body: { helperBots: "always" }, bearer })).status, 401, `settings, bearer ${bearer ? "sent" : "none"}`);
+        assert.equal(
+          (await web("/api/settings", { method: "PUT", body: { helperBots: "always" }, bearer })).status,
+          401,
+          `settings, bearer ${bearer ? "sent" : "none"}`,
+        );
         assert.equal((await web("/api/helper-requests", { bearer })).status, 401);
-        assert.equal((await web("/api/helper-requests/anything/approve", { method: "POST", body: {}, bearer })).status, 401);
+        assert.equal(
+          (await web("/api/helper-requests/anything/approve", { method: "POST", body: {}, bearer })).status,
+          401,
+        );
       }
       // The owner's signed-in page can.
       const cookie = set.cookie!;
@@ -275,7 +324,10 @@ test(
       assert.equal(request.creator.slug, "alpha");
       assert.equal((await web("/api/settings", { method: "PUT", body: { helperBots: "never" }, cookie })).status, 200);
       assert.equal(JSON.parse((await web("/api/settings", { cookie })).body).helperBots, "never");
-      assert.equal((await web(`/api/helper-requests/${request.id}/decline`, { method: "POST", body: {}, cookie })).status, 200);
+      assert.equal(
+        (await web(`/api/helper-requests/${request.id}/decline`, { method: "POST", body: {}, cookie })).status,
+        200,
+      );
     } finally {
       await fixture.close();
     }

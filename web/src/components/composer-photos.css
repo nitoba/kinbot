@@ -1,4 +1,4 @@
-/* fork: photos in the composer (issue #73, boards `21 · Share · Camera composer` and `State sheet`). Theme tokens only. */
+/* Photos in the composer (issue #73, boards `21 · Share · Camera composer` and `State sheet`). Theme tokens only. */
 
 /* A picture on its way: the card the board draws, with a thin bar along the bottom of the thumbnail. */
 .chat-pending-attachment.chat-pending-card {
@@ -107,14 +107,28 @@
   }
 }
 @keyframes composer-photo-drop {
-  from { opacity: 0; transform: translateY(-14px) scale(0.92); }
+  from {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.92);
+  }
 }
 @keyframes composer-note-in {
-  from { opacity: 0; transform: translateY(4px); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 @keyframes composer-note-shake {
-  20% { transform: translateX(-4px); }
-  40% { transform: translateX(4px); }
-  60% { transform: translateX(-3px); }
-  80% { transform: translateX(2px); }
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
 }

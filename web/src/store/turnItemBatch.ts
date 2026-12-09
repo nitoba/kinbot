@@ -11,11 +11,22 @@ export type FrameScheduler = (run: () => void) => () => void;
 /** The next animation frame, or a short timer when none comes (a hidden tab paints no frames). */
 export const nextFrame: FrameScheduler = (run) => {
   let done = false;
-  const once = () => { if (done) return; done = true; cancel(); run(); };
+  const once = () => {
+    if (done) return;
+    done = true;
+    cancel();
+    run();
+  };
   const frame = requestAnimationFrame(once);
   const timer = setTimeout(once, 120);
-  const cancel = () => { cancelAnimationFrame(frame); clearTimeout(timer); };
-  return () => { done = true; cancel(); };
+  const cancel = () => {
+    cancelAnimationFrame(frame);
+    clearTimeout(timer);
+  };
+  return () => {
+    done = true;
+    cancel();
+  };
 };
 
 export type TurnItemBatcher = {
@@ -27,7 +38,10 @@ export type TurnItemBatcher = {
 };
 
 /** Without a scheduler the batcher uses animation frames where there are any, and applies at once where there are none (workers, tests). */
-export function createTurnItemBatcher(apply: (threadId: string, items: TurnItem[]) => void, scheduler?: FrameScheduler | null): TurnItemBatcher {
+export function createTurnItemBatcher(
+  apply: (threadId: string, items: TurnItem[]) => void,
+  scheduler?: FrameScheduler | null,
+): TurnItemBatcher {
   const waiting = new Map<string, Map<string, TurnItem>>();
   let cancel: (() => void) | null = null;
 
@@ -38,19 +52,31 @@ export function createTurnItemBatcher(apply: (threadId: string, items: TurnItem[
       waiting.delete(id);
       if (items?.size) apply(id, [...items.values()]);
     }
-    if (!waiting.size && cancel) { cancel(); cancel = null; }
+    if (!waiting.size && cancel) {
+      cancel();
+      cancel = null;
+    }
   };
 
   return {
     queue(threadId, item) {
-      const schedule = scheduler === undefined ? (typeof requestAnimationFrame === "function" ? nextFrame : null) : scheduler;
-      if (!schedule) { apply(threadId, [item]); return; }
+      const schedule =
+        scheduler === undefined ? (typeof requestAnimationFrame === "function" ? nextFrame : null) : scheduler;
+      if (!schedule) {
+        apply(threadId, [item]);
+        return;
+      }
       let items = waiting.get(threadId);
-      if (!items) waiting.set(threadId, items = new Map());
+      if (!items) waiting.set(threadId, (items = new Map()));
       items.set(item.id, item);
-      cancel ??= schedule(() => { cancel = null; flush(); });
+      cancel ??= schedule(() => {
+        cancel = null;
+        flush();
+      });
     },
     flush,
-    drop(threadId) { waiting.delete(threadId); },
+    drop(threadId) {
+      waiting.delete(threadId);
+    },
   };
 }

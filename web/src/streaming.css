@@ -5,7 +5,9 @@
 @import "streamdown/styles.css";
 
 @keyframes kin-caret {
-  50% { opacity: 0; }
+  50% {
+    opacity: 0;
+  }
 }
 
 /* The caret is Streamdown's `::after` on the last block (it is only on while the text streams). Quiet, so it never

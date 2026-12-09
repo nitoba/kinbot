@@ -1,16 +1,25 @@
 import { revokeAssetHandles } from "../lib/assetCopies";
 import { clearRoomDraft } from "../lib/roomDrafts";
 import {
-  createRoom as createRoomApi, deleteRoom as deleteRoomApi, fetchRoom, fetchRooms,
-  resetRoom as resetRoomApi, sendRoomMessage as sendRoomMessageApi, stopRoom as stopRoomApi,
-  updateRoom as updateRoomApi, type CreateRoomInput, type RoomSummary, type RoomTurn,
-  type RoomView, type UpdateRoomInput,
+  createRoom as createRoomApi,
+  deleteRoom as deleteRoomApi,
+  fetchRoom,
+  fetchRooms,
+  resetRoom as resetRoomApi,
+  sendRoomMessage as sendRoomMessageApi,
+  stopRoom as stopRoomApi,
+  updateRoom as updateRoomApi,
+  type CreateRoomInput,
+  type RoomSummary,
+  type RoomTurn,
+  type RoomView,
+  type UpdateRoomInput,
 } from "../lib/rooms";
 import { deletedRecords, forgetRoom, readRoom, readRooms, writeRoom, writeRooms } from "../lib/threadCache";
 import { deadline, GATEWAY_PATIENCE_MS, get, set, storeShared, useApp, type Attachment } from "./context";
 import { forgetThreadCopy } from "./threadsSlice";
-import { noteSeen } from "../lib/fork/roomUnread"; // fork
-import { lastAttentionAt } from "../../../shared/fork-room-attention.mts"; // fork
+import { noteSeen } from "../lib/kinbot/roomUnread";
+import { lastAttentionAt } from "../../../shared/room-attention.mts";
 
 export function noteRoomMembers(room: RoomView) {
   for (const member of [...(room.members ?? []), ...(room.formerMembers ?? [])]) {
@@ -60,18 +69,25 @@ function roomFingerprint(room: RoomView): string {
     JSON.stringify(room.settings),
     room.members.map((member) => `${member.slug}:${member.threadId}:${member.status}:${member.lastTurnAt}`).join(","),
     (room.formerMembers ?? []).map((member) => `${member.slug}:${member.threadId}`).join(","),
-    room.turns.map((turn) => `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}`).join("+")}`).join(","),
+    room.turns
+      .map(
+        (turn) =>
+          `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}`).join("+")}`,
+      )
+      .join(","),
   ].join("|");
 }
 
 function roomActivity(room: RoomView): string | null {
-  return [
-    room.turns.at(-1)?.at ?? null,
-    ...room.members.map((member) => member.lastTurnAt),
-  ].filter((at): at is string => !!at).sort().at(-1) ?? null;
+  return (
+    [room.turns.at(-1)?.at ?? null, ...room.members.map((member) => member.lastTurnAt)]
+      .filter((at): at is string => !!at)
+      .sort()
+      .at(-1) ?? null
+  );
 }
 
-// fork: the unread dot follows what is for the person (shared/fork-room-attention.mts), the same rule the gateway's list uses.
+// The unread dot follows what is for the person (shared/room-attention.mts), the same rule the gateway's list uses.
 const roomAttention = (room: RoomView) => lastAttentionAt(room.turns);
 
 function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
@@ -87,19 +103,23 @@ function summaryPatch(room: RoomView, existing: RoomSummary): RoomSummary {
     members: room.members,
     lastTurnAt: lastTurn?.at ?? existing.lastTurnAt,
     lastActivityAt: roomActivity(room) ?? existing.lastActivityAt,
-    lastAttentionAt: roomAttention(room), // fork
+    lastAttentionAt: roomAttention(room),
     lastText: lastTurn?.text.slice(0, 80) ?? room.description,
     queued: room.turns.filter((turn) => turn.status === "queued").length,
     running: room.turns.some((turn) => turn.status === "running"),
   };
 }
 
-// fork: what was seen before this visit, for the channel's "New since" divider. Only the paths that open the room call it.
+// What was seen before this visit, for the channel's "New since" divider. Only the paths that open the room call it.
 const openSeen = (id: string) => noteSeen(id, get().roomSeen[id]);
 
 export function markRoomSeen(id: string) {
   const roomSeen = { ...get().roomSeen, [id]: new Date().toISOString() };
-  try { localStorage.setItem("kinbot.rooms.seen", JSON.stringify(roomSeen)); } catch { /* private mode */ }
+  try {
+    localStorage.setItem("kinbot.rooms.seen", JSON.stringify(roomSeen));
+  } catch {
+    /* private mode */
+  }
   set({ roomSeen });
 }
 
@@ -158,7 +178,14 @@ export async function loadRoom(id: string, quiet = false) {
     const kept = await readRoom(id);
     if (get().selectedRoom !== id || superseded()) return;
     if (kept) noteRoomMembers(kept);
-    if (kept) return set({ roomView: kept, roomStale: true, roomMissing: false, roomError: null, rooms: get().rooms[id] ? { ...get().rooms, [id]: summaryPatch(kept, get().rooms[id]) } : get().rooms });
+    if (kept)
+      return set({
+        roomView: kept,
+        roomStale: true,
+        roomMissing: false,
+        roomError: null,
+        rooms: get().rooms[id] ? { ...get().rooms, [id]: summaryPatch(kept, get().rooms[id]) } : get().rooms,
+      });
     set({ roomMissing: true, roomError: error instanceof Error ? error.message : "Couldn't load the room" });
   }
 }
@@ -167,7 +194,11 @@ export async function loadRoom(id: string, quiet = false) {
 async function forgetRoomCopy(id: string) {
   storeShared.deletedRooms.add(id);
   const room = get().roomView?.id === id ? get().roomView : await readRoom(id).catch(() => null);
-  const members = new Set((room?.members ?? []).flatMap((member) => typeof member.threadId === "string" && member.threadId ? [member.threadId] : []));
+  const members = new Set(
+    (room?.members ?? []).flatMap((member) =>
+      typeof member.threadId === "string" && member.threadId ? [member.threadId] : [],
+    ),
+  );
   for (const [threadId, roomId] of storeShared.roomOfThread) if (roomId === id) members.add(threadId);
   forgetThreadCopy([...members]);
   // Member copies saved for this room (former members too) and the pictures it showed go with it.
@@ -184,18 +215,42 @@ async function hydrateRoom(id: string) {
   if (get().selectedRoom !== id || get().roomView || get().roomGone) return;
   if (!kept) return set({ roomMissing: true });
   noteRoomMembers(kept);
-  set((s) => ({ roomView: kept, roomStale: true, roomMissing: false, roomError: null, rooms: s.rooms[id] ? { ...s.rooms, [id]: summaryPatch(kept, s.rooms[id]) } : s.rooms }));
+  set((s) => ({
+    roomView: kept,
+    roomStale: true,
+    roomMissing: false,
+    roomError: null,
+    rooms: s.rooms[id] ? { ...s.rooms, [id]: summaryPatch(kept, s.rooms[id]) } : s.rooms,
+  }));
 }
 
 /** Opens a room. Live updates arrive via /api/events SSE. */
 export function selectRoom(id: string | null) {
   stopRoomPoll();
   if (!id) {
-    set({ selectedRoom: null, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null, page: get().page === "room" ? null : get().page });
+    set({
+      selectedRoom: null,
+      roomView: null,
+      roomStale: false,
+      roomMissing: false,
+      roomGone: false,
+      roomError: null,
+      page: get().page === "room" ? null : get().page,
+    });
     return;
   }
-  set({ selectedRoom: id, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null, page: "room", projectItemId: null, exchangeBotSlug: null });
-  openSeen(id); // fork
+  set({
+    selectedRoom: id,
+    roomView: null,
+    roomStale: false,
+    roomMissing: false,
+    roomGone: false,
+    roomError: null,
+    page: "room",
+    projectItemId: null,
+    exchangeBotSlug: null,
+  });
+  openSeen(id);
   markRoomSeen(id);
   void hydrateRoom(id);
   void loadRoom(id);
@@ -206,7 +261,7 @@ export function ensureRoom(id: string) {
   if (get().selectedRoom !== id) {
     if (get().roomView?.id === id) {
       set({ selectedRoom: id, page: "room", projectItemId: null, exchangeBotSlug: null });
-      openSeen(id); // fork
+      openSeen(id);
       markRoomSeen(id);
       return;
     }
@@ -227,8 +282,19 @@ export async function createRoom(input: CreateRoomInput) {
 /** Closes the open dialog and opens the room in one update. */
 export function showRoom(id: string) {
   stopRoomPoll();
-  set({ dialog: null, selectedRoom: id, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null, page: "room", projectItemId: null, exchangeBotSlug: null });
-  openSeen(id); // fork
+  set({
+    dialog: null,
+    selectedRoom: id,
+    roomView: null,
+    roomStale: false,
+    roomMissing: false,
+    roomGone: false,
+    roomError: null,
+    page: "room",
+    projectItemId: null,
+    exchangeBotSlug: null,
+  });
+  openSeen(id);
   markRoomSeen(id);
   void hydrateRoom(id);
   void loadRoom(id);
@@ -237,8 +303,19 @@ export function showRoom(id: string) {
 export async function saveRoom(id: string, input: UpdateRoomInput) {
   const room = await updateRoomApi(id, input);
   const fallback: RoomSummary = {
-    id: room.id, name: room.name, description: room.description, section: room.section, pinned: room.pinned,
-    mode: room.settings.mode, members: [], lastTurnAt: null, lastActivityAt: null, lastAttentionAt: null, lastText: "", queued: 0, running: false,
+    id: room.id,
+    name: room.name,
+    description: room.description,
+    section: room.section,
+    pinned: room.pinned,
+    mode: room.settings.mode,
+    members: [],
+    lastTurnAt: null,
+    lastActivityAt: null,
+    lastAttentionAt: null,
+    lastText: "",
+    queued: 0,
+    running: false,
   };
   set((s) => ({
     rooms: { ...s.rooms, [room.id]: summaryPatch(room, s.rooms[room.id] ?? fallback) },
@@ -258,13 +335,28 @@ export async function removeRoom(id: string) {
     delete roomSeen[id];
     localStorage.setItem("kinbot.rooms.seen", JSON.stringify(roomSeen));
     set({ roomSeen });
-  } catch { /* private mode */ }
+  } catch {
+    /* private mode */
+  }
   const leaving = get().selectedRoom === id;
   stopRoomPoll();
   set((s) => {
     const rooms = { ...s.rooms };
     delete rooms[id];
-    return { rooms, ...(leaving ? { selectedRoom: null, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null, page: s.page === "room" ? null : s.page } : {}) };
+    return {
+      rooms,
+      ...(leaving
+        ? {
+            selectedRoom: null,
+            roomView: null,
+            roomStale: false,
+            roomMissing: false,
+            roomGone: false,
+            roomError: null,
+            page: s.page === "room" ? null : s.page,
+          }
+        : {}),
+    };
   });
   // The saved sidebar list must not name a deleted room on the next launch.
   void writeRooms(Object.values(get().rooms));
@@ -273,22 +365,37 @@ export async function removeRoom(id: string) {
 
 /** A room on screen from its saved copy may have changed: nothing is changed in it until it is live. */
 function liveRoom(id: string) {
-  if (get().selectedRoom === id && get().roomStale) throw new Error("This room is a saved copy. Try again once it has loaded.");
+  if (get().selectedRoom === id && get().roomStale)
+    throw new Error("This room is a saved copy. Try again once it has loaded.");
 }
 
 export async function resetRoom(id: string) {
   liveRoom(id);
   const room = await resetRoomApi(id);
-  set((s) => ({ roomView: s.selectedRoom === id ? room : s.roomView, ...(s.selectedRoom === id ? { roomStale: false } : {}) }));
+  set((s) => ({
+    roomView: s.selectedRoom === id ? room : s.roomView,
+    ...(s.selectedRoom === id ? { roomStale: false } : {}),
+  }));
   void writeRoom(room);
   await loadRooms().catch(() => {});
   return room;
 }
 
 /** Sends from the room composer; the turn index is re-read so the user's bubble lands at once. */
-export async function sendRoomMessage(id: string, text: string, mentions: string[], replyTo: string | null = null, attachments: Attachment[] = []): Promise<RoomTurn> {
+export async function sendRoomMessage(
+  id: string,
+  text: string,
+  mentions: string[],
+  replyTo: string | null = null,
+  attachments: Attachment[] = [],
+): Promise<RoomTurn> {
   // The room keeps the metadata; T3 keeps the bytes, and every addressed member claims its own copy.
-  const turn = await sendRoomMessageApi(id, { text, mentions, replyTo, attachments: attachments.map(({ previewUrl: _preview, environmentId: _environment, ...attachment }) => attachment) });
+  const turn = await sendRoomMessageApi(id, {
+    text,
+    mentions,
+    replyTo,
+    attachments: attachments.map(({ previewUrl: _preview, environmentId: _environment, ...attachment }) => attachment),
+  });
   await loadRoom(id, true);
   void loadRooms().catch(() => {});
   return turn;

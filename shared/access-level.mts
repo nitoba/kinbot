@@ -1,4 +1,4 @@
-// fork: how much a bot may do before it asks (delivery 4). One table maps a bot's level to the runtime mode
+// How much a bot may do before it asks (delivery 4). One table maps a bot's level to the runtime mode
 // T3 enforces on its threads; server and web both import it, so no place picks a mode on its own.
 
 export const ACCESS_LEVELS = ["ask-first", "auto-review", "full-access"] as const;

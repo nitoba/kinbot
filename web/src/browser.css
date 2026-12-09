@@ -1,0 +1,1170 @@
+/* The Browser view (#119, Guide · Browser view and the 13 · Browser boards). T3's own browser, streamed, in four places and
+ * a full screen. Its chrome is the app's, themed with it: every colour is a token of the app (fill-1 and fill-2 for what sits on the ground, success-bg, warn-bg and danger-bg for the status strips, border for the dividers). The one hex is the picture's letterbox, #000, which is the page's own black. Motion (Motion · the cursor tells the story):
+ * everything that moves takes its time from the --motion-* variables or a duration below that `prefers-reduced-motion`
+ * zeroes, so under reduced motion the cursor jumps and nothing slides. No spinners: waiting is a shimmer. */
+
+.kin-browser {
+  --bv-bg: var(--bg-chat);
+  --bv-chrome: var(--fill-1);
+  --bv-raised: var(--fill-2);
+  --bv-line: var(--border);
+  --bv-fg: var(--fg);
+  --bv-muted: var(--fg-muted);
+  --bv-live: var(--success);
+  --bv-warn: var(--warn);
+  --bv-danger: var(--danger);
+  --bv-accent: var(--success);
+  --bv-radius: 14px;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  color: var(--bv-fg);
+  font-size: 12.5px;
+}
+.kin-bv-frame {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--bv-line);
+  border-radius: var(--bv-radius);
+  background: var(--bv-bg);
+  position: relative;
+  transition:
+    box-shadow var(--motion-panel-in) var(--ease-kin),
+    border-color var(--motion-panel-in) var(--ease-kin);
+}
+/* Take control: the frame turns accent with a soft glow. */
+.kin-browser[data-control] .kin-bv-frame {
+  border-color: var(--bv-accent);
+  box-shadow:
+    0 0 0 1px var(--bv-accent),
+    0 0 22px color-mix(in srgb, var(--bv-accent) 35%, transparent);
+}
+.kin-bv-muted {
+  color: var(--bv-muted);
+}
+.kin-bv-favicon {
+  border-radius: 3px;
+}
+.kin-bv-danger {
+  color: var(--bv-danger);
+}
+.kin-bv-spacer {
+  flex: 1;
+}
+.kin-browser button {
+  font: inherit;
+}
+.kin-browser button:disabled {
+  opacity: 0.4;
+}
+
+/* ---- tabs and pill ---- */
+.kin-bv-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 0;
+  background: var(--bv-bg);
+  min-height: 38px;
+}
+.kin-bv-tablist {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kin-bv-tab {
+  display: flex;
+  flex: 0 1 180px;
+  min-width: 70px;
+  align-items: center;
+  border-radius: 9px 9px 0 0;
+  color: var(--bv-muted);
+}
+.kin-bv-tab > button[role="tab"] {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 4px 7px 10px;
+  color: inherit;
+}
+.kin-bv-tab > button[role="tab"] span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-bv-tab[data-active] {
+  background: var(--bv-chrome);
+  color: var(--bv-fg);
+}
+.kin-bv-tab-x {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 6px;
+  border-radius: 6px;
+  color: var(--bv-muted);
+}
+.kin-bv-tab-x:hover {
+  background: var(--fill-2);
+}
+.kin-bv-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--bv-muted);
+}
+.kin-bv-icon:hover:not(:disabled),
+.kin-bv-icon[data-on] {
+  background: var(--fill-2);
+  color: var(--bv-fg);
+}
+.kin-bv-icon[data-rec] {
+  color: var(--bv-danger);
+  background: color-mix(in srgb, var(--bv-danger) 18%, transparent);
+}
+.kin-bv-icon[data-rec] svg {
+  fill: currentColor;
+}
+.kin-bv-pill,
+.kin-bv-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  padding: 3px 10px 3px 8px;
+  background: var(--fill-1);
+  color: var(--bv-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.kin-bv-pill i,
+.kin-bv-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.kin-bv-pill[data-tone="live"],
+.kin-bv-chip[data-tone="live"] {
+  color: var(--success-text);
+  background: var(--success-bg);
+}
+.kin-bv-pill[data-tone="accent"],
+.kin-bv-chip[data-tone="accent"] {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--bv-accent) 18%, transparent);
+}
+.kin-bv-pill[data-tone="warn"],
+.kin-bv-chip[data-tone="warn"] {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+}
+.kin-bv-pill[data-tone="danger"],
+.kin-bv-chip[data-tone="danger"] {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+.kin-bv-pill[data-tone="live"] i {
+  box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent);
+}
+
+/* ---- toolbar ---- */
+.kin-bv-toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 6px 8px;
+  background: var(--bv-chrome);
+  border-bottom: 1px solid var(--bv-line);
+}
+.kin-bv-address {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  margin: 0 4px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--bv-raised);
+  color: var(--bv-muted);
+}
+.kin-bv-address[data-invalid] {
+  box-shadow: 0 0 0 1px var(--bv-danger);
+}
+.kin-bv-address input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  background: none;
+  color: var(--bv-fg);
+  font: 12px var(--font-mono, ui-monospace, monospace);
+  outline: none;
+}
+.kin-bv-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 12px var(--font-mono, ui-monospace, monospace);
+  color: var(--bv-fg);
+}
+.kin-bv-profile {
+  flex: none;
+  border-radius: 6px;
+  padding: 1px 6px;
+  background: var(--fill-1);
+  font-size: 10.5px;
+}
+.kin-bv-zoom {
+  flex: none;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 8px;
+  color: var(--bv-muted);
+  font: 11px var(--font-mono, ui-monospace, monospace);
+}
+.kin-bv-zoom:hover {
+  background: var(--fill-2);
+  color: var(--bv-fg);
+}
+.kin-bv-devices {
+  display: flex;
+  flex-basis: 100%;
+  gap: 6px;
+  padding: 6px 4px 0;
+}
+.kin-bv-devices button {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 4px 10px;
+  background: var(--bv-raised);
+  color: var(--bv-fg);
+}
+.kin-bv-devices small {
+  color: var(--bv-muted);
+  font-size: 10.5px;
+}
+.kin-bv-toolbar[data-compact] {
+  padding: 6px 10px;
+}
+
+/* ---- the picture and what stands over it ---- */
+.kin-bv-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  /* The one hex: the picture's letterbox is the page's own black, whatever the theme. */
+  background: #000;
+  aspect-ratio: 16 / 10;
+}
+.kin-browser:is([data-mode="full"], [data-mode="window"]) .kin-bv-stage,
+.kin-browser[data-phone] .kin-bv-stage {
+  aspect-ratio: auto;
+}
+.kin-bv-screen {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.kin-bv-empty-stage {
+  position: relative;
+  background: var(--fill-1);
+}
+.kin-bv-stage .kin-screen-picture {
+  transition:
+    filter var(--motion-panel-in) var(--ease-kin),
+    opacity var(--motion-in) ease-out;
+}
+/* Off screen: frames stop and the picture blurs slightly; back in view it sharpens. */
+.kin-bv-stage .kin-screen[data-paused] .kin-screen-picture {
+  filter: blur(3px);
+}
+.kin-bv-over {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.kin-bv-over > * {
+  pointer-events: auto;
+}
+.kin-bv-shimmer,
+.kin-bv-dim,
+.kin-bv-solid {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  text-align: center;
+}
+.kin-bv-dim {
+  background: color-mix(in srgb, var(--bg-chat) 62%, transparent);
+}
+.kin-bv-dim[data-blur] {
+  backdrop-filter: blur(2px);
+}
+.kin-bv-solid {
+  background: var(--fill-1);
+}
+.kin-bv-shimmer {
+  background: linear-gradient(100deg, var(--fill-1) 30%, var(--fill-2) 50%, var(--fill-1) 70%) 0 0 / 220% 100%;
+}
+.kin-bv-card {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  max-width: 320px;
+}
+.kin-bv-card-icon {
+  color: var(--bv-muted);
+}
+.kin-bv-card-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--bv-fg);
+}
+.kin-bv-card-detail {
+  font-size: 12px;
+  color: var(--bv-muted);
+}
+.kin-bv-card-detail b {
+  color: var(--bv-danger);
+}
+.kin-bv-card-detail b[data-ok] {
+  color: var(--bv-live);
+}
+.kin-bv-light {
+  border-radius: 8px;
+  padding: 5px 12px;
+  background: var(--pill);
+  color: var(--pill-fg);
+  font-weight: 600;
+}
+.kin-bv-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.kin-bv-actions > button:not(.kin-bv-light) {
+  border-radius: 8px;
+  padding: 5px 12px;
+  background: var(--fill-2);
+  color: var(--bv-fg);
+}
+.kin-bv-code {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--fill-2);
+  font: 12px var(--font-mono, ui-monospace, monospace);
+}
+.kin-bv-field {
+  width: 220px;
+  max-width: 100%;
+  border-radius: 8px;
+  padding: 6px 10px;
+  background: var(--fill-2);
+  color: var(--bv-fg);
+  outline: none;
+}
+.kin-bv-select {
+  position: absolute;
+  z-index: 3;
+  max-height: 55%;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: 10px;
+  background: var(--bv-raised);
+  box-shadow: var(--shadow-pop);
+}
+.kin-bv-select button {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  padding: 5px 10px;
+  text-align: left;
+  color: var(--bv-fg);
+}
+.kin-bv-select [aria-selected="true"] button {
+  background: color-mix(in srgb, var(--bv-accent) 20%, transparent);
+}
+.kin-bv-select button:hover:not(:disabled) {
+  background: var(--fill-2);
+}
+.kin-bv-error {
+  padding: 6px 12px;
+  color: var(--bv-danger);
+  background: var(--bv-chrome);
+}
+
+/* ---- the Bot's cursor ---- */
+.kin-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 2;
+  pointer-events: none;
+  will-change: transform;
+  transition: transform 160ms linear;
+}
+.kin-cursor-arrow {
+  position: absolute;
+  left: -2px;
+  top: -1px;
+  filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.4));
+}
+.kin-cursor-tag {
+  position: absolute;
+  left: 10px;
+  top: 16px;
+  border-radius: 6px;
+  padding: 1px 7px;
+  background: var(--cursor, var(--bv-accent));
+  color: var(--on-bot);
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.kin-cursor-ring {
+  position: absolute;
+  left: -12px;
+  top: -12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--cursor, var(--bv-accent));
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-cursor-ring {
+    animation: kin-bv-ring 420ms ease-out;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-cursor {
+    transition: none;
+  }
+  .kin-cursor-ring {
+    opacity: 0.9;
+  }
+}
+@keyframes kin-bv-ring {
+  0% {
+    opacity: 1;
+    transform: scale(0.4);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+}
+
+/* ---- the bar ---- */
+.kin-bv-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 10px;
+  background: var(--bv-bg);
+  border-top: 1px solid var(--bv-line);
+}
+.kin-bv-line {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+  color: var(--bv-fg);
+}
+.kin-bv-line-text {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+.kin-bv-line-text svg {
+  flex: none;
+  color: var(--bv-accent);
+}
+.kin-bv-line-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-bv-save {
+  flex: none;
+  color: var(--bv-accent);
+  text-decoration: underline;
+}
+.kin-bv-btn,
+.kin-bv-ghost {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 5px 11px;
+  background: var(--bv-raised);
+  color: var(--bv-fg);
+  font-weight: 500;
+}
+.kin-bv-ghost {
+  background: none;
+  color: var(--bv-muted);
+}
+.kin-bv-ghost[aria-pressed="true"] {
+  color: var(--bv-fg);
+}
+.kin-bv-btn[data-danger] {
+  background: none;
+  border: 1px solid color-mix(in srgb, var(--bv-danger) 55%, transparent);
+  color: var(--bv-fg);
+}
+.kin-bv-btn[data-danger] svg {
+  color: var(--bv-danger);
+}
+.kin-bv-stopq {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--bv-fg);
+}
+.kin-bv-stopq svg {
+  color: var(--bv-danger);
+}
+.kin-bv-hint {
+  flex-basis: 100%;
+  color: var(--bv-muted);
+  font-size: 11.5px;
+}
+.kin-bv-bar[data-variant="floating"] {
+  min-height: 40px;
+}
+.kin-bv-bar[data-variant="floating"] .kin-bv-btn {
+  padding: 5px 8px;
+}
+
+/* ---- header of the floating player ---- */
+.kin-bv-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--bv-chrome);
+  border-bottom: 1px solid var(--bv-line);
+}
+.kin-bv-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+/* ---- the timeline ---- */
+.kin-bv-column {
+  flex: none;
+  width: 320px;
+  overflow-y: auto;
+  padding: 18px 16px;
+  border-left: 1px solid var(--bv-line);
+}
+.kin-bv-timeline header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.kin-bv-timeline h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-bv-timeline header span {
+  color: var(--bv-muted);
+  font: 11px var(--font-mono, ui-monospace, monospace);
+}
+.kin-bv-timeline ol {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-bv-timeline li > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  border-radius: 10px;
+  padding: 7px 6px;
+  text-align: left;
+  color: var(--bv-fg);
+}
+.kin-bv-timeline li > button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.kin-bv-timeline li > button:not(:disabled):hover {
+  background: var(--fill-1);
+}
+.kin-bv-row-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--fill-1);
+  color: var(--bv-muted);
+}
+.kin-bv-timeline li[data-now] .kin-bv-row-icon {
+  background: color-mix(in srgb, var(--bv-accent) 20%, transparent);
+  color: var(--bv-accent);
+}
+.kin-bv-timeline li[data-state="failed"] .kin-bv-row-icon {
+  color: var(--bv-danger);
+}
+.kin-bv-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.kin-bv-timeline time {
+  flex: none;
+  color: var(--bv-muted);
+  font: 11px var(--font-mono, ui-monospace, monospace);
+}
+.kin-bv-timeline li[data-now] time {
+  color: var(--bv-accent);
+}
+.kin-bv-empty {
+  color: var(--bv-muted);
+  padding: 8px 4px;
+}
+.kin-bv-note {
+  margin-top: 18px;
+  border-radius: 12px;
+  padding: 12px;
+  background: var(--fill-1);
+  color: var(--bv-muted);
+}
+.kin-bv-note p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 4px;
+  color: var(--bv-fg);
+  font-weight: 600;
+}
+.kin-bv-shot {
+  padding: 6px 4px 8px 44px;
+}
+
+/* ---- the timeline as a bottom sheet (a phone) ---- */
+.kin-bv-sheet-wrap {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  background: var(--overlay);
+}
+.kin-bv-sheet {
+  position: relative;
+  width: 100%;
+  max-height: 72%;
+  overflow-y: auto;
+  border-radius: 20px 20px 0 0;
+  padding: 4px 16px calc(16px + env(safe-area-inset-bottom));
+  background: var(--bg-elevated);
+  outline: none;
+}
+.kin-bv-handle {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 22px;
+}
+.kin-bv-handle span {
+  width: 38px;
+  height: 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
+}
+.kin-bv-sheet-x {
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--bv-muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-bv-sheet {
+    animation: kin-bv-sheet-in var(--motion-panel-in) var(--ease-kin);
+  }
+  .kin-bv-sheet-wrap {
+    animation: kin-bv-fade var(--motion-in) ease-out;
+  }
+  .kin-bv-sheet-wrap[data-leaving] .kin-bv-sheet {
+    animation: kin-bv-sheet-out var(--motion-panel-out) ease-in forwards;
+  }
+  .kin-bv-sheet-wrap[data-leaving] {
+    animation: kin-bv-fade var(--motion-out) ease-in reverse forwards;
+  }
+}
+@keyframes kin-bv-sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes kin-bv-sheet-out {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes kin-bv-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- the confirm to clear a profile ---- */
+.kin-bv-confirm {
+  display: grid;
+  gap: 14px;
+  padding: 4px 2px 2px;
+}
+.kin-bv-confirm > div {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.kin-bv-confirm button {
+  border-radius: 10px;
+  padding: 7px 14px;
+  background: var(--fill-2);
+}
+.kin-bv-confirm button[data-danger] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+/* ---- places ---- */
+/* In the chat: a card in the transcript, 720 px at most, with the picture at 16:10. */
+.kin-bv-cardwrap {
+  margin: 10px 0 6px;
+  max-width: 674px;
+}
+.kin-bv-cardwrap > .kin-browser {
+  display: block;
+}
+.kin-bv-cardwrap .kin-bv-frame {
+  min-height: 0;
+}
+/* Beside the chat: the column Details uses, the browser and what the Bot did under it. */
+.kin-bv-side {
+  display: flex;
+  height: 100%;
+  flex: none;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+  background: var(--bg-details, var(--bg-chat));
+}
+.kin-bv-side > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+.kin-bv-side > header h2 {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-bv-side-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 0 14px 14px;
+}
+.kin-bv-side .kin-browser {
+  color: var(--bv-fg);
+}
+.kin-bv-side .kin-bv-timeline {
+  color: var(--fg);
+  padding-bottom: 8px;
+}
+.kin-bv-side .kin-bv-timeline {
+  --bv-fg: var(--fg);
+  --bv-muted: var(--fg-muted);
+}
+.kin-bv-iconbtn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--fg-muted);
+}
+.kin-bv-iconbtn:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+/* Floating: over the chat, bottom right. */
+.kin-bv-float {
+  position: fixed;
+  right: 24px;
+  bottom: 150px;
+  z-index: 40;
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  box-shadow: var(--shadow-pop);
+  border-radius: var(--bv-radius);
+}
+.kin-bv-float .kin-bv-stage {
+  aspect-ratio: 16 / 9;
+}
+/* In the chat, once it moved: a row that says where the picture is. */
+.kin-bv-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  font-size: 13px;
+  color: var(--fg);
+}
+.kin-bv-row > svg {
+  color: var(--fg-muted);
+}
+.kin-bv-row button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+  padding: 2px 8px;
+  background: var(--fill-2);
+  font: 12px var(--font-mono, ui-monospace, monospace);
+  color: var(--fg-muted);
+}
+.kin-bv-row small {
+  margin-left: auto;
+  color: var(--fg-muted);
+  font: 12px var(--font-mono, ui-monospace, monospace);
+}
+/* Full screen. */
+.kin-bv-full {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-chat);
+  color: var(--fg);
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.kin-bv-full > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.kin-bv-full > header h2 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-bv-full > header small {
+  color: var(--fg-muted);
+}
+.kin-bv-full > header .kin-bv-spacer {
+  flex: 1;
+}
+.kin-bv-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.kin-bv-full > .kin-browser {
+  flex: 1;
+  padding: 14px 0 14px 14px;
+}
+.kin-bv-full > .kin-browser > .kin-bv-column {
+  margin-left: 14px;
+}
+.kin-bv-full[data-phone] > .kin-browser {
+  padding: 0;
+}
+.kin-bv-full[data-phone] .kin-bv-frame {
+  border: 0;
+  border-radius: 0;
+}
+.kin-bv-full .kin-bv-switch {
+  margin-left: auto;
+}
+.kin-browser[data-phone] {
+  font-size: 13px;
+}
+.kin-browser[data-phone] .kin-bv-bar {
+  padding: 10px 12px;
+}
+.kin-browser[data-phone] .kin-bv-btn,
+.kin-browser[data-phone] .kin-bv-ghost {
+  min-height: 44px;
+  padding: 0 16px;
+}
+.kin-browser[data-phone][data-mode="card"] .kin-bv-btn {
+  min-height: 36px;
+  padding: 0 12px;
+}
+
+/* ---- motion ---- */
+@media (prefers-reduced-motion: no-preference) {
+  /* 1 · Arrives: the card grows in from the tool row; the first picture fades in over the shimmer. */
+  .kin-bv-cardwrap > .kin-browser {
+    animation: kin-bv-arrive 220ms var(--ease-kin) both;
+    transform-origin: top;
+  }
+  .kin-bv-shimmer {
+    animation: kin-bv-sweep 1.6s linear infinite;
+  }
+  .kin-bv-over > [data-delay] {
+    animation: kin-bv-fade var(--motion-in) ease-out 300ms backwards;
+  }
+  /* 3 · Action line: the new line slides up, the old one fades. */
+  .kin-bv-line-text {
+    animation: kin-bv-line 180ms var(--ease-kin) both;
+  }
+  /* 5 · Change place: the frame morphs to the new place. */
+  .kin-bv-side-body > .kin-browser,
+  .kin-bv-float > .kin-browser,
+  .kin-bv-full > .kin-browser {
+    animation: kin-bv-place 260ms var(--ease-kin) both;
+  }
+  .kin-bv-pill[data-tone="live"] i {
+    animation: kin-bv-live 1.8s ease-out infinite;
+  }
+}
+@keyframes kin-bv-arrive {
+  from {
+    opacity: 0;
+    transform: scaleY(0.94);
+  }
+}
+@keyframes kin-bv-sweep {
+  to {
+    background-position: -220% 0;
+  }
+}
+@keyframes kin-bv-line {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes kin-bv-place {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes kin-bv-live {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 55%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+.kin-browser[data-control] .kin-cursor {
+  opacity: 0;
+}
+
+/* ---- the icons of a place ---- */
+.kin-bv-places {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+/* Near the right edge the name goes to the left of the cursor, so it is never cut off. */
+.kin-cursor[data-flip] .kin-cursor-tag {
+  left: auto;
+  right: 6px;
+}
+/* Beside the chat the timeline is right under the picture, so the bar says only who has control. */
+.kin-bv-bar[data-variant="panel"] .kin-bv-line-text {
+  display: none;
+}
+
+/* ---- phone ---- */
+/* In the chat the card is the picture and who has control; a tap opens it full screen. */
+.kin-bv-open {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: transparent;
+}
+.kin-browser[data-phone][data-mode="card"] .kin-bv-line-text {
+  display: none;
+}
+.kin-browser[data-phone][data-mode="card"] .kin-bv-line {
+  flex: 1;
+}
+.kin-browser[data-phone][data-mode="card"] .kin-bv-ghost {
+  display: none;
+}
+/* Full screen: the picture fills, the pill sits in the header, the bar has two rows and 44 px buttons. */
+.kin-bv-full[data-phone] .kin-bv-tablist,
+.kin-bv-full[data-phone] .kin-bv-toolbar {
+  display: none;
+}
+.kin-bv-full[data-phone] .kin-bv-tabs {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 18px);
+  right: 14px;
+  z-index: 2;
+  min-height: 0;
+  padding: 0;
+  background: none;
+}
+.kin-bv-full[data-phone] > header {
+  border: 0;
+  padding: 14px 16px 10px;
+}
+.kin-bv-full[data-phone] > header > div {
+  flex: 1;
+  min-width: 0;
+}
+.kin-bv-full[data-phone] > header small {
+  display: block;
+  font: 11.5px var(--font-mono, ui-monospace, monospace);
+}
+.kin-bv-bar[data-variant="phone"] {
+  flex-wrap: wrap;
+  padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+}
+.kin-bv-bar[data-variant="phone"] .kin-bv-chip {
+  display: none;
+}
+.kin-bv-bar[data-variant="phone"] .kin-bv-line {
+  flex: 1;
+}
+.kin-bv-bar[data-variant="phone"] .kin-bv-btn {
+  flex: 1;
+  justify-content: center;
+  min-height: 48px;
+  border-radius: 12px;
+  font-size: 15px;
+}
+.kin-bv-bar[data-variant="phone"] .kin-bv-count {
+  padding: 0 2px;
+  min-height: 0;
+}
+
+/* ---- phone, second pass ---- */
+.kin-browser[data-phone][data-mode="card"] .kin-bv-bar {
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 8px 10px;
+}
+.kin-browser[data-phone][data-mode="card"] .kin-bv-btn {
+  padding: 0 10px;
+  font-size: 13px;
+}
+.kin-browser[data-phone][data-mode="card"] .kin-bv-chip {
+  min-width: 0;
+  padding: 3px 8px 3px 6px;
+  font-size: 11.5px;
+}
+/* The pill belongs to the full screen's header, so its box is the screen's. */
+.kin-bv-full[data-phone] .kin-browser,
+.kin-bv-full[data-phone] .kin-bv-frame {
+  position: static;
+}
+.kin-bv-full[data-phone] .kin-bv-tabs {
+  top: calc(env(safe-area-inset-top) + 26px);
+}
+.kin-bv-bar[data-variant="phone"] {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.kin-bv-bar[data-variant="phone"] .kin-bv-line {
+  grid-column: 1;
+  align-self: center;
+}
+.kin-bv-bar[data-variant="phone"] .kin-bv-count {
+  grid-column: 2;
+  justify-self: end;
+}
+.kin-bv-bar[data-variant="phone"] .kin-bv-btn {
+  grid-column: auto;
+  white-space: nowrap;
+}
+
+/* The full screen fades in with no transform: a transform would make the phone's pill position itself against the picture. */
+@media (prefers-reduced-motion: no-preference) {
+  .kin-bv-full > .kin-browser {
+    animation: kin-bv-fade 260ms var(--ease-kin) both;
+  }
+}
+
+/* The shared profile's warning in the clear-cookies confirm. */
+.kin-bv-warn {
+  border-radius: 10px;
+  padding: 8px 12px;
+  background: var(--warn-bg);
+  color: var(--fg);
+  font-weight: 600;
+}
+.kin-bv-confirm .kin-bv-field {
+  width: 100%;
+  background: var(--fill-1);
+  color: var(--fg);
+}

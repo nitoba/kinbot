@@ -1,9 +1,17 @@
 import config from "../../../shared/avatar-config.json";
-import { avatarInk, contrast, isCustomColor, isNamedColor, NAMED_COLORS, normalizeHex, textInk } from "../../../shared/avatar-color.mts";
+import {
+  avatarInk,
+  contrast,
+  isCustomColor,
+  isNamedColor,
+  NAMED_COLORS,
+  normalizeHex,
+  textInk,
+} from "../../../shared/avatar-color.mts";
 import { cutoutEyes } from "../../../server/avatar-eyes.mts";
 import { decorateT3Avatar } from "../../../server/avatar-t3.mts";
 import { Character as Engine } from "../../../server/character.mts";
-import { addFaceShade } from "./fork/faceShade"; // fork: inner shading
+import { addFaceShade } from "./kinbot/faceShade"; // Inner shading
 
 export type AppAvatarState = "idle" | "working" | "thinking" | "waiting" | "sleeping" | "happy" | "failed";
 export type AvatarState = keyof typeof config.states;
@@ -17,7 +25,11 @@ export const COLOR_NAMES = Object.keys(COLORS);
 const shapeAliases: Record<string, string> = config.shapeAliases;
 
 export function avatarShape(name: string) {
-  return SHAPE_NAMES.includes(name) || PICKER_SHAPES.includes(name) ? name : Object.hasOwn(shapeAliases, name) ? shapeAliases[name] : "blob";
+  return SHAPE_NAMES.includes(name) || PICKER_SHAPES.includes(name)
+    ? name
+    : Object.hasOwn(shapeAliases, name)
+      ? shapeAliases[name]
+      : "blob";
 }
 
 const BLACK = "light-dark(#000000, #FFFFFF)";
@@ -33,7 +45,8 @@ export { isCustomColor };
 export function botTextColor(name: string | undefined) {
   const fill = botColor(name);
   if (fill === BLACK) return fill;
-  const light = textInk(fill, "light"), dark = textInk(fill, "dark");
+  const light = textInk(fill, "light"),
+    dark = textInk(fill, "dark");
   return light === dark ? light : `light-dark(${light}, ${dark})`;
 }
 
@@ -47,7 +60,8 @@ export function bubbleColors(name: string | undefined) {
 }
 
 const EYE_BG = "var(--bot-eye-bg, var(--bg-chat))";
-const pair = (light: string | null, dark: string | null, fallback: string) => light === dark ? light ?? fallback : `light-dark(${light ?? fallback}, ${dark ?? fallback})`;
+const pair = (light: string | null, dark: string | null, fallback: string) =>
+  light === dark ? (light ?? fallback) : `light-dark(${light ?? fallback}, ${dark ?? fallback})`;
 /** How a fill stays readable on the page in each theme: CSS colours, or null where nothing is needed. */
 export function fillInk(fill: string) {
   if (!fill.startsWith("#")) return null;
@@ -89,26 +103,48 @@ interface Character {
   destroy(): void;
 }
 
-export function createCharacter(svg: SVGSVGElement, props: { shape: string; state: AvatarState; fill: string; size: number }): Character {
+export function createCharacter(
+  svg: SVGSVGElement,
+  props: { shape: string; state: AvatarState; fill: string; size: number },
+): Character {
   const t3 = props.shape === "t3";
   const character: Character = new Engine(svg, {
-    shape: t3 ? "ball" : avatarShape(props.shape), state: config.states[props.state], inkFlat: t3 ? COLORS.purple : props.fill,
-    eyeColor: t3 ? "#ffffff" : EYE_BG, sizePx: props.size,
+    shape: t3 ? "ball" : avatarShape(props.shape),
+    state: config.states[props.state],
+    inkFlat: t3 ? COLORS.purple : props.fill,
+    eyeColor: t3 ? "#ffffff" : EYE_BG,
+    sizePx: props.size,
   });
   if (t3) {
     const skin = decorateT3Avatar(svg, character.parts());
     skin.setState(config.states[props.state]);
     skin.setSize(props.size);
     return {
-      setState(state, options) { character.setState(state, options); skin.setState(state); },
+      setState(state, options) {
+        character.setState(state, options);
+        skin.setState(state);
+      },
       // Special editions own their silhouette and palette. AvatarPlayer rebuilds
       // the character when entering or leaving a special edition.
       setShape() {},
       setInk() {},
-      setSize(size) { character.setSize(size); skin.setSize(size); },
-      setGazeTarget(point) { skin.setGazeTarget(point); },
-      step(seconds) { character.setGazeTarget(skin.eyeTarget()); character.step(seconds); skin.setFold(character.overlay.x); skin.step(seconds); },
-      holdFrame() { character.holdFrame(); skin.holdFrame(); },
+      setSize(size) {
+        character.setSize(size);
+        skin.setSize(size);
+      },
+      setGazeTarget(point) {
+        skin.setGazeTarget(point);
+      },
+      step(seconds) {
+        character.setGazeTarget(skin.eyeTarget());
+        character.step(seconds);
+        skin.setFold(character.overlay.x);
+        skin.step(seconds);
+      },
+      holdFrame() {
+        character.holdFrame();
+        skin.holdFrame();
+      },
       overlay: character.overlay,
       parts: character.parts.bind(character),
       destroy: character.destroy.bind(character),
@@ -116,7 +152,7 @@ export function createCharacter(svg: SVGSVGElement, props: { shape: string; stat
   }
   if (!paintsEyes(props.fill)) cutoutEyes(svg, character.parts());
   applyInk(svg, character, props.fill);
-  addFaceShade(svg, character.parts().body); // fork
+  addFaceShade(svg, character.parts().body);
   return character;
 }
 

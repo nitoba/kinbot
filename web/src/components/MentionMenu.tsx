@@ -12,7 +12,7 @@ export interface MentionMenuProps {
   hint?: string;
   /** The listbox id; each option gets `${id}-opt-${index}` for aria-activedescendant. */
   id?: string;
-  /** fork: the "Conversations" part, drawn after the bots; its options continue the bots' index order. */
+  /** The "Conversations" part, drawn after the bots; its options continue the bots' index order. */
   extra?: ReactNode;
 }
 
@@ -53,7 +53,7 @@ export const MentionMenu = memo(function MentionMenu({
               }}
               className={clsx(
                 "flex min-h-9 [@media(pointer:coarse)]:min-h-11 cursor-pointer select-none items-center gap-2.5 rounded-lg px-2.5 text-[13px]",
-                active && "bg-hover"
+                active && "bg-hover",
               )}
             >
               <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={22} />
@@ -65,12 +65,8 @@ export const MentionMenu = memo(function MentionMenu({
           );
         })
       )}
-      {extra /* fork */}
-      {hint && (
-        <div className="mt-1 border-t border-line px-2.5 py-1 text-[11px] text-faint">
-          {hint}
-        </div>
-      )}
+      {extra}
+      {hint && <div className="mt-1 border-t border-line px-2.5 py-1 text-[11px] text-faint">{hint}</div>}
     </div>
   );
 });

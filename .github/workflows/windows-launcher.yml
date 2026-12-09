@@ -21,7 +21,7 @@ jobs:
   # The release builds the installer only on a tag; build it here too, so a broken bundle or
   # installer.iss shows up on the pull request instead of at release time.
   installer:
-    # fork: each runtime the bundle can carry (docs/design/BUN.md, slice 7). The bun leg is the bundle that ships and
+    # Each runtime the bundle can carry (docs/design/BUN.md, slice 7). The bun leg is the bundle that ships and
     # keeps the name `installer`; the node leg stays a check until Bun is stable.
     name: ${{ matrix.runtime == 'bun' && 'installer' || format('installer ({0})', matrix.runtime) }}
     runs-on: windows-latest

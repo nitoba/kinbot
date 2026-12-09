@@ -1,4 +1,4 @@
-// fork: what a bot is waiting for, in the words of the approval card ("wants to run a command"). The gateway's push
+// What a bot is waiting for, in the words of the approval card ("wants to run a command"). The gateway's push
 // and the page's own notification both say it, so both read this one table (in the owner's language, #68).
 import { translate, type Locale } from "./i18n/index.mts";
 

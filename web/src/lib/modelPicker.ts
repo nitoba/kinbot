@@ -10,7 +10,10 @@ function rank<T>(values: ReadonlyArray<T>): Map<T, number> {
 }
 
 /** Drops the models hidden in T3's settings and applies its custom order, like T3's picker. */
-export function applyModelPreferences(models: ReadonlyArray<ProviderModel>, preferences: { hiddenModels: string[]; modelOrder: string[] } | undefined): ProviderModel[] {
+export function applyModelPreferences(
+  models: ReadonlyArray<ProviderModel>,
+  preferences: { hiddenModels: string[]; modelOrder: string[] } | undefined,
+): ProviderModel[] {
   const hidden = new Set(preferences?.hiddenModels ?? []);
   const order = rank(preferences?.modelOrder ?? []);
   const original = rank(models.map((model) => model.slug));
@@ -18,7 +21,8 @@ export function applyModelPreferences(models: ReadonlyArray<ProviderModel>, pref
     .filter((model) => model.isCustom || !hidden.has(model.slug))
     .toSorted(
       (a, b) =>
-        (order.get(a.slug) ?? Infinity) - (order.get(b.slug) ?? Infinity) || (original.get(a.slug) ?? Infinity) - (original.get(b.slug) ?? Infinity),
+        (order.get(a.slug) ?? Infinity) - (order.get(b.slug) ?? Infinity) ||
+        (original.get(a.slug) ?? Infinity) - (original.get(b.slug) ?? Infinity),
     );
 }
 
@@ -72,7 +76,9 @@ const FAVORITE_SCORE_BOOST = 24;
 const EXACT_NAME_SCORE = -1000;
 
 function searchText(model: ModelPickerSearchableModel): string {
-  return normalizeSearchQuery([model.name, model.shortName, model.subProvider, model.driver, model.providerDisplayName].filter(Boolean).join(" "));
+  return normalizeSearchQuery(
+    [model.name, model.shortName, model.subProvider, model.driver, model.providerDisplayName].filter(Boolean).join(" "),
+  );
 }
 
 export function scoreModelPickerSearch(model: ModelPickerSearchableModel, query: string): number | null {
@@ -82,7 +88,8 @@ export function scoreModelPickerSearch(model: ModelPickerSearchableModel, query:
   if (tokens.length === 0) return 0;
   const normalizedQuery = tokens.join(" ");
   const normalizeName = (name: string) => normalizeSearchQuery(name).replace(/\s+/gu, " ");
-  if (normalizedQuery === normalizeName(model.name) || normalizedQuery === normalizeName(model.shortName ?? "")) return EXACT_NAME_SCORE;
+  if (normalizedQuery === normalizeName(model.name) || normalizedQuery === normalizeName(model.shortName ?? ""))
+    return EXACT_NAME_SCORE;
 
   const fields = [
     normalizeSearchQuery(model.name),
@@ -104,12 +111,18 @@ export function scoreModelPickerSearch(model: ModelPickerSearchableModel, query:
   return model.isFavorite ? score - FAVORITE_SCORE_BOOST : score;
 }
 
-export function rankModelPickerSearch<T>(items: ReadonlyArray<T>, query: string, toSearchable: (item: T) => ModelPickerSearchableModel): T[] {
+export function rankModelPickerSearch<T>(
+  items: ReadonlyArray<T>,
+  query: string,
+  toSearchable: (item: T) => ModelPickerSearchableModel,
+): T[] {
   const ranked: { item: T; score: number; isFavorite: boolean; order: number }[] = [];
   items.forEach((item, order) => {
     const searchable = toSearchable(item);
     const score = scoreModelPickerSearch(searchable, query);
     if (score !== null) ranked.push({ item, score, isFavorite: searchable.isFavorite === true, order });
   });
-  return ranked.toSorted((a, b) => a.score - b.score || Number(b.isFavorite) - Number(a.isFavorite) || a.order - b.order).map((entry) => entry.item);
+  return ranked
+    .toSorted((a, b) => a.score - b.score || Number(b.isFavorite) - Number(a.isFavorite) || a.order - b.order)
+    .map((entry) => entry.item);
 }

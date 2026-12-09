@@ -151,7 +151,7 @@ Early, and built around one person's daily use. It needs T3 Code 0.1.6 or later.
 
 ## Built on Threebot
 
-Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) by [RokaSwK](https://github.com/RokaSwK) and its contributors (MIT). It keeps Threebot's engine on T3 Code: bots as T3 threads, memory, the vault, connected apps, routines and Projects come from Threebot. Kinbot adds many chats per bot, a redesigned interface with bot characters (Home, Needs you, discussions in rooms, and new Work and Bot map pages), access levels per bot, updates that undo themselves, and the guided setup. The design notes are in [docs/design](docs/design), and how the fork stays in sync with Threebot is in [FORK.md](FORK.md). Threebot's own site: [website](https://bot.swk.tools/) · [docs](https://bot.swk.tools/docs/).
+Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) by [RokaSwK](https://github.com/RokaSwK) and its contributors (MIT). It keeps Threebot's engine on T3 Code: bots as T3 threads, memory, the vault, connected apps, routines and Projects come from Threebot. Kinbot adds many chats per bot, a redesigned interface with bot characters (Home, Needs you, discussions in rooms, and new Work and Bot map pages), access levels per bot, updates that undo themselves, and the guided setup. The design notes are in [docs/design](docs/design), and how to build, test and contribute is in [CONTRIBUTING.md](CONTRIBUTING.md). Threebot's own site: [website](https://bot.swk.tools/) · [docs](https://bot.swk.tools/docs/).
 
 ## Credits
 

@@ -3,7 +3,7 @@
 param(
   [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\windows"),
   [switch]$SkipBundle,
-  # fork: passed to build-bundle.ps1: the installer carries runtime\bun.exe, or node.exe with -Runtime node.
+  # Passed to build-bundle.ps1: the installer carries runtime\bun.exe, or node.exe with -Runtime node.
   [ValidateSet("node", "bun")][string]$Runtime = "bun",
   [string]$BunExe = ""
 )
@@ -16,7 +16,7 @@ $Version = (Get-Content (Join-Path $repo "package.json") -Raw | ConvertFrom-Json
 # 1. Build bundle first if not skipped
 if (-not $SkipBundle) {
   Write-Host "Building Windows bundle for version $Version..."
-  # fork: the runtime is always passed on, so the bundle is the one the installer was asked for.
+  # The runtime is always passed on, so the bundle is the one the installer was asked for.
   $bundleArgs = @{ OutDir = $OutDir; Runtime = $Runtime }
   if ($BunExe) { $bundleArgs.BunExe = $BunExe }
   & (Join-Path $PSScriptRoot "build-bundle.ps1") @bundleArgs

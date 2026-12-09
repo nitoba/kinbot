@@ -12,8 +12,21 @@ import path from "node:path";
 
 type Headers = Record<string, string>;
 type Server = { name: string; url: string; headers: Headers };
-type Tool = { name: string; description?: string; inputSchema?: Record<string, unknown>; annotations?: Record<string, unknown>; outputSchema?: Record<string, unknown> };
-type Rpc = { jsonrpc: "2.0"; id?: string | number | null; method?: string; params?: any; result?: any; error?: { code: number; message: string } };
+type Tool = {
+  name: string;
+  description?: string;
+  inputSchema?: Record<string, unknown>;
+  annotations?: Record<string, unknown>;
+  outputSchema?: Record<string, unknown>;
+};
+type Rpc = {
+  jsonrpc: "2.0";
+  id?: string | number | null;
+  method?: string;
+  params?: any;
+  result?: any;
+  error?: { code: number; message: string };
+};
 
 const PROTOCOL = "2025-06-18";
 
@@ -27,7 +40,9 @@ function findConfigs(start: string): string[] {
   for (let depth = 0; depth < 6; depth += 1) {
     // Only a Bot workspace gets the bridge. A normal T3 project with a .mcp.json is not ours.
     if (existsSync(path.join(current, ".bot", "bot.json"))) {
-      const files = [path.join(current, ".mcp.json"), path.join(current, ".bot", "mcp.json")].filter((file) => existsSync(file));
+      const files = [path.join(current, ".mcp.json"), path.join(current, ".bot", "mcp.json")].filter((file) =>
+        existsSync(file),
+      );
       if (files.length) return files;
     }
     const parent = path.dirname(current);
@@ -42,7 +57,12 @@ function serversFromConfig(file: string): Server[] {
     const raw = JSON.parse(readFileSync(file, "utf8")) as { mcpServers?: Record<string, any> };
     return Object.entries(raw.mcpServers ?? {}).flatMap(([name, value]) => {
       if (!value || typeof value !== "object" || typeof value.url !== "string") return [];
-      const headers = value.headers && typeof value.headers === "object" ? Object.fromEntries(Object.entries(value.headers).filter(([, header]) => typeof header === "string")) as Headers : {};
+      const headers =
+        value.headers && typeof value.headers === "object"
+          ? (Object.fromEntries(
+              Object.entries(value.headers).filter(([, header]) => typeof header === "string"),
+            ) as Headers)
+          : {};
       return [{ name, url: value.url, headers }];
     });
   } catch {
@@ -58,7 +78,9 @@ function parseBody(body: string, contentType: string): Rpc {
       try {
         const parsed = JSON.parse(value) as Rpc;
         if (parsed.id !== undefined || parsed.result !== undefined || parsed.error !== undefined) return parsed;
-      } catch { /* keep scanning */ }
+      } catch {
+        /* keep scanning */
+      }
     }
     throw new Error("MCP returned an empty event stream");
   }
@@ -69,7 +91,9 @@ class HttpMcp {
   private session: string | null = null;
   private initialized = false;
   private server: Server;
-  constructor(server: Server) { this.server = server; }
+  constructor(server: Server) {
+    this.server = server;
+  }
 
   private async post(method: string, params: unknown, id: number | string | null): Promise<Rpc> {
     const response = await fetch(this.server.url, {
@@ -95,7 +119,11 @@ class HttpMcp {
 
   async connect(): Promise<void> {
     if (this.initialized) return;
-    await this.post("initialize", { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "kinbot-bridge", version: "1.0.0" } }, 1);
+    await this.post(
+      "initialize",
+      { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "kinbot-bridge", version: "1.0.0" } },
+      1,
+    );
     await this.post("notifications/initialized", {}, null).catch(() => {});
     this.initialized = true;
   }
@@ -133,7 +161,15 @@ async function main(): Promise<void> {
     const id = message.id ?? null;
     try {
       if (message.method === "initialize") {
-        write({ jsonrpc: "2.0", id, result: { protocolVersion: PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "kinbot", version: "1.0.0" } } });
+        write({
+          jsonrpc: "2.0",
+          id,
+          result: {
+            protocolVersion: PROTOCOL,
+            capabilities: { tools: {} },
+            serverInfo: { name: "kinbot", version: "1.0.0" },
+          },
+        });
         return;
       }
       if (message.method === "notifications/initialized") return;
@@ -145,8 +181,15 @@ async function main(): Promise<void> {
         const tools: Tool[] = [];
         for (const [server, client] of clients) {
           try {
-            for (const tool of await client.tools()) tools.push({ ...tool, name: `${server}__${tool.name}`, description: `[${server}] ${tool.description ?? ""}`.trim() });
-          } catch { /* a broken server must not hide the others */ }
+            for (const tool of await client.tools())
+              tools.push({
+                ...tool,
+                name: `${server}__${tool.name}`,
+                description: `[${server}] ${tool.description ?? ""}`.trim(),
+              });
+          } catch {
+            /* a broken server must not hide the others */
+          }
         }
         write({ jsonrpc: "2.0", id, result: { tools } });
         return;
@@ -165,9 +208,15 @@ async function main(): Promise<void> {
         write({ jsonrpc: "2.0", id, result });
         return;
       }
-      if (id !== null) write({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${message.method}` } });
+      if (id !== null)
+        write({ jsonrpc: "2.0", id, error: { code: -32601, message: `Method not found: ${message.method}` } });
     } catch (error) {
-      if (id !== null) write({ jsonrpc: "2.0", id, error: { code: -32603, message: error instanceof Error ? error.message : "Bridge failed" } });
+      if (id !== null)
+        write({
+          jsonrpc: "2.0",
+          id,
+          error: { code: -32603, message: error instanceof Error ? error.message : "Bridge failed" },
+        });
     }
   }
 
@@ -181,9 +230,12 @@ async function main(): Promise<void> {
       if (line) {
         try {
           const message = JSON.parse(line) as Rpc;
-          if (Array.isArray(message)) { for (const item of message) void handle(item); }
-          else void handle(message);
-        } catch { /* ignore malformed lines */ }
+          if (Array.isArray(message)) {
+            for (const item of message) void handle(item);
+          } else void handle(message);
+        } catch {
+          /* ignore malformed lines */
+        }
       }
       newline = buffer.indexOf("\n");
     }

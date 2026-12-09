@@ -15,7 +15,7 @@ type ToolArgs = Record<string, unknown>;
 const toolJson = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
 const toolError = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
 
-/** The limits of the owner's New bot form (`web/src/lib/fork/newBot.ts`: name, role) and of an import (a name of at most 100). */
+/** The limits of the owner's New bot form (`web/src/lib/kinbot/newBot.ts`: name, role) and of an import (a name of at most 100). */
 export const HELPER_NAME_MAX = 100;
 export const HELPER_LABEL_MAX = 60;
 const BRIEF_MAX = 20_000;
@@ -166,7 +166,12 @@ export function createHelperBotTools({
         return await one(async () => {
           const setting = await mode();
           if (setting === "never") {
-            audit({ botSlug: creator.slug, target: input.name, status: "denied", details: { reason: "setting is Never" } });
+            audit({
+              botSlug: creator.slug,
+              target: input.name,
+              status: "denied",
+              details: { reason: "setting is Never" },
+            });
             return toolError(HELPER_BOTS_COPY.tool.never);
           }
           // Made in the last 24 hours (the audit's creations) plus the ones waiting on the owner: asking can't get round the cap.

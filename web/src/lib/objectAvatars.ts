@@ -1,4 +1,9 @@
-import { validateAvatar, type AvatarDefinition, type AvatarMood, type AvatarState as ObjectState } from "open-bot-avatar";
+import {
+  validateAvatar,
+  type AvatarDefinition,
+  type AvatarMood,
+  type AvatarState as ObjectState,
+} from "open-bot-avatar";
 import { validateAvatar as validateLegacyAvatar, type AvatarMotion as LegacyMood } from "open-bot-avatar-legacy";
 import gallery from "../../../server/object-avatars.json";
 import type { AvatarState } from "./character";
@@ -62,10 +67,15 @@ export function sharedObjects(bots: Iterable<Owner>): AvatarDefinition[] {
 }
 
 /** Pasted JSON becomes a definition with its own id, or a sentence saying what's wrong. */
-export function importDefinition(json: string): { ok: true; definition: AvatarDefinition } | { ok: false; error: string } {
+export function importDefinition(
+  json: string,
+): { ok: true; definition: AvatarDefinition } | { ok: false; error: string } {
   let parsed: unknown;
-  try { parsed = JSON.parse(json); }
-  catch { return { ok: false, error: "That isn't valid JSON." }; }
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return { ok: false, error: "That isn't valid JSON." };
+  }
   const result = validateObject(parsed);
   if (!result.ok) return { ok: false, error: result.errors[0] };
   let hash = 0;
@@ -73,7 +83,21 @@ export function importDefinition(json: string): { ok: true; definition: AvatarDe
   return { ok: true, definition: { ...result.value, id: `own-${hash.toString(36)}` } };
 }
 
-const WORKING: AvatarState[] = ["searching", "working", "listening", "loading", "dictating", "writing", "sending", "receiving", "uploading", "spawning", "radar", "orbit", "progress"];
+const WORKING: AvatarState[] = [
+  "searching",
+  "working",
+  "listening",
+  "loading",
+  "dictating",
+  "writing",
+  "sending",
+  "receiving",
+  "uploading",
+  "spawning",
+  "radar",
+  "orbit",
+  "progress",
+];
 const HAPPY: AvatarState[] = ["happy", "excited", "celebrate", "proud", "laughing", "playful", "humming", "bouncing"];
 
 /** The 0.2 compatibility renderer only has the original three moods. */
@@ -102,8 +126,13 @@ export function resolvedObjectColor(element: HTMLElement, value: string) {
  */
 export function objectColors(element: HTMLElement, css: string, eye: string) {
   const resolve = (value: string, fallback: string) => {
-    const parts = resolvedObjectColor(element, value).match(/\d+(?:\.\d+)?/g)?.slice(0, 3).map(Number);
-    return parts?.length === 3 ? `#${parts.map((part) => Math.round(part).toString(16).padStart(2, "0")).join("")}` : fallback;
+    const parts = resolvedObjectColor(element, value)
+      .match(/\d+(?:\.\d+)?/g)
+      ?.slice(0, 3)
+      .map(Number);
+    return parts?.length === 3
+      ? `#${parts.map((part) => Math.round(part).toString(16).padStart(2, "0")).join("")}`
+      : fallback;
   };
   return { color: resolve(css, css), eyeColor: resolve(eye, "#151515") };
 }

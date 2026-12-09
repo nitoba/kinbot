@@ -8,26 +8,40 @@ import { generateVAPIDKeys, sendNotification, WebPushError } from "web-push";
 import type { Bot } from "./main-bot.mts";
 import type { T3Client } from "./t3rpc.mts";
 import { botIdentity } from "./bot-icons.mts";
-import { markerOf } from "../shared/fork-routine-run-state.mts"; // fork: T3's own words for a slot it passed over
-import { createMissedNotice } from "./fork-routine-missed-notice.mts"; // fork: a routine's missed run (#58)
+import { markerOf } from "../shared/routine-run-state.mts"; // T3's own words for a slot it passed over
+import { createMissedNotice } from "./routine-missed-notice.mts"; // a routine's missed run (#58)
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
-import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
-import { t3LinkNotice } from "./fork-notices.mts"; // fork: T3 lost and back
-import { waitingBody } from "../shared/waiting-words.mts"; // fork
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
+import { isTaggedBotChat } from "../shared/bot-chat.mts"; // a bot's own chats notify like its main conversation
+import { t3LinkNotice } from "./notices.mts"; // T3 lost and back
+import { waitingBody } from "../shared/waiting-words.mts";
 import { ownerLocale, tr } from "./owner-language.mts"; // the owner's language
-import { silentBody, createBotNotices, failedTag, failureOver, finishedWithoutReply, justEnded } from "./fork-never-silent.mts"; // fork: failed, silent and stuck turns (#57)
-import { classifyPushError, createActivity, isDeviceKind, parseClientReport, type DeviceKind, type PushFailure } from "./fork-push-quiet.mts"; // fork: quiet while a desktop is active, and why a send failed
+import {
+  silentBody,
+  createBotNotices,
+  failedTag,
+  failureOver,
+  finishedWithoutReply,
+  justEnded,
+} from "./never-silent.mts"; // Failed, silent and stuck turns (#57)
+import {
+  classifyPushError,
+  createActivity,
+  isDeviceKind,
+  parseClientReport,
+  type DeviceKind,
+  type PushFailure,
+} from "./push-quiet.mts"; // Quiet while a desktop is active, and why a send failed
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
 // A device that is looking at a Bot says so every few seconds; the claim lapses on its own if the
 // page goes away without saying goodbye.
 const WATCHING_MS = 30_000;
-// fork: an https address on a real domain, not mailto:kinbot@localhost: Apple answers 403 BadJwtToken to a localhost contact,
+// An https address on a real domain, not mailto:kinbot@localhost: Apple answers 403 BadJwtToken to a localhost contact,
 // and a Kinbot on http://127.0.0.1 has no other (the Safari push on a Mac).
 const FALLBACK_SUBJECT = "https://github.com/nitoba/kinbot";
-// fork: a push held back for an active desktop is never dropped. It goes out when no desktop is active any more, or after this long
+// a push held back for an active desktop is never dropped. It goes out when no desktop is active any more, or after this long
 // whatever the desktop is doing: the person may be sitting at a screen that is not showing it. Only a "resolved" cancels it.
 const HOLD_MAX_MS = 10 * 60_000;
 // More held pushes than this and the oldest is sent at once rather than lost.
@@ -39,11 +53,11 @@ export type PushSubscriptionRecord = {
   endpoint: string;
   keys: { p256dh: string; auth: string };
   createdAt: string;
-  /** fork: what the page said it is (phone or desktop), kept so a restart does not forget which device is which. */
+  /** What the page said it is (phone or desktop), kept so a restart does not forget which device is which. */
   kind?: DeviceKind;
 };
 
-/** fork: a push held for an active desktop, as it is written to disk so a restart still sends it. */
+/** a push held for an active desktop, as it is written to disk so a restart still sends it. */
 type HeldRecord = { payload: PushPayload; endpoints: string[]; until: number };
 
 type PushState = {
@@ -51,7 +65,7 @@ type PushState = {
   subscriptions: PushSubscriptionRecord[];
   /** The app's own address, learned from the browser that subscribed. Signs pushes when nothing is configured. */
   origin?: string;
-  /** fork: what is held back for an active desktop and still waits for the person. */
+  /** What is held back for an active desktop and still waits for the person. */
   held?: HeldRecord[];
 };
 
@@ -77,7 +91,7 @@ export type PushPayload = {
   timestamp?: number;
   /** "resolved" closes the notification with this tag instead of showing one (see quietClose). */
   kind?: "finished" | "waiting" | "failed" | "resolved";
-  /** fork: a notice about Kinbot itself (no Bot or room). A device that has the app in focus is not sent it: the app shows it. */
+  /** a notice about Kinbot itself (no Bot or room). A device that has the app in focus is not sent it: the app shows it. */
   unlessWatching?: true;
 };
 
@@ -105,20 +119,40 @@ function viewKey(bot: unknown, room: unknown, thread: unknown): string | null | 
 }
 
 type VapidDetails = { subject: string; publicKey: string; privateKey: string };
-type Sender = (subscription: PushSubscription, payload: string, options?: { TTL?: number; urgency?: string; vapidDetails?: VapidDetails; topic?: string }) => Promise<unknown>;
+type Sender = (
+  subscription: PushSubscription,
+  payload: string,
+  options?: { TTL?: number; urgency?: string; vapidDetails?: VapidDetails; topic?: string },
+) => Promise<unknown>;
 
 function record(value: unknown): PushSubscriptionRecord | null {
   if (!value || typeof value !== "object") return null;
   const candidate = value as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } };
   if (typeof candidate.endpoint !== "string" || candidate.endpoint.length > MAX_ENDPOINT) return null;
   let url: URL;
-  try { url = new URL(candidate.endpoint); } catch { return null; }
+  try {
+    url = new URL(candidate.endpoint);
+  } catch {
+    return null;
+  }
   // Web Push endpoints are HTTPS. Allow the localhost form only for a browser test server.
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname))) return null;
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && ["127.0.0.1", "localhost"].includes(url.hostname)))
+    return null;
   if (typeof candidate.keys?.p256dh !== "string" || typeof candidate.keys?.auth !== "string") return null;
-  if (candidate.keys.p256dh.length < 16 || candidate.keys.p256dh.length > 512 || candidate.keys.auth.length < 8 || candidate.keys.auth.length > 256) return null;
+  if (
+    candidate.keys.p256dh.length < 16 ||
+    candidate.keys.p256dh.length > 512 ||
+    candidate.keys.auth.length < 8 ||
+    candidate.keys.auth.length > 256
+  )
+    return null;
   const kind = (value as { kind?: unknown }).kind;
-  return { endpoint: candidate.endpoint, keys: { p256dh: candidate.keys.p256dh, auth: candidate.keys.auth }, createdAt: "", ...(isDeviceKind(kind) ? { kind } : {}) };
+  return {
+    endpoint: candidate.endpoint,
+    keys: { p256dh: candidate.keys.p256dh, auth: candidate.keys.auth },
+    createdAt: "",
+    ...(isDeviceKind(kind) ? { kind } : {}),
+  };
 }
 
 /**
@@ -135,11 +169,23 @@ export function usableSubject(value: unknown): string | null {
     host = address.split("@")[1]!.toLowerCase();
   } else {
     let url: URL;
-    try { url = new URL(text); } catch { return null; }
+    try {
+      url = new URL(text);
+    } catch {
+      return null;
+    }
     if (url.protocol !== "https:") return null;
     host = url.hostname.toLowerCase();
   }
-  if (!host.includes(".") || host === "localhost" || host.endsWith(".local") || host.endsWith(".localhost") || /^[\d.]+$/u.test(host) || host.includes(":")) return null;
+  if (
+    !host.includes(".") ||
+    host === "localhost" ||
+    host.endsWith(".local") ||
+    host.endsWith(".localhost") ||
+    /^[\d.]+$/u.test(host) ||
+    host.includes(":")
+  )
+    return null;
   return /^mailto:/iu.test(text) ? text : new URL(text).origin;
 }
 
@@ -151,11 +197,14 @@ export function usableSubject(value: unknown): string | null {
 // Push services take about 4 KB of payload; encryption adds about 100 bytes. The small embedded
 // images go first when a message would not fit (the full-size URLs remain).
 const MAX_PAYLOAD = 3_500;
-const clipText = (text: string, length: number) => [...text].length > length ? [...text].slice(0, length - 1).join("") + "…" : text;
+const clipText = (text: string, length: number) =>
+  [...text].length > length ? [...text].slice(0, length - 1).join("") + "…" : text;
 export function fitPayload(payload: PushPayload): PushPayload {
   const fits = (candidate: PushPayload) => Buffer.byteLength(JSON.stringify(candidate)) <= MAX_PAYLOAD;
   // Text gives way first, so the Bot's face stays; then the embedded images; then the text again.
-  let fitted = fits(payload) ? payload : { ...payload, title: clipText(payload.title, 80), body: clipText(payload.body, 80) };
+  let fitted = fits(payload)
+    ? payload
+    : { ...payload, title: clipText(payload.title, 80), body: clipText(payload.body, 80) };
   for (const field of ["iconData", "badgeData"] as const) {
     if (fits(fitted)) return fitted;
     const { [field]: _dropped, ...rest } = fitted;
@@ -174,12 +223,20 @@ export function pushTopic(tag: string): string {
  * stale notice until the app opens and clears it.
  */
 export function quietClose(endpoint: string): boolean {
-  try { return !/(^|\.)push\.apple\.com$/u.test(new URL(endpoint).hostname); } catch { return false; }
+  try {
+    return !/(^|\.)push\.apple\.com$/u.test(new URL(endpoint).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** Firefox spends a quota on a push that shows nothing, so there a resolution always leaves a quiet notice. */
 function mustShow(endpoint: string): boolean {
-  try { return /(^|\.)push\.services\.mozilla\.com$/u.test(new URL(endpoint).hostname); } catch { return false; }
+  try {
+    return /(^|\.)push\.services\.mozilla\.com$/u.test(new URL(endpoint).hostname);
+  } catch {
+    return false;
+  }
 }
 
 /** VAPID keys and push subscriptions. The private key never leaves this file or the server. */
@@ -190,10 +247,10 @@ export function createPushStore({
   sender = sendNotification as unknown as Sender,
   generateKeys = generateVAPIDKeys,
   now = () => new Date(),
-  beforeWrite, // fork
+  beforeWrite,
 }: {
   file: string;
-  /** fork: runs before each write; the gateway refuses there to write into a keys' folder a bot swapped for a link. */
+  /** Runs before each write; the gateway refuses there to write into a keys' folder a bot swapped for a link. */
   beforeWrite?: () => void;
   /** VAPID_SUBJECT. Used as given when set; otherwise the app's own address signs the push. */
   subject?: string;
@@ -205,7 +262,7 @@ export function createPushStore({
   let state: PushState | null = null;
   let writes = Promise.resolve();
   const watching = new Map<string, { view: string; until: number }>();
-  // fork: who is active right now, and what was held back for them that still waits for the person.
+  // Who is active right now, and what was held back for them that still waits for the person.
   const activity = createActivity({ now: () => now().getTime() });
   const deferred = new Map<string, { payload: PushPayload; endpoints: Set<string>; until: number }>();
   /** Who got a push with this tag, so a "resolved" is not sent to a device that never had the notice it would close. Memory only: after a restart every device is sent it. */
@@ -218,23 +275,38 @@ export function createPushStore({
   async function load(): Promise<PushState> {
     if (state) return state;
     let parsed: Partial<PushState> | null = null;
-    try { parsed = JSON.parse(await fs.readFile(file, "utf8")) as Partial<PushState>; }
-    catch (error) {
+    try {
+      parsed = JSON.parse(await fs.readFile(file, "utf8")) as Partial<PushState>;
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") console.error("push: couldn't read its store", error);
     }
-    const keys = parsed?.vapid && typeof parsed.vapid.publicKey === "string" && typeof parsed.vapid.privateKey === "string"
-      ? parsed.vapid : generateKeys();
+    const keys =
+      parsed?.vapid && typeof parsed.vapid.publicKey === "string" && typeof parsed.vapid.privateKey === "string"
+        ? parsed.vapid
+        : generateKeys();
     const subscriptions = Array.isArray(parsed?.subscriptions)
-      ? parsed.subscriptions.map(record).filter((item): item is PushSubscriptionRecord => item !== null).map((item) => ({ ...item, createdAt: item.createdAt || now().toISOString() })).slice(0, MAX_SUBSCRIPTIONS)
+      ? parsed.subscriptions
+          .map(record)
+          .filter((item): item is PushSubscriptionRecord => item !== null)
+          .map((item) => ({ ...item, createdAt: item.createdAt || now().toISOString() }))
+          .slice(0, MAX_SUBSCRIPTIONS)
       : [];
     const origin = usableSubject(parsed?.origin);
     for (const item of subscriptions) if (item.kind) activity.learn(item.endpoint, item.kind);
-    // fork: what was held when the gateway stopped is still waiting for the person.
+    // What was held when the gateway stopped is still waiting for the person.
     const known = new Set(subscriptions.map((item) => item.endpoint));
     for (const entry of Array.isArray(parsed?.held) ? parsed.held : []) {
       const payload = entry?.payload;
-      if (!payload || typeof payload.tag !== "string" || typeof entry.until !== "number" || !Array.isArray(entry.endpoints)) continue;
-      const endpoints = entry.endpoints.filter((endpoint): endpoint is string => typeof endpoint === "string" && known.has(endpoint));
+      if (
+        !payload ||
+        typeof payload.tag !== "string" ||
+        typeof entry.until !== "number" ||
+        !Array.isArray(entry.endpoints)
+      )
+        continue;
+      const endpoints = entry.endpoints.filter(
+        (endpoint): endpoint is string => typeof endpoint === "string" && known.has(endpoint),
+      );
       if (endpoints.length) deferred.set(payload.tag, { payload, endpoints: new Set(endpoints), until: entry.until });
     }
     if (deferred.size > 0) settlingUntil = now().getTime() + RESTART_GRACE_MS;
@@ -244,12 +316,19 @@ export function createPushStore({
   }
 
   function save(): Promise<void> {
-    writes = writes.catch(() => {}).then(async () => {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      beforeWrite?.(); // fork
-      if (state) state.held = [...deferred.values()].map((entry) => ({ payload: entry.payload, endpoints: [...entry.endpoints], until: entry.until })); // fork
-      await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600); // fork
-    });
+    writes = writes
+      .catch(() => {})
+      .then(async () => {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        beforeWrite?.();
+        if (state)
+          state.held = [...deferred.values()].map((entry) => ({
+            payload: entry.payload,
+            endpoints: [...entry.endpoints],
+            until: entry.until,
+          }));
+        await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600);
+      });
     return writes;
   }
 
@@ -265,14 +344,22 @@ export function createPushStore({
 
     /** Whether this exact endpoint is subscribed here (a refused registration is not). */
     async has(endpoint: unknown): Promise<boolean> {
-      return typeof endpoint === "string" && (await load()).subscriptions.some((subscription) => subscription.endpoint === endpoint);
+      return (
+        typeof endpoint === "string" &&
+        (await load()).subscriptions.some((subscription) => subscription.endpoint === endpoint)
+      );
     },
 
     /**
      * `replaces`: the worker renewing a rotated subscription. The check and the swap happen in one
      * step: if that endpoint is gone (the device turned push off), the renewal is refused.
      */
-    async subscribe(value: unknown, origin?: unknown, replaces?: string, device?: unknown): Promise<{ ok: true; subscriptions: number } | { ok: false; message: string; off?: true }> {
+    async subscribe(
+      value: unknown,
+      origin?: unknown,
+      replaces?: string,
+      device?: unknown,
+    ): Promise<{ ok: true; subscriptions: number } | { ok: false; message: string; off?: true }> {
       const item = record(value);
       if (!item) return { ok: false, message: tr("push.err.subscription") };
       const current = await load();
@@ -281,13 +368,29 @@ export function createPushStore({
       }
       const from = usableSubject(origin);
       if (from) current.origin = from;
-      const others = current.subscriptions.filter((subscription) => subscription.endpoint !== item.endpoint && subscription.endpoint !== replaces);
+      const others = current.subscriptions.filter(
+        (subscription) => subscription.endpoint !== item.endpoint && subscription.endpoint !== replaces,
+      );
       if (others.length >= MAX_SUBSCRIPTIONS) {
         return { ok: false, message: tr("push.err.max") };
       }
-      if (replaces !== undefined && replaces !== item.endpoint) { watching.delete(replaces); activity.forget(replaces); } // fork
-      if (isDeviceKind(device)) activity.learn(item.endpoint, device); // fork: what kind of device this subscription is
-      current.subscriptions = [...others, { ...item, createdAt: now().toISOString(), ...(isDeviceKind(device) ? { kind: device } : activity.kindOf(item.endpoint) ? { kind: activity.kindOf(item.endpoint)! } : {}) }];
+      if (replaces !== undefined && replaces !== item.endpoint) {
+        watching.delete(replaces);
+        activity.forget(replaces);
+      }
+      if (isDeviceKind(device)) activity.learn(item.endpoint, device); // What kind of device this subscription is
+      current.subscriptions = [
+        ...others,
+        {
+          ...item,
+          createdAt: now().toISOString(),
+          ...(isDeviceKind(device)
+            ? { kind: device }
+            : activity.kindOf(item.endpoint)
+              ? { kind: activity.kindOf(item.endpoint)! }
+              : {}),
+        },
+      ];
       await save();
       return { ok: true, subscriptions: current.subscriptions.length };
     },
@@ -297,9 +400,9 @@ export function createPushStore({
       if (typeof endpoint === "string") {
         current.subscriptions = current.subscriptions.filter((subscription) => subscription.endpoint !== endpoint);
         watching.delete(endpoint);
-        activity.forget(endpoint); // fork
-        for (const entry of deferred.values()) entry.endpoints.delete(endpoint); // fork
-        for (const got of delivered.values()) got.delete(endpoint); // fork
+        activity.forget(endpoint);
+        for (const entry of deferred.values()) entry.endpoints.delete(endpoint);
+        for (const got of delivered.values()) got.delete(endpoint);
       }
       await save();
       return { ok: true, subscriptions: current.subscriptions.length };
@@ -311,19 +414,34 @@ export function createPushStore({
      * must show every push it receives (Safari drops a subscription after three it didn't show),
      * so what is already on screen isn't sent. A room wins over a thread, and a thread over the Bot.
      */
-    async presence(endpoint: unknown, bot: unknown, room: unknown = null, thread: unknown = null, client?: unknown): Promise<{ ok: true; watching: boolean } | { ok: false; message: string }> {
+    async presence(
+      endpoint: unknown,
+      bot: unknown,
+      room: unknown = null,
+      thread: unknown = null,
+      client?: unknown,
+    ): Promise<{ ok: true; watching: boolean } | { ok: false; message: string }> {
       const view = viewKey(bot, room, thread);
       if (view === undefined) return { ok: false, message: tr("push.err.view") };
-      // fork: the heartbeat of a page that may have no subscription at all: a desktop with push off is still the one the person is using.
+      // The heartbeat of a page that may have no subscription at all: a desktop with push off is still the one the person is using.
       const report = parseClientReport(client);
-      if (report === null) return { ok: false, message: tr("push.err.client", { shape: '{ id, device: "phone" | "desktop", active: boolean }' }) };
+      if (report === null)
+        return {
+          ok: false,
+          message: tr("push.err.client", { shape: '{ id, device: "phone" | "desktop", active: boolean }' }),
+        };
       const current = await load();
-      const known = typeof endpoint === "string" && current.subscriptions.some((subscription) => subscription.endpoint === endpoint);
+      const known =
+        typeof endpoint === "string" &&
+        current.subscriptions.some((subscription) => subscription.endpoint === endpoint);
       if (report) {
         activity.report(report, known ? endpoint : undefined, view || null);
         if (known) {
           const own = current.subscriptions.find((subscription) => subscription.endpoint === endpoint)!;
-          if (own.kind !== report.device) { own.kind = report.device; void save(); } // the kind survives a restart
+          if (own.kind !== report.device) {
+            own.kind = report.device;
+            void save();
+          } // the kind survives a restart
         }
         if (!activity.desktopActive()) void store.flush(); // the desktop went idle or looked away: what waited for it goes out
       }
@@ -336,13 +454,16 @@ export function createPushStore({
       return { ok: true, watching: true };
     },
 
-    async send(message: PushPayload, options?: { endpoint?: string }): Promise<{ sent: number; removed: number; watching: number; quiet?: number; failures?: PushFailure[] }> {
+    async send(
+      message: PushPayload,
+      options?: { endpoint?: string },
+    ): Promise<{ sent: number; removed: number; watching: number; quiet?: number; failures?: PushFailure[] }> {
       const payload = fitPayload(message);
       const current = await load();
       if (!current.subscriptions.length) return { sent: 0, removed: 0, watching: 0 };
-      // fork: a request that was answered no longer needs the push that was held for it.
+      // a request that was answered no longer needs the push that was held for it.
       if (payload.kind === "resolved" && deferred.delete(payload.tag)) void save();
-      // fork: while a desktop is active the person is looking at the app; a push to another device would only buzz. A test, and a
+      // While a desktop is active the person is looking at the app; a push to another device would only buzz. A test, and a
       // "resolved" (which only closes a notice), are never held back.
       const mute = !options?.endpoint && payload.kind !== "resolved";
       let quiet = 0;
@@ -350,7 +471,11 @@ export function createPushStore({
       let desktopGot = false;
       const failures: PushFailure[] = [];
       // The app's own address when nothing is configured: Apple refuses a localhost contact.
-      const vapidDetails = { subject: subject?.trim() || usableSubject(appUrl) || current.origin || FALLBACK_SUBJECT, publicKey: current.vapid.publicKey, privateKey: current.vapid.privateKey };
+      const vapidDetails = {
+        subject: subject?.trim() || usableSubject(appUrl) || current.origin || FALLBACK_SUBJECT,
+        publicKey: current.vapid.publicKey,
+        privateKey: current.vapid.privateKey,
+      };
       let sent = 0;
       let skipped = 0;
       // Sends await the network: the live list may change meanwhile (an unsubscribe, a new device),
@@ -358,7 +483,13 @@ export function createPushStore({
       const gone = new Set<PushSubscriptionRecord>();
       const time = now().getTime();
       // A push is about one thing: a room, a conversation, or a Bot. With none there is nothing to hold back.
-      const target = payload.room ? `room:${payload.room}` : payload.thread ? `thread:${payload.thread}` : payload.bot ? `bot:${payload.bot}` : null;
+      const target = payload.room
+        ? `room:${payload.room}`
+        : payload.thread
+          ? `thread:${payload.thread}`
+          : payload.bot
+            ? `bot:${payload.bot}`
+            : null;
       for (const { endpoint } of [...current.subscriptions]) {
         // The record as it is now: removed meanwhile (skip it), or replaced by a fresh registration.
         const subscription = current.subscriptions.find((record) => record.endpoint === endpoint);
@@ -366,7 +497,7 @@ export function createPushStore({
         // The Settings test names the device that asked; every other subscription stays untouched.
         if (options?.endpoint && subscription.endpoint !== options.endpoint) continue;
         if (payload.kind === "resolved" && !quietClose(subscription.endpoint)) continue;
-        // fork: a notice that was never shown here has nothing to close; a bare "Answered" would only confuse (Firefox must show it).
+        // a notice that was never shown here has nothing to close; a bare "Answered" would only confuse (Firefox must show it).
         if (payload.kind === "resolved") {
           const got = delivered.get(payload.tag);
           if (got && !got.has(subscription.endpoint)) continue;
@@ -378,19 +509,30 @@ export function createPushStore({
           skipped += 1;
           continue;
         }
-        // fork: a notice about Kinbot itself is held back from a device that is looking at any of it.
+        // a notice about Kinbot itself is held back from a device that is looking at any of it.
         if (payload.unlessWatching && watching.get(subscription.endpoint)) {
           skipped += 1;
           continue;
         }
-        // fork: held for an active desktop.
+        // Held for an active desktop.
         if (mute && activity.holds(subscription.endpoint)) {
           heldBack.push(subscription.endpoint);
           continue;
         }
         try {
           // The same topic as the "waiting" push it answers: a device that was offline gets only this one.
-          await sender(subscription as unknown as PushSubscription, JSON.stringify(payload.kind === "resolved" && mustShow(subscription.endpoint) ? { ...payload, show: true } : payload), { TTL: 3_600, urgency: payload.kind === "resolved" ? "normal" : "high", vapidDetails, topic: pushTopic(payload.tag) });
+          await sender(
+            subscription as unknown as PushSubscription,
+            JSON.stringify(
+              payload.kind === "resolved" && mustShow(subscription.endpoint) ? { ...payload, show: true } : payload,
+            ),
+            {
+              TTL: 3_600,
+              urgency: payload.kind === "resolved" ? "normal" : "high",
+              vapidDetails,
+              topic: pushTopic(payload.tag),
+            },
+          );
           sent += 1;
           if (payload.kind !== "resolved") {
             const got = delivered.get(payload.tag) ?? new Set<string>();
@@ -401,7 +543,7 @@ export function createPushStore({
           if (activity.kindOf(subscription.endpoint) === "desktop") desktopGot = true;
         } catch (error) {
           const status = error instanceof WebPushError ? error.statusCode : 0;
-          failures.push(classifyPushError(error)); // fork
+          failures.push(classifyPushError(error));
           if (status === 404 || status === 410) {
             gone.add(subscription);
           } else {
@@ -413,27 +555,38 @@ export function createPushStore({
         // Only the records that failed: a registration made since then is a new, working one.
         current.subscriptions = current.subscriptions.filter((subscription) => !gone.has(subscription));
         // Presence goes with the endpoint, unless the device registered it again meanwhile.
-        for (const { endpoint } of gone) if (!current.subscriptions.some((record) => record.endpoint === endpoint)) watching.delete(endpoint);
+        for (const { endpoint } of gone)
+          if (!current.subscriptions.some((record) => record.endpoint === endpoint)) watching.delete(endpoint);
         await save();
       }
       // Known to have reached nobody yet (all held): a "resolved" has nothing to close anywhere.
       if (payload.kind !== "resolved" && !delivered.has(payload.tag)) delivered.set(payload.tag, new Set());
       if (payload.kind === "resolved") delivered.delete(payload.tag);
-      // fork: the person saw it when an active desktop got the push itself, or has exactly this open: then it is not held, only left
+      // The person saw it when an active desktop got the push itself, or has exactly this open: then it is not held, only left
       // out. Anything else is held for them, never dropped: it goes out when no desktop is active, or after HOLD_MAX_MS.
       if (heldBack.length > 0) {
         quiet += heldBack.length;
         const seenOnDesktop = payload.kind === "finished" && (desktopGot || activity.desktopViewing(target));
         if (!seenOnDesktop) await store.hold(payload, heldBack);
       }
-      // fork: what the Settings test reads; absent when there is nothing to say, so the shape callers already know is unchanged.
-      return { sent, removed: gone.size, watching: skipped, ...(quiet ? { quiet } : {}), ...(failures.length ? { failures } : {}) };
+      // What the Settings test reads; absent when there is nothing to say, so the shape callers already know is unchanged.
+      return {
+        sent,
+        removed: gone.size,
+        watching: skipped,
+        ...(quiet ? { quiet } : {}),
+        ...(failures.length ? { failures } : {}),
+      };
     },
 
-    /** fork: keeps a push for the person while a desktop is active. One entry per tag: a newer push with the same tag replaces the older. */
+    /** Keeps a push for the person while a desktop is active. One entry per tag: a newer push with the same tag replaces the older. */
     async hold(payload: PushPayload, endpoints: string[]): Promise<void> {
       const kept = deferred.get(payload.tag);
-      deferred.set(payload.tag, { payload, endpoints: new Set([...(kept?.endpoints ?? []), ...endpoints]), until: kept?.until ?? now().getTime() + HOLD_MAX_MS });
+      deferred.set(payload.tag, {
+        payload,
+        endpoints: new Set([...(kept?.endpoints ?? []), ...endpoints]),
+        until: kept?.until ?? now().getTime() + HOLD_MAX_MS,
+      });
       // Too many: the oldest goes out now. Nothing is dropped, and a request that waits for the person is never the one lost.
       const overflow = deferred.size > MAX_HELD ? [...deferred.entries()][0] : undefined;
       if (overflow) deferred.delete(overflow[0]);
@@ -442,13 +595,13 @@ export function createPushStore({
       store.schedule();
     },
 
-    /** fork: sends one held entry to the devices it was held from. */
+    /** Sends one held entry to the devices it was held from. */
     async release(entry: { payload: PushPayload; endpoints: Set<string> }): Promise<void> {
       for (const endpoint of entry.endpoints) await store.send(entry.payload, { endpoint }).catch(() => {});
     },
 
     /**
-     * fork: sends what was held for an active desktop once none is active, and what has waited past HOLD_MAX_MS whatever the desktop
+     * Sends what was held for an active desktop once none is active, and what has waited past HOLD_MAX_MS whatever the desktop
      * is doing. Safe to call often.
      */
     flush(): Promise<void> {
@@ -467,32 +620,42 @@ export function createPushStore({
       store.schedule();
     },
 
-    /** fork: look again at the first moment something may be due: the heartbeat lapsing, the restart grace ending, or a hold running out. */
+    /** Look again at the first moment something may be due: the heartbeat lapsing, the restart grace ending, or a hold running out. */
     schedule(): void {
       if (flushTimer) clearTimeout(flushTimer);
       flushTimer = null;
       if (deferred.size === 0) return;
       const time = now().getTime();
-      const moments = [...[...deferred.values()].map((entry) => entry.until), ...(settlingUntil > time ? [settlingUntil] : []), ...(activity.lapsesAt() === null ? [] : [activity.lapsesAt()!])];
+      const moments = [
+        ...[...deferred.values()].map((entry) => entry.until),
+        ...(settlingUntil > time ? [settlingUntil] : []),
+        ...(activity.lapsesAt() === null ? [] : [activity.lapsesAt()!]),
+      ];
       const wait = Math.max(500, Math.min(...moments) - time + 250);
-      flushTimer = setTimeout(() => { flushTimer = null; void store.flush(); }, wait);
+      flushTimer = setTimeout(() => {
+        flushTimer = null;
+        void store.flush();
+      }, wait);
       flushTimer.unref?.();
     },
 
-    /** fork: starts the clock on what a stopped gateway left held. Called once at boot. */
+    /** Starts the clock on what a stopped gateway left held. Called once at boot. */
     async start(): Promise<void> {
       await load();
       store.schedule();
     },
 
-    /** fork: threads T3 says no longer wait for the person (a request answered while the gateway was away): what was held for them is stale. */
+    /** Threads T3 says no longer wait for the person (a request answered while the gateway was away): what was held for them is stale. */
     async answered(threadIds: Iterable<string>): Promise<void> {
       await load();
       const gone = new Set(threadIds);
       let changed = false;
       for (const [tag] of [...deferred]) {
         const match = /^waiting:[a-z0-9-]+:(.+)$/u.exec(tag);
-        if (match && gone.has(match[1]!)) { deferred.delete(tag); changed = true; }
+        if (match && gone.has(match[1]!)) {
+          deferred.delete(tag);
+          changed = true;
+        }
       }
       if (changed) await save();
     },
@@ -500,7 +663,7 @@ export function createPushStore({
   return store;
 }
 
-/** fork: a thread as T3's shell stream describes it; the gateway's watchdog hands the notifier the same shape. */
+/** a thread as T3's shell stream describes it; the gateway's watchdog hands the notifier the same shape. */
 export type PushThread = ShellThread;
 type ShellThread = {
   id: string;
@@ -508,26 +671,57 @@ type ShellThread = {
   status: string;
   activityRunStatus?: string | null;
   pendingRuntimeRequest?: unknown;
-  /** fork: T3's thread tags; Kinbot marks its chats with "kinbot:chat". */
+  /** T3's thread tags; Kinbot marks its chats with "kinbot:chat". */
   tags?: string[] | null;
   archivedAt?: string | null;
   snoozedUntil?: string | null;
-  lineage?: { rootThreadId?: string | null; parentThreadId?: string | null; relationshipToParent?: string | null; sideChat?: boolean; workflowStep?: boolean } | null;
+  lineage?: {
+    rootThreadId?: string | null;
+    parentThreadId?: string | null;
+    relationshipToParent?: string | null;
+    sideChat?: boolean;
+    workflowStep?: boolean;
+  } | null;
   latestRunStartedAt?: string | null;
   latestRunRequestedAt?: string | null;
   latestUserMessageAt?: string | null;
-  /** fork (#57): when the latest run ended, and when the chat was last opened (on any device). */
+  /** (#57) When the latest run ended, and when the chat was last opened (on any device). */
   latestRunCompletedAt?: string | null;
   lastVisitedAt?: string | null;
   updatedAt?: string | null;
 };
 
 /** The newest visible item of a thread, as the app's own preview reports it. */
-export type PushPreview = { role: string; text: string; at: string | null; /** fork: what the preview is (text, attachment, question, sent). */ kind?: string; /** fork (#57): the newest run: whose message it answered, and whether the bot did anything. */ turn?: { fromPerson: boolean; worked: boolean }; routine?: { taskId: string; runId: string }; pass?: true };
+export type PushPreview = {
+  role: string;
+  text: string;
+  at: string | null;
+  /** What the preview is (text, attachment, question, sent). */ kind?: string;
+  /** (#57) The newest run: whose message it answered, and whether the bot did anything. */ turn?: {
+    fromPerson: boolean;
+    worked: boolean;
+  };
+  routine?: { taskId: string; runId: string };
+  pass?: true;
+};
 
 /** What the gateway's task subscription says about a routine, as far as alerts read it. */
-type RoutineTask = { id: string; title: string; projectId?: string | null; threadId?: string | null; threadMode?: string | null; lastRunAt?: string | null; lastRunStatus?: string | null; lastRunError?: string | null };
-type RoutineMatch = { task: RoutineTask; bot: Bot; place: "chat" | "own" | "new"; alerts: ReturnType<typeof effectiveAlerts> };
+type RoutineTask = {
+  id: string;
+  title: string;
+  projectId?: string | null;
+  threadId?: string | null;
+  threadMode?: string | null;
+  lastRunAt?: string | null;
+  lastRunStatus?: string | null;
+  lastRunError?: string | null;
+};
+type RoutineMatch = {
+  task: RoutineTask;
+  bot: Bot;
+  place: "chat" | "own" | "new";
+  alerts: ReturnType<typeof effectiveAlerts>;
+};
 type TaskEvent = { tasks?: RoutineTask[] };
 
 type ShellEvent = {
@@ -563,10 +757,10 @@ export function createPushNotifier({
   send,
   preview,
   routines,
-  onShell, // fork
-  answered, // fork
+  onShell,
+  answered,
   retryMs = 5_000,
-  lostAfterMs = 30_000, // fork: how long T3 may stay away before it is news
+  lostAfterMs = 30_000, // How long T3 may stay away before it is news
   log = (line: string) => console.log(line),
   now = () => new Date(),
 }: {
@@ -576,16 +770,16 @@ export function createPushNotifier({
   preview?: (threadId: string, stamp: string | null) => Promise<PushPreview | null>;
   /** Routine records from the gateway's store. Without it, routines stay on the old Bot-only path. */
   routines?: { alerts: (taskId: string) => Promise<RoutineRecord | null> };
-  onShell?: (event: ShellEvent) => void; // fork: every shell event, also to the access reconciler (a mode changed in T3 Code is put back)
-  /** fork: after a snapshot, the threads that are there and no longer wait for the person, so a push held for one before a restart is not sent stale. */
+  onShell?: (event: ShellEvent) => void; // Every shell event, also to the access reconciler (a mode changed in T3 Code is put back)
+  /** After a snapshot, the threads that are there and no longer wait for the person, so a push held for one before a restart is not sent stale. */
   answered?: (threadIds: string[]) => void;
   retryMs?: number;
-  lostAfterMs?: number; // fork
+  lostAfterMs?: number;
   log?: (line: string) => void;
   now?: () => Date;
 }) {
   const previous = new Map<string, ShellThread>();
-  /** fork: T3 has handed over its roster on this connection; a thread not in `previous` after that was created later (#57). */
+  /** T3 has handed over its roster on this connection; a thread not in `previous` after that was created later (#57). */
   let seeded = false;
   /** Tasks from T3's own subscription; empty until it answers, so no routine is invented. */
   let routineTasks: RoutineTask[] = [];
@@ -598,11 +792,11 @@ export function createPushNotifier({
   let taskStream: ReturnType<T3Client["stream"]> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let started: Promise<void> | null = null;
-  // fork: the link to T3. Away for `lostAfterMs` is one notice; its return is the next, never one per retry.
+  // The link to T3. Away for `lostAfterMs` is one notice; its return is the next, never one per retry.
   let linkAway = false;
   let linkLost = false;
   let linkTimer: ReturnType<typeof setTimeout> | null = null;
-  let linkSeen = false; // fork: T3 never answered yet (a boot before T3 is up) is not a lost link
+  let linkSeen = false; // T3 never answered yet (a boot before T3 is up) is not a lost link
   function linkDown() {
     if (!linkSeen || linkAway || stopped) return;
     linkAway = true;
@@ -610,7 +804,9 @@ export function createPushNotifier({
       linkTimer = null;
       if (!linkAway || stopped) return;
       linkLost = true;
-      void send(t3LinkNotice("lost")).then(() => log("push: t3 lost")).catch((error) => log(`push: ${(error as Error).message}`));
+      void send(t3LinkNotice("lost"))
+        .then(() => log("push: t3 lost"))
+        .catch((error) => log(`push: ${(error as Error).message}`));
     }, lostAfterMs);
     linkTimer.unref?.();
   }
@@ -622,15 +818,21 @@ export function createPushNotifier({
     linkTimer = null;
     if (!linkLost) return;
     linkLost = false;
-    void send(t3LinkNotice("back")).then(() => log("push: t3 back")).catch((error) => log(`push: ${(error as Error).message}`));
+    void send(t3LinkNotice("back"))
+      .then(() => log("push: t3 back"))
+      .catch((error) => log(`push: ${(error as Error).message}`));
   }
 
   const sideChat = (thread: ShellThread) => thread.lineage?.sideChat === true;
-  const childThread = (thread: ShellThread) => sideChat(thread) || !!thread.lineage?.parentThreadId || thread.lineage?.relationshipToParent === "subagent" || thread.lineage?.workflowStep === true;
+  const childThread = (thread: ShellThread) =>
+    sideChat(thread) ||
+    !!thread.lineage?.parentThreadId ||
+    thread.lineage?.relationshipToParent === "subagent" ||
+    thread.lineage?.workflowStep === true;
   const taskMode = (task: RoutineTask) => task.threadMode ?? (task.threadId === null ? "new_thread" : "continue");
 
   /**
-   * The Bot a thread notifies for: the owner of its main conversation, or (fork) of a chat it keeps
+   * The Bot a thread notifies for: the owner of its main conversation, or of a chat it keeps
    * in its project. A side chat belongs to the conversation it was opened from.
    * `any`: also a hidden or muted Bot, whose earlier notice still needs clearing.
    */
@@ -641,18 +843,25 @@ export function createPushNotifier({
     const main = all.find((bot) => bot.mainThreadId === parentId);
     if (main) return main;
     const chat = parentId === thread.id ? thread : previous.get(parentId);
-    return chat ? all.find((bot) => isTaggedBotChat(bot, chat)) ?? null : null;
+    return chat ? (all.find((bot) => isTaggedBotChat(bot, chat)) ?? null) : null;
   }
 
-  // fork: what a bot's problems say (failed, finished empty, stuck) lives in fork-never-silent.mts (#57)
-  const notices = createBotNotices<ShellThread>({ send: (payload) => send(payload as PushPayload), ownerFor, identity: (owner) => botIdentity(owner as Bot), log });
+  // What a bot's problems say (failed, finished empty, stuck) lives in never-silent.mts (#57)
+  const notices = createBotNotices<ShellThread>({
+    send: (payload) => send(payload as PushPayload),
+    ownerFor,
+    identity: (owner) => botIdentity(owner as Bot),
+    log,
+  });
 
   /** Tasks T3 bound to this exact conversation. A new-thread task has no thread until it runs. */
-  const boundTasks = (thread: ShellThread) => routineTasks.filter((task) => task.threadId === thread.id && taskMode(task) !== "new_thread");
+  const boundTasks = (thread: ShellThread) =>
+    routineTasks.filter((task) => task.threadId === thread.id && taskMode(task) !== "new_thread");
 
   /** Whether any routine could own this thread: bound to it, or a new thread in its project. */
-  const routineCandidate = (thread: ShellThread) => boundTasks(thread).length > 0
-    || routineTasks.some((task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId);
+  const routineCandidate = (thread: ShellThread) =>
+    boundTasks(thread).length > 0 ||
+    routineTasks.some((task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId);
 
   /**
    * Whether a waiting request needs a projection read to know if a routine owns it. Only an
@@ -664,7 +873,9 @@ export function createPushNotifier({
       const record = await routines.alerts(task.id).catch(() => null);
       if (record?.alerts && typeof record.alerts.waiting === "boolean") return true;
     }
-    for (const task of routineTasks.filter((task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId)) {
+    for (const task of routineTasks.filter(
+      (task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId,
+    )) {
       const record = await routines.alerts(task.id).catch(() => null);
       if (record?.alerts?.waiting === true) return true;
     }
@@ -675,9 +886,13 @@ export function createPushNotifier({
    * The routine that owns a run, or null. An explicit link wins; a single bound task is proof;
    * a new-thread run must carry T3's own `scheduledTaskId` evidence. Subagents never qualify.
    */
-  async function routineFor(thread: ShellThread, evidence: PushPreview["routine"] | null, any = false): Promise<RoutineMatch | null> {
+  async function routineFor(
+    thread: ShellThread,
+    evidence: PushPreview["routine"] | null,
+    any = false,
+  ): Promise<RoutineMatch | null> {
     if (!routines || childThread(thread)) return null;
-    const evidenceTask = evidence ? routineTasks.find((entry) => entry.id === evidence.taskId) ?? null : null;
+    const evidenceTask = evidence ? (routineTasks.find((entry) => entry.id === evidence.taskId) ?? null) : null;
     // Only T3's scheduledTaskId evidence ties the run to a routine. A task bound to the thread is
     // not proof: the user can chat in that conversation themselves, and that turn is not a result.
     if (!evidenceTask) return null;
@@ -697,10 +912,19 @@ export function createPushNotifier({
     return !runStarted || value.at >= runStarted ? value.text.trim().slice(0, 140) : null;
   }
 
-  async function sendRoutine(routine: RoutineMatch, thread: ShellThread, kind: "finished" | "waiting" | "failed", value?: PushPreview | null): Promise<void> {
+  async function sendRoutine(
+    routine: RoutineMatch,
+    thread: ShellThread,
+    kind: "finished" | "waiting" | "failed",
+    value?: PushPreview | null,
+  ): Promise<void> {
     if (routine.bot.notifications === false) return;
     const waiting = kind === "waiting";
-    const body = waiting ? tr("push.needsAttention") : kind === "failed" ? tr("push.runFailed") : completionBody(thread, value ?? null) ?? tr("push.finished");
+    const body = waiting
+      ? tr("push.needsAttention")
+      : kind === "failed"
+        ? tr("push.runFailed")
+        : (completionBody(thread, value ?? null) ?? tr("push.finished"));
     routineThreads.set(thread.id, { bot: routine.bot.slug, title: routine.task.title });
     if (routineThreads.size > 200) routineThreads.delete(routineThreads.keys().next().value!);
     // Presence names a conversation. A run in the Bot's chat is the Bot's own view, not a thread key.
@@ -713,7 +937,7 @@ export function createPushNotifier({
       url: `/?bot=${encodeURIComponent(routine.bot.slug)}&thread=${encodeURIComponent(thread.id)}`,
       bot: routine.bot.slug,
       ...(threadView ? { thread: threadView } : {}),
-      ...await botIdentity(routine.bot),
+      ...(await botIdentity(routine.bot)),
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
       kind,
     });
@@ -724,9 +948,13 @@ export function createPushNotifier({
   // "waiting" it answers, since both share a Topic and the later one replaces the earlier.
   const queues = new Map<string, Promise<void>>();
   function inOrder(threadId: string, work: () => Promise<void>) {
-    const run = (queues.get(threadId) ?? Promise.resolve()).then(work).catch((error) => log(`push: ${(error as Error).message}`));
+    const run = (queues.get(threadId) ?? Promise.resolve())
+      .then(work)
+      .catch((error) => log(`push: ${(error as Error).message}`));
     queues.set(threadId, run);
-    void run.finally(() => { if (queues.get(threadId) === run) queues.delete(threadId); });
+    void run.finally(() => {
+      if (queues.get(threadId) === run) queues.delete(threadId);
+    });
   }
 
   /**
@@ -742,7 +970,9 @@ export function createPushNotifier({
       const record = await routines.alerts(task.id).catch(() => null);
       if (effectiveAlerts(record, "own").finished) return true;
     }
-    for (const task of routineTasks.filter((task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId)) {
+    for (const task of routineTasks.filter(
+      (task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId,
+    )) {
       const record = await routines.alerts(task.id).catch(() => null);
       if (effectiveAlerts(record, "new").finished) return true;
     }
@@ -752,8 +982,8 @@ export function createPushNotifier({
   /** A task update that says the dispatch itself failed; only an explicit per-routine opt-in speaks. */
   async function notifyDispatchFailed(task: RoutineTask) {
     if (!routines || task.lastRunStatus !== "failed") return;
-    // fork: T3 writes "failed" on a task when it passes a slot over (missed, or the previous run held in the queue). That is
-    // no failed dispatch: a missed run has its own notice (fork-routine-missed-notice.mts, once, from the history), and a held one none.
+    // T3 writes "failed" on a task when it passes a slot over (missed, or the previous run held in the queue). That is
+    // no failed dispatch: a missed run has its own notice (routine-missed-notice.mts, once, from the history), and a held one none.
     if (markerOf(task)) return;
     const record = await routines.alerts(task.id).catch(() => null);
     const owner = routineOwner(task, await bots(), record);
@@ -767,7 +997,7 @@ export function createPushNotifier({
       url: `/?bot=${encodeURIComponent(owner.slug)}${task.threadId ? `&thread=${encodeURIComponent(task.threadId)}` : ""}`,
       bot: owner.slug,
       ...(threadView ? { thread: threadView } : {}),
-      ...await botIdentity(owner),
+      ...(await botIdentity(owner)),
       timestamp: Date.parse(task.lastRunAt ?? "") || Date.now(),
       kind: "failed",
     });
@@ -778,9 +1008,10 @@ export function createPushNotifier({
     const owner = await ownerFor(thread);
     // Only a finished run needs the reply for its body; a wait needs the projection only when an
     // explicit routine preference could change the answer. No polling: previews are cached by stamp.
-    const value = preview && (kind === "waiting" ? await needsWaitingEvidence(thread) : await finishedPreviewWanted(thread, owner))
-      ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null)
-      : null;
+    const value =
+      preview && (kind === "waiting" ? await needsWaitingEvidence(thread) : await finishedPreviewWanted(thread, owner))
+        ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null)
+        : null;
     const routine = await routineFor(thread, value?.routine ?? null);
     if (routine) {
       if (!routine.alerts[kind]) return;
@@ -792,49 +1023,69 @@ export function createPushNotifier({
       return sendRoutine(routine, thread, kind, value);
     }
     if (!owner) return;
-    // fork: the run completed and the bot wrote nothing to read, to a person who was waiting: a problem, not "Finished" (#57).
+    // The run completed and the bot wrote nothing to read, to a person who was waiting: a problem, not "Finished" (#57).
     const silent = kind === "finished" && !completionBody(thread, value) && finishedWithoutReply(thread, value);
-    const body = silent ? silentBody() : kind === "finished"
-      ? completionBody(thread, value) ?? tr("push.finished")
-      : sideChat(thread) ? tr("push.sideChat") : waitingBody(thread.pendingRuntimeRequest, ownerLocale());
+    const body = silent
+      ? silentBody()
+      : kind === "finished"
+        ? (completionBody(thread, value) ?? tr("push.finished"))
+        : sideChat(thread)
+          ? tr("push.sideChat")
+          : waitingBody(thread.pendingRuntimeRequest, ownerLocale());
     const waiting = kind === "waiting";
-    // fork: a chat other than the Bot's main conversation is its own notice, link and presence key.
+    // a chat other than the Bot's main conversation is its own notice, link and presence key.
     const chat = (sideChat(thread) ? thread.lineage?.parentThreadId : thread.id) !== owner.mainThreadId;
     await send({
       title: owner.name,
       body,
-      tag: waiting ? waitingTag(owner.slug, thread.id) : silent ? failedTag(owner.slug, thread.id) : chat ? `${owner.slug}:${thread.id}` : owner.slug,
-      url: waiting || chat || silent
-        ? `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`
-        : `/?bot=${encodeURIComponent(owner.slug)}`,
+      tag: waiting
+        ? waitingTag(owner.slug, thread.id)
+        : silent
+          ? failedTag(owner.slug, thread.id)
+          : chat
+            ? `${owner.slug}:${thread.id}`
+            : owner.slug,
+      url:
+        waiting || chat || silent
+          ? `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`
+          : `/?bot=${encodeURIComponent(owner.slug)}`,
       bot: owner.slug,
       // A side chat is a conversation of its own; the Bot's chat is the Bot's view.
       ...((waiting || chat || silent) && thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
-      ...await botIdentity(owner),
+      ...(await botIdentity(owner)),
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
       kind: silent ? "failed" : kind,
     });
-    if (silent) notices.noted(thread.id); // fork
+    if (silent) notices.noted(thread.id);
     log(`push: ${silent ? "silent" : kind} ${owner.slug}`);
   }
 
   /** A routine run ended in a provider failure; only an explicit per-routine choice speaks up. */
   async function notifyFailed(thread: ShellThread) {
-    if (!routines || !routineCandidate(thread)) return notices.botFailed(thread); // fork: not a routine's thread: the bot's own turn failed (#57)
+    if (!routines || !routineCandidate(thread)) return notices.botFailed(thread); // Not a routine's thread: the bot's own turn failed (#57)
     const bound = boundTasks(thread);
     let wanted = false;
     for (const task of bound) {
       const record = await routines.alerts(task.id).catch(() => null);
-      if (effectiveAlerts(record, "own").failed) { wanted = true; break; }
+      if (effectiveAlerts(record, "own").failed) {
+        wanted = true;
+        break;
+      }
     }
-    if (!wanted) for (const task of routineTasks.filter((task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId)) {
-      const record = await routines.alerts(task.id).catch(() => null);
-      if (effectiveAlerts(record, "new").failed) { wanted = true; break; }
-    }
+    if (!wanted)
+      for (const task of routineTasks.filter(
+        (task) => taskMode(task) === "new_thread" && task.projectId === thread.projectId,
+      )) {
+        const record = await routines.alerts(task.id).catch(() => null);
+        if (effectiveAlerts(record, "new").failed) {
+          wanted = true;
+          break;
+        }
+      }
     if (!wanted) return;
     const value = preview ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null) : null;
     const routine = await routineFor(thread, value?.routine ?? null);
-    if (!routine) return notices.botFailed(thread); // fork: a turn of the person's own in a routine's thread (#57)
+    if (!routine) return notices.botFailed(thread); // a turn of the person's own in a routine's thread (#57)
     if (!routine.alerts.failed) return;
     await sendRoutine(routine, thread, "failed", value);
   }
@@ -844,9 +1095,12 @@ export function createPushNotifier({
     const cached = routineThreads.get(thread.id);
     // A restarted process has no tag cache. The run's own message still names the routine, so one
     // focused projection read recovers the exact tag; a manual turn yields no routine and no notice.
-    const routine = !cached && routines && routineCandidate(thread) && preview
-      ? await preview(thread.id, thread.updatedAt ?? null).catch(() => null).then((value) => routineFor(thread, value?.routine ?? null, true))
-      : null;
+    const routine =
+      !cached && routines && routineCandidate(thread) && preview
+        ? await preview(thread.id, thread.updatedAt ?? null)
+            .catch(() => null)
+            .then((value) => routineFor(thread, value?.routine ?? null, true))
+        : null;
     const slug = cached?.bot ?? routine?.bot.slug;
     if (!slug) {
       const owner = await ownerFor(thread, true);
@@ -870,28 +1124,39 @@ export function createPushNotifier({
       bot: owner.slug,
       ...(thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
       // The "Answered" a browser may be left with is still this Bot's.
-      ...await botIdentity(owner),
+      ...(await botIdentity(owner)),
       kind: "resolved",
     });
     log(`push: resolved ${owner.slug}`);
   }
 
   function handle(event: ShellEvent) {
-    onShell?.(event); // fork
-    linkUp(); // fork: T3 spoke, so it is there
+    onShell?.(event);
+    linkUp(); // T3 spoke, so it is there
     // A project-only enrichment snapshot (no threads) is not the roster: it must not reset it.
-    if (event.kind === "snapshot" && event.resolvedRepositoryIdentityRoots !== undefined && !event.snapshot?.threads?.length) return;
+    if (
+      event.kind === "snapshot" &&
+      event.resolvedRepositoryIdentityRoots !== undefined &&
+      !event.snapshot?.threads?.length
+    )
+      return;
     if (event.kind === "snapshot") {
       // After a reconnect: a request answered during the gap is resolved now. A thread missing from
       // the snapshot may only be omitted, so only one that is present and no longer waits counts.
       for (const thread of event.snapshot?.threads ?? []) {
         const before = typeof thread?.id === "string" ? previous.get(thread.id) : undefined;
-        if (before?.pendingRuntimeRequest && !before.archivedAt && (!thread.pendingRuntimeRequest || thread.archivedAt)) inOrder(thread.id, () => resolve(thread));
+        if (before?.pendingRuntimeRequest && !before.archivedAt && (!thread.pendingRuntimeRequest || thread.archivedAt))
+          inOrder(thread.id, () => resolve(thread));
       }
       previous.clear();
-      seeded = true; // fork
-      for (const thread of event.snapshot?.threads ?? []) if (typeof thread?.id === "string") previous.set(thread.id, thread);
-      answered?.([...previous.values()].filter((thread) => !thread.pendingRuntimeRequest || thread.archivedAt).map((thread) => thread.id)); // fork
+      seeded = true;
+      for (const thread of event.snapshot?.threads ?? [])
+        if (typeof thread?.id === "string") previous.set(thread.id, thread);
+      answered?.(
+        [...previous.values()]
+          .filter((thread) => !thread.pendingRuntimeRequest || thread.archivedAt)
+          .map((thread) => thread.id),
+      );
       return;
     }
     if (event.kind === "thread.removed" && typeof event.threadId === "string") {
@@ -904,7 +1169,7 @@ export function createPushNotifier({
     const next = event.thread;
     const before = previous.get(next.id);
     previous.set(next.id, next);
-    // fork: a thread created after the roster was read can first show up already ended (#57): that is news, not a first
+    // a thread created after the roster was read can first show up already ended (#57): that is news, not a first
     // look. Before the roster there is no telling a new thread from an old one, so nothing is said.
     const arrivedEnded = !before && seeded && justEnded(next, now().getTime());
     if (!before && !arrivedEnded) return;
@@ -913,7 +1178,7 @@ export function createPushNotifier({
     if (before?.pendingRuntimeRequest && !before.archivedAt && (!next.pendingRuntimeRequest || archived)) {
       inOrder(next.id, () => resolve(next));
     }
-    if (before && failureOver(before, next, ACTIVE)) inOrder(next.id, () => notices.failureOver(next)); // fork: a failure notice is over (#57)
+    if (before && failureOver(before, next, ACTIVE)) inOrder(next.id, () => notices.failureOver(next)); // a failure notice is over (#57)
     if (archived) return;
     if (next.snoozedUntil && Date.parse(next.snoozedUntil) > now().getTime()) return;
     const wasActive = arrivedEnded || ACTIVE.has(before!.activityRunStatus ?? before!.status);
@@ -931,7 +1196,7 @@ export function createPushNotifier({
     while (!stopped) {
       try {
         const client = await connect();
-        seeded = false; // fork: the next snapshot is this connection's roster
+        seeded = false; // The next snapshot is this connection's roster
         // A reconnect may land on a different T3: until its task snapshot arrives, guessing a
         // routine from the previous one would attribute someone else's run.
         routineTasks = [];
@@ -940,8 +1205,18 @@ export function createPushNotifier({
         taskStates.clear();
         await new Promise<void>((resolve, reject) => {
           let settled = false;
-          const wake = () => { if (!settled) { settled = true; resolve(); } };
-          const fail = (error: unknown) => { if (!settled) { settled = true; reject(error); } };
+          const wake = () => {
+            if (!settled) {
+              settled = true;
+              resolve();
+            }
+          };
+          const fail = (error: unknown) => {
+            if (!settled) {
+              settled = true;
+              reject(error);
+            }
+          };
           if (routines) {
             // T3 stays the only scheduler. The snapshot is small and only changes on a task edit.
             taskStream = client.stream("scheduledTasks.subscribe", {}, (event) => {
@@ -962,27 +1237,38 @@ export function createPushNotifier({
             });
             // If this half of the connection ends, the map is stale immediately. Reconnect both
             // streams: an alert attributed from the old snapshot could name the wrong routine.
-            taskStream.done.then(() => {
-              routineTasks = [];
-              if (!stopped) log("push: T3 task stream ended; reconnecting");
-              try { stream?.cancel(); } catch {}
-              wake();
-            }, (error) => {
-              routineTasks = [];
-              if (!stopped) log(`push: T3 task stream ended: ${(error as Error).message}`);
-              try { stream?.cancel(); } catch {}
-              fail(error);
-            });
+            taskStream.done.then(
+              () => {
+                routineTasks = [];
+                if (!stopped) log("push: T3 task stream ended; reconnecting");
+                try {
+                  stream?.cancel();
+                } catch {}
+                wake();
+              },
+              (error) => {
+                routineTasks = [];
+                if (!stopped) log(`push: T3 task stream ended: ${(error as Error).message}`);
+                try {
+                  stream?.cancel();
+                } catch {}
+                fail(error);
+              },
+            );
           }
-          stream = client.stream("orchestration.subscribeShell", { omitIdleSubagents: true }, (event) => handle(event as ShellEvent));
+          stream = client.stream("orchestration.subscribeShell", { omitIdleSubagents: true }, (event) =>
+            handle(event as ShellEvent),
+          );
           stream.done.then(wake, fail);
         });
       } catch (error) {
         if (!stopped) log(`push: T3 shell stream ended: ${(error as Error).message}`);
       } finally {
-        linkDown(); // fork
+        linkDown();
         stream = null;
-        try { taskStream?.cancel(); } catch {}
+        try {
+          taskStream?.cancel();
+        } catch {}
         taskStream = null;
       }
       if (stopped) break;
@@ -994,18 +1280,28 @@ export function createPushNotifier({
   }
 
   return {
-    stuck: notices.stuck, // fork: the watchdog's word, from the gateway's scan (#57)
-    missed: createMissedNotice({ send: (payload) => send(payload as PushPayload), bots, alerts: routines?.alerts, identity: (owner) => botIdentity(owner as Bot), log }), // fork: a routine's missed run, from the history (#58)
+    stuck: notices.stuck, // The watchdog's word, from the gateway's scan (#57)
+    missed: createMissedNotice({
+      send: (payload) => send(payload as PushPayload),
+      bots,
+      alerts: routines?.alerts,
+      identity: (owner) => botIdentity(owner as Bot),
+      log,
+    }), // a routine's missed run, from the history (#58)
     start() {
       if (!started) started = run();
       return started;
     },
     stop() {
       stopped = true;
-      try { stream?.cancel(); } catch {}
-      try { taskStream?.cancel(); } catch {}
+      try {
+        stream?.cancel();
+      } catch {}
+      try {
+        taskStream?.cancel();
+      } catch {}
       if (timer) clearTimeout(timer);
-      if (linkTimer) clearTimeout(linkTimer); // fork
+      if (linkTimer) clearTimeout(linkTimer);
     },
   };
 }

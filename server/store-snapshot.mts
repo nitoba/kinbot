@@ -4,16 +4,29 @@ import path from "node:path";
 import type { SnapshotName, KinbotDb } from "./db.mts";
 
 /** Called under the store's writer lock. Polling a manifest must never make this copy newer. */
-export async function flushStoreSnapshot(db: KinbotDb, name: SnapshotName, file: string, value: unknown, empty: boolean) {
+export async function flushStoreSnapshot(
+  db: KinbotDb,
+  name: SnapshotName,
+  file: string,
+  value: unknown,
+  empty: boolean,
+) {
   const contents = JSON.stringify(value);
   let previous: string | undefined;
-  try { previous = await fs.readFile(file, "utf8"); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  try {
+    previous = await fs.readFile(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
   const stat = previous === undefined ? null : await fs.stat(file);
   // Keep the original bytes from a file-backed peer when only JSON formatting differs.
   let same = previous === contents;
   if (!same && previous !== undefined) {
-    try { same = isDeepStrictEqual(JSON.parse(previous), value); } catch { /* rebuild damaged JSON from SQLite */ }
+    try {
+      same = isDeepStrictEqual(JSON.parse(previous), value);
+    } catch {
+      /* rebuild damaged JSON from SQLite */
+    }
   }
   let stamp = db.getMeta(`snapshot:${name}`);
   if (stamp === null) {

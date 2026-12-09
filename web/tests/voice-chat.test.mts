@@ -8,15 +8,34 @@ import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 
 async function load(path) {
-  const bundle = await buildOnce({ configFile: false, logLevel: "silent", build: { ssr: fileURLToPath(new URL(path, import.meta.url)), write: false }, ssr: { noExternal: true } });
+  const bundle = await buildOnce({
+    configFile: false,
+    logLevel: "silent",
+    build: { ssr: fileURLToPath(new URL(path, import.meta.url)), write: false },
+    ssr: { noExternal: true },
+  });
   const directory = await mkdtemp(join(tmpdir(), "bot-voice-"));
   try {
     const file = join(directory, "module.mjs");
     await writeFile(file, entryChunk(bundle).code);
     return await import(pathToFileURL(file).href);
-  } finally { await rm(directory, { recursive: true }); }
+  } finally {
+    await rm(directory, { recursive: true });
+  }
 }
-const { defaultVoiceLang, voiceLang, pickVoice, readVoiceSettings, saveVoiceSettings, VOICE_SETTINGS_KEY, VOICE_SETTINGS_EVENT, requestMicrophone, speakableText, speechChunks, VoiceSession } = await load("../src/lib/voiceChat.ts");
+const {
+  defaultVoiceLang,
+  voiceLang,
+  pickVoice,
+  readVoiceSettings,
+  saveVoiceSettings,
+  VOICE_SETTINGS_KEY,
+  VOICE_SETTINGS_EVENT,
+  requestMicrophone,
+  speakableText,
+  speechChunks,
+  VoiceSession,
+} = await load("../src/lib/voiceChat.ts");
 const { parseReply, withReply } = await load("../src/lib/reply.ts");
 
 function harness({ send = async () => {} }: { send?: (text: string) => Promise<void> } = {}) {
@@ -25,11 +44,27 @@ function harness({ send = async () => {} }: { send?: (text: string) => Promise<v
   const states = [];
   const session = new VoiceSession({
     createRecognition: () => {
-      const recognition = { started: 0, aborted: 0, start() { this.started++; }, abort() { this.aborted++; this.onend?.(); } };
+      const recognition = {
+        started: 0,
+        aborted: 0,
+        start() {
+          this.started++;
+        },
+        abort() {
+          this.aborted++;
+          this.onend?.();
+        },
+      };
       recognitions.push(recognition);
       return recognition;
     },
-    speak: (text, done) => { const entry = { text, done, cancelled: false }; spoken.push(entry); return () => { entry.cancelled = true; }; },
+    speak: (text, done) => {
+      const entry = { text, done, cancelled: false };
+      spoken.push(entry);
+      return () => {
+        entry.cancelled = true;
+      };
+    },
     send,
     onChange: (state) => states.push(state),
     schedule: (run) => run(),
@@ -46,7 +81,11 @@ const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 test("a call hears, sends, waits for the finished reply, speaks it, then listens again", async () => {
   const sent = [];
-  const call = harness({ send: async (text) => { sent.push(text); } });
+  const call = harness({
+    send: async (text) => {
+      sent.push(text);
+    },
+  });
   call.session.start("old");
   assert.equal(call.phase(), "listening");
   call.hear("What is the weather");
@@ -95,29 +134,52 @@ test("a recognizer that keeps stopping at once reports it instead of pretending 
 
 test("the microphone is requested directly, released, and failures are explained", async (t) => {
   const stopped = [];
-  const media = (getUserMedia) => Object.defineProperty(globalThis.navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
-  t.after(() => { Reflect.deleteProperty(globalThis.navigator, "mediaDevices"); });
+  const media = (getUserMedia) =>
+    Object.defineProperty(globalThis.navigator, "mediaDevices", { value: { getUserMedia }, configurable: true });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis.navigator, "mediaDevices");
+  });
   const requests = [];
-  media(async (constraints) => { requests.push(constraints); return { getTracks: () => [{ stop: () => stopped.push(true) }] }; });
+  media(async (constraints) => {
+    requests.push(constraints);
+    return { getTracks: () => [{ stop: () => stopped.push(true) }] };
+  });
   assert.equal(await requestMicrophone(), null);
   assert.deepEqual(requests, [{ audio: true }]);
   assert.equal(stopped.length, 1, "the recognizer needs the microphone free");
-  media(async () => { throw Object.assign(new Error("denied"), { name: "NotAllowedError" }); });
+  media(async () => {
+    throw Object.assign(new Error("denied"), { name: "NotAllowedError" });
+  });
   assert.match(await requestMicrophone(), /blocked/);
-  media(async () => { throw Object.assign(new Error("Permission denied by system"), { name: "NotAllowedError" }); });
+  media(async () => {
+    throw Object.assign(new Error("Permission denied by system"), { name: "NotAllowedError" });
+  });
   assert.match(await requestMicrophone(), /phone is blocking.*Permission denied by system/);
-  Object.defineProperty(globalThis.navigator, "permissions", { value: { query: async () => ({ state: "denied" }) }, configurable: true });
-  t.after(() => { Reflect.deleteProperty(globalThis.navigator, "permissions"); });
-  media(async () => { throw Object.assign(new Error("Permission denied"), { name: "NotAllowedError" }); });
+  Object.defineProperty(globalThis.navigator, "permissions", {
+    value: { query: async () => ({ state: "denied" }) },
+    configurable: true,
+  });
+  t.after(() => {
+    Reflect.deleteProperty(globalThis.navigator, "permissions");
+  });
+  media(async () => {
+    throw Object.assign(new Error("Permission denied"), { name: "NotAllowedError" });
+  });
   assert.match(await requestMicrophone(), /blocked the microphone for this site.*site permission: denied/);
-  media(async () => { throw Object.assign(new Error("none"), { name: "NotFoundError" }); });
+  media(async () => {
+    throw Object.assign(new Error("none"), { name: "NotFoundError" });
+  });
   assert.match(await requestMicrophone(), /No microphone/);
   Object.defineProperty(globalThis.navigator, "mediaDevices", { value: undefined, configurable: true });
   assert.equal(await requestMicrophone(), null, "browsers without the API fall back to the recognizer's own prompt");
 });
 
 test("a failed send is reported instead of waiting forever", async () => {
-  const call = harness({ send: async () => { throw new Error("offline"); } });
+  const call = harness({
+    send: async () => {
+      throw new Error("offline");
+    },
+  });
   call.session.start(null);
   call.hear("hello");
   await tick();
@@ -189,7 +251,10 @@ test("hanging up stops everything and later callbacks do nothing", async () => {
 });
 
 test("speech omits Markdown, code and raw links, and long text is split at sentences", () => {
-  assert.equal(speakableText("## Plan\n- **One** [site](https://x.test)\n```js\ncode()\n```\nSee https://x.test now"), "Plan One site Code block. See link now");
+  assert.equal(
+    speakableText("## Plan\n- **One** [site](https://x.test)\n```js\ncode()\n```\nSee https://x.test now"),
+    "Plan One site Code block. See link now",
+  );
   const chunks = speechChunks(`${"First sentence here. ".repeat(20)}`);
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every((chunk) => chunk.length <= 180));
@@ -210,7 +275,11 @@ test("a reply round-trips through its hidden block and cannot break out of it", 
 test("setLang switches a call that is listening to the new language", () => {
   const call = harness();
   call.session.start(null);
-  assert.equal(call.recognitions.at(-1).lang, defaultVoiceLang(), "with no saved choice, it listens in the browser's language");
+  assert.equal(
+    call.recognitions.at(-1).lang,
+    defaultVoiceLang(),
+    "with no saved choice, it listens in the browser's language",
+  );
   call.session.setLang("en-US");
   assert.equal(call.recognitions.at(-1).lang, "en-US");
   assert.equal(call.recognitions.length, 2);
@@ -230,13 +299,23 @@ test("a chosen language is saved, announced to other views, and read back", (t) 
   const events = new EventTarget();
   const heard = [];
   events.addEventListener(VOICE_SETTINGS_EVENT, (event) => heard.push((event as CustomEvent).detail));
-  globalThis.localStorage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, String(value)) } as unknown as Storage;
+  globalThis.localStorage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => store.set(key, String(value)),
+  } as unknown as Storage;
   globalThis.window = events as unknown as typeof window;
-  t.after(() => { delete globalThis.localStorage; delete globalThis.window; });
+  t.after(() => {
+    delete globalThis.localStorage;
+    delete globalThis.window;
+  });
   assert.equal(readVoiceSettings().lang, "", "nothing saved yet follows the browser");
   saveVoiceSettings({ rate: 1.25 });
   saveVoiceSettings({ lang: "es-ES", voice: null });
-  assert.deepEqual(readVoiceSettings(), { voice: null, rate: 1.25, lang: "es-ES", t3: false }, "a language change keeps the speed");
+  assert.deepEqual(
+    readVoiceSettings(),
+    { voice: null, rate: 1.25, lang: "es-ES", t3: false },
+    "a language change keeps the speed",
+  );
   assert.equal(JSON.parse(store.get(VOICE_SETTINGS_KEY)).lang, "es-ES");
   assert.equal(heard.at(-1).lang, "es-ES");
   store.set(VOICE_SETTINGS_KEY, JSON.stringify({ voice: null, rate: 1 }));
@@ -245,10 +324,24 @@ test("a chosen language is saved, announced to other views, and read back", (t) 
 
 test("replies are read in a voice for the chosen region, keeping the browser's default when it fits", () => {
   const voice = (voiceURI, lang, isDefault = false) => ({ voiceURI, lang, default: isDefault });
-  const voices = [voice("albert", "en-US"), voice("daniel", "en-GB"), voice("samantha", "en-US", true), voice("paulina", "es-MX"), voice("monica", "es_ES")];
-  assert.equal(pickVoice(voices, null, "en-US").voiceURI, "samantha", "the browser's default voice, not the first one listed");
+  const voices = [
+    voice("albert", "en-US"),
+    voice("daniel", "en-GB"),
+    voice("samantha", "en-US", true),
+    voice("paulina", "es-MX"),
+    voice("monica", "es_ES"),
+  ];
+  assert.equal(
+    pickVoice(voices, null, "en-US").voiceURI,
+    "samantha",
+    "the browser's default voice, not the first one listed",
+  );
   assert.equal(pickVoice(voices, null, "en-GB").voiceURI, "daniel", "English (UK) is read in a UK voice");
-  assert.equal(pickVoice(voices, null, "es-ES").voiceURI, "monica", "region tags written with an underscore still match");
+  assert.equal(
+    pickVoice(voices, null, "es-ES").voiceURI,
+    "monica",
+    "region tags written with an underscore still match",
+  );
   assert.equal(pickVoice(voices, null, "es-419").voiceURI, "paulina", "any Spanish voice when none is for that region");
   assert.equal(pickVoice(voices, "daniel", "en-US").voiceURI, "daniel", "a voice the user picked wins");
   assert.equal(pickVoice(voices, null, "fr-FR"), null, "no voice for the language leaves it to the browser");

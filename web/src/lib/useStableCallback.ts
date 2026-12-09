@@ -1,8 +1,12 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
 /** A function whose identity never changes and which always runs the latest one given: for props of memoized rows. */
-export function useStableCallback<Args extends unknown[], Result>(fn: (...args: Args) => Result): (...args: Args) => Result {
+export function useStableCallback<Args extends unknown[], Result>(
+  fn: (...args: Args) => Result,
+): (...args: Args) => Result {
   const latest = useRef(fn);
-  latest.current = fn;
+  useLayoutEffect(() => {
+    latest.current = fn;
+  });
   return useCallback((...args: Args) => latest.current(...args), []);
 }

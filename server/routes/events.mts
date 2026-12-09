@@ -1,7 +1,18 @@
 // Unified SSE stream for gateway state changes (bots, rooms, machines).
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export type GatewayEventName = "bots" | "rooms" | "machines" | "mcp" | "onboarding" | "needs-dismissed" | "routine-health" | "approval-rules" | "router" | "memory" | "helper-requests"; // a bot asked for a helper bot, or the owner answered (helper-requests.mts);  memory reviews (fork-memory-review.mts, #66); Always allow and Never rules (fork-approval-rules.mts); the first-run guide (fork-onboarding.mts); failures dismissed from Needs you (fork-needs-dismissed.mts); a routine's runs changed (routine-history.mts)
+export type GatewayEventName =
+  | "bots"
+  | "rooms"
+  | "machines"
+  | "mcp"
+  | "onboarding"
+  | "needs-dismissed"
+  | "routine-health"
+  | "approval-rules"
+  | "router"
+  | "memory"
+  | "helper-requests"; // a bot asked for a helper bot, or the owner answered (helper-requests.mts);  memory reviews (memory-review.mts, #66); Always allow and Never rules (approval-rules.mts); the first-run guide (onboarding.mts); failures dismissed from Needs you (needs-dismissed.mts); a routine's runs changed (routine-history.mts)
 
 export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: number } = {}) {
   const streams = new Set<ServerResponse>();
@@ -18,7 +29,11 @@ export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: numb
     res.write("retry: 3000\n\n");
     streams.add(res);
     const beat = setInterval(() => {
-      try { res.write(": keep-alive\n\n"); } catch { /* stream closing */ }
+      try {
+        res.write(": keep-alive\n\n");
+      } catch {
+        /* stream closing */
+      }
     }, heartbeatMs);
     beat.unref?.();
     const close = () => {
@@ -30,7 +45,11 @@ export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: numb
     res.on("error", close);
     closers.set(res, () => {
       close();
-      try { res.end(); } catch { /* already ended */ }
+      try {
+        res.end();
+      } catch {
+        /* already ended */
+      }
     });
     res.write(`event: hello\ndata: ${JSON.stringify({ ok: true })}\n\n`);
   }
@@ -39,7 +58,11 @@ export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: numb
     if (!streams.size) return;
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const res of streams) {
-      try { res.write(payload); } catch { /* stream closing */ }
+      try {
+        res.write(payload);
+      } catch {
+        /* stream closing */
+      }
     }
   }
 

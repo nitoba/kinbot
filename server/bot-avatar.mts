@@ -6,7 +6,7 @@ import { parseHTML } from "linkedom";
 import config from "../shared/avatar-config.json" with { type: "json" };
 import { avatarInk, colorHex, NAMED_COLORS } from "../shared/avatar-color.mts";
 import { cutoutEyes } from "./avatar-eyes.mts";
-import { writeInside } from "./fork-safe-write.mts"; // fork
+import { writeInside } from "./safe-write.mts";
 import { decorateT3Avatar } from "./avatar-t3.mts";
 import { avatarImageFile } from "./avatar-images.mts";
 import { Character } from "./character.mts";
@@ -17,7 +17,11 @@ import { objectDefinition, renderObjectIcon } from "./object-avatars.mts";
 const { document } = parseHTML("<!doctype html><html><body></body></html>");
 
 // The fields a Bot's look is drawn from, as bot.json stores them. Unknown or invalid values fall back.
-export interface AvatarBot { shape: string; color: string; avatarDefinition?: unknown }
+export interface AvatarBot {
+  shape: string;
+  color: string;
+  avatarDefinition?: unknown;
+}
 
 // An icon is shown on T3's page in either theme, so a fill that blends into one of them gets an
 // outline and painted eyes (cut-out eyes would show the page through a body of the same colour).
@@ -28,10 +32,12 @@ const iconInk = (fill: string) => {
 
 // The object renderer draws no outline: grow the drawing's shape by a hair in the edge colour, under it.
 function outlined(svg: string, edge: string) {
-  const open = svg.indexOf(">") + 1, close = svg.lastIndexOf("</svg>");
-  const filter = `<filter id="kinbot-edge" x="-10%" y="-10%" width="120%" height="120%">`
-    + `<feMorphology in="SourceAlpha" operator="dilate" radius="1.4" result="grown"/><feFlood flood-color="${edge}"/><feComposite operator="in" in2="grown"/>`
-    + `<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
+  const open = svg.indexOf(">") + 1,
+    close = svg.lastIndexOf("</svg>");
+  const filter =
+    `<filter id="kinbot-edge" x="-10%" y="-10%" width="120%" height="120%">` +
+    `<feMorphology in="SourceAlpha" operator="dilate" radius="1.4" result="grown"/><feFlood flood-color="${edge}"/><feComposite operator="in" in2="grown"/>` +
+    `<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>`;
   return `${svg.slice(0, open)}<defs>${filter}</defs><g filter="url(#kinbot-edge)">${svg.slice(open, close)}</g></svg>`;
 }
 
@@ -42,18 +48,33 @@ export function renderBotAvatar(bot: AvatarBot): string {
     const fill = colorHex(bot.color);
     const key = `object:${object.body.path}:${JSON.stringify(object.eyes)}:${fill}`;
     const edge = iconInk(fill).edge;
-    if (!icons.has(key)) icons.set(key, edge ? outlined(renderObjectIcon(object, fill), edge) : renderObjectIcon(object, fill));
+    if (!icons.has(key))
+      icons.set(key, edge ? outlined(renderObjectIcon(object, fill), edge) : renderObjectIcon(object, fill));
     return icons.get(key)!;
   }
-  const special = config.specialShapes.find(avatar => avatar.id === bot.shape);
-  const shape = special ? special.id : config.shapes.includes(bot.shape) || config.pickerShapes.includes(bot.shape) ? bot.shape : Object.hasOwn(config.shapeAliases, bot.shape) ? (config.shapeAliases as Record<string, string>)[bot.shape] : "blob";
+  const special = config.specialShapes.find((avatar) => avatar.id === bot.shape);
+  const shape = special
+    ? special.id
+    : config.shapes.includes(bot.shape) || config.pickerShapes.includes(bot.shape)
+      ? bot.shape
+      : Object.hasOwn(config.shapeAliases, bot.shape)
+        ? (config.shapeAliases as Record<string, string>)[bot.shape]
+        : "blob";
   const fill = special ? NAMED_COLORS[special.color] : colorHex(bot.color);
   const key = special ? shape : `${shape}:${fill}`;
   if (icons.has(key)) return icons.get(key)!;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   // Without this a browser won't draw the file as an image, and T3 falls back to initials.
   svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  const character = new Character(svg, { shape: special ? "ball" : shape, state: "idle", inkFlat: fill, eyeColor: "#ffffff", sizePx: 64, paused: "hold-pose", random: () => 0.5 });
+  const character = new Character(svg, {
+    shape: special ? "ball" : shape,
+    state: "idle",
+    inkFlat: fill,
+    eyeColor: "#ffffff",
+    sizePx: 64,
+    paused: "hold-pose",
+    random: () => 0.5,
+  });
   const ink = special ? null : iconInk(fill);
   if (special) decorateT3Avatar(svg, character.parts()).holdFrame();
   else if (!ink?.eye) cutoutEyes(svg, character.parts());
@@ -64,7 +85,10 @@ export function renderBotAvatar(bot: AvatarBot): string {
     const { body, eyes } = character.parts();
     body.setAttribute("fill", fill);
     if (ink.eye) for (const eye of eyes) eye.setAttribute("fill", ink.eye);
-    if (ink.edge) { body.setAttribute("stroke", ink.edge); body.setAttribute("stroke-width", "1.5"); }
+    if (ink.edge) {
+      body.setAttribute("stroke", ink.edge);
+      body.setAttribute("stroke-width", "1.5");
+    }
   }
   const content = svg.outerHTML;
   icons.set(key, content);
@@ -79,23 +103,40 @@ export async function ensureBotFavicon(bot: AvatarBot & { workspaceRoot: string;
   // T3 caches by faviconPath. Change the path when the appearance changes.
   const relativePath = `.bot/avatar-${revision}.svg`;
   const file = path.join(bot.workspaceRoot, relativePath);
-  if (await readFile(file, "utf8").catch((error) => {
-    if (error.code !== "ENOENT") throw error;
-    return null;
-  }) !== svg) {
-    await writeInside(bot.workspaceRoot, file, svg); // fork: never through a link the Bot planted
+  if (
+    (await readFile(file, "utf8").catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    })) !== svg
+  ) {
+    await writeInside(bot.workspaceRoot, file, svg); // Never through a link the Bot planted
   }
   return relativePath;
 }
 
-interface ProjectClient { call(method: string, input: Record<string, unknown>): Promise<unknown> }
-interface BotProject { id: string; title?: string; faviconPath?: string | null; projectIcon?: unknown }
+interface ProjectClient {
+  call(method: string, input: Record<string, unknown>): Promise<unknown>;
+}
+interface BotProject {
+  id: string;
+  title?: string;
+  faviconPath?: string | null;
+  projectIcon?: unknown;
+}
 
-export async function syncBotProject(client: ProjectClient, bot: AvatarBot & { workspaceRoot: string; avatarImage?: unknown; name: string }, project: BotProject) {
+export async function syncBotProject(
+  client: ProjectClient,
+  bot: AvatarBot & { workspaceRoot: string; avatarImage?: unknown; name: string },
+  project: BotProject,
+) {
   const faviconPath = await ensureBotFavicon(bot);
   if (project.title === bot.name && project.faviconPath === faviconPath && project.projectIcon == null) return;
   await client.call("projects.mutate", {
-    type: "project.update", commandId: randomUUID(), projectId: project.id,
-    title: bot.name, faviconPath, projectIcon: null,
+    type: "project.update",
+    commandId: randomUUID(),
+    projectId: project.id,
+    title: bot.name,
+    faviconPath,
+    projectIcon: null,
   });
 }

@@ -1,8 +1,8 @@
 import { api } from "../lib/api";
 import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
-import { clearHomeBox } from "../lib/fork/homeBox"; // fork
-import { loadProviderStates, onProvidersChanged } from "../lib/fork/providers"; // fork: every provider and its sign-in state
+import { clearHomeBox } from "../lib/kinbot/homeBox";
+import { loadProviderStates, onProvidersChanged } from "../lib/kinbot/providers"; // Every provider and its sign-in state
 import { allT3Clients, setLocalEnvironment, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
 import { isShareId, shareIdFromSearch, withoutShareParam } from "../lib/shareTarget";
@@ -11,18 +11,35 @@ import { vaultApi } from "../lib/vault";
 import { get, keepBoot, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
-import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // fork
-import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
-import { loadApprovalRules, receiveApprovalRules } from "../lib/fork/approvalRules"; // fork: Always allow and Never rules (#62)
-import { loadHelperRequests, receiveHelperRequests } from "../lib/fork/helperBots"; // helper bots a bot asked for
-import { receiveMemoryEvent } from "../lib/fork/memoryReview"; // fork (#66)
-import { routerChanged } from "../lib/fork/router"; // fork (#125)
-import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/fork/routineHealthStore"; // fork: how each routine has been doing
+import { loadOnboarding, receiveOnboarding } from "../lib/kinbot/onboarding";
+import { loadDismissed, receiveDismissed } from "../lib/kinbot/needsDismissedSync"; // Failures dismissed from Needs you
+import { loadApprovalRules, receiveApprovalRules } from "../lib/kinbot/approvalRules"; // Always allow and Never rules (#62)
+import { loadHelperRequests, receiveHelperRequests } from "../lib/kinbot/helperBots"; // helper bots a bot asked for
+import { receiveMemoryEvent } from "../lib/kinbot/memoryReview";
+import { routerChanged } from "../lib/kinbot/router";
+import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/kinbot/routineHealthStore"; // How each routine has been doing
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
-import { flushCache, flushPendingOutbox, loadArchivedThreads, resubscribeThreads, subscribeShell, syncRemoteShells } from "./threadsSlice";
-import { openAllChats, openBotMap, openHealth, openHome, openMemory, openNeeds, openRoutines, openSettings, openWork } from "./uiSlice"; // fork: openNeeds, openAllChats, openHome, openRoutines, openSettings, openMemory
+import {
+  flushCache,
+  flushPendingOutbox,
+  loadArchivedThreads,
+  resubscribeThreads,
+  subscribeShell,
+  syncRemoteShells,
+} from "./threadsSlice";
+import {
+  openAllChats,
+  openBotMap,
+  openHealth,
+  openHome,
+  openMemory,
+  openNeeds,
+  openRoutines,
+  openSettings,
+  openWork,
+} from "./uiSlice"; // openNeeds, openAllChats, openHome, openRoutines, openSettings, openMemory
 
 let booted = false;
 let runtimeStarted = false;
@@ -35,7 +52,11 @@ let forgetListener: BroadcastChannel | null = null;
 export function boot(): Promise<void> {
   if (booted) return Promise.resolve();
   if (bootRequest) return bootRequest;
-  bootRequest = Promise.resolve().then(initialize).finally(() => { bootRequest = null; });
+  bootRequest = Promise.resolve()
+    .then(initialize)
+    .finally(() => {
+      bootRequest = null;
+    });
   return bootRequest;
 }
 
@@ -50,7 +71,12 @@ async function initialData() {
   });
   try {
     return await Promise.race([
-      Promise.all([api.config(controller.signal), api.settings(controller.signal), api.bots(controller.signal), api.botIdentities(controller.signal).catch(() => [])]),
+      Promise.all([
+        api.config(controller.signal),
+        api.settings(controller.signal),
+        api.bots(controller.signal),
+        api.botIdentities(controller.signal).catch(() => []),
+      ]),
       deadlinePromise,
     ]);
   } finally {
@@ -63,7 +89,11 @@ function leaveLoginRoute() {
   if (!/\/login\/?$/.test(location.pathname)) return;
   const next = new URLSearchParams(location.search).get("next") ?? location.pathname.replace(/login\/?$/, "");
   const target = new URL(next, location.origin);
-  history.replaceState(null, "", target.origin === location.origin ? target.pathname + target.search : location.pathname.replace(/login\/?$/, ""));
+  history.replaceState(
+    null,
+    "",
+    target.origin === location.origin ? target.pathname + target.search : location.pathname.replace(/login\/?$/, ""),
+  );
 }
 
 async function initialize() {
@@ -80,7 +110,13 @@ async function initialize() {
     const session = await api.session();
     if (!session.authenticated) return signedOut(session);
     const [config, settings, bots, historical] = await initialData();
-    set({ botsRoot: config.botsRoot, executorUrl: config.executorUrl ?? null, settings, bots: Object.fromEntries(bots.map((b) => [b.slug, b])), historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
+    set({
+      botsRoot: config.botsRoot,
+      executorUrl: config.executorUrl ?? null,
+      settings,
+      bots: Object.fromEntries(bots.map((b) => [b.slug, b])),
+      historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])),
+    });
     keepBoot({ botsRoot: config.botsRoot, executorUrl: config.executorUrl ?? null, settings, bots, historical });
     openRoute(bots, historical);
     void loadRooms().catch(() => {});
@@ -90,7 +126,7 @@ async function initialize() {
     void loadMachines();
     void refreshRoutineAlerts();
     booted = true;
-    set({ auth: "ready", shellPending: true }); // fork: shellPending, faces wait for the snapshot
+    set({ auth: "ready", shellPending: true }); // shellPending, faces wait for the snapshot
   } catch {
     set({ auth: "error" });
   }
@@ -110,7 +146,10 @@ async function confirmLaunch() {
     if (get().auth !== "ready") return;
     set({ botsRoot: config.botsRoot, executorUrl: config.executorUrl ?? null, settings });
     if (revision === storeShared.botsRevision && !storeShared.pendingBotMutations) {
-      set({ bots: Object.fromEntries(bots.map((b) => [b.slug, b])), historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
+      set({
+        bots: Object.fromEntries(bots.map((b) => [b.slug, b])),
+        historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])),
+      });
       keepBoot({ botsRoot: config.botsRoot, executorUrl: config.executorUrl ?? null, settings, bots, historical });
     }
     openRoute(Object.values(get().bots), Object.values(get().historicalBots));
@@ -123,22 +162,45 @@ async function confirmLaunch() {
   }
 }
 
-export function openRoute(bots: Bot[], historical: Bot[], { share = true } = {}) { // fork: exported for the Settings deep-link test
+export function openRoute(bots: Bot[], historical: Bot[], { share = true } = {}) {
+  // Exported for the Settings deep-link test
   const route = new URLSearchParams(location.search);
   const routeRoom = /^[A-Za-z0-9_-]{1,64}$/.test(route.get("room")?.trim() ?? "") ? route.get("room")!.trim() : null;
-  const routeBot = bots.find((b) => b.slug === route.get("bot")) ?? historical.find((b) => `archived:${b.mainThreadId}` === route.get("bot"));
-  if (!routeBot && route.get("environment") && route.get("thread")) set({ selected: bots.find((bot) => bot.slug === get().selected)?.slug ?? bots.find((bot) => bot.primary)?.slug ?? bots[0]?.slug ?? null, selectedThreadId: threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) });
-  if (route.get("page") === "projects" || route.get("item")) set({ page: "projects", projectItemId: /^[a-z0-9]{4,24}$/.test(route.get("item") ?? "") ? route.get("item") : null });
+  const routeBot =
+    bots.find((b) => b.slug === route.get("bot")) ??
+    historical.find((b) => `archived:${b.mainThreadId}` === route.get("bot"));
+  if (!routeBot && route.get("environment") && route.get("thread"))
+    set({
+      selected:
+        bots.find((bot) => bot.slug === get().selected)?.slug ??
+        bots.find((bot) => bot.primary)?.slug ??
+        bots[0]?.slug ??
+        null,
+      selectedThreadId: threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }),
+    });
+  if (route.get("page") === "projects" || route.get("item"))
+    set({
+      page: "projects",
+      projectItemId: /^[a-z0-9]{4,24}$/.test(route.get("item") ?? "") ? route.get("item") : null,
+    });
   else if (route.get("page") === "map") openBotMap();
   else if (route.get("page") === "work") openWork();
-  else if (route.get("page") === "needs") openNeeds(); // fork
-  else if (route.get("page") === "health") openHealth(); // fork
-  else if (route.get("page") === "chats") openAllChats(); // fork
-  else if (route.get("page") === "routines") openRoutines(); // fork
-  else if (route.get("page") === "home") openHome(); // fork
-  else if (route.get("page") === "settings") openSettings(route.get("section")); // fork
-  else if (route.get("page") === "memory" && routeBot && bots.includes(routeBot)) openMemory(routeBot.slug); // fork (#66)
-  if (routeBot) set({ selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`, selectedThreadId: route.get("thread") && route.get("environment") ? threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! }) : route.get("thread"), exchangeBotSlug: bots.some((b) => b.slug === route.get("exchange")) ? route.get("exchange") : null });
+  else if (route.get("page") === "needs") openNeeds();
+  else if (route.get("page") === "health") openHealth();
+  else if (route.get("page") === "chats") openAllChats();
+  else if (route.get("page") === "routines") openRoutines();
+  else if (route.get("page") === "home") openHome();
+  else if (route.get("page") === "settings") openSettings(route.get("section"));
+  else if (route.get("page") === "memory" && routeBot && bots.includes(routeBot)) openMemory(routeBot.slug);
+  if (routeBot)
+    set({
+      selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`,
+      selectedThreadId:
+        route.get("thread") && route.get("environment")
+          ? threadKey({ environmentId: route.get("environment")!, threadId: route.get("thread")! })
+          : route.get("thread"),
+      exchangeBotSlug: bots.some((b) => b.slug === route.get("exchange")) ? route.get("exchange") : null,
+    });
   if (routeRoom && !routeRoomOpened) {
     routeRoomOpened = true;
     selectRoom(routeRoom);
@@ -157,7 +219,11 @@ function holdShareRoute() {
   if (!id) return;
   heldShare = id;
   // Without storage the URL is the only copy that survives a sign-in reload, so it stays.
-  try { sessionStorage.setItem(PENDING_SHARE, id); } catch { return; }
+  try {
+    sessionStorage.setItem(PENDING_SHARE, id);
+  } catch {
+    return;
+  }
   const query = withoutShareParam(location.search);
   history.replaceState(history.state, "", `${location.pathname}${query ? `?${query}` : ""}${location.hash}`);
 }
@@ -165,7 +231,12 @@ function holdShareRoute() {
 /** A share hands the app one route: the sheet over whatever was open, once the session is known. */
 function openShareRoute() {
   let stored: string | null = null;
-  try { stored = sessionStorage.getItem(PENDING_SHARE); sessionStorage.removeItem(PENDING_SHARE); } catch { /* storage may be unavailable */ }
+  try {
+    stored = sessionStorage.getItem(PENDING_SHARE);
+    sessionStorage.removeItem(PENDING_SHARE);
+  } catch {
+    /* storage may be unavailable */
+  }
   const id = heldShare ?? (isShareId(stored) ? stored : null);
   heldShare = null;
   if (id) set({ dialog: { kind: "share", id } });
@@ -173,7 +244,13 @@ function openShareRoute() {
 
 function openFromCopy(cachedBoot: CachedBoot) {
   storeShared.copied = true;
-  set({ botsRoot: cachedBoot.botsRoot, executorUrl: cachedBoot.executorUrl, settings: cachedBoot.settings, bots: Object.fromEntries(cachedBoot.bots.map((b) => [b.slug, b])), historicalBots: Object.fromEntries(cachedBoot.historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
+  set({
+    botsRoot: cachedBoot.botsRoot,
+    executorUrl: cachedBoot.executorUrl,
+    settings: cachedBoot.settings,
+    bots: Object.fromEntries(cachedBoot.bots.map((b) => [b.slug, b])),
+    historicalBots: Object.fromEntries(cachedBoot.historical.map((b) => [`archived:${b.mainThreadId}`, b])),
+  });
   // The share waits for confirmLaunch: an expired session must keep it through sign-in.
   openRoute(cachedBoot.bots, cachedBoot.historical, { share: false });
   void hydrateRooms();
@@ -181,7 +258,7 @@ function openFromCopy(cachedBoot: CachedBoot) {
   startRuntime();
   t3.connect();
   booted = true;
-  set({ auth: "ready", offline: navigator.onLine === false, shellPending: true }); // fork: shellPending, faces wait for the snapshot
+  set({ auth: "ready", offline: navigator.onLine === false, shellPending: true }); // shellPending, faces wait for the snapshot
 }
 
 export function signedOut(session: { accessLogin: boolean; passwordRequired: boolean }) {
@@ -190,20 +267,30 @@ export function signedOut(session: { accessLogin: boolean; passwordRequired: boo
 }
 
 async function loadProviders() {
-  void loadProviderStates(); // fork: the gateway's view (signed in or not), beside T3's models
+  void loadProviderStates(); // The gateway's view (signed in or not), beside T3's models
   const cfg = await t3.call("server.getConfig", {}).catch(() => null);
   if (cfg) {
     set({
       providers: cfg.providers.filter((p: Provider) => p.enabled && p.status === "ready"),
       providerModelPreferences: cfg.settings?.providerModelPreferences ?? {},
-      runtimeFeatures: { shellOlderSettled: cfg.shellOlderSettled === true, threadFind: cfg.threadFind === true, threadResumeCompletionMarker: cfg.threadResumeCompletionMarker === true, sideChats: cfg.environment?.capabilities?.sideChats === true, threadForceStop: cfg.environment?.capabilities?.threadForceStop === true, voiceTranscription: cfg.environment?.capabilities?.voiceTranscription === true, freshContext: cfg.environment?.capabilities?.freshContext === true, scheduledTaskThreadModes: cfg.environment?.capabilities?.scheduledTaskThreadModes === true, linkThreadStream: cfg.environment?.capabilities?.linkThreadStream === true },
+      runtimeFeatures: {
+        shellOlderSettled: cfg.shellOlderSettled === true,
+        threadFind: cfg.threadFind === true,
+        threadResumeCompletionMarker: cfg.threadResumeCompletionMarker === true,
+        sideChats: cfg.environment?.capabilities?.sideChats === true,
+        threadForceStop: cfg.environment?.capabilities?.threadForceStop === true,
+        voiceTranscription: cfg.environment?.capabilities?.voiceTranscription === true,
+        freshContext: cfg.environment?.capabilities?.freshContext === true,
+        scheduledTaskThreadModes: cfg.environment?.capabilities?.scheduledTaskThreadModes === true,
+        linkThreadStream: cfg.environment?.capabilities?.linkThreadStream === true,
+      },
       snoozePresets: cfg.settings?.snoozePresets ?? [],
       fallbackModel: cfg.settings?.fallbackModelSelection ?? null,
     });
   }
 }
 
-onProvidersChanged(() => void loadProviders()); // fork: a sign-in or install finished, so T3's models are read again
+onProvidersChanged(() => void loadProviders()); // a sign-in or install finished, so T3's models are read again
 
 function startRuntime() {
   if (runtimeStarted) return;
@@ -222,7 +309,8 @@ function startRuntime() {
     failures++;
     const known = navigator.onLine === false || live;
     const offlineNow = known || get().offline || (storeShared.copied && failures >= 2);
-    if (offlineNow && !get().offline) announce(navigator.onLine === false ? "Offline. Showing saved copies." : "Disconnected. Showing saved copies.");
+    if (offlineNow && !get().offline)
+      announce(navigator.onLine === false ? "Offline. Showing saved copies." : "Disconnected. Showing saved copies.");
     set({ connection, offline: offlineNow });
   });
   t3.onReconnect(() => {
@@ -257,44 +345,52 @@ function startRuntime() {
     resumeGatewayEvents();
   });
   window.addEventListener("pageshow", wake);
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushCache(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushCache();
+  });
   window.addEventListener("pagehide", flushCache);
   try {
     forgetListener = new BroadcastChannel(FORGET_CHANNEL);
     forgetListener.onmessage = () => stopSaving();
     (forgetListener as BroadcastChannel & { unref?: () => void }).unref?.();
-  } catch { /* a single tab is all there is */ }
+  } catch {
+    /* a single tab is all there is */
+  }
   window.addEventListener("offline", () => {
     if (!get().offline) announce(storeShared.copied ? "Offline. Showing saved copies." : "Offline.");
     set({ offline: true });
   });
   // Event-driven updates via /api/events SSE (replaces 5s bot poll, 2s room poll, and 60s machine poll).
   startGatewayEvents({
-    onBots: () => { if (navigator.onLine !== false) void refreshBots().then(() => flushPendingOutbox()); }, // fork: a level the gateway applied may free a held message
+    onBots: () => {
+      if (navigator.onLine !== false) void refreshBots().then(() => flushPendingOutbox());
+    }, // a level the gateway applied may free a held message
     onRooms: resyncRooms,
-    onMachines: () => { if (navigator.onLine !== false) void loadMachines(true); },
+    onMachines: () => {
+      if (navigator.onLine !== false) void loadMachines(true);
+    },
     onMcp: notifyMcpChange,
-    onOnboarding: receiveOnboarding, // fork: the first-run guide, on this device or another
-    onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
-    onApprovalRules: receiveApprovalRules, // fork: a rule saved on another device
+    onOnboarding: receiveOnboarding, // The first-run guide, on this device or another
+    onNeedsDismissed: receiveDismissed, // a failure dismissed on another device
+    onApprovalRules: receiveApprovalRules, // a rule saved on another device
     onHelperRequests: receiveHelperRequests, // a bot asked for a helper bot, or it was answered
-    onMemory: receiveMemoryEvent, // fork (#66): what a bot remembers changed
-    onRouter: routerChanged, // fork (#125): the room router changed on another device
-    onRoutineHealth: () => receiveRoutineHealth(), // fork: a run finished, or the gateway found a missed one
+    onMemory: receiveMemoryEvent, // (#66) What a bot remembers changed
+    onRouter: routerChanged, // (#125) The room router changed on another device
+    onRoutineHealth: () => receiveRoutineHealth(), // a run finished, or the gateway found a missed one
     onReconnect: () => {
-      void refreshBots().then(() => flushPendingOutbox()); // fork
+      void refreshBots().then(() => flushPendingOutbox());
       resyncRooms();
       void loadMachines();
       notifyMcpChange();
-      void loadOnboarding(); // fork: a change while the stream was out
-      void loadDismissed(); // fork
-      void loadApprovalRules(); // fork
+      void loadOnboarding(); // a change while the stream was out
+      void loadDismissed();
+      void loadApprovalRules();
       void loadHelperRequests();
-      void refreshRoutineHealth(); // fork: runs the gateway saw while the stream was out
+      void refreshRoutineHealth(); // Runs the gateway saw while the stream was out
     },
   });
   void loadHelperRequests(); // the Needs you count shows them from the first screen
-  void loadApprovalRules(); // fork: the bot's rules decide where T3 runs it (runtimeMode), so they are here before the first send
+  void loadApprovalRules(); // The bot's rules decide where T3 runs it (runtimeMode), so they are here before the first send
   runtimeStarted = true;
 }
 
@@ -314,7 +410,13 @@ export function announce(text: string) {
 }
 
 export async function forgetDeviceCopy() {
-  try { const channel = new BroadcastChannel(FORGET_CHANNEL); channel.postMessage("forget"); channel.close(); } catch { /* no other tabs to tell */ }
+  try {
+    const channel = new BroadcastChannel(FORGET_CHANNEL);
+    channel.postMessage("forget");
+    channel.close();
+  } catch {
+    /* no other tabs to tell */
+  }
   stopSaving();
   await clearCache().catch(() => {});
 }
@@ -326,7 +428,7 @@ function stopSaving() {
   stopCacheWrites();
   clearOutbox();
   resetAssetCopies();
-  clearHomeBox(); // fork: the Home box's words and files
+  clearHomeBox(); // The Home box's words and files
 }
 
 export async function loadVault() {
@@ -344,14 +446,22 @@ export async function loadMachines(fresh = false) {
     // A link opened before this answer named this machine by id: open it as the local thread it is.
     const selected = get().selectedThreadId;
     const target = selected ? threadTarget(selected) : null;
-    set({ machines: result.machines, ...(target && !target.environmentId && target.threadId !== selected ? { selectedThreadId: target.threadId } : {}) });
+    set({
+      machines: result.machines,
+      ...(target && !target.environmentId && target.threadId !== selected ? { selectedThreadId: target.threadId } : {}),
+    });
     syncRemoteShells(result.machines);
     syncRemoteTasks(result.machines);
     // Remember peer Kinbot URLs so this browser/PWA can fail over if this host goes down.
     const nodes: Array<{ url: string; label: string; environmentId?: string }> = (result.machines ?? []).flatMap((m) =>
-      m.kinbotUrl ? [{ url: m.kinbotUrl, label: m.label, environmentId: m.environmentId }] : []);
+      m.kinbotUrl ? [{ url: m.kinbotUrl, label: m.label, environmentId: m.environmentId }] : [],
+    );
     if (typeof location !== "undefined" && location.origin.startsWith("http")) {
-      nodes.push({ url: location.origin, label: local?.label ?? location.hostname, environmentId: local?.environmentId });
+      nodes.push({
+        url: location.origin,
+        label: local?.label ?? location.hostname,
+        environmentId: local?.environmentId,
+      });
     }
     if (nodes.length) rememberNodes(nodes);
   }

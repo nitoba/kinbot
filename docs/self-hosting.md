@@ -2,7 +2,7 @@
 
 Kinbot is one Bun process next to a T3 Code server (Node 22.18+ also runs it). It keeps everything in `KINBOT_HOME` (default `~/.kinbot`).
 
-Kinbot is a fork of [Threebot](https://github.com/swk-tools/threebot) and is independent of it: its own folder (`~/.kinbot`), settings (`KINBOT_*`), service (`kinbot.service`), command (`kinbot`) and database. It never reads, moves or touches a Threebot on the same machine, and a Threebot never needs to be installed. The one thing they share is the default port, 3780: see [Running beside Threebot](#running-beside-threebot). If you have an older Kinbot (0.2.0 or a 0.2.0 preview) whose data is still in `~/.threebot`, see [Coming from an old Kinbot in ~/.threebot](#coming-from-an-old-kinbot-in-threebot).
+Kinbot started from [Threebot](https://github.com/swk-tools/threebot) and is independent of it: its own folder (`~/.kinbot`), settings (`KINBOT_*`), service (`kinbot.service`), command (`kinbot`) and database. It never reads, moves or touches a Threebot on the same machine, and a Threebot never needs to be installed. The one thing they share is the default port, 3780: see [Running beside Threebot](#running-beside-threebot). If you have an older Kinbot (0.2.0 or a 0.2.0 preview) whose data is still in `~/.threebot`, see [Coming from an old Kinbot in ~/.threebot](#coming-from-an-old-kinbot-in-threebot).
 
 ## Install, run and update
 
@@ -139,7 +139,7 @@ Pick another port: run `kinbot up --port 3790`, or put PORT=3790 in ~/.kinbot/.e
 
 ## Coming from an old Kinbot in ~/.threebot
 
-Kinbot 0.2.0 and its previews kept their data in `~/.threebot` and ran as `threebot.service`. Nothing in Kinbot moves that on its own, and `kinbot import-threebot` is the one command that does it, once. It is only for **an old Kinbot**: it refuses a real Threebot (it checks for what only Kinbot makes: its `fork-*` files in the installed release, its keys folder, `access-levels.json`; the version must be 0.2.0 or a 0.2.0 preview, and a version number alone never decides) and anything it can't tell, says "this is Threebot, not Kinbot", and changes nothing. There is no `--force`.
+Kinbot 0.2.0 and its previews kept their data in `~/.threebot` and ran as `threebot.service`. Nothing in Kinbot moves that on its own, and `kinbot import-threebot` is the one command that does it, once. It is only for **an old Kinbot**: it refuses a real Threebot (it checks for what only Kinbot makes: its `*` files in the installed release, its keys folder, `access-levels.json`; the version must be 0.2.0 or a 0.2.0 preview, and a version number alone never decides) and anything it can't tell, says "this is Threebot, not Kinbot", and changes nothing. There is no `--force`.
 
 Linux with systemd only. Before you start: T3 Code is running (it holds the projects this repoints), `~/.kinbot` doesn't exist or is empty (if the installer already made one, `mv ~/.kinbot ~/.kinbot.fresh` first), and Bun is installed. Run it from the new release, not from `~/.threebot`:
 

@@ -87,7 +87,11 @@ test("a folder that was removed loses its watcher, and one made again under that
   const before = fake.open.filter((entry) => entry.dir === alpha).length;
   mkdirSync(path.join(alpha, "feature"), { recursive: true }); // made again: a new folder, with a worktree in it
   assert.ok(await until(() => fake.live().includes(alpha)), "watched again");
-  assert.equal(fake.open.filter((entry) => entry.dir === alpha).length, before + 1, "by a new watcher, not the old one");
+  assert.equal(
+    fake.open.filter((entry) => entry.dir === alpha).length,
+    before + 1,
+    "by a new watcher, not the old one",
+  );
   assert.ok(await until(() => calls.length >= 1), "and the list is refreshed for it");
   // The same for a folder renamed away.
   const renamed = path.join(worktrees, "renamed-away");
@@ -106,7 +110,11 @@ test("a link in the worktrees' folder is never followed: what it points to isn't
   const watcher = watchWorktreeRoots({ roots: [worktrees], refresh, delaysMs: [10], rescanMs: 30, watch: fake.watch });
   t.after(() => watcher.close());
   await wait(150);
-  assert.deepEqual(fake.live().toSorted(), [path.join(worktrees, "alpha"), worktrees].toSorted(), "the link is no place to watch");
+  assert.deepEqual(
+    fake.live().toSorted(),
+    [path.join(worktrees, "alpha"), worktrees].toSorted(),
+    "the link is no place to watch",
+  );
   // A link that replaces a watched folder drops its watcher too.
   rmSync(path.join(worktrees, "alpha"), { recursive: true });
   symlinkSync(elsewhere, path.join(worktrees, "alpha"));

@@ -42,9 +42,7 @@ export type ShareCache = {
   keys(): Promise<readonly Request[]>;
 };
 export type ShareStorage = { open(name: string): Promise<ShareCache> };
-export type ShareRead =
-  | { state: "ready"; payload: SharePayload; files: (File | null)[] }
-  | { state: "unavailable" };
+export type ShareRead = { state: "ready"; payload: SharePayload; files: (File | null)[] } | { state: "unavailable" };
 
 export function isShareId(value: unknown): value is string {
   return typeof value === "string" && SHARE_ID.test(value);
@@ -92,13 +90,15 @@ export async function readShare(storage: ShareStorage | null, base: string, id: 
     await discardShare(storage, base, id).catch(() => {});
     return { state: "unavailable" };
   }
-  const files = await Promise.all(payload.files.map(async (file, index) => {
-    if (!file.stored) return null;
-    const stored = await cache.match(shareKey(base, id, index)).catch(() => undefined);
-    if (!stored) return null;
-    const blob = await stored.blob().catch(() => null);
-    return blob ? new File([blob], file.name, { type: file.mimeType }) : null;
-  }));
+  const files = await Promise.all(
+    payload.files.map(async (file, index) => {
+      if (!file.stored) return null;
+      const stored = await cache.match(shareKey(base, id, index)).catch(() => undefined);
+      if (!stored) return null;
+      const blob = await stored.blob().catch(() => null);
+      return blob ? new File([blob], file.name, { type: file.mimeType }) : null;
+    }),
+  );
   return { state: "ready", payload, files };
 }
 
@@ -160,7 +160,13 @@ export function formatShareSize(bytes: number): string {
 function payloadFrom(value: unknown, id: string): SharePayload | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
-  if (record.v !== 1 || record.id !== id || typeof record.receivedAt !== "string" || !Number.isFinite(Date.parse(record.receivedAt))) return null;
+  if (
+    record.v !== 1 ||
+    record.id !== id ||
+    typeof record.receivedAt !== "string" ||
+    !Number.isFinite(Date.parse(record.receivedAt))
+  )
+    return null;
   if (!Array.isArray(record.files) || record.files.length > 20) return null;
   const files = record.files.map(fileFrom);
   if (files.some((file) => !file)) return null;
@@ -178,8 +184,10 @@ function payloadFrom(value: unknown, id: string): SharePayload | null {
 function fileFrom(value: unknown): ShareFileMeta | null {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
-  if (typeof record.name !== "string" || typeof record.mimeType !== "string" || !Number.isFinite(record.size)) return null;
-  const reason = typeof record.reason === "string" && REASONS.has(record.reason) ? record.reason as ShareFileReason : undefined;
+  if (typeof record.name !== "string" || typeof record.mimeType !== "string" || !Number.isFinite(record.size))
+    return null;
+  const reason =
+    typeof record.reason === "string" && REASONS.has(record.reason) ? (record.reason as ShareFileReason) : undefined;
   return {
     name: record.name.slice(0, 200) || "file",
     mimeType: record.mimeType.slice(0, 120) || "application/octet-stream",

@@ -3,8 +3,16 @@
 import { createPublicKey, verify, type KeyObject } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 
-export function createAccessVerifier({ teamDomain, aud, emails, fetchImpl = fetch, now = () => Date.now() }: {
-  teamDomain?: string; aud?: string; emails?: string[];
+export function createAccessVerifier({
+  teamDomain,
+  aud,
+  emails,
+  fetchImpl = fetch,
+  now = () => Date.now(),
+}: {
+  teamDomain?: string;
+  aud?: string;
+  emails?: string[];
   fetchImpl?: (url: string, init: RequestInit) => Promise<{ ok: boolean; status?: number; json(): Promise<any> }>;
   now?: () => number;
 }) {

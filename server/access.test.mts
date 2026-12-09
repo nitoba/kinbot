@@ -13,9 +13,20 @@ const now = () => 1_800_000_000_000;
 const t = Math.floor(now() / 1000);
 
 const b64 = (o: unknown) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
-function token(claims: Record<string, unknown>, { kid = "k1", alg = "RS256", key = privateKey }: { kid?: string; alg?: string; key?: KeyObject } = {}) {
+function token(
+  claims: Record<string, unknown>,
+  { kid = "k1", alg = "RS256", key = privateKey }: { kid?: string; alg?: string; key?: KeyObject } = {},
+) {
   const head = b64({ alg, kid, typ: "JWT" });
-  const body = b64({ aud: [aud], iss: `https://${team}`, email: "me@example.com", exp: t + 600, iat: t, nbf: t, ...claims });
+  const body = b64({
+    aud: [aud],
+    iss: `https://${team}`,
+    email: "me@example.com",
+    exp: t + 600,
+    iat: t,
+    nbf: t,
+    ...claims,
+  });
   const sig = sign("RSA-SHA256", Buffer.from(`${head}.${body}`), key).toString("base64url");
   return `${head}.${body}.${sig}`;
 }

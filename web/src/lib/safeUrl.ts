@@ -11,6 +11,13 @@ export function defaultUrlTransform(url: string): string {
   const question = url.indexOf("?");
   const hash = url.indexOf("#");
   const slash = url.indexOf("/");
-  if (colon === -1 || (slash !== -1 && colon > slash) || (question !== -1 && colon > question) || (hash !== -1 && colon > hash) || SAFE_PROTOCOL.test(url.slice(0, colon))) return url;
+  if (
+    colon === -1 ||
+    (slash !== -1 && colon > slash) ||
+    (question !== -1 && colon > question) ||
+    (hash !== -1 && colon > hash) ||
+    SAFE_PROTOCOL.test(url.slice(0, colon))
+  )
+    return url;
   return "";
 }

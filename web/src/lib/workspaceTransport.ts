@@ -7,7 +7,8 @@ export function workspaceClient(threadId: string | null) {
     if (!(client instanceof transport.T3Client)) throw new Error("The workspace transport is unavailable.");
     return client;
   }
-  if (threadId?.startsWith("environment:")) throw new Error("Remote workspace access needs the environment-scoped transport from Package 1.");
+  if (threadId?.startsWith("environment:"))
+    throw new Error("Remote workspace access needs the environment-scoped transport from Package 1.");
   return transport.t3;
 }
 
@@ -15,7 +16,13 @@ export function workspaceEnvironment(threadId: string | null): string | undefine
   workspaceClient(threadId);
   if (threadId && "threadTarget" in transport && typeof transport.threadTarget === "function") {
     const target: unknown = transport.threadTarget(threadId);
-    if (target !== null && typeof target === "object" && "environmentId" in target && typeof target.environmentId === "string") return target.environmentId;
+    if (
+      target !== null &&
+      typeof target === "object" &&
+      "environmentId" in target &&
+      typeof target.environmentId === "string"
+    )
+      return target.environmentId;
   }
   return undefined;
 }

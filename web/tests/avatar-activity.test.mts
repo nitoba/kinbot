@@ -7,25 +7,65 @@ const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
-  plugins: [{
-    name: "avatar-activity-test-entry",
-    resolveId: (id) => id.endsWith("virtual:avatar-activity-test") ? "\0avatar-activity-test" : undefined,
-    load: (id) => id === "\0avatar-activity-test" ? `export * from ${JSON.stringify(`${src}lib/avatarActivity.ts`)}; export { default as config } from ${JSON.stringify(`${src}../../shared/avatar-config.json`)};` : undefined,
-  }],
+  plugins: [
+    {
+      name: "avatar-activity-test-entry",
+      resolveId: (id) => (id.endsWith("virtual:avatar-activity-test") ? "\0avatar-activity-test" : undefined),
+      load: (id) =>
+        id === "\0avatar-activity-test"
+          ? `export * from ${JSON.stringify(`${src}lib/avatarActivity.ts`)}; export { default as config } from ${JSON.stringify(`${src}../../shared/avatar-config.json`)};`
+          : undefined,
+    },
+  ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:avatar-activity-test", write: false },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
-const { deriveActivity, holdStep, holdWake, config, HOLD_MS, WAKE_MS, CHEER_MS, SPAWN_MS, DROWSY_AFTER_MS, SLEEP_AFTER_MS, CELEBRATE_AFTER_MS } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+const {
+  deriveActivity,
+  holdStep,
+  holdWake,
+  config,
+  HOLD_MS,
+  WAKE_MS,
+  CHEER_MS,
+  SPAWN_MS,
+  DROWSY_AFTER_MS,
+  SLEEP_AFTER_MS,
+  CELEBRATE_AFTER_MS,
+} = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
 const NOW = Date.parse("2026-11-06T03:00:00.000Z");
 const iso = (ms) => new Date(ms).toISOString();
-const shell = (extra = {}) => ({ id: "t", status: "idle", activityRunStatus: null, activeRunId: null, pendingRuntimeRequest: null, latestRunCompletedAt: iso(NOW - 60_000), latestRunStartedAt: iso(NOW - 90_000), latestUserMessageAt: iso(NOW - 90_000), latestVisibleMessage: null, createdAt: iso(NOW - 86_400_000), updatedAt: iso(NOW), ...extra });
+const shell = (extra = {}) => ({
+  id: "t",
+  status: "idle",
+  activityRunStatus: null,
+  activeRunId: null,
+  pendingRuntimeRequest: null,
+  latestRunCompletedAt: iso(NOW - 60_000),
+  latestRunStartedAt: iso(NOW - 90_000),
+  latestUserMessageAt: iso(NOW - 90_000),
+  latestVisibleMessage: null,
+  createdAt: iso(NOW - 86_400_000),
+  updatedAt: iso(NOW),
+  ...extra,
+});
 const running = shell({ status: "running", activeRunId: "r1" });
 const run = { r1: { id: "r1", ordinal: 1, status: "running" } };
-const item = (type, extra = {}) => ({ id: `i-${type}`, runId: "r1", ordinal: 5, status: "running", type, startedAt: iso(NOW - 10_000), ...extra });
-const busy = (it, data = {}) => deriveActivity({ shell: running, status: "working", data: { runs: run, items: { [it.id]: it }, ...data } }, NOW).state;
+const item = (type, extra = {}) => ({
+  id: `i-${type}`,
+  runId: "r1",
+  ordinal: 5,
+  status: "running",
+  type,
+  startedAt: iso(NOW - 10_000),
+  ...extra,
+});
+const busy = (it, data = {}) =>
+  deriveActivity({ shell: running, status: "working", data: { runs: run, items: { [it.id]: it }, ...data } }, NOW)
+    .state;
 
 test("each kind of turn item acts out its own state", () => {
   assert.equal(busy(item("reasoning")), "thinking");
@@ -37,7 +77,10 @@ test("each kind of turn item acts out its own state", () => {
   assert.equal(busy(item("subagent", { startedAt: iso(NOW - 500) })), "spawning");
   assert.equal(busy(item("approval_request", { status: "waiting" })), "waiting");
   assert.equal(busy(item("dynamic_tool", { toolName: "mcp__t3-code__web_fetch" })), "searching");
-  assert.equal(busy(item("dynamic_tool", { toolName: "mcp__t3-code__delegate_task", startedAt: iso(NOW - 20_000) })), "orbit");
+  assert.equal(
+    busy(item("dynamic_tool", { toolName: "mcp__t3-code__delegate_task", startedAt: iso(NOW - 20_000) })),
+    "orbit",
+  );
   assert.equal(busy(item("dynamic_tool", { toolName: "mcp__t3-code__task_status" })), "orbit");
   assert.equal(busy(item("dynamic_tool", { toolName: "mcp__t3-code__t3_thread_send" })), "sending");
   assert.equal(busy(item("dynamic_tool", { toolName: "mcp__t3-code__t3_attachment_prepare_upload" })), "uploading");
@@ -48,18 +91,38 @@ test("each kind of turn item acts out its own state", () => {
 test("the newest live item wins, and gaps between items read as thinking", () => {
   const older = item("web_search", { id: "a", ordinal: 1 });
   const newer = item("reasoning", { id: "b", ordinal: 2 });
-  assert.equal(deriveActivity({ shell: running, status: "working", data: { runs: run, items: { a: older, b: newer } } }, NOW).state, "thinking");
+  assert.equal(
+    deriveActivity({ shell: running, status: "working", data: { runs: run, items: { a: older, b: newer } } }, NOW)
+      .state,
+    "thinking",
+  );
   const done = item("web_search", { status: "completed" });
   assert.equal(busy(done), "thinking");
-  assert.equal(deriveActivity({ shell: running, status: "working", data: { runs: run, items: {} } }, NOW).state, "receiving");
-  assert.equal(deriveActivity({ shell: running, status: "working", data: { runs: run, items: { [done.id]: done }, subagents: { s: { id: "s", status: "running" } } } }, NOW).state, "orbit");
+  assert.equal(
+    deriveActivity({ shell: running, status: "working", data: { runs: run, items: {} } }, NOW).state,
+    "receiving",
+  );
+  assert.equal(
+    deriveActivity(
+      {
+        shell: running,
+        status: "working",
+        data: { runs: run, items: { [done.id]: done }, subagents: { s: { id: "s", status: "running" } } },
+      },
+      NOW,
+    ).state,
+    "orbit",
+  );
   // Items from an older run don't count.
   assert.equal(busy(item("web_search", { runId: "old" })), "receiving");
 });
 
 test("a spawning subagent turns into an orbit on its own", () => {
   const fresh = item("subagent", { startedAt: iso(NOW - 500) });
-  const activity = deriveActivity({ shell: running, status: "working", data: { runs: run, items: { [fresh.id]: fresh } } }, NOW);
+  const activity = deriveActivity(
+    { shell: running, status: "working", data: { runs: run, items: { [fresh.id]: fresh } } },
+    NOW,
+  );
   assert.deepEqual(activity, { state: "spawning", until: NOW - 500 + SPAWN_MS });
 });
 
@@ -84,15 +147,25 @@ test("this browser's own activity comes first", () => {
 });
 
 test("a finished turn cheers, then rests, then dozes off", () => {
-  const justDone = shell({ status: "completed", latestRunCompletedAt: iso(NOW - 1000), latestRunStartedAt: iso(NOW - 20_000) });
-  assert.deepEqual(deriveActivity({ shell: justDone, status: "unread" }, NOW), { state: "happy", until: NOW - 1000 + CHEER_MS });
+  const justDone = shell({
+    status: "completed",
+    latestRunCompletedAt: iso(NOW - 1000),
+    latestRunStartedAt: iso(NOW - 20_000),
+  });
+  assert.deepEqual(deriveActivity({ shell: justDone, status: "unread" }, NOW), {
+    state: "happy",
+    until: NOW - 1000 + CHEER_MS,
+  });
   const longRun = { ...justDone, latestRunStartedAt: iso(NOW - 1000 - CELEBRATE_AFTER_MS) };
   assert.equal(deriveActivity({ shell: longRun, status: "done" }, NOW).state, "celebrate");
   assert.equal(deriveActivity({ shell: { ...justDone, status: "failed" }, status: "failed" }, NOW).state, "failed");
   const after = NOW + CHEER_MS;
   assert.equal(deriveActivity({ shell: justDone, status: "idle" }, after).state, "idle");
   const last = NOW - 1000;
-  assert.deepEqual(deriveActivity({ shell: justDone, status: "idle" }, after), { state: "idle", until: last + DROWSY_AFTER_MS });
+  assert.deepEqual(deriveActivity({ shell: justDone, status: "idle" }, after), {
+    state: "idle",
+    until: last + DROWSY_AFTER_MS,
+  });
   assert.equal(deriveActivity({ shell: justDone, status: "idle" }, last + DROWSY_AFTER_MS).state, "drowsy");
   assert.equal(deriveActivity({ shell: justDone, status: "done" }, last + SLEEP_AFTER_MS).state, "sleeping");
   // Something unread keeps it awake.
@@ -130,9 +203,28 @@ test("a sleeping Bot wakes up before it starts work", () => {
 });
 
 test("every state it can pick exists in the ball engine", () => {
-  const picked = ["thinking", "searching", "writing", "working", "sending", "receiving", "uploading", "spawning", "orbit", "listening", "dictating", "waiting", "failed", "happy", "celebrate", "idle", "drowsy", "sleeping", "waking"];
+  const picked = [
+    "thinking",
+    "searching",
+    "writing",
+    "working",
+    "sending",
+    "receiving",
+    "uploading",
+    "spawning",
+    "orbit",
+    "listening",
+    "dictating",
+    "waiting",
+    "failed",
+    "happy",
+    "celebrate",
+    "idle",
+    "drowsy",
+    "sleeping",
+    "waking",
+  ];
   for (const state of picked) assert.ok(Object.hasOwn(config.states, state), state);
   // Normal work never picks the ring-shaped states.
   assert.ok(!picked.some((state) => ["loading", "progress", "radar"].includes(state)));
 });
-

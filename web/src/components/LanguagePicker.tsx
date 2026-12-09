@@ -4,7 +4,7 @@
 import { LANGUAGE_NAMES, type Locale } from "../../../shared/i18n/index.mts";
 import { browserLocale, setLocale, t, useLocale } from "../lib/i18n";
 import { saveSettings } from "../store";
-import { Segmented } from "./fork/Segmented";
+import { Segmented } from "./kinbot/Segmented";
 
 const CHOICES: readonly { id: Locale; label: string }[] = [
   { id: "pt-BR", label: LANGUAGE_NAMES["pt-BR"] },

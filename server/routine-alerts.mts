@@ -8,7 +8,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Bot } from "./main-bot.mts";
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type RoutineAlertKind = "finished" | "failed" | "waiting";
 export type RoutineAlerts = Record<RoutineAlertKind, boolean>;
@@ -25,11 +25,13 @@ export type RoutinePlace = "chat" | "own" | "new";
 
 /**
  * What each place notifies without a saved choice: a run in the Bot's chat finishes and waits with
- * the Bot; a run in its own thread or a new one is silent. fork: a failure speaks everywhere, since
+ * the Bot; a run in its own thread or a new one is silent. a failure speaks everywhere, since
  * a routine that quietly stopped working is news. A stored record only overrides the toggles it names.
  */
 export function defaultAlerts(place: RoutinePlace): RoutineAlerts {
-  return place === "chat" ? { finished: true, failed: true, waiting: true } : { finished: false, failed: true, waiting: false };
+  return place === "chat"
+    ? { finished: true, failed: true, waiting: true }
+    : { finished: false, failed: true, waiting: false };
 }
 
 export function effectiveAlerts(record: RoutineRecord | null | undefined, place: RoutinePlace): RoutineAlerts {
@@ -41,7 +43,10 @@ export function effectiveAlerts(record: RoutineRecord | null | undefined, place:
 }
 
 /** The routine's conversation is elsewhere: own, new each run, or the Bot's chat. */
-export function routinePlace(task: { threadId?: string | null; threadMode?: string | null }, bot: Pick<Bot, "mainThreadId">): RoutinePlace {
+export function routinePlace(
+  task: { threadId?: string | null; threadMode?: string | null },
+  bot: Pick<Bot, "mainThreadId">,
+): RoutinePlace {
   if ((task.threadMode ?? (task.threadId === null ? "new_thread" : "continue")) === "new_thread") return "new";
   return task.threadId && task.threadId === bot.mainThreadId ? "chat" : "own";
 }
@@ -73,7 +78,13 @@ export function routineOwner<B extends OwnerBot>(
     const byChat = bots.find((bot) => bot.mainThreadId === task.threadId);
     if (byChat) return byChat;
   }
-  const tidy = task.id ? bots.find((bot) => bot.memoryTidyRoutineId === task.id && (!bot.projectId || !task.projectId || bot.projectId === task.projectId)) : undefined;
+  const tidy = task.id
+    ? bots.find(
+        (bot) =>
+          bot.memoryTidyRoutineId === task.id &&
+          (!bot.projectId || !task.projectId || bot.projectId === task.projectId),
+      )
+    : undefined;
   if (tidy) return tidy;
   if (record?.bot) {
     const bot = bots.find((entry) => entry.slug === record.bot);
@@ -95,23 +106,32 @@ export function routineTag(taskId: string): string {
 }
 
 function checkedTaskId(value: unknown): string {
-  if (typeof value !== "string" || !TASK_ID.test(value)) throw Object.assign(new Error("invalid routine id"), { status: 400 });
+  if (typeof value !== "string" || !TASK_ID.test(value))
+    throw Object.assign(new Error("invalid routine id"), { status: 400 });
   return value;
 }
 
 function checkedAlerts(value: unknown): Partial<RoutineAlerts> | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw Object.assign(new Error("alerts must be an object"), { status: 400 });
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw Object.assign(new Error("alerts must be an object"), { status: 400 });
   const out: Partial<RoutineAlerts> = {};
   for (const [key, enabled] of Object.entries(value)) {
-    if (!ALERT_KINDS.includes(key as RoutineAlertKind) || typeof enabled !== "boolean") throw Object.assign(new Error("invalid alert"), { status: 400 });
+    if (!ALERT_KINDS.includes(key as RoutineAlertKind) || typeof enabled !== "boolean")
+      throw Object.assign(new Error("invalid alert"), { status: 400 });
     out[key as RoutineAlertKind] = enabled;
   }
   return out;
 }
 
 /** Routine records on disk. Reads wait for the previous write, as the other small stores do. */
-export function createRoutinePrefs({ file, log = (line: string) => console.error(line) }: { file: string; log?: (line: string) => void }) {
+export function createRoutinePrefs({
+  file,
+  log = (line: string) => console.error(line),
+}: {
+  file: string;
+  log?: (line: string) => void;
+}) {
   let state: RoutinePrefsState | null = null;
   let writes: Promise<void> = Promise.resolve();
 
@@ -119,7 +139,8 @@ export function createRoutinePrefs({ file, log = (line: string) => console.error
     if (state) return state;
     try {
       const parsed = JSON.parse(await fs.readFile(file, "utf8")) as Partial<RoutinePrefsState>;
-      if (parsed?.version !== 1 || !parsed.tasks || typeof parsed.tasks !== "object" || Array.isArray(parsed.tasks)) throw new Error("Invalid routine preferences file");
+      if (parsed?.version !== 1 || !parsed.tasks || typeof parsed.tasks !== "object" || Array.isArray(parsed.tasks))
+        throw new Error("Invalid routine preferences file");
       state = { version: 1, tasks: parsed.tasks };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
@@ -135,10 +156,12 @@ export function createRoutinePrefs({ file, log = (line: string) => console.error
   }
 
   function save(): Promise<void> {
-    writes = writes.catch(() => {}).then(async () => {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600); // fork
-    });
+    writes = writes
+      .catch(() => {})
+      .then(async () => {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await replaceFile(file, `${JSON.stringify(state, null, 2)}\n`, 0o600);
+      });
     return writes;
   }
 
@@ -177,34 +200,70 @@ type BotExists = (slug: string) => Promise<boolean>;
  * `GET /api/routine-alerts` and `PUT /api/routine-alerts/<task id>`; behind the gateway's session.
  * A Bot must exist before it can be linked, so a typo cannot make a routine invisible everywhere.
  */
-export function createRoutineAlertRoutes({ store, botExists, readBody }: { store: RoutinePrefs; botExists: BotExists; readBody: BodyReader }) {
+export function createRoutineAlertRoutes({
+  store,
+  botExists,
+  readBody,
+}: {
+  store: RoutinePrefs;
+  botExists: BotExists;
+  readBody: BodyReader;
+}) {
   return {
-    async handle(req: import("node:http").IncomingMessage, res: import("node:http").ServerResponse, url: URL): Promise<boolean> {
+    async handle(
+      req: import("node:http").IncomingMessage,
+      res: import("node:http").ServerResponse,
+      url: URL,
+    ): Promise<boolean> {
       if (url.pathname !== "/api/routine-alerts" && !url.pathname.startsWith("/api/routine-alerts/")) return false;
       res.setHeader("content-type", "application/json");
       res.setHeader("cache-control", "no-store");
       try {
         if (url.pathname === "/api/routine-alerts") {
-          if (req.method !== "GET") { res.writeHead(405, { allow: "GET" }); res.end(JSON.stringify({ error: "Use GET" })); return true; }
-          res.writeHead(200); res.end(JSON.stringify({ tasks: await store.all() })); return true;
+          if (req.method !== "GET") {
+            res.writeHead(405, { allow: "GET" });
+            res.end(JSON.stringify({ error: "Use GET" }));
+            return true;
+          }
+          res.writeHead(200);
+          res.end(JSON.stringify({ tasks: await store.all() }));
+          return true;
         }
         const taskId = decodeURIComponent(url.pathname.slice("/api/routine-alerts/".length));
         checkedTaskId(taskId);
-        if (req.method !== "PUT") { res.writeHead(405, { allow: "PUT" }); res.end(JSON.stringify({ error: "Use PUT" })); return true; }
+        if (req.method !== "PUT") {
+          res.writeHead(405, { allow: "PUT" });
+          res.end(JSON.stringify({ error: "Use PUT" }));
+          return true;
+        }
         const body = await readBody(req, 16_384);
-        if (!body || typeof body !== "object" || Array.isArray(body)) { res.writeHead(400); res.end(JSON.stringify({ error: "Expected a JSON object" })); return true; }
+        if (!body || typeof body !== "object" || Array.isArray(body)) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ error: "Expected a JSON object" }));
+          return true;
+        }
         const patch = body as { bot?: unknown; alerts?: unknown };
-        if (patch.bot !== undefined && patch.bot !== null && (typeof patch.bot !== "string" || !SLUG.test(patch.bot) || !(await botExists(patch.bot)))) {
-          res.writeHead(400); res.end(JSON.stringify({ error: "Unknown Bot" })); return true;
+        if (
+          patch.bot !== undefined &&
+          patch.bot !== null &&
+          (typeof patch.bot !== "string" || !SLUG.test(patch.bot) || !(await botExists(patch.bot)))
+        ) {
+          res.writeHead(400);
+          res.end(JSON.stringify({ error: "Unknown Bot" }));
+          return true;
         }
         const task = await store.set(taskId, {
           ...(patch.bot === undefined ? {} : { bot: patch.bot as string | null }),
           ...(patch.alerts === undefined ? {} : { alerts: patch.alerts as Partial<RoutineAlerts> }),
         });
-        res.writeHead(200); res.end(JSON.stringify({ task })); return true;
+        res.writeHead(200);
+        res.end(JSON.stringify({ task }));
+        return true;
       } catch (error) {
         const status = (error as { status?: number }).status ?? 400;
-        res.writeHead(status); res.end(JSON.stringify({ error: (error as Error).message || "Invalid routine preferences" })); return true;
+        res.writeHead(status);
+        res.end(JSON.stringify({ error: (error as Error).message || "Invalid routine preferences" }));
+        return true;
       }
     },
   };

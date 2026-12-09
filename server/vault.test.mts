@@ -6,7 +6,14 @@ import path from "node:path";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { createVault, matchesSite, siteDomain, redact, loadOrCreateKey, encrypt } from "./vault.mts";
-import { createBotTools, handleMcpHttp, TOOLS, type BotToolsDeps, type BrowserTab, type ToolResult } from "./vault-mcp.mts";
+import {
+  createBotTools,
+  handleMcpHttp,
+  TOOLS,
+  type BotToolsDeps,
+  type BrowserTab,
+  type ToolResult,
+} from "./vault-mcp.mts";
 
 type TempVault = Awaited<ReturnType<typeof tempVault>>;
 
@@ -28,12 +35,29 @@ async function tempVault() {
 test("vault encrypts at rest and round-trips", async () => {
   const t = await tempVault();
   try {
-    const login = await t.vault.create({ type: "login", website: "github.com", username: "octo@example.com", password: PASSWORD, hints: "Work account" });
+    const login = await t.vault.create({
+      type: "login",
+      website: "github.com",
+      username: "octo@example.com",
+      password: PASSWORD,
+      hints: "Work account",
+    });
     assert.equal(login.password, undefined, "create returns no password");
     assert.equal(login.hasPassword, true);
     assert.equal(login.website, "https://github.com");
     assert.equal(login.title, "github.com");
-    await t.vault.create({ type: "contact", label: "Secondary (Wilmington)", name: "Ada Lovelace", email: "ada@example.com", street: "1 Main St", city: "Wilmington", state: "DE", zip: "19801", country: "US", kind: "home" });
+    await t.vault.create({
+      type: "contact",
+      label: "Secondary (Wilmington)",
+      name: "Ada Lovelace",
+      email: "ada@example.com",
+      street: "1 Main St",
+      city: "Wilmington",
+      state: "DE",
+      zip: "19801",
+      country: "US",
+      kind: "home",
+    });
 
     const raw = await readFile(t.file, "utf8");
     assert.ok(!raw.includes(PASSWORD), "password not in plaintext");
@@ -69,7 +93,10 @@ test("vault encrypts at rest and round-trips", async () => {
     const csv = await again.exportCsv("login");
     assert.match(csv, /^name,url,username,password,note\r\n/);
     assert.ok(csv.includes("new-pass"));
-    assert.match(await again.exportCsv("contact"), /^label,name,email,phone,street,apt,city,state,zip,country,kind,note\r\n"?Secondary \(Wilmington\)/);
+    assert.match(
+      await again.exportCsv("contact"),
+      /^label,name,email,phone,street,apt,city,state,zip,country,kind,note\r\n"?Secondary \(Wilmington\)/,
+    );
 
     await again.remove(login.id);
     assert.equal((await again.list()).length, 1);
@@ -88,7 +115,10 @@ test("vault refuses a wrong key or a tampered file without overwriting it", asyn
     await assert.rejects(() => createVault({ file: t.file, keyFile: otherKey }).list(), /key file is missing/);
     await writeFile(otherKey, Buffer.alloc(32, 7));
     const wrong = createVault({ file: t.file, keyFile: otherKey });
-    await assert.rejects(() => wrong.list(), (e: Error) => /decrypt/.test(e.message) && !e.message.includes(PASSWORD));
+    await assert.rejects(
+      () => wrong.list(),
+      (e: Error) => /decrypt/.test(e.message) && !e.message.includes(PASSWORD),
+    );
     await assert.rejects(() => wrong.create({ type: "login", website: "x.com" }));
     assert.equal(await readFile(t.file, "utf8"), before, "file untouched");
 
@@ -147,7 +177,8 @@ function fakeDeps(t: TempVault, tabs: BrowserTab[]) {
   const typed: Parameters<BotToolsDeps["typeIntoTab"]>[0][] = [];
   const tools = createBotTools({
     vault: t.vault,
-    findBotByThread: async (id) => (id === "thread-1" ? { slug: "scout", name: "Scout", mainThreadId: "thread-1" } : null),
+    findBotByThread: async (id) =>
+      id === "thread-1" ? { slug: "scout", name: "Scout", mainThreadId: "thread-1" } : null,
     listTabs: async () => tabs,
     typeIntoTab: async (x) => typed.push(x),
     secretsDir: path.join(t.dir, "t3-secrets"),
@@ -162,11 +193,22 @@ const textOf = (result: ToolResult) => result.content.map((c) => c.text).join("\
 test("MCP tools/list and vault_list never expose passwords", async () => {
   const t = await tempVault();
   try {
-    await t.vault.create({ type: "login", website: "github.com", username: "octo", password: PASSWORD, hints: "Use for work" });
+    await t.vault.create({
+      type: "login",
+      website: "github.com",
+      username: "octo",
+      password: PASSWORD,
+      hints: "Use for work",
+    });
     await t.vault.create({ type: "contact", name: "Ada", email: "ada@example.com" });
     const { tools } = fakeDeps(t, []);
 
-    const init = await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } } });
+    const init = await tools.handleRpc({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+    });
     const initResult = init!.result as { protocolVersion: string; capabilities: { tools?: unknown } };
     assert.equal(initResult.protocolVersion, "2025-06-18");
     assert.ok(initResult.capabilities.tools);
@@ -174,10 +216,22 @@ test("MCP tools/list and vault_list never expose passwords", async () => {
 
     const list = await tools.handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const listed = (list!.result as { tools: { name: string; inputSchema: { type: string } }[] }).tools;
-    assert.deepEqual(listed.map((x) => x.name).sort(), ["vault_fill_password", "vault_fill_username", "vault_list", "vault_save_contact", "vault_save_login", "vault_secret_file"]);
+    assert.deepEqual(listed.map((x) => x.name).sort(), [
+      "vault_fill_password",
+      "vault_fill_username",
+      "vault_list",
+      "vault_save_contact",
+      "vault_save_login",
+      "vault_secret_file",
+    ]);
     for (const tool of listed) assert.equal(tool.inputSchema.type, "object");
 
-    const res = await tools.handleRpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "vault_list", arguments: {} } });
+    const res = await tools.handleRpc({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "tools/call",
+      params: { name: "vault_list", arguments: {} },
+    });
     const text = textOf(res!.result as ToolResult);
     assert.ok(!text.includes(PASSWORD));
     assert.ok(!/"password"/.test(text));
@@ -196,7 +250,12 @@ test("MCP tools/list and vault_list never expose passwords", async () => {
 test("vault_fill_password fills only on the saved site and never returns the password", async () => {
   const t = await tempVault();
   try {
-    const login = await t.vault.create({ type: "login", website: "https://google.com", username: "me@gmail.com", password: PASSWORD });
+    const login = await t.vault.create({
+      type: "login",
+      website: "https://google.com",
+      username: "me@gmail.com",
+      password: PASSWORD,
+    });
 
     const evil = fakeDeps(t, [{ tabId: "tab-1", url: "https://google.com.evil.io/signin" }]);
     const refused = await evil.tools.callTool("vault_fill_password", { loginId: login.id, threadId: "thread-1" });
@@ -220,9 +279,20 @@ test("vault_fill_password fills only on the saved site and never returns the pas
     assert.equal(good.typed[1].text, "me@gmail.com");
 
     // Several tabs: picks the one on the site, or asks for tabId.
-    const many = fakeDeps(t, [{ tabId: "a", url: "https://news.ycombinator.com" }, { tabId: "b", url: "https://accounts.google.com" }]);
-    assert.equal(JSON.parse(textOf(await many.tools.callTool("vault_fill_password", { loginId: login.id, threadId: "thread-1" }))).tabId, "b");
-    const forced = await many.tools.callTool("vault_fill_password", { loginId: login.id, threadId: "thread-1", tabId: "a" });
+    const many = fakeDeps(t, [
+      { tabId: "a", url: "https://news.ycombinator.com" },
+      { tabId: "b", url: "https://accounts.google.com" },
+    ]);
+    assert.equal(
+      JSON.parse(textOf(await many.tools.callTool("vault_fill_password", { loginId: login.id, threadId: "thread-1" })))
+        .tabId,
+      "b",
+    );
+    const forced = await many.tools.callTool("vault_fill_password", {
+      loginId: login.id,
+      threadId: "thread-1",
+      tabId: "a",
+    });
     assert.equal(forced.isError, true);
   } finally {
     await t.cleanup();
@@ -238,7 +308,14 @@ test("vault_save_login moves a request_secret file into the Vault", async () => 
     const file = path.join(secrets, "a1ca01a31bae");
     await writeFile(file, `${PASSWORD}\n`, { mode: 0o600 });
 
-    const saved = await tools.callTool("vault_save_login", { website: "home.example.com", secretFile: file, title: "Home Assistant token", hints: "REST API", apiToken: true, threadId: "thread-1" });
+    const saved = await tools.callTool("vault_save_login", {
+      website: "home.example.com",
+      secretFile: file,
+      title: "Home Assistant token",
+      hints: "REST API",
+      apiToken: true,
+      threadId: "thread-1",
+    });
     const text = textOf(saved);
     assert.ok(!text.includes(PASSWORD));
     const out = JSON.parse(text);
@@ -251,7 +328,16 @@ test("vault_save_login moves a request_secret file into the Vault", async () => 
 
     // Same site and username updates instead of duplicating; title and hints stay unless given.
     await writeFile(file, "rotated", { mode: 0o600 });
-    const again = JSON.parse(textOf(await tools.callTool("vault_save_login", { website: "https://home.example.com", secretFile: file, apiToken: true, threadId: "thread-1" })));
+    const again = JSON.parse(
+      textOf(
+        await tools.callTool("vault_save_login", {
+          website: "https://home.example.com",
+          secretFile: file,
+          apiToken: true,
+          threadId: "thread-1",
+        }),
+      ),
+    );
     assert.equal(again.loginId, out.loginId);
     assert.equal(again.updated, true);
     const updated = await t.vault.get(out.loginId, { reveal: true });
@@ -263,10 +349,35 @@ test("vault_save_login moves a request_secret file into the Vault", async () => 
     // Only files in T3's secrets folder.
     const outside = path.join(t.dir, "not-a-secret");
     await writeFile(outside, "x");
-    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", secretFile: outside, threadId: "thread-1" })).isError, true);
-    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", secretFile: path.join(secrets, "..", "not-a-secret"), threadId: "thread-1" })).isError, true);
-    assert.match(textOf(await tools.callTool("vault_save_login", { website: "x.com", secretFile: path.join(secrets, "gone"), threadId: "thread-1" })), /expired/);
-    assert.equal((await tools.callTool("vault_save_login", { website: "x.com", secretFile: file, threadId: "nobody" })).isError, true);
+    assert.equal(
+      (await tools.callTool("vault_save_login", { website: "x.com", secretFile: outside, threadId: "thread-1" }))
+        .isError,
+      true,
+    );
+    assert.equal(
+      (
+        await tools.callTool("vault_save_login", {
+          website: "x.com",
+          secretFile: path.join(secrets, "..", "not-a-secret"),
+          threadId: "thread-1",
+        })
+      ).isError,
+      true,
+    );
+    assert.match(
+      textOf(
+        await tools.callTool("vault_save_login", {
+          website: "x.com",
+          secretFile: path.join(secrets, "gone"),
+          threadId: "thread-1",
+        }),
+      ),
+      /expired/,
+    );
+    assert.equal(
+      (await tools.callTool("vault_save_login", { website: "x.com", secretFile: file, threadId: "nobody" })).isError,
+      true,
+    );
   } finally {
     await t.cleanup();
   }
@@ -276,7 +387,12 @@ test("vault_secret_file hands out API tokens only", async () => {
   const t = await tempVault();
   try {
     const { tools } = fakeDeps(t, []);
-    const token = await t.vault.create({ type: "login", website: "home.example.com", password: "tok-123", botCanRead: true });
+    const token = await t.vault.create({
+      type: "login",
+      website: "home.example.com",
+      password: "tok-123",
+      botCanRead: true,
+    });
     const site = await t.vault.create({ type: "login", website: "github.com", username: "octo", password: PASSWORD });
 
     const res = await tools.callTool("vault_secret_file", { loginId: token.id, threadId: "thread-1" });
@@ -302,7 +418,18 @@ test("vault_save_contact saves contact fields", async () => {
   const t = await tempVault();
   try {
     const { tools } = fakeDeps(t, []);
-    const out = JSON.parse(textOf(await tools.callTool("vault_save_contact", { name: "Ada", email: "ada@example.com", city: "Madrid", kind: "home", password: "nope", threadId: "thread-1" })));
+    const out = JSON.parse(
+      textOf(
+        await tools.callTool("vault_save_contact", {
+          name: "Ada",
+          email: "ada@example.com",
+          city: "Madrid",
+          kind: "home",
+          password: "nope",
+          threadId: "thread-1",
+        }),
+      ),
+    );
     const c = await t.vault.get(out.contactId);
     assert.equal(c!.type, "contact");
     assert.equal(c!.city, "Madrid");
@@ -321,19 +448,45 @@ test("MCP over HTTP needs the bearer, refuses tunnel traffic and GET", async () 
     for await (const c of req) chunks.push(c);
     return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
   };
-  const server = http.createServer((req, res) => handleMcpHttp(req, res, { tools, resolveAuth: async (raw) => raw === "secret-token" ? { botSlug: null, legacy: true } : null, readBody }));
+  const server = http.createServer((req, res) =>
+    handleMcpHttp(req, res, {
+      tools,
+      resolveAuth: async (raw) => (raw === "secret-token" ? { botSlug: null, legacy: true } : null),
+      readBody,
+    }),
+  );
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/bot`;
-  const post = (body: unknown, headers: Record<string, string> = {}) => fetch(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers }, body: JSON.stringify(body) });
+  const post = (body: unknown, headers: Record<string, string> = {}) =>
+    fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+      body: JSON.stringify(body),
+    });
   try {
     assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 401);
-    assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: "Bearer wrong" })).status, 401);
-    assert.equal((await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: "Bearer secret-token", "cf-connecting-ip": "1.2.3.4" })).status, 403);
+    assert.equal(
+      (await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: "Bearer wrong" })).status,
+      401,
+    );
+    assert.equal(
+      (
+        await post(
+          { jsonrpc: "2.0", id: 1, method: "tools/list" },
+          { authorization: "Bearer secret-token", "cf-connecting-ip": "1.2.3.4" },
+        )
+      ).status,
+      403,
+    );
     assert.equal((await fetch(url, { headers: { authorization: "Bearer secret-token" } })).status, 405);
     const ok = await post({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { authorization: "Bearer secret-token" });
     assert.equal(ok.status, 200);
     assert.equal((await ok.json()).result.tools.length, TOOLS.length);
-    assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" }, { authorization: "Bearer secret-token" })).status, 202);
+    assert.equal(
+      (await post({ jsonrpc: "2.0", method: "notifications/initialized" }, { authorization: "Bearer secret-token" }))
+        .status,
+      202,
+    );
   } finally {
     server.close();
     await t.cleanup();
@@ -347,52 +500,104 @@ test("redact drops only the password", () => {
   assert.equal(r.domain, "x.com");
 });
 
-
 test("repeated values persist, mirror primary fields and fill only explicitly saved sites", async () => {
   const t = await tempVault();
   try {
-    const login = await t.vault.create({ type: "login", websites: ["example.invalid", "https://login.other.invalid", "example.invalid"], username: "sample", password: PASSWORD });
+    const login = await t.vault.create({
+      type: "login",
+      websites: ["example.invalid", "https://login.other.invalid", "example.invalid"],
+      username: "sample",
+      password: PASSWORD,
+    });
     assert.deepEqual(login.websites, ["https://example.invalid", "https://login.other.invalid"]);
     assert.equal(login.website, "https://example.invalid");
     assert.equal(login.password, undefined);
     const fresh = createVault({ file: t.file, keyFile: t.keyFile });
     assert.deepEqual((await fresh.get(login.id))!.websites, login.websites);
-    for (const [url,allowed] of [["https://sub.login.other.invalid/signin",true],["https://login.other.invalid.evil.test",false],["http://login.other.invalid",false],["https://other.invalid",false]] as [string, boolean][]) {
+    for (const [url, allowed] of [
+      ["https://sub.login.other.invalid/signin", true],
+      ["https://login.other.invalid.evil.test", false],
+      ["http://login.other.invalid", false],
+      ["https://other.invalid", false],
+    ] as [string, boolean][]) {
       const deps = fakeDeps(t, [{ tabId: "sample", url }]);
       const result = await deps.tools.callTool("vault_fill_password", { loginId: login.id, threadId: "thread-1" });
       assert.equal(deps.typed.length, allowed ? 1 : 0, url);
       assert.equal(Boolean(result.isError), !allowed);
       assert.ok(!textOf(result).includes(PASSWORD));
     }
-    await t.vault.saveLogin({ website: "https://login.other.invalid", username: "sample", password: "synthetic-new-value" });
-    assert.deepEqual((await t.vault.get(login.id))!.websites, login.websites, "updating a secret preserves secondary sites");
+    await t.vault.saveLogin({
+      website: "https://login.other.invalid",
+      username: "sample",
+      password: "synthetic-new-value",
+    });
+    assert.deepEqual(
+      (await t.vault.get(login.id))!.websites,
+      login.websites,
+      "updating a secret preserves secondary sites",
+    );
     await t.vault.update(login.id, { websites: ["example.invalid"] });
     const removed = fakeDeps(t, [{ tabId: "sample", url: "https://login.other.invalid" }]);
-    assert.equal((await removed.tools.callTool("vault_fill_password", { loginId: login.id, threadId: "thread-1" })).isError, true);
+    assert.equal(
+      (await removed.tools.callTool("vault_fill_password", { loginId: login.id, threadId: "thread-1" })).isError,
+      true,
+    );
     assert.equal(removed.typed.length, 0);
     const tools = fakeDeps(t, []).tools;
-    const toolContact = JSON.parse(textOf(await tools.callTool("vault_save_contact", { threadId: "thread-1", emails: ["primary@example.invalid", "other@example.invalid"], phones: ["+15555550101", "+15555550102"] })));
+    const toolContact = JSON.parse(
+      textOf(
+        await tools.callTool("vault_save_contact", {
+          threadId: "thread-1",
+          emails: ["primary@example.invalid", "other@example.invalid"],
+          phones: ["+15555550101", "+15555550102"],
+        }),
+      ),
+    );
     const contact = await t.vault.get(toolContact.contactId);
     assert.deepEqual(contact!.emails, ["primary@example.invalid", "other@example.invalid"]);
     assert.equal(contact!.email, "primary@example.invalid");
-    await t.vault.update(contact!.id, { emails: ["other@example.invalid", "primary@example.invalid"], phones: ["+15555550102"] });
+    await t.vault.update(contact!.id, {
+      emails: ["other@example.invalid", "primary@example.invalid"],
+      phones: ["+15555550102"],
+    });
     const saved = await t.vault.get(contact!.id);
     assert.equal(saved!.email, "other@example.invalid");
     assert.equal(saved!.phone, "+15555550102");
     await t.vault.update(contact!.id, { email: "legacy@example.invalid" });
-    assert.deepEqual((await t.vault.get(contact!.id))!.emails, ["legacy@example.invalid", "primary@example.invalid"], "legacy scalar edits preserve secondary values");
-    for (const websites of ["example.invalid", [null], Array(21).fill("example.invalid"), [{ secret: "never echo this" }]]) {
-      await assert.rejects(t.vault.update(login.id, { websites }), (error: Error & { status?: number }) => error.status === 400 && !error.message.includes("never echo"));
+    assert.deepEqual(
+      (await t.vault.get(contact!.id))!.emails,
+      ["legacy@example.invalid", "primary@example.invalid"],
+      "legacy scalar edits preserve secondary values",
+    );
+    for (const websites of [
+      "example.invalid",
+      [null],
+      Array(21).fill("example.invalid"),
+      [{ secret: "never echo this" }],
+    ]) {
+      await assert.rejects(
+        t.vault.update(login.id, { websites }),
+        (error: Error & { status?: number }) => error.status === 400 && !error.message.includes("never echo"),
+      );
     }
     assert.equal((await t.vault.get(login.id))!.website, "https://example.invalid");
-  } finally { await t.cleanup(); }
+  } finally {
+    await t.cleanup();
+  }
 });
 
 test("legacy encrypted records need no migration and repeated CSV exports retain every value", async () => {
   const t = await tempVault();
   try {
     const key = await loadOrCreateKey(t.keyFile);
-    await writeFile(t.file, JSON.stringify(encrypt(key, { items: [{id:"old",type:"login",title:"Old",website:"https://old.invalid",password:PASSWORD}] })));
+    await writeFile(
+      t.file,
+      JSON.stringify(
+        encrypt(key, {
+          items: [{ id: "old", type: "login", title: "Old", website: "https://old.invalid", password: PASSWORD }],
+        }),
+      ),
+    );
     const legacy = createVault({ file: t.file, keyFile: t.keyFile });
     const old = await legacy.get("old");
     assert.equal(old!.website, "https://old.invalid");
@@ -401,10 +606,16 @@ test("legacy encrypted records need no migration and repeated CSV exports retain
     const csv = await legacy.exportCsv();
     assert.match(csv, /^name,url,username,password,note,websites/);
     assert.match(csv, /other.invalid/);
-    await legacy.create({type:"contact",emails:["first@example.invalid","second@example.invalid"],phones:["111","222"]});
+    await legacy.create({
+      type: "contact",
+      emails: ["first@example.invalid", "second@example.invalid"],
+      phones: ["111", "222"],
+    });
     const contacts = await legacy.exportCsv("contact");
     assert.match(contacts, /kind,note,emails,phones/);
     assert.match(contacts, /second@example.invalid/);
     assert.match(contacts, /222/);
-  } finally { await t.cleanup(); }
+  } finally {
+    await t.cleanup();
+  }
 });

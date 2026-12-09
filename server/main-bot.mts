@@ -2,14 +2,27 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ADOPTED_DATA, readAdopted, type AdoptedBot } from "./adopted-bots.mts";
 import { avatarMaterial, type AvatarMaterialName } from "../shared/avatar-material.mts";
-import { replaceFile, writeInside } from "./fork-safe-write.mts"; // fork
+import { replaceFile, writeInside } from "./safe-write.mts";
 
 /** A Bot as the app sees it: its `.bot/bot.json`, with defaults filled in, plus where its folder is. */
 export interface Bot {
-  slug: string; workspaceRoot: string; name: string; label: string; shape: string; color: string;
+  slug: string;
+  workspaceRoot: string;
+  name: string;
+  label: string;
+  shape: string;
+  color: string;
   material?: AvatarMaterialName;
-  section: string | null; pinned: boolean; hidden: boolean; primary: boolean; creator: boolean; notifications: boolean;
-  projectId: string | null; mainThreadId: string | null; createdAt: string; updatedAt?: string;
+  section: string | null;
+  pinned: boolean;
+  hidden: boolean;
+  primary: boolean;
+  creator: boolean;
+  notifications: boolean;
+  projectId: string | null;
+  mainThreadId: string | null;
+  createdAt: string;
+  updatedAt?: string;
   /** Made from an existing T3 project: it lives in that project's folder, with its own things in `.bot/`. */
   adopted: boolean;
   /** The machine the Bot is currently active on ("local": this one, or a remote T3 environmentId). */
@@ -20,11 +33,14 @@ export interface Bot {
   activeEnvironmentId?: string;
   fallbackOrder?: string[];
   placementEpoch?: number;
-  placements?: Record<string, { environmentId: string; projectId: string; mainThreadId: string; role: string; updatedAt: string }>;
+  placements?: Record<
+    string,
+    { environmentId: string; projectId: string; mainThreadId: string; role: string; updatedAt: string }
+  >;
   /** Where its memory/ and library/ are: the folder itself, or `<folder>/.bot` for an adopted Bot. */
   dataDir: string;
   /** How Executor answers app approval prompts for this Bot; absent keeps the configured URL's default. */
-  executorApproval?: 'ask' | 'automatic';
+  executorApproval?: "ask" | "automatic";
   // Whatever else the Bot or the app keeps in bot.json (model, brief, avatarImage, ...).
   [key: string]: unknown;
 }
@@ -34,13 +50,18 @@ export type BotPatch = { [key: string]: unknown };
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** Fields the registry works out from where the Bot lives; never written to bot.json. */
 const DERIVED = ["slug", "workspaceRoot", "adopted", "environmentId", "dataDir"] as const;
-const withoutDerived = (value: { [key: string]: unknown }) => Object.fromEntries(Object.entries(value).filter(([key]) => !(DERIVED as readonly string[]).includes(key)));
+const withoutDerived = (value: { [key: string]: unknown }) =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => !(DERIVED as readonly string[]).includes(key)));
 const failure = (message: string, status = 409) => Object.assign(new Error(message), { status });
 
 // The parsed file is whatever JSON is on disk; callers check the fields they use.
 async function readJson<T>(file: string, fallback: T): Promise<any> {
-  try { return JSON.parse(await fs.readFile(file, "utf8")); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback; throw error; }
+  try {
+    return JSON.parse(await fs.readFile(file, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return fallback;
+    throw error;
+  }
 }
 
 /** Why a parsed bot.json can't be loaded as a Bot, or null when its known fields have usable types. */
@@ -50,7 +71,8 @@ function metadataProblem(meta: any): string | null {
     if (meta[key] !== undefined && typeof meta[key] !== "string") return `${key} must be a string`;
   }
   for (const key of ["section", "projectId", "mainThreadId"]) {
-    if (meta[key] !== undefined && meta[key] !== null && typeof meta[key] !== "string") return `${key} must be a string or null`;
+    if (meta[key] !== undefined && meta[key] !== null && typeof meta[key] !== "string")
+      return `${key} must be a string or null`;
   }
   for (const key of ["pinned", "hidden", "primary", "creator", "notifications"]) {
     if (meta[key] !== undefined && typeof meta[key] !== "boolean") return `${key} must be a boolean`;
@@ -60,7 +82,7 @@ function metadataProblem(meta: any): string | null {
 
 async function writeJson(file: string, value: unknown) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await replaceFile(file, JSON.stringify(value, null, 2) + "\n"); // fork
+  await replaceFile(file, JSON.stringify(value, null, 2) + "\n");
 }
 
 /** One writer owns the selection and its compatibility flags, including provisioning writes. */
@@ -105,22 +127,41 @@ export function createMainBotRegistry({
         const problem = metadataProblem(meta);
         if (problem) throw new Error(problem);
         const workspaceRoot = directory(slug);
-        const createdAt = typeof meta.createdAt === "string" && meta.createdAt ? meta.createdAt : (await fs.stat(file)).birthtime.toISOString();
+        const createdAt =
+          typeof meta.createdAt === "string" && meta.createdAt
+            ? meta.createdAt
+            : (await fs.stat(file)).birthtime.toISOString();
         bots.push({
-          label: "", shape: "sphere", color: "teal", section: null, pinned: false,
-          hidden: false, primary: false, notifications: true, projectId: null, mainThreadId: null,
-          ...meta, name: typeof meta.name === "string" && meta.name.trim() ? meta.name : slug,
+          label: "",
+          shape: "sphere",
+          color: "teal",
+          section: null,
+          pinned: false,
+          hidden: false,
+          primary: false,
+          notifications: true,
+          projectId: null,
+          mainThreadId: null,
+          ...meta,
+          name: typeof meta.name === "string" && meta.name.trim() ? meta.name : slug,
           ...(meta.material !== undefined ? { material: avatarMaterial(meta.material) } : {}),
-          creator: meta.creator === true, createdAt,
-          slug, workspaceRoot, adopted: Boolean(entry),
-          environmentId: typeof meta.activeEnvironmentId === "string" && meta.activeEnvironmentId ? meta.activeEnvironmentId : (entry?.environmentId ?? "local"),
+          creator: meta.creator === true,
+          createdAt,
+          slug,
+          workspaceRoot,
+          adopted: Boolean(entry),
+          environmentId:
+            typeof meta.activeEnvironmentId === "string" && meta.activeEnvironmentId
+              ? meta.activeEnvironmentId
+              : (entry?.environmentId ?? "local"),
           dataDir: entry ? path.join(workspaceRoot, ADOPTED_DATA) : workspaceRoot,
         });
         reportedUnreadable.delete(slug);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-          try { await fs.access(directory(slug)); }
-          catch (directoryError) {
+          try {
+            await fs.access(directory(slug));
+          } catch (directoryError) {
             if ((directoryError as NodeJS.ErrnoException).code === "ENOENT") {
               reportedUnreadable.delete(slug);
               return;
@@ -145,7 +186,7 @@ export function createMainBotRegistry({
   }
 
   async function persistMetadata(bot: { slug: string; [key: string]: unknown }) {
-    // fork: the Bot owns its folder; a link it planted there must not steer this write out of it.
+    // The Bot owns its folder; a link it planted there must not steer this write out of it.
     await writeInside(directory(bot.slug), metadataFile(bot.slug), JSON.stringify(withoutDerived(bot), null, 2) + "\n");
   }
 
@@ -155,17 +196,22 @@ export function createMainBotRegistry({
     // A persisted choice outranks every legacy/self-written primary flag.
     const visible = bots.filter((bot) => !bot.hidden);
     const unavailableMain = typeof selection?.slug === "string" && unreadable.has(selection.slug);
-    const main = unavailableMain ? null : bots.find((bot) => bot.slug === selection?.slug)
-      ?? (selection === null ? visible.find((bot) => bot.primary) : null)
-      ?? visible[0] ?? bots[0] ?? null;
+    const main = unavailableMain
+      ? null
+      : (bots.find((bot) => bot.slug === selection?.slug) ??
+        (selection === null ? visible.find((bot) => bot.primary) : null) ??
+        visible[0] ??
+        bots[0] ??
+        null);
     if (!unavailableMain && (selection === null || selection.slug !== (main?.slug ?? null))) {
       await writeJson(selectionFile, { slug: main?.slug ?? null });
     }
     const candidates = bots.filter((bot) => bot.creator && !bot.hidden && bot.slug !== main?.slug);
     const archived = candidates.some((bot) => bot.projectId) ? await archivedProjects() : null;
     const eligible = candidates.filter((bot) => !bot.projectId || !archived?.has(bot.projectId));
-    const creator = eligible.find((bot) => bot.slug === preferredCreator)
-      ?? eligible.sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))[0];
+    const creator =
+      eligible.find((bot) => bot.slug === preferredCreator) ??
+      eligible.sort((a, b) => (b.updatedAt ?? b.createdAt).localeCompare(a.updatedAt ?? a.createdAt))[0];
     for (const bot of bots) {
       const primary = bot.slug === main?.slug;
       const isCreator = bot.slug === creator?.slug;
@@ -197,70 +243,83 @@ export function createMainBotRegistry({
   return {
     roster: () => exclusive(loadBots),
     list: () => exclusive(reconcile),
-    refreshInstructions: () => exclusive(async () => {
-      for (const bot of await reconcile()) await onBotChanged(bot);
-    }),
-    get: (slug: string) => exclusive(async () => {
-      directory(slug);
-      return (await reconcile()).find((bot) => bot.slug === slug) ?? null;
-    }),
+    refreshInstructions: () =>
+      exclusive(async () => {
+        for (const bot of await reconcile()) await onBotChanged(bot);
+      }),
+    get: (slug: string) =>
+      exclusive(async () => {
+        directory(slug);
+        return (await reconcile()).find((bot) => bot.slug === slug) ?? null;
+      }),
     select: (slug: string) => exclusive(() => choose(slug)),
-    save: (slug: string, patch: BotPatch, { create = false }: { create?: boolean } = {}) => exclusive(async () => {
-      directory(slug);
-      const bots = await reconcile();
-      const current = bots.find((bot) => bot.slug === slug);
-      if (!current && !create) throw failure("Bot not found", 404);
-      if ("primary" in patch && typeof patch.primary !== "boolean") throw failure("primary must be a boolean", 400);
-      if ("creator" in patch && typeof patch.creator !== "boolean") throw failure("creator must be a boolean", 400);
-      if (patch.creator === true && (current?.primary || patch.primary === true)) {
-        throw failure("The Main Bot cannot be the Bot Creator.");
-      }
-      if ("hidden" in patch && typeof patch.hidden !== "boolean") throw failure("hidden must be a boolean", 400);
-      if (current?.primary && (patch.hidden === true || patch.primary === false)) {
-        throw failure("Choose another main Bot first.");
-      }
-      const { primary: requestedMain, ...clean } = withoutDerived(patch);
-      if ("material" in clean) clean.material = avatarMaterial(clean.material);
-      const next = { ...current, ...clean, slug, primary: current?.primary ?? false, updatedAt: new Date().toISOString() };
-      if (requestedMain === true) next.hidden = false;
-      // The loader skips a record with the wrong field types, so never write one.
-      const problem = metadataProblem(withoutDerived(next));
-      if (problem) throw failure(problem, 400);
-      await persistMetadata(next);
-      const updated = requestedMain === true ? await choose(slug) : await reconcile(patch.creator === true ? slug : undefined);
-      // Just written, so the reload has it.
-      const saved = updated.find((bot) => bot.slug === slug)!;
-      await onBotChanged(saved);
-      return saved;
-    }),
-    remove: (slug: string) => exclusive(async () => {
-      directory(slug);
-      const bots = await reconcile();
-      const current = bots.find((bot) => bot.slug === slug);
-      if (!current) throw failure("Bot not found", 404);
-      // Its folder is the user's project: it is never moved to the trash.
-      if (current.adopted) throw failure("This Bot was made from a project. Turn it back into a plain project instead.");
-      if (current.primary && bots.length > 1) throw failure("Choose another main Bot before deleting this Bot.");
-      const trash = path.join(botsRoot, ".botapp", "trash");
-      await fs.mkdir(trash, { recursive: true });
-      if (current.creator) await persistMetadata({ ...current, creator: false });
-      await fs.rename(directory(slug), path.join(trash, `${slug}-${Date.now()}`));
-      return reconcile();
-    }),
+    save: (slug: string, patch: BotPatch, { create = false }: { create?: boolean } = {}) =>
+      exclusive(async () => {
+        directory(slug);
+        const bots = await reconcile();
+        const current = bots.find((bot) => bot.slug === slug);
+        if (!current && !create) throw failure("Bot not found", 404);
+        if ("primary" in patch && typeof patch.primary !== "boolean") throw failure("primary must be a boolean", 400);
+        if ("creator" in patch && typeof patch.creator !== "boolean") throw failure("creator must be a boolean", 400);
+        if (patch.creator === true && (current?.primary || patch.primary === true)) {
+          throw failure("The Main Bot cannot be the Bot Creator.");
+        }
+        if ("hidden" in patch && typeof patch.hidden !== "boolean") throw failure("hidden must be a boolean", 400);
+        if (current?.primary && (patch.hidden === true || patch.primary === false)) {
+          throw failure("Choose another main Bot first.");
+        }
+        const { primary: requestedMain, ...clean } = withoutDerived(patch);
+        if ("material" in clean) clean.material = avatarMaterial(clean.material);
+        const next = {
+          ...current,
+          ...clean,
+          slug,
+          primary: current?.primary ?? false,
+          updatedAt: new Date().toISOString(),
+        };
+        if (requestedMain === true) next.hidden = false;
+        // The loader skips a record with the wrong field types, so never write one.
+        const problem = metadataProblem(withoutDerived(next));
+        if (problem) throw failure(problem, 400);
+        await persistMetadata(next);
+        const updated =
+          requestedMain === true ? await choose(slug) : await reconcile(patch.creator === true ? slug : undefined);
+        // Just written, so the reload has it.
+        const saved = updated.find((bot) => bot.slug === slug)!;
+        await onBotChanged(saved);
+        return saved;
+      }),
+    remove: (slug: string) =>
+      exclusive(async () => {
+        directory(slug);
+        const bots = await reconcile();
+        const current = bots.find((bot) => bot.slug === slug);
+        if (!current) throw failure("Bot not found", 404);
+        // Its folder is the user's project: it is never moved to the trash.
+        if (current.adopted)
+          throw failure("This Bot was made from a project. Turn it back into a plain project instead.");
+        if (current.primary && bots.length > 1) throw failure("Choose another main Bot before deleting this Bot.");
+        const trash = path.join(botsRoot, ".botapp", "trash");
+        await fs.mkdir(trash, { recursive: true });
+        if (current.creator) await persistMetadata({ ...current, creator: false });
+        await fs.rename(directory(slug), path.join(trash, `${slug}-${Date.now()}`));
+        return reconcile();
+      }),
     /**
      * Turns an adopted Bot back into a plain project: `undo` takes its files away and unregisters it,
      * while no other change to the Bots can run.
      */
-    release: (slug: string, undo: (bot: Bot) => Promise<unknown>) => exclusive(async () => {
-      directory(slug);
-      const bots = await reconcile();
-      const current = bots.find((bot) => bot.slug === slug);
-      if (!current) throw failure("Bot not found", 404);
-      if (!current.adopted) throw failure("Only a Bot made from a project can be turned back into one.");
-      if (current.primary && bots.length > 1) throw failure("Choose another main Bot first.");
-      if (current.creator) await persistMetadata({ ...current, creator: false });
-      await undo(current);
-      return reconcile();
-    }),
+    release: (slug: string, undo: (bot: Bot) => Promise<unknown>) =>
+      exclusive(async () => {
+        directory(slug);
+        const bots = await reconcile();
+        const current = bots.find((bot) => bot.slug === slug);
+        if (!current) throw failure("Bot not found", 404);
+        if (!current.adopted) throw failure("Only a Bot made from a project can be turned back into one.");
+        if (current.primary && bots.length > 1) throw failure("Choose another main Bot first.");
+        if (current.creator) await persistMetadata({ ...current, creator: false });
+        await undo(current);
+        return reconcile();
+      }),
   };
 }

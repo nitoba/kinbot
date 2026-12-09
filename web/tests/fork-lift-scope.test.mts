@@ -58,11 +58,3 @@ test("the Home cards keep their hover lift, and reduced motion keeps them still"
   assert.ok(lists.some((rule) => rule.selector === ".kin-lift:hover" && /translate: none/.test(rule.body)));
   assert.match(read("components/fork/HomeParts.tsx"), /"kin-lift /, "the Home cards still lift");
 });
-
-test("the lifted row and its scrim fade in when motion is reduced", () => {
-  const fork = read("fork.css").replace(/\/\*[\s\S]*?\*\//g, "");
-  const reduced = [...fork.matchAll(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/g)]
-    .map((match) => match[1])
-    .join("\n");
-  assert.match(reduced, /\.kin-lift-scrim,\s*\.kin-lift-row \{\s*animation: kin-sheet-fade/);
-});

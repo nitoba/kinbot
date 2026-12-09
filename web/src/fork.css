@@ -460,13 +460,6 @@
 .kin-lift-layer .app-menu-item > span:first-child {
   width: 20px;
 }
-/* With reduced motion the lift still fades in instead of popping. */
-@media (prefers-reduced-motion: reduce) {
-  .kin-lift-scrim,
-  .kin-lift-row {
-    animation: kin-sheet-fade 160ms linear;
-  }
-}
 /* The Undo toast (frame hyeWA) floats over the foot of the sheet. */
 .kin-sheet-toast-slot {
   position: absolute;

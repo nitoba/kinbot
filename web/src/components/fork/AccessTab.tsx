@@ -1,7 +1,7 @@
 // fork (#67): Details › Access (boards "24 · Access · Details panel", "State sheet" and the 24 row of the motion storyboard). What the bot
 // can reach, read from the gateway (which reads `isolationPlan`): isolation on or off, the folders it reads and writes, what is hidden,
 // the network, apps and secrets, and the level with its Always and Never rules. A bot on another computer shows only where to look.
-import { Ban, Check, FolderOpen, Gauge, Globe, KeyRound, Mail, Blocks, Server, Folder } from "lucide-react";
+import { Ban, Check, Eye, FolderOpen, Gauge, Globe, KeyRound, Mail, Blocks, Server, Folder } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import {
   ACCESS_LABEL,
@@ -114,6 +114,7 @@ function AccessBody({ bot }: { bot: Bot }) {
       </div>
     );
   const view = answer;
+  const pending = view.isolation.state === "on" && view.isolation.active === false;
   const level = effectiveAccessLevel(parseAccessLevel(bot.accessLevel) ?? null, globalRuntimeMode(settings));
   const servers = enabledMcpServers(list, bot.projectId);
   const never = rules.filter((rule) => rule.effect === "never");
@@ -141,8 +142,13 @@ function AccessBody({ bot }: { bot: Bot }) {
             Everything you can open
           </AccessRow>
         )}
-        <LockedRows view={view} />
-        <HiddenRows view={view} />
+        {view.reach === "own-folders" && (
+          <AccessRow icon={<Eye size={15} />} tag="read only">
+            {`Reads: the rest of your files, except what's ${pending ? "to be " : ""}hidden`}
+          </AccessRow>
+        )}
+        <LockedRows view={view} pending={pending} />
+        <HiddenRows view={view} pending={pending} />
       </AccessSection>
       <AccessSection title="Network" index={2}>
         <AccessRow icon={<Globe size={15} />} tag="on">

@@ -68,7 +68,10 @@ export function Expandable({
   label,
   items,
   tag,
+  pending,
 }: {
+  /** Not enforced yet (T3 isn't launching the sandbox): drawn dim. */
+  pending?: boolean;
   icon: ReactNode;
   label: string;
   items: { key: string; icon: ReactNode; text: string; title?: string; count?: number }[];
@@ -77,7 +80,7 @@ export function Expandable({
   const [open, setOpen] = useState(false);
   const panel = useId();
   return (
-    <div className="kin-acc-fold" data-open={open || undefined}>
+    <div className="kin-acc-fold" data-open={open || undefined} data-pending={pending || undefined}>
       <button
         type="button"
         className="kin-acc-row kin-acc-foldhead"
@@ -143,7 +146,7 @@ export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: st
           </button>
         }
       >
-        {`It can read your files and your other bots' folders. Turn on isolation to keep it in its own folder.`}
+        {`It can read and change what you can, your other bots' folders included. Turn on isolation to hide Kinbot's secrets from it and limit where its commands write.`}
       </Card>
     );
   }
@@ -156,9 +159,9 @@ export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: st
   }
   return (
     <Card tone="ok" icon={<ShieldCheck size={16} />} title={`${name} runs in its own sandbox`}>
-      {isolation.active === null
-        ? "It reaches only what's listed here. T3 Code isn't answering, so Kinbot can't confirm it."
-        : "It reaches only what's listed here."}
+      {`Its commands write only where listed here and can't read what's hidden. It can still read the rest of your files.${
+        isolation.active === null ? " T3 Code isn't answering, so Kinbot can't confirm it." : ""
+      }`}
     </Card>
   );
 }
@@ -206,7 +209,7 @@ export function RemoteCard({ machine, name }: { machine: string; name: string })
 }
 
 /** What the sandbox hides, as one line that opens into the groups the plan makes. */
-export function HiddenRows({ view }: { view: AccessView }) {
+export function HiddenRows({ view, pending }: { view: AccessView; pending: boolean }) {
   if (!view.hidden.length) {
     return (
       <AccessRow icon={<EyeOff size={15} />} tone={undefined}>
@@ -217,7 +220,12 @@ export function HiddenRows({ view }: { view: AccessView }) {
   return (
     <Expandable
       icon={<EyeOff size={15} />}
-      label={hiddenSummary(view.hidden)}
+      pending={pending}
+      label={
+        pending
+          ? hiddenSummary(view.hidden).replace("Hidden:", "Hidden once T3 uses the sandbox:")
+          : hiddenSummary(view.hidden)
+      }
       items={view.hidden.map((group) => ({
         key: group.id,
         icon: <EyeOff size={14} />,
@@ -229,12 +237,13 @@ export function HiddenRows({ view }: { view: AccessView }) {
   );
 }
 
-export function LockedRows({ view }: { view: AccessView }) {
+export function LockedRows({ view, pending }: { view: AccessView; pending: boolean }) {
   if (!view.locked.count) return null;
   return (
     <Expandable
       icon={<Lock size={15} />}
-      label={`Read-only: your settings, shell start-up and ${view.locked.count - 2 > 0 ? `${view.locked.count - 2} more places` : "tools"}`}
+      pending={pending}
+      label={`${pending ? "Read-only once T3 uses the sandbox" : "Read-only"}: your settings, shell start-up and ${view.locked.count - 2 > 0 ? `${view.locked.count - 2} more places` : "tools"}`}
       items={view.locked.paths.map((file) => ({ key: file, icon: <Lock size={13} />, text: file }))}
     />
   );

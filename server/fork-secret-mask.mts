@@ -8,6 +8,7 @@
 // Cost: a frame or page with nothing to mask costs one pass of two matchers (measured in the test: a megabyte in a few ms) and is
 // forwarded as it came; only one with a hit is parsed, masked string by string and written again.
 import { createHmac, randomBytes } from "node:crypto";
+import { fromPerson } from "../shared/fork-turn.mts";
 import { secretMark } from "../shared/fork-secret-mark.mts";
 import { privateKeyBlockPattern, secretShapePattern } from "./fork-secret-shapes.mts";
 
@@ -28,14 +29,14 @@ export function maskableValue(value: string): boolean {
   return /[^A-Za-z]/u.test(value);
 }
 
-/** A matcher for the known values; a short one only where no word character touches it ("secret1" is not inside "mysecret10"). */
+/** A matcher for the known values; one of 6 or 7 characters only where no word character touches it ("secret1" is not inside "mysecret10"). */
 const matcher = (values: string[]) =>
   values.length
     ? new RegExp(
         values
           .toSorted((a, b) => b.length - a.length)
           .map((value) =>
-            value.length < 10 ? `(?<![\\p{L}\\p{N}_])${escapeRegex(value)}(?![\\p{L}\\p{N}_])` : escapeRegex(value),
+            value.length < 8 ? `(?<![\\p{L}\\p{N}_])${escapeRegex(value)}(?![\\p{L}\\p{N}_])` : escapeRegex(value),
           )
           .join("|"),
         "gu",
@@ -78,7 +79,7 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
 
   const shape = secretShapePattern();
   const keyBlock = privateKeyBlockPattern();
-  const shapeCheck = new RegExp(shape.source, "iu");
+  const shapeCheck = new RegExp(shape.source, "u");
 
   /** Whether `text` holds anything to mask. */
   const hasSecret = (text: string) => shapeCheck.test(text) || (knownTextTest?.test(text) ?? false);
@@ -91,33 +92,42 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
     return out.replace(shape, (found) => markOf(found));
   }
 
-  /** `value` with the secrets in every string of it masked (objects and lists are copied only where something changed). */
-  function maskValue<T>(value: T): T {
+  /**
+   * `value` with the secrets in every string of it masked (objects and lists are copied only where something changed). With `owner`
+   * the text of a message the person wrote themselves (`user_message`, `fromPerson`) is left as it is: it is theirs, and "Try again" and
+   * Copy send it from what the page holds, which a mark would replace. A message another bot or a routine wrote is masked.
+   */
+  function walk<T>(value: T, owner: boolean): T {
     if (typeof value === "string") return mask(value) as T;
     if (Array.isArray(value)) {
       let changed: unknown[] | null = null;
       value.forEach((item, index) => {
-        const next = maskValue(item);
+        const next = walk(item, owner);
         if (next !== item) (changed ??= [...value])[index] = next;
       });
       return (changed ?? value) as T;
     }
     if (value && typeof value === "object") {
+      const item = value as Record<string, unknown>;
+      if (owner && item.type === "user_message" && fromPerson(item)) return value;
       let changed: Record<string, unknown> | null = null;
-      for (const [name, item] of Object.entries(value)) {
-        const next = maskValue(item);
-        if (next !== item) (changed ??= { ...(value as Record<string, unknown>) })[name] = next;
+      for (const [name, field] of Object.entries(item)) {
+        const next = walk(field, owner);
+        if (next !== field) (changed ??= { ...item })[name] = next;
       }
       return (changed ?? value) as T;
     }
     return value;
+  }
+  function maskValue<T>(value: T): T {
+    return walk(value, false);
   }
 
   /** A JSON text (a socket frame, a response body): as it came when it has no secret, else parsed, masked and written again. */
   function maskJsonText(raw: string): string {
     if (!raw || !(shapeCheck.test(raw) || (knownRawTest?.test(raw) ?? false))) return raw;
     try {
-      return JSON.stringify(maskValue(JSON.parse(raw)));
+      return JSON.stringify(walk(JSON.parse(raw), true));
     } catch {
       // Not JSON after all: mask it as text, but never the key-block rule, which would take the rest of the text with it.
       let out = knownRaw ? raw.replace(knownRaw, (found) => markOf(found)) : raw;

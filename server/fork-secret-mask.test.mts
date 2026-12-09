@@ -105,9 +105,9 @@ test("the mask and the Memory tab's filter agree on what a credential looks like
     "github_pat_" + "A1b2".repeat(6),
     "AKIAABCDEFGHIJKLMNOP",
     "xoxb-1234567890-abcdefghij",
-    "sk-proj-" + "a".repeat(24),
+    "sk-proj-" + "AbC123".repeat(5),
     "eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeKKF2QT4",
-    "Bearer " + "x".repeat(24),
+    "Bearer " + "x1".repeat(12),
     "-----BEGIN RSA PRIVATE KEY-----",
   ];
   for (const sample of samples) {
@@ -257,4 +257,111 @@ test("the audit keeps a mark, never the secret, in what it stores and in what it
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+// ---- security review of #183 ----
+
+/** Milliseconds one call takes, best of three, so a slow neighbour on the machine doesn't fail it. */
+const ms = (run: () => unknown) => {
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const start = performance.now();
+    run();
+    best = Math.min(best, performance.now() - start);
+  }
+  return best;
+};
+
+test("adversarial input of 256 KB is scanned in well under 100 ms, by mask, maskJsonText and the Memory filter", () => {
+  const SIZE = 256 * 1024;
+  const repeat = (unit: string) => unit.repeat(Math.ceil(SIZE / unit.length)).slice(0, SIZE);
+  const inputs: Record<string, string> = {
+    "eyJ- repeated": repeat("eyJ-"),
+    "eyJ.. repeated": repeat("eyJaaaaaaaa."),
+    "eyJ two segments, no third": repeat("eyJaaaaaaaa.bbbbbbbbb.") + "x",
+    "one long eyJ run": "eyJ" + "a".repeat(SIZE),
+    "sk- repeated": repeat("sk-"),
+    "sk- with spaces": repeat("sk- "),
+    "ghp_ repeated": repeat("ghp_"),
+    "github_pat_ repeated": repeat("github_pat_"),
+    "xoxb- repeated": repeat("xoxb-"),
+    "AKIA repeated": repeat("AKIA"),
+    "Bearer + spaces": repeat("Bearer" + " ".repeat(40)),
+    "Bearer repeated": repeat("Bearer "),
+    "Bearer long no digit": "Bearer " + "a".repeat(SIZE),
+    "BEGIN headers, no key": repeat("-----BEGIN A A A A A A "),
+    "BEGIN PRIVATE KEY repeated": repeat("-----BEGIN PRIVATE KEY-----\n"),
+    "known-secret prefix repeated": repeat("Vault-pass-"),
+    escapes: repeat('\\"\\\\'),
+  };
+  const mask = createMasker();
+  mask.setKnown(Array.from({ length: 400 }, (_, i) => `Vault-pass-${i}-xYz!${"q".repeat(i % 7)}`));
+  for (const [name, text] of Object.entries(inputs)) {
+    const json = JSON.stringify({ text });
+    for (const [what, run] of [
+      ["mask", () => mask.mask(text)],
+      ["maskJsonText", () => mask.maskJsonText(json)],
+      ["memoryTextError", () => memoryTextError(text)],
+    ] as const) {
+      const took = ms(run);
+      assert.ok(took < 100, `${what} on "${name}" took ${took.toFixed(0)} ms`);
+    }
+  }
+});
+
+test("names and sentences that only look like a credential are left alone", () => {
+  const mask = createMasker();
+  for (const plain of [
+    "the bearer authentication_middleware_component",
+    "Bearer authentication_middleware_component",
+    "akiapacificregionsalesq",
+    "sk-learn-pipeline-transformer-mixin",
+    "task-ghp_notatoken and mask-eyJ-notajwt",
+    "AKIA is the prefix, AKIAlowercase1234567890 is not one",
+  ]) {
+    assert.equal(mask.mask(plain), plain, plain);
+    assert.equal(memoryTextError(plain), null, plain);
+  }
+  // Base64 images are not read as credentials: a run of the alphabet has no start in the middle of it.
+  const png = Buffer.from(Array.from({ length: 60_000 }, (_, i) => (i * 2654435761) % 251)).toString("base64");
+  assert.equal(mask.mask(`data:image/png;base64,${png}`), `data:image/png;base64,${png}`);
+  // And the real ones still are.
+  for (const secret of [
+    "AKIAABCDEFGHIJKLMNOP",
+    "sk-proj-AbC123AbC123AbC123AbC123",
+    "Bearer abcdef0123456789abcdef",
+    `ghp_${"a1".repeat(12)}`,
+  ]) {
+    assert.notEqual(mask.mask(`x ${secret} y`), `x ${secret} y`, secret);
+  }
+});
+
+test("a Vault value of 8 characters or more is masked inside other text; one of 6 or 7 only as a word of its own", () => {
+  const mask = createMasker();
+  mask.setKnown(["Passw0rd1", "hunter2"]);
+  for (const text of ["%3APassw0rd1", "xPassw0rd1y", "pw=Passw0rd1&x"])
+    assert.ok(!mask.mask(text).includes("Passw0rd1"), text);
+  assert.ok(mask.mask("it is hunter2!").indexOf("hunter2") === -1);
+  assert.equal(mask.mask("xhunter2!!"), "xhunter2!!", "the known limit for 6 and 7 characters");
+});
+
+test("a message the person wrote keeps its text on the socket; one another bot or a routine wrote is masked", () => {
+  const mask = masker();
+  const frame = JSON.stringify({
+    items: [
+      { type: "user_message", text: `my password is ${PASSWORD}`, creationSource: "client" },
+      { type: "user_message", text: `from a bot: ${PASSWORD}`, senderThreadId: "thread-b" },
+      { type: "user_message", text: `routine: ${PASSWORD}`, scheduledTaskId: "task-1" },
+      { type: "assistant_message", text: `it is ${PASSWORD}` },
+    ],
+  });
+  const out = JSON.parse(mask.maskJsonText(frame)).items;
+  assert.equal(
+    out[0].text,
+    `my password is ${PASSWORD}`,
+    "their own words reach 'Try again' and Copy as they wrote them",
+  );
+  for (const item of out.slice(1)) assert.ok(!item.text.includes(PASSWORD), item.text);
+  // The audit's walk has no exception.
+  assert.ok(!JSON.stringify(mask.maskValue({ type: "user_message", text: PASSWORD })).includes(PASSWORD));
 });

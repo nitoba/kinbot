@@ -193,7 +193,10 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   await settle();
   const t = text();
   assert.match(t, /Atlas runs in its own sandbox/);
-  assert.match(t, /It reaches only what's listed here/);
+  assert.match(t, /Its commands write only where listed here and can't read what's hidden/);
+  assert.match(t, /It can still read the rest of your files/);
+  assert.doesNotMatch(t, /reaches only|its own folder/i, "no promise of 'only'");
+  assert.match(t, /Reads: the rest of your files, except what's hidden/);
   assert.match(t, /~\/\.kinbot\/bots\/atlas/);
   assert.match(t, /~\/\.kinbot\/bots(?!\/)/);
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 3);
@@ -237,12 +240,30 @@ test("isolation off: 'Atlas runs as you' in amber with Turn on isolation, which 
   const card = host.querySelector(".kin-acc-card")!;
   assert.equal(card.getAttribute("data-tone"), "warn");
   assert.match(card.textContent, /Atlas runs as you/);
-  assert.match(card.textContent, /It can read your files and your other bots' folders/);
+  assert.match(card.textContent, /It can read and change what you can, your other bots' folders included/);
+  assert.match(
+    card.textContent,
+    /Turn on isolation to hide Kinbot's secrets from it and limit where its commands write/,
+  );
+  assert.doesNotMatch(card.textContent, /its own folder/);
+  assert.doesNotMatch(text(), /Reads: the rest of your files/, "off: it isn't a sandboxed read");
   assert.match(text(), /Everything you can open/);
   assert.match(text(), /Nothing is hidden while isolation is off/);
   await click(button("Turn on isolation"));
   assert.equal(useApp.getState().page, "settings");
   assert.equal(useApp.getState().settingsSection, "permissions");
+});
+
+test("isolation on but T3 not launching the sandbox yet: the hidden and read-only lists say they are not in force yet", async () => {
+  answers = [view({ isolation: { supported: true, enabled: true, active: false, error: null } })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /Isolation is on, but T3 isn't using it yet/);
+  assert.match(text(), /Hidden once T3 uses the sandbox: your keys/);
+  assert.match(text(), /Read-only once T3 uses the sandbox/);
+  assert.match(text(), /except what's to be hidden/);
+  assert.equal(host.querySelectorAll(".kin-acc-fold[data-pending]").length, 2);
+  assert.doesNotMatch(text(), /can't read what's hidden/);
 });
 
 test("a computer that can't isolate says so: macOS, and a Linux without bubblewrap", async () => {

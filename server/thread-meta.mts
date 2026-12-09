@@ -152,7 +152,9 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
 }
 
 /** Previews are recomputed only for threads whose `updatedAt` stamp moved. */
-export function createThreadPreviews({ projection, nameFor, roomThreads = async () => new Set(), concurrency = 4 }: {
+export function createThreadPreviews({ projection, nameFor, roomThreads = async () => new Set(), concurrency = 4, mask = (value) => value }: {
+  /** fork (#67): what a preview may say: a secret a bot printed comes out as a mark (`createMasker().maskValue`). The cache keeps the text as read, so a secret saved later is masked at once. */
+  mask?: <T>(value: T) => T;
   projection: (threadId: string) => Promise<ThreadProjection | null | undefined>;
   nameFor: () => Promise<NameFor>;
   /** fork: the room member threads (fork-room-preamble.mts `roomThreadIds`). */
@@ -177,7 +179,7 @@ export function createThreadPreviews({ projection, nameFor, roomThreads = async 
         await load(id, stamp).catch(() => {});
       }
     }));
-    return Object.fromEntries(entries.flatMap(([id, stamp]) => cache.get(id)?.stamp === stamp && cache.get(id)?.preview ? [[id, cache.get(id)!.preview!]] : []));
+    return mask(Object.fromEntries(entries.flatMap(([id, stamp]) => cache.get(id)?.stamp === stamp && cache.get(id)?.preview ? [[id, cache.get(id)!.preview!]] : [])));
   };
 }
 

@@ -630,6 +630,7 @@ const threadPreviews = createThreadPreviews({
     return (threadId) => names.get(threadId) ?? null;
   },
   roomThreads: async () => new Set(roomThreadIds(await rooms.list())), // fork
+  mask: masker.maskValue, // fork (#67)
 });
 
 function readIfExists(p: string): string | null {
@@ -2440,6 +2441,7 @@ async function releaseAdoptedWithLevel(slug: string) {
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
 const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
+  maskValue: masker.maskValue, // fork (#67): the Memory tab's files and notes
   appDir,
   listBots,
   getBot,

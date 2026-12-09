@@ -331,18 +331,6 @@ export async function writeBotWorktrees(plan: IsolationPlan, worktrees: Map<stri
   return lines;
 }
 
-/** fork (#116 review): what `writeBotWorktrees` wrote last (none: empty). */
-export async function readBotWorktrees(plan: IsolationPlan): Promise<Map<string, string>> {
-  const text = await fs.readFile(plan.botWorktrees, "utf8").catch(() => "");
-  const entries = text.split("\n").map((line) => line.split("\t"));
-  return new Map(
-    entries.filter(([worktree, bot]) => worktree && bot && path.isAbsolute(worktree) && path.isAbsolute(bot)) as [
-      string,
-      string,
-    ][],
-  );
-}
-
 /**
  * The usual browser profile folders: Kinbot's session cookie (and every other site's) is in them while the browser is
  * signed in. Native, Flatpak and Snap installs. Any other Chromium or Electron app in `~/.config` loses its cookies and
@@ -538,14 +526,25 @@ export function renderWrapper({
   // writes (`BOT_WORKTREES_NAME`), and, for one made since the gateway last looked, by its `.git` file pointing into
   // `<bots>/<bot>/.git/worktrees` (a hint only: the bot can rewrite that file, never the list).
   // Last, so these mounts go over the read-only ones of the same paths.
+  // fork (#116 review, round 3): T3's worktrees are read-only in a bot's session but for its own (`v`, found below), and the
+  // `.mcp.json` where it starts is locked again over that: a bot can't rewrite another worktree's `.git` to claim it as its own.
+  const worktreeLock = [
+    `[ -n "$v" ] && f="$PWD"/${quote(BOT_LOCKED_FILES[0]!)} && [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@";`,
+    ...c.botWorktreeRoots
+      .filter((root) => root !== c.botsRoot)
+      .map(
+        (root) =>
+          `p=$(readlink -f -- ${quote(root)}) && [ -d "$p" ] && { case "$v/" in "$p"/?*/) set -- --bind "$v" "$v" "$@" ;; esac; set -- --ro-bind "$p" "$p" "$@"; };`,
+      ),
+  ].join(" ");
   // `o` is the bot the session is (#101 review): its own files stay, its siblings' tool config and `.git` read as empty (`botFiles`).
   const inBot = [
     `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
-    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) k=1; o=$n ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
-    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; r=\${t#"$d"/}; o="$d/\${r%%/*}" ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
+    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) k=1; o=$n; v=$m ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
+    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; r=\${t#"$d"/}; o="$d/\${r%%/*}"; v=$g ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
   ].join("; ");
   const botOnly = [
-    `k=; o=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${c.botHideFiles.map((file) => `p=$(readlink -f -- ${quote(file)}) && [ -f "$p" ] && set -- --dev-bind /dev/null "$p" "$@";`).join(" ")} }; }`,
+    `k=; o=; v=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${c.botHideFiles.map((file) => `p=$(readlink -f -- ${quote(file)}) && [ -f "$p" ] && set -- --dev-bind /dev/null "$p" "$@";`).join(" ")} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -871,6 +870,10 @@ const gitDenied = (plan: IsolationPlan, botDir: string) => [
   // own included: Claude reads its `.mcp.json` itself). The wrapper hides the other bots' from Bash too.
   ...[...BOT_LOCKED_FILES, ...BOT_SECRET_FILES].map((name) => `Read(${ruleAbsolute(plan.botsRoot)}/*/${name})`),
   `Read(${ruleAbsolute(plan.botsRoot)}/*/.git/**)`,
+  // fork (#116 review, round 3): and a T3 worktree's `.git`, which a bot rewrote to claim a sibling's worktree or the owner's.
+  ...plan.botWorktreeRoots
+    .filter((root) => root !== plan.botsRoot)
+    .flatMap((root) => [`Edit(${ruleAbsolute(root)}/**/.git)`, `Edit(${ruleAbsolute(root)}/**/.git/**)`]),
 ];
 
 function hardening(options: HardeningOptions): { values: Record<string, unknown>; lists: Record<string, unknown[]> } {

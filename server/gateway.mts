@@ -42,6 +42,7 @@ import { createThreadLinkResolver } from "./thread-link.mts";
 import { createMachines, pairedRoutesFile, readRoutes, type Machine, type PeerLink } from "./machines.mts";
 import { createHandoffService } from "./handoff.mts";
 import { commitFiles, ensureBotGitRepo, untrackToolFiles } from "./bot-git.mts";
+import { useBotGitSandbox } from "./fork-git-sandbox.mts"; // fork (#116 review, round 3)
 import {
   activeEnvironmentOf, buildContextSnapshot, executeBotFailover, pickFailoverTarget, writeContextSnapshot,
 } from "./bot-placement.mts";
@@ -160,9 +161,8 @@ import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
 import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
-import { configHome, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, readBotWorktrees, syncClaudeHardening, writeBotWorktrees, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, writeBotWorktrees, type IsolationPaths } from "./fork-isolation.mts"; // fork
 import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, denyOwnerMemoryInSettings, hooksOffInSettings, ownerMemoryDirs, ownerToolShapes } from "./fork-owner-memory.mts"; // fork (#111, #116)
-import { worktreesOf } from "./fork-safe-git.mts"; // fork (#116 review)
 import { ownerToolShapesNow, writeMemoryOffFiles } from "./fork-owner-memory-files.mts"; // fork (#116)
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
@@ -326,6 +326,8 @@ const isolationPaths: IsolationPaths = {
 };
 // fork: while bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
+// fork (#116 review, round 3): with bots isolated, the gateway's git in a bot's repository runs in a sandbox of that bot's own.
+useBotGitSandbox({ isolated: () => isolationEnabled(dataRoot), bwrap: () => findBwrap() });
 /**
  * fork: what the wrapper hides must be there and be no link a bot could swap before a wrapped session starts: a file it
  * could make or swap (`.env`, `profiles.json`, the vault key before first use) would be read here as Kinbot's own.
@@ -1179,23 +1181,20 @@ async function keepOwnerMemoryOut(dir: string, settingsChanged: boolean) {
 
 /**
  * fork (#116 review): the git worktrees of the bots' repositories, for the isolation wrapper, which counts a session in one as a
- * bot's (`writeBotWorktrees`). From T3's threads (a worktree thread of a bot's project: T3's own record, which no bot writes) and
- * from each bot's `git worktree list` (through the hardened git: no hook or filter runs), where only a worktree whose own `.git`
- * points back at the bot's repository counts (`worktreesOf`). A worktree seen once stays listed while its folder is there, so a
- * bot that later rewrites its repository's records can't take one off; every entry, old ones too, must pass `botWorktreeAllowed`
- * (round 2: a bot had `$HOME` listed for good, which made every owner session a bot's).
+ * bot's (`writeBotWorktrees`). Only from T3's own record, which no bot writes: a worktree thread of a bot's project (round 3: not
+ * from the bot's `git worktree list` or a worktree's `.git`, which a bot can rewrite to claim a sibling's worktree or one of the
+ * owner's). Rebuilt whole each time, so an entry T3 no longer backs is dropped; when T3 doesn't answer, the last list stays. Every
+ * entry must pass `botWorktreeAllowed` (round 2: a bot had `$HOME` listed, which made every owner session a bot's).
  */
 let botWorktreesRun = Promise.resolve();
 function refreshBotWorktrees() {
   botWorktreesRun = botWorktreesRun.then(async () => {
     const plan = isolationPlan(isolationPaths);
-    // worktree → the bot's folder (#101 review: the wrapper keeps that bot's files and hides its siblings').
-    const known = await readBotWorktrees(plan);
     const bots = (await listBots()).filter((bot) => !bot.adopted);
-    for (const bot of bots) for (const worktree of await worktreesOf(bot.workspaceRoot).catch(() => [])) if (!known.has(worktree)) known.set(worktree, bot.workspaceRoot);
+    // worktree → the bot's folder (#101 review: the wrapper keeps that bot's files and hides its siblings').
     const projects = new Map(bots.filter((bot) => bot.projectId).map((bot) => [bot.projectId!, bot.workspaceRoot]));
-    const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out").catch(() => [])) as { projectId?: string | null; worktreePath?: string | null }[];
-    // T3's record wins over a repository's own (which the bot can write).
+    const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out")) as { projectId?: string | null; worktreePath?: string | null }[];
+    const known = new Map<string, string>();
     for (const thread of threads) if (thread.worktreePath && thread.projectId && projects.has(thread.projectId)) known.set(thread.worktreePath, projects.get(thread.projectId)!);
     await writeBotWorktrees(plan, new Map([...known].filter(([dir]) => existsSync(dir))));
   }).catch((error) => console.warn("[isolation] couldn't list the bots' worktrees:", error instanceof Error ? error.message : error));

@@ -49,7 +49,6 @@ import {
   ruleAbsolute,
   writeBotWorktrees,
   botWorktreeAllowed,
-  readBotWorktrees,
   WRAPPER_NAME,
   wrapperName,
   type IsolationPaths,
@@ -1438,6 +1437,33 @@ test(
       rmSync(gitFile, { recursive: true, force: true });
       writeFileSync(gitFile, original);
     }
+    // fork (#116 review, round 3): a bot's session can't rewrite another worktree's `.git` (a sibling's, or one of the owner's
+    // projects') to claim it: T3's worktrees are read-only there, its own worktree excepted.
+    writeFileSync(
+      l.fake,
+      `#!/bin/sh\nfor f in "$@"; do if printf x >> "$f" 2>/dev/null; then echo "$f=wrote"; else echo "$f=refused"; fi; done\n`,
+    );
+    const ownGit = path.join(ownTree, ".git");
+    const before = readFileSync(ownGit, "utf8");
+    const tries = [ownGit, path.join(botTree, "note.txt"), path.join(l.botDir, "note.txt")];
+    const write = (cwd: string) => {
+      const result = spawnSync(wrapper, tries, {
+        cwd,
+        env: { PATH: process.env.PATH!, HOME: l.paths.home },
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr);
+      return result.stdout;
+    };
+    for (const cwd of [l.botDir, botTree]) {
+      const said = write(cwd);
+      assert.match(said, new RegExp(`${ownGit}=refused`), `from ${cwd}`);
+      assert.match(said, new RegExp(`${path.join(l.botDir, "note.txt")}=wrote`), "its own folder stays writable");
+      if (cwd === botTree)
+        assert.match(said, new RegExp(`${path.join(botTree, "note.txt")}=wrote`), "and its own worktree");
+    }
+    assert.equal(readFileSync(ownGit, "utf8"), before);
+    assert.match(write(ownTree), new RegExp(`${ownGit}=wrote`), "the owner's own session still writes there");
   },
 );
 
@@ -1464,6 +1490,8 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
           (name) => `Read(${ruleAbsolute(l.paths.botsRoot)}/*/${name})`,
         ),
         `Read(${ruleAbsolute(l.paths.botsRoot)}/*/.git/**)`,
+        `Edit(${ruleAbsolute(path.join(l.paths.home, ".t3", "worktrees"))}/**/.git)`,
+        `Edit(${ruleAbsolute(path.join(l.paths.home, ".t3", "worktrees"))}/**/.git/**)`,
       ],
     },
   };
@@ -1598,17 +1626,19 @@ test("the worktree list takes only folders inside T3's worktrees or the bots' fo
   // A link inside T3's worktrees that leads to the home folder is the home folder.
   symlinkSync(l.paths.home, path.join(t3Worktrees, "kinbot", "sneaky"));
   assert.equal(botWorktreeAllowed(plan, path.join(t3Worktrees, "kinbot", "sneaky")), false);
-  // An older list that has the home folder on it loses it at the next write.
-  mkdirSync(path.dirname(plan.botWorktrees), { recursive: true });
+  // The list is written whole from T3's record each time (round 3): what isn't allowed never makes it, and a bot's folder
+  // outside the bots' folder neither.
   mkdirSync(l.botDir, { recursive: true });
   const bot = realpathSync(l.botDir);
-  writeFileSync(plan.botWorktrees, `${l.paths.home}\t${bot}\n${good}\t${bot}\n${good}2\t${l.paths.home}\n`);
-  const written = await writeBotWorktrees(plan, await readBotWorktrees(plan));
-  assert.deepEqual(
-    written,
-    [`${realpathSync(good)}\t${bot}`],
-    "and a bot's folder outside the bots' folder is dropped too",
+  const written = await writeBotWorktrees(
+    plan,
+    new Map([
+      [l.paths.home, bot],
+      [good, bot],
+      [`${good}2`, l.paths.home],
+    ]),
   );
+  assert.deepEqual(written, [`${realpathSync(good)}\t${bot}`]);
   assert.equal(readFileSync(plan.botWorktrees, "utf8"), `${realpathSync(good)}\t${bot}\n`);
 });
 

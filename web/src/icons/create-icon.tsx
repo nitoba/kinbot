@@ -21,6 +21,8 @@ export function createIcon(name: string, displayName: string, render: (id: strin
     ref,
   ) {
     const id = "ki" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+    // At 13 px and under the body would fill the icon into a blot, so it is drawn lighter.
+    const shell = typeof size === "number" && size <= 13 ? "kin-icon kin-icon-small" : "kin-icon";
     const labelled = Boolean(title || props["aria-label"] || props["aria-labelledby"]);
     return (
       <svg
@@ -34,7 +36,7 @@ export function createIcon(name: string, displayName: string, render: (id: strin
         role={labelled ? "img" : undefined}
         aria-hidden={labelled ? undefined : true}
         aria-labelledby={title && !props["aria-label"] ? `${id}-title` : undefined}
-        className={className ? `kin-icon ${className}` : "kin-icon"}
+        className={className ? `${shell} ${className}` : shell}
         data-icon={name}
         {...props}
       >

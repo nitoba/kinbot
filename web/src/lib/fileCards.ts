@@ -281,8 +281,11 @@ export function soloFileLinkParagraph(
   const href = typeof link.properties?.href === "string" ? link.properties.href : "";
   const path = href ? resolve(href) : null;
   if (!path) return null;
-  const text = (Array.isArray(link.children) ? link.children : [])
-    .map((child) => ((child as HastNode)?.type === "text" ? String((child as HastNode).value ?? "") : ""))
-    .join("");
+  // While a reply streams its words are in spans, so the text is read all the way down.
+  const textOf = (part: HastNode): string =>
+    part.type === "text"
+      ? String(part.value ?? "")
+      : (Array.isArray(part.children) ? part.children : []).map((child) => textOf(child as HastNode)).join("");
+  const text = textOf(link);
   return { href, path, text };
 }

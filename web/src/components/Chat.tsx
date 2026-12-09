@@ -12,7 +12,8 @@ import {
   type ComponentPropsWithoutRef,
 } from "react";
 import clsx from "clsx";
-import { defaultUrlTransform, type ExtraProps } from "react-markdown";
+import type { ExtraProps } from "streamdown";
+import { defaultUrlTransform } from "../lib/safeUrl";
 import {
   ArrowDownIcon,
   AudioLinesIcon,
@@ -74,7 +75,7 @@ import {
 } from "../lib/fileCards";
 import { FileCard as DocumentCard } from "./FileCard";
 import { MessageFileStack } from "./MessageFileStack";
-import { RichMarkdown } from "./RichMarkdown";
+import { RichMarkdown, textOfNode } from "./RichMarkdown";
 import { BoardItemChip } from "./BoardItemChip";
 import { parseItemLink } from "../lib/projects";
 import { ChatMessageActions } from "./ChatMessageActions";
@@ -116,9 +117,11 @@ import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
 import { parseThreadLink } from "../lib/botMessages";
-import { useLocalCalendar } from "../lib/messageTime";
+import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
 import { MemoryChips } from "./kinbot/MemoryChips";
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
+import { sameEntry } from "../lib/sameEntry";
+import { useStableCallback } from "../lib/useStableCallback";
 import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineReport } from "../lib/routineReports";
 import { threadMode } from "../lib/routines";
 import { getTriggerDisplayModelName } from "../lib/modelTraits";
@@ -349,6 +352,7 @@ export function Chat({
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
   const timeZone = useLocalCalendar();
+  const calendar = localCalendarKey();
   const entries = useMemo(
     () =>
       buildEntries(items, {
@@ -480,10 +484,11 @@ export function Chat({
   );
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
-  const reply = (text: string, itemId?: string, partial?: boolean) =>
+  const reply = useStableCallback((text: string, itemId?: string, partial?: boolean) =>
     chatDraft(bot, threadId).setReply(
       threadId && itemId ? { text, threadId, itemId, ...(partial ? { replyPart: true } : {}) } : text,
-    );
+    ),
+  );
   const [jumpTarget, setJumpTarget] = useState<string | null>(null);
   const [jumpStatus, setJumpStatus] = useState("");
   const jumpThread = useRef(threadId);
@@ -498,7 +503,7 @@ export function Chat({
     const timer = window.setTimeout(() => setJumpStatus(""), 1000);
     return () => window.clearTimeout(timer);
   }, [jumpStatus]);
-  const jumpToQuote = async (quote: ReplyQuote) => {
+  const jumpToQuote = useStableCallback(async (quote: ReplyQuote) => {
     if (typeof quote === "string" || quote.threadId !== threadId || !threadId) {
       setJumpStatus("Original message unavailable");
       return;
@@ -513,7 +518,7 @@ export function Chat({
       }
     }
     setJumpTarget(quote.itemId);
-  };
+  });
   useEffect(() => {
     if (!jumpTarget) return;
     const entry = entries.find((candidate) => candidate.id === jumpTarget);
@@ -539,7 +544,7 @@ export function Chat({
     setJumpTarget(null);
   }, [jumpTarget, entries, visibleEntries]);
   const citeTo = useRef<((quote: string) => void) | null>(null);
-  const cite = (quote: string) => citeTo.current?.(quote);
+  const cite = useStableCallback((quote: string) => citeTo.current?.(quote));
   const voiceObservation = useMemo(() => {
     const lastUser = entries.findLastIndex((e) => e.kind === "user");
     const replies = entries.slice(lastUser + 1).flatMap((e) => (e.kind === "bot" && e.text ? [e] : []));
@@ -722,6 +727,7 @@ export function Chat({
                   e === liveBrowser ? null : (
                     <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
                       <EntryView
+                        calendar={calendar}
                         entry={e}
                         prev={visibleEntries[i - 1]}
                         bot={bot}
@@ -784,6 +790,7 @@ export function Chat({
                 {liveBrowser && (
                   <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}>
                     <EntryView
+                      calendar={calendar}
                       entry={liveBrowser}
                       bot={bot}
                       identity={identity}
@@ -1021,19 +1028,8 @@ function duration(seconds: number) {
 }
 
 // `identity`, the face and name a bot message wears (BotTurn)
-function EntryView({
-  entry,
-  prev,
-  bot,
-  identity,
-  threadId,
-  onOpenFile,
-  onReply,
-  onCite,
-  onJump,
-  accent,
-  onAsk,
-}: {
+type EntryRowProps = {
+  /** The local day and time zone: the rows show dates and times. */ calendar: string;
   entry: Entry;
   prev?: Entry;
   bot: Bot;
@@ -1045,7 +1041,48 @@ function EntryView({
   onJump?: (quote: ReplyQuote) => void;
   accent: string;
   onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void>;
-}) {
+};
+
+const EntryView = memo(EntryViewRow, sameEntryRow);
+
+/** A row redraws only when its entry, its neighbour's kind (the spacing) or what it is given changes; a streamed chunk redraws one row. */
+function sameEntryRow(a: EntryRowProps, b: EntryRowProps) {
+  return (
+    a.calendar === b.calendar &&
+    sameEntry(a.entry, b.entry) &&
+    a.prev?.kind === b.prev?.kind &&
+    a.bot === b.bot &&
+    (a.identity === b.identity ||
+      (!!a.identity &&
+        !!b.identity &&
+        a.identity.shape === b.identity.shape &&
+        a.identity.color === b.identity.color &&
+        a.identity.avatarImage === b.identity.avatarImage &&
+        a.identity.name === b.identity.name)) &&
+    a.threadId === b.threadId &&
+    a.onOpenFile === b.onOpenFile &&
+    a.onReply === b.onReply &&
+    a.onCite === b.onCite &&
+    a.onJump === b.onJump &&
+    a.accent === b.accent &&
+    a.onAsk === b.onAsk
+  );
+}
+
+// `identity`, the face and name a bot message wears (BotTurn)
+function EntryViewRow({
+  entry,
+  prev,
+  bot,
+  identity,
+  threadId,
+  onOpenFile,
+  onReply,
+  onCite,
+  onJump,
+  accent,
+  onAsk,
+}: EntryRowProps) {
   const tight = prev && prev.kind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -1137,6 +1174,7 @@ function EntryView({
                 onReply={onReply}
                 onCite={onCite}
                 listen={entry.streaming ? undefined : (identity ?? bot).name}
+                streaming={entry.streaming}
               />
             )}
           </BotTurn>
@@ -1187,6 +1225,7 @@ export function BotBubble({
   onReply,
   onCite,
   listen,
+  streaming,
 }: {
   text: string;
   at?: string;
@@ -1196,6 +1235,7 @@ export function BotBubble({
   onReply?: (text: string, itemId?: string, partial?: boolean) => void;
   onCite?: (text: string) => void;
   /** (#75) The speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string;
+  /** The reply is still arriving: its last bubble fades words in and shows a caret. */ streaming?: boolean;
 }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
   const workspace = useContext(WorkspaceFileContext);
@@ -1235,7 +1275,7 @@ export function BotBubble({
                 key={i}
                 className="md bubble fade-up rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px] break-words"
               >
-                <MessageContent text={p} />
+                <MessageContent text={p} streaming={streaming && i === parts.length - 1} />
               </div>
             ))}
             <MessageFileStack text={text} />
@@ -1252,29 +1292,43 @@ export function BotBubble({
   );
 }
 
-const MessageContent = memo(function MessageContent({ text }: { text: string }) {
+// One object for every message, so a streaming chunk does not hand each block a new renderer map.
+const MESSAGE_COMPONENTS = { a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage };
+
+const MessageContent = memo(function MessageContent({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   const workspace = useContext(WorkspaceFileContext);
   const bots = useApp((s) => s.bots);
   // Bot polling replaces objects even when names have not changed. Markdown
   // parsing depends on those names, not on labels, run status or timestamps.
   const referencesKey = JSON.stringify(Object.values(bots).map((b) => ({ slug: b.slug, name: b.name })));
+  // Only a new workspace changes how links resolve; a new chunk of text must not look like a new rule.
+  const urlTransform = useMemo(
+    () => (url: string) =>
+      parseThreadLink(url) ||
+      url.startsWith("bot:") ||
+      (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath))
+        ? url
+        : defaultUrlTransform(url),
+    [workspace],
+  );
   return useMemo(
     () => (
       <RichMarkdown
+        streaming={streaming}
         bots={Object.values(bots).map((b) => ({ slug: b.slug, name: b.name }))}
-        components={{ a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage }}
-        urlTransform={(url) =>
-          parseThreadLink(url) ||
-          url.startsWith("bot:") ||
-          (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath))
-            ? url
-            : defaultUrlTransform(url)
-        }
+        components={MESSAGE_COMPONENTS}
+        urlTransform={urlTransform}
       >
         {text}
       </RichMarkdown>
     ),
-    [text, referencesKey, workspace],
+    [text, streaming, referencesKey, urlTransform],
   );
 });
 
@@ -1351,7 +1405,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
             }
           }}
         >
-          {typeof children === "string" && children.startsWith("t3-thread:") ? "Open thread" : children}
+          {textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}
           <MachineBadge environmentId={reference.environmentId} className="self-center" />
         </a>
       );
@@ -1367,7 +1421,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
         target="_blank"
         rel="noreferrer"
       >
-        {typeof children === "string" && children.startsWith("t3-thread:") ? "Open thread" : children}
+        {textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}
       </a>
     );
   }
@@ -1385,8 +1439,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   if (!href || (!/^(https?:|mailto:|tel:)/i.test(href) && !href.startsWith("//") && !href.startsWith("#")))
     return <>{children}</>;
   if (href && isExecutorUrl(href, executorUrl)) {
-    const label =
-      String(Array.isArray(children) ? children.join("") : (children ?? "")).replace(/^connect\s+/i, "") || "app";
+    const label = textOfNode(children).replace(/^connect\s+/i, "") || "app";
     return <ExecutorConnectCard url={href} name={label} />;
   }
   return (

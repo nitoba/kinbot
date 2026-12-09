@@ -1,6 +1,12 @@
 @import "tailwindcss";
 @import "tw-shimmer"; /* Kinbot's loading utilities (shimmer, shimmer-bg); see foundations.css */
 @import "./theme.css"; /* Kinbot's theme utilities (bg-fill-1, text-warn-text, …) */
+@import "./streaming.css"; /* a streaming message: fading words and the caret */
+
+/* Streamdown's wrapper and caret are Tailwind utilities in its bundle. Every element inside a message is drawn by
+ * Kinbot's own renderers (components/RichMarkdown.tsx) and `.md` below, so the shadcn tokens its default renderers use
+ * (--muted, --border, --sidebar, ...) are never read and need no mapping to ours. */
+@source "../node_modules/streamdown/dist/*.js";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -222,7 +228,9 @@ button {
   gap: 10px;
   min-width: 0;
 }
-.md > * {
+/* Streamdown wraps the message in one `display: contents` element (`.md-body`); its children are the blocks. */
+.md > *,
+.md > .md-body > * {
   margin-block: 0;
 }
 .md p {
@@ -299,7 +307,8 @@ button {
   line-height: 24px;
   letter-spacing: -0.008em;
 }
-.md > :first-child {
+.md > :first-child,
+.md > .md-body > :first-child {
   margin-top: 0;
 }
 .md code {

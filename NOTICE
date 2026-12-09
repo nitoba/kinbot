@@ -42,7 +42,7 @@ The launch film (web/public/welcome/img/film.mp4)
   Made with HyperFrames. Everything on screen is a real capture with sample data.
 
 Open source libraries
-  React, Zustand, react-markdown, remark-gfm, KaTeX, Mermaid, Shiki, DOMPurify, clsx,
+  React, Zustand, streamdown, remark-gfm, KaTeX, Mermaid, Shiki, DOMPurify, clsx,
   sharp, ws, linkedom, open-bot-avatar and Vite, each under its own license. See web/package.json and
   server/package.json.
 

@@ -56,6 +56,9 @@ export function useLocalCalendar() {
   return calendar.timeZone;
 }
 
+/** Changes when what a shown date or time reads as does: the day, the time zone or the locale. */
+export const localCalendarKey = () => `${timeZone} ${locale} ${new Date().toDateString()}`;
+
 /** The time of day in the browser's time zone and locale. */
 export const clockTime = (date: Date) => local.clock.format(date);
 

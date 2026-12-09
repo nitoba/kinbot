@@ -10,7 +10,7 @@ import { buildOnce, domWindow } from "./support.mts";
 import { installWorkers, loadWorkerHighlighter } from "./highlight-worker-fixture.mts";
 import { fileURLToPath } from "node:url";
 
-// Real ReactMarkdown, React DOM, Shiki and clipboard helper. A test-only module
+// Real Streamdown (static, with the app's plain tags), React DOM, Shiki and clipboard helper. A test-only module
 // gate controls when the actual highlighter settles, including rejected imports.
 // DOM identity/offset checks here do not stand in for real browser geometry.
 const channels = [];
@@ -62,7 +62,10 @@ const bundle = await buildOnce({
           return `
         export { createElement, act, StrictMode } from "react";
         export { createRoot } from "react-dom/client";
-        export { default as ReactMarkdown } from "react-markdown";
+        import { createElement as create } from "react";
+      import { Streamdown, defaultComponents } from "streamdown";
+      const plain = Object.fromEntries(Object.keys(defaultComponents).map((tag) => [tag, tag]));
+      export const Markdown = ({ children, components, remarkPlugins }) => create(Streamdown, { mode: "static", skipHtml: true, rehypePlugins: [], remarkPlugins, components: { ...plain, ...components } }, children);
         export { default as remarkGfm } from "remark-gfm";
         export { MarkdownCodeBlock } from ${JSON.stringify(src + "components/MarkdownCodeBlock.tsx")};`;
       },
@@ -86,7 +89,7 @@ const {
   act,
   createRoot,
   StrictMode,
-  ReactMarkdown,
+  Markdown,
   remarkGfm,
   MarkdownCodeBlock,
 } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
@@ -134,7 +137,7 @@ afterEach(async () => {
 });
 const render = (text, strict = false) =>
   act(async () => {
-    const markdown = h(ReactMarkdown, { components: { pre: MarkdownCodeBlock }, remarkPlugins: [remarkGfm] }, text);
+    const markdown = h(Markdown, { components: { pre: MarkdownCodeBlock }, remarkPlugins: [remarkGfm] }, text);
     root.render(strict ? h(StrictMode, null, markdown) : markdown);
   });
 const fence = (source, tag = "js") => `\`\`\`${tag}\n${source}\`\`\``;

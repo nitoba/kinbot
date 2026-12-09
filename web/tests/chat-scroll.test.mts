@@ -104,8 +104,8 @@ const bundle = await buildOnce({
       transform: (code, id) =>
         id.replaceAll("\\", "/").endsWith("/components/RichMarkdown.tsx")
           ? code.replace(
-              "export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {",
-              "export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;",
+              "export function RichMarkdown({ children, bots = [], components, urlTransform, streaming = false }: RichMarkdownProps) {",
+              "export function RichMarkdown({ children, bots = [], components, urlTransform, streaming = false }: RichMarkdownProps) { globalThis.markdownParses = (globalThis.markdownParses ?? 0) + 1;",
             )
           : undefined,
     },

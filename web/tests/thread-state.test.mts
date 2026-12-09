@@ -31,6 +31,7 @@ const {
   api,
   loadThreadFamily,
   loadOlderMessages,
+  flushTurnItems,
   watchThread,
   conversationStatus,
   botStatus,
@@ -248,6 +249,7 @@ test("a long thread opens bounded, resumes from its last sequence, and loads old
     sequence: 12,
     event: { type: "turn-item.updated", payload: item("newer", "live") },
   });
+  flushTurnItems(); // streamed items land on the next animation frame
   stop();
   stop = watchThread("root");
   assert.equal(

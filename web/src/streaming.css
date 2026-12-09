@@ -1,0 +1,32 @@
+/* A streaming message (components/RichMarkdown.tsx): new words fade in and a caret follows the last one.
+ * Motion rules: docs/design/DESIGN.md "Interface viva": 120-200 ms, ease-out, only `opacity`, and none with
+ * `prefers-reduced-motion`. The word fade is Streamdown's `[data-sd-animate]` (duration, delay and easing arrive in
+ * its inline custom properties); the keyframes come from its own sheet. */
+@import "streamdown/styles.css";
+
+@keyframes kin-caret {
+  50% {
+    opacity: 0;
+  }
+}
+
+/* The caret is Streamdown's `::after` on the last block (it is only on while the text streams). Quiet, so it never
+ * competes with the words. */
+.md-body[style*="--streamdown-caret"] > :last-child::after {
+  color: var(--fg-faint);
+  content: var(--streamdown-caret) / ""; /* a screen reader skips the caret */
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .md-body[style*="--streamdown-caret"] > :last-child::after {
+    animation: kin-caret 1.1s steps(1, end) infinite;
+  }
+}
+
+/* Reduced motion: the words appear as they arrive, with no fade, and the caret stays put. */
+@media (prefers-reduced-motion: reduce) {
+  [data-sd-animate],
+  [data-sd-animate-marker]::marker {
+    animation: none;
+  }
+}

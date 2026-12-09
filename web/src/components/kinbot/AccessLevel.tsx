@@ -33,7 +33,7 @@ import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
 import { Modal, Pill } from "../ui";
 import { AlwaysPopover, type AlwaysChoice } from "./AlwaysPopover";
-import { useRuleActions } from "./ApprovalRuleLine";
+import { useRuleActions } from "./ruleActions";
 import { BotRulesSection } from "./ApprovalRulesList";
 import { describeScope, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
 import { ModalFooter } from "./ModalFooter";
@@ -402,7 +402,7 @@ function AlwaysMenu({
       icon: <CheckIcon size={15} />,
       onSelect: () => void answer("accept"),
     },
-    ...(offer?.canAllow && !offer.blockedBy
+    ...(offer && !offer.blockedBy && offer.canAllow
       ? [
           {
             label: t("approval.always.allow", { bot: bot.name }),
@@ -412,7 +412,7 @@ function AlwaysMenu({
           } satisfies AlwaysChoice,
         ]
       : []),
-    ...(offer
+    ...(offer && !offer.blockedBy
       ? [
           {
             label: t("approval.always.never", { bot: bot.name }),
@@ -452,11 +452,11 @@ function AlwaysMenu({
         aria-haspopup="menu"
         aria-expanded={!!anchor}
         disabled={disabled || access.busy || rules.busy}
+        aria-label={t("approval.always.trigger", { bot: bot.name })}
         onClick={() => setAnchor(trigger.current?.getBoundingClientRect() ?? null)}
-        className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[13px] text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-12"
+        className="kin-state-btn rich-soft inline-flex h-9 items-center gap-1.5 rounded-[10px] px-3.5 text-[13px] font-medium hover:bg-hover disabled:opacity-50 max-sm:h-12 max-sm:w-full max-sm:justify-center max-sm:text-[15px]"
       >
-        {t("approval.always.trigger", { bot: bot.name })}{" "}
-        <ChevronDownIcon size={13} aria-hidden="true" className="text-muted" />
+        {t("approval.always")} <ChevronDownIcon size={13} aria-hidden="true" className="text-muted" />
       </button>
       {anchor && <AlwaysPopover choices={choices} anchor={anchor} onClose={() => setAnchor(null)} />}
       {access.dialog}

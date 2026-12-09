@@ -228,36 +228,60 @@ const pane = () => document.querySelector('section[aria-label="Selected request"
 const toast = () => String(mod.useApp.getState().toast ?? "");
 const row = () => document.querySelector('[data-bot="atlas"] [data-rule]')!;
 const decisions = (value: unknown) => mod.approvalOptions(value).map((option) => option.decision);
+const menuButton = () => pane().querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+const openMenu = async () => {
+  await env.click(menuButton());
+  return [...document.querySelectorAll<HTMLElement>('[data-always-menu] [role="menuitem"]')];
+};
+const choose = async (name: RegExp) => {
+  const items = await openMenu();
+  await env.click(items.find((item) => name.test(item.textContent!)));
+};
 const settle = () => env.mod.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
 
 // ---------- #62: the card ----------
 
-test("the card says what it would remember, for this bot, and offers Always allow and Never allow", async () => {
+test("the rules live only in the Always menu, for this bot, with the words of what they cover", async () => {
   setApp({ ls: shell("ls", atlas) }, { ls: data("ls", "ls ./build") });
   await mountPage([needs("ls", "Review the build", atlas, 1)]);
   await open("ls");
-  const line = pane().querySelector(".kin-rule-line")!;
-  assert.ok(line, "the rule line is on the card");
-  assert.match(line.textContent!, /Remember for Atlas:\s*commands that start with `ls`/);
-  assert.ok(env.buttonNamed(/^\s*Always allow/, line));
-  assert.ok(env.buttonNamed(/^\s*Never allow/, line));
+  assert.equal(pane().querySelector(".kin-rule-line"), null, "no line of its own on the card");
+  assert.doesNotMatch(pane().textContent!, /Remember for Atlas/);
+  const items = (await openMenu()).map((item) => item.textContent!);
+  assert.match(items.find((text) => text.startsWith("Always allow for Atlas"))!, /Covers commands that start with `ls`/);
+  assert.match(
+    items.find((text) => text.startsWith("Never allow for Atlas"))!,
+    /Declines commands that start with `ls`, even in Full access/,
+  );
 });
 
-test("a chained command can be blocked but not allowed: Always allow is not offered for it", async () => {
+test("a chained command can be blocked but not allowed: Always allow is not in the menu for it", async () => {
   setApp({ prod: shell("prod", atlas) }, { prod: data("prod", "git revert a3f9c21 && deploy --hot prod") });
   await mountPage([needs("prod", "Production server", atlas, 1)]);
   await open("prod");
-  const line = pane().querySelector(".kin-rule-line")!;
-  assert.match(line.textContent!, /commands that start with `git revert`/);
-  assert.ok(!env.buttonNamed(/^\s*Always allow/, line), "one rule can't name a line that does two things");
-  assert.ok(env.buttonNamed(/^\s*Never allow/, line));
+  const items = (await openMenu()).map((item) => item.textContent!);
+  assert.ok(!items.some((text) => text.startsWith("Always allow")), "one rule can't name a line that does two things");
+  assert.match(
+    items.find((text) => text.startsWith("Never allow for Atlas"))!,
+    /commands that start with `git revert`/,
+  );
+});
+
+test("a request a Never rule already covers offers neither rule again", async () => {
+  await ruleStore.add("atlas", "never", { type: "command", prefix: "rm -rf" });
+  mod.useApprovalRules.setState({ rules: { atlas: await ruleStore.get("atlas") }, loaded: true });
+  setApp({ ls: shell("ls", atlas) }, { ls: data("ls", "rm -rf ./tmp-old") });
+  await mountPage([needs("ls", "Clean up", atlas, 1)]);
+  await open("ls");
+  const items = (await openMenu()).map((item) => item.textContent!);
+  assert.ok(!items.some((text) => /^(Always|Never) allow/.test(text)), "the menu has no rule to add");
 });
 
 test("Never allow declines this request first, then saves the rule on the gateway", async () => {
   setApp({ ls: shell("ls", atlas) }, { ls: data("ls", "rm -rf ./tmp-old") });
   await mountPage([needs("ls", "Clean up", atlas, 1)]);
   await open("ls");
-  await env.click(env.buttonNamed(/^\s*Never allow/, pane().querySelector(".kin-rule-line")!));
+  await choose(/^Never allow/);
   await settle();
   const respond = dispatched.find((command) => command.type === "runtime-request.respond");
   assert.equal(respond?.decision, "decline");
@@ -283,7 +307,7 @@ test("Always allow accepts this request, then saves the rule with the scope the 
   setApp({ ls: shell("ls", atlas) }, { ls: data("ls", "git status -s") });
   await mountPage([needs("ls", "Check the tree", atlas, 1)]);
   await open("ls");
-  await env.click(env.buttonNamed(/^\s*Always allow/, pane().querySelector(".kin-rule-line")!));
+  await choose(/^Always allow/);
   await settle();
   assert.equal(dispatched.find((command) => command.type === "runtime-request.respond")?.decision, "accept");
   assert.deepEqual(await ruleStore.get("atlas").then((rules) => rules.map((rule) => [rule.effect, rule.scope])), [
@@ -296,8 +320,7 @@ test("the Always menu has Always allow and Never allow, with their scope, at Ful
   setApp({ rm: shell("rm", full) }, { rm: data("rm", "git status") });
   await mountPage([needs("rm", "Check", full, 1)]);
   await open("rm");
-  await env.click(env.buttonNamed(/^Always for Full/));
-  const items = [...document.querySelectorAll('[data-always-menu] [role="menuitem"]')].map((item) => item.textContent!);
+  const items = (await openMenu()).map((item) => item.textContent!);
   assert.match(
     items.find((text) => text.startsWith("Always allow for Full"))!,
     /Covers commands that start with `git status`/,
@@ -322,12 +345,14 @@ test("what the gateway answered with a Never rule is on the card, in words, and 
       entry: { kind: "approval", item: resolved.items["ls-item"], request: resolved.requests["ls-request"] },
     }),
   );
+  // The receipt says it in its title; the reason is one click away.
+  await env.click(document.querySelector("section[data-state='resolved'] button[aria-expanded]"));
   const note = document.querySelector("[data-rule-note]")!;
   assert.match(
     note.textContent!,
     /Blocked by your Never rule: commands that start with `rm -rf`\. Atlas was told no, even in Full access\./,
   );
-  assert.match(document.querySelector("section[data-state='resolved']")!.textContent!, /Blocked by Never/);
+  assert.match(document.querySelector("section[data-state='resolved']")!.textContent!, /Blocked by your Never rule/);
 });
 
 // ---------- #62: Settings ----------
@@ -446,7 +471,7 @@ test("answering with Never allow when the rule can't be made active says so in w
   setApp({ ls: shell("ls", atlas) }, { ls: data("ls", "rm -rf ./tmp-old") });
   await mountPage([needs("ls", "Clean up", atlas, 1)]);
   await open("ls");
-  await env.click(env.buttonNamed(/^\s*Never allow/, pane().querySelector(".kin-rule-line")!));
+  await choose(/^Never allow/);
   await settle();
   assert.equal(dispatched.find((command) => command.type === "runtime-request.respond")?.decision, "decline");
   assert.match(toast(), /Answered\. The rule is saved but not active yet\./);

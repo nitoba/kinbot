@@ -308,7 +308,8 @@ test("the detail has the context, the bot's last message, the amber approval car
   const card = pane.querySelector(".kin-approval");
   assert.ok(card && card.getAttribute("data-state") === "pending");
   const approve = env.buttonNamed(/^Approve and run/, card!);
-  assert.ok(approve!.className.includes("bg-warn"), "amber");
+  assert.ok(approve!.className.includes("rich-primary"), "the one main button");
+  assert.equal(card!.getAttribute("data-tone"), "warn", "in amber");
   assert.ok(approve!.querySelector(".kin-approval-key")?.textContent === "↵", "the key is on the button");
   assert.ok(pane.querySelector('textarea[aria-label="Reply to Atlas instead"]'), "the reply box");
   assert.equal(pane.querySelector("button[aria-label='Next']")?.hasAttribute("disabled"), false);
@@ -621,7 +622,7 @@ test("the detail column is 720 wide and the approval card fills it", async () =>
 test("the Always menu has two-line choices with icons: allow once, then full access in amber", async () => {
   await mountPage();
   await env.click(document.getElementById("needs-prod"));
-  await env.click(env.buttonNamed(/^Always for Atlas/));
+  await env.click(document.querySelector('button[aria-haspopup="menu"]'));
   const menu = document.querySelector('[data-always-menu][role="menu"]')!;
   assert.ok(menu, "the menu opens");
   const items = [...menu.querySelectorAll('[role="menuitem"]')];
@@ -647,7 +648,7 @@ test("on a phone the approval's decisions sit in a bar at the bottom, Approve fi
   assert.ok(approve, "in the bar");
   assert.ok(approve!.querySelector("svg[data-icon=check]"), "with the check");
   assert.ok(
-    env.buttonNamed(/^Decline/, bar) && env.buttonNamed(/^Always for Atlas/, bar),
+    env.buttonNamed(/^Decline/, bar) && bar.querySelector('button[aria-haspopup="menu"]'),
     "Decline and Always beside each other",
   );
   assert.ok(pane.querySelector("p[aria-label$='last message']"), "the message is plain text, with no face column");

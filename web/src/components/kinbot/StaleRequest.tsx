@@ -6,6 +6,8 @@ import { ClockIcon } from "../../icons";
 import { dismissFailure } from "../../lib/kinbot/needsDismissedSync";
 import { staleWords, type StaleKind } from "../../lib/kinbot/staleRequests";
 import { toast } from "../../store";
+import { Pill } from "../ui";
+import { Strip } from "./Strip";
 
 export function StaleRequest({
   kind,
@@ -22,21 +24,25 @@ export function StaleRequest({
   at: string | undefined;
 }) {
   return (
-    <div
+    <Strip
       data-stale={kind}
-      className="kin-stale flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line bg-fill-1 px-3.5 py-2 text-[12.5px] text-muted"
+      className="kin-stale"
+      tone="muted"
+      role="status"
+      icon={<ClockIcon size={14} />}
+      action={
+        at && (
+          <Pill
+            variant="soft"
+            className="rich-outline shrink-0"
+            onClick={() => void dismissFailure(threadId, at).then((ok) => ok || toast(t("needs.dismissFailed")))}
+          >
+            {t("needs.dismiss")}
+          </Pill>
+        )
+      }
     >
-      <ClockIcon size={14} aria-hidden="true" className="shrink-0" />
-      <span className="min-w-0 flex-1 basis-56">{staleWords(kind, botName, waitedMs)}</span>
-      {at && (
-        <button
-          type="button"
-          onClick={() => void dismissFailure(threadId, at).then((ok) => ok || toast(t("needs.dismissFailed")))}
-          className="kin-state-btn inline-flex min-h-8 items-center rounded-lg border border-line-strong bg-card px-3 font-medium text-fg hover:bg-hover max-sm:min-h-11"
-        >
-          {t("needs.dismiss")}
-        </button>
-      )}
-    </div>
+      {staleWords(kind, botName, waitedMs)}
+    </Strip>
   );
 }

@@ -30,6 +30,7 @@ for (const key of [
   "localStorage",
   "requestAnimationFrame",
   "cancelAnimationFrame",
+  "IntersectionObserver",
 ]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }

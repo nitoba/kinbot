@@ -479,10 +479,12 @@ test("an approval waits in amber, names the bot and the command, and its buttons
   assert.equal(card.getAttribute("data-state"), "pending");
   assert.ok(card.textContent!.includes("Atlas wants to run a command"));
   assert.ok(card.textContent!.includes("Reverts only the pool line."));
-  assert.ok(card.querySelector(".kin-approval-command")!.textContent!.includes("$ git revert a3f9c21"));
+  assert.ok(card.querySelector(".kin-approval-command")!.textContent!.includes("git revert a3f9c21"));
   const approve = env.buttonNamed("Approve and run", card);
   assert.ok(approve, "the main button reads Approve and run");
-  assert.ok(approve.className.includes("bg-warn"), "amber");
+  assert.equal(approve.getAttribute("data-role"), "yes");
+  assert.ok(approve.className.includes("rich-primary"), "the card's one main button, in the card's amber");
+  assert.equal(card.getAttribute("data-tone") ?? card.closest("[data-tone]")?.getAttribute("data-tone"), "warn");
   assert.ok(approve.className.includes("max-sm:h-12"), "48 px on a phone");
   assert.ok(env.buttonNamed("Decline", card)!.className.includes("max-sm:h-12"), "so is the other");
   await env.click(approve);

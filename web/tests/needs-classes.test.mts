@@ -238,12 +238,11 @@ const frame = (props: Record<string, unknown> = {}) =>
     reason: undefined,
     command: "git status",
     pending: true,
-    statusLabel: "Waiting for you",
+    outcome: "approved",
     options: approvalOptions(undefined),
     disabled: false,
     onAct: async () => true,
     always: h("span", { "data-always": "" }),
-    feedback: null,
     ...props,
   });
 
@@ -426,7 +425,7 @@ test("class 6 (Agentes Chat #414): a request never expires or goes stale without
   await act(async () => root.unmount());
   root = createRoot(host);
   await render(approvalItem({ status: "expired" }), requestOf({ status: "expired" }));
-  assert.match(document.body.textContent ?? "", /Expired/);
+  assert.match(document.body.textContent ?? "", /Request expired/, "a receipt that says it expired");
   assert.equal(buttons().length, 0);
 });
 
@@ -451,8 +450,10 @@ test("class 7 (Agentes Chat #198): an elicitation that is declined still has a c
   );
   const card = document.querySelector("section[data-state='resolved']");
   assert.ok(card, "the card is still drawn");
-  assert.match(card!.textContent ?? "", /Blocked by Never/);
-  assert.match(card!.textContent ?? "", /Blocked by your Never rule/);
+  assert.match(card!.textContent ?? "", /Blocked by your Never rule/, "the receipt says so");
+  // The reason is one click away.
+  await act(async () => card!.querySelector<HTMLButtonElement>("button[aria-expanded]")!.click());
+  assert.match(card!.querySelector("[data-rule-note]")?.textContent ?? "", /Atlas was told no, even in Full access/);
   assert.equal(buttons().length, 0);
 });
 

@@ -16,6 +16,7 @@ import { test } from "node:test";
 import {
   convertUnit,
   considerRename,
+  installedSpec,
   legacyServiceFiles,
   legacyServiceText,
   readRenameState,
@@ -398,4 +399,25 @@ test("uninstall takes a Threebot-named service away too, and leaves the owner's 
     "[Unit]\nRequires=threebot.service\n",
   );
   assert.deepEqual(legacyServiceFiles("linux", w.home, env(w))?.extra, [path.join(w.unitDir, "threebot.service.d")]);
+});
+
+test("the service to ask about is the new one, or the old one while the move hasn't happened", () => {
+  const w = world();
+  const previous = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = w.config;
+  try {
+    const spec = serviceSpec({ cli: "/x/cli.mjs", home: w.home, runtime: "bun", bin: "/b/bun" });
+    assert.equal(installedSpec(spec, { platform: "linux" }).unit, "kinbot.service", "nothing installed: the new name");
+    install(w);
+    assert.equal(
+      installedSpec(spec, { platform: "linux" }).unit,
+      "threebot.service",
+      "only the old unit is there: that one",
+    );
+    writeFileSync(path.join(w.unitDir, "kinbot.service"), "[Unit]\n");
+    assert.equal(installedSpec(spec, { platform: "linux" }).unit, "kinbot.service");
+  } finally {
+    if (previous === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = previous;
+  }
 });

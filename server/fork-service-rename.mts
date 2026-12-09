@@ -49,6 +49,7 @@ import type { run } from "./release.mts";
 import {
   installService,
   LAUNCHD_LABEL,
+  serviceInstalled,
   type ServiceSpec,
   serviceSpec,
   stopWindowsGateway,
@@ -431,4 +432,17 @@ export async function retireLegacyService({
   }
   for (const file of [files.file, ...(platform === "win32" ? files.extra : [])]) rmSync(file, { force: true });
   if (platform === "linux") await exec(binary("systemctl"), ["--user", "daemon-reload"]).catch(() => {});
+}
+
+/**
+ * The service to ask about and to restart: the one under the new name, or, while the move to it hasn't happened (or fell back),
+ * the one under the old name, so `kinbot status`, an update and Health still find the service that is running.
+ */
+export function installedSpec(
+  spec: ServiceSpec,
+  { platform = process.platform, env = process.env }: { platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
+): ServiceSpec {
+  if (platform === "win32" || serviceInstalled(spec, platform) || legacyServiceText(platform, spec.home, env) === null)
+    return spec;
+  return { ...spec, unit: LEGACY_SYSTEMD_UNIT, label: LEGACY_LAUNCHD_LABEL };
 }

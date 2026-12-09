@@ -6,8 +6,8 @@ import { parseEnv } from "./fork-env.mts"; // fork
 import { startHome } from "./fork-home-start.mts"; // fork
 import { legacyHomeLinkOf } from "./fork-home-migration.mts"; // fork
 import { adoptMoreLegacyEnv } from "./fork-legacy-env.mts"; // fork
-import { DB_FILE, LEGACY_LAUNCHD_LABEL, LEGACY_SYSTEMD_UNIT, usesLegacyLayout } from "./fork-legacy.mts"; // fork
-import { considerRename, legacyHomeOf, legacyServiceText, renameService, retireLegacyService } from "./fork-service-rename.mts"; // fork
+import { DB_FILE, usesLegacyLayout } from "./fork-legacy.mts"; // fork
+import { considerRename, installedSpec, legacyHomeOf, legacyServiceText, renameService, retireLegacyService } from "./fork-service-rename.mts"; // fork
 import { resolveHome } from "./fork-legacy.mts"; // fork
 import { databaseFile, restoreLegacyDatabase } from "./fork-db-migration.mts"; // fork
 import { existsSync, readFileSync } from "node:fs";
@@ -172,13 +172,7 @@ const accessStore = async ({ read = false } = {}) => {
 function serviceCli() {
   return installedRuntime() ? path.join(runtimePaths(home).current, "server", "cli.mjs") : path.join(here, "cli.mjs");
 }
-const spec = () => { // fork: only looks the service up, so it never needs a runtime other than the one running
-  const current = serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime() });
-  // A service that still has its Threebot name (the rename waits for the gateway to listen) is the one to restart and to ask about.
-  return process.platform !== "win32" && !serviceInstalled(current) && legacyServiceText(process.platform, home) !== null
-    ? serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime(), unit: LEGACY_SYSTEMD_UNIT, label: LEGACY_LAUNCHD_LABEL })
-    : current;
-};
+const spec = () => installedSpec(serviceSpec({ cli: serviceCli(), home, runtime: currentRuntime() })); // fork: only looks the service up, so it never needs a runtime other than the one running; a service still under its Threebot name is the one to ask about
 /** The runtime asked for by --runtime, then KINBOT_RUNTIME; undefined when neither is. Refuses an unknown or empty one. */ // fork
 const askedRuntime = () => requestedRuntime("runtime" in flags ? (flags.runtime ?? true) : undefined); // fork
 /** The runtime the installed service runs, so a reinstall without --runtime keeps it. */ // fork

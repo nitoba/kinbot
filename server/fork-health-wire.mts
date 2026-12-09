@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { limitsFrom, type HealthCheck } from "../shared/fork-health.mts";
 import { binary } from "./fork-binaries.mts";
 import { databaseFile } from "./fork-db-migration.mts";
+import { installedSpec } from "./fork-service-rename.mts";
 import { createDataWatch } from "./fork-data-watch.mts";
 import {
   addressChecks,
@@ -119,7 +120,7 @@ export function createGatewayHealth({
   installed?: () => boolean;
 }) {
   // Only its label, unit and home are read: the file's place and the service manager's name for it.
-  const spec = serviceSpec({ cli: "", home: dataRoot, bin: process.execPath, platform });
+  const spec = installedSpec(serviceSpec({ cli: "", home: dataRoot, bin: process.execPath, platform }), { platform }); // fork: a service still under its Threebot name is the one to ask about
   const managed = () => env.KINBOT_SERVICE === "1";
   const installed = installedOverride ?? (() => serviceInstalled(spec, platform));
   const fileOfService = () => (unitFile === undefined ? serviceFile(spec, platform) : unitFile);

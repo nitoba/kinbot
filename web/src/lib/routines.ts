@@ -1,5 +1,6 @@
 import { environmentT3, uuid } from "./t3";
 import { tagTask } from "./remoteTasks";
+import { pinRoutineModel } from "./fork/routineModels"; // fork (#71)
 import { useApp } from "../store";
 import type { Bot, ModelSelection, ProjectShell, ScheduledTask, ThreadShell } from "./types";
 import { RUN_STATES, type DotState } from "../../../shared/fork-routine-run-state.mts"; // fork: the five states
@@ -114,6 +115,11 @@ export function chatModelSelection(bot: Bot): ModelSelection | null {
  * only needs its stored selection. Returns null when the pick matches the chat and nothing moved.
  */
 export async function setRoutineModel(task: ScheduledTask, bot: Bot, selection: ModelSelection): Promise<RoutineTask | null> {
+  const saved = await applyRoutineModel(task, bot, selection);
+  await pinRoutineModel(task.id, selection); // fork (#71): T3 keeps a routine's own model only for a new-thread routine; the gateway keeps the rest
+  return saved;
+}
+async function applyRoutineModel(task: ScheduledTask, bot: Bot, selection: ModelSelection): Promise<RoutineTask | null> {
   const existing = parseRoutineTask(task);
   // The routine's conversation lives on the machine whose T3 owns the routine.
   const client = environmentT3(task.environmentId);

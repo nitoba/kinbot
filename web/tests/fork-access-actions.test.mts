@@ -189,6 +189,29 @@ test("a new chat is made by the gateway alone, then opened; this page writes no 
   assert.equal(useApp.getState().selectedThreadId, "new-chat");
 });
 
+test("a new chat asks for the bot's default model and effort, not the model its main chat is using now (#71)", async () => {
+  const idle = { instanceId: "p", model: "idle" };
+  const deep = { instanceId: "p", model: "deep", options: [{ id: "effort", value: "high" }] };
+  const big = { instanceId: "p", model: "big" };
+  useApp.setState((state) => ({
+    projects: { ...state.projects, "p-atlas": { id: "p-atlas", defaultModelSelection: deep } },
+    threads: { ...state.threads, main: { id: "main", projectId: "p-atlas", modelSelection: big } },
+  }));
+  await createChat(atlas);
+  assert.deepEqual(
+    (gatewayBodies.at(-1) as { modelSelection: unknown }).modelSelection,
+    deep,
+    "the bot's default, with its effort",
+  );
+  useApp.setState((state) => ({ projects: { ...state.projects, "p-atlas": { id: "p-atlas" } } }));
+  await createChat({ ...atlas, model: idle });
+  assert.deepEqual(
+    (gatewayBodies.at(-1) as { modelSelection: unknown }).modelSelection,
+    idle,
+    "without a project default, what the bot was made with",
+  );
+});
+
 test("a chat the gateway couldn't create is not opened, and the failure is the one the gateway gave", async () => {
   gateway = { status: 502, body: { error: "T3 did not answer thread.create in 15000 ms" } };
   await assert.rejects(createChat(atlas), /T3 did not answer thread.create/);

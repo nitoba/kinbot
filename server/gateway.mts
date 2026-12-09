@@ -1,27 +1,50 @@
 // Serves the Kinbot app, authenticates its clients, and connects Bots to their T3 environments.
-import { isPortBusy, portBusyMessage } from "./fork-port-busy.mts"; // fork
+import { isPortBusy, portBusyMessage } from "./port-busy.mts";
 import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
-import { createRemoteAdoptedData } from "./fork-remote-adoption.mts"; // fork (#89)
-import { exportedRoutines, importRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
-import { listScheduledTasks } from "./memory-tidy.mts"; // fork
-import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
+import { createRemoteAdoptedData } from "./remote-adoption.mts";
+import { exportedRoutines, importRoutines } from "./bot-archive-routines.mts"; // a Bot's routines travel in its ZIP
+import { listScheduledTasks } from "./memory-tidy.mts";
+import {
+  createCloudTranscription,
+  LIVE_CONNECT_MS,
+  MAX_AUDIO_BYTES,
+  MAX_LIVE_FRAME_BYTES,
+  relayLiveDictation,
+} from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
-import { inspect } from "node:util"; // fork (#67)
+import { inspect } from "node:util";
 import { promises as fs, existsSync, readFileSync, realpathSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
 import { renderAgentsMd, mergeManaged, type TemplateSettings } from "./bot-template.mts";
-import { listMemoryNotes, readMemoryNote, memorySignature, readMemoryFiles, readSnapshot, saveMemoryFile, type MemorySnapshot } from "./memory.mts";
+import {
+  listMemoryNotes,
+  readMemoryNote,
+  memorySignature,
+  readMemoryFiles,
+  readSnapshot,
+  saveMemoryFile,
+  type MemorySnapshot,
+} from "./memory.mts";
 import { memoryTidyPrompt, setMemoryTidy, type MemoryTidyFrequency } from "./memory-tidy.mts";
-import { ADOPTED_INSTRUCTIONS, instructionTextError, readAdoptedInstructions, readInstructions, readTextIfExists, sanitizeInstructions, saveInstructions, type InstructionsTarget } from "./instructions.mts";
+import {
+  ADOPTED_INSTRUCTIONS,
+  instructionTextError,
+  readAdoptedInstructions,
+  readInstructions,
+  readTextIfExists,
+  sanitizeInstructions,
+  saveInstructions,
+  type InstructionsTarget,
+} from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
 import { tokenForBot, tokenMatches } from "./bot-token.mts";
@@ -32,11 +55,30 @@ import { createBotEnvironments } from "./bot-environments.mts";
 import { archivedBotIdentities } from "./bot-identities.mts";
 import { createMainBotRegistry, type Bot, type BotPatch } from "./main-bot.mts";
 import { createBotMap, readBotMapThread } from "./bot-map.mts";
-import { withRoomThreads } from "./fork-bot-talk.mts"; // fork: the Bot map knows a Bot's room threads
+import { withRoomThreads } from "./bot-talk.mts"; // The Bot map knows a Bot's room threads
 import {
-  BRIDGE_CONFIG, CLAUDE_FILE, CODEX_FILE, CONFIG_FILES, LOCAL_ENVIRONMENT, archiveAdoptedData, createAdoptedData, excludePatterns, gitRepo, mergeJsonFile, planAdoption,
-  projectAgentsMd, readAdopted, registerAdopted, samePath, undoAdoptionFiles, unregisterAdopted, updateAdopted, withProjectAgents,
-  writeExcludeBlock, type AdoptedBot, type AdoptedFile,
+  BRIDGE_CONFIG,
+  CLAUDE_FILE,
+  CODEX_FILE,
+  CONFIG_FILES,
+  LOCAL_ENVIRONMENT,
+  archiveAdoptedData,
+  createAdoptedData,
+  excludePatterns,
+  gitRepo,
+  mergeJsonFile,
+  planAdoption,
+  projectAgentsMd,
+  readAdopted,
+  registerAdopted,
+  samePath,
+  undoAdoptionFiles,
+  unregisterAdopted,
+  updateAdopted,
+  withProjectAgents,
+  writeExcludeBlock,
+  type AdoptedBot,
+  type AdoptedFile,
 } from "./adopted-bots.mts";
 import { createHash } from "node:crypto";
 import { createEnvironmentRouter, environmentPath } from "./environment-routes.mts";
@@ -45,51 +87,80 @@ import { createThreadLinkResolver } from "./thread-link.mts";
 import { createMachines, pairedRoutesFile, readRoutes, type Machine, type PeerLink } from "./machines.mts";
 import { createHandoffService } from "./handoff.mts";
 import { commitFiles, ensureBotGitRepo, untrackToolFiles } from "./bot-git.mts";
-import { useBotGitSandbox } from "./fork-git-sandbox.mts"; // fork (#116 review, round 3)
+import { useBotGitSandbox } from "./git-sandbox.mts";
 import {
-  activeEnvironmentOf, buildContextSnapshot, executeBotFailover, pickFailoverTarget, writeContextSnapshot,
+  activeEnvironmentOf,
+  buildContextSnapshot,
+  executeBotFailover,
+  pickFailoverTarget,
+  writeContextSnapshot,
 } from "./bot-placement.mts";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
 import {
-  adoptRemoteProject, createRemoteBotOnEnvironment, listRemoteAdoptableProjects, remotePlacementPatch, takenProjects,
+  adoptRemoteProject,
+  createRemoteBotOnEnvironment,
+  listRemoteAdoptableProjects,
+  remotePlacementPatch,
+  takenProjects,
 } from "./remote-bots.mts";
 import { clearBotMcpViaT3, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
 import { createOutageAlerts } from "./machine-alerts.mts";
-import { createAlertConnect, createAlertPost } from "./fork-alert-post.mts"; // fork
+import { createAlertConnect, createAlertPost } from "./alert-post.mts";
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
-import { createVault, loadOrCreateKey } from "./vault.mts"; // fork: loadOrCreateKey
+import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
-import { createExecutorProxy } from "./fork-executor-proxy.mts"; // fork (#101)
+import { createExecutorProxy } from "./executor-proxy.mts";
 import { T3Client } from "./t3rpc.mts";
-import { executorConfiguration, executorMcpDefinition, publicExecutorConfiguration, type ExecutorProfile } from "./executor-config.mts";
+import {
+  executorConfiguration,
+  executorMcpDefinition,
+  publicExecutorConfiguration,
+  type ExecutorProfile,
+} from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
-import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
-import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
-import { createRouterStore } from "./fork-router-config.mts"; // fork (#125)
-import { createRoomRouter } from "./fork-room-router.mts"; // fork (#125)
-import { createRouterRoutes } from "./fork-router-routes.mts"; // fork (#125)
-import { createVoiceService } from "./fork-voice-service.mts"; // fork (#75)
-import { createVoiceRoutes } from "./fork-voice-routes.mts"; // fork (#75)
-import { createStdioSource, effectiveStdio, planStdio, renderCodexToml, stdioInToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
-import { createConnectorBotsRoutes, createConnectorBotsStore } from "./fork-connector-bots.mts"; // fork
+import { createExecutorSetupRoutes } from "./executor-connect.mts";
+import { createSavedExecutorStore, executorConfigurationWith } from "./executor-saved.mts";
+import { createRouterStore } from "./router-config.mts";
+import { createRoomRouter } from "./room-router.mts";
+import { createRouterRoutes } from "./router-routes.mts";
+import { createVoiceService } from "./voice-service.mts";
+import { createVoiceRoutes } from "./voice-routes.mts";
+import {
+  createStdioSource,
+  effectiveStdio,
+  planStdio,
+  renderCodexToml,
+  stdioInToml,
+  type CodexStdio,
+  type ListView,
+} from "./codex-mcp.mts";
+import { createConnectorBotsRoutes, createConnectorBotsStore } from "./connector-bots.mts";
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
-import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
+import { roomThreadIds } from "./room-preamble.mts";
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
-import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // fork: routineOwner, for spend caps
+import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // routineOwner, for spend caps
 import { createPushNotifier, createPushStore, type PushPayload, type PushThread } from "./push.mts";
-import { presenceAllowed } from "./fork-push-quiet.mts"; // fork
-import { createStuckReporter, stuckQuietMs } from "./fork-never-silent.mts"; // fork: a push when a bot gets stuck (#57)
+import { presenceAllowed } from "./push-quiet.mts";
+import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
 import { isLanguage, isLocale } from "../shared/i18n/index.mts";
-import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
+import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.mts"; // Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
-import { localName } from "./fork-local-names.mts"; // fork: the name a request came through (issue #88)
-import { createProfileNames } from "./fork-profile-names.mts"; // fork
-import { createFileOnce, holdsFolder, removeInside, unreadableFolder, replaceFile, replaceFileSync, writeInside } from "./fork-safe-write.mts"; // fork
+import { localName } from "./local-names.mts"; // The name a request came through (issue #88)
+import { createProfileNames } from "./profile-names.mts";
+import {
+  createFileOnce,
+  holdsFolder,
+  removeInside,
+  unreadableFolder,
+  replaceFile,
+  replaceFileSync,
+  writeInside,
+} from "./safe-write.mts";
 import { safeEqual } from "./safe-equal.mts";
 import { createAccessStore, createRemoteAccess, createTailscale, remoteAppOrigin } from "./remote-access.mts";
 import {
@@ -104,19 +175,26 @@ import {
   startUpdater,
   updateLogger,
 } from "./release.mts";
-import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts"; // fork (#144): the store is opened by fork-auto-update-file.mts
-import { openAutoUpdateStore } from "./fork-auto-update-file.mts"; // fork (#144)
-import { checkReadiness } from "./fork-readiness.mts"; // fork: /api/health/ready, what a guarded update checks after it switches
-import { readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
-import { startResume } from "./fork-update-resume.mts"; // fork: the updater that finishes an update whose updater died
+import {
+  botThreadOwner,
+  botThreads,
+  busyBotThreads,
+  createAutoUpdater,
+  versionInstalled,
+  type BotThread,
+} from "./auto-update.mts"; // (#144) The store is opened by auto-update-file.mts
+import { openAutoUpdateStore } from "./auto-update-file.mts";
+import { checkReadiness } from "./readiness.mts"; // /api/health/ready, what a guarded update checks after it switches
+import { readRun, summarize } from "./update-run.mts"; // The guarded update's saved state
+import { startResume } from "./update-resume.mts"; // The updater that finishes an update whose updater died
 import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./exposure.mts";
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createRoomEngine } from "./room-turn.mts";
-import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // fork: the Bot view type
-import { createRoomDiscussions, followNotify, roomHasPending } from "./fork-room-discussions.mts"; // fork
-import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-room-routes.mts"; // fork
-import { createRoomMcpTools } from "./fork-room-mcp.mts"; // fork
+import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
+import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
+import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
+import { createRoomMcpTools } from "./room-mcp.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
@@ -125,104 +203,181 @@ import { createHelperRequests, summarize as summarizeHelperRequest } from "./hel
 import { DEFAULT_HELPER_BOTS_MODE, HELPER_BOTS_MODES, parseHelperBotsMode } from "../shared/helper-bots.mts";
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
-import { DEFAULT_PALETTE, PALETTE_VERSION, settlePalette } from "./palette.mts"; // fork: Kinbot's palette is the default
-import { createThemeRoutes, createThemeStore, lookProblem } from "./fork-themes.mts"; // fork: your own themes (#118)
+import { DEFAULT_PALETTE, PALETTE_VERSION, settlePalette } from "./palette.mts"; // Kinbot's palette is the default
+import { createThemeRoutes, createThemeStore, lookProblem } from "./themes.mts"; // Your own themes (#118)
 import { applyChatPermissions } from "./chat-permissions.mts";
-import { aggregateTurnUsage, createTelemetry, MIN_T3_FOR_TOKENS, versionAtLeast, type PayloadInput } from "./telemetry.mts";
+import {
+  aggregateTurnUsage,
+  createTelemetry,
+  MIN_T3_FOR_TOKENS,
+  versionAtLeast,
+  type PayloadInput,
+} from "./telemetry.mts";
 import { withTimeout } from "./timeout.mts";
 import { createUsagePass, usageBotRoster } from "./usage-pass.mts";
-import { accountsFromBuckets, dayIn, turnsFromProjection, usageDays } from "./bot-usage.mts"; // fork: dayIn and turnsFromProjection for the spend guard
-import { AVATAR_BODY_LIMIT, avatarImagePatch, decodeAvatarImage, storeAvatarImage, readAvatarImage } from "./avatar-images.mts";
-import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIdentity } from "./bot-icons.mts"; // fork: botIdentity, for spend pushes
+import { accountsFromBuckets, dayIn, turnsFromProjection, usageDays } from "./bot-usage.mts"; // dayIn and turnsFromProjection for the spend guard
+import {
+  AVATAR_BODY_LIMIT,
+  avatarImagePatch,
+  decodeAvatarImage,
+  storeAvatarImage,
+  readAvatarImage,
+} from "./avatar-images.mts";
+import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIdentity } from "./bot-icons.mts"; // botIdentity, for spend pushes
 import { desktopPatch } from "./desktop.mts";
 import { createEventStream } from "./routes/events.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
-import { createPreviewGate, createStreamRegistry, previewHttpRoute, previewRequest, streamKey } from "./fork-preview-gate.mts"; // fork
-import { createProfileClear } from "./fork-preview-clear.mts"; // fork
+import {
+  createPreviewGate,
+  createStreamRegistry,
+  previewHttpRoute,
+  previewRequest,
+  streamKey,
+} from "./preview-gate.mts";
+import { createProfileClear } from "./preview-clear.mts";
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
-import { createMasker } from "./fork-secret-mask.mts"; // fork (#67)
-import { createSecretRoutes } from "./fork-secret-routes.mts"; // fork (#67)
-import { createAccessViewRoutes } from "./fork-access-view-routes.mts"; // fork (#67)
+import { createMasker } from "./secret-mask.mts";
+import { createSecretRoutes } from "./secret-routes.mts";
+import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createBotRoutes } from "./routes/bots.mts";
-import { createBotOnce } from "./fork-bot-create.mts"; // fork
+import { createBotOnce } from "./bot-create.mts";
 import { createClusterPeerRoutes, createMachineRoutes } from "./routes/machines.mts";
 import { createTailscaleServiceRoutes } from "./routes/tailscale-service.mts";
 import { createMcpRoutes } from "./routes/mcp.mts";
 import { createMcpServers } from "./mcp-servers.mts";
-import { createMcpImportRoutes } from "./fork-mcp-import-routes.mts"; // fork
-import { createDiscoveredClient, discoverOAuth } from "./fork-mcp-oauth-probe.mts"; // fork (#72)
-import { configuredReturnOrigins, returnAddressFor } from "./fork-oauth-return.mts"; // fork (#72)
-import { createOAuthRoutes } from "./fork-oauth-routes.mts"; // fork (#72)
-import { createOAuthSignIn } from "./fork-oauth-signin.mts"; // fork (#72)
-import { createTokenDelivery } from "./fork-oauth-deliver.mts"; // fork (#72)
+import { createMcpImportRoutes } from "./mcp-import-routes.mts";
+import { createDiscoveredClient, discoverOAuth } from "./mcp-oauth-probe.mts";
+import { configuredReturnOrigins, returnAddressFor } from "./oauth-return.mts";
+import { createOAuthRoutes } from "./oauth-routes.mts";
+import { createOAuthSignIn } from "./oauth-signin.mts";
+import { createTokenDelivery } from "./oauth-deliver.mts";
 import { createWebhookRoutes } from "./routes/webhooks.mts";
 import type { HttpError } from "./routes/router.mts";
 import { createDatabase, type AuditInput } from "./db.mts";
 import { createT3Adapter } from "./t3-adapter.mts";
 import { sandboxConfig } from "./sandbox.mts";
-import { addLocalProfile, createProfileT3Guard, editProfile, isLocalProfileRequest, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken, startProfileGateways } from "./profiles.mts";
-import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { globalRuntimeMode } from "../shared/access-level.mts"; // fork
-import { createAccessLevelStore, createAccessReconciler, migrateAccessLevels, ownsThread, createReconnector, createSharedConnection, T3_CONNECT_TIMEOUT_MS, withLevels, withoutLevel, withSavedLevel } from "./fork-access.mts"; // fork
-import { createAccessRoutes } from "./fork-access-routes.mts"; // fork
-import { createSkillsRunner } from "./fork-skills-runner.mts"; // fork (#120): the skills store
-import { createSkillsCatalog } from "./fork-skills-catalog.mts"; // fork
-import { createSkillsStore } from "./fork-skills-store.mts"; // fork
-import { createSkillsJobs } from "./fork-skills-bots.mts"; // fork
-import { createSkillsPlacer } from "./fork-skills-placer.mts"; // fork
-import { createSkillRecords } from "./fork-skills-records.mts"; // fork
-import { createSkillsRoutes } from "./fork-skills-routes.mts"; // fork
-import { flowRegistry, startCli } from "./fork-providers-cli.mts"; // fork
-import { createProviders } from "./fork-providers.mts"; // fork
-import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
-import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
-import { createMemoryWire } from "./fork-memory-wire.mts"; // fork: bot memory on Kinbot's own ai-memory (issue #112)
-import { createMemoryReview } from "./fork-memory-review.mts"; // fork (#66): reviewing what a bot remembers: settings, the ledger, memory_remember
-import { createEvidenceProvider, EVIDENCE_WINDOW_MS } from "./fork-memory-evidence.mts"; // fork (#66): where a memory came from, from the turns T3 recorded
-import { createEvidenceRoutes } from "./fork-evidence.mts"; // fork: "What I did" checks a turn's files against the disk (issue #64)
-import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
-import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
-import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
-import { createChatLinksRoutes, createChatLinksStore } from "./fork-chat-links.mts"; // fork (#65): which chat was continued in which
-import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./fork-model-guard.mts"; // fork (#71): the model a routine, a chat and a delegate runs on
-import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
-import { createExpiryWarner } from "./fork-approval-expiry.mts"; // fork (#63)
-import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./fork-approval-enforcer.mts"; // fork
-import { hasNever, hasNeverOnCommands } from "../shared/fork-approval-rules.mts"; // fork
-import { effectiveAccessLevel } from "../shared/access-level.mts"; // fork
-import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts"; // fork
-import { openChannelToParent } from "./fork-ipc.mts"; // fork
-import { currentRuntime, stableRuntime } from "./fork-runtime.mts"; // fork
-import { runtimeNote } from "./fork-migrate.mts"; // fork
-import { listenOnHeld } from "./fork-listen.mts"; // fork
-import { listenInherited, PORT_FD_ENV } from "./fork-port-hold.mts"; // fork
-import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./fork-remote-access.mts"; // fork
-import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, writeBotWorktrees, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, denyOwnerMemoryInSettings, hooksOffInSettings, ownerMemoryDirs, ownerToolShapes } from "./fork-owner-memory.mts"; // fork (#111, #116)
-import { ownerToolShapesNow, writeMemoryOffFiles } from "./fork-owner-memory-files.mts"; // fork (#116)
-import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
-import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
-import { createSpendGuard, createPriceSource, type GuardTask } from "./fork-spend.mts"; // fork: spend and caps (#55, #56)
-import { liveRunFromProjection, recently, type LiveProjection } from "./fork-spend-live.mts"; // fork
-import { createSpendRoutes } from "./fork-spend-routes.mts"; // fork
-import { spendPush } from "./fork-spend-notice.mts"; // fork
-import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork
-import { parseCapKey } from "../shared/spend-cap.mts"; // fork
+import {
+  addLocalProfile,
+  createProfileT3Guard,
+  editProfile,
+  isLocalProfileRequest,
+  profileConnections,
+  profileDirectory,
+  readProfiles,
+  removeProfile,
+  renewProfileToken,
+  startProfileGateways,
+} from "./profiles.mts";
+import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
+import { globalRuntimeMode } from "../shared/access-level.mts";
+import {
+  createAccessLevelStore,
+  createAccessReconciler,
+  migrateAccessLevels,
+  ownsThread,
+  createReconnector,
+  createSharedConnection,
+  T3_CONNECT_TIMEOUT_MS,
+  withLevels,
+  withoutLevel,
+  withSavedLevel,
+} from "./access-levels.mts";
+import { createAccessRoutes } from "./access-routes.mts";
+import { createSkillsRunner } from "./skills-runner.mts"; // (#120) The skills store
+import { createSkillsCatalog } from "./skills-catalog.mts";
+import { createSkillsStore } from "./skills-store.mts";
+import { createSkillsJobs } from "./skills-bots.mts";
+import { createSkillsPlacer } from "./skills-placer.mts";
+import { createSkillRecords } from "./skills-records.mts";
+import { createSkillsRoutes } from "./skills-routes.mts";
+import { flowRegistry, startCli } from "./providers-cli.mts";
+import { createProviders } from "./providers.mts";
+import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
+import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
+import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
+import { createMemoryReview } from "./memory-review.mts"; // (#66) Reviewing what a bot remembers: settings, the ledger, memory_remember
+import { createEvidenceProvider, EVIDENCE_WINDOW_MS } from "./memory-evidence.mts"; // (#66) Where a memory came from, from the turns T3 recorded
+import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a turn's files against the disk (issue #64)
+import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
+import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
+import { createDismissedRoutes, createDismissedStore } from "./needs-dismissed.mts"; // Failures dismissed from Needs you
+import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
+import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
+import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
+import { createExpiryWarner } from "./approval-expiry.mts";
+import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./approval-enforcer.mts";
+import { hasNever, hasNeverOnCommands } from "../shared/approval-rules.mts";
+import { effectiveAccessLevel } from "../shared/access-level.mts";
+import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts";
+import { openChannelToParent } from "./ipc.mts";
+import { currentRuntime, stableRuntime } from "./runtime.mts";
+import { runtimeNote } from "./migrate.mts";
+import { listenOnHeld } from "./listen.mts";
+import { listenInherited, PORT_FD_ENV } from "./port-hold.mts";
+import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./remote-bot-access.mts";
+import {
+  configHome,
+  findBwrap,
+  guardCommand,
+  hardeningRecordFile,
+  isolationPlan,
+  linkedSecret,
+  makeHiddenPaths,
+  syncClaudeHardening,
+  writeBotWorktrees,
+  type IsolationPaths,
+} from "./isolation.mts";
+import {
+  codexServersToTurnOff,
+  codexTurnOffs,
+  codexUserConfig,
+  denyOwnerMemoryInSettings,
+  hooksOffInSettings,
+  ownerMemoryDirs,
+  ownerToolShapes,
+} from "./owner-memory.mts";
+import { ownerToolShapesNow, writeMemoryOffFiles } from "./owner-memory-files.mts";
+import { guardBinaries, lockedOf } from "./binaries.mts";
+import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./app-keys.mts";
+import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
+import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
+import { createSpendRoutes } from "./spend-routes.mts";
+import { spendPush } from "./spend-notice.mts";
+import { isTaggedBotChat } from "../shared/bot-chat.mts";
+import { parseCapKey } from "../shared/spend-cap.mts";
 import { createKeyRotation, type TokenTarget } from "./rotate-keys.mts";
 import { blockOf, createRotationRoutes, refusal, type RotationFacts } from "./rotate-keys-routes.mts";
 import { unsandboxedSessions } from "./unsandboxed-sessions.mts";
 import { maskKeyFileContent, stableMaskKey } from "./mask-key.mts";
 import { createRevealOnce } from "./reveal-once.mts";
 import { createRetiredTokens } from "./retired-tokens.mts";
-import { parseEnv } from "./fork-env.mts";
-import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
+import { parseEnv } from "./env.mts";
+import {
+  createIsolation,
+  createIsolationRoutes,
+  isolatedInstances,
+  isolationEnabled,
+  PASSWORD_KEEPS_ISOLATION,
+  requestAuthed,
+} from "./isolation-control.mts";
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
 type NewBot = {
-  name?: string; label?: string; shape?: string; color?: string; material?: unknown; avatarDefinition?: unknown; avatarImage?: unknown;
-  section?: string | null; pinned?: unknown; primary?: unknown; model?: unknown; instructions?: string; [key: string]: unknown;
+  name?: string;
+  label?: string;
+  shape?: string;
+  color?: string;
+  material?: unknown;
+  avatarDefinition?: unknown;
+  avatarImage?: unknown;
+  section?: string | null;
+  pinned?: unknown;
+  primary?: unknown;
+  model?: unknown;
+  instructions?: string;
+  [key: string]: unknown;
 };
 type McpServer = { type: string; url: string | undefined; headers: Record<string, string> };
 
@@ -230,8 +385,17 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const resolveThreadLink = createThreadLinkResolver();
 const dataRoot = process.env.KINBOT_HOME ?? path.join(homedir(), ".kinbot");
 const cfg: {
-  port: number; host: string; t3Url: string; botsRoot: string; staticDir: string; password: string;
-  vaultFile: string; vaultKeyFile: string; t3SecretsDir: string; botMcpUrl?: string; executorMcpUrl?: string;
+  port: number;
+  host: string;
+  t3Url: string;
+  botsRoot: string;
+  staticDir: string;
+  password: string;
+  vaultFile: string;
+  vaultKeyFile: string;
+  t3SecretsDir: string;
+  botMcpUrl?: string;
+  executorMcpUrl?: string;
 } = {
   port: Number(process.env.PORT ?? 3780),
   host: process.env.HOST ?? "127.0.0.1",
@@ -252,19 +416,28 @@ const profileId = process.env.KINBOT_PROFILE_ID ?? "personal";
 const secondaryProfile = profileId !== "personal";
 let onProfileDisconnect: () => void = () => process.exit(0);
 if (secondaryProfile) {
-  // fork: the lifeline is a pipe on fd 3 (fork-ipc.mts), not Node's IPC, so it also works under Bun
+  // The lifeline is a pipe on fd 3 (ipc.mts), not Node's IPC, so it also works under Bun
   const parent = openChannelToParent();
   if (!parent) process.exit(0);
   parent.once("disconnect", () => onProfileDisconnect());
 }
-// fork: a new profile's port was held by its parent (profiles.mts `startOnce`), which passed the listening socket on
+// a new profile's port was held by its parent (profiles.mts `startOnce`), which passed the listening socket on
 // `KINBOT_PROFILE_PORT_FD`; this `net` server listens on it and refuses connections until `listenOnHeld` gives it to
-// the HTTP server. See fork-port-hold.mts.
+// the HTTP server. See port-hold.mts.
 const inheritedPortFd = secondaryProfile && process.env[PORT_FD_ENV] ? Number(process.env[PORT_FD_ENV]) : null;
-const anyPort = process.env.KINBOT_LISTENER === "parent" ? await listenerFromParent()
-  : inheritedPortFd !== null ? await listenInherited(inheritedPortFd)
-  : cfg.port === 0 ? createNetServer() : undefined;
-if (anyPort && !anyPort.listening) await new Promise<void>((resolve, reject) => { anyPort.once("error", reject); anyPort.listen(0, cfg.host, resolve); });
+const anyPort =
+  process.env.KINBOT_LISTENER === "parent"
+    ? await listenerFromParent()
+    : inheritedPortFd !== null
+      ? await listenInherited(inheritedPortFd)
+      : cfg.port === 0
+        ? createNetServer()
+        : undefined;
+if (anyPort && !anyPort.listening)
+  await new Promise<void>((resolve, reject) => {
+    anyPort.once("error", reject);
+    anyPort.listen(0, cfg.host, resolve);
+  });
 if (anyPort) cfg.port = (anyPort.address() as AddressInfo).port;
 function listenerFromParent() {
   // The default gateway stopping first ends this profile's gateway, as it does later on.
@@ -293,62 +466,94 @@ function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
 }
 let managedProfiles: ReturnType<typeof startProfileGateways> | undefined;
-// fork: each profile's own name under Kinbot's (issue #88); the portless it uses is made when asked, after the address routes exist
-const profileNames = createProfileNames({ home: profileRoot, portless: () => addressSource.portless(), log: (line) => console.log(line) });
+// Each profile's own name under Kinbot's (issue #88); the portless it uses is made when asked, after the address routes exist
+const profileNames = createProfileNames({
+  home: profileRoot,
+  portless: () => addressSource.portless(),
+  log: (line) => console.log(line),
+});
 const checkProfileT3 = secondaryProfile
   ? createProfileT3Guard(cfg.t3Url, process.env.KINBOT_PROFILE_ENVIRONMENT ?? "")
   : undefined;
-// fork: `let`: what a person saves in Settings › Connectors replaces it (reassigned below, once the keys' folder exists).
+// `let`: what a person saves in Settings › Connectors replaces it (reassigned below, once the keys' folder exists).
 let executorConfig = executorConfiguration();
 // Bots reach their own tool server (the Vault) here, from this machine only.
 cfg.botMcpUrl = (process.env.BOT_MCP_URL ?? `http://127.0.0.1:${cfg.port}/mcp/bot`).replace(/\/$/, "");
-// fork (#101): and Executor's, served by the gateway too (`server/fork-executor-proxy.mts`): a bot holds its own token for this address and never Executor's.
-cfg.executorMcpUrl = (process.env.BOT_EXECUTOR_MCP_URL ?? cfg.botMcpUrl.replace(/\/bot$/, "/executor")).replace(/\/$/, "");
+// (#101) And Executor's, served by the gateway too (`server/executor-proxy.mts`): a bot holds its own token for this address and never Executor's.
+cfg.executorMcpUrl = (process.env.BOT_EXECUTOR_MCP_URL ?? cfg.botMcpUrl.replace(/\/bot$/, "/executor")).replace(
+  /\/$/,
+  "",
+);
 // Where the T3 token lives: what the settings say, else the CLI's copy in the data folder, else a
 // token dropped beside the server (how installer releases ship it).
-const tokenPath = process.env.T3_TOKEN_FILE
-  ?? (existsSync(path.join(dataRoot, "t3-token")) ? path.join(dataRoot, "t3-token") : path.join(here, ".t3-token"));
+const tokenPath =
+  process.env.T3_TOKEN_FILE ??
+  (existsSync(path.join(dataRoot, "t3-token")) ? path.join(dataRoot, "t3-token") : path.join(here, ".t3-token"));
 const token = (process.env.T3_TOKEN ?? readIfExists(tokenPath) ?? "").trim();
 const appDir = path.join(cfg.botsRoot, ".botapp");
-const routeFiles = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDir)].filter((file): file is string => Boolean(file));
+const routeFiles = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDir)].filter((file): file is string =>
+  Boolean(file),
+);
 async function configuredRoutes() {
   const sources = await Promise.all(routeFiles.map((file) => readRoutes(file).catch(() => ({}))));
-  return sources.reduceRight<Awaited<ReturnType<typeof readRoutes>>>((routes, source) => Object.assign(routes, source), {});
+  return sources.reduceRight<Awaited<ReturnType<typeof readRoutes>>>(
+    (routes, source) => Object.assign(routes, source),
+    {},
+  );
 }
-const remoteOnly = process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
+const remoteOnly =
+  process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
 if (!token && !remoteOnly) {
   console.error("No T3 token: set T3_TOKEN or T3_TOKEN_FILE");
   process.exit(1);
 }
-const firstStart = !existsSync(appDir); // fork: a new install updates itself (auto-update.mts seedNewInstall)
+const firstStart = !existsSync(appDir); // a new install updates itself (auto-update.mts seedNewInstall)
 await fs.mkdir(appDir, { recursive: true });
-// fork: the first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
+// The first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
 // A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
 // `events` (below) exists by the time anything changes the state; seeding never emits.
-const onboarding = createOnboardingStore({ file: path.join(appDir, "onboarding.json"), onChange: (state) => events.emit("onboarding", state) });
-const chatLinks = createChatLinksStore({ file: path.join(appDir, "chat-links.json") }); // fork (#65)
-const needsDismissed = createDismissedStore({ file: path.join(appDir, "needs-dismissed.json"), onChange: (dismissed) => events.emit("needs-dismissed", dismissed) }); // fork
-await onboarding.seed(firstStart && !secondaryProfile).catch((error) => console.error("onboarding: couldn't save its first state", error));
+const onboarding = createOnboardingStore({
+  file: path.join(appDir, "onboarding.json"),
+  onChange: (state) => events.emit("onboarding", state),
+});
+const chatLinks = createChatLinksStore({ file: path.join(appDir, "chat-links.json") });
+const needsDismissed = createDismissedStore({
+  file: path.join(appDir, "needs-dismissed.json"),
+  onChange: (dismissed) => events.emit("needs-dismissed", dismissed),
+});
+await onboarding
+  .seed(firstStart && !secondaryProfile)
+  .catch((error) => console.error("onboarding: couldn't save its first state", error));
 /**
- * fork: with bots isolated and a link a bot could swap on the way to the keys or KINBOT_HOME, nothing the gateway
+ * With bots isolated and a link a bot could swap on the way to the keys or KINBOT_HOME, nothing the gateway
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
  */
 async function holdClosed(error: unknown): Promise<never> {
-  console.error(`[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`);
+  console.error(
+    `[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`,
+  );
   const closed = http.createServer((_req, res) => {
     res.writeHead(503, { "content-type": "application/json" });
-    res.end(JSON.stringify({ error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.` }));
+    res.end(
+      JSON.stringify({
+        error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
+      }),
+    );
   });
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
   return new Promise<never>(() => {});
 }
-// fork: the keys live outside every folder a bot can write (fork-app-keys.mts), at a path fixed here, once; made before
+// The keys live outside every folder a bot can write (app-keys.mts), at a path fixed here, once; made before
 // T3 can start a wrapped session, which hides the folder whole.
 const isolatedAtStart = isolationEnabled(dataRoot);
-const keysDir = await prepareAppKeys({ home: homedir(), kinbotHome: dataRoot, appDir, isolated: isolatedAtStart })
-  .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
-/** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
+const keysDir = await prepareAppKeys({
+  home: homedir(),
+  kinbotHome: dataRoot,
+  appDir,
+  isolated: isolatedAtStart,
+}).catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
+/** Every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
 // "Replace the keys a bot could have copied" (docs/design/ISOLATION.md). Its journal is in the keys' folder, and a run
 // a crash cut off is finished or undone here, before anything opens the vault or reads the bots' key.
@@ -357,14 +562,22 @@ const envFilePath = path.join(dataRoot, ".env");
 const maskKeyPath = path.join(keysDir, "mask-key");
 /** Whether the `.env` holds `key` with the value the process runs with: only then can Kinbot replace it. */
 const envHolds = (key: string) => {
-  try { const value = parseEnv(readFileSync(envFilePath, "utf8"))[key]; return value !== undefined && value.trim() === (process.env[key] ?? "").trim(); } catch { return false; }
+  try {
+    const value = parseEnv(readFileSync(envFilePath, "utf8"))[key];
+    return value !== undefined && value.trim() === (process.env[key] ?? "").trim();
+  } catch {
+    return false;
+  }
 };
 /** The keys Kinbot can replace, asked when a run starts. One set outside the `.env` (a service unit) isn't here, and the page says so. */
 function replaceableKeys(): TokenTarget[] {
   const keys: TokenTarget[] = [];
-  if (!process.env.BOT_MCP_TOKEN?.trim()) keys.push({ id: "bot-token", label: "Bot keys", where: { file: botMcpTokenPath } });
-  else if (envHolds("BOT_MCP_TOKEN")) keys.push({ id: "bot-token", label: "Bot keys", where: { env: "BOT_MCP_TOKEN", file: envFilePath } });
-  if (process.env.KINBOT_WEBHOOK_TOKEN?.trim() && envHolds("KINBOT_WEBHOOK_TOKEN")) keys.push({ id: "webhook-token", label: "Webhook key", where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFilePath } });
+  if (!process.env.BOT_MCP_TOKEN?.trim())
+    keys.push({ id: "bot-token", label: "Bot keys", where: { file: botMcpTokenPath } });
+  else if (envHolds("BOT_MCP_TOKEN"))
+    keys.push({ id: "bot-token", label: "Bot keys", where: { env: "BOT_MCP_TOKEN", file: envFilePath } });
+  if (process.env.KINBOT_WEBHOOK_TOKEN?.trim() && envHolds("KINBOT_WEBHOOK_TOKEN"))
+    keys.push({ id: "webhook-token", label: "Webhook key", where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFilePath } });
   return keys;
 }
 const keyRotation = createKeyRotation({
@@ -372,7 +585,11 @@ const keyRotation = createKeyRotation({
   keyFile: cfg.vaultKeyFile,
   sealed: [
     { id: "vault", label: "The vault", file: cfg.vaultFile },
-    { id: "transcription", label: "The transcription key", file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json") },
+    {
+      id: "transcription",
+      label: "The transcription key",
+      file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"),
+    },
     { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
     { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
   ],
@@ -381,21 +598,36 @@ const keyRotation = createKeyRotation({
   tokens: replaceableKeys,
   // Every writer of what is sealed waits, and each drops what it cached when the files have changed: a router that writes its
   // counts back from a cached copy after the swap would put an envelope of the old key on disk. (Made below, before the first run.)
-  hold: (work) => vault.exclusive(() => cloudTranscription.exclusive(() => routerStore.exclusive(() => voiceService.exclusive(work)))),
+  hold: (work) =>
+    vault.exclusive(() =>
+      cloudTranscription.exclusive(() => routerStore.exclusive(() => voiceService.exclusive(work))),
+    ),
   isolated: () => isolationEnabled(dataRoot),
   checkKeys,
 });
 let startupRecovered: ReturnType<typeof keyRotation.takeRecovery> = null;
 {
-  const finished = await keyRotation.recover().catch((error) => { console.warn("[keys] Couldn't finish replacing the keys a crash cut off:", error instanceof Error ? error.message : error); return null; });
+  const finished = await keyRotation.recover().catch((error) => {
+    console.warn(
+      "[keys] Couldn't finish replacing the keys a crash cut off:",
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  });
   startupRecovered = finished?.result === "done" ? keyRotation.takeRecovery() : null;
-  if (finished) console.warn(`[keys] A replacement of the keys was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}${finished.error ? ` (${finished.error})` : ""}.`);
+  if (finished)
+    console.warn(
+      `[keys] A replacement of the keys was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}${finished.error ? ` (${finished.error})` : ""}.`,
+    );
 }
 {
   // A swap finished at start: the process was started with the .env as it was before, so the keys it holds in its environment are the old ones.
   const fresh = startupRecovered?.fresh ?? {};
   const old = startupRecovered?.old ?? {};
-  for (const [id, name] of [["bot-token", "BOT_MCP_TOKEN"], ["webhook-token", "KINBOT_WEBHOOK_TOKEN"]] as const)
+  for (const [id, name] of [
+    ["bot-token", "BOT_MCP_TOKEN"],
+    ["webhook-token", "KINBOT_WEBHOOK_TOKEN"],
+  ] as const)
     if (fresh[id] && old[id] && process.env[name]?.trim() === old[id]) process.env[name] = fresh[id];
 }
 // A new webhook key nobody was looking at when it was made: kept until the page has shown it once.
@@ -408,36 +640,64 @@ function explainRetired(raw: string) {
   const found = retiredKeys.lookup(raw);
   if (!found) return null;
   const key = found.slug ?? "";
-  if (!retiredSeen.has(key)) { retiredSeen.add(key); try { db.recordAudit({ botSlug: found.slug ?? undefined, action: "mcp.token.retired", status: "denied" }); } catch {} }
+  if (!retiredSeen.has(key)) {
+    retiredSeen.add(key);
+    try {
+      db.recordAudit({ botSlug: found.slug ?? undefined, action: "mcp.token.retired", status: "denied" });
+    } catch {}
+  }
   return retiredKeys.explain(raw);
 }
-// fork (#144): the automatic update's state is in the keys' folder, out of every bot's reach; an older version's copy in
-// `.botapp` is copied in once (fork-auto-update-file.mts). Seeded right away: a first start that stops before the rest of
+// (#144) The automatic update's state is in the keys' folder, out of every bot's reach; an older version's copy in
+// `.botapp` is copied in once (auto-update-file.mts). Seeded right away: a first start that stops before the rest of
 // startup must not leave a new install off.
-const autoUpdateStore = await openAutoUpdateStore({ keysDir, appDir, beforeWrite: checkKeys, warn: (message) => console.warn(message) });
-if (firstStart) await autoUpdateStore.seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
-// fork: Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
-// wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
+const autoUpdateStore = await openAutoUpdateStore({
+  keysDir,
+  appDir,
+  beforeWrite: checkKeys,
+  warn: (message) => console.warn(message),
+});
+if (firstStart)
+  await autoUpdateStore
+    .seedNewInstall()
+    .catch((error) => console.error("auto-update: couldn't save its default", error));
+// Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
+// wins over the `EXECUTOR_*` variables, which stay the fallback (executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
 executorConfig = executorConfigurationWith(executorSaved.read());
-// fork: which bots get Executor (a list of the ones that don't), in the keys' folder too: a bot can't edit its own access
+// Which bots get Executor (a list of the ones that don't), in the keys' folder too: a bot can't edit its own access
 const connectorBots = createConnectorBotsStore(path.join(keysDir, "connectors.json"), { beforeWrite: checkKeys });
-// fork: what bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
+// What bots must not read or write (docs/design/ISOLATION.md); the wrapper and Claude's own sandbox both use it.
 // The runtime runs the hook that guards T3's routine and queue tools, so it is locked too.
-const guardRuntime = (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })();
+const guardRuntime = (() => {
+  try {
+    return stableRuntime(currentRuntime());
+  } catch {
+    return process.execPath;
+  }
+})();
 const isolationPaths: IsolationPaths = {
-  home: homedir(), configDir: configHome(), kinbotHome: dataRoot, botsRoot: cfg.botsRoot, vaultFile: cfg.vaultFile, vaultKeyFile: cfg.vaultKeyFile, t3TokenFile: tokenPath,
+  home: homedir(),
+  configDir: configHome(),
+  kinbotHome: dataRoot,
+  botsRoot: cfg.botsRoot,
+  vaultFile: cfg.vaultFile,
+  vaultKeyFile: cfg.vaultKeyFile,
+  t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
-  runtimeDir: process.platform === "linux" ? process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined) : undefined,
+  runtimeDir:
+    process.platform === "linux"
+      ? (process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined))
+      : undefined,
   runtime: guardRuntime,
-  ownerMemoryDirs: ownerMemoryDirs(homedir()), // fork (#111)
+  ownerMemoryDirs: ownerMemoryDirs(homedir()),
 };
-// fork: while bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
+// While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
-// fork (#116 review, round 3): with bots isolated, the gateway's git in a bot's repository runs in a sandbox of that bot's own.
+// (#116) With bots isolated, the gateway's git in a bot's repository runs in a sandbox of that bot's own.
 useBotGitSandbox({ isolated: () => isolationEnabled(dataRoot), bwrap: () => findBwrap() });
 /**
- * fork: what the wrapper hides must be there and be no link a bot could swap before a wrapped session starts: a file it
+ * What the wrapper hides must be there and be no link a bot could swap before a wrapped session starts: a file it
  * could make or swap (`.env`, `profiles.json`, the vault key before first use) would be read here as Kinbot's own.
  */
 async function prepareHidden() {
@@ -452,7 +712,7 @@ function requireLocalT3() {
   if (remoteOnly) throw Object.assign(new Error("Local T3 is disabled in remote-only mode."), { status: 503 });
 }
 // The local T3's environment id, kept a minute: a thread ref may name this machine by its id.
-// fork: and the last one it gave while T3 doesn't answer, so a local bot never looks like it is on another machine (fork-remote-access.mts)
+// And the last one it gave while T3 doesn't answer, so a local bot never looks like it is on another machine (remote-bot-access.mts)
 const readLocalEnvironmentId = createLocalEnvironmentId({
   read: async () => {
     const descriptor = await localDescriptor().catch(() => null);
@@ -462,7 +722,11 @@ const readLocalEnvironmentId = createLocalEnvironmentId({
 async function localEnvironmentId() {
   return readLocalEnvironmentId();
 }
-const environmentRouter = createEnvironmentRouter({ local: { baseUrl: cfg.t3Url, token }, localId: localEnvironmentId, file: routeFiles });
+const environmentRouter = createEnvironmentRouter({
+  local: { baseUrl: cfg.t3Url, token },
+  localId: localEnvironmentId,
+  file: routeFiles,
+});
 async function resolveEnvironment(environmentId: string | null | undefined) {
   if (!environmentId || environmentId === readLocalEnvironmentId.last()) {
     requireLocalT3();
@@ -483,48 +747,49 @@ const environmentPool = createEnvironmentPool({
   localId: localEnvironmentId,
   resolveEnvironment,
 });
-const pushStore = createPushStore({ file: path.join(keysDir, "push.json"), beforeWrite: checkKeys }); // fork: keysDir
+const pushStore = createPushStore({ file: path.join(keysDir, "push.json"), beforeWrite: checkKeys }); // keysDir
 /**
- * fork: a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
+ * a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
  * is safe from bots only because the keys' folder is hidden whole: over a file hidden on its own, it would show again.
  */
 async function newSecretFile(file: string) {
   const secret = randomBytes(32).toString("hex");
-  checkKeys(); // fork
+  checkKeys();
   await replaceFile(file, secret, 0o600);
   return secret;
 }
 /**
- * fork: the secret in `file`, as `newSecretFile` writes it (64 hex digits), or a new one: anything else was cut off, or
+ * The secret in `file`, as `newSecretFile` writes it (64 hex digits), or a new one: anything else was cut off, or
  * written there by something other than Kinbot, whose content its writer may know.
  */
 async function loadSecret(file: string) {
   const secret = (readIfExists(file) ?? "").trim();
   if (/^[0-9a-f]{64}$/.test(secret)) return secret;
-  if (secret) console.warn(`[keys] ${file} didn't hold a key Kinbot made; it has a new one, and every device signs in again.`);
+  if (secret)
+    console.warn(`[keys] ${file} didn't hold a key Kinbot made; it has a new one, and every device signs in again.`);
   return newSecretFile(file);
 }
-const secretPath = path.join(keysDir, "session-secret"); // fork: keysDir
-let sessionSecret = await loadSecret(secretPath); // fork
-// fork: the device cookie's own key (routes/auth.mts). A new password or turning isolation on replaces it, and the
+const secretPath = path.join(keysDir, "session-secret"); // keysDir
+let sessionSecret = await loadSecret(secretPath);
+// The device cookie's own key (routes/auth.mts). A new password or turning isolation on replaces it, and the
 // browser that did it gets a new cookie: a cookie minted with the old password, or forged while a bot could read the
 // key, stops counting as known.
 const deviceSecretPath = path.join(keysDir, "device-secret");
 let deviceSecret = await loadSecret(deviceSecretPath);
 /**
- * A new password signs everyone out: sessions from before it stop working. fork: browsers count as new at the login
+ * A new password signs everyone out: sessions from before it stop working. browsers count as new at the login
  * cap until they sign in again (the caller gives the browser that asked a new device cookie).
  */
 async function rotateSecrets() {
-  sessionSecret = await newSecretFile(secretPath); // fork: memory changes only once the disk has it
-  deviceSecret = await newSecretFile(deviceSecretPath); // fork
+  sessionSecret = await newSecretFile(secretPath); // Memory changes only once the disk has it
+  deviceSecret = await newSecretFile(deviceSecretPath);
 }
 // Bearer for the Bots' tool server: BOT_MCP_TOKEN, or a random one kept next to the vault key.
 let botMcpToken = (process.env.BOT_MCP_TOKEN ?? readIfExists(botMcpTokenPath) ?? "").trim();
 if (!botMcpToken) {
   botMcpToken = randomBytes(32).toString("hex");
   await fs.mkdir(path.dirname(botMcpTokenPath), { recursive: true });
-  await replaceFile(botMcpTokenPath, botMcpToken + "\n", 0o600); // fork: never through a link
+  await replaceFile(botMcpTokenPath, botMcpToken + "\n", 0o600); // Never through a link
 }
 const nodeSync = createNodeSync({
   botsRoot: cfg.botsRoot,
@@ -548,56 +813,99 @@ function syncAfter<Args extends unknown[], Result>(change: (...args: Args) => Pr
 }
 
 const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
-// fork (#67): the mask learns a new or changed password before the call that saved it returns, so the next thing a bot prints is masked.
-const maskAfter = <A extends unknown[], R>(change: (...args: A) => Promise<R>) => async (...args: A): Promise<R> => {
-  const result = await change(...args);
-  await refreshMaskKnown({ tokens: false });
-  return result;
-};
+// (#67) The mask learns a new or changed password before the call that saved it returns, so the next thing a bot prints is masked.
+const maskAfter =
+  <A extends unknown[], R>(change: (...args: A) => Promise<R>) =>
+  async (...args: A): Promise<R> => {
+    const result = await change(...args);
+    await refreshMaskKnown({ tokens: false });
+    return result;
+  };
 const vault = {
   ...vaultStore,
-  create: maskAfter(syncAfter(vaultStore.create)), update: maskAfter(syncAfter(vaultStore.update)), remove: maskAfter(syncAfter(vaultStore.remove)),
-  importItems: maskAfter(syncAfter(vaultStore.importItems)), saveLogin: maskAfter(syncAfter(vaultStore.saveLogin)),
+  create: maskAfter(syncAfter(vaultStore.create)),
+  update: maskAfter(syncAfter(vaultStore.update)),
+  remove: maskAfter(syncAfter(vaultStore.remove)),
+  importItems: maskAfter(syncAfter(vaultStore.importItems)),
+  saveLogin: maskAfter(syncAfter(vaultStore.saveLogin)),
 };
-const cloudTranscription = createCloudTranscription({ file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"), keyFile: cfg.vaultKeyFile });
+const cloudTranscription = createCloudTranscription({
+  file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"),
+  keyFile: cfg.vaultKeyFile,
+});
 const events = createEventStream();
-// fork (#67): a secret a bot prints never reaches the chat, the audit or the log as text. The ids of the marks come from a key derived
+// (#67) a secret a bot prints never reaches the chat, the audit or the log as text. The ids of the marks come from a key derived
 // from the vault key, so a mark kept in the audit still means the same Vault value after a restart.
 // kept in the keys' folder, so replacing the vault key doesn't change every mark (it is what the vault key gave until now).
-const maskKey = await stableMaskKey({ file: maskKeyPath, vaultKeyFile: cfg.vaultKeyFile, beforeWrite: checkKeys }).catch((error) => { console.warn("[mask] Couldn't keep the marks' key:", error instanceof Error ? error.message : error); return undefined; });
+const maskKey = await stableMaskKey({
+  file: maskKeyPath,
+  vaultKeyFile: cfg.vaultKeyFile,
+  beforeWrite: checkKeys,
+}).catch((error) => {
+  console.warn("[mask] Couldn't keep the marks' key:", error instanceof Error ? error.message : error);
+  return undefined;
+});
 const masker = createMasker({ key: maskKey });
 let maskRunning = false;
 for (const level of ["log", "info", "warn", "error", "debug"] as const) {
   const original = console[level].bind(console);
-  console[level] = (...args: unknown[]) => original(...args.map((arg) => {
-    if (typeof arg === "string") return masker.mask(arg);
-    const text = arg instanceof Error ? (arg.stack ?? arg.message) : arg && typeof arg === "object" ? inspect(arg, { depth: 4 }) : null;
-    if (text === null) return arg;
-    const masked = masker.mask(text);
-    return masked === text ? arg : masked;
-  }));
+  console[level] = (...args: unknown[]) =>
+    original(
+      ...args.map((arg) => {
+        if (typeof arg === "string") return masker.mask(arg);
+        const text =
+          arg instanceof Error
+            ? (arg.stack ?? arg.message)
+            : arg && typeof arg === "object"
+              ? inspect(arg, { depth: 4 })
+              : null;
+        if (text === null) return arg;
+        const masked = masker.mask(text);
+        return masked === text ? arg : masked;
+      }),
+    );
 }
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {
-  try { db.recordAudit(entry); }
-  catch (error) { console.error("audit log", (error as Error).message); }
+  try {
+    db.recordAudit(entry);
+  } catch (error) {
+    console.error("audit log", (error as Error).message);
+  }
 }
 const sandbox = sandboxConfig();
 // The Projects board, shared by the user and every Bot. APP_URL makes the links Bots share absolute.
 const projectsFile = path.join(appDir, "projects.json");
 const projects = createProjects({ file: projectsFile, db, onChange: nodeSync.scheduleSync });
 // Rooms: a named conversation with several Bots. Each member answers in its own T3 room thread.
-const rooms = createRooms({ file: path.join(appDir, "rooms.json"), onChange: () => { events.emit("rooms"); nodeSync.scheduleSync(); }, db });
+const rooms = createRooms({
+  file: path.join(appDir, "rooms.json"),
+  onChange: () => {
+    events.emit("rooms");
+    nodeSync.scheduleSync();
+  },
+  db,
+});
 const launchDefaults = async () => {
   const settings = await settingsOrDefaults();
   return { runtimeMode: globalRuntimeMode(settings), model: settings.defaultModel ?? undefined };
 };
 const {
-  botsByEnvironment, shellThreads, usageRoutines, environmentForRoomPayload, previewProjection,
-  botWorkOn, keepBotThreadsActive, settleBotThreads,
+  botsByEnvironment,
+  shellThreads,
+  usageRoutines,
+  environmentForRoomPayload,
+  previewProjection,
+  botWorkOn,
+  keepBotThreadsActive,
+  settleBotThreads,
 } = createBotEnvironments({
-  pool: environmentPool, listBots: () => listBots(), rooms, localEnvironmentId, remoteOnly,
+  pool: environmentPool,
+  listBots: () => listBots(),
+  rooms,
+  localEnvironmentId,
+  remoteOnly,
   settleEnabled: async () => (await settingsOrDefaults()).beta.settleBotThreads,
 });
 /** The room engine and routes share one adapter over the multi-environment T3 pool. */
@@ -611,7 +919,7 @@ const roomRpc = {
     return environmentPool.dispatch(envId, command);
   },
 };
-// fork: a discussion is a child room; its own state (title, resolved, follow level, joins) is one file next to the rooms.
+// a discussion is a child room; its own state (title, resolved, follow level, joins) is one file next to the rooms.
 const roomDiscussions = createRoomDiscussions({
   rooms,
   root: appDir,
@@ -620,34 +928,43 @@ const roomDiscussions = createRoomDiscussions({
   log: (line) => console.log(line),
   hasPending: (room) => roomHasPending(roomRpc, room),
 });
-// fork (#125): the room router. Its setup is sealed with the vault's key in the keys' folder, which the isolation wrapper hides whole.
-const routerStore = createRouterStore({ file: path.join(keysDir, "router.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
-// fork (#75): the optional OpenAI-compatible transcription service. Sealed with the vault's key in the keys' folder, like the router's.
-const voiceService = createVoiceService({ file: path.join(keysDir, "voice-service.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
+// (#125) The room router. Its setup is sealed with the vault's key in the keys' folder, which the isolation wrapper hides whole.
+const routerStore = createRouterStore({
+  file: path.join(keysDir, "router.json"),
+  keyFile: cfg.vaultKeyFile,
+  beforeWrite: checkKeys,
+});
+// (#75) The optional OpenAI-compatible transcription service. Sealed with the vault's key in the keys' folder, like the router's.
+const voiceService = createVoiceService({
+  file: path.join(keysDir, "voice-service.json"),
+  keyFile: cfg.vaultKeyFile,
+  beforeWrite: checkKeys,
+});
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 const roomEngine = createRoomEngine({
-  router: roomRouter, // fork (#125)
+  router: roomRouter,
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
   defaults: launchDefaults,
   // One push per turn. It carries the room, so the device that has that room open is skipped the
   // same way a device looking at a Bot's conversation is.
-  notify: followNotify(roomDiscussions, async ({ speaker, ...payload }) => { // fork: a muted discussion only reaches the user when it waits for them
+  notify: followNotify(roomDiscussions, async ({ speaker, ...payload }) => {
+    // a muted discussion only reaches the user when it waits for them
     // A room has no avatar of its own: the Bot that is waiting or spoke last is its face here.
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
     await pushStore.send({
       ...payload,
-      tag: payload.tag ?? payload.url, // fork: a room's request has its own tag, so its "resolved" can close it
-      ...await roomIdentity(bot),
+      tag: payload.tag ?? payload.url, // a room's request has its own tag, so its "resolved" can close it
+      ...(await roomIdentity(bot)),
       timestamp: Date.now(),
     });
   }),
   log: (line) => console.log(line),
-  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork: a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
-  userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // fork: a bot that @mentions the person speaks to them even in a chat between bots
+  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+  userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // a bot that @mentions the person speaks to them even in a chat between bots
 });
-// fork: opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
+// Opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
 const roomDiscussionFlow = createRoomDiscussionFlow({
   rooms,
   discussions: roomDiscussions,
@@ -662,13 +979,15 @@ const roomMcpTools = createRoomMcpTools({
   discussions: roomDiscussions,
   flow: roomDiscussionFlow,
   roster: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
-  projection: (threadId) => withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
+  projection: (threadId) =>
+    withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
-// fork: a run whose time passed without T3 running it is found from T3's timestamps when the gateway starts, and pushed (#58)
-let notifyMissed: ((task: Parameters<ReturnType<typeof createPushNotifier>["missed"]>[0], slot: string) => Promise<void>) | null = null;
-// fork (#71): Kinbot's own record of the model each routine was given, and the guard that keeps it where T3 drops it
+// a run whose time passed without T3 running it is found from T3's timestamps when the gateway starts, and pushed (#58)
+let notifyMissed:
+  ((task: Parameters<ReturnType<typeof createPushNotifier>["missed"]>[0], slot: string) => Promise<void>) | null = null;
+// (#71) Kinbot's own record of the model each routine was given, and the guard that keeps it where T3 drops it
 const routineModelPins = createPinStore({ file: path.join(appDir, "routine-models.json") });
 const modelGuard = createModelGuard({
   pins: routineModelPins,
@@ -682,13 +1001,19 @@ const modelGuard = createModelGuard({
   },
   dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
   upsert: async (input) => (await t3rpc()).call("scheduledTasks.upsert", input, { timeoutMs: 15_000 }),
-  projection: async (threadId) => (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  projection: async (threadId) =>
+    (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   log: (line) => console.log(line),
 });
 const routineHistoryRoutes = createRoutineHistoryRoutes({
-  rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db,
-  onTasks: (tasks) => modelGuard.noticeTasks(tasks), // fork (#71)
-  onMissed: (row, task) => void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) => console.error("push: missed run", error.message)),
+  rpc: t3rpc,
+  file: path.join(appDir, "routine-history.json"),
+  db,
+  onTasks: (tasks) => modelGuard.noticeTasks(tasks),
+  onMissed: (row, task) =>
+    void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) =>
+      console.error("push: missed run", error.message),
+    ),
   onChange: () => events.emit("routine-health"),
 });
 const routinePrefs = createRoutinePrefs({ file: path.join(appDir, "routine-alerts.json") });
@@ -704,12 +1029,16 @@ const threadPreviews = createThreadPreviews({
     const names = new Map((await listBots()).map((bot) => [bot.mainThreadId, bot.name]));
     return (threadId) => names.get(threadId) ?? null;
   },
-  roomThreads: async () => new Set(roomThreadIds(await rooms.list())), // fork
-  mask: masker.maskValue, // fork (#67)
+  roomThreads: async () => new Set(roomThreadIds(await rooms.list())),
+  mask: masker.maskValue,
 });
 
 function readIfExists(p: string): string | null {
-  try { return readFileSync(p, "utf8"); } catch { return null; }
+  try {
+    return readFileSync(p, "utf8");
+  } catch {
+    return null;
+  }
 }
 
 // ---------- auth ----------
@@ -717,7 +1046,7 @@ const COOKIE = "bot_session";
 function sign(value: string) {
   return createHmac("sha256", sessionSecret).update(value).digest("hex");
 }
-function signDevice(value: string) { // fork
+function signDevice(value: string) {
   return createHmac("sha256", deviceSecret).update(value).digest("hex");
 }
 function makeSession() {
@@ -728,7 +1057,8 @@ function makeSession() {
 function validSession(raw: string | undefined) {
   if (!raw) return false;
   const i = raw.lastIndexOf(".");
-  const v = raw.slice(0, i), sig = raw.slice(i + 1);
+  const v = raw.slice(0, i),
+    sig = raw.slice(i + 1);
   const expected = sign(v);
   if (!safeEqual(sig, expected)) return false;
   return Number(v.split(".")[1]) > Date.now();
@@ -746,7 +1076,10 @@ function isHttps(req: IncomingMessage) {
 }
 
 // Requests that came through Cloudflare Access with a valid token for an allowed email skip the password.
-const accessEmails = (process.env.CF_ACCESS_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+const accessEmails = (process.env.CF_ACCESS_EMAILS ?? "")
+  .split(",")
+  .map((e) => e.trim().toLowerCase())
+  .filter(Boolean);
 const verifyAccess = createAccessVerifier({
   teamDomain: process.env.CF_ACCESS_TEAM_DOMAIN,
   aud: process.env.CF_ACCESS_AUD,
@@ -778,55 +1111,92 @@ async function openTailnet(port: number, users: string[]) {
   await closeTailnet();
   const listener = http.createServer((req, res) => server.emit("request", req, res));
   listener.on("upgrade", (req, socket, head) => server.emit("upgrade", req, socket, head));
-  await new Promise<void>((resolve, reject) => { listener.once("error", reject); listener.listen(port, "127.0.0.1", resolve); });
+  await new Promise<void>((resolve, reject) => {
+    listener.once("error", reject);
+    listener.listen(port, "127.0.0.1", resolve);
+  });
   tailnetServer = listener;
   exposure.tailnetPort = port;
   console.log(`tailnet listener on 127.0.0.1:${port}`);
 }
 async function closeTailnet() {
-  const listener = tailnetServer, port = exposure.tailnetPort;
+  const listener = tailnetServer,
+    port = exposure.tailnetPort;
   tailnetServer = null;
   exposure.tailnetPort = 0;
   if (!listener) return;
   // closeAllConnections leaves upgraded sockets alone, and close() waits for them.
   dropUpgraded((socket) => socket.localPort === port);
-  await new Promise<void>((resolve) => { listener.close(() => resolve()); listener.closeAllConnections?.(); });
+  await new Promise<void>((resolve) => {
+    listener.close(() => resolve());
+    listener.closeAllConnections?.();
+  });
 }
 const tailscale = createTailscale();
 const remoteAccess = createRemoteAccess({
-  store: createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }), // fork: keysDir
-  home: dataRoot, localPort: cfg.port, urlFile: path.join(appDir, "tunnel-url"), exposure, envPassword: cfg.password, envTailnet, openTailnet, closeTailnet,
+  store: createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }), // keysDir
+  home: dataRoot,
+  localPort: cfg.port,
+  urlFile: path.join(appDir, "tunnel-url"),
+  exposure,
+  envPassword: cfg.password,
+  envTailnet,
+  openTailnet,
+  closeTailnet,
   tailscale,
 });
-const cloudflareAccess = verifyAccess ? { emails: accessEmails, url: exposure.landingOnly ? null : remoteAppOrigin(appUrl) } : null;
-const accessStatus = async () => ({ ...(await remoteAccess.status()), cloudflareAccess, landingOnly: exposure.landingOnly, localOnly: secondaryProfile });
+const cloudflareAccess = verifyAccess
+  ? { emails: accessEmails, url: exposure.landingOnly ? null : remoteAppOrigin(appUrl) }
+  : null;
+const accessStatus = async () => ({
+  ...(await remoteAccess.status()),
+  cloudflareAccess,
+  landingOnly: exposure.landingOnly,
+  localOnly: secondaryProfile,
+});
 let updating: { version: string; startedAt: number } | null = null;
 /**
  * Settings → Updates, and the automatic update: hand the update to `kinbot update`, which swaps versions
  * and restarts this service. The automatic update passes the `target` it decided on, and `onExit` to hear
  * about an updater that ended while this gateway still runs (macOS: on Linux systemd-run returns at once).
  */
-async function startSelfUpdate({ target, onExit }: { target?: string; onExit?: (version: string, code: number | null) => void } = {}) {
+async function startSelfUpdate({
+  target,
+  onExit,
+}: { target?: string; onExit?: (version: string, code: number | null) => void } = {}) {
   if (!selfUpdating) {
-    throw Object.assign(new Error(`This copy can't update itself. Install ${PRODUCT_NAME} with the installer and run it as a service, or update it with \`git pull\` and \`bun run setup\`.`), { status: 409 }); // fork
+    throw Object.assign(
+      new Error(
+        `This copy can't update itself. Install ${PRODUCT_NAME} with the installer and run it as a service, or update it with \`git pull\` and \`bun run setup\`.`,
+      ),
+      { status: 409 },
+    );
   }
-  const { updateAvailable, latest, error } = target ? { updateAvailable: true, latest: { version: target } } : await checkUpdates({ force: true });
+  const { updateAvailable, latest, error } = target
+    ? { updateAvailable: true, latest: { version: target } }
+    : await checkUpdates({ force: true });
   if (error) throw Object.assign(new Error(error), { status: 502 });
   if (!updateAvailable) return { started: false, version };
   // An available update always names its release.
   if (updating) return { started: true, version: latest!.version };
   const child = startUpdater(latest!.version, { preview: channelFor(version) === "preview" });
   updating = { version: latest!.version, startedAt: Date.now() };
-  child.on("exit", (code) => { updating = null; if (process.platform !== "linux") onExit?.(latest!.version, code); });
+  child.on("exit", (code) => {
+    updating = null;
+    if (process.platform !== "linux") onExit?.(latest!.version, code);
+  });
   return { started: true, version: latest!.version };
 }
 
 // Stuck-thread notices for this machine's active threads, read once a minute (see watchdog.mts).
 const watchdogNotices = new Map<string, WatchdogSignal>();
-const stuckAfterMs = stuckQuietMs(process.env.KINBOT_STUCK_MINUTES, QUIET_MS); // fork: how long a run may be silent (#57)
+const stuckAfterMs = stuckQuietMs(process.env.KINBOT_STUCK_MINUTES, QUIET_MS); // How long a run may be silent (#57)
 let watchdogScanning = false;
-// fork: what the scan found is also said to the person, once, off-screen (a push), and closed when it clears (#57).
-const stuckReporter = createStuckReporter<PushThread>({ stuck: (thread, signal) => pushNotifier.stuck(thread, signal) }, { file: path.join(appDir, "stuck-notified.json"), log: (line) => console.error(line) }); // fork: a restart does not tell again about what is still stuck
+// What the scan found is also said to the person, once, off-screen (a push), and closed when it clears (#57).
+const stuckReporter = createStuckReporter<PushThread>(
+  { stuck: (thread, signal) => pushNotifier.stuck(thread, signal) },
+  { file: path.join(appDir, "stuck-notified.json"), log: (line) => console.error(line) },
+); // a restart does not tell again about what is still stuck
 async function scanWatchdog() {
   if (watchdogScanning || remoteOnly) return;
   watchdogScanning = true;
@@ -836,20 +1206,41 @@ async function scanWatchdog() {
   let scanned = false;
   try {
     const threads = await shellThreads(false);
-    const active = threads.filter((thread) => !thread.archivedAt && (thread.pendingRuntimeRequest || ['running', 'waiting', 'starting', 'preparing'].includes(thread.activityRunStatus ?? thread.status)));
+    const active = threads.filter(
+      (thread) =>
+        !thread.archivedAt &&
+        (thread.pendingRuntimeRequest ||
+          ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status)),
+    );
     shells = new Map(threads.map((thread) => [thread.id, thread as PushThread]));
     scanned = true;
     const ids = new Set(active.map((thread) => thread.id));
     for (const id of watchdogNotices.keys()) if (!ids.has(id)) watchdogNotices.delete(id);
     for (const thread of active) {
       try {
-        const client = await withTimeout(t3rpc(), 10_000, 'T3 timed out');
-        const projection = await withTimeout(client.call('orchestration.getThreadProjection', { threadId: thread.id }), 15_000, 'T3 timed out');
-        const notice = detectStuckThread(projection as Parameters<typeof detectStuckThread>[0], Date.now(), stuckAfterMs);
-        if (notice) watchdogNotices.set(thread.id, notice); else watchdogNotices.delete(thread.id);
-      } catch { watchdogNotices.delete(thread.id); unread.add(thread.id); }
+        const client = await withTimeout(t3rpc(), 10_000, "T3 timed out");
+        const projection = await withTimeout(
+          client.call("orchestration.getThreadProjection", { threadId: thread.id }),
+          15_000,
+          "T3 timed out",
+        );
+        const notice = detectStuckThread(
+          projection as Parameters<typeof detectStuckThread>[0],
+          Date.now(),
+          stuckAfterMs,
+        );
+        if (notice) watchdogNotices.set(thread.id, notice);
+        else watchdogNotices.delete(thread.id);
+      } catch {
+        watchdogNotices.delete(thread.id);
+        unread.add(thread.id);
+      }
     }
-  } catch { watchdogNotices.clear(); } finally { watchdogScanning = false; }
+  } catch {
+    watchdogNotices.clear();
+  } finally {
+    watchdogScanning = false;
+  }
   // A list T3 would not give says nothing about any thread: no notice is said or closed on it.
   if (scanned) await stuckReporter(watchdogNotices, shells, unread);
 }
@@ -860,28 +1251,52 @@ setInterval(() => void scanWatchdog(), 60_000).unref();
 async function busyThreads() {
   return busyBotThreads(await shellThreads(), await listBots());
 }
-// fork: T3's server config names its version; the guarded update asks for it before and after a switch.
-const t3Config = async () => withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call("server.getConfig", {}), 10_000, "T3 timed out");
+// T3's server config names its version; the guarded update asks for it before and after a switch.
+const t3Config = async () =>
+  withTimeout(
+    (await withTimeout(t3rpc(), 10_000, "T3 timed out")).call("server.getConfig", {}),
+    10_000,
+    "T3 timed out",
+  );
 const t3Version = async (): Promise<string | null> => {
   const served = (await t3Config())?.environment?.serverVersion;
   return typeof served === "string" ? served : null;
 };
-const readiness = () => checkReadiness({ version, t3Config, threads: () => withTimeout(shellThreads(), 12_000, "T3 timed out"), bots: listBots });
+const readiness = () =>
+  checkReadiness({
+    version,
+    t3Config,
+    threads: () => withTimeout(shellThreads(), 12_000, "T3 timed out"),
+    bots: listBots,
+  });
 const updateLog = updateLogger(dataRoot, { print: null });
-/** fork: the guarded update's last run; a file that can't be trusted is said (once) in gateway.log and update.log, and ignored. */
-const ignoredRun = (line: string) => { console.error(line); updateLog(line); };
+/** The guarded update's last run; a file that can't be trusted is said (once) in gateway.log and update.log, and ignored. */
+const ignoredRun = (line: string) => {
+  console.error(line);
+  updateLog(line);
+};
 const lastRun = () => readRun(dataRoot, ignoredRun);
 const autoUpdate = createAutoUpdater({
   store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
-  version, isBusy: busyThreads, installed: versionInstalled(runtimePaths(dataRoot).versions), log: (line) => { console.log(line); updateLog(line); },
-  outcome: lastRun, t3Version, // fork: why an update didn't stay, and when a release held back for T3 Code is worth another look
+  version,
+  isBusy: busyThreads,
+  installed: versionInstalled(runtimePaths(dataRoot).versions),
+  log: (line) => {
+    console.log(line);
+    updateLog(line);
+  },
+  outcome: lastRun,
+  t3Version, // Why an update didn't stay, and when a release held back for T3 Code is worth another look
   install: async (target) => {
-    await startSelfUpdate({ target, onExit: (v, code) => void autoUpdate.failed(v, new Error(`the updater exited (${code}) without switching`)) });
+    await startSelfUpdate({
+      target,
+      onExit: (v, code) => void autoUpdate.failed(v, new Error(`the updater exited (${code}) without switching`)),
+    });
   },
 });
 /**
- * fork: an update whose updater died (killed, rebooted) is finished by a new one: the version that worked before the switch
+ * An update whose updater died (killed, rebooted) is finished by a new one: the version that worked before the switch
  * when it is still there, since it is the one that can be trusted to put things right. It looks once a minute and at start.
  */
 let resumingUpdate = false;
@@ -890,10 +1305,16 @@ function resumeStuckUpdate() {
   const child = startResume({ home: dataRoot, version, start: startUpdater, log: ignoredRun });
   if (!child) return;
   resumingUpdate = true;
-  child.on("exit", () => { resumingUpdate = false; });
+  child.on("exit", () => {
+    resumingUpdate = false;
+  });
 }
 // Settings → Usage stats: off until the user says yes. One ping a day at most, from here, never the browser.
-const telemetry = createTelemetry({ file: path.join(appDir, "telemetry.json"), collect: collectUsageStats, log: (line) => console.log(line) });
+const telemetry = createTelemetry({
+  file: path.join(appDir, "telemetry.json"),
+  collect: collectUsageStats,
+  log: (line) => console.log(line),
+});
 /** This install's numbers for a usage-stats ping. Anything T3 can't answer is left out rather than failing the ping. */
 async function collectUsageStats({ since, until }: { since: number; until: number }): Promise<PayloadInput> {
   const [settings, bots, auto] = await Promise.all([settingsOrDefaults(), listBots(), autoUpdate.status()]);
@@ -901,7 +1322,11 @@ async function collectUsageStats({ since, until }: { since: number; until: numbe
   const mainThreads = new Set<string | null | undefined>(bots.map((bot) => bot.mainThreadId).filter(Boolean));
   const quietly = <T,>(promise: Promise<T>): Promise<T | null> => promise.catch(() => null);
   const [config, tasks, threads] = await Promise.all([
-    quietly(withTimeout(t3rpc(), 10000, "T3 timed out").then((client) => withTimeout(client.call("server.getConfig", {}), 15000, "T3 timed out"))),
+    quietly(
+      withTimeout(t3rpc(), 10000, "T3 timed out").then((client) =>
+        withTimeout(client.call("server.getConfig", {}), 15000, "T3 timed out"),
+      ),
+    ),
     quietly(usageRoutines()),
     quietly(shellThreads(false)),
   ]);
@@ -915,16 +1340,30 @@ async function collectUsageStats({ since, until }: { since: number; until: numbe
     const deadline = Date.now() + 60_000;
     for (const thread of botThreads(recent, await usageBotRoster(bots, tasks, rooms)).slice(0, 200)) {
       if (Date.now() > deadline) break;
-      const projection = await quietly(withTimeout(t3rpc(), 10000, "T3 timed out").then((client) => withTimeout(client.call("orchestration.getThreadProjection", { threadId: thread.id }), 15000, "T3 timed out")));
+      const projection = await quietly(
+        withTimeout(t3rpc(), 10000, "T3 timed out").then((client) =>
+          withTimeout(client.call("orchestration.getThreadProjection", { threadId: thread.id }), 15000, "T3 timed out"),
+        ),
+      );
       if (projection) projections.push(projection);
     }
     const usage = aggregateTurnUsage(projections as Parameters<typeof aggregateTurnUsage>[0], { since, until });
     if (usage.seen || versionAtLeast(t3code, MIN_T3_FOR_TOKENS)) tokens = usage.models;
   }
   return {
-    installId: (await telemetry.status()).installId, kinbot: version, t3code, node: process.versions.node, os: process.platform, arch: process.arch,
-    bots: bots.length, routines: routines?.length ?? null,
-    features: { projects: settings.beta.projects, autoUpdate: auto.auto, freshSessionRoutines: routines?.some((task) => task.threadMode === "fresh_session") ?? false },
+    installId: (await telemetry.status()).installId,
+    kinbot: version,
+    t3code,
+    node: process.versions.node,
+    os: process.platform,
+    arch: process.arch,
+    bots: bots.length,
+    routines: routines?.length ?? null,
+    features: {
+      projects: settings.beta.projects,
+      autoUpdate: auto.auto,
+      freshSessionRoutines: routines?.some((task) => task.threadMode === "fresh_session") ?? false,
+    },
     tokens,
   };
 }
@@ -932,8 +1371,13 @@ async function collectUsageStats({ since, until }: { since: number; until: numbe
 // Settings › Usage: Bot token usage from a small ledger (counts only, mode 0600) that reads Bot thread
 // projections every 15 minutes, and T3's per-account totals read on demand. Nothing here may fail a pass.
 const usagePass = createUsagePass({
-  file: path.join(appDir, "usage", "ledger.json"), botsByEnvironment, shellThreads, usageRoutines, rooms,
-  timeZone: async () => (await settingsOrDefaults()).timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone,
+  file: path.join(appDir, "usage", "ledger.json"),
+  botsByEnvironment,
+  shellThreads,
+  usageRoutines,
+  rooms,
+  timeZone: async () =>
+    (await settingsOrDefaults()).timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone,
   projection: (env, threadId) => environmentPool.call(env, "orchestration.getThreadProjection", { threadId }),
 });
 setTimeout(() => void usagePass.refresh(), 30_000).unref();
@@ -944,7 +1388,7 @@ async function passwordMatches(password: string) {
   return remoteAccess.verify(password);
 }
 const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
-// fork: Kinbot's rule, moved into `requestAuthed` (server/fork-isolation-control.mts), which closes the open setup and
+// Kinbot's rule, moved into `requestAuthed` (server/isolation-control.mts), which closes the open setup and
 // the bare Tailscale header while bots are isolated.
 async function authed(req: IncomingMessage) {
   const jar = cookies(req);
@@ -965,7 +1409,11 @@ async function authed(req: IncomingMessage) {
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {
   const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
-  res.writeHead(status, { "content-type": isJson ? "application/json" : "text/plain", "x-content-type-options": "nosniff", ...headers });
+  res.writeHead(status, {
+    "content-type": isJson ? "application/json" : "text/plain",
+    "x-content-type-options": "nosniff",
+    ...headers,
+  });
   res.end(isJson ? JSON.stringify(body) : body);
 }
 
@@ -982,7 +1430,8 @@ async function sendBotImage(res: ServerResponse, image: Promise<Buffer | { png: 
       ...(fallback ? { "x-kinbot-fallback": "drawn" } : {}),
     });
   } catch (error) {
-    if ((error as HttpError).status === 404 || (error as NodeJS.ErrnoException).code === "ENOENT") return send(res, 404, { error: "not found" });
+    if ((error as HttpError).status === 404 || (error as NodeJS.ErrnoException).code === "ENOENT")
+      return send(res, 404, { error: "not found" });
     throw error;
   }
 }
@@ -1015,20 +1464,35 @@ async function readRaw(req: IncomingMessage, limit: number): Promise<Buffer> {
 }
 /** Vault writes only accept JSON, so a cross-site form can't post to them. */
 function requireJson(req: IncomingMessage) {
-  if (!/^application\/json\b/i.test(String(req.headers["content-type"] ?? ""))) throw Object.assign(new Error("content-type must be application/json"), { status: 415 });
+  if (!/^application\/json\b/i.test(String(req.headers["content-type"] ?? "")))
+    throw Object.assign(new Error("content-type must be application/json"), { status: 415 });
 }
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 function slugify(name: string) {
   // never a leading or trailing "-" (SLUG_RE wants a letter or digit first; "-x" made a folder the registry then refused).
-  return name.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 48).replace(/^-+|-+$/g, "") || "bot";
+  return (
+    name
+      .toLowerCase()
+      .normalize("NFKD")
+      .replace(/[^\w\s-]/g, "")
+      .trim()
+      .replace(/[\s_]+/g, "-")
+      .replace(/-+/g, "-")
+      .slice(0, 48)
+      .replace(/^-+|-+$/g, "") || "bot"
+  );
 }
 // The JSON on disk, as it was written; callers read the fields they need.
 async function readJson<T>(p: string, fallback: T): Promise<any> {
-  try { return JSON.parse(await fs.readFile(p, "utf8")); } catch { return fallback; }
+  try {
+    return JSON.parse(await fs.readFile(p, "utf8"));
+  } catch {
+    return fallback;
+  }
 }
 async function writeJson(p: string, data: unknown) {
   await fs.mkdir(path.dirname(p), { recursive: true });
-  await replaceFile(p, JSON.stringify(data, null, 2) + "\n"); // fork: never through a link a bot put at a fixed name
+  await replaceFile(p, JSON.stringify(data, null, 2) + "\n"); // Never through a link a bot put at a fixed name
 }
 
 // ---------- bots & settings ----------
@@ -1037,13 +1501,13 @@ const DEFAULT_SETTINGS = {
   language: "auto", // "auto" follows what the browser says (detectedLanguage); the owner can pick English or Portuguese
   detectedLanguage: "",
   theme: "dark",
-  palette: DEFAULT_PALETTE, // fork: was AMOLED, pure black
-  paletteVersion: PALETTE_VERSION, // fork: every save carries the marker, so a later AMOLED choice sticks (palette.mts)
+  palette: DEFAULT_PALETTE, // Was AMOLED, pure black
+  paletteVersion: PALETTE_VERSION, // Every save carries the marker, so a later AMOLED choice sticks (palette.mts)
   accent: "bot",
-  themeId: "", // fork: one of your own themes (themes/<id>.json), or "" for the preset in `palette` (#118)
-  corners: "soft", // fork: Sharp, Soft or Round, for every device
-  font: "geist", // fork: Geist, Inter or the system font
-  uiScale: 100, // fork: Interface size as a zoom: 90, 100, 110 or 125
+  themeId: "", // One of your own themes (themes/<id>.json), or "" for the preset in `palette` (#118)
+  corners: "soft", // Sharp, Soft or Round, for every device
+  font: "geist", // Geist, Inter or the system font
+  uiScale: 100, // Interface size as a zoom: 90, 100, 110 or 125
   timezone: "",
   autoReview: true,
   // whether bots may make helper bots: always, ask (the default) or never. Only the owner's settings route writes it.
@@ -1068,7 +1532,10 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
     return parsed as SavedSettings;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-    throw new Error(`${PRODUCT_NAME} couldn't read ${settingsPath}, so it won't save over it. Fix or remove that file, then try again.`, { cause: error }); // fork
+    throw new Error(
+      `${PRODUCT_NAME} couldn't read ${settingsPath}, so it won't save over it. Fix or remove that file, then try again.`,
+      { cause: error },
+    );
   }
 }
 // Settings → Beta: decide the Projects board's default once, before anything reads the settings.
@@ -1076,20 +1543,21 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
 {
   let saved: SavedSettings | undefined;
   let readable = true;
-  try { saved = await readSavedSettings(); }
-  catch (error) {
+  try {
+    saved = await readSavedSettings();
+  } catch (error) {
     readable = false;
     console.error("settings: leaving unreadable settings.json untouched", error);
   }
   const settled = readable ? await settleBetaDefaults(saved, { projectsFile }) : null;
   if (settled) await writeJson(settingsPath, settled);
-  // fork: the palette moves from AMOLED to Kinbot's once (palette.mts)
+  // The palette moves from AMOLED to Kinbot's once (palette.mts)
   const moved = readable ? settlePalette(settled ?? saved) : null;
   if (moved) await writeJson(settingsPath, moved);
 }
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
 async function getSettings() {
-  const saved = await readSavedSettings() ?? {};
+  const saved = (await readSavedSettings()) ?? {};
   return { ...DEFAULT_SETTINGS, ...saved, beta: betaSettings(saved.beta) };
 }
 /**
@@ -1097,21 +1565,28 @@ async function getSettings() {
  * still opens and Bots still launch. Anything that saves settings, or writes files from them, uses getSettings and refuses.
  */
 async function settingsOrDefaults(): Promise<Awaited<ReturnType<typeof getSettings>>> {
-  try { return await getSettings(); }
-  catch { return { ...DEFAULT_SETTINGS, beta: betaSettings(undefined) }; }
+  try {
+    return await getSettings();
+  } catch {
+    return { ...DEFAULT_SETTINGS, beta: betaSettings(undefined) };
+  }
 }
 /** Keep the "chats can give permissions" block in each provider's global instructions in step with the switch (only when explicitly opted in via KINBOT_ALLOW_GLOBAL_CONFIG=1). */
 async function syncChatPermissions(enabled: boolean) {
   if (process.env.KINBOT_ALLOW_GLOBAL_CONFIG !== "1") return;
   for (const result of await applyChatPermissions(enabled !== false)) {
     if (result.error) console.error(`chat permissions: couldn't update ${result.file}: ${result.error}`);
-    else if (result.changed) console.log(`chat permissions: ${enabled !== false ? "added to" : "removed from"} ${result.file}`);
+    else if (result.changed)
+      console.log(`chat permissions: ${enabled !== false ? "added to" : "removed from"} ${result.file}`);
   }
 }
 // On every start (including right after an install or update), so the block matches the saved switch.
 let startupSettings: Awaited<ReturnType<typeof getSettings>> | undefined;
-try { startupSettings = await getSettings(); }
-catch (error) { console.error("settings: couldn't read settings at startup; skipping chat-permission sync", error); }
+try {
+  startupSettings = await getSettings();
+} catch (error) {
+  console.error("settings: couldn't read settings at startup; skipping chat-permission sync", error);
+}
 if (startupSettings) await syncChatPermissions(startupSettings.chatPermissions);
 setOwnerLanguage(startupSettings ?? DEFAULT_SETTINGS); // what the gateway writes (push, approval cards) is in the owner's language
 /** The Projects board is a beta feature; off hides its routes, its Bot tools and its AGENTS.md section. */
@@ -1132,11 +1607,23 @@ async function syncProfileGatewaysNow() {
   if (secondaryProfile) return;
   let profiles: ReturnType<typeof readProfileList> = [];
   if ((await settingsOrDefaults()).beta.profiles) {
-    try { profiles = readProfileList(); }
-    catch (error) { console.error(`Could not read ${PRODUCT_NAME} profiles:`, error); } // fork
+    try {
+      profiles = readProfileList();
+    } catch (error) {
+      console.error(`Could not read ${PRODUCT_NAME} profiles:`, error);
+    }
   } else if (!managedProfiles) return;
   if (managedProfiles) managedProfiles.sync(profiles);
-  else managedProfiles = startProfileGateways({ home: dataRoot, profiles, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, staticDir: cfg.staticDir, names: profileNames });
+  else
+    managedProfiles = startProfileGateways({
+      home: dataRoot,
+      profiles,
+      primaryPort: cfg.port,
+      primaryT3Url: cfg.t3Url,
+      primaryT3SecretsDir: cfg.t3SecretsDir,
+      staticDir: cfg.staticDir,
+      names: profileNames,
+    });
 }
 function botDir(slug: string) {
   if (!SLUG_RE.test(slug)) throw Object.assign(new Error("bad slug"), { status: 400 });
@@ -1159,12 +1646,15 @@ const mainBots = createMainBotRegistry({
   },
   onBotChanged: async (bot) => {
     nodeSync.scheduleSync();
-    try { await writeAgentsMd(bot, await getSettings()); }
-    catch (error) { console.error("refreshing Bot instructions failed", error); }
+    try {
+      await writeAgentsMd(bot, await getSettings());
+    } catch (error) {
+      console.error("refreshing Bot instructions failed", error);
+    }
   },
 });
-// fork: a bot's access level comes from operator state (access-levels.json), never from its own bot.json.
-// fork: in the keys' folder, outside every folder a bot can write (a bot that could write `full-access` for itself would unlock everything); the
+// a bot's access level comes from operator state (access-levels.json), never from its own bot.json.
+// In the keys' folder, outside every folder a bot can write (a bot that could write `full-access` for itself would unlock everything); the
 // copy an older version kept in `.botapp` is moved there once, never read again after that (`migrateAccessLevels`).
 const accessLevels = createAccessLevelStore({ file: path.join(keysDir, "access-levels.json"), beforeWrite: checkKeys });
 await migrateAccessLevels({
@@ -1174,19 +1664,43 @@ await migrateAccessLevels({
   // A bot exists if its folder does, whatever its metadata says at this moment (an unreadable bot.json must not cost it its level), and
   // an adopted bot is in the registry of adopted projects.
   knownSlugs: async () => {
-    const folders = (await fs.readdir(cfg.botsRoot, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory() && !entry.name.startsWith(".")).map((entry) => entry.name);
-    return new Set([...folders, ...(await readAdopted(cfg.botsRoot).then((entries) => entries.map((entry) => entry.slug), () => [])), ...(await mainBots.roster().then((bots) => bots.map((bot) => bot.slug), () => []))]);
+    const folders = (await fs.readdir(cfg.botsRoot, { withFileTypes: true }).catch(() => []))
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+      .map((entry) => entry.name);
+    return new Set([
+      ...folders,
+      ...(await readAdopted(cfg.botsRoot).then(
+        (entries) => entries.map((entry) => entry.slug),
+        () => [],
+      )),
+      ...(await mainBots.roster().then(
+        (bots) => bots.map((bot) => bot.slug),
+        () => [],
+      )),
+    ]);
   },
-  defaultLevel: await settingsOrDefaults().then((settings) => effectiveAccessLevel(null, globalRuntimeMode(settings)), () => "auto-review" as const),
+  defaultLevel: await settingsOrDefaults().then(
+    (settings) => effectiveAccessLevel(null, globalRuntimeMode(settings)),
+    () => "auto-review" as const,
+  ),
   warn: (message) => console.warn(message),
-}).catch((error) => console.warn("[access] Couldn't move the access levels:", error instanceof Error ? error.message : error));
+}).catch((error) =>
+  console.warn("[access] Couldn't move the access levels:", error instanceof Error ? error.message : error),
+);
 // The bots whose level has not reached T3 yet (the reconciler fills it and keeps retrying); the Bot view says so.
 const accessPending = new Set<string>();
-// fork: "Always allow" and "Never allow" rules (#62): operator state like the level. A change moves the bot to or from T3's
+// "Always allow" and "Never allow" rules (#62): operator state like the level. A change moves the bot to or from T3's
 // `approval-required` mode (a Never rule needs T3 to ask) and judges what is waiting now again. Both are defined below.
 // The files are in the keys' folder, outside every folder a bot can write (a rule kept in `.botapp` could be removed by the bot it limits).
-const approvalRules = createApprovalRuleStore({ file: path.join(keysDir, "approval-rules.json"), beforeWrite: checkKeys, onChange: (slug) => events.emit("approval-rules", { slug }) });
-const approvalDecisions = createDecisionLog({ file: path.join(keysDir, "approval-decisions.json"), beforeWrite: checkKeys });
+const approvalRules = createApprovalRuleStore({
+  file: path.join(keysDir, "approval-rules.json"),
+  beforeWrite: checkKeys,
+  onChange: (slug) => events.emit("approval-rules", { slug }),
+});
+const approvalDecisions = createDecisionLog({
+  file: path.join(keysDir, "approval-decisions.json"),
+  beforeWrite: checkKeys,
+});
 const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
 const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
 // Running dev servers in this machine's Bot workspaces: one shared, short-lived scan for every open chat.
@@ -1194,7 +1708,7 @@ const devServers = createDevServerScanner(listBots);
 const botMapReplay = new WeakMap<T3Client, Promise<boolean>>();
 const botMap = createBotMap({
   file: path.join(appDir, "bot-map.json"),
-  bots: async () => withRoomThreads(await mainBots.roster(), await rooms.list()), // fork: a Bot's room threads are its own
+  bots: async () => withRoomThreads(await mainBots.roster(), await rooms.list()), // a Bot's room threads are its own
   threads: () => shellThreads(false),
   readThread: async (threadId, afterSequence) => {
     const client = await withTimeout(t3rpc(), 10_000, "T3 timed out");
@@ -1203,23 +1717,30 @@ const botMap = createBotMap({
       if (!supported) {
         supported = withTimeout(client.call("server.getConfig"), 10_000, "T3 config timed out")
           .then((config) => config?.threadResumeCompletionMarker === true)
-          .catch((error) => { botMapReplay.delete(client); throw error; });
+          .catch((error) => {
+            botMapReplay.delete(client);
+            throw error;
+          });
         botMapReplay.set(client, supported);
       }
-      if (!await supported) afterSequence = undefined;
+      if (!(await supported)) afterSequence = undefined;
     }
     return readBotMapThread(client, threadId, afterSequence);
   },
   log: (message, error) => console.warn(message, error instanceof Error ? error.message : error),
 });
 /** A palette name or any hex spelling, stored as a name or "#rrggbb"; anything else is a 400. */
-const colorPatch = <T extends { color?: unknown }>(patch: T): T => patch && patch.color !== undefined ? { ...patch, color: avatarColorPatch(patch.color) } : patch;
+const colorPatch = <T extends { color?: unknown }>(patch: T): T =>
+  patch && patch.color !== undefined ? { ...patch, color: avatarColorPatch(patch.color) } : patch;
 const saveBot = async (slug: string, patch: BotPatch) => {
   const bot = await getBot(slug);
   if (!bot) throw Object.assign(new Error("Bot not found"), { status: 404 });
-  const saved = await mainBots.save(slug, await avatarImagePatch(bot, objectAvatarPatch(colorPatch(withoutLevel(patch))))); // fork: no level through a save
+  const saved = await mainBots.save(
+    slug,
+    await avatarImagePatch(bot, objectAvatarPatch(colorPatch(withoutLevel(patch)))),
+  ); // No level through a save
   events.emit("bots", { action: "updated", slug });
-  return (await withSavedLevel(saved, accessLevels, accessPending))!; // fork
+  return (await withSavedLevel(saved, accessLevels, accessPending))!;
 };
 // Codex only reads a project's .codex/config.toml when the project is trusted in its global config.
 const codexGlobalConfig = path.join(process.env.CODEX_HOME ?? path.join(homedir(), ".codex"), "config.toml");
@@ -1230,7 +1751,9 @@ async function trustInCodex(dir: string) {
   const existing = await fs.readFile(codexGlobalConfig, "utf8").catch(() => "");
   const header = `[projects.${JSON.stringify(dir)}]`;
   if (existing.includes(header)) return false;
-  const prefix = existing ? (existing.endsWith("\n") ? existing : existing + "\n") + "\n" : "# Bot folders are trusted so Codex loads each Bot's own .codex/config.toml (Executor MCP).\n";
+  const prefix = existing
+    ? (existing.endsWith("\n") ? existing : existing + "\n") + "\n"
+    : "# Bot folders are trusted so Codex loads each Bot's own .codex/config.toml (Executor MCP).\n";
   await fs.mkdir(path.dirname(codexGlobalConfig), { recursive: true });
   await fs.writeFile(codexGlobalConfig, `${prefix}${codexTrustLines(dir)}`, { mode: 0o600 });
   return true;
@@ -1255,69 +1778,143 @@ const workspaceToken = (slug: string) => workspaceTokenFrom(botMcpToken, slug);
 // profile gets one token-free stdio bridge that serves the `.mcp.json` of the Bot it runs in.
 let antigravityBridge = Promise.resolve();
 function syncAntigravityBridge() {
-  antigravityBridge = antigravityBridge.then(async () => {
-    const { changed, failed } = await syncT3AntigravityBridge({ t3StateDir: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
-      bridgePath: path.join(here, "kinbot-mcp-bridge.mts"), command: stableRuntime(currentRuntime()) /* fork: the stable path, not Homebrew's versioned folder */ });
-    for (const file of changed) console.log(`[antigravity] Bot tools bridge set in ${file}`);
-    for (const file of failed) console.warn(`[antigravity] Couldn't set the Bot tools bridge in ${file}`);
-  }).catch((error) => console.warn("[antigravity] Bridge sync failed:", error instanceof Error ? error.message : error));
+  antigravityBridge = antigravityBridge
+    .then(async () => {
+      const { changed, failed } = await syncT3AntigravityBridge({
+        t3StateDir: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
+        bridgePath: path.join(here, "kinbot-mcp-bridge.mts"),
+        command: stableRuntime(currentRuntime()) /* The stable path, not Homebrew's versioned folder */,
+      });
+      for (const file of changed) console.log(`[antigravity] Bot tools bridge set in ${file}`);
+      for (const file of failed) console.warn(`[antigravity] Couldn't set the Bot tools bridge in ${file}`);
+    })
+    .catch((error) =>
+      console.warn("[antigravity] Bridge sync failed:", error instanceof Error ? error.message : error),
+    );
   return antigravityBridge;
 }
 
-/** fork: bots the gateway just made, whose `.claude/settings.json` and `settings.local.json` start over at their first write. */
+/** Bots the gateway just made, whose `.claude/settings.json` and `settings.local.json` start over at their first write. */
 const freshBotDirs = new Set<string>();
 /**
- * fork: Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
+ * Claude's own sandbox in a bot's `.claude/settings.local.json` while "Isolate bots from Kinbot's secrets" is
  * on; when it is off, only the part that keeps the owner's ai-memory out stays (#111; none in a project's own file).
  */
-async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), fresh = false, slug?: string, adopted = false) {
-  // fork (#62): Claude runs a sandboxed Bash command without asking, and a command it allows by itself never reaches T3's approval, so the
+async function hardenClaude(
+  dir: string,
+  enabled = isolationEnabled(dataRoot),
+  fresh = false,
+  slug?: string,
+  adopted = false,
+) {
+  // (#62) Claude runs a sandboxed Bash command without asking, and a command it allows by itself never reaches T3's approval, so the
   // gateway would never see it. A bot with a Never rule on commands has that off. A rules file that can't be read counts as one.
   const autoAllowBash = !slug || !(await approvalRules.get(slug).then(hasNeverOnCommands, () => true));
-  // fork (#111): a bot in the bots' folder never loads the owner's ai-memory; a project's own file stays the owner's (FORK.md).
-  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
-  if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
-  // fork (#116): a bot's own file that wasn't one is rewritten, and what was there kept beside it.
-  if (result === "repaired") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} wasn't a JSON object: rewritten, and the old text kept beside it as .invalid`);
+  // (#111) a bot in the bots' folder never loads the owner's ai-memory; a project's own file stays the owner's (docs/internals.md).
+  const result = await syncClaudeHardening({
+    enabled,
+    privacy: !adopted,
+    repair: !adopted,
+    fresh,
+    botDir: dir,
+    plan: isolationPlan(isolationPaths),
+    allowWrite: [],
+    guard: guardCommand(guardRuntime, dataRoot),
+    recordFile: hardeningRecordFile(dataRoot, dir),
+    autoAllowBash,
+  });
+  if (result === "not an object")
+    console.warn(
+      `[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`,
+    );
+  // (#116) a bot's own file that wasn't one is rewritten, and what was there kept beside it.
+  if (result === "repaired")
+    console.warn(
+      `[isolation] ${path.join(dir, CONFIG_FILES.claude)} wasn't a JSON object: rewritten, and the old text kept beside it as .invalid`,
+    );
 }
 
-// fork: the command (stdio) MCP servers that are on for a bot's project, for its Codex config. T3's list is read once for a burst of bot
+// The command (stdio) MCP servers that are on for a bot's project, for its Codex config. T3's list is read once for a burst of bot
 // rewrites; a T3 that doesn't answer in time keeps what the bot's file already holds (never "no servers"); and a change made in T3
 // itself is found by a look every 45 s, since it doesn't pass through the gateway's routes. A running Codex session keeps its config.
 const stdioSource = createStdioSource({
-  list: () => Promise.race([mcpServers().list().then((value) => (value.supported ? (value as unknown as ListView) : null)), new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000))]),
+  list: () =>
+    Promise.race([
+      mcpServers()
+        .list()
+        .then((value) => (value.supported ? (value as unknown as ListView) : null)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 4_000)),
+    ]),
 });
-async function codexStdioFor(projectId: string | null | undefined, environmentId: string | null | undefined, folder: string): Promise<CodexStdio[]> {
+async function codexStdioFor(
+  projectId: string | null | undefined,
+  environmentId: string | null | undefined,
+  folder: string,
+): Promise<CodexStdio[]> {
   if (!projectId) return [];
   if (environmentId && environmentId !== "local") return []; // another machine's T3 writes its own bots' files
   const servers = await stdioSource.for(projectId);
-  if (servers === null) return stdioInToml(await fs.readFile(path.join(folder, CONFIG_FILES.codex), "utf8").catch(() => ""));
+  if (servers === null)
+    return stdioInToml(await fs.readFile(path.join(folder, CONFIG_FILES.codex), "utf8").catch(() => ""));
   return planStdio(servers).stdio;
 }
-/** fork: a change to the MCP servers writes every bot's config again, once things have settled. */
+/** a change to the MCP servers writes every bot's config again, once things have settled. */
 let codexRefresh: ReturnType<typeof setTimeout> | undefined;
 function scheduleCodexRefresh() {
   stdioSource.forget();
   clearTimeout(codexRefresh);
-  codexRefresh = setTimeout(() => void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error)), 1_500);
+  codexRefresh = setTimeout(
+    () =>
+      void refreshAllAgentsMd().catch((error) =>
+        console.warn(
+          "Connectors: refreshing the bots' tool config failed:",
+          error instanceof Error ? error.message : error,
+        ),
+      ),
+    1_500,
+  );
   codexRefresh.unref?.();
 }
-// fork: the fixture asks for a short interval (KINBOT_MCP_POLL_MS) so a test needn't wait 45 s.
+// The fixture asks for a short interval (KINBOT_MCP_POLL_MS) so a test needn't wait 45 s.
 const mcpPollMs = Math.max(200, Number(process.env.KINBOT_MCP_POLL_MS) || 45_000);
-setInterval(() => void stdioSource.changed().then((changed) => changed && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
-// fork (#111): and the owner's own Codex config: the bots' files switch its ai-memory server off with a table of the same transport,
+setInterval(
+  () =>
+    void stdioSource.changed().then(
+      (changed) => changed && scheduleCodexRefresh(),
+      () => {},
+    ),
+  mcpPollMs,
+).unref();
+// (#111) And the owner's own Codex config: the bots' files switch its ai-memory server off with a table of the same transport,
 // and one that no longer matches (the owner removed the server, or changed its kind) would stop a Codex bot from starting.
-setInterval(() => void fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null).then((text) => codexTurnOffs.changed(codexServersToTurnOff(text)) && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
-// fork (#116): and the owner's OpenCode and Kiro files, whose form the bots' `opencode.json` and `.kiro/settings/mcp.json` follow.
-setInterval(() => void ownerToolShapesNow(homedir()).then((now) => ownerToolShapes.changed([now.openCode, now.kiro]) && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
+setInterval(
+  () =>
+    void fs
+      .readFile(codexUserConfig(homedir()), "utf8")
+      .catch(() => null)
+      .then(
+        (text) => codexTurnOffs.changed(codexServersToTurnOff(text)) && scheduleCodexRefresh(),
+        () => {},
+      ),
+  mcpPollMs,
+).unref();
+// (#116) And the owner's OpenCode and Kiro files, whose form the bots' `opencode.json` and `.kiro/settings/mcp.json` follow.
+setInterval(
+  () =>
+    void ownerToolShapesNow(homedir()).then(
+      (now) => ownerToolShapes.changed([now.openCode, now.kiro]) && scheduleCodexRefresh(),
+      () => {},
+    ),
+  mcpPollMs,
+).unref();
 
 /**
- * fork (#116): the owner's ai-memory stays out of a bot's OpenCode and Kiro sessions, and out of a git worktree of its repository
+ * (#116) The owner's ai-memory stays out of a bot's OpenCode and Kiro sessions, and out of a git worktree of its repository
  * (T3 puts those outside `botsRoot`, where `.claude/settings.local.json` isn't). The files git tracks are committed, since a
  * worktree starts from the last commit; once per start, and again whenever one changed.
  */
 const memoryCommitted = new Set<string>();
-/** fork (#101 review): the bots whose tool config was taken out of their index since this start (`untrackToolFiles`). */
+/** (#101) The bots whose tool config was taken out of their index since this start (`untrackToolFiles`). */
 const toolFilesUntracked = new Set<string>();
 async function stopVersioningToolFiles(dir: string, slug: string) {
   const key = path.resolve(dir);
@@ -1326,25 +1923,35 @@ async function stopVersioningToolFiles(dir: string, slug: string) {
     if (await untrackToolFiles(dir)) console.log(`[isolation] ${slug}: its tool config is no longer versioned`);
     toolFilesUntracked.add(key);
   } catch (error) {
-    console.warn(`[isolation] couldn't stop versioning ${slug}'s tool config:`, error instanceof Error ? error.message : error);
+    console.warn(
+      `[isolation] couldn't stop versioning ${slug}'s tool config:`,
+      error instanceof Error ? error.message : error,
+    );
   }
 }
 async function keepOwnerMemoryOut(dir: string, settingsChanged: boolean) {
   const { changed, problems, shapes } = await writeMemoryOffFiles(dir, homedir());
   ownerToolShapes.wrote(shapes);
-  for (const file of problems) console.warn(`[isolation] ${path.join(dir, file)} isn't a JSON object, so the owner's ai-memory wasn't switched off in it`);
+  for (const file of problems)
+    console.warn(
+      `[isolation] ${path.join(dir, file)} isn't a JSON object, so the owner's ai-memory wasn't switched off in it`,
+    );
   const key = path.resolve(dir);
   if (!changed.length && !settingsChanged && memoryCommitted.has(key)) return;
   memoryCommitted.add(key);
   // Not `.codex/config.toml` (#101 review): it holds the bot's token, so it isn't versioned (`untrackToolFiles`); a Codex worktree
-  // thread gets no project config of the bot's (FORK.md).
-  const files = [path.join(".claude", "settings.json"), "opencode.json", path.join(".kiro", "settings", "mcp.json")]
-    .filter((file) => !problems.includes(file) && existsSync(path.join(dir, file)));
-  if (await commitFiles(dir, files, "Keep the owner's ai-memory out of this bot")) console.log(`[isolation] ${path.basename(dir)}: committed what keeps the owner's ai-memory out of its worktrees`);
+  // thread gets no project config of the bot's (docs/internals.md).
+  const files = [
+    path.join(".claude", "settings.json"),
+    "opencode.json",
+    path.join(".kiro", "settings", "mcp.json"),
+  ].filter((file) => !problems.includes(file) && existsSync(path.join(dir, file)));
+  if (await commitFiles(dir, files, "Keep the owner's ai-memory out of this bot"))
+    console.log(`[isolation] ${path.basename(dir)}: committed what keeps the owner's ai-memory out of its worktrees`);
 }
 
 /**
- * fork (#116 review): the git worktrees of the bots' repositories, for the isolation wrapper, which counts a session in one as a
+ * (#116) The git worktrees of the bots' repositories, for the isolation wrapper, which counts a session in one as a
  * bot's (`writeBotWorktrees`). Only from T3's own record, which no bot writes: a worktree thread of a bot's project (round 3: not
  * from the bot's `git worktree list` or a worktree's `.git`, which a bot can rewrite to claim a sibling's worktree or one of the
  * owner's). Rebuilt whole each time, so an entry T3 no longer backs is dropped; when T3 doesn't answer, the last list stays. Every
@@ -1354,17 +1961,26 @@ let botWorktreesRun = Promise.resolve();
 /** worktree → the bot's folder, as T3 last said; the key replacement looks for sessions there too. */
 let botWorktrees = new Map<string, string>();
 function refreshBotWorktrees() {
-  botWorktreesRun = botWorktreesRun.then(async () => {
-    const plan = isolationPlan(isolationPaths);
-    const bots = (await listBots()).filter((bot) => !bot.adopted);
-    // worktree → the bot's folder (#101 review: the wrapper keeps that bot's files and hides its siblings').
-    const projects = new Map(bots.filter((bot) => bot.projectId).map((bot) => [bot.projectId!, bot.workspaceRoot]));
-    const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out")) as { projectId?: string | null; worktreePath?: string | null }[];
-    const known = new Map<string, string>();
-    for (const thread of threads) if (thread.worktreePath && thread.projectId && projects.has(thread.projectId)) known.set(thread.worktreePath, projects.get(thread.projectId)!);
-    botWorktrees = known;
-    await writeBotWorktrees(plan, new Map([...known].filter(([dir]) => existsSync(dir))));
-  }).catch((error) => console.warn("[isolation] couldn't list the bots' worktrees:", error instanceof Error ? error.message : error));
+  botWorktreesRun = botWorktreesRun
+    .then(async () => {
+      const plan = isolationPlan(isolationPaths);
+      const bots = (await listBots()).filter((bot) => !bot.adopted);
+      // worktree → the bot's folder (#101 review: the wrapper keeps that bot's files and hides its siblings').
+      const projects = new Map(bots.filter((bot) => bot.projectId).map((bot) => [bot.projectId!, bot.workspaceRoot]));
+      const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out")) as {
+        projectId?: string | null;
+        worktreePath?: string | null;
+      }[];
+      const known = new Map<string, string>();
+      for (const thread of threads)
+        if (thread.worktreePath && thread.projectId && projects.has(thread.projectId))
+          known.set(thread.worktreePath, projects.get(thread.projectId)!);
+      botWorktrees = known;
+      await writeBotWorktrees(plan, new Map([...known].filter(([dir]) => existsSync(dir))));
+    })
+    .catch((error) =>
+      console.warn("[isolation] couldn't list the bots' worktrees:", error instanceof Error ? error.message : error),
+    );
   return botWorktreesRun;
 }
 setTimeout(() => void refreshBotWorktrees(), 2_000).unref();
@@ -1372,7 +1988,9 @@ setInterval(() => void refreshBotWorktrees(), mcpPollMs).unref();
 // T3 makes a bot's worktrees, never the gateway, so the list is refreshed as soon as one appears (and again while T3 records its thread)
 // instead of waiting for the round above: a new worktree is not a bot session with no bot folder for up to 45 s.
 watchWorktreeRoots({
-  roots: isolationPlan(isolationPaths).botWorktreeRoots.filter((root) => path.resolve(root) !== path.resolve(cfg.botsRoot)),
+  roots: isolationPlan(isolationPaths).botWorktreeRoots.filter(
+    (root) => path.resolve(root) !== path.resolve(cfg.botsRoot),
+  ),
   refresh: () => void refreshBotWorktrees(),
   log: (line) => console.warn(`[isolation] ${line}`),
 });
@@ -1380,21 +1998,33 @@ watchWorktreeRoots({
 const botMcpFingerprints = new Map<string, string>();
 /** bots whose tool settings T3 Code didn't take the last time they were written, by name of the bot. */
 const mcpSyncFailures = new Set<string>();
-async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval'], t3Target?: { environmentId?: string | null; projectId?: string | null }) {
+async function writeMcpConfig(
+  dir: string,
+  slug: string,
+  adoption?: AdoptedBot,
+  executorApproval?: Bot["executorApproval"],
+  t3Target?: { environmentId?: string | null; projectId?: string | null },
+) {
   await syncAntigravityBridge();
   const botToken = workspaceToken(slug);
-  const servers: Record<string, McpServer> = { bot: { type: 'http', url: cfg.botMcpUrl, headers: { Authorization: `Bearer ${botToken}` } } };
+  const servers: Record<string, McpServer> = {
+    bot: { type: "http", url: cfg.botMcpUrl, headers: { Authorization: `Bearer ${botToken}` } },
+  };
   try {
-    // fork (#101): the bot gets the gateway's address and its own token; the gateway adds Executor's, and the bot's approval mode (`executorProxy`).
+    // (#101) The bot gets the gateway's address and its own token; the gateway adds Executor's, and the bot's approval mode (`executorProxy`).
     // The credential is still read here, so a profile whose token file can't be read leaves Executor out of the bot's tools, as before.
     const definition = executorMcpDefinition(executorConfig.profile);
-    if (definition && connectorBots.executorFor(slug)) servers.executor = { type: 'http', url: cfg.executorMcpUrl!, headers: { Authorization: `Bearer ${botToken}` } }; // fork: only the bots that get Executor
+    if (definition && connectorBots.executorFor(slug))
+      servers.executor = { type: "http", url: cfg.executorMcpUrl!, headers: { Authorization: `Bearer ${botToken}` } }; // Only the bots that get Executor
+  } catch {
+    console.error("Executor credential unavailable; managed Executor MCP is disabled.");
   }
-  catch { console.error('Executor credential unavailable; managed Executor MCP is disabled.'); }
   // Sync into T3 Code's own projectSettingsOverrides when a projectId is known (works locally & remotely).
   if (t3Target?.projectId && cfg.botMcpUrl) {
     const key = `${t3Target.environmentId ?? "local"}:${t3Target.projectId}`;
-    const execDef = servers.executor?.url ? { type: servers.executor.type, url: servers.executor.url, headers: servers.executor.headers } : null;
+    const execDef = servers.executor?.url
+      ? { type: servers.executor.type, url: servers.executor.url, headers: servers.executor.headers }
+      : null;
     const synced = await syncBotMcpViaT3({
       pool: environmentPool,
       environmentId: t3Target.environmentId ?? "local",
@@ -1405,8 +2035,11 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       previousFingerprint: botMcpFingerprints.get(key),
     }).catch(() => {
       mcpSyncFailures.add(slug); // the key replacement names the bots that didn't get theirs
-      // fork: never T3's message (it could repeat the token). Without Executor this is where a stale token would stay.
-      if (!execDef) console.warn(`Executor: couldn't take Executor out of T3's settings for ${slug}; it keeps the old entry until the next sync.`);
+      // Never T3's message (it could repeat the token). Without Executor this is where a stale token would stay.
+      if (!execDef)
+        console.warn(
+          `Executor: couldn't take Executor out of T3's settings for ${slug}; it keeps the old entry until the next sync.`,
+        );
       return { managedByT3: false as const };
     });
     if (synced.managedByT3) {
@@ -1417,38 +2050,55 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       }
     }
   }
-  if (adoption) return writeAdoptedMcpConfig(adoption, servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, adoption.path));
+  if (adoption)
+    return writeAdoptedMcpConfig(
+      adoption,
+      servers,
+      await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, adoption.path),
+    );
   const mcpPath = path.join(dir, ".mcp.json");
-  // fork: a new bot's settings start over: what a running session planted between the folder and these writes stays out.
+  // a new bot's settings start over: what a running session planted between the folder and these writes stays out.
   const fresh = freshBotDirs.delete(path.resolve(dir));
   const mcp = (fresh ? {} : await readJson(mcpPath, {})) ?? {};
   mcp.mcpServers = { ...(mcp.mcpServers ?? {}) };
   delete mcp.mcpServers.executor;
   for (const [name, definition] of Object.entries(servers)) mcp.mcpServers[name] = definition;
-  // fork: these files are in the Bot's folder, so every write here refuses a link the Bot planted.
+  // These files are in the Bot's folder, so every write here refuses a link the Bot planted.
   await writeInside(dir, mcpPath, JSON.stringify(mcp, null, 2) + "\n", 0o600);
   const codexConfig = path.join(dir, ".codex", "config.toml");
-  // fork (#111): and the owner's ai-memory server switched off, when their own Codex config has it.
+  // (#111) And the owner's ai-memory server switched off, when their own Codex config has it.
   const turnOff = codexServersToTurnOff(await fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null));
-  await writeInside(dir, codexConfig, renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, dir), turnOff), 0o600); // fork: stdio servers too
-  codexTurnOffs.wrote(turnOff); // fork (#111)
+  await writeInside(
+    dir,
+    codexConfig,
+    renderCodexToml(servers, await codexStdioFor(t3Target?.projectId, t3Target?.environmentId, dir), turnOff),
+    0o600,
+  ); // Stdio servers too
+  codexTurnOffs.wrote(turnOff);
   await trustInCodex(dir);
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
-  // fork (#116): versioned, so a git worktree of the bot's repo has them too: the deny, and with isolation off the owner's hooks off
-  const settingsChanged = [denyOwnerMemoryInSettings(cs), hooksOffInSettings(cs, !isolationEnabled(dataRoot))].some(Boolean);
-  await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
-  await hardenClaude(dir, undefined, fresh, slug); // fork
-  // fork (#101 review): the tool files (the bot's token, and Executor's before #101) leave the index of a repository that had them.
+  // (#116) Versioned, so a git worktree of the bot's repo has them too: the deny, and with isolation off the owner's hooks off
+  const settingsChanged = [denyOwnerMemoryInSettings(cs), hooksOffInSettings(cs, !isolationEnabled(dataRoot))].some(
+    Boolean,
+  );
+  await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n");
+  await hardenClaude(dir, undefined, fresh, slug);
+  // (#101) The tool files (the bot's token, and Executor's before #101) leave the index of a repository that had them.
   await stopVersioningToolFiles(dir, slug);
-  await keepOwnerMemoryOut(dir, settingsChanged).catch((error) => console.warn(`[isolation] couldn't keep the owner's ai-memory out of ${slug}'s OpenCode and Kiro files:`, error instanceof Error ? error.message : error)); // fork (#116)
+  await keepOwnerMemoryOut(dir, settingsChanged).catch((error) =>
+    console.warn(
+      `[isolation] couldn't keep the owner's ai-memory out of ${slug}'s OpenCode and Kiro files:`,
+      error instanceof Error ? error.message : error,
+    ),
+  );
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");
   const pi = (await readJson(piPath, {})) ?? {};
   pi.mcpServers = { ...(pi.mcpServers ?? {}) };
-  delete pi.mcpServers.executor; // fork: Executor going away (Disconnect) must take its token out of this file too
+  delete pi.mcpServers.executor; // Executor going away (Disconnect) must take its token out of this file too
   for (const [name, definition] of Object.entries(servers)) {
     if (!definition.url) continue;
     pi.mcpServers[name] = {
@@ -1458,7 +2108,7 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       description: name === "bot" ? "Kinbot Vault and Projects tools." : "The user's connected apps.",
     };
   }
-  await writeInside(dir, piPath, JSON.stringify(pi, null, 2) + "\n", 0o600); // fork
+  await writeInside(dir, piPath, JSON.stringify(pi, null, 2) + "\n", 0o600);
   return Boolean(servers.executor);
 }
 
@@ -1467,33 +2117,55 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
  * allows: never a file git tracks, and only the Bot's own keys in a file the user already had.
  * Claude's switch goes in `.claude/settings.local.json`, the untracked twin of settings.json.
  */
-async function writeAdoptedMcpConfig(adoption: AdoptedBot, servers: Record<string, McpServer>, stdio: CodexStdio[] = []) {
+async function writeAdoptedMcpConfig(
+  adoption: AdoptedBot,
+  servers: Record<string, McpServer>,
+  stdio: CodexStdio[] = [],
+) {
   const dir = adoption.path;
-  const plan = (file: string) => adoption.files.find((entry) => entry.path === file) ?? { path: file, mode: "skipped" as const };
+  const plan = (file: string) =>
+    adoption.files.find((entry) => entry.path === file) ?? { path: file, mode: "skipped" as const };
   const before = JSON.stringify(adoption.files) + adoption.codexTrust;
   const write = async (file: string, values: Record<string, unknown>) => {
     const entry = plan(file);
     if (entry.mode === "skipped") return false;
-    await mergeJsonFile(path.join(dir, file), values, entry as AdoptedFile, dir); // fork: refuse links below the project
+    await mergeJsonFile(path.join(dir, file), values, entry as AdoptedFile, dir); // Refuse links below the project
     return true;
   };
-  const named = (prefix: string, map: Record<string, unknown>) => Object.fromEntries(Object.entries(map).map(([name, value]) => [`${prefix}.${name}`, value]));
+  const named = (prefix: string, map: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(map).map(([name, value]) => [`${prefix}.${name}`, value]));
   const bridgeConfig = path.join(dir, BRIDGE_CONFIG);
   await fs.mkdir(path.dirname(bridgeConfig), { recursive: true });
   await fs.writeFile(`${bridgeConfig}.tmp`, JSON.stringify({ mcpServers: servers }, null, 2) + "\n", { mode: 0o600 });
   await fs.rename(`${bridgeConfig}.tmp`, bridgeConfig);
-  // fork: an Executor that is no longer configured is taken out of the files adoption wrote it in (an undefined value removes
+  // An Executor that is no longer configured is taken out of the files adoption wrote it in (an undefined value removes
   // the key, and gives back the user's own `executor` server if the project had one), never left holding the old token.
   const gone = servers.executor ? {} : { executor: undefined };
   await write(CONFIG_FILES.mcp, named("mcpServers", { ...servers, ...gone }));
   await write(CONFIG_FILES.claude, { enableAllProjectMcpServers: true });
-  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir, undefined, false, adoption.slug, true); // fork: never in a file git tracks
-  await write(CONFIG_FILES.pi, named("mcpServers", { ...Object.fromEntries(Object.entries(servers).filter(([, s]) => s.url).map(([name, s]) => [name, {
-    type: "streamable-http", url: s.url, headers: s.headers, description: name === "bot" ? "Kinbot Vault and Projects tools." : "The user's connected apps.",
-  }])), ...gone }));
+  if (plan(CONFIG_FILES.claude).mode !== "skipped") await hardenClaude(dir, undefined, false, adoption.slug, true); // Never in a file git tracks
+  await write(
+    CONFIG_FILES.pi,
+    named("mcpServers", {
+      ...Object.fromEntries(
+        Object.entries(servers)
+          .filter(([, s]) => s.url)
+          .map(([name, s]) => [
+            name,
+            {
+              type: "streamable-http",
+              url: s.url,
+              headers: s.headers,
+              description: name === "bot" ? "Kinbot Vault and Projects tools." : "The user's connected apps.",
+            },
+          ]),
+      ),
+      ...gone,
+    }),
+  );
   if (plan(CONFIG_FILES.codex).mode === "created") {
     const codexConfig = path.join(dir, CONFIG_FILES.codex);
-    await writeInside(dir, codexConfig, renderCodexToml(servers, stdio), 0o600); // fork: stdio servers too
+    await writeInside(dir, codexConfig, renderCodexToml(servers, stdio), 0o600); // Stdio servers too
     if (await trustInCodex(dir)) adoption.codexTrust = true;
   }
   if (JSON.stringify(adoption.files) + adoption.codexTrust !== before) await updateAdopted(cfg.botsRoot, adoption);
@@ -1521,17 +2193,32 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     projectId: bot.projectId,
   });
   // Executor is only ready with a profile; skippedApps is only set on a Cloud profile.
-  const executor = executorReady ? { kind: executorConfig.profile!.kind, publicUrl: executorConfig.profile!.publicUrl,
-    organization: executorConfig.profile!.organization, skippedApps: (executorConfig.profile as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [] } : null;
-  const memory = snapshot ?? await judgedSnapshot(bot); // fork (#66): only what the review ledger judged
+  const executor = executorReady
+    ? {
+        kind: executorConfig.profile!.kind,
+        publicUrl: executorConfig.profile!.publicUrl,
+        organization: executorConfig.profile!.organization,
+        skippedApps: (executorConfig.profile as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [],
+      }
+    : null;
+  const memory = snapshot ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
   const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
-  const block = renderAgentsMd({ bot, settings, botsRoot: cfg.botsRoot, executor, memory, instructions, isolated: isolationEnabled(dataRoot) }); // fork: isolated
+  const block = renderAgentsMd({
+    bot,
+    settings,
+    botsRoot: cfg.botsRoot,
+    executor,
+    memory,
+    instructions,
+    isolated: isolationEnabled(dataRoot),
+  }); // isolated
   if (adoption) return writeAdoptedInstructions(adoption, block);
   const file = path.join(dir, "AGENTS.md");
   const existing = await readTextIfExists(file);
   const content = mergeManaged(existing, block);
-  await writeInside(dir, file, content); // fork
-  if (Buffer.byteLength(content, "utf8") > 24_000) console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
+  await writeInside(dir, file, content);
+  if (Buffer.byteLength(content, "utf8") > 24_000)
+    console.warn(`[memory] ${bot.slug}'s AGENTS.md is over 24 KB; some harnesses may cut it`);
   const claude = path.join(dir, "CLAUDE.md");
   if (!existsSync(claude)) await fs.symlink("AGENTS.md", claude).catch(() => {});
 }
@@ -1546,16 +2233,24 @@ async function writeAdoptedInstructions(adoption: AdoptedBot, block: string) {
     const entry = adoption.files.find((file) => file.path === name);
     if (!entry || entry.mode === "skipped") continue;
     const file = path.join(adoption.path, name);
-    const text = name === CODEX_FILE && entry.mode === "created" ? withProjectAgents(block, await projectAgentsMd(adoption.path)) : block;
+    const text =
+      name === CODEX_FILE && entry.mode === "created"
+        ? withProjectAgents(block, await projectAgentsMd(adoption.path))
+        : block;
     const content = mergeManaged(await readTextIfExists(file), text);
-    await writeInside(adoption.path, file, content); // fork
-    if (Buffer.byteLength(content, "utf8") > 32_000) console.warn(`[memory] ${adoption.slug}'s ${name} is over 32 KB; Codex cuts project instructions there`);
+    await writeInside(adoption.path, file, content);
+    if (Buffer.byteLength(content, "utf8") > 32_000)
+      console.warn(`[memory] ${adoption.slug}'s ${name} is over 32 KB; Codex cuts project instructions there`);
   }
 }
 /** Where the Instructions tab reads and writes a Bot's standing instructions (see instructions.mts). */
 function instructionsTarget(bot: Bot): InstructionsTarget {
   if (!bot.adopted) return { kind: "agents", botDir: bot.dataDir };
-  return { kind: "adopted", botDir: bot.dataDir, renderedFiles: [CLAUDE_FILE, CODEX_FILE].map((name) => path.join(bot.workspaceRoot, name)) };
+  return {
+    kind: "adopted",
+    botDir: bot.dataDir,
+    renderedFiles: [CLAUDE_FILE, CODEX_FILE].map((name) => path.join(bot.workspaceRoot, name)),
+  };
 }
 /** The tab's view of a Bot's instructions; a free zone without its managed block is repaired first. */
 async function loadInstructions(bot: Bot) {
@@ -1576,10 +2271,14 @@ async function writeBotInstructions(bot: Bot, text: string) {
   if (!result.ok) throw Object.assign(new Error(result.message), { status: result.code === "invalid" ? 400 : 409 });
   if (bot.adopted) await writeAgentsMd(bot, await getSettings());
 }
-/** fork (#66): the memory snapshot a fresh session reads, with only what the review ledger judged (a bot's heading, comment or unjudged shared line left out). */
+/** (#66) The memory snapshot a fresh session reads, with only what the review ledger judged (a bot's heading, comment or unjudged shared line left out). */
 async function judgedSnapshot(bot: Bot): Promise<MemorySnapshot> {
   const judge = await memoryReview.judge({ slug: bot.slug, botDir: bot.dataDir });
-  return readSnapshot({ botDir: bot.dataDir, sharedFile: path.join(cfg.botsRoot, ".botapp", "shared-memory.md"), judge: { bot: judge.main, shared: judge.shared } });
+  return readSnapshot({
+    botDir: bot.dataDir,
+    sharedFile: path.join(cfg.botsRoot, ".botapp", "shared-memory.md"),
+    judge: { bot: judge.main, shared: judge.shared },
+  });
 }
 /** Rewrites a Bot's instructions when its memory changed, so a fresh session sees the new snapshot. */
 function startMemoryWatcher() {
@@ -1589,18 +2288,27 @@ function startMemoryWatcher() {
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 
   const reconcile = async () => {
-    if (busy) { pending = true; return; }
+    if (busy) {
+      pending = true;
+      return;
+    }
     busy = true;
     try {
       const [bots, settings] = await Promise.all([mainBots.roster(), getSettings()]);
       for (const bot of bots) {
         try {
-          await memoryReview.reconcile({ slug: bot.slug, botDir: bot.dataDir }); // fork (#66): a line of the person's is put back; a new line is judged before it is read
-          const snapshot = await judgedSnapshot(bot); // fork (#66)
+          await memoryReview.reconcile({ slug: bot.slug, botDir: bot.dataDir }); // (#66) a line of the person's is put back; a new line is judged before it is read
+          const snapshot = await judgedSnapshot(bot);
           // An adopted Bot's AGENTS.override.md also carries the project's AGENTS.md, so follow that file too.
           // Its standing instructions live in .bot/INSTRUCTIONS.md and are copied into the block, so follow that too.
-          const signature = memorySignature(snapshot) + (bot.adopted ? createHash("sha256").update(await projectAgentsMd(bot.workspaceRoot))
-            .update(await fs.readFile(path.join(bot.dataDir, ADOPTED_INSTRUCTIONS), "utf8").catch(() => "")).digest("hex") : "");
+          const signature =
+            memorySignature(snapshot) +
+            (bot.adopted
+              ? createHash("sha256")
+                  .update(await projectAgentsMd(bot.workspaceRoot))
+                  .update(await fs.readFile(path.join(bot.dataDir, ADOPTED_INSTRUCTIONS), "utf8").catch(() => ""))
+                  .digest("hex")
+              : "");
           if (seen.get(bot.slug) === signature) continue;
           await writeAgentsMd(bot, settings, snapshot);
           seen.set(bot.slug, signature);
@@ -1608,7 +2316,7 @@ function startMemoryWatcher() {
           console.error(`refreshing ${bot.slug}'s memory snapshot failed`, error);
         }
       }
-      void memoryWire.sync(bots.map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir }))); // fork (#112): the same files, copied into memory search
+      void memoryWire.sync(bots.map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir }))); // (#112) The same files, copied into memory search
     } catch (error) {
       console.error("refreshing memory snapshots failed", error);
     } finally {
@@ -1622,7 +2330,10 @@ function startMemoryWatcher() {
 
   const schedule = () => {
     if (debounceTimer) clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(() => { debounceTimer = null; void reconcile(); }, 250);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      void reconcile();
+    }, 250);
     debounceTimer.unref?.();
   };
 
@@ -1630,10 +2341,16 @@ function startMemoryWatcher() {
   if (process.platform !== "win32") {
     try {
       const rootWatcher = watch(cfg.botsRoot, { recursive: true }, (_event, filename) => {
-        if (filename && (filename === ".botapp/shared-memory.md" || (!filename.startsWith(".botapp/") && isAllowedSyncPath(filename)))) {
+        if (
+          filename &&
+          (filename === ".botapp/shared-memory.md" || (!filename.startsWith(".botapp/") && isAllowedSyncPath(filename)))
+        ) {
           nodeSync.scheduleSync();
         }
-        if (!filename || /(?:memory|AGENTS\.override\.md|AGENTS\.md|INSTRUCTIONS\.md|shared-memory\.md)/i.test(String(filename))) {
+        if (
+          !filename ||
+          /(?:memory|AGENTS\.override\.md|AGENTS\.md|INSTRUCTIONS\.md|shared-memory\.md)/i.test(String(filename))
+        ) {
           schedule();
         }
       });
@@ -1655,8 +2372,14 @@ function withBotCreateLock<T>(fn: () => Promise<T>): Promise<T> {
   botCreateQueue = result.catch(() => {});
   return result;
 }
-async function createBot(input: NewBot) { return withBotCreateLock(() => createBotUnlocked(input)); }
-async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<void>, origin?: { createdBy: string; brief?: string }) {
+async function createBot(input: NewBot) {
+  return withBotCreateLock(() => createBotUnlocked(input));
+}
+async function createBotUnlocked(
+  input: NewBot,
+  seed?: (bot: Bot) => Promise<void>,
+  origin?: { createdBy: string; brief?: string },
+) {
   input = objectAvatarPatch(colorPatch(input));
   // Validate before the folder exists: a too-long seed must not leave an orphan Bot behind.
   if (typeof input.instructions === "string" && input.instructions.trim()) {
@@ -1668,48 +2391,57 @@ async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<voi
   const picture = input.avatarImage == null ? null : await decodeAvatarImage(input.avatarImage);
   const slug = await freeSlug(input.name ?? "bot");
   const dir = botDir(slug);
-  if (seed) { await fs.mkdir(dir); importingSlugs.add(slug); } // Reserve the destination before exposing metadata.
+  if (seed) {
+    await fs.mkdir(dir);
+    importingSlugs.add(slug);
+  } // Reserve the destination before exposing metadata.
   try {
     await fs.mkdir(path.join(dir, "memory"), { recursive: true });
     await fs.mkdir(path.join(dir, "library"), { recursive: true });
     const mem = path.join(dir, "memory", "MEMORY.md");
-    // fork: made only where nothing is, a link included (an existence check follows one, and the write would too)
+    // Made only where nothing is, a link included (an existence check follows one, and the write would too)
     await createFileOnce(mem, `# ${input.name} memory\n\n`);
     await createFileOnce(path.join(dir, "memory", "log.md"), `# Work log\n\n`);
     await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
-    freshBotDirs.add(path.resolve(dir)); // fork: a running session may have written its .claude already
-    const bot = await mainBots.save(slug, {
-      name: input.name,
-      label: input.label ?? "",
-      shape: input.shape ?? "sphere",
-      color: input.color ?? "teal",
-      ...(input.material !== undefined ? { material: input.material } : {}),
-      ...(input.avatarDefinition ? { avatarDefinition: input.avatarDefinition } : {}),
-      ...(picture ? { avatarImage: await storeAvatarImage({ workspaceRoot: dir, slug }, picture) } : {}),
-      section: input.section ?? null,
-      pinned: Boolean(input.pinned),
-      hidden: false,
-      primary: Boolean(input.primary),
-      notifications: true,
-      projectId: null,
-      mainThreadId: null,
-      model: input.model ?? null,
-      // a helper bot made by a bot (`bot_create`): the provisioner delivers `brief` as "From <createdBy>: …".
-      ...(origin ? { createdBy: origin.createdBy, ...(origin.brief ? { brief: origin.brief } : {}) } : {}),
-      createdAt: new Date().toISOString(),
-    }, { create: true });
+    freshBotDirs.add(path.resolve(dir)); // a running session may have written its .claude already
+    const bot = await mainBots.save(
+      slug,
+      {
+        name: input.name,
+        label: input.label ?? "",
+        shape: input.shape ?? "sphere",
+        color: input.color ?? "teal",
+        ...(input.material !== undefined ? { material: input.material } : {}),
+        ...(input.avatarDefinition ? { avatarDefinition: input.avatarDefinition } : {}),
+        ...(picture ? { avatarImage: await storeAvatarImage({ workspaceRoot: dir, slug }, picture) } : {}),
+        section: input.section ?? null,
+        pinned: Boolean(input.pinned),
+        hidden: false,
+        primary: Boolean(input.primary),
+        notifications: true,
+        projectId: null,
+        mainThreadId: null,
+        model: input.model ?? null,
+        // a helper bot made by a bot (`bot_create`): the provisioner delivers `brief` as "From <createdBy>: …".
+        ...(origin ? { createdBy: origin.createdBy, ...(origin.brief ? { brief: origin.brief } : {}) } : {}),
+        createdAt: new Date().toISOString(),
+      },
+      { create: true },
+    );
     // The Bot's folder and managed block exist now; seed the owner's part before T3 starts a session.
-    if (typeof input.instructions === "string" && input.instructions.trim()) await writeBotInstructions(bot, input.instructions);
+    if (typeof input.instructions === "string" && input.instructions.trim())
+      await writeBotInstructions(bot, input.instructions);
     // Make the Bot folder a Git repo with an initial commit so T3's native ThreadHandoff works out of the box.
     await ensureBotGitRepo(dir).catch(() => {});
-    const targetEnv = typeof (input as { environmentId?: unknown }).environmentId === "string"
-      ? String((input as { environmentId?: unknown }).environmentId).trim()
-      : "";
+    const targetEnv =
+      typeof (input as { environmentId?: unknown }).environmentId === "string"
+        ? String((input as { environmentId?: unknown }).environmentId).trim()
+        : "";
     const localId = await localEnvironmentId().catch(() => null);
     if (targetEnv && targetEnv !== "local" && targetEnv !== localId) {
       const { machines: list } = await machines.list({ maxAge: 5_000 });
       const settings = await settingsOrDefaults();
-      const runtimeMode = runtimeModeFor({}, settings); // fork: a new bot has no level yet: the default's mode
+      const runtimeMode = runtimeModeFor({}, settings); // a new bot has no level yet: the default's mode
       const remote = await createRemoteBotOnEnvironment({
         pool: environmentPool,
         targetEnvironmentId: targetEnv,
@@ -1719,22 +2451,33 @@ async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<voi
         workspaceRoot: dir,
         machines: list,
       });
-      const updated = await saveBot(slug, remotePlacementPatch({
+      const updated = await saveBot(
+        slug,
+        remotePlacementPatch({
+          environmentId: targetEnv,
+          projectId: remote.projectId,
+          mainThreadId: remote.mainThreadId,
+          policy: "portable",
+        }),
+      );
+      await writeMcpConfig(dir, slug, undefined, updated.executorApproval, {
         environmentId: targetEnv,
         projectId: remote.projectId,
-        mainThreadId: remote.mainThreadId,
-        policy: "portable",
-      }));
-      await writeMcpConfig(dir, slug, undefined, updated.executorApproval, { environmentId: targetEnv, projectId: remote.projectId }).catch(() => {});
+      }).catch(() => {});
       return updated;
     }
     // Skills and memory land before the provisioner sees the Bot, so T3 never starts on a half-copied skill.
-    if (seed) { await seed(bot); importingSlugs.delete(slug); }
+    if (seed) {
+      await seed(bot);
+      importingSlugs.delete(slug);
+    }
     await provisioner?.runNow();
     return (await getBot(slug)) ?? bot;
   } catch (error) {
     // The reservation holds until the folder is gone, so nothing picks up a half-removed Bot.
-    if (seed) { await fs.rm(dir, { recursive: true, force: true }).finally(() => importingSlugs.delete(slug)); }
+    if (seed) {
+      await fs.rm(dir, { recursive: true, force: true }).finally(() => importingSlugs.delete(slug));
+    }
     throw error;
   }
 }
@@ -1742,50 +2485,85 @@ async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<voi
 async function freeSlug(name: string) {
   const base = slugify(name);
   const adopted = new Set((await readAdopted(cfg.botsRoot)).map((entry) => entry.slug));
-  let slug = base, n = 2;
+  let slug = base,
+    n = 2;
   while (existsSync(path.join(cfg.botsRoot, slug)) || adopted.has(slug)) slug = `${base}-${n++}`;
   // checked before any folder is made, so a name that can't be a slug leaves nothing behind.
-  if (!SLUG_RE.test(slug)) throw Object.assign(new Error("That name can't be made into a Bot's folder name. Start it with a letter or a digit."), { status: 400 });
+  if (!SLUG_RE.test(slug))
+    throw Object.assign(
+      new Error("That name can't be made into a Bot's folder name. Start it with a letter or a digit."),
+      { status: 400 },
+    );
   return slug;
 }
 
 // ---------- Bots made from existing projects ----------
 /** A T3 project as /api/projects lists it; only the fields used here. */
-type T3ProjectRow = { id: string; title?: string; workspaceRoot?: string; deletedAt?: string | null; archivedAt?: string | null };
+type T3ProjectRow = {
+  id: string;
+  title?: string;
+  workspaceRoot?: string;
+  deletedAt?: string | null;
+  archivedAt?: string | null;
+};
 async function t3Projects(timeout = 15_000): Promise<T3ProjectRow[]> {
   requireLocalT3();
   const { projects } = await projectsClient.http("/api/projects", { signal: AbortSignal.timeout(timeout) });
   return (projects ?? []).filter((project: T3ProjectRow) => project.id && project.workspaceRoot && !project.deletedAt);
 }
-// fork: why a project's folder can't become a Bot, or null. A Bot can write its own folder, so a folder that holds
+// Why a project's folder can't become a Bot, or null. A Bot can write its own folder, so a folder that holds
 // the Bots folder (and .botapp: access levels, settings, the session secret) or the data folder (tokens, the Vault
 // key) never becomes one. Nor does a folder that is itself a link: writeInside refuses every write into it.
 // Real paths are compared, so a link above the folder can't hide what it holds.
 async function adoptionRefusal(dir: string) {
-  // fork: a folder whose real path can't be read can't be judged, so it is refused, alone: macOS answers EPERM for
+  // a folder whose real path can't be read can't be judged, so it is refused, alone: macOS answers EPERM for
   // Documents, Desktop or Downloads until Kinbot's runtime has Full Disk Access, and one such project must not fail the list.
   // Only that folder's own access errors: anything else, about the Bots or data folder included, still fails the request.
   const unreadable = await unreadableFolder(dir);
-  if (unreadable) return `${PRODUCT_NAME} can't read this project's folder (${unreadable}).${process.platform === "darwin" ? " On a Mac, give the program that runs it Full Disk Access in System Settings › Privacy & Security." : ""}`;
+  if (unreadable)
+    return `${PRODUCT_NAME} can't read this project's folder (${unreadable}).${process.platform === "darwin" ? " On a Mac, give the program that runs it Full Disk Access in System Settings › Privacy & Security." : ""}`;
   if (await holdsFolder(cfg.botsRoot, dir)) return "Projects in the Bots folder are Bots already.";
-  if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot))) return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
-  if ((await fs.lstat(dir).catch(() => null))?.isSymbolicLink()) return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
+  if ((await holdsFolder(dir, cfg.botsRoot)) || (await holdsFolder(dir, dataRoot)))
+    return "This project's folder holds the Bots folder, which a Bot must not be able to change.";
+  if ((await fs.lstat(dir).catch(() => null))?.isSymbolicLink())
+    return "This project's folder is a link. Add the folder it points to in T3, and make a Bot of that.";
   return null;
 }
 /** This machine's T3 projects that could become Bots: not already a Bot, and not inside the Bots folder. */
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
-  const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!))); // fork
-  // fork (#84, L4): a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish; the rest refused stays out.
-  const unreadable = await Promise.all(projects.map((project, index) => refused[index] !== null && unreadableFolder(project.workspaceRoot!).then(Boolean, () => false)));
-  const taken = (project: T3ProjectRow, index: number) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
-    || (refused[index] !== null && !unreadable[index]); // fork
-  return Promise.all(projects.flatMap((project, index) => taken(project, index) ? [] : [{ project, blocked: unreadable[index] ? refused[index]! : undefined }]).map(async ({ project, blocked }) => ({
-    id: project.id, title: project.title ?? path.basename(project.workspaceRoot!), workspaceRoot: project.workspaceRoot!,
-    environmentId: LOCAL_ENVIRONMENT, archived: Boolean(project.archivedAt), exists: existsSync(project.workspaceRoot!),
-    git: blocked ? false : await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
-    ...(blocked ? { blocked } : {}), // fork
-  })));
+  const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!)));
+  // (#84) a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish; the rest refused stays out.
+  const unreadable = await Promise.all(
+    projects.map(
+      (project, index) =>
+        refused[index] !== null && unreadableFolder(project.workspaceRoot!).then(Boolean, () => false),
+    ),
+  );
+  const taken = (project: T3ProjectRow, index: number) =>
+    bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!)) ||
+    (refused[index] !== null && !unreadable[index]);
+  return Promise.all(
+    projects
+      .flatMap((project, index) =>
+        taken(project, index) ? [] : [{ project, blocked: unreadable[index] ? refused[index]! : undefined }],
+      )
+      .map(async ({ project, blocked }) => ({
+        id: project.id,
+        title: project.title ?? path.basename(project.workspaceRoot!),
+        workspaceRoot: project.workspaceRoot!,
+        environmentId: LOCAL_ENVIRONMENT,
+        archived: Boolean(project.archivedAt),
+        exists: existsSync(project.workspaceRoot!),
+        git: blocked
+          ? false
+          : await gitRepo(project.workspaceRoot!).then(
+              (repo) => Boolean(repo),
+              () => false,
+            ),
+        ...(blocked ? { blocked } : {}),
+      })),
+  );
 }
 type AdoptRequest = NewBot & { projectId?: unknown; threadId?: unknown; environmentId?: unknown };
 /**
@@ -1800,8 +2578,12 @@ async function adoptProject(input: AdoptRequest) {
   if (requestedEnv && requestedEnv !== "local" && requestedEnv !== localId) {
     input = objectAvatarPatch(colorPatch(input));
     const picture = input.avatarImage == null ? null : await decodeAvatarImage(input.avatarImage);
-    const [{ machines: list }, bots, settings] = await Promise.all([machines.list({ maxAge: 5_000 }), listBots(), settingsOrDefaults()]);
-    const runtimeMode = runtimeModeFor({}, settings); // fork
+    const [{ machines: list }, bots, settings] = await Promise.all([
+      machines.list({ maxAge: 5_000 }),
+      listBots(),
+      settingsOrDefaults(),
+    ]);
+    const runtimeMode = runtimeModeFor({}, settings);
     return adoptRemoteProject({
       pool: environmentPool,
       environmentId: requestedEnv,
@@ -1812,28 +2594,35 @@ async function adoptProject(input: AdoptRequest) {
       existingAdopted: takenProjects(bots, localId),
       modelSelection: input.model ?? settings.defaultModel,
       runtimeMode,
-      refuse: adoptionRefusal, // fork (#89): the same refusal a project on this machine gets
+      refuse: adoptionRefusal, // (#89) The same refusal a project on this machine gets
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
-        await createRemoteAdoptedData(cfg.botsRoot, dir, adoption.project.title); // fork (#89): the guarded write a local adoption makes
-        const saved = await mainBots.save(slug, {
-          ...adoption.patch,
-          label: input.label ?? "",
-          shape: input.shape ?? "sphere",
-          color: input.color ?? "teal",
-          ...(input.material !== undefined ? { material: input.material } : {}),
-          ...(input.avatarDefinition ? { avatarDefinition: input.avatarDefinition } : {}),
-          ...(picture ? { avatarImage: await storeAvatarImage({ workspaceRoot: dir, slug }, picture) } : {}),
-          section: input.section ?? null,
-          pinned: Boolean(input.pinned),
-          hidden: false,
-          primary: Boolean(input.primary),
-          notifications: true,
-          model: input.model ?? null,
-          createdAt: new Date().toISOString(),
-        }, { create: true });
-        await writeMcpConfig(dir, slug, undefined, saved.executorApproval, { environmentId: requestedEnv, projectId: adoption.project.id }).catch(() => {});
+        await createRemoteAdoptedData(cfg.botsRoot, dir, adoption.project.title); // (#89) The guarded write a local adoption makes
+        const saved = await mainBots.save(
+          slug,
+          {
+            ...adoption.patch,
+            label: input.label ?? "",
+            shape: input.shape ?? "sphere",
+            color: input.color ?? "teal",
+            ...(input.material !== undefined ? { material: input.material } : {}),
+            ...(input.avatarDefinition ? { avatarDefinition: input.avatarDefinition } : {}),
+            ...(picture ? { avatarImage: await storeAvatarImage({ workspaceRoot: dir, slug }, picture) } : {}),
+            section: input.section ?? null,
+            pinned: Boolean(input.pinned),
+            hidden: false,
+            primary: Boolean(input.primary),
+            notifications: true,
+            model: input.model ?? null,
+            createdAt: new Date().toISOString(),
+          },
+          { create: true },
+        );
+        await writeMcpConfig(dir, slug, undefined, saved.executorApproval, {
+          environmentId: requestedEnv,
+          projectId: adoption.project.id,
+        }).catch(() => {});
         nodeSync.scheduleSync();
         return saved;
       },
@@ -1843,52 +2632,82 @@ async function adoptProject(input: AdoptRequest) {
   if (!project) throw Object.assign(new Error("That T3 project isn't on this machine."), { status: 404 });
   const dir = project.workspaceRoot!;
   const bots = await listBots();
-  if (bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, dir))) throw Object.assign(new Error("That project is already a Bot."), { status: 409 });
-  const refusal = await adoptionRefusal(dir); // fork
+  if (bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, dir)))
+    throw Object.assign(new Error("That project is already a Bot."), { status: 409 });
+  const refusal = await adoptionRefusal(dir);
   if (refusal) throw Object.assign(new Error(refusal), { status: 409 });
-  if (!(await fs.stat(dir).then((stat) => stat.isDirectory(), () => false))) throw Object.assign(new Error("That project's folder isn't on this machine."), { status: 409 });
+  if (
+    !(await fs.stat(dir).then(
+      (stat) => stat.isDirectory(),
+      () => false,
+    ))
+  )
+    throw Object.assign(new Error("That project's folder isn't on this machine."), { status: 409 });
   if (threadId) {
-    const thread = (await shellThreads(false)).find((candidate) => candidate.id === threadId) as (BotThread & { worktreePath?: string | null }) | undefined;
-    if (!thread || thread.projectId !== project.id) throw Object.assign(new Error("That thread isn't in this project."), { status: 400 });
+    const thread = (await shellThreads(false)).find((candidate) => candidate.id === threadId) as
+      (BotThread & { worktreePath?: string | null }) | undefined;
+    if (!thread || thread.projectId !== project.id)
+      throw Object.assign(new Error("That thread isn't in this project."), { status: 400 });
     // The Bot's files are in the project's own folder; a thread in another worktree would never read them.
-    if (thread.worktreePath && !samePath(thread.worktreePath, dir)) throw Object.assign(new Error("That thread works in a separate worktree. Pick a thread in the project's own folder, or start a new conversation."), { status: 400 });
+    if (thread.worktreePath && !samePath(thread.worktreePath, dir))
+      throw Object.assign(
+        new Error(
+          "That thread works in a separate worktree. Pick a thread in the project's own folder, or start a new conversation.",
+        ),
+        { status: 400 },
+      );
   }
   input = objectAvatarPatch(colorPatch(input));
   const picture = input.avatarImage == null ? null : await decodeAvatarImage(input.avatarImage);
-  const name = typeof input.name === "string" && input.name.trim() ? input.name.trim() : (project.title ?? path.basename(dir));
+  const name =
+    typeof input.name === "string" && input.name.trim() ? input.name.trim() : (project.title ?? path.basename(dir));
   const slug = await freeSlug(name);
   const git = await gitRepo(dir);
   const { files, createdDirs } = await planAdoption(dir, git);
-  const entry: AdoptedBot = { slug, path: dir, environmentId: LOCAL_ENVIRONMENT, projectId: project.id, adoptedAt: new Date().toISOString(), git, files, createdDirs, codexTrust: false };
+  const entry: AdoptedBot = {
+    slug,
+    path: dir,
+    environmentId: LOCAL_ENVIRONMENT,
+    projectId: project.id,
+    adoptedAt: new Date().toISOString(),
+    git,
+    files,
+    createdDirs,
+    codexTrust: false,
+  };
   // Git ignores the Bot's files before the first one exists, so `git status` never shows them.
-  if (git) await writeExcludeBlock(dir, slug, excludePatterns(entry)); // fork
+  if (git) await writeExcludeBlock(dir, slug, excludePatterns(entry));
   try {
-    await createAdoptedData(dir, name); // fork
-    await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n"); // fork
+    await createAdoptedData(dir, name);
+    await createFileOnce(path.join(appDir, "shared-memory.md"), "# Shared facts (all Bots)\n\n");
     await registerAdopted(cfg.botsRoot, entry);
-    adoptedProjectsChanged(); // fork
-    await mainBots.save(slug, {
-      name,
-      label: input.label ?? "",
-      shape: input.shape ?? "sphere",
-      color: input.color ?? "teal",
-      ...(input.material !== undefined ? { material: input.material } : {}),
-      ...(input.avatarDefinition ? { avatarDefinition: input.avatarDefinition } : {}),
-      ...(picture ? { avatarImage: await storeAvatarImage({ workspaceRoot: dir, slug }, picture) } : {}),
-      section: input.section ?? null,
-      pinned: Boolean(input.pinned),
-      hidden: false,
-      primary: Boolean(input.primary),
-      notifications: true,
-      projectId: project.id,
-      mainThreadId: threadId,
-      model: input.model ?? null,
-      createdAt: new Date().toISOString(),
-    }, { create: true });
+    adoptedProjectsChanged();
+    await mainBots.save(
+      slug,
+      {
+        name,
+        label: input.label ?? "",
+        shape: input.shape ?? "sphere",
+        color: input.color ?? "teal",
+        ...(input.material !== undefined ? { material: input.material } : {}),
+        ...(input.avatarDefinition ? { avatarDefinition: input.avatarDefinition } : {}),
+        ...(picture ? { avatarImage: await storeAvatarImage({ workspaceRoot: dir, slug }, picture) } : {}),
+        section: input.section ?? null,
+        pinned: Boolean(input.pinned),
+        hidden: false,
+        primary: Boolean(input.primary),
+        notifications: true,
+        projectId: project.id,
+        mainThreadId: threadId,
+        model: input.model ?? null,
+        createdAt: new Date().toISOString(),
+      },
+      { create: true },
+    );
   } catch (error) {
     // Leave the project as it was found.
     await undoAdoption(entry).catch((undoError) => console.error(`undoing ${slug}'s adoption failed`, undoError));
-    await removeInside(dir, path.join(dir, ".bot"), "tree"); // fork: the project is the Bot's folder
+    await removeInside(dir, path.join(dir, ".bot"), "tree"); // The project is the Bot's folder
     throw error;
   }
   console.log(`bots: made ${slug} from the project at ${dir}${threadId ? " with its existing thread" : ""}`);
@@ -1900,7 +2719,7 @@ async function undoAdoption(entry: AdoptedBot) {
   await undoAdoptionFiles(entry);
   if (entry.codexTrust) await untrustInCodex(entry.path);
   await unregisterAdopted(cfg.botsRoot, entry.slug);
-  adoptedProjectsChanged(); // fork
+  adoptedProjectsChanged();
 }
 /**
  * "Turn back into a plain project": the project, its T3 project and its threads stay as they are; the
@@ -1914,14 +2733,16 @@ async function releaseAdopted(slug: string) {
     releasing.add(slug);
     try {
       await withFileLock(adoptedLock(slug), async () => {
-        await hardenClaude(entry.path, false, false, undefined, true); // fork: Kinbot's sandbox settings come out before the merge is undone
+        await hardenClaude(entry.path, false, false, undefined, true); // Kinbot's sandbox settings come out before the merge is undone
         await undoAdoptionFiles(entry);
         if (entry.codexTrust) await untrustInCodex(entry.path);
         archive = await archiveAdoptedData(cfg.botsRoot, entry);
         await unregisterAdopted(cfg.botsRoot, entry.slug);
-        adoptedProjectsChanged(); // fork
+        adoptedProjectsChanged();
       });
-    } finally { releasing.delete(slug); }
+    } finally {
+      releasing.delete(slug);
+    }
   });
   console.log(`bots: ${slug} is a plain project again${archive ? `; its memory and library are in ${archive}` : ""}`);
   return { bots, archive };
@@ -1931,41 +2752,56 @@ async function refreshAllAgentsMd() {
   await mainBots.refreshInstructions();
 }
 
-/** fork: the projects bots were made from, whose `.claude` the wrapper and every bot's hardening lock (ISOLATION.md). */
+/** The projects bots were made from, whose `.claude` the wrapper and every bot's hardening lock (ISOLATION.md). */
 async function syncAdoptedProjects() {
   isolationPaths.adoptedProjects = (await readAdopted(cfg.botsRoot)).map((entry) => entry.path);
 }
-/** fork: after a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
+/** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {
   void syncAdoptedProjects()
     .then(() => isolation.exclusive(async () => isolation.refresh()))
     .then(() => (isolationEnabled(dataRoot) ? refreshAllAgentsMd() : undefined))
-    .catch((error) => console.warn("[isolation] Couldn't lock the projects' .claude:", error instanceof Error ? error.message : error));
+    .catch((error) =>
+      console.warn("[isolation] Couldn't lock the projects' .claude:", error instanceof Error ? error.message : error),
+    );
 }
 
 // ---------- Executor ----------
 async function executorStatus() {
-  const out: ReturnType<typeof publicExecutorConfiguration> & { connections: unknown[]; error?: string } = { ...publicExecutorConfiguration(executorConfig), connections: [] };
+  const out: ReturnType<typeof publicExecutorConfiguration> & { connections: unknown[]; error?: string } = {
+    ...publicExecutorConfiguration(executorConfig),
+    connections: [],
+  };
   if (!out.configured) return out;
-  if (!out.hasToken) return { ...out, error: 'Executor needs a server access token.' };
-  try { out.connections = await executorClient().apps(); }
-  catch (error) { out.error = (error as Error).message; }
+  if (!out.hasToken) return { ...out, error: "Executor needs a server access token." };
+  try {
+    out.connections = await executorClient().apps();
+  } catch (error) {
+    out.error = (error as Error).message;
+  }
   return out;
 }
 function executorClient(backend: string = executorConfig.active) {
-  if (backend !== executorConfig.active) throw Object.assign(new Error('This connection belongs to another Executor backend'), { status: 409 });
+  if (backend !== executorConfig.active)
+    throw Object.assign(new Error("This connection belongs to another Executor backend"), { status: 409 });
   return createExecutorClient(executorConfig.profile);
 }
 
 // ---------- Vault ----------
 // A T3 RPC connection for looking up the Bots' browser tabs, opened on first use.
-// fork: one connection at a time. Callers that arrive while it opens share it, a close from a replaced socket is ignored,
+// One connection at a time. Callers that arrive while it opens share it, a close from a replaced socket is ignored,
 // and every real new connection (first start, or after a drop) reapplies every bot's access level (set once the reconciler exists).
 let onT3Connected: () => void = () => {};
 const t3Link = createSharedConnection<T3Client>({
   open: async () => {
     // The client's own deadline bounds the ticket request and the WebSocket open; it is lifted once connected, so a call keeps its callers' limits.
-    const c = new T3Client({ baseUrl: cfg.t3Url, token, clientLabel: "bot-gateway-vault", beforeRequest: checkProfileT3, timeoutMs: T3_CONNECT_TIMEOUT_MS });
+    const c = new T3Client({
+      baseUrl: cfg.t3Url,
+      token,
+      clientLabel: "bot-gateway-vault",
+      beforeRequest: checkProfileT3,
+      timeoutMs: T3_CONNECT_TIMEOUT_MS,
+    });
     await c.connect();
     c.timeoutMs = undefined;
     return c;
@@ -1984,23 +2820,45 @@ async function t3rpc() {
 async function environmentForThread(threadId: string): Promise<string | null> {
   return environmentForRoomPayload({ threadId });
 }
-const { listServerTabs, typeIntoTab } = createPreviewBroker({ environmentForThread, environmentPool, resolveEnvironment });
-// fork: T3's browser stream shows a Bot's own tabs only (#119): the thread is one of a Bot's, and T3 lists the tab for it.
+const { listServerTabs, typeIntoTab } = createPreviewBroker({
+  environmentForThread,
+  environmentPool,
+  resolveEnvironment,
+});
+// T3's browser stream shows a Bot's own tabs only (#119): the thread is one of a Bot's, and T3 lists the tab for it.
 /** The most a stream download may carry through the gateway: a page, a PDF or a spreadsheet, not a disk image. */
 const PREVIEW_DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
 /** Who a request is, for what must stay with one session (control of a tab, a clear token): a hash of its login, never the login. */
 function sessionKeyOf(req: IncomingMessage): string {
   const jar = cookies(req);
-  return createHash("sha256").update(jar[COOKIE] ?? accessTokenFrom(req, jar) ?? "none").digest("hex").slice(0, 32);
+  return createHash("sha256")
+    .update(jar[COOKIE] ?? accessTokenFrom(req, jar) ?? "none")
+    .digest("hex")
+    .slice(0, 32);
 }
 const previewStreams = createStreamRegistry();
 const profileClear = createProfileClear({
   gate: (...args) => previewGate(...args),
   tabProfile: async (environmentId, threadId, tabId) => {
-    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string; profileId?: string }[] }>(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.list", { threadId }, 10_000);
-    return (listed?.sessions ?? []).find((session) => session.runtime === "server" && session.tabId === tabId)?.profileId ?? null;
+    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string; profileId?: string }[] }>(
+      environmentId === readLocalEnvironmentId.last() ? null : environmentId,
+      "preview.list",
+      { threadId },
+      10_000,
+    );
+    return (
+      (listed?.sessions ?? []).find((session) => session.runtime === "server" && session.tabId === tabId)?.profileId ??
+      null
+    );
   },
-  clear: async (environmentId, profileId) => { await environmentPool.call(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.clearProfile", { profileId }, 30_000); },
+  clear: async (environmentId, profileId) => {
+    await environmentPool.call(
+      environmentId === readLocalEnvironmentId.last() ? null : environmentId,
+      "preview.clearProfile",
+      { profileId },
+      30_000,
+    );
+  },
 });
 const previewGate = createPreviewGate({
   ownsThread: async (environmentId, threadId) => {
@@ -2010,7 +2868,12 @@ const previewGate = createPreviewGate({
     return !!thread && !!botThreadOwner(bots)(thread);
   },
   serverTabs: async (environmentId, threadId) => {
-    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string }[] }>(environmentId === readLocalEnvironmentId.last() ? null : environmentId, "preview.list", { threadId }, 10_000);
+    const listed = await environmentPool.call<{ sessions?: { runtime?: string; tabId: string }[] }>(
+      environmentId === readLocalEnvironmentId.last() ? null : environmentId,
+      "preview.list",
+      { threadId },
+      10_000,
+    );
     return (listed?.sessions ?? []).filter((session) => session.runtime === "server").map((session) => session.tabId);
   },
 });
@@ -2018,17 +2881,37 @@ const previewGate = createPreviewGate({
 const projectTools = {
   tools: PROJECT_TOOLS,
   call: createProjectTools({ projects, appUrl, log: (line) => console.log(line) }),
-  instructions: "Also the user's Projects board (projects_* tools): their projects, to-dos, machines, what runs where, repos and links, shown live on their Projects page.",
+  instructions:
+    "Also the user's Projects board (projects_* tools): their projects, to-dos, machines, what runs where, repos and links, shown live on their Projects page.",
 };
 
 // a helper bot is made here, by the same code as the owner's New bot, not by a bot writing a folder in the bots' folder.
-const createHelperBot = async (input: Parameters<typeof createBotUnlocked>[0], origin: { createdBy: string; brief?: string }) => {
+const createHelperBot = async (
+  input: Parameters<typeof createBotUnlocked>[0],
+  origin: { createdBy: string; brief?: string },
+) => {
   const created = await withBotCreateLock(() => createBotUnlocked(input, undefined, origin));
   events.emit("bots", { action: "created", slug: created.slug });
   return created;
 };
-const auditHelper = ({ botSlug, action = "bot_create", target, status, details }: { botSlug: string; action?: string; target: string | null; status: "ok" | "denied"; details: Record<string, unknown> }) => {
-  try { db.recordAudit({ botSlug, action, target, status, details }); } catch { /* best-effort audit, as for every tool */ }
+const auditHelper = ({
+  botSlug,
+  action = "bot_create",
+  target,
+  status,
+  details,
+}: {
+  botSlug: string;
+  action?: string;
+  target: string | null;
+  status: "ok" | "denied";
+  details: Record<string, unknown>;
+}) => {
+  try {
+    db.recordAudit({ botSlug, action, target, status, details });
+  } catch {
+    /* best-effort audit, as for every tool */
+  }
 };
 // A bot's request while the setting is "Ask me first": it waits in `.botapp/helper-requests.json` for the owner (Needs you), and the owner's answer
 // is told to the bot in its own conversation, through the same post the machine alerts use (made when first needed: it reads what is set up later).
@@ -2059,7 +2942,8 @@ const helperBotTools = createHelperBotTools({
 const routineProgressTools = {
   tools: ROUTINE_PROGRESS_TOOLS,
   call: createRoutineProgressTools({ log: (line) => console.log(line) }),
-  instructions: "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
+  instructions:
+    "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
 };
 
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
@@ -2067,7 +2951,10 @@ function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   if (list.length === 0) return null;
   return {
     tools: list.flatMap((source) => source.tools),
-    instructions: list.map((source) => source.instructions).filter(Boolean).join(" "),
+    instructions: list
+      .map((source) => source.instructions)
+      .filter(Boolean)
+      .join(" "),
     call(name, args, context) {
       const source = list.find((candidate) => candidate.tools.some((tool) => tool.name === name));
       if (!source) throw new Error(`Unknown tool ${name}`);
@@ -2080,13 +2967,17 @@ function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
 async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
   if (tokenMatches(raw, botMcpToken)) return { botSlug: null, legacy: true };
   for (const bot of await listBots()) {
-    if (tokenMatches(raw, workspaceToken(bot.slug))) { retiredKeys.forgive(bot.slug); return { botSlug: bot.slug, legacy: false }; }
+    if (tokenMatches(raw, workspaceToken(bot.slug))) {
+      retiredKeys.forgive(bot.slug);
+      return { botSlug: bot.slug, legacy: false };
+    }
   }
   return null;
 }
 
-// fork (#101): Executor's MCP for the bots, with Executor's token added here and the bot's approval mode applied on every request.
-const executorElicitation = (approval: Bot['executorApproval']) => (approval === 'automatic' ? 'automatic' as const : approval === 'ask' ? 'model' as const : undefined);
+// (#101) Executor's MCP for the bots, with Executor's token added here and the bot's approval mode applied on every request.
+const executorElicitation = (approval: Bot["executorApproval"]) =>
+  approval === "automatic" ? ("automatic" as const) : approval === "ask" ? ("model" as const) : undefined;
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
@@ -2094,18 +2985,25 @@ const executorProxy = createExecutorProxy({
   allowed: (slug) => connectorBots.executorFor(slug),
   approval: async (slug) => executorElicitation((await getBot(slug).catch(() => null))?.executorApproval),
 });
-// fork (#112): memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
+// (#112) Memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
 const memoryWire = createMemoryWire({
-  home: dataRoot, keysDir, sharedFile: path.join(appDir, "shared-memory.md"),
+  home: dataRoot,
+  keysDir,
+  sharedFile: path.join(appDir, "shared-memory.md"),
   roster: async () => (await mainBots.roster()).map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir })),
   botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
-  send, beforeKeysWrite: checkKeys,
-  judge: { // fork (#66): the search copy holds only what the review ledger judged
-    bot: async (bot) => { const judged = await memoryReview.judge({ slug: bot.slug, botDir: bot.dataDir }); return { main: judged.main, note: judged.note }; },
+  send,
+  beforeKeysWrite: checkKeys,
+  judge: {
+    // (#66) The search copy holds only what the review ledger judged
+    bot: async (bot) => {
+      const judged = await memoryReview.judge({ slug: bot.slug, botDir: bot.dataDir });
+      return { main: judged.main, note: judged.note };
+    },
     shared: () => memoryReview.judgeShared(),
   },
 });
-// fork (#66): what a bot remembers, reviewed. The bot saves on its own through `memory_remember`; only what came from outside waits for the
+// (#66) What a bot remembers, reviewed. The bot saves on its own through `memory_remember`; only what came from outside waits for the
 // person. Where a memory came from is read from T3's own record of the bot's running threads, never from the bot's words.
 const memoryReview = createMemoryReview({
   keysDir,
@@ -2119,25 +3017,60 @@ const memoryReview = createMemoryReview({
     threadsOf: async (slug) => {
       const bot = (await mainBots.roster()).find((candidate) => candidate.slug === slug);
       if (!bot?.projectId) return [];
-      const all = (await shellThreads(false)) as (ApprovalShellThread & { id: string; title?: string | null; updatedAt?: string | null; status?: string; activityRunStatus?: string | null; tags?: string[] })[];
+      const all = (await shellThreads(false)) as (ApprovalShellThread & {
+        id: string;
+        title?: string | null;
+        updatedAt?: string | null;
+        status?: string;
+        activityRunStatus?: string | null;
+        tags?: string[];
+      })[];
       const byId = new Map(all.map((candidate) => [candidate.id, candidate]));
-      const roomThreads = new Set((await rooms.list()).flatMap((room) => room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : []))));
+      const roomThreads = new Set(
+        (await rooms.list()).flatMap((room) =>
+          room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
+        ),
+      );
       const recent = Date.now() - EVIDENCE_WINDOW_MS;
       return all
-        .filter((thread) => !thread.archivedAt && ownsThread(bot, thread as Parameters<typeof ownsThread>[1], { roomThreads, byId: (id) => byId.get(id) as never, underRules: true }))
-        .map((thread) => ({ id: thread.id, title: thread.title ?? null, live: ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status ?? ""), at: Date.parse(thread.updatedAt ?? "") || 0 }))
+        .filter(
+          (thread) =>
+            !thread.archivedAt &&
+            ownsThread(bot, thread as Parameters<typeof ownsThread>[1], {
+              roomThreads,
+              byId: (id) => byId.get(id) as never,
+              underRules: true,
+            }),
+        )
+        .map((thread) => ({
+          id: thread.id,
+          title: thread.title ?? null,
+          live: ["running", "waiting", "starting", "preparing"].includes(
+            thread.activityRunStatus ?? thread.status ?? "",
+          ),
+          at: Date.parse(thread.updatedAt ?? "") || 0,
+        }))
         .filter((thread) => thread.live || thread.at > recent)
         .toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at);
     },
-    projection: async (threadId) => (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
+    projection: async (threadId) =>
+      (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
   }),
   emit: (event) => events.emit("memory", event),
-  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
-// fork (#64): the file half of "What I did": stat the files a turn touched or claimed, inside the bot's own folder.
-const evidenceRoutes = createEvidenceRoutes({ workspaceOf: async (slug) => (await getBot(slug).catch(() => null))?.workspaceRoot ?? null, send, readBody, requireJson });
+// (#64) The file half of "What I did": stat the files a turn touched or claimed, inside the bot's own folder.
+const evidenceRoutes = createEvidenceRoutes({
+  workspaceOf: async (slug) => (await getBot(slug).catch(() => null))?.workspaceRoot ?? null,
+  send,
+  readBody,
+  requireJson,
+});
 const botTools = createBotTools({
   vault,
   async findBotByThread(threadId: string) {
@@ -2157,56 +3090,96 @@ const botTools = createBotTools({
         target: m?.[3] || null,
         status: "ok",
       });
-    } catch { /* best-effort audit */ }
+    } catch {
+      /* best-effort audit */
+    }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, helperBotTools, memoryWire.enabled() ? memoryWire.tools : null, memoryReview.tools), // the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
+  extra: async () =>
+    combineExtras(
+      (await projectsOn()) ? projectTools : null,
+      roomMcpTools,
+      routineProgressTools,
+      helperBotTools,
+      memoryWire.enabled() ? memoryWire.tools : null,
+      memoryReview.tools,
+    ), // the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
-const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });
-// fork: this machine's T3 client, or the one of another machine from the environment pool (its connection is bounded, like the local one)
+const projectRoutes = createProjectRoutes({
+  projects,
+  send,
+  readBody,
+  requireJson,
+  enabled: projectsOn,
+  log: (line) => console.log(line),
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+// This machine's T3 client, or the one of another machine from the environment pool (its connection is bounded, like the local one)
 const accessClient = (environmentId?: string) => (environmentId ? environmentPool.connect(environmentId) : t3rpc());
-// fork: the access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
+// The access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
 const accessReconciler = createAccessReconciler({
   store: accessLevels,
   bots: listBots,
   settings: settingsOrDefaults,
-  // fork: a bot's threads are read and written on the machine it runs on, through the environment pool; no id means this machine's T3
+  // a bot's threads are read and written on the machine it runs on, through the environment pool; no id means this machine's T3
   threads: (environmentId) => shellThreads(false, environmentId ?? "local"),
-  thread: async (threadId, options) => (await (await accessClient(options.environmentId)).call("orchestration.getThreadProjection", { threadId }, options))?.thread ?? null, // fork: the client's own per-call deadline drops the pending entry
+  thread: async (threadId, options) =>
+    (await (await accessClient(options.environmentId)).call("orchestration.getThreadProjection", { threadId }, options))
+      ?.thread ?? null, // The client's own per-call deadline drops the pending entry
   rooms,
-  dispatch: async (command, options) => (await accessClient(options.environmentId)).dispatch(command, options), // fork: same
+  dispatch: async (command, options) => (await accessClient(options.environmentId)).dispatch(command, options), // same
   pending: accessPending,
   onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
   log: (line) => console.log(line),
-  environmentOf: async (slug) => { // fork: the other machine a bot runs on, or undefined for this one
+  environmentOf: async (slug) => {
+    // The other machine a bot runs on, or undefined for this one
     const bot = await getBot(slug).catch(() => null);
     const localId = await localEnvironmentId().catch(() => null);
     return bot && isRemoteBot(bot, localId) ? activeEnvironmentOf(bot, localId) : undefined;
   },
-  rules: (slug) => approvalRules.get(slug), // fork: a Never rule keeps the bot's threads where T3 asks (#62)
-  chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // fork (#71): a new chat starts on the bot's default model
+  rules: (slug) => approvalRules.get(slug), // a Never rule keeps the bot's threads where T3 asks (#62)
+  chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // (#71) a new chat starts on the bot's default model
 });
-// fork: the gateway answers T3's approvals with the bot's rules (fork-approval-enforcer.mts). A thread is the bot's when `ownsThread` says so: its
+// The gateway answers T3's approvals with the bot's rules (approval-enforcer.mts). A thread is the bot's when `ownsThread` says so: its
 // main thread, a chat, a room thread, whatever one of them started, and in a bot's own project every other thread; not the person's own
 // conversations in an adopted project. A thread that isn't the bot's is never answered: its request goes to the person.
 const approvalEnforcer = createApprovalEnforcer({
   rules: (slug) => approvalRules.get(slug),
   owner: async (thread) => {
     const shell = thread as ApprovalShellThread & { tags?: string[] };
-    const bot = (await mainBots.roster()).find((candidate) => !!candidate.projectId && candidate.projectId === shell.projectId);
+    const bot = (await mainBots.roster()).find(
+      (candidate) => !!candidate.projectId && candidate.projectId === shell.projectId,
+    );
     if (!bot) return null;
-    const roomThreads = new Set((await rooms.list()).flatMap((room) => room.members.flatMap((member) => (member.slug === bot.slug && member.threadId ? [member.threadId] : []))));
+    const roomThreads = new Set(
+      (await rooms.list()).flatMap((room) =>
+        room.members.flatMap((member) => (member.slug === bot.slug && member.threadId ? [member.threadId] : [])),
+      ),
+    );
     const all = new Map((await shellThreads(false)).map((candidate) => [candidate.id, candidate]));
-    if (!ownsThread(bot, shell as Parameters<typeof ownsThread>[1], { roomThreads, byId: (id) => all.get(id) as never, underRules: hasNever(await approvalRules.get(bot.slug)) })) return null;
-    return { slug: bot.slug, level: effectiveAccessLevel(await accessLevels.get(bot.slug), globalRuntimeMode(await settingsOrDefaults())) };
+    if (
+      !ownsThread(bot, shell as Parameters<typeof ownsThread>[1], {
+        roomThreads,
+        byId: (id) => all.get(id) as never,
+        underRules: hasNever(await approvalRules.get(bot.slug)),
+      })
+    )
+      return null;
+    return {
+      slug: bot.slug,
+      level: effectiveAccessLevel(await accessLevels.get(bot.slug), globalRuntimeMode(await settingsOrDefaults())),
+    };
   },
   // The item for exactly this request (findApproval): the same id, never one that only ends the same way.
   approval: async (threadId, requestId) => {
     if (!requestId) return undefined;
-    const projection = await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
+    const projection = await (
+      await t3rpc()
+    ).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 });
     return findApproval(projection?.turnItems ?? projection?.visibleTurnItems ?? [], requestId);
   },
-  respond: async (threadId, requestId, decision) => (await t3rpc()).dispatch({ type: "runtime-request.respond", threadId, requestId, decision }, { timeoutMs: 15_000 }),
+  respond: async (threadId, requestId, decision) =>
+    (await t3rpc()).dispatch({ type: "runtime-request.respond", threadId, requestId, decision }, { timeoutMs: 15_000 }),
   record: (requestId, effect, scope) => approvalDecisions.record(requestId, effect, scope),
   log: (line) => console.log(line),
 });
@@ -2223,38 +3196,85 @@ async function applyApprovalRules(slug: string) {
   }
   approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
 }
-const approvalRuleRoutes = createApprovalRuleRoutes({ store: approvalRules, decisions: approvalDecisions, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), knowsBot: async (slug) => (await mainBots.roster()).some((bot) => bot.slug === slug), apply: applyApprovalRules, isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); } });
-// fork: at startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
+const approvalRuleRoutes = createApprovalRuleRoutes({
+  store: approvalRules,
+  decisions: approvalDecisions,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  knowsBot: async (slug) => (await mainBots.roster()).some((bot) => bot.slug === slug),
+  apply: applyApprovalRules,
+  isRemote: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null));
+  },
+});
+// At startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
 onT3Connected = () => void accessReconciler.reconcileAll();
 t3Reconnector.soon(0);
-const executorSetupRoutes = createExecutorSetupRoutes({ // fork
+const executorSetupRoutes = createExecutorSetupRoutes({
   store: executorSaved,
   configuration: () => executorConfig,
   // Every bot's tool config carries the Executor address and token, so each is written again with the new setup.
   changed: () => {
     executorConfig = executorConfigurationWith(executorSaved.read());
-    executorProxy.revoke(); // fork (#101): a chat that is running loses (Disconnect) or changes (Replace token) its Executor at once, with no restart
-    void refreshAllAgentsMd().catch((error) => console.warn("Executor: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
+    executorProxy.revoke(); // (#101) a chat that is running loses (Disconnect) or changes (Replace token) its Executor at once, with no restart
+    void refreshAllAgentsMd().catch((error) =>
+      console.warn(
+        "Executor: refreshing the bots' tool config failed:",
+        error instanceof Error ? error.message : error,
+      ),
+    );
   },
-  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
-const routerRoutes = createRouterRoutes({ store: routerStore, router: roomRouter, rooms, changed: () => events.emit("router"), send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#125)
-const voiceRoutes = createVoiceRoutes({ service: voiceService, send, readBody, readRaw, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#75)
-const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
+const routerRoutes = createRouterRoutes({
+  store: routerStore,
+  router: roomRouter,
+  rooms,
+  changed: () => events.emit("router"),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const voiceRoutes = createVoiceRoutes({
+  service: voiceService,
+  send,
+  readBody,
+  readRaw,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const connectorBotsRoutes = createConnectorBotsRoutes({
   store: connectorBots,
   codexUnresolved: async () => {
     const list = await mcpServers().list();
     if (!list.supported) return [];
     // Every command server, on or off: the page says why one can't reach Codex whichever bot has it.
-    const all = Object.fromEntries(Object.entries(list.servers).map(([name, server]) => [name, { ...server, enabled: true }]));
+    const all = Object.fromEntries(
+      Object.entries(list.servers).map(([name, server]) => [name, { ...server, enabled: true }]),
+    );
     return planStdio(effectiveStdio({ servers: all, projects: {} } as unknown as ListView, null)).unresolved;
   },
   changed: () => {
-    executorProxy.revokeDenied(); // fork (#101): a bot left out of Executor loses it in the chats that are running too; the others keep theirs
-    void refreshAllAgentsMd().catch((error) => console.warn("Connectors: refreshing the bots' tool config failed:", error instanceof Error ? error.message : error));
+    executorProxy.revokeDenied(); // (#101) a bot left out of Executor loses it in the chats that are running too; the others keep theirs
+    void refreshAllAgentsMd().catch((error) =>
+      console.warn(
+        "Connectors: refreshing the bots' tool config failed:",
+        error instanceof Error ? error.message : error,
+      ),
+    );
   },
-  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
 const accessRoutes = createAccessRoutes({
   reconciler: accessReconciler,
@@ -2264,14 +3284,24 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
-// fork (#120): the skills store. The `skills` package runs in a worker of its own with a clean environment (fork-skills-runner.mts).
+// (#120) The skills store. The `skills` package runs in a worker of its own with a clean environment (skills-runner.mts).
 const skillsRunner = createSkillsRunner({ dataRoot });
 const skillsCatalog = createSkillsCatalog({ dataRoot, runner: skillsRunner });
-// What Kinbot recorded for each bot lives under skills-cache, read-only to an isolated bot (fork-isolation.mts); so do the reviewed copies an add comes from.
+// What Kinbot recorded for each bot lives under skills-cache, read-only to an isolated bot (isolation.mts); so do the reviewed copies an add comes from.
 const skillsRecords = createSkillRecords(path.join(dataRoot, "skills-cache", "records"));
-// A copy into a bot (and a removal) runs inside that bot's own sandbox while bots are isolated (fork-skills-placer.mts).
-const skillsPlacer = createSkillsPlacer({ dataRoot, isolated: () => isolationEnabled(dataRoot), bwrap: () => findBwrap() });
-const skillsStore = createSkillsStore({ dataRoot, runner: skillsRunner, catalog: skillsCatalog, records: skillsRecords, placer: skillsPlacer });
+// A copy into a bot (and a removal) runs inside that bot's own sandbox while bots are isolated (skills-placer.mts).
+const skillsPlacer = createSkillsPlacer({
+  dataRoot,
+  isolated: () => isolationEnabled(dataRoot),
+  bwrap: () => findBwrap(),
+});
+const skillsStore = createSkillsStore({
+  dataRoot,
+  runner: skillsRunner,
+  catalog: skillsCatalog,
+  records: skillsRecords,
+  placer: skillsPlacer,
+});
 const skillsRoutes = createSkillsRoutes({
   store: skillsStore,
   catalog: skillsCatalog,
@@ -2285,42 +3315,110 @@ const skillsRoutes = createSkillsRoutes({
     tellT3: async (slug) => {
       const bot = await getBot(slug).catch(() => null);
       const instanceId = (bot?.model as { instanceId?: unknown } | undefined)?.instanceId;
-      if (bot && typeof instanceId === "string") await withTimeout((await t3rpc()).call("server.refreshProviders", { instanceId, cwd: bot.workspaceRoot, refreshModels: false, workspaceSnapshotsOnDemand: true }), 8000, "T3 timed out").catch(() => {});
+      if (bot && typeof instanceId === "string")
+        await withTimeout(
+          (await t3rpc()).call("server.refreshProviders", {
+            instanceId,
+            cwd: bot.workspaceRoot,
+            refreshModels: false,
+            workspaceSnapshotsOnDemand: true,
+          }),
+          8000,
+          "T3 timed out",
+        ).catch(() => {});
       events.emit("bots", { action: "updated", slug });
     },
   }),
-  getBot, listBots, isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
+  getBot,
+  listBots,
+  isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
   hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
-  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
 });
-// fork: the app's provider list, and the installs and sign-ins behind it (docs/design/ROUND-APP.md, R2)
-// fork: a sign-in or install the app started runs in its own process group, which outlives a gateway that is killed.
+// The app's provider list, and the installs and sign-ins behind it (docs/design/ROUND-APP.md, R2)
+// a sign-in or install the app started runs in its own process group, which outlives a gateway that is killed.
 // Its groups are written down, and the next start stops what is left.
 const providerFlows = flowRegistry(path.join(dataRoot, "provider-flows.json"));
-void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`));
-const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
-const routineModelRoutes = createRoutineModelRoutes({ pins: routineModelPins, guard: modelGuard, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#71)
-const chatLinksRoutes = createChatLinksRoutes({ store: chatLinks, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#65)
-const needsDismissedRoutes = createDismissedRoutes({ store: needsDismissed, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
-const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
-const providerRoutes = createProviderRoutes({ providers, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure) });
-const addressSource = createAddressSource({ dataRoot, port: cfg.port, serverDir: here }); // fork: https://kinbot.localhost (issue #88)
-// fork: the Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
-const gatewayHealth = createGatewayHealth({
-  dataRoot, appDir, releaseDir: path.join(here, ".."), version, userHome: homedir(),
-  t3Dir: t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }), // fork: null while T3 is on another computer
-  t3Config, providers: () => providers.list(),
-  push: async () => { await pushStore.publicKey(); return { devices: await pushStore.devices() }; },
-  access: accessStatus, address: addressSource.report,
-  memorySearch: () => memoryWire.status(), // fork (#112)
-  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+void providerFlows
+  .sweep()
+  .then(
+    (stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`),
+  );
+const providers = createProviders({
+  rpc: t3rpc,
+  cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }),
+  log: (line) => console.log(line),
+});
+const routineModelRoutes = createRoutineModelRoutes({
+  pins: routineModelPins,
+  guard: modelGuard,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const chatLinksRoutes = createChatLinksRoutes({
+  store: chatLinks,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const needsDismissedRoutes = createDismissedRoutes({
+  store: needsDismissed,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const onboardingRoutes = createOnboardingRoutes({
+  store: onboarding,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const providerRoutes = createProviderRoutes({
+  providers,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
 });
-// fork: spend and caps (issues #55 and #56). Judged after every finished turn; T3 stays the scheduler and the runtime.
+const addressSource = createAddressSource({ dataRoot, port: cfg.port, serverDir: here }); // https://kinbot.localhost (issue #88)
+// The Health page's checks, the data and memory watch and its WAL checkpoint schedule (issues #69 and #70).
+const gatewayHealth = createGatewayHealth({
+  dataRoot,
+  appDir,
+  releaseDir: path.join(here, ".."),
+  version,
+  userHome: homedir(),
+  t3Dir: t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }), // Null while T3 is on another computer
+  t3Config,
+  providers: () => providers.list(),
+  push: async () => {
+    await pushStore.publicKey();
+    return { devices: await pushStore.devices() };
+  },
+  access: accessStatus,
+  address: addressSource.report,
+  memorySearch: () => memoryWire.status(),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  isRemote: (req) => requestIsRemote(req) || onTailnet(req, exposure),
+});
+// Spend and caps (issues #55 and #56). Judged after every finished turn; T3 stays the scheduler and the runtime.
 type SpendTask = GuardTask & { projectId?: string | null; schedule?: unknown };
 // (this machine's scheduled tasks; the usage pass's reader gives the whole task, which the guard narrows to what it needs)
-const spendTasks = async (): Promise<SpendTask[]> => ((await usageRoutines()) as unknown as SpendTask[]).filter((task) => typeof task?.id === "string");
+const spendTasks = async (): Promise<SpendTask[]> =>
+  ((await usageRoutines()) as unknown as SpendTask[]).filter((task) => typeof task?.id === "string");
 const spendToday = async () => {
   const timeZone = (await settingsOrDefaults()).timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
   return { zone: timeZone, day: dayIn(timeZone, Date.now()) };
@@ -2333,16 +3431,23 @@ const spendProjection = recently(async (threadId: string) => {
 }, 1000);
 const spendGuard = createSpendGuard({
   file: path.join(appDir, "spend-caps.json"),
-  ledger: usagePass.ledger, // fork: the usage pass's own ledger, so a finished turn is counted once
+  ledger: usagePass.ledger, // The usage pass's own ledger, so a finished turn is counted once
   refresh: async (threadId, bot) => {
     const { zone } = await spendToday();
     const projection = await spendProjection(threadId);
-    const entries = turnsFromProjection(projection as Parameters<typeof turnsFromProjection>[0], { bot, timeZone: zone });
-    if (entries.length) { await usagePass.ledger.add(entries); await usagePass.ledger.save(); }
+    const entries = turnsFromProjection(projection as Parameters<typeof turnsFromProjection>[0], {
+      bot,
+      timeZone: zone,
+    });
+    if (entries.length) {
+      await usagePass.ledger.add(entries);
+      await usagePass.ledger.save();
+    }
   },
   live: async (threadId, runId) => liveRunFromProjection((await spendProjection(threadId)) as LiveProjection, runId),
   prices: createPriceSource({
-    call: async (tag, payload) => withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
+    call: async (tag, payload) =>
+      withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
     today: spendToday,
   }),
   tasks: spendTasks,
@@ -2357,21 +3462,34 @@ const spendGuard = createSpendGuard({
   },
   ownerOf: async (thread) => {
     const bots = await listBots();
-    const shown = thread as typeof thread & { projectId?: string | null; lineage?: BotThread["lineage"]; tags?: string[] | null };
+    const shown = thread as typeof thread & {
+      projectId?: string | null;
+      lineage?: BotThread["lineage"];
+      tags?: string[] | null;
+    };
     const owner = botThreadOwner(bots)(shown) ?? bots.find((bot) => isTaggedBotChat(bot, shown));
     return owner?.slug ?? null;
   },
   t3: {
     setTaskEnabled: (id, enabled) => t3Adapter.call("scheduledTasks.setEnabled", { id, enabled }),
-    interrupt: async (threadId, runId) => (await t3rpc()).dispatch({ commandId: randomUUID(), type: "run.interrupt", threadId, runId }),
+    interrupt: async (threadId, runId) =>
+      (await t3rpc()).dispatch({ commandId: randomUUID(), type: "run.interrupt", threadId, runId }),
   },
   notify: async (notice) => {
     const scope = parseCapKey(notice.key);
     const push = await spendPush(notice, {
       botName: async () => {
-        if (scope?.kind === "bot") { const bot = await getBot(scope.bot).catch(() => null); return bot ? { slug: bot.slug, name: bot.name } : null; }
-        const task = scope?.kind === "routine" ? (await spendTasks().catch(() => [])).find((entry) => entry.id === scope.task) : undefined;
-        const owner = task ? routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null)) : null;
+        if (scope?.kind === "bot") {
+          const bot = await getBot(scope.bot).catch(() => null);
+          return bot ? { slug: bot.slug, name: bot.name } : null;
+        }
+        const task =
+          scope?.kind === "routine"
+            ? (await spendTasks().catch(() => [])).find((entry) => entry.id === scope.task)
+            : undefined;
+        const owner = task
+          ? routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null))
+          : null;
         return owner && owner !== "ambiguous" ? { slug: owner.slug, name: owner.name } : null;
       },
       taskTitle: async (id) => (await spendTasks().catch(() => [])).find((task) => task.id === id)?.title ?? null,
@@ -2382,67 +3500,118 @@ const spendGuard = createSpendGuard({
   },
   zone: async () => (await spendToday()).zone,
   // A pass older than two minutes may have missed recent turns: start one and wait at most 2 s for it (the app asks again every 20 s).
-  beforeView: async () => { if (Date.now() - usagePass.lastPassAt > 120_000) await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]); },
+  beforeView: async () => {
+    if (Date.now() - usagePass.lastPassAt > 120_000)
+      await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]);
+  },
   log: (line) => console.log(line),
 });
-// fork: your own themes are files in the keys' folder, out of a bot's reach (#118); a theme that is removed while in use falls back to its preset
+// Your own themes are files in the keys' folder, out of a bot's reach (#118); a theme that is removed while in use falls back to its preset
 const themeStore = createThemeStore({ dir: path.join(keysDir, "themes"), beforeWrite: checkKeys });
 const themeRoutes = createThemeRoutes({
-  store: themeStore, send, readBody, requireJson,
+  store: themeStore,
+  send,
+  readBody,
+  requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
-  afterRemove: (id) => withFileLock(settingsPath, async () => {
-    const current = await getSettings();
-    if (current.themeId === id) await writeJson(settingsPath, { ...current, themeId: "" });
-  }),
+  afterRemove: (id) =>
+    withFileLock(settingsPath, async () => {
+      const current = await getSettings();
+      if (current.themeId === id) await writeJson(settingsPath, { ...current, themeId: "" });
+    }),
 });
 const spendRoutes = createSpendRoutes({
-  guard: spendGuard, send, readBody, requireJson,
+  guard: spendGuard,
+  send,
+  readBody,
+  requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   botExists: async (slug) => (await getBot(slug)) !== null,
 });
 // The anomaly watch runs every minute, and T3's scheduler is made to agree with the caps every minute and at start.
-setInterval(() => void spendGuard.watchAnomalies().catch((error) => console.error("[spend]", (error as Error).message ?? error)), 60_000).unref();
-setInterval(() => void spendGuard.reconcile().catch((error) => console.error("[spend]", (error as Error).message ?? error)), 60_000).unref();
-setTimeout(() => void spendGuard.reconcile().then(() => spendGuard.judgeAll()).catch((error) => console.error("[spend]", (error as Error).message ?? error)), 20_000).unref();
-// fork: Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
+setInterval(
+  () => void spendGuard.watchAnomalies().catch((error) => console.error("[spend]", (error as Error).message ?? error)),
+  60_000,
+).unref();
+setInterval(
+  () => void spendGuard.reconcile().catch((error) => console.error("[spend]", (error as Error).message ?? error)),
+  60_000,
+).unref();
+setTimeout(
+  () =>
+    void spendGuard
+      .reconcile()
+      .then(() => spendGuard.judgeAll())
+      .catch((error) => console.error("[spend]", (error as Error).message ?? error)),
+  20_000,
+).unref();
+// Settings → Permissions → "Isolate bots from Kinbot's secrets"; a wrapper left on by an earlier run follows the plan
 const isolation = createIsolation({
-  paths: isolationPaths, rpc: t3rpc, onChange: refreshAllAgentsMd,
-  // fork: a link a bot could swap on the way to the keys or KINBOT_HOME refuses the switch (fork-app-keys.mts)
+  paths: isolationPaths,
+  rpc: t3rpc,
+  onChange: refreshAllAgentsMd,
+  // a link a bot could swap on the way to the keys or KINBOT_HOME refuses the switch (app-keys.mts)
   check: async () => {
     const problem = isolationTrustProblem(homedir(), dataRoot);
     if (problem) throw new Error(problem);
     assertAppKeys(keysDir, { isolated: true });
-    await prepareHidden(); // fork: a linked `.env` refuses the switch; absent hidden files are made first
+    await prepareHidden(); // a linked `.env` refuses the switch; absent hidden files are made first
   },
   beforeOn: async () => {
-    assertAppKeys(keysDir, { isolated: true }); // fork: a link planted while the switch was off fails the change
+    assertAppKeys(keysDir, { isolated: true }); // a link planted while the switch was off fails the change
     await rotateSecrets();
     dropUpgraded();
   },
 });
-await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
-try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
+await syncAdoptedProjects().catch((error) =>
+  console.warn(
+    "[isolation] Couldn't read the projects bots were made from:",
+    error instanceof Error ? error.message : error,
+  ),
+);
+try {
+  isolation.refresh();
+} catch (error) {
+  console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error);
+}
 const isolationRoutes = createIsolationRoutes({
-  isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
+  isolation,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  passwordSet: passwordRequired,
   freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
 });
 // one run of "Replace the keys a bot could have copied": the files change under the journal (`rotate-keys.mts`), then
 // this process takes the new keys, and every bot's tool settings are written again with its new one.
 async function replaceKeys() {
   const bots = await listBots();
-  const before = [{ token: botMcpToken, slug: null as string | null }, ...bots.map((bot) => ({ token: workspaceToken(bot.slug), slug: bot.slug as string | null }))];
+  const before = [
+    { token: botMcpToken, slug: null as string | null },
+    ...bots.map((bot) => ({ token: workspaceToken(bot.slug), slug: bot.slug as string | null })),
+  ];
   const { outcome, fresh } = await keyRotation.run();
   if (outcome.result !== "done") return { outcome };
   // The disk has the new keys: this process switches to them, and the old ones are remembered (their hash) to tell a bot that holds one.
   if (fresh["bot-token"]) {
     botMcpToken = fresh["bot-token"];
     if (process.env.BOT_MCP_TOKEN) process.env.BOT_MCP_TOKEN = fresh["bot-token"];
-    await retiredKeys.remember(before).catch((error) => console.warn("[keys] Couldn't remember the old bot keys:", error instanceof Error ? error.message : error));
+    await retiredKeys
+      .remember(before)
+      .catch((error) =>
+        console.warn("[keys] Couldn't remember the old bot keys:", error instanceof Error ? error.message : error),
+      );
     retiredSeen.clear();
   }
-  if (fresh["webhook-token"]) { process.env.KINBOT_WEBHOOK_TOKEN = fresh["webhook-token"]; cachedWebhookRoutes = null; }
+  if (fresh["webhook-token"]) {
+    process.env.KINBOT_WEBHOOK_TOKEN = fresh["webhook-token"];
+    cachedWebhookRoutes = null;
+  }
   for (const bot of bots) executorProxy.revoke(bot.slug); // its Executor connections open under the old key are cut
-  const note = (id: string, state: "done" | "partial" | "failed", detail: string) => { outcome.steps = outcome.steps.map((step) => (step.id === id ? { ...step, state, detail } : step)); };
+  const note = (id: string, state: "done" | "partial" | "failed", detail: string) => {
+    outcome.steps = outcome.steps.map((step) => (step.id === id ? { ...step, state, detail } : step));
+  };
   if (fresh["bot-token"]) {
     try {
       mcpSyncFailures.clear();
@@ -2450,12 +3619,34 @@ async function replaceKeys() {
       // A bot whose settings T3 Code didn't take keeps the old key there (T3 holds its own copy): it is named, and the step is partial.
       const missed = bots.filter((bot) => mcpSyncFailures.has(bot.slug)).map((bot) => bot.name);
       if (missed.length) {
-        note("bots", "partial", `${missed.join(", ")} didn't get the new key: T3 Code didn't take it. Their files carry it, but T3 still holds the old one. Kinbot tries again in a minute; until then those bots are refused with a note to restart.`);
+        note(
+          "bots",
+          "partial",
+          `${missed.join(", ")} didn't get the new key: T3 Code didn't take it. Their files carry it, but T3 still holds the old one. Kinbot tries again in a minute; until then those bots are refused with a note to restart.`,
+        );
         setTimeout(() => void refreshAllAgentsMd().catch(() => {}), 60_000).unref();
-      } else note("bots", "done", "Every bot's tool settings carry the new key. A bot that is running gets it when its chat thread restarts.");
+      } else
+        note(
+          "bots",
+          "done",
+          "Every bot's tool settings carry the new key. A bot that is running gets it when its chat thread restarts.",
+        );
     } catch (error) {
-      note("bots", "failed", `The new key is set, but Kinbot couldn't write it into every bot's tool settings (${error instanceof Error ? error.message : error}). It tries again in a minute; a bot that still has the old key is named below.`);
-      setTimeout(() => void refreshAllAgentsMd().catch((again) => console.warn("[keys] Still couldn't write the new key into the bots' tool settings:", again instanceof Error ? again.message : again)), 60_000).unref();
+      note(
+        "bots",
+        "failed",
+        `The new key is set, but Kinbot couldn't write it into every bot's tool settings (${error instanceof Error ? error.message : error}). It tries again in a minute; a bot that still has the old key is named below.`,
+      );
+      setTimeout(
+        () =>
+          void refreshAllAgentsMd().catch((again) =>
+            console.warn(
+              "[keys] Still couldn't write the new key into the bots' tool settings:",
+              again instanceof Error ? again.message : again,
+            ),
+          ),
+        60_000,
+      ).unref();
     }
   }
   await keyRotation.save(outcome);
@@ -2466,22 +3657,43 @@ async function replaceKeys() {
 async function sessionsOutsideSandbox() {
   const known: Record<string, string> = {};
   const bwrap = new Set<string>();
-  const real = (file: string) => { try { return realpathSync(file); } catch { return file; } };
+  const real = (file: string) => {
+    try {
+      return realpathSync(file);
+    } catch {
+      return file;
+    }
+  };
   try {
-    const state = JSON.parse(readFileSync(path.join(dataRoot, "bin", "isolation-state.json"), "utf8")) as { wrappers?: Record<string, { claude?: string; wrapper?: string }> };
+    const state = JSON.parse(readFileSync(path.join(dataRoot, "bin", "isolation-state.json"), "utf8")) as {
+      wrappers?: Record<string, { claude?: string; wrapper?: string }>;
+    };
     for (const entry of Object.values(state.wrappers ?? {})) {
       if (entry.claude) known.claude = real(entry.claude);
       // The bubblewrap the wrapper itself runs: a parent called `bwrap` that is another program (Flatpak's) doesn't make a session sandboxed.
-      try { const shown = /^BWRAP=(?:'([^']*)'|"([^"]*)"|(\S+))/m.exec(readFileSync(entry.wrapper ?? "", "utf8")); const file = shown?.[1] ?? shown?.[2] ?? shown?.[3]; if (file) bwrap.add(real(file)); } catch {}
+      try {
+        const shown = /^BWRAP=(?:'([^']*)'|"([^"]*)"|(\S+))/m.exec(readFileSync(entry.wrapper ?? "", "utf8"));
+        const file = shown?.[1] ?? shown?.[2] ?? shown?.[3];
+        if (file) bwrap.add(real(file));
+      } catch {}
     }
   } catch {}
-  const found = findBwrap(); if (found) bwrap.add(real(found));
+  const found = findBwrap();
+  if (found) bwrap.add(real(found));
   const listed = await listBots();
   // The bot's folder, and the git worktrees T3 made for it: a session there is the bot's too.
-  const bots = listed.flatMap((bot) => (bot.workspaceRoot ? [bot.workspaceRoot, ...[...botWorktrees].filter(([, folder]) => folder === bot.workspaceRoot).map(([dir]) => dir)].map((root) => ({ slug: bot.slug, name: bot.name, root })) : []));
+  const bots = listed.flatMap((bot) =>
+    bot.workspaceRoot
+      ? [
+          bot.workspaceRoot,
+          ...[...botWorktrees].filter(([, folder]) => folder === bot.workspaceRoot).map(([dir]) => dir),
+        ].map((root) => ({ slug: bot.slug, name: bot.name, root }))
+      : [],
+  );
   const sessions = await unsandboxedSessions({ known, bwrap: [...bwrap], bots });
   const rows = new Map<string, { slug: string; name: string; program: string; cwd: string; own: boolean }>();
-  for (const { slug, name, program, cwd, own } of sessions) if (!rows.has(`${slug}:${own}`)) rows.set(`${slug}:${own}`, { slug, name, program, cwd, own });
+  for (const { slug, name, program, cwd, own } of sessions)
+    if (!rows.has(`${slug}:${own}`)) rows.set(`${slug}:${own}`, { slug, name, program, cwd, own });
   return [...rows.values()];
 }
 /** What stops "Replace the keys" now: other computers that sync this one's vault, or a session outside the sandbox. */
@@ -2494,7 +3706,10 @@ async function rotationFacts(): Promise<RotationFacts> {
   return {
     peers: block?.kind === "peers" ? block.peers : 0,
     sessions: block?.kind === "sessions" ? block.bots : [],
-    vaultItems: await vault.list().then((items) => items.length, () => 0),
+    vaultItems: await vault.list().then(
+      (items) => items.length,
+      () => 0,
+    ),
     bots: (await listBots()).length,
     botKey: process.env.BOT_MCP_TOKEN?.trim() && !envHolds("BOT_MCP_TOKEN") ? "outside" : "set",
     webhook: !webhook ? "none" : envHolds("KINBOT_WEBHOOK_TOKEN") ? "set" : "outside",
@@ -2511,29 +3726,47 @@ async function rememberRecovered() {
   const oldShared = found.old["bot-token"];
   if (oldShared) {
     const bots = await listBots();
-    await retiredKeys.remember([{ token: oldShared, slug: null }, ...bots.map((bot) => ({ token: workspaceTokenFrom(oldShared, bot.slug), slug: bot.slug as string | null }))], at);
+    await retiredKeys.remember(
+      [
+        { token: oldShared, slug: null },
+        ...bots.map((bot) => ({ token: workspaceTokenFrom(oldShared, bot.slug), slug: bot.slug as string | null })),
+      ],
+      at,
+    );
   }
   await revealOnce.put({ at, ...(found.fresh["webhook-token"] ? { webhookToken: found.fresh["webhook-token"] } : {}) });
 }
-void rememberRecovered().catch((error) => console.warn("[keys] Couldn't record the replacement a restart finished:", error instanceof Error ? error.message : error));
+void rememberRecovered().catch((error) =>
+  console.warn(
+    "[keys] Couldn't record the replacement a restart finished:",
+    error instanceof Error ? error.message : error,
+  ),
+);
 const rotationRoutes = createRotationRoutes({
   enabled: () => isolationEnabled(dataRoot),
   facts: rotationFacts,
   // Asked again inside the switch's queue, right before it runs: a turn-off queued first, a peer joined or a session started meanwhile is seen.
-  rotate: () => isolation.exclusive(async () => {
-    if (!isolationEnabled(dataRoot)) throw Object.assign(new Error('Turn on "Isolate bots from Kinbot\'s secrets" first.'), { status: 409, code: "needs-isolation" });
-    const block = await rotationBlock();
-    if (block) throw refusal(block);
-    return replaceKeys();
-  }),
+  rotate: () =>
+    isolation.exclusive(async () => {
+      if (!isolationEnabled(dataRoot))
+        throw Object.assign(new Error('Turn on "Isolate bots from Kinbot\'s secrets" first.'), {
+          status: 409,
+          code: "needs-isolation",
+        });
+      const block = await rotationBlock();
+      if (block) throw refusal(block);
+      return replaceKeys();
+    }),
   last: keyRotation.last,
   pending: keyRotation.pending,
   staleBots: retiredKeys.stale,
   takeRecovered: revealOnce.take,
   passwordSet: passwordRequired,
-  send, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  send,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
-// fork (#67): the secrets the mask knows are the Vault's passwords and the tokens this gateway issues or holds; they are read again
+// (#67) The secrets the mask knows are the Vault's passwords and the tokens this gateway issues or holds; they are read again
 // every few seconds, and after every change of the Vault (`maskAfter`) before that change returns, so a new password is masked at once.
 let maskTokens: string[] = [];
 async function refreshMaskKnown({ tokens = true }: { tokens?: boolean } = {}) {
@@ -2541,26 +3774,46 @@ async function refreshMaskKnown({ tokens = true }: { tokens?: boolean } = {}) {
     if (tokens) {
       const bots = await listBots();
       maskTokens = [
-        token, botMcpToken, ...bots.map((bot) => workspaceToken(bot.slug)),
-        ...[process.env.KINBOT_WEBHOOK_TOKEN, cfg.password].flatMap((value) => (typeof value === "string" && value ? [value.trim()] : [])),
+        token,
+        botMcpToken,
+        ...bots.map((bot) => workspaceToken(bot.slug)),
+        ...[process.env.KINBOT_WEBHOOK_TOKEN, cfg.password].flatMap((value) =>
+          typeof value === "string" && value ? [value.trim()] : [],
+        ),
       ];
     }
     masker.setKnown([...(await vaultStore.secretValues()), ...maskTokens]);
     maskRunning = true;
-  } catch (error) { console.warn("[mask] Couldn't read the secrets to mask:", error instanceof Error ? error.message : error); }
+  } catch (error) {
+    console.warn("[mask] Couldn't read the secrets to mask:", error instanceof Error ? error.message : error);
+  }
 }
 void refreshMaskKnown();
 setInterval(() => void refreshMaskKnown(), 15_000).unref();
 const secretRoutes = createSecretRoutes({
-  reveal: (id) => masker.reveal(id), send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  reveal: (id) => masker.reveal(id),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   audit: (id) => recordAudit({ action: "secret.reveal", target: id }),
 });
 const accessViewRoutes = createAccessViewRoutes({
-  send, plan: () => isolationPlan(isolationPaths), isolation: () => isolation.status(),
+  send,
+  plan: () => isolationPlan(isolationPaths),
+  isolation: () => isolation.status(),
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
-  isRemote: async (bot) => isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
-  vault: async () => { const items = await vaultStore.list(); return { logins: items.filter((item) => item.type === "login").length, tokens: items.filter((item) => item.botCanRead === true).length }; },
-  executorFor: (slug) => connectorBots.executorFor(slug), since: () => isolation.since(),
+  isRemote: async (bot) =>
+    isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
+  vault: async () => {
+    const items = await vaultStore.list();
+    return {
+      logins: items.filter((item) => item.type === "login").length,
+      tokens: items.filter((item) => item.botCanRead === true).length,
+    };
+  },
+  executorFor: (slug) => connectorBots.executorFor(slug),
+  since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
 });
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
@@ -2573,24 +3826,27 @@ const roomDiscussionRoutes = createRoomDiscussionRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
-}); // fork
+});
 const roomRoutes = createRoomRoutes({
   rooms,
   engine: roomEngine,
   rpc: roomRpc,
   // A Bot made from a project works in the user's own folder, so it can't join a room.
-  bots: async () => (await listBots()).filter((bot) => !bot.adopted).map((bot) => ({
-    slug: bot.slug,
-    name: bot.name,
-    label: bot.label,
-    color: bot.color,
-    shape: bot.shape,
-    avatarImage: (bot.avatarImage as string | null | undefined) ?? null,
-    projectId: bot.projectId,
-    mainThreadId: bot.mainThreadId,
-    model: bot.model,
-    accessLevel: bot.accessLevel, // fork: a room thread follows the bot's own level
-  })),
+  bots: async () =>
+    (await listBots())
+      .filter((bot) => !bot.adopted)
+      .map((bot) => ({
+        slug: bot.slug,
+        name: bot.name,
+        label: bot.label,
+        color: bot.color,
+        shape: bot.shape,
+        avatarImage: (bot.avatarImage as string | null | undefined) ?? null,
+        projectId: bot.projectId,
+        mainThreadId: bot.mainThreadId,
+        model: bot.model,
+        accessLevel: bot.accessLevel, // a room thread follows the bot's own level
+      })),
   launch: launchDefaults,
   // Feature-detected: a T3 without fresh sessions gets new threads on Start over instead.
   freshContext: async () => (await localDescriptor().catch(() => null))?.capabilities?.freshContext === true,
@@ -2599,13 +3855,27 @@ const roomRoutes = createRoomRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
-  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // fork
-  discussions: roomDiscussions, // fork
-  discussionFlow: roomDiscussionFlow, // fork
+  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+  discussions: roomDiscussions,
+  discussionFlow: roomDiscussionFlow,
 });
 
 // ---------- static ----------
-const MIME: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".woff2": "font/woff2", ".webp": "image/webp", ".json": "application/json", ".ico": "image/x-icon", ".webmanifest": "application/manifest+json", ".mp4": "video/mp4" };
+const MIME: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript",
+  ".mjs": "text/javascript",
+  ".css": "text/css",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".woff2": "font/woff2",
+  ".webp": "image/webp",
+  ".json": "application/json",
+  ".ico": "image/x-icon",
+  ".webmanifest": "application/manifest+json",
+  ".mp4": "video/mp4",
+};
 // Encoded bodies are rebuild-stable: the key carries the mtime and size, so a new build misses.
 const staticCompression = createCompressionCache();
 async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: string) {
@@ -2615,36 +3885,67 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: s
   let file = path.join(cfg.staticDir, /^\/welcome\/?$/.test(safePosix) ? "welcome/index.html" : safe);
   if (!file.startsWith(cfg.staticDir)) return send(res, 403, "forbidden");
   let stat = await fs.stat(file).catch(() => null);
-  if (!stat || stat.isDirectory()) { file = path.join(cfg.staticDir, "index.html"); stat = await fs.stat(file).catch(() => null); }
+  if (!stat || stat.isDirectory()) {
+    file = path.join(cfg.staticDir, "index.html");
+    stat = await fs.stat(file).catch(() => null);
+  }
   if (!stat) return send(res, 404, "web app not built");
   const ext = path.extname(file);
   // Cloudflare only answers Safari's range requests for a video it can cache at a known length.
-  const cache = file.includes(`${path.sep}assets${path.sep}`) ? "public, max-age=31536000, immutable" : ext === ".mp4" ? "public, max-age=86400" : "no-cache";
+  const cache = file.includes(`${path.sep}assets${path.sep}`)
+    ? "public, max-age=31536000, immutable"
+    : ext === ".mp4"
+      ? "public, max-age=86400"
+      : "no-cache";
   // The bundle is text, and nothing between Tailscale and the browser compresses it.
   const compressible = isCompressible(ext, stat.size);
   const encoding = pickEncoding(req.headers["accept-encoding"], compressible);
-  const headers = { "content-type": MIME[ext] ?? "application/octet-stream", "cache-control": cache, vary: "Accept-Encoding" };
+  const headers = {
+    "content-type": MIME[ext] ?? "application/octet-stream",
+    "cache-control": cache,
+    vary: "Accept-Encoding",
+  };
   if (encoding === "unacceptable") {
     res.writeHead(406, { vary: "Accept-Encoding", "cache-control": "no-store" });
     return res.end();
   }
   // Safari won't play a video unless it can ask for pieces of it.
   // With no validator, If-Range cannot match. Other static files only serve full representations.
-  const range = ext === ".mp4" && req.method === "GET" && !req.headers["if-range"] && /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+  const range =
+    ext === ".mp4" &&
+    req.method === "GET" &&
+    !req.headers["if-range"] &&
+    /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
   if (encoding !== "identity") {
-    const body = await staticCompression.get(`${file}:${stat.ino}:${stat.ctimeMs}:${stat.mtimeMs}:${stat.size}:${encoding}`, async () => encodeBody(await fs.readFile(file), encoding));
+    const body = await staticCompression.get(
+      `${file}:${stat.ino}:${stat.ctimeMs}:${stat.mtimeMs}:${stat.size}:${encoding}`,
+      async () => encodeBody(await fs.readFile(file), encoding),
+    );
     res.writeHead(200, { ...headers, "content-encoding": encoding, "content-length": body.length });
     return res.end(req.method === "HEAD" ? undefined : body);
   }
   if (range) {
-    const start = Number(range[1]), end = Math.min(range[2] ? Number(range[2]) : stat.size - 1, stat.size - 1);
-    if (start > end) { res.writeHead(416, { "content-range": `bytes */${stat.size}` }); return res.end(); }
+    const start = Number(range[1]),
+      end = Math.min(range[2] ? Number(range[2]) : stat.size - 1, stat.size - 1);
+    if (start > end) {
+      res.writeHead(416, { "content-range": `bytes */${stat.size}` });
+      return res.end();
+    }
     const body = (await fs.readFile(file)).subarray(start, end + 1);
-    res.writeHead(206, { ...headers, "accept-ranges": "bytes", "content-range": `bytes ${start}-${end}/${stat.size}`, "content-length": body.length });
+    res.writeHead(206, {
+      ...headers,
+      "accept-ranges": "bytes",
+      "content-range": `bytes ${start}-${end}/${stat.size}`,
+      "content-length": body.length,
+    });
     return res.end(body);
   }
   const body = req.method === "HEAD" ? undefined : await fs.readFile(file);
-  res.writeHead(200, { ...headers, ...(ext === ".mp4" ? { "accept-ranges": "bytes" } : {}), "content-length": body?.length ?? stat.size });
+  res.writeHead(200, {
+    ...headers,
+    ...(ext === ".mp4" ? { "accept-ranges": "bytes" } : {}),
+    "content-length": body?.length ?? stat.size,
+  });
   res.end(body);
 }
 
@@ -2652,7 +3953,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: s
 const authRoutes = createAuthRoutes({
   cookieName: COOKIE,
   makeSession,
-  sign: signDevice, // fork: device cookies only, keyed apart from the sessions
+  sign: signDevice, // Device cookies only, keyed apart from the sessions
   passwordRequired,
   passwordMatches,
   authed,
@@ -2660,84 +3961,115 @@ const authRoutes = createAuthRoutes({
   readBody,
   send,
   isHttps,
-  isolated: () => isolationEnabled(dataRoot), // fork: a loopback request can't name its client while bots are isolated
+  isolated: () => isolationEnabled(dataRoot), // a loopback request can't name its client while bots are isolated
 });
-/** fork: this browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
+/** This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
 function freshSessionCookies(req: IncomingMessage) {
-  return [`${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`, authRoutes.deviceCookie(req)];
+  return [
+    `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
+    authRoutes.deviceCookie(req),
+  ];
 }
-// fork: a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
+// a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.
 async function removeBotWithLevel(slug: string) {
   const existing = await getBot(slug).catch(() => null);
-  const bots = withLevels(await accessReconciler.removeBot(slug, () => mainBots.remove(slug)), accessLevels, accessPending);
-  void connectorBots.forget(slug).catch(() => {}); // fork: a bot made later with this name must not inherit its exclusion
-  executorProxy.revoke(slug); // fork (#101)
-  void memoryWire.forget(slug); // fork (#112): its key stops working and its copy in memory search goes; the Markdown files are not touched
-  void memoryReview.forget(slug); // fork (#66): its review ledger and settings go with it
+  const bots = withLevels(
+    await accessReconciler.removeBot(slug, () => mainBots.remove(slug)),
+    accessLevels,
+    accessPending,
+  );
+  void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
+  executorProxy.revoke(slug);
+  void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
+  void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
-    void clearBotMcpViaT3({ pool: environmentPool, environmentId: existing.activeEnvironmentId ?? existing.environmentId, projectId: existing.projectId }).catch(() => {});
+    void clearBotMcpViaT3({
+      pool: environmentPool,
+      environmentId: existing.activeEnvironmentId ?? existing.environmentId,
+      projectId: existing.projectId,
+    }).catch(() => {});
   }
   return bots;
 }
 async function releaseAdoptedWithLevel(slug: string) {
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
-  void connectorBots.forget(slug).catch(() => {}); // fork
-  executorProxy.revoke(slug); // fork (#101)
-  void memoryWire.forget(slug); // fork (#112)
-  void memoryReview.forget(slug); // fork (#66)
+  void connectorBots.forget(slug).catch(() => {});
+  executorProxy.revoke(slug);
+  void memoryWire.forget(slug);
+  void memoryReview.forget(slug);
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
-const botRoutes = () => (cachedBotRoutes ??= createBotRoutes({
-  maskValue: masker.maskValue, // fork (#67): the Memory tab's files and notes
-  appDir,
-  listBots,
-  getBot,
-  saveBot,
-  createBot: createBotOnce({ create: createBot, getBot }), // fork: one bot per form's requestId
-  selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels, accessPending), // fork
-  removeBot: syncAfter(removeBotWithLevel), // fork
-  archivedBotIdentities,
-  adoptableProjects,
-  remoteAdoptableProjects: async () => {
-    const [{ machines: list }, bots, localId] = await Promise.all([machines.list({ maxAge: 5_000 }), listBots(), localEnvironmentId().catch(() => null)]);
-    return listRemoteAdoptableProjects({ machines: list, pool: environmentPool, existingAdopted: takenProjects(bots, localId) });
-  },
-  adoptProject,
-  releaseAdopted: syncAfter(releaseAdoptedWithLevel), // fork
-  readAvatarImage,
-  sendBotImage,
-  botFace,
-  botBadgePng,
-  avatarBodyLimit: AVATAR_BODY_LIMIT,
-  codingWorkPatch,
-  readMemoryFiles: async (opts: Parameters<typeof readMemoryFiles>[0]) => { // fork (#66): the shared file's lines no one judged yet, for the editor's marker
-    const files = await readMemoryFiles(opts);
-    return { ...files, shared: { ...files.shared, unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text).catch(() => []) } };
-  },
-  listMemoryNotes,
-  readMemoryNote,
-  saveMemoryFile: syncAfter(async (input: Parameters<typeof saveMemoryFile>[0]) => { // fork (#66): what the person saves in the editor is theirs, adopted in the same turn as the write
-    const bot = input.scope === "bot" ? (await mainBots.roster()).find((candidate) => candidate.dataDir === input.botDir) : null;
-    return memoryReview.ownerSave(input, bot ? { slug: bot.slug, botDir: bot.dataDir } : null);
-  }),
-  memoryTidyPrompt,
-  setMemoryTidy,
-  loadInstructions,
-  instructionsTarget,
-  saveInstructions: syncAfter(saveInstructions),
-  writeAgentsMd,
-  getSettings,
-  t3rpc,
-  withTimeout,
-  botMapRead: () => botMap.read(),
-  events,
-  send,
-  readBody,
-  requireJson,
-}));
+const botRoutes = () =>
+  (cachedBotRoutes ??= createBotRoutes({
+    maskValue: masker.maskValue, // (#67) The Memory tab's files and notes
+    appDir,
+    listBots,
+    getBot,
+    saveBot,
+    createBot: createBotOnce({ create: createBot, getBot }), // One bot per form's requestId
+    selectMainBot: async (slug: string) => withLevels(await mainBots.select(slug), accessLevels, accessPending),
+    removeBot: syncAfter(removeBotWithLevel),
+    archivedBotIdentities,
+    adoptableProjects,
+    remoteAdoptableProjects: async () => {
+      const [{ machines: list }, bots, localId] = await Promise.all([
+        machines.list({ maxAge: 5_000 }),
+        listBots(),
+        localEnvironmentId().catch(() => null),
+      ]);
+      return listRemoteAdoptableProjects({
+        machines: list,
+        pool: environmentPool,
+        existingAdopted: takenProjects(bots, localId),
+      });
+    },
+    adoptProject,
+    releaseAdopted: syncAfter(releaseAdoptedWithLevel),
+    readAvatarImage,
+    sendBotImage,
+    botFace,
+    botBadgePng,
+    avatarBodyLimit: AVATAR_BODY_LIMIT,
+    codingWorkPatch,
+    readMemoryFiles: async (opts: Parameters<typeof readMemoryFiles>[0]) => {
+      // (#66) The shared file's lines no one judged yet, for the editor's marker
+      const files = await readMemoryFiles(opts);
+      return {
+        ...files,
+        shared: {
+          ...files.shared,
+          unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text).catch(() => []),
+        },
+      };
+    },
+    listMemoryNotes,
+    readMemoryNote,
+    saveMemoryFile: syncAfter(async (input: Parameters<typeof saveMemoryFile>[0]) => {
+      // (#66) What the person saves in the editor is theirs, adopted in the same turn as the write
+      const bot =
+        input.scope === "bot"
+          ? (await mainBots.roster()).find((candidate) => candidate.dataDir === input.botDir)
+          : null;
+      return memoryReview.ownerSave(input, bot ? { slug: bot.slug, botDir: bot.dataDir } : null);
+    }),
+    memoryTidyPrompt,
+    setMemoryTidy,
+    loadInstructions,
+    instructionsTarget,
+    saveInstructions: syncAfter(saveInstructions),
+    writeAgentsMd,
+    getSettings,
+    t3rpc,
+    withTimeout,
+    botMapRead: () => botMap.read(),
+    events,
+    send,
+    readBody,
+    requireJson,
+  }));
 const tailscaleServiceRoutes = createTailscaleServiceRoutes({
   access: remoteAccess,
   status: accessStatus,
@@ -2746,66 +4078,76 @@ const tailscaleServiceRoutes = createTailscaleServiceRoutes({
   blocked: () => (secondaryProfile ? "Remote access is only available for the Personal profile" : null),
 });
 let cachedMachineRoutes: ReturnType<typeof createMachineRoutes> | null = null;
-const machineRoutes = () => (cachedMachineRoutes ??= createMachineRoutes({
-  mask: { item: masker.maskLinkedItem, read: masker.maskLinkedRead }, // fork (#67): a linked thread's items, streamed and read
-  machines,
-  machineFor,
-  readLinkedThread,
-  streamLinkedThread: async (environmentId, threadId, onItem) => {
-    const caps = await t3Adapter.capabilities().catch(() => null);
-    if (!caps?.linkThreadStream) return null;
-    return t3Adapter.subscribeLinkedThread({ environmentId, threadId, acceptCompactTurnItems: true }, onItem);
-  },
-  t3McpCall: (tool, args) => t3Mcp.call(tool, args),
-  resolveEnvironment,
-  resolveThreadLink,
-  handoff: handoffService,
-  failoverBot: handleFailoverBot,
-  snapshotBot: captureBotSnapshot,
-  nodeSync,
-  selfNodeInfo,
-  recordAudit,
-  events,
-  send,
-  readBody,
-  requireJson,
-}));
+const machineRoutes = () =>
+  (cachedMachineRoutes ??= createMachineRoutes({
+    mask: { item: masker.maskLinkedItem, read: masker.maskLinkedRead }, // (#67) a linked thread's items, streamed and read
+    machines,
+    machineFor,
+    readLinkedThread,
+    streamLinkedThread: async (environmentId, threadId, onItem) => {
+      const caps = await t3Adapter.capabilities().catch(() => null);
+      if (!caps?.linkThreadStream) return null;
+      return t3Adapter.subscribeLinkedThread({ environmentId, threadId, acceptCompactTurnItems: true }, onItem);
+    },
+    t3McpCall: (tool, args) => t3Mcp.call(tool, args),
+    resolveEnvironment,
+    resolveThreadLink,
+    handoff: handoffService,
+    failoverBot: handleFailoverBot,
+    snapshotBot: captureBotSnapshot,
+    nodeSync,
+    selfNodeInfo,
+    recordAudit,
+    events,
+    send,
+    readBody,
+    requireJson,
+  }));
 let cachedClusterPeerRoutes: ReturnType<typeof createClusterPeerRoutes> | null = null;
-const clusterPeerRoutes = () => (cachedClusterPeerRoutes ??= createClusterPeerRoutes({
-  nodeSync,
-  recordAudit,
-  selfLabel: async () => {
-    const desc = await localDescriptor().catch(() => null);
-    return { id: desc?.environmentId ?? "local", label: desc?.label ?? PRODUCT_NAME }; // fork
-  },
-  send,
-  readBody,
-  requireJson,
-}));
+const clusterPeerRoutes = () =>
+  (cachedClusterPeerRoutes ??= createClusterPeerRoutes({
+    nodeSync,
+    recordAudit,
+    selfLabel: async () => {
+      const desc = await localDescriptor().catch(() => null);
+      return { id: desc?.environmentId ?? "local", label: desc?.label ?? PRODUCT_NAME };
+    },
+    send,
+    readBody,
+    requireJson,
+  }));
 let cachedMcpRoutes: ReturnType<typeof createMcpRoutes> | null = null;
-// fork: one MCP servers object, shared by the routes below and by what reads T3's list for a bot's Codex config
+// One MCP servers object, shared by the routes below and by what reads T3's list for a bot's Codex config
 let cachedMcpServers: ReturnType<typeof createMcpServers> | null = null;
-const mcpServers = () => (cachedMcpServers ??= createMcpServers({
-  rpc: async (tag, payload) => withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call(tag, payload), 15_000, "T3 timed out"),
-  envRpc: (environmentId, tag, payload) => environmentPool.call(environmentId, tag, payload, 15_000),
-  mcpTool: (tool, args) => t3Mcp.call(tool, args),
-  directMachines: async () => (await machines.list()).machines,
-}));
-const mcpRoutes = () => (cachedMcpRoutes ??= createMcpRoutes({
-  mcp: mcpServers(),
-  onRemoved: (name, environmentId) => void oauthSignIn.forget(name, environmentId ?? null).catch(() => {}), // fork (#72): a removed server's sign-in goes with it
-  events,
-  send,
-  readBody,
-  requireJson,
-}));
-// fork (#72): signing in to an MCP server from the phone. Kinbot is the OAuth client, so the sign-in comes back to the address the person is on
-// (a configured Tailscale, Cloudflare or APP_URL origin, never a Host a client wrote) instead of T3's localhost page. See fork-oauth-signin.mts.
+const mcpServers = () =>
+  (cachedMcpServers ??= createMcpServers({
+    rpc: async (tag, payload) =>
+      withTimeout((await withTimeout(t3rpc(), 10_000, "T3 timed out")).call(tag, payload), 15_000, "T3 timed out"),
+    envRpc: (environmentId, tag, payload) => environmentPool.call(environmentId, tag, payload, 15_000),
+    mcpTool: (tool, args) => t3Mcp.call(tool, args),
+    directMachines: async () => (await machines.list()).machines,
+  }));
+const mcpRoutes = () =>
+  (cachedMcpRoutes ??= createMcpRoutes({
+    mcp: mcpServers(),
+    onRemoved: (name, environmentId) => void oauthSignIn.forget(name, environmentId ?? null).catch(() => {}), // (#72) a removed server's sign-in goes with it
+    events,
+    send,
+    readBody,
+    requireJson,
+  }));
+// (#72) Signing in to an MCP server from the phone. Kinbot is the OAuth client, so the sign-in comes back to the address the person is on
+// (a configured Tailscale, Cloudflare or APP_URL origin, never a Host a client wrote) instead of T3's localhost page. See oauth-signin.mts.
 const returnOrigins = (() => {
   let cached: { at: number; value: ReturnType<typeof configuredReturnOrigins> } | null = null;
   return async () => {
     if (cached && Date.now() - cached.at < 15_000) return cached.value;
-    const value = configuredReturnOrigins({ access: await remoteAccess.status().catch(() => null), appUrl, allowedOrigins: originPolicy.allowed, landingOnly: exposure.landingOnly });
+    const value = configuredReturnOrigins({
+      access: await remoteAccess.status().catch(() => null),
+      appUrl,
+      allowedOrigins: originPolicy.allowed,
+      landingOnly: exposure.landingOnly,
+    });
     cached = { at: Date.now(), value };
     return value;
   };
@@ -2814,47 +4156,76 @@ const oauthDelivery = createTokenDelivery(() => mcpServers());
 const oauthSignIn = createOAuthSignIn({
   file: path.join(keysDir, "oauth-signins.json"),
   beforeWrite: checkKeys,
-  ...oauthDelivery, // T3 keeps the token as a `sensitive` header value, for the address it was obtained for (fork-oauth-deliver.mts)
+  ...oauthDelivery, // T3 keeps the token as a `sensitive` header value, for the address it was obtained for (oauth-deliver.mts)
   discover: (address) => discoverOAuth(address),
   clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
-  changed: () => { events.emit("mcp", { action: "changed", scope: "gateway" }); scheduleCodexRefresh(); },
+  changed: () => {
+    events.emit("mcp", { action: "changed", scope: "gateway" });
+    scheduleCodexRefresh();
+  },
 });
 setInterval(() => void oauthSignIn.refreshDue().catch(() => {}), 60_000).unref();
 let cachedOAuthRoutes: ReturnType<typeof createOAuthRoutes> | null = null;
-const oauthRoutes = () => (cachedOAuthRoutes ??= createOAuthRoutes({
-  signin: oauthSignIn,
-  returnAddress: async (req) => returnAddressFor(req, { configured: await returnOrigins(), isRemote: requestIsRemote(req) || onTailnet(req, exposure) }),
-  send, readBody, requireJson,
-}));
-// fork: Settings › Connectors: import from the user's other AI apps (read-only), saved through the same save as the editor
+const oauthRoutes = () =>
+  (cachedOAuthRoutes ??= createOAuthRoutes({
+    signin: oauthSignIn,
+    returnAddress: async (req) =>
+      returnAddressFor(req, {
+        configured: await returnOrigins(),
+        isRemote: requestIsRemote(req) || onTailnet(req, exposure),
+      }),
+    send,
+    readBody,
+    requireJson,
+  }));
+// Settings › Connectors: import from the user's other AI apps (read-only), saved through the same save as the editor
 let cachedMcpImportRoutes: ReturnType<typeof createMcpImportRoutes> | null = null;
-const mcpImportRoutes = () => (cachedMcpImportRoutes ??= createMcpImportRoutes({
-  context: () => ({ home: homedir() }),
-  // fork: a profile of its own shares the owner's home, so it must not read the owner's other apps' files
-  unavailable: () => (secondaryProfile ? "Import isn't available in a profile: it would read the other apps of the person who owns this computer." : null),
-  existing: async () => { const list = await mcpServers().list(); return list.supported ? list.servers : {}; },
-  save: (name, input) => mcpServers().save(name, input as never),
-  remote: (req) => requestIsRemote(req) || onTailnet(req, exposure), // fork: a device that is not this computer can't make it call an address
-  changed: () => { events.emit("mcp", { action: "changed", scope: "environment" }); scheduleCodexRefresh(); },
-  send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
-}));
+const mcpImportRoutes = () =>
+  (cachedMcpImportRoutes ??= createMcpImportRoutes({
+    context: () => ({ home: homedir() }),
+    // a profile of its own shares the owner's home, so it must not read the owner's other apps' files
+    unavailable: () =>
+      secondaryProfile
+        ? "Import isn't available in a profile: it would read the other apps of the person who owns this computer."
+        : null,
+    existing: async () => {
+      const list = await mcpServers().list();
+      return list.supported ? list.servers : {};
+    },
+    save: (name, input) => mcpServers().save(name, input as never),
+    remote: (req) => requestIsRemote(req) || onTailnet(req, exposure), // a device that is not this computer can't make it call an address
+    changed: () => {
+      events.emit("mcp", { action: "changed", scope: "environment" });
+      scheduleCodexRefresh();
+    },
+    send,
+    readBody,
+    requireJson,
+    checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  }));
 let cachedWebhookRoutes: ReturnType<typeof createWebhookRoutes> | null = null;
-const webhookRoutes = () => (cachedWebhookRoutes ??= createWebhookRoutes({
-  webhookToken: process.env.KINBOT_WEBHOOK_TOKEN?.trim() || undefined,
-  authed,
-  runRoutine: (id) => t3Adapter.call("scheduledTasks.runNow", { id }),
-  mayRun: (id) => spendGuard.mayRun(id), // fork: a routine a spend cap holds never runs from a webhook (any other reaches T3 as before)
-  recordAudit,
-  send,
-}));
+const webhookRoutes = () =>
+  (cachedWebhookRoutes ??= createWebhookRoutes({
+    webhookToken: process.env.KINBOT_WEBHOOK_TOKEN?.trim() || undefined,
+    authed,
+    runRoutine: (id) => t3Adapter.call("scheduledTasks.runNow", { id }),
+    mayRun: (id) => spendGuard.mayRun(id), // a routine a spend cap holds never runs from a webhook (any other reaches T3 as before)
+    recordAudit,
+    send,
+  }));
 
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
   const p = url.pathname;
   try {
-    if (secondaryProfile && !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" })) return send(res, 403, { error: "This profile is only available on this device" });
-    if (secondaryProfile && /^\/api\/access\/(tailscale|tunnel)$/.test(p)) return send(res, 403, { error: "Remote access is only available for the Personal profile" });
+    if (
+      secondaryProfile &&
+      !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" })
+    )
+      return send(res, 403, { error: "This profile is only available on this device" });
+    if (secondaryProfile && /^\/api\/access\/(tailscale|tunnel)$/.test(p))
+      return send(res, 403, { error: "Remote access is only available for the Personal profile" });
     // Access leaves everything under /welcome public, so the landing page must be
     // the only thing that answers there, even for encoded paths that climb out of it.
     const landingAsset = /^\/welcome\/(img|fonts)\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(p);
@@ -2863,15 +4234,29 @@ const server = http.createServer(async (req, res) => {
     if (landingAsset && !existsSync(path.join(cfg.staticDir, p))) return send(res, 404, "not found");
     // Landing-only mode: the app isn't here at all. Bots still reach their local tool server.
     // The updater and `kinbot up` wait on this; it only says the gateway is up and its version.
-    if (p === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, product: "kinbot", version, runtime: currentRuntime(), ...(secondaryProfile ? { profile: profileId } : {}) }); // fork: the runtime, so a move to Bun can tell who answered
-    // fork: the deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
+    if (p === "/api/health" && req.method === "GET")
+      return send(res, 200, {
+        ok: true,
+        product: "kinbot",
+        version,
+        runtime: currentRuntime(),
+        ...(secondaryProfile ? { profile: profileId } : {}),
+      }); // The runtime, so a move to Bun can tell who answered
+    // The deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
     if (p === "/api/health/ready" && req.method === "GET") {
-      if (!isLocalProfileRequest(req, profileId, cfg.port)) return send(res, 403, { error: "Only this device can ask" });
+      if (!isLocalProfileRequest(req, profileId, cfg.port))
+        return send(res, 403, { error: "Only this device can ask" });
       return send(res, 200, await readiness());
     }
     if (publicPortClosed(req)) {
-      if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody, retired: explainRetired });
-      if (p === "/mcp/executor" && !req.headers["cf-ray"]) return await executorProxy.handle(req, res); // fork (#101)
+      if (p === "/mcp/bot" && !req.headers["cf-ray"])
+        return await handleMcpHttp(req, res, {
+          tools: botTools,
+          resolveAuth: resolveMcpAuth,
+          readBody,
+          retired: explainRetired,
+        });
+      if (p === "/mcp/executor" && !req.headers["cf-ray"]) return await executorProxy.handle(req, res);
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
     }
@@ -2880,32 +4265,45 @@ const server = http.createServer(async (req, res) => {
       if (await clusterPeerRoutes().handle(req, res, url)) return;
     }
     // Cookies travel on cross-site requests, so changes must also come from this app's own pages.
-    if ((p.startsWith("/api/") || p.startsWith("/t3/")) && !["GET", "HEAD"].includes(req.method!) && !sameOriginRequest(req, originPolicy)) {
+    if (
+      (p.startsWith("/api/") || p.startsWith("/t3/")) &&
+      !["GET", "HEAD"].includes(req.method!) &&
+      !sameOriginRequest(req, originPolicy)
+    ) {
       return send(res, 403, { error: "cross-site request refused" });
     }
     if (await authRoutes.handle(req, res, url)) return;
-    if (p === "/oauth/callback" && (await oauthRoutes().handle(req, res, url))) return; // fork (#72): the sign-in's return page; its one-use state is the credential
+    if (p === "/oauth/callback" && (await oauthRoutes().handle(req, res, url))) return; // (#72) The sign-in's return page; its one-use state is the credential
     if (await webhookRoutes().handle(req, res, url)) return;
     // The Bots' own tool server: local callers with its bearer only, never the app's login.
-    if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody, retired: explainRetired });
-    if (p === "/mcp/executor") return await executorProxy.handle(req, res); // fork (#101): Executor's tools for the bots, local callers with their own bearer only
+    if (p === "/mcp/bot")
+      return await handleMcpHttp(req, res, {
+        tools: botTools,
+        resolveAuth: resolveMcpAuth,
+        readBody,
+        retired: explainRetired,
+      });
+    if (p === "/mcp/executor") return await executorProxy.handle(req, res); // (#101) Executor's tools for the bots, local callers with their own bearer only
 
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, 401, { error: "login required" });
     }
-    // fork (#119): clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
+    // (#119) Clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
     if (p === "/api/preview/clear-profile" && req.method === "POST") {
       const result = await profileClear.handle(await readBody(req, 4096), sessionKeyOf(req));
       return send(res, result.status, result.body, { "cache-control": "no-store" });
     }
-    if (p === "/api/dev-servers" && req.method === "GET") return send(res, 200, forViewer(await devServers(), viewerReach(req, { tailnet: onTailnet(req, exposure) })), { "cache-control": "no-store" });
+    if (p === "/api/dev-servers" && req.method === "GET")
+      return send(res, 200, forViewer(await devServers(), viewerReach(req, { tailnet: onTailnet(req, exposure) })), {
+        "cache-control": "no-store",
+      });
     if (p === "/api/events" && req.method === "GET") {
       events.handle(req, res);
       return;
     }
     if (p.startsWith("/t3/")) {
       const route = environmentPath(p);
-      // fork (#119): the stream's HTTP routes are exactly two, and each is as much a Bot's own tab's as its frames are. Any other
+      // (#119) The stream's HTTP routes are exactly two, and each is as much a Bot's own tab's as its frames are. Any other
       // spelling of the stream's path is a 404 here, and T3 never sees it.
       const stream = previewHttpRoute(route.path);
       let maxBytes: number | undefined;
@@ -2913,22 +4311,29 @@ const server = http.createServer(async (req, res) => {
       const target = await resolveEnvironment(route.environmentId);
       if (stream === "gate") {
         const request = previewRequest(url.searchParams, false);
-        const verdict = request ? await previewGate(route.environmentId, request) : { ok: false as const, code: 4403 as const, reason: "Name a thread and a tab." };
+        const verdict = request
+          ? await previewGate(route.environmentId, request)
+          : { ok: false as const, code: 4403 as const, reason: "Name a thread and a tab." };
         if (!verdict.ok) return send(res, verdict.code === 4404 ? 404 : 403, { error: verdict.reason });
         // An upload answers a file picker only a person in control can see: no control stream says "you", no upload.
-        if (route.path.endsWith("/upload") && (req.method !== "POST" || !previewStreams.heldBy(streamKey(target.baseUrl, request!), sessionKeyOf(req)))) return send(res, 403, { error: "Take control of the browser first." });
-        if (route.path.endsWith("/download") && req.method !== "GET") return send(res, 405, { error: "Method not allowed" });
+        if (
+          route.path.endsWith("/upload") &&
+          (req.method !== "POST" || !previewStreams.heldBy(streamKey(target.baseUrl, request!), sessionKeyOf(req)))
+        )
+          return send(res, 403, { error: "Take control of the browser first." });
+        if (route.path.endsWith("/download") && req.method !== "GET")
+          return send(res, 405, { error: "Method not allowed" });
         maxBytes = route.path.endsWith("/download") ? PREVIEW_DOWNLOAD_MAX_BYTES : undefined;
       }
-      return await proxyT3(req, res, route.path + url.search, target, { maxBytes, mask: masker }); // fork (#67)
+      return await proxyT3(req, res, route.path + url.search, target, { maxBytes, mask: masker });
     }
 
     if (await machineRoutes().handle(req, res, url)) return;
     if (await tailscaleServiceRoutes.handle(req, res, url)) return;
-    if (await mcpImportRoutes().handle(req, res, url)) return; // fork
-    if (await oauthRoutes().handle(req, res, url)) return; // fork (#72)
+    if (await mcpImportRoutes().handle(req, res, url)) return;
+    if (await oauthRoutes().handle(req, res, url)) return;
     if (await mcpRoutes().handle(req, res, url)) {
-      if (req.method !== "GET" && url.pathname.startsWith("/api/mcp/")) scheduleCodexRefresh(); // fork: Codex bots follow a change of servers
+      if (req.method !== "GET" && url.pathname.startsWith("/api/mcp/")) scheduleCodexRefresh(); // Codex bots follow a change of servers
       return;
     }
     const profileRoute = /^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart))?)?$/.exec(p);
@@ -2938,9 +4343,14 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: "not found" });
     }
     if (p === "/api/profile-connections" && req.method === "GET") {
-      if (!isLocalProfileRequest(req, profileId, cfg.port)) return send(res, 403, { error: "Check connections on the host device" });
+      if (!isLocalProfileRequest(req, profileId, cfg.port))
+        return send(res, 403, { error: "Check connections on the host device" });
       const connections = await profileConnections({
-        home: profileRoot, profiles: readProfileList(), current: profileId, t3Url: cfg.t3Url, token,
+        home: profileRoot,
+        profiles: readProfileList(),
+        current: profileId,
+        t3Url: cfg.t3Url,
+        token,
         gatewayStatus: managedProfiles?.status(),
       });
       return send(res, 200, { connections }, { "cache-control": "no-store" });
@@ -2949,25 +4359,40 @@ const server = http.createServer(async (req, res) => {
       const id = profileRoute[1];
       const subAction = profileRoute[2];
       const local = isLocalProfileRequest(req, profileId, cfg.port);
-      // fork: through Kinbot's name, the profiles' links are names too (issue #88); through the old address they are as before.
+      // Through Kinbot's name, the profiles' links are names too (issue #88); through the old address they are as before.
       const viaName = localName(req.headers.host);
-      const directory = () => profileDirectory(readProfileList(), profileRootPort, profileId, profileRoot, {
-        includeConnectionDetails: !secondaryProfile && local,
-        ...(viaName ? { named: (profile: string) => profileNames.origin(profile) } : {}),
-      });
-      if (!id && req.method === "GET") return send(res, 200, local ? directory() : null, { "cache-control": "no-store" });
-      if (!local || secondaryProfile || !sameOriginRequest(req, { allowed: originPolicy.allowed })) return send(res, 403, { error: "Manage profiles from the default profile on this device" });
+      const directory = () =>
+        profileDirectory(readProfileList(), profileRootPort, profileId, profileRoot, {
+          includeConnectionDetails: !secondaryProfile && local,
+          ...(viaName ? { named: (profile: string) => profileNames.origin(profile) } : {}),
+        });
+      if (!id && req.method === "GET")
+        return send(res, 200, local ? directory() : null, { "cache-control": "no-store" });
+      if (!local || secondaryProfile || !sameOriginRequest(req, { allowed: originPolicy.allowed }))
+        return send(res, 403, { error: "Manage profiles from the default profile on this device" });
       try {
         if (!id && req.method === "POST") {
           requireJson(req);
           const { name, color, avatar, t3Url, token: newToken, t3SecretsDir } = await readBody(req, 8192);
-          const created = await addLocalProfile({ home: profileRoot, primaryPort: cfg.port, primaryT3Url: cfg.t3Url, primaryT3SecretsDir: cfg.t3SecretsDir, primaryToken: token,
-            reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [], name, color, avatar, t3Url, token: newToken, t3SecretsDir });
+          const created = await addLocalProfile({
+            home: profileRoot,
+            primaryPort: cfg.port,
+            primaryT3Url: cfg.t3Url,
+            primaryT3SecretsDir: cfg.t3SecretsDir,
+            primaryToken: token,
+            reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
+            name,
+            color,
+            avatar,
+            t3Url,
+            token: newToken,
+            t3SecretsDir,
+          });
           await syncProfileGateways();
           return send(res, 201, { ...directory(), created: created.id }, { "cache-control": "no-store" });
         }
         if (id && subAction === "restart" && req.method === "POST") {
-          const target = readProfileList().find(profile => profile.id === id && !profile.archived);
+          const target = readProfileList().find((profile) => profile.id === id && !profile.archived);
           if (!target) return send(res, 404, { error: "Active additional profile not found" });
           await syncProfileGateways();
           managedProfiles?.restart(id);
@@ -2976,29 +4401,45 @@ const server = http.createServer(async (req, res) => {
         if (id && !subAction && req.method === "PATCH") {
           requireJson(req);
           const { name, color, avatar, archived, t3Token, port, t3Url, t3SecretsDir } = await readBody(req, 8192);
-          const isStandaloneTokenRenewal = t3Token !== undefined
-            && [name, color, avatar, archived, port, t3Url, t3SecretsDir].every(value => value === undefined);
+          const isStandaloneTokenRenewal =
+            t3Token !== undefined &&
+            [name, color, avatar, archived, port, t3Url, t3SecretsDir].every((value) => value === undefined);
           if (isStandaloneTokenRenewal) {
             await renewProfileToken(profileRoot, cfg.port, id, t3Token, token);
             managedProfiles?.reload(id);
             return send(res, 200, directory(), { "cache-control": "no-store" });
           }
-          if (archived !== undefined && typeof archived !== "boolean") return send(res, 400, { error: "Invalid archive state" });
-          await editProfile(profileRoot, cfg.port, id, {
-            name, color, avatar, archived, port, t3Url, t3SecretsDir, t3Token,
-          }, {
-            primaryT3Url: cfg.t3Url,
-            primaryT3SecretsDir: cfg.t3SecretsDir,
-            primaryToken: token,
-            reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
-          });
+          if (archived !== undefined && typeof archived !== "boolean")
+            return send(res, 400, { error: "Invalid archive state" });
+          await editProfile(
+            profileRoot,
+            cfg.port,
+            id,
+            {
+              name,
+              color,
+              avatar,
+              archived,
+              port,
+              t3Url,
+              t3SecretsDir,
+              t3Token,
+            },
+            {
+              primaryT3Url: cfg.t3Url,
+              primaryT3SecretsDir: cfg.t3SecretsDir,
+              primaryToken: token,
+              reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
+            },
+          );
           await syncProfileGateways();
           if (t3Token !== undefined) managedProfiles?.reload(id);
           return send(res, 200, directory(), { "cache-control": "no-store" });
         }
         if (id && !subAction && req.method === "DELETE") {
           // Only an archived profile can go, and its gateway is already stopping; never stop a running one here.
-          if (!readProfileList().some(profile => profile.id === id && profile.archived)) return send(res, 400, { error: "Archive this profile before deleting it" });
+          if (!readProfileList().some((profile) => profile.id === id && profile.archived))
+            return send(res, 400, { error: "Archive this profile before deleting it" });
           await managedProfiles?.stopAndWait(id);
           try {
             await removeProfile(profileRoot, cfg.port, id);
@@ -3012,13 +4453,25 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, { error: error instanceof Error ? error.message : "Couldn't update profiles" });
       }
     }
-    if (p === "/api/config") return send(res, 200, { botsRoot: cfg.botsRoot, accessLogout: Boolean(process.env.CF_ACCESS_TEAM_DOMAIN) && !onTailnet(req, exposure), executorUrl: executorConfig.profile?.credential ? executorConfig.profile.publicUrl : null, sandbox: sandbox.mode });
-    if (p === "/api/watchdog" && req.method === "GET") return send(res, 200, Object.fromEntries(watchdogNotices), { "cache-control": "no-store" });
+    if (p === "/api/config")
+      return send(res, 200, {
+        botsRoot: cfg.botsRoot,
+        accessLogout: Boolean(process.env.CF_ACCESS_TEAM_DOMAIN) && !onTailnet(req, exposure),
+        executorUrl: executorConfig.profile?.credential ? executorConfig.profile.publicUrl : null,
+        sandbox: sandbox.mode,
+      });
+    if (p === "/api/watchdog" && req.method === "GET")
+      return send(res, 200, Object.fromEntries(watchdogNotices), { "cache-control": "no-store" });
     if (p === "/api/audit" && req.method === "GET") {
       const botSlug = url.searchParams.get("bot") ?? undefined;
       const limit = Number(url.searchParams.get("limit") ?? 100);
       const beforeId = url.searchParams.get("beforeId");
-      return send(res, 200, { entries: db.listAudit({ botSlug, limit, beforeId: beforeId ? Number(beforeId) : undefined }) }, { "cache-control": "no-store" });
+      return send(
+        res,
+        200,
+        { entries: db.listAudit({ botSlug, limit, beforeId: beforeId ? Number(beforeId) : undefined }) },
+        { "cache-control": "no-store" },
+      );
     }
     const revokeTokenMatch = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/mcp-token\/revoke$/.exec(p);
     if (revokeTokenMatch && req.method === "POST") {
@@ -3027,33 +4480,59 @@ const server = http.createServer(async (req, res) => {
       // Read the settings first: an unreadable settings.json must not leave the workspace holding a revoked token.
       const settings = await getSettings();
       db.setMeta(workspaceTokenKey(bot.slug), randomUUID());
-      executorProxy.revoke(bot.slug); // fork (#101): its Executor connections open under the old token are cut too
+      executorProxy.revoke(bot.slug); // (#101) Its Executor connections open under the old token are cut too
       await writeAgentsMd(bot, settings);
       db.recordAudit({ botSlug: bot.slug, action: "mcp.token.rotate", status: "ok" });
       return send(res, 200, { ok: true, revoked: 1 }, { "cache-control": "no-store" });
     }
-    if (p === "/api/executor" && req.method === 'GET') return send(res, 200, await executorStatus());
-    if (p === "/api/executor/catalog" && req.method === 'GET') return send(res, 200, await executorClient().catalog(url.searchParams.get('search') ?? ''));
-    if (p === "/api/executor/install" && req.method === 'POST') return send(res, 200, await executorClient().install(await readBody(req)));
-    if (p === '/api/executor/resolve-link' && req.method === 'POST') return send(res, 200, await executorClient().resolveLink((await readBody(req)).url));
+    if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus());
+    if (p === "/api/executor/catalog" && req.method === "GET")
+      return send(res, 200, await executorClient().catalog(url.searchParams.get("search") ?? ""));
+    if (p === "/api/executor/install" && req.method === "POST")
+      return send(res, 200, await executorClient().install(await readBody(req)));
+    if (p === "/api/executor/resolve-link" && req.method === "POST")
+      return send(res, 200, await executorClient().resolveLink((await readBody(req)).url));
     const executorAppRoute = p.match(/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/);
     if (executorAppRoute) {
       let id;
-      try { id = decodeURIComponent(executorAppRoute[1]); } catch { return send(res, 400, { error: 'Invalid app identifier' }); }
+      try {
+        id = decodeURIComponent(executorAppRoute[1]);
+      } catch {
+        return send(res, 400, { error: "Invalid app identifier" });
+      }
       const client = executorClient();
-      if (!executorAppRoute[2] && req.method === 'GET') return send(res, 200, { app: await client.app(id) });
-      if (executorAppRoute[2] === 'accounts' && req.method === 'POST') return send(res, 200, await client.link(id, await readBody(req)));
-      if (executorAppRoute[2] === 'connections' && req.method === 'POST') return send(res, 200, await client.connect(id, await readBody(req)));
+      if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: await client.app(id) });
+      if (executorAppRoute[2] === "accounts" && req.method === "POST")
+        return send(res, 200, await client.link(id, await readBody(req)));
+      if (executorAppRoute[2] === "connections" && req.method === "POST")
+        return send(res, 200, await client.connect(id, await readBody(req)));
     }
     const executorConnectionRoute = p.match(/^\/api\/executor\/connections\/([^/]+)$/);
-    if (executorConnectionRoute && req.method === 'GET') {
+    if (executorConnectionRoute && req.method === "GET") {
       let id;
-      try { id = decodeURIComponent(executorConnectionRoute[1]); } catch { return send(res, 400, { error: 'Invalid connection identifier' }); }
-      return send(res, 200, await executorClient(url.searchParams.get('backend') ?? executorConfig.active).connection(id));
+      try {
+        id = decodeURIComponent(executorConnectionRoute[1]);
+      } catch {
+        return send(res, 400, { error: "Invalid connection identifier" });
+      }
+      return send(
+        res,
+        200,
+        await executorClient(url.searchParams.get("backend") ?? executorConfig.active).connection(id),
+      );
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });
-      return send(res, 200, { version, installed: installedRuntime(), service: process.env.KINBOT_SERVICE === "1", runtime: currentRuntime(), runtimeNote: runtimeNote(dataRoot), ...updates, ...(await autoUpdate.status()), lastUpdate: summarize(lastRun()) }); // fork: runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
+      return send(res, 200, {
+        version,
+        installed: installedRuntime(),
+        service: process.env.KINBOT_SERVICE === "1",
+        runtime: currentRuntime(),
+        runtimeNote: runtimeNote(dataRoot),
+        ...updates,
+        ...(await autoUpdate.status()),
+        lastUpdate: summarize(lastRun()),
+      }); // Runtime and runtimeNote (docs/design/BUN.md, slice 7); lastUpdate is the guarded update's last run
     }
     if (p === "/api/system/auto-update" && req.method === "PUT") {
       const { auto } = await readBody(req, 4096);
@@ -3069,7 +4548,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/access" && req.method === "GET") return send(res, 200, await accessStatus());
     if (p === "/api/access/password" && req.method === "PUT") {
       const { password } = await readBody(req, 4096);
-      // fork: the password keeps bots out of the API; checked in the switch's queue, so it can't go on meanwhile
+      // The password keeps bots out of the API; checked in the switch's queue, so it can't go on meanwhile
       const kept = await isolation.exclusive(async () => {
         if ((password ?? null) === null && isolationEnabled(dataRoot)) return false;
         await remoteAccess.setPassword(password ?? null);
@@ -3079,21 +4558,26 @@ const server = http.createServer(async (req, res) => {
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
       await rotateSecrets();
       dropUpgraded();
-      return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // fork: with a device cookie
+      return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // With a device cookie
     }
     if (p === "/api/access/tailscale" && req.method === "POST") {
       const { on } = await readBody(req, 1024);
-      if (on) await remoteAccess.tailscaleOn(); else await remoteAccess.tailscaleOff();
+      if (on) await remoteAccess.tailscaleOn();
+      else await remoteAccess.tailscaleOff();
       return send(res, 200, await accessStatus());
     }
     if (p === "/api/access/tunnel" && req.method === "POST") {
       const { on } = await readBody(req, 1024);
-      if (on) await remoteAccess.tunnelOn(); else await remoteAccess.tunnelOff();
+      if (on) await remoteAccess.tunnelOn();
+      else await remoteAccess.tunnelOff();
       return send(res, 200, await accessStatus());
     }
-    if (p === "/api/telemetry" && req.method === "GET") return send(res, 200, await telemetry.status(), { "cache-control": "no-store" });
-    if (p === "/api/telemetry" && req.method === "PUT") return send(res, 200, await telemetry.setEnabled((await readBody(req)).enabled));
-    if (p === "/api/telemetry/preview" && req.method === "GET") return send(res, 200, await telemetry.preview(), { "cache-control": "no-store" });
+    if (p === "/api/telemetry" && req.method === "GET")
+      return send(res, 200, await telemetry.status(), { "cache-control": "no-store" });
+    if (p === "/api/telemetry" && req.method === "PUT")
+      return send(res, 200, await telemetry.setEnabled((await readBody(req)).enabled));
+    if (p === "/api/telemetry/preview" && req.method === "GET")
+      return send(res, 200, await telemetry.preview(), { "cache-control": "no-store" });
     if (p === "/api/telemetry/reset-id" && req.method === "POST") return send(res, 200, await telemetry.resetId());
     if (p === "/api/usage/bots" || p === "/api/usage/accounts") {
       if (req.method !== "GET") return send(res, 405, { error: "method not allowed" });
@@ -3104,33 +4588,61 @@ const server = http.createServer(async (req, res) => {
       if (p === "/api/usage/bots") {
         // A pass older than two minutes may have missed recent turns. A full pass can take over a minute, so
         // wait at most 5 s for it and answer from the ledger as it stands; the pass keeps running and saves.
-        if (Date.now() - usagePass.lastPassAt > 120_000) await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 5000).unref())]);
+        if (Date.now() - usagePass.lastPassAt > 120_000)
+          await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 5000).unref())]);
         return send(res, 200, await usagePass.rows({ days, timeZone }), { "cache-control": "no-store" });
       }
       const { since, until } = usageDays(days, timeZone);
       try {
-        const summary = await withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call("server.getUsageSummary", { sinceDay: since, untilDay: until, timeZone, provisional: true }), 15000, "T3 timed out") as { buckets?: unknown } | null;
-        return send(res, 200, { since, until, timeZone, accounts: accountsFromBuckets(summary?.buckets) }, { "cache-control": "no-store" });
+        const summary = (await withTimeout(
+          (await withTimeout(t3rpc(), 10000, "T3 timed out")).call("server.getUsageSummary", {
+            sinceDay: since,
+            untilDay: until,
+            timeZone,
+            provisional: true,
+          }),
+          15000,
+          "T3 timed out",
+        )) as { buckets?: unknown } | null;
+        return send(
+          res,
+          200,
+          { since, until, timeZone, accounts: accountsFromBuckets(summary?.buckets) },
+          { "cache-control": "no-store" },
+        );
       } catch (error) {
         // T3's error text can carry local paths; keep it in the log, not the response.
         console.log(`usage accounts: ${String((error as Error)?.message ?? error)}`.slice(0, 200));
         return send(res, 502, { error: "Usage summary unavailable. Try again in a moment." });
       }
     }
-    if (p === "/api/voice/cloud" && req.method === "GET") return send(res, 200, await cloudTranscription.status(), { "cache-control": "no-store" });
+    if (p === "/api/voice/cloud" && req.method === "GET")
+      return send(res, 200, await cloudTranscription.status(), { "cache-control": "no-store" });
     if (p === "/api/voice/cloud" && req.method === "PUT") {
       requireJson(req);
-      return send(res, 200, await cloudTranscription.update(await readBody(req, 4096)), { "cache-control": "no-store" });
+      return send(res, 200, await cloudTranscription.update(await readBody(req, 4096)), {
+        "cache-control": "no-store",
+      });
     }
     if (p === "/api/voice/cloud/transcribe" && req.method === "POST") {
       // A non-form content type means a cross-site page can't send this without a CORS preflight.
-      if (!/^audio\/wav\b/i.test(String(req.headers["content-type"] ?? ""))) throw Object.assign(new Error("content-type must be audio/wav"), { status: 415 });
-      const text = await cloudTranscription.transcribe(await readRaw(req, MAX_AUDIO_BYTES), url.searchParams.get("lang") ?? "");
+      if (!/^audio\/wav\b/i.test(String(req.headers["content-type"] ?? "")))
+        throw Object.assign(new Error("content-type must be audio/wav"), { status: 415 });
+      const text = await cloudTranscription.transcribe(
+        await readRaw(req, MAX_AUDIO_BYTES),
+        url.searchParams.get("lang") ?? "",
+      );
       return send(res, 200, { text }, { "cache-control": "no-store" });
     }
     // the helper bots waiting on the owner ("Ask me first"), and their answer. Behind `authed` like every route here, so with isolation on
     // a bot's program (no session) can't approve its own request; same origin and JSON, so a page of another site can't either.
-    if (p === "/api/helper-requests" && req.method === "GET") return send(res, 200, { requests: (await helperRequests.pending()).map(summarizeHelperRequest) }, { "cache-control": "no-store" });
+    if (p === "/api/helper-requests" && req.method === "GET")
+      return send(
+        res,
+        200,
+        { requests: (await helperRequests.pending()).map(summarizeHelperRequest) },
+        { "cache-control": "no-store" },
+      );
     const helperAnswer = /^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u.exec(p);
     if (helperAnswer && req.method === "POST") {
       requireJson(req);
@@ -3147,27 +4659,40 @@ const server = http.createServer(async (req, res) => {
       const patch = await readBody(req);
       return await withFileLock(settingsPath, async () => {
         const current = await getSettings();
-        const lookError = await lookProblem(patch, themeStore); // fork: palette, theme, accent, corners, font, size and themeId are checked (#118)
+        const lookError = await lookProblem(patch, themeStore); // Palette, theme, accent, corners, font, size and themeId are checked (#118)
         if (lookError) return send(res, 400, { error: lookError });
         const next = { ...current, ...patch };
         if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
         if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
         if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);
-        if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean") return send(res, 400, { error: "chatPermissions must be true or false" });
-        if ("helperBots" in patch && !HELPER_BOTS_MODES.includes(patch.helperBots)) return send(res, 400, { error: `helperBots must be one of ${HELPER_BOTS_MODES.join(", ")}` });
-        if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean") return send(res, 400, { error: "starReminderDismissed must be true or false" });
-        if ("language" in patch && !isLanguage(patch.language)) return send(res, 400, { error: "language must be auto, en or pt-BR" });
-        if ("detectedLanguage" in patch && patch.detectedLanguage !== "" && !isLocale(patch.detectedLanguage)) return send(res, 400, { error: "detectedLanguage must be en or pt-BR" });
+        if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean")
+          return send(res, 400, { error: "chatPermissions must be true or false" });
+        if ("helperBots" in patch && !HELPER_BOTS_MODES.includes(patch.helperBots))
+          return send(res, 400, { error: `helperBots must be one of ${HELPER_BOTS_MODES.join(", ")}` });
+        if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean")
+          return send(res, 400, { error: "starReminderDismissed must be true or false" });
+        if ("language" in patch && !isLanguage(patch.language))
+          return send(res, 400, { error: "language must be auto, en or pt-BR" });
+        if ("detectedLanguage" in patch && patch.detectedLanguage !== "" && !isLocale(patch.detectedLanguage))
+          return send(res, 400, { error: "detectedLanguage must be en or pt-BR" });
         await writeJson(settingsPath, next);
         setOwnerLanguage(next); // push and approval text follow the owner's language from the next notice on
         if (next.chatPermissions !== current.chatPermissions) await syncChatPermissions(next.chatPermissions);
-        // fork: every bot's threads follow the saved level or the default, explicit levels too. Applied on every save, changed
+        // Every bot's threads follow the saved level or the default, explicit levels too. Applied on every save, changed
         // or not: a save is also the user's way to retry a reconcile that failed.
         void accessReconciler.reconcileAll();
         if (!next.beta.projects) projectRoutes.closeStreams();
         if (next.beta.settleBotThreads && !current.beta.settleBotThreads) settleBots();
         if (next.beta.profiles !== current.beta.profiles) await syncProfileGateways();
-        if ("rules" in patch || "userName" in patch || "timezone" in patch || "codingWork" in patch || "desktop" in patch || next.beta.projects !== current.beta.projects) await refreshAllAgentsMd();
+        if (
+          "rules" in patch ||
+          "userName" in patch ||
+          "timezone" in patch ||
+          "codingWork" in patch ||
+          "desktop" in patch ||
+          next.beta.projects !== current.beta.projects
+        )
+          await refreshAllAgentsMd();
         return send(res, 200, next);
       });
     }
@@ -3175,7 +4700,16 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/push" && req.method === "GET") {
       // With ?endpoint=, also whether the gateway holds this device's subscription (it may have refused it).
       const endpoint = url.searchParams.get("endpoint");
-      return send(res, 200, { publicKey: await pushStore.publicKey(), devices: await pushStore.devices(), ...(endpoint ? { registered: await pushStore.has(endpoint) } : {}) }, { "cache-control": "no-store" });
+      return send(
+        res,
+        200,
+        {
+          publicKey: await pushStore.publicKey(),
+          devices: await pushStore.devices(),
+          ...(endpoint ? { registered: await pushStore.has(endpoint) } : {}),
+        },
+        { "cache-control": "no-store" },
+      );
     }
     if (p === APP_BADGE_URL && req.method === "GET") return await sendBotImage(res, appBadgePng());
     if (p === "/api/push/key" && req.method === "GET") {
@@ -3186,17 +4720,21 @@ const server = http.createServer(async (req, res) => {
       requireJson(req);
       const endpoint = (await readBody(req))?.endpoint;
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: tr("push.noDevice") });
-      // fork: a device the gateway doesn't hold (expired, never registered) is a diagnosis, not a 200 with nothing sent.
+      // a device the gateway doesn't hold (expired, never registered) is a diagnosis, not a 200 with nothing sent.
       const registered = await pushStore.has(endpoint);
-      if (!registered) return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
-      const result = await pushStore.send({
-        title: PRODUCT_NAME,
-        body: tr("push.test"), // fork
-        tag: "test:notification",
-        url: "/?page=settings&section=notifications", // fork: a click lands where the step lives
-        icon: "/icon-192.png",
-        timestamp: Date.now(),
-      }, { endpoint });
+      if (!registered)
+        return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
+      const result = await pushStore.send(
+        {
+          title: PRODUCT_NAME,
+          body: tr("push.test"),
+          tag: "test:notification",
+          url: "/?page=settings&section=notifications", // a click lands where the step lives
+          icon: "/icon-192.png",
+          timestamp: Date.now(),
+        },
+        { endpoint },
+      );
       return send(res, 200, { ...result, registered }, { "cache-control": "no-store" });
     }
     if (p === "/api/push/subscribe" && req.method === "POST") {
@@ -3204,63 +4742,87 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       // The worker renewing a rotated subscription names the one it replaces: if that device turned
       // push off (the gateway forgot it), the renewal is refused instead of quietly turning it back on.
-      const result = await pushStore.subscribe(body?.subscription, req.headers.origin, typeof body?.replaces === "string" ? body.replaces : undefined, body?.device); // fork: phone or desktop
+      const result = await pushStore.subscribe(
+        body?.subscription,
+        req.headers.origin,
+        typeof body?.replaces === "string" ? body.replaces : undefined,
+        body?.device,
+      ); // Phone or desktop
       if (!result.ok) return send(res, "off" in result ? 409 : 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/presence" && req.method === "POST") {
-      // fork: a script on this machine (a Bot that isn't isolated) sends no Origin, and could keep the phone quiet by saying a desktop is active.
-      if (!presenceAllowed(req, validSession(cookies(req)[COOKIE]))) return send(res, 403, { error: "presence comes from the app's own pages" });
+      // a script on this machine (a Bot that isn't isolated) sends no Origin, and could keep the phone quiet by saying a desktop is active.
+      if (!presenceAllowed(req, validSession(cookies(req)[COOKIE])))
+        return send(res, 403, { error: "presence comes from the app's own pages" });
       requireJson(req);
       const body = await readBody(req);
-      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // fork: the heartbeat of a page, with or without push
+      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // The heartbeat of a page, with or without push
       if (!result.ok) return send(res, 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/unsubscribe" && req.method === "POST") {
       requireJson(req);
-      return send(res, 200, await pushStore.unsubscribe((await readBody(req))?.endpoint), { "cache-control": "no-store" });
+      return send(res, 200, await pushStore.unsubscribe((await readBody(req))?.endpoint), {
+        "cache-control": "no-store",
+      });
     }
     if (p === "/api/thread-previews" && req.method === "POST") {
       requireJson(req);
-      return send(res, 200, { previews: await threadPreviews((await readBody(req))?.stamps) }, { "cache-control": "no-store" });
+      return send(
+        res,
+        200,
+        { previews: await threadPreviews((await readBody(req))?.stamps) },
+        { "cache-control": "no-store" },
+      );
     }
     if (p === "/api/site-icon" && req.method === "GET") {
       if (!normalizeDomain(url.searchParams.get("domain"))) return send(res, 400, { error: "invalid domain" });
       const icon = await siteIcons.get(url.searchParams.get("domain"));
       if (!icon) return send(res, 404, { error: "no icon" }, { "cache-control": "private, max-age=86400" });
-      return send(res, 200, icon.bytes, { "content-type": icon.type, "cache-control": "private, max-age=604800", "content-security-policy": "default-src 'none'", "x-content-type-options": "nosniff" });
+      return send(res, 200, icon.bytes, {
+        "content-type": icon.type,
+        "cache-control": "private, max-age=604800",
+        "content-security-policy": "default-src 'none'",
+        "x-content-type-options": "nosniff",
+      });
     }
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;
-    if (p === "/api/bot-talk" && req.method === "GET") return send(res, 200, await botMap.talk(), { "cache-control": "no-store" }); // fork: the Bot map's timed messages
-    if (await roomDiscussionRoutes.handle(req, res, url)) return; // fork
+    if (p === "/api/bot-talk" && req.method === "GET")
+      return send(res, 200, await botMap.talk(), { "cache-control": "no-store" }); // The Bot map's timed messages
+    if (await roomDiscussionRoutes.handle(req, res, url)) return;
     if (await roomRoutes.handle(req, res, url)) return;
-    if (await accessRoutes.handle(req, res, url)) return; // fork
-    if (await skillsRoutes.handle(req, res, url)) return; // fork (#120)
-    if (await executorSetupRoutes.handle(req, res, url)) return; // fork
-    if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
-    if (await routerRoutes.handle(req, res, url)) return; // fork (#125)
-    if (await voiceRoutes.handle(req, res, url)) return; // fork (#75)
-    if (await providerRoutes.handle(req, res, url)) return; // fork
-    if (await spendRoutes.handle(req, res, url)) return; // fork
-    if (await themeRoutes.handle(req, res, url)) return; // fork
-    if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
-    if (await evidenceRoutes.handle(req, res, url)) return; // fork (#64): POST /api/bots/:slug/evidence/files
-    if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
-    if (await memoryReview.handle(req, res, url)) return; // fork (#66): /api/bots/:slug/memory/review, /settings, /entries and /turn
-    if (await onboardingRoutes.handle(req, res, url)) return; // fork
-    if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
-    if (await chatLinksRoutes.handle(req, res, url)) return; // fork (#65)
-    if (await routineModelRoutes.handle(req, res, url)) return; // fork (#71): /api/routine-models
-    if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
+    if (await accessRoutes.handle(req, res, url)) return;
+    if (await skillsRoutes.handle(req, res, url)) return;
+    if (await executorSetupRoutes.handle(req, res, url)) return;
+    if (await connectorBotsRoutes.handle(req, res, url)) return;
+    if (await routerRoutes.handle(req, res, url)) return;
+    if (await voiceRoutes.handle(req, res, url)) return;
+    if (await providerRoutes.handle(req, res, url)) return;
+    if (await spendRoutes.handle(req, res, url)) return;
+    if (await themeRoutes.handle(req, res, url)) return;
+    if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
+    if (await evidenceRoutes.handle(req, res, url)) return; // (#64) POST /api/bots/:slug/evidence/files
+    if (await memoryWire.routes.handle(req, res, url)) return; // (#112) /api/memory/status, /api/bots/:slug/memory/search and /page
+    if (await memoryReview.handle(req, res, url)) return; // (#66) /api/bots/:slug/memory/review, /settings, /entries and /turn
+    if (await onboardingRoutes.handle(req, res, url)) return;
+    if (await needsDismissedRoutes.handle(req, res, url)) return;
+    if (await chatLinksRoutes.handle(req, res, url)) return;
+    if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
+    if (await approvalRuleRoutes.handle(req, res, url)) return;
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
-    if (await isolationRoutes.handle(req, res, url)) return; // fork
-    if (await accessViewRoutes.handle(req, res, url)) return; // fork (#67): /api/bots/:slug/access, /api/isolation/criteria
-    if (await secretRoutes.handle(req, res, url)) return; // fork (#67): POST /api/secrets/reveal
-    if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
-      await threadMeta.get(url.searchParams.get("thread") as string), { "cache-control": "no-store" });
+    if (await isolationRoutes.handle(req, res, url)) return;
+    if (await accessViewRoutes.handle(req, res, url)) return; // (#67) /api/bots/:slug/access, /api/isolation/criteria
+    if (await secretRoutes.handle(req, res, url)) return; // (#67) POST /api/secrets/reveal
+    if (p === "/api/thread-meta" && req.method === "GET")
+      return send(
+        res,
+        200, // A missing thread id is refused by threadMeta.get's own check.
+        await threadMeta.get(url.searchParams.get("thread") as string),
+        { "cache-control": "no-store" },
+      );
     if (p === "/api/thread-meta/reactions" && req.method === "POST") {
       requireJson(req);
       return send(res, 200, await threadMeta.toggleReaction(await readBody(req)));
@@ -3275,52 +4837,102 @@ const server = http.createServer(async (req, res) => {
       if (!bot) return send(res, 404, { error: "Bot not found" });
       // A Bot hosted on another machine keeps its files there; a copy from here would be stale.
       const hostedOn = bot.environmentId ?? "local";
-      if (hostedOn !== "local" && hostedOn !== (await localEnvironmentId().catch(() => null))) return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
-      // fork: its routines live in T3; they go in the ZIP when T3 answers, and the report says when it didn't
+      if (hostedOn !== "local" && hostedOn !== (await localEnvironmentId().catch(() => null)))
+        return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
+      // Its routines live in T3; they go in the ZIP when T3 answers, and the report says when it didn't
       const routines = bot.projectId
-        // fork (#89): an adopted Bot takes only the routines that are its own, never the ones the person made in that project
-        ? await listScheduledTasks(await t3rpc()).then(async (tasks) => { const bots = await listBots(); return exportedRoutines(tasks, bot, async (task) => routineOwner(task, bots, await routinePrefs.get(String(task.id)).catch(() => null))); }, () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
+        ? // (#89) An adopted Bot takes only the routines that are its own, never the ones the person made in that project
+          await listScheduledTasks(await t3rpc()).then(
+            async (tasks) => {
+              const bots = await listBots();
+              return exportedRoutines(tasks, bot, async (task) =>
+                routineOwner(task, bots, await routinePrefs.get(String(task.id)).catch(() => null)),
+              );
+            },
+            () => ({
+              routines: [],
+              skipped: [],
+              warning: "Routines weren't included: T3 didn't answer. Try again when it is connected.",
+            }),
+          )
         : undefined;
       const archive = await exportBotArchive(bot, routines);
-      return send(res, 200, archive.bytes, { "content-type": "application/zip", "content-disposition": `attachment; filename="${bot.slug}.zip"`, "cache-control": "no-store" });
+      return send(res, 200, archive.bytes, {
+        "content-type": "application/zip",
+        "content-disposition": `attachment; filename="${bot.slug}.zip"`,
+        "cache-control": "no-store",
+      });
     }
     if ((p === "/api/bots/import/preview" || p === "/api/bots/import") && req.method === "POST") {
-      if (!/^application\/zip\b/i.test(String(req.headers["content-type"] ?? ""))) return send(res, 415, { error: "Choose a ZIP file." });
+      if (!/^application\/zip\b/i.test(String(req.headers["content-type"] ?? "")))
+        return send(res, 415, { error: "Choose a ZIP file." });
       const { preview, files } = await validateBotArchive(await readRaw(req, ARCHIVE_MAX_UPLOAD_BYTES));
       const suggest = async (requested: string) => {
-        const taken = new Set((await listBots()).map(bot => bot.name.toLocaleLowerCase()));
-        let name = requested, n = 2;
+        const taken = new Set((await listBots()).map((bot) => bot.name.toLocaleLowerCase()));
+        let name = requested,
+          n = 2;
         while (taken.has(name.toLocaleLowerCase())) {
           const suffix = ` ${n++}`;
           name = requested.slice(0, 100 - suffix.length).trimEnd() + suffix;
         }
         return name;
       };
-      if (p.endsWith("/preview")) return send(res, 200, { ...preview, name: await suggest(preview.name) }, { "cache-control": "no-store" });
+      if (p.endsWith("/preview"))
+        return send(res, 200, { ...preview, name: await suggest(preview.name) }, { "cache-control": "no-store" });
       const requested = (url.searchParams.get("name") ?? preview.name).trim();
-      if (!requested || requested.length > 100) return send(res, 400, { error: "Enter a Bot name of at most 100 characters." });
-      const created = await withBotCreateLock(async () => createBotUnlocked({ name: await suggest(requested), label: preview.label, shape: preview.shape, color: preview.color, material: preview.material, avatarDefinition: preview.avatarDefinition, avatarImage: preview.avatarImage, instructions: preview.instructions }, async bot => {
-        const install = async (rel: string, data: Buffer) => {
-          const dest = path.join(bot.workspaceRoot, ...rel.split("/"));
-          await fs.mkdir(path.dirname(dest), { recursive: true });
-          const temp = `${dest}.import-${randomUUID()}`;
-          await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
-          await archiveRename(temp, dest);
-        };
-        await install("memory/MEMORY.md", Buffer.from(preview.memory));
-        for (const [name, data] of files) if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some(root => name.startsWith(root))) await install(name, data);
-      }));
+      if (!requested || requested.length > 100)
+        return send(res, 400, { error: "Enter a Bot name of at most 100 characters." });
+      const created = await withBotCreateLock(async () =>
+        createBotUnlocked(
+          {
+            name: await suggest(requested),
+            label: preview.label,
+            shape: preview.shape,
+            color: preview.color,
+            material: preview.material,
+            avatarDefinition: preview.avatarDefinition,
+            avatarImage: preview.avatarImage,
+            instructions: preview.instructions,
+          },
+          async (bot) => {
+            const install = async (rel: string, data: Buffer) => {
+              const dest = path.join(bot.workspaceRoot, ...rel.split("/"));
+              await fs.mkdir(path.dirname(dest), { recursive: true });
+              const temp = `${dest}.import-${randomUUID()}`;
+              await fs.writeFile(temp, data, { flag: "wx", mode: 0o600 });
+              await archiveRename(temp, dest);
+            };
+            await install("memory/MEMORY.md", Buffer.from(preview.memory));
+            for (const [name, data] of files)
+              if ([".agents/skills/", ".claude/skills/", ".codex/skills/"].some((root) => name.startsWith(root)))
+                await install(name, data);
+          },
+        ),
+      );
       events.emit("bots", { action: "created", slug: created.slug });
       if (preview.routines.length) {
-        // fork: each routine comes in paused, on the new Bot's project, with its model; a failure is said, never fatal
+        // Each routine comes in paused, on the new Bot's project, with its model; a failure is said, never fatal
         const model = created.model ?? (await settingsOrDefaults()).defaultModel;
-        const outcome = created.projectId && created.mainThreadId
-          ? await importRoutines({ client: await t3rpc(), bot: created, routines: preview.routines, modelSelection: model, runtimeMode: "approval-required" }).catch((error: Error) => ({ imported: 0, failed: [error.message] }))
-          : { imported: 0, failed: ["the Bot's conversation has not started yet"] };
-        if (outcome.imported) preview.report.warnings.push(`${outcome.imported} of ${preview.routines.length} routines imported, paused. Turn them on in Routines once you have read them.`);
+        const outcome =
+          created.projectId && created.mainThreadId
+            ? await importRoutines({
+                client: await t3rpc(),
+                bot: created,
+                routines: preview.routines,
+                modelSelection: model,
+                runtimeMode: "approval-required",
+              }).catch((error: Error) => ({ imported: 0, failed: [error.message] }))
+            : { imported: 0, failed: ["the Bot's conversation has not started yet"] };
+        if (outcome.imported)
+          preview.report.warnings.push(
+            `${outcome.imported} of ${preview.routines.length} routines imported, paused. Turn them on in Routines once you have read them.`,
+          );
         for (const failure of outcome.failed) preview.report.warnings.push(`Routine not imported (${failure}).`);
       }
-      if (!created.mainThreadId) preview.report.warnings.push("The Bot was created, but its conversation has not started. Check the T3 connection.");
+      if (!created.mainThreadId)
+        preview.report.warnings.push(
+          "The Bot was created, but its conversation has not started. Check the T3 connection.",
+        );
       return send(res, 200, { bot: created, report: preview.report }, { "cache-control": "no-store" });
     }
     if (await botRoutes().handle(req, res, url)) return;
@@ -3329,7 +4941,11 @@ const server = http.createServer(async (req, res) => {
     return await serveStatic(req, res, p);
   } catch (err) {
     console.error(req.method, p, err);
-    if (!res.headersSent) send(res, (err as HttpError).status ?? 500, { error: String((err as HttpError).message ?? err), ...((err as HttpError).status && (err as HttpError).code ? { code: (err as HttpError).code } : {}) });
+    if (!res.headersSent)
+      send(res, (err as HttpError).status ?? 500, {
+        error: String((err as HttpError).message ?? err),
+        ...((err as HttpError).status && (err as HttpError).code ? { code: (err as HttpError).code } : {}),
+      });
     else res.end();
   }
 });
@@ -3342,11 +4958,20 @@ async function liveDictationUpgrade(req: IncomingMessage, socket: Duplex, head: 
     return socket.destroy();
   }
   let target: { key: string; model: string };
-  try { target = await cloudTranscription.liveTarget(); } catch (error) {
-    socket.end(`HTTP/1.1 ${(error as HttpError).status ?? 500} Live dictation unavailable\r\nConnection: close\r\n\r\n`); return;
+  try {
+    target = await cloudTranscription.liveTarget();
+  } catch (error) {
+    socket.end(
+      `HTTP/1.1 ${(error as HttpError).status ?? 500} Live dictation unavailable\r\nConnection: close\r\n\r\n`,
+    );
+    return;
   }
   liveWss.handleUpgrade(req, socket, head, (client) => {
-    const upstream = new WebSocket("wss://api.openai.com/v1/realtime?intent=transcription", { headers: { authorization: `Bearer ${target.key}` }, handshakeTimeout: LIVE_CONNECT_MS, maxPayload: MAX_WS_PAYLOAD });
+    const upstream = new WebSocket("wss://api.openai.com/v1/realtime?intent=transcription", {
+      headers: { authorization: `Bearer ${target.key}` },
+      handshakeTimeout: LIVE_CONNECT_MS,
+      maxPayload: MAX_WS_PAYLOAD,
+    });
     relayLiveDictation(client, upstream, { model: target.model, lang: url.searchParams.get("lang") ?? "" });
   });
 }
@@ -3366,13 +4991,23 @@ server.on("upgrade", async (req, socket, head) => {
   }
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
-  return upgradeT3(req, socket, head, url, { authed, resolveEnvironment, previewGate, streams: previewStreams, sessionOf: sessionKeyOf, mask: masker }); // fork (#67)
+  return upgradeT3(req, socket, head, url, {
+    authed,
+    resolveEnvironment,
+    previewGate,
+    streams: previewStreams,
+    sessionOf: sessionKeyOf,
+    mask: masker,
+  });
 });
 
 // ---------- machines ----------
 // Settings → Machines, remote threads in the app, and offline alerts. See machines.mts.
 const machines = createMachines({
-  appDir, t3Url: cfg.t3Url, version, localDescriptor,
+  appDir,
+  t3Url: cfg.t3Url,
+  version,
+  localDescriptor,
   // Feature-detected: T3 older than 0.1.9 has no links, and Kinbot keeps only its direct routes.
   async listLinks() {
     return t3Adapter.listPeerLinks<PeerLink>();
@@ -3389,8 +5024,12 @@ const handoffService = createHandoffService({
   getBot,
   saveBot,
   localEnvironmentId,
-  // fork: a bot that was moved to another machine has its level applied there, in its own queue; a machine that doesn't answer leaves it pending
-  afterMove: (bot) => { void accessReconciler.reapply(bot.slug).catch((error) => console.log(`[access] ${bot.slug} after its move: ${error?.message ?? error}`)); },
+  // a bot that was moved to another machine has its level applied there, in its own queue; a machine that doesn't answer leaves it pending
+  afterMove: (bot) => {
+    void accessReconciler
+      .reapply(bot.slug)
+      .catch((error) => console.log(`[access] ${bot.slug} after its move: ${error?.message ?? error}`));
+  },
 });
 async function handleClusterApplied(rel: string, write: () => Promise<boolean>) {
   if (rel === ".botapp/projects.json") return projects.reload(write);
@@ -3399,17 +5038,18 @@ async function handleClusterApplied(rel: string, write: () => Promise<boolean>) 
     if (applied) events.emit("rooms");
     return applied;
   }
-  if (!await write()) return false;
+  if (!(await write())) return false;
 
   if (rel === "vault.enc") await vault.reload().catch(() => {});
-  if (rel.endsWith("bot.json") || rel.endsWith("AGENTS.md") || rel.includes("/memory/")) events.emit("bots", { action: "synced" });
+  if (rel.endsWith("bot.json") || rel.endsWith("AGENTS.md") || rel.includes("/memory/"))
+    events.emit("bots", { action: "synced" });
   return true;
 }
 async function selfNodeInfo(): Promise<{ id: string; label: string; url: string }> {
   const desc = await localDescriptor().catch(() => null);
   const access = await remoteAccess.status().catch(() => null);
   const url = access?.tailscale?.url ?? remoteAppOrigin(appUrl) ?? `http://127.0.0.1:${cfg.port}`;
-  return { id: desc?.environmentId ?? "local", label: desc?.label ?? PRODUCT_NAME, url }; // fork
+  return { id: desc?.environmentId ?? "local", label: desc?.label ?? PRODUCT_NAME, url };
 }
 async function captureBotSnapshot(slug: string) {
   const bot = await getBot(slug);
@@ -3424,17 +5064,28 @@ async function captureBotSnapshot(slug: string) {
 async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: string; userMessage?: string }) {
   const bot = await getBot(slug);
   if (!bot) throw Object.assign(new Error("Bot not found"), { status: 404 });
-  if (bot.adopted) throw Object.assign(new Error("Adopted project Bots are pinned to their host machine."), { status: 409 });
+  if (bot.adopted)
+    throw Object.assign(new Error("Adopted project Bots are pinned to their host machine."), { status: 409 });
   const localId = await localEnvironmentId().catch(() => null);
   const { machines: allMachines } = await machines.list({ maxAge: 5_000 });
   const target = input.targetEnvironmentId
-    ? allMachines.find((m) => m.environmentId === input.targetEnvironmentId && m.status === "online" && (m.route === "local" || m.route === "direct"))
+    ? allMachines.find(
+        (m) =>
+          m.environmentId === input.targetEnvironmentId &&
+          m.status === "online" &&
+          (m.route === "local" || m.route === "direct"),
+      )
     : pickFailoverTarget(bot, allMachines, localId);
   if (!target) throw Object.assign(new Error("No online direct machine is available for failover."), { status: 409 });
   const prevEnvId = activeEnvironmentOf(bot, localId);
   const prevLabel = allMachines.find((m) => m.environmentId === prevEnvId)?.label ?? prevEnvId;
   const settings = await settingsOrDefaults();
-  const modelSelection = bot.model ?? settings.defaultModel ?? { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };
+  const modelSelection = bot.model ??
+    settings.defaultModel ?? {
+      instanceId: "claudeAgent",
+      model: "claude-opus-5-5",
+      options: [{ id: "effort", value: "medium" }],
+    };
   const runtimeMode = runtimeModeFor(bot, settings);
   const targetAdapter = environmentPool.adapter(target.local ? "local" : target.environmentId);
   await ensureBotGitRepo(bot.workspaceRoot).catch(() => {});
@@ -3451,7 +5102,9 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     findOrCreateProject: async (workspaceRoot, title) => {
       // No answer must stop the failover: read as "no projects", it would make a second project for the same folder.
       const snap = await targetAdapter.getShellSnapshot(false).catch((error) => {
-        throw Object.assign(new Error(`Couldn't read the projects on ${target.label}: ${error?.message ?? error}`), { status: 502 });
+        throw Object.assign(new Error(`Couldn't read the projects on ${target.label}: ${error?.message ?? error}`), {
+          status: 502,
+        });
       });
       const existing = (snap.projects ?? []).find((p) => p.workspaceRoot === workspaceRoot && !p.archivedAt);
       if (existing) return existing.id;
@@ -3469,30 +5122,56 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
     },
     saveBot,
   });
-  void accessReconciler.reapply(slug).catch((error) => console.log(`[access] ${slug} after its failover: ${error?.message ?? error}`)); // fork: its level (and rules) follow it to the machine it is on now
-  recordAudit({ action: "bot.failover", botSlug: slug, threadId: result.threadId, target: target.environmentId, details: { previousEnvironmentId: prevEnvId } });
+  void accessReconciler
+    .reapply(slug)
+    .catch((error) => console.log(`[access] ${slug} after its failover: ${error?.message ?? error}`)); // Its level (and rules) follow it to the machine it is on now
+  recordAudit({
+    action: "bot.failover",
+    botSlug: slug,
+    threadId: result.threadId,
+    target: target.environmentId,
+    details: { previousEnvironmentId: prevEnvId },
+  });
   // Push updated placementEpoch to online cluster peers immediately.
   void nodeSync.syncAll().catch(() => {});
   return { ...result, target: { environmentId: target.environmentId, label: target.label } };
 }
-const t3Mcp = createT3Mcp({ baseUrl: cfg.t3Url, token, file: path.join(appDir, "machines", "t3-mcp.json"),
-  fetcher: async (url, init) => { requireLocalT3(); await checkProfileT3?.(); return fetch(url, init); },
+const t3Mcp = createT3Mcp({
+  baseUrl: cfg.t3Url,
+  token,
+  file: path.join(appDir, "machines", "t3-mcp.json"),
+  fetcher: async (url, init) => {
+    requireLocalT3();
+    await checkProfileT3?.();
+    return fetch(url, init);
+  },
 });
 async function machineFor(environmentId: string): Promise<Machine> {
-  const machine = (await machines.list()).machines.find((candidate) => candidate.environmentId === environmentId && !candidate.local);
+  const machine = (await machines.list()).machines.find(
+    (candidate) => candidate.environmentId === environmentId && !candidate.local,
+  );
   if (!machine) throw Object.assign(new Error("That machine isn't linked to this T3 Code."), { status: 404 });
   return machine;
 }
 /** A remote thread read through T3's link: its latest messages, or the ones after `after`. */
 async function readLinkedThread(environmentId: string, threadId: string, after: number | null) {
-  const read = (cursor: { afterPosition?: number; beforePosition?: number } = {}) => t3Mcp.call("t3_thread_read", { environmentId, threadId, view: "messages", limit: 100, maxCharsPerItem: 20000, runLimit: 1, ...cursor });
+  const read = (cursor: { afterPosition?: number; beforePosition?: number } = {}) =>
+    t3Mcp.call("t3_thread_read", {
+      environmentId,
+      threadId,
+      view: "messages",
+      limit: 100,
+      maxCharsPerItem: 20000,
+      runLimit: 1,
+      ...cursor,
+    });
   if (after !== null) return read({ afterPosition: after });
   // T3 Code that reads backward answers with the newest messages that fit, and says so with `earlierPosition`.
   // Older versions ignore `beforePosition` (or refuse it) and read forward from the oldest.
   const newest = await read({ beforePosition: 2 ** 31 - 1 }).catch(() => null);
   if (newest && typeof newest === "object" && "earlierPosition" in newest) return newest;
   // No position yet: find the end, then read the tail of the conversation.
-  const head = newest ?? await read();
+  const head = newest ?? (await read());
   const count = Number(head?.thread?.itemCount) || 0;
   return count > 200 && head?.hasMore ? read({ afterPosition: count - 200 }) : head;
 }
@@ -3500,13 +5179,17 @@ async function readLinkedThread(environmentId: string, threadId: string, after: 
 function makeAlertPost() {
   return createAlertPost({
     // The client of the machine that holds the thread, its connection bounded as before (10 s).
-    connect: createAlertConnect({ environmentForThread, connect: (environmentId) => environmentPool.connect(environmentId) }),
+    connect: createAlertConnect({
+      environmentForThread,
+      connect: (environmentId) => environmentPool.connect(environmentId),
+    }),
     bots: listBots,
     withThreadAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   });
 }
 const outageAlerts = createOutageAlerts({
-  file: path.join(appDir, "machines", "outages.json"), log: (line) => console.log(line),
+  file: path.join(appDir, "machines", "outages.json"),
+  log: (line) => console.log(line),
   // the alert gets the bot's mode first, in the same turn of the bot's queue; a retried alert keeps its message id.
   // Upstream: the thread may live on another machine, so the dispatch goes to the environment that holds it.
   post: makeAlertPost(),
@@ -3516,9 +5199,13 @@ function startMachineMonitor() {
   const tick = async () => {
     if (busy) return;
     busy = true;
-    try { await outageAlerts.observe((await machines.list({ maxAge: 0 })).machines, botWorkOn); }
-    catch (error) { console.error("machines: monitor", (error as Error).message); }
-    finally { busy = false; }
+    try {
+      await outageAlerts.observe((await machines.list({ maxAge: 0 })).machines, botWorkOn);
+    } catch (error) {
+      console.error("machines: monitor", (error as Error).message);
+    } finally {
+      busy = false;
+    }
   };
   // KINBOT_MACHINE_POLL_MS is for the disposable fixture; a minute is plenty for real outages.
   const every = Math.max(500, Number(process.env.KINBOT_MACHINE_POLL_MS) || 60_000);
@@ -3527,12 +5214,15 @@ function startMachineMonitor() {
   // Auto-upgrade full-access T3 peer links to direct routes when T3 advertises `linkClientPairing`.
   if (!secondaryProfile) {
     setTimeout(() => {
-      void machines.autoPairEligible().then((upgraded) => {
-        if (upgraded.length) {
-          console.log(`machines: auto-paired ${upgraded.map((u) => u.environmentId).join(", ")} via T3 peer links`);
-          events.emit("machines", { action: "paired" });
-        }
-      }).catch(() => {});
+      void machines
+        .autoPairEligible()
+        .then((upgraded) => {
+          if (upgraded.length) {
+            console.log(`machines: auto-paired ${upgraded.map((u) => u.environmentId).join(", ")} via T3 peer links`);
+            events.emit("machines", { action: "paired" });
+          }
+        })
+        .catch(() => {});
     }, 8_000).unref();
     // Periodically snapshot portable Bot context and sync cluster peers for unplanned failover readiness.
     const syncTick = async () => {
@@ -3543,7 +5233,9 @@ function startMachineMonitor() {
       }
       await nodeSync.syncAll().catch(() => {});
     };
-    setInterval(() => { void syncTick(); }, 5 * 60_000).unref();
+    setInterval(() => {
+      void syncTick();
+    }, 5 * 60_000).unref();
   }
 }
 /** Settings → Machines → Where coding work runs, as stored: two machines by id, either may be empty. */
@@ -3552,19 +5244,41 @@ function codingWorkPatch(value: unknown): CodingWork | null {
   const machine = (raw: unknown) => {
     if (raw === null || raw === undefined) return null;
     const candidate = raw as { environmentId?: unknown; label?: unknown };
-    if (typeof candidate.environmentId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(candidate.environmentId)) throw Object.assign(new Error("Pick a linked machine"), { status: 400 });
-    return { environmentId: candidate.environmentId, label: String(candidate.label ?? "").replace(/[\r\n`*]/g, " ").trim().slice(0, 80) || "Linked machine" };
+    if (typeof candidate.environmentId !== "string" || !/^[a-zA-Z0-9_-]{1,128}$/.test(candidate.environmentId))
+      throw Object.assign(new Error("Pick a linked machine"), { status: 400 });
+    return {
+      environmentId: candidate.environmentId,
+      label:
+        String(candidate.label ?? "")
+          .replace(/[\r\n`*]/g, " ")
+          .trim()
+          .slice(0, 80) || "Linked machine",
+    };
   };
-  if (!value || typeof value !== "object") throw Object.assign(new Error("codingWork must be an object or null"), { status: 400 });
+  if (!value || typeof value !== "object")
+    throw Object.assign(new Error("codingWork must be an object or null"), { status: 400 });
   const work = value as { preferred?: unknown; fallback?: unknown };
   return { preferred: machine(work.preferred), fallback: machine(work.fallback) };
 }
 
-const provisioner = remoteOnly ? null : startProvisioner({ t3Url: cfg.t3Url, token, beforeRequest: checkProfileT3, listBots: async () => (await listBots()).filter(bot => !importingSlugs.has(bot.slug)), saveBot, getSettings: async () => ({ ...(await settingsOrDefaults()), isolatedInstances: isolatedInstances(dataRoot) }), writeInstructions: writeBotInstructions, localEnvironmentId, withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send) }); // fork
+const provisioner = remoteOnly
+  ? null
+  : startProvisioner({
+      t3Url: cfg.t3Url,
+      token,
+      beforeRequest: checkProfileT3,
+      listBots: async () => (await listBots()).filter((bot) => !importingSlugs.has(bot.slug)),
+      saveBot,
+      getSettings: async () => ({ ...(await settingsOrDefaults()), isolatedInstances: isolatedInstances(dataRoot) }),
+      writeInstructions: writeBotInstructions,
+      localEnvironmentId,
+      withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+    });
 
 // T3 settles a thread after a week idle; the threads Kinbot owns stay active. A new thread is
 // caught within the hour, long before it could settle.
-const keepActive = () => void keepBotThreadsActive().catch((error) => console.error("[auto-settle]", (error as Error).message ?? error));
+const keepActive = () =>
+  void keepBotThreadsActive().catch((error) => console.error("[auto-settle]", (error as Error).message ?? error));
 setTimeout(keepActive, 5_000).unref();
 setInterval(keepActive, 3_600_000).unref();
 
@@ -3574,7 +5288,11 @@ let settling = false;
 const settleBots = () => {
   if (settling) return;
   settling = true;
-  void settleBotThreads().catch((error) => console.error("[settle]", (error as Error).message ?? error)).finally(() => { settling = false; });
+  void settleBotThreads()
+    .catch((error) => console.error("[settle]", (error as Error).message ?? error))
+    .finally(() => {
+      settling = false;
+    });
 };
 setTimeout(settleBots, 5_000).unref();
 setInterval(settleBots, 60_000).unref();
@@ -3582,12 +5300,17 @@ setInterval(settleBots, 60_000).unref();
 // Bot instructions may have changed with this version of the gateway.
 refreshAllAgentsMd().catch((e) => console.error("refreshing AGENTS.md failed", e));
 startMemoryWatcher();
-void memoryWire.start(); // fork (#112): never throws; without it the bots keep their memory files
+void memoryWire.start(); // (#112) Never throws; without it the bots keep their memory files
 startMachineMonitor();
 
-// fork (#63): a push before a request with a deadline expires. Silent until T3 sends a deadline.
+// (#63) a push before a request with a deadline expires. Silent until T3 sends a deadline.
 const expiryWarner = createExpiryWarner({
-  owner: async (thread) => { const bot = (await listBots()).find((candidate) => !!candidate.projectId && candidate.projectId === thread.projectId); return bot ? { slug: bot.slug, name: bot.name, mainThreadId: bot.mainThreadId } : null; },
+  owner: async (thread) => {
+    const bot = (await listBots()).find(
+      (candidate) => !!candidate.projectId && candidate.projectId === thread.projectId,
+    );
+    return bot ? { slug: bot.slug, name: bot.name, mainThreadId: bot.mainThreadId } : null;
+  },
   send: (payload) => pushStore.send(payload),
   log: (line) => console.log(line),
 });
@@ -3603,12 +5326,21 @@ const pushNotifier = createPushNotifier({
   // Per-routine records live beside push.json; without a record, each routine keeps the defaults
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
-  answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // fork: what was held for a request answered while the gateway was away is stale
-  onShell: (event) => { modelGuard.noticeShell(event as Parameters<typeof modelGuard.noticeShell>[0]); accessReconciler.noticeShell(event); approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]); expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
+  answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // What was held for a request answered while the gateway was away is stale
+  onShell: (event) => {
+    modelGuard.noticeShell(event as Parameters<typeof modelGuard.noticeShell>[0]);
+    accessReconciler.noticeShell(event);
+    approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]);
+    expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]);
+    spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]);
+  }, // a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
-notifyMissed = (task, slot) => pushNotifier.missed(task, slot); // fork
-if (!remoteOnly) { pushNotifier.start(); routineHistoryRoutes.start(); } // fork: the history watches T3 from the start, so a missed run is found when the service comes back
-void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // fork: what a stopped gateway left held is sent when no desktop is active
+notifyMissed = (task, slot) => pushNotifier.missed(task, slot);
+if (!remoteOnly) {
+  pushNotifier.start();
+  routineHistoryRoutes.start();
+} // The history watches T3 from the start, so a missed run is found when the service comes back
+void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
 
 if (envTailnet) {
   if (!exposure.tailnetUsers.size) throw new Error("TAILNET_PORT needs TAILNET_USERS");
@@ -3618,24 +5350,30 @@ if (envTailnet) {
 if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote access", e));
 const pidFile = path.join(dataRoot, "gateway.pid");
 function stopGateway() {
-  providerRoutes.closeStreams(); // fork: no sign-in or install the app started outlives the gateway
-  gatewayHealth.data.stop(); // fork
-  void memoryWire.stop(); // fork (#112): the store goes with the gateway
-  void providers.close(); // fork
+  providerRoutes.closeStreams(); // No sign-in or install the app started outlives the gateway
+  gatewayHealth.data.stop();
+  void memoryWire.stop(); // (#112) The store goes with the gateway
+  void providers.close();
   managedProfiles?.stop();
   environmentPool.closeAll();
   events.closeAll();
   remoteAccess.stop();
-  routineHistoryRoutes.close(); // fork: the history's own link to T3 and its watch
-  try { db.close(); } catch {}
+  routineHistoryRoutes.close(); // The history's own link to T3 and its watch
+  try {
+    db.close();
+  } catch {}
   // Only our own PID: a newer gateway may already have written its own.
-  if (!secondaryProfile) { try { if (readFileSync(pidFile, "utf8").trim() === String(process.pid)) unlinkSync(pidFile); } catch {} }
+  if (!secondaryProfile) {
+    try {
+      if (readFileSync(pidFile, "utf8").trim() === String(process.pid)) unlinkSync(pidFile);
+    } catch {}
+  }
   process.exit(0);
 }
 for (const signal of ["SIGTERM", "SIGINT"]) process.once(signal, stopGateway);
 if (!secondaryProfile && process.platform !== "win32") {
   process.on("SIGHUP", () => {
-    syncProfileGateways().catch((error) => console.error(`Could not reload ${PRODUCT_NAME} profiles:`, error)); // fork
+    syncProfileGateways().catch((error) => console.error(`Could not reload ${PRODUCT_NAME} profiles:`, error));
   });
 }
 onProfileDisconnect = stopGateway;
@@ -3645,29 +5383,46 @@ if (!secondaryProfile) {
   // Copies that can update themselves check on their own, so the sidebar's update button shows without
   // anyone opening Settings, and an automatic update can start. The checker answers from its stored
   // result until a check is due; the automatic update acts once per new answer.
-  if (selfUpdating) startUpdateChecks(() => {
-    resumeStuckUpdate(); // fork
-    // fork: an update that ended without restarting us (held back, rolled back before the switch) is noticed now, not at the next start
-    return autoUpdate.settle().then(() => checkUpdates()).then(autoUpdate.consider).catch((error) => console.error("auto-update failed", error));
-  });
+  if (selfUpdating)
+    startUpdateChecks(() => {
+      resumeStuckUpdate();
+      // An update that ended without restarting us (held back, rolled back before the switch) is noticed now, not at the next start
+      return autoUpdate
+        .settle()
+        .then(() => checkUpdates())
+        .then(autoUpdate.consider)
+        .catch((error) => console.error("auto-update failed", error));
+    });
   telemetry.start();
 }
 const onListening = () => {
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
-  syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error)); // fork
-  if (!secondaryProfile) gatewayHealth.data.start(); // fork: folds the WAL back on a schedule and writes it down
+  syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error));
+  if (!secondaryProfile) gatewayHealth.data.start(); // Folds the WAL back on a schedule and writes it down
   // Windows restarts the gateway by PID (it has no service manager to ask), and `kinbot profile`
   // finds it here to send SIGHUP elsewhere. A read-only home only costs those, so a failed write stays quiet.
   if (!secondaryProfile) {
-    // fork: a pid file of a process that is gone means the last run was killed, so say we are back.
-    if (stoppedUnexpectedly(pidFile) && restartNoticeDue(path.join(dataRoot, "restart-notice.stamp"))) void pushStore.send(restartNotice()).catch((error) => console.error("push: restart notice failed", (error as Error).message));
-    try { replaceFileSync(pidFile, String(process.pid)); } catch { /* best effort */ } // fork: never through a link
+    // a pid file of a process that is gone means the last run was killed, so say we are back.
+    if (stoppedUnexpectedly(pidFile) && restartNoticeDue(path.join(dataRoot, "restart-notice.stamp")))
+      void pushStore
+        .send(restartNotice())
+        .catch((error) => console.error("push: restart notice failed", (error as Error).message));
+    try {
+      replaceFileSync(pidFile, String(process.pid));
+    } catch {
+      /* best effort */
+    } // Never through a link
   }
 };
-if (anyPort) listenOnHeld(server, anyPort, onListening); // fork: Bun can't hand a net listener to an HTTP server
+if (anyPort)
+  listenOnHeld(server, anyPort, onListening); // Bun can't hand a net listener to an HTTP server
 else {
-  // fork: a busy port is said plainly, with the way out (fork-port-busy.mts), and the process ends so a service restarts it.
-  server.once("error", (error) => { if (!isPortBusy(error)) throw error; console.error(portBusyMessage(cfg.port, dataRoot)); process.exit(1); });
+  // a busy port is said plainly, with the way out (port-busy.mts), and the process ends so a service restarts it.
+  server.once("error", (error) => {
+    if (!isPortBusy(error)) throw error;
+    console.error(portBusyMessage(cfg.port, dataRoot));
+    process.exit(1);
+  });
   server.listen(cfg.port, cfg.host, onListening);
 }
 // A room turn that was running when the gateway stopped does not resume.

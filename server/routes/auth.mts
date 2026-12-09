@@ -6,7 +6,7 @@ import { createRouter, type SendFn } from "./router.mts";
 
 const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
 const MAX_ATTEMPTS = 10_000;
-// fork: failed sign-ins from every client without a device cookie, together, per window. A known device never counts
+// Failed sign-ins from every client without a device cookie, together, per window. A known device never counts
 // toward it or waits on it, so someone rotating addresses can't lock the user out of a browser they signed in from.
 const MAX_FAILURES_ALL = 30;
 const DEVICE_COOKIE = "bot_device";
@@ -28,7 +28,7 @@ export function createAuthRoutes({
 }: {
   cookieName: string;
   makeSession: () => string;
-  /** fork: signs the device cookie; the gateway keys it apart from the sessions, so a new password keeps devices known. */
+  /** Signs the device cookie; the gateway keys it apart from the sessions, so a new password keeps devices known. */
   sign: (value: string) => string;
   passwordRequired: () => Promise<boolean>;
   passwordMatches: (password: string) => Promise<boolean>;
@@ -37,13 +37,13 @@ export function createAuthRoutes({
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   send: SendFn;
   isHttps: (req: IncomingMessage) => boolean;
-  /** fork: bots are isolated (docs/design/ISOLATION.md): a process on this computer may be a bot's, not a proxy. */
+  /** Bots are isolated (docs/design/ISOLATION.md): a process on this computer may be a bot's, not a proxy. */
   isolated?: () => boolean;
 }) {
   // Login attempts per client: 5 failures lock that client out for 15 minutes.
   // Bounded and pruned so long-running gateways cannot leak memory.
   const attempts = new Map<string, { count: number; last: number }>();
-  let failuresAll = { count: 0, since: 0 }; // fork
+  let failuresAll = { count: 0, since: 0 };
 
   function pruneAttempts(now = Date.now()) {
     for (const [key, entry] of attempts) {
@@ -61,10 +61,15 @@ export function createAuthRoutes({
     // Only a proxy on this machine (cloudflared, tailscale serve) is trusted to say who the client is.
     // It appends the client it saw as the last hop; earlier entries come from the client and can be anything.
     if (!LOOPBACK.test(peer)) return peer;
-    // fork: while bots are isolated, a bot's process on the loopback could name any client it likes, so every loopback
+    // While bots are isolated, a bot's process on the loopback could name any client it likes, so every loopback
     // request shares one count (and every 127.x address is the same machine).
     if (isolated()) return "loopback";
-    return String(req.headers["x-forwarded-for"] ?? "").split(",").pop()!.trim() || peer;
+    return (
+      String(req.headers["x-forwarded-for"] ?? "")
+        .split(",")
+        .pop()!
+        .trim() || peer
+    );
   }
 
   // A browser that has signed in before carries a signed device cookie, and its attempts are counted
@@ -93,7 +98,7 @@ export function createAuthRoutes({
     return a.count >= 5;
   }
 
-  // fork: the count across every client without a device cookie
+  // The count across every client without a device cookie
   function allBlocked(now = Date.now()) {
     return now - failuresAll.since < ATTEMPT_WINDOW_MS && failuresAll.count >= MAX_FAILURES_ALL;
   }
@@ -122,9 +127,10 @@ export function createAuthRoutes({
     const ip = clientIp(req);
     const device = deviceKey(req);
     const key = device ?? ip;
-    if (loginBlocked(key) || (!device && allBlocked())) // fork: allBlocked
+    if (loginBlocked(key) || (!device && allBlocked()))
+      // allBlocked
       return send(res, 429, { error: "Too many attempts. Try again in 15 minutes." });
-    // fork: counted as a failure before the password is checked, and taken back when it was right, so requests sent
+    // Counted as a failure before the password is checked, and taken back when it was right, so requests sent
     // together can't all pass the check before any of them counts.
     loginFailed(key);
     const refund = device ? () => {} : allFailed();
@@ -135,7 +141,7 @@ export function createAuthRoutes({
       return send(res, 401, { error: "wrong password" });
     }
     attempts.delete(key);
-    refund(); // fork
+    refund();
     const secure = isHttps(req) ? "; Secure" : "";
     const session = `${cookieName}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${secure}`;
     return send(res, 200, { ok: true }, { "set-cookie": device ? session : [session, newDeviceCookie(secure)] });
@@ -154,11 +160,11 @@ export function createAuthRoutes({
 
   return {
     handle: router.handle,
-    /** fork: a new device cookie, for a route that hands out a session (the device then skips the shared cap). */
+    /** a new device cookie, for a route that hands out a session (the device then skips the shared cap). */
     deviceCookie: (req: IncomingMessage) => newDeviceCookie(isHttps(req) ? "; Secure" : ""),
     clearAttempts: () => {
       attempts.clear();
-      failuresAll = { count: 0, since: 0 }; // fork
+      failuresAll = { count: 0, since: 0 };
     },
   };
 }

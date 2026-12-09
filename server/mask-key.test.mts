@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { stableMaskKey } from "./mask-key.mts";
-import { testDir } from "./fork-testdirs.mts";
+import { testDir } from "./testdirs.mts";
 
 const derive = (vaultKey: Buffer) => createHmac("sha256", vaultKey).update("kinbot-mask-id:v1").digest();
 

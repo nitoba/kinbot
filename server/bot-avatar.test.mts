@@ -19,7 +19,9 @@ test("every reference shape and color renders a standalone SVG with transparent 
   const silhouettes = new Set();
   for (const shape of config.shapes) {
     // White and black blend into one of T3's themes, so they paint their eyes (see avatar-color.test).
-    for (const [color, fill] of Object.entries(config.colors).filter(([color]) => color !== "white" && color !== "black")) {
+    for (const [color, fill] of Object.entries(config.colors).filter(
+      ([color]) => color !== "white" && color !== "black",
+    )) {
       const svg = renderBotAvatar({ shape, color });
       const document = new DOMParser().parseFromString(svg, "image/svg+xml");
       const body = document.querySelector("path[mask]");
@@ -39,7 +41,10 @@ test("existing bot shape names keep working and invalid metadata falls back", ()
   }
   // Deliberately not strings: bot.json can hold anything.
   for (const invalid of [undefined, null, "unknown", "__proto__", "toString"] as string[]) {
-    assert.equal(renderBotAvatar({ shape: invalid, color: invalid }), renderBotAvatar({ shape: "blob", color: "teal" }));
+    assert.equal(
+      renderBotAvatar({ shape: invalid, color: invalid }),
+      renderBotAvatar({ shape: "blob", color: "teal" }),
+    );
   }
 });
 
@@ -54,7 +59,8 @@ test("T3 exports its fixed illustrated palette and white eyes as a self-containe
   assert.ok(scene.querySelector('[data-layer="horizon-glow"]'));
   for (const depth of ["far", "middle", "near"]) assert.ok(scene.querySelector(`[data-layer="clouds-${depth}"] path`));
   assert.ok(scene.querySelectorAll("[data-star]").length > 0);
-  for (const meteor of scene.querySelectorAll("[data-meteor]")) assert.equal(meteor.getAttribute("opacity"), "0", "still icons contain no mid-flight meteor");
+  for (const meteor of scene.querySelectorAll("[data-meteor]"))
+    assert.equal(meteor.getAttribute("opacity"), "0", "still icons contain no mid-flight meteor");
   assert.doesNotMatch(svg, /NaN|Infinity|undefined|<image|<animate/);
   for (const element of document.querySelectorAll("[fill], [clip-path]")) {
     for (const attribute of ["fill", "clip-path"]) {
@@ -70,13 +76,20 @@ test("project favicon follows edits, is readable from disk, and converges withou
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "bot-favicon-"));
   try {
     const bot = { workspaceRoot, shape: "cloud", color: "blue", name: "Cloud Bot" };
-    const project: { id: string; title: string; faviconPath: string | null; projectIcon: unknown } = { id: "project-test", title: "Old name", faviconPath: null, projectIcon: { kind: "emoji", emoji: "🤖" } };
+    const project: { id: string; title: string; faviconPath: string | null; projectIcon: unknown } = {
+      id: "project-test",
+      title: "Old name",
+      faviconPath: null,
+      projectIcon: { kind: "emoji", emoji: "🤖" },
+    };
     const mutations: Record<string, unknown>[] = [];
-    const client = { async call(method: string, input: Record<string, unknown>) {
-      assert.equal(method, "projects.mutate");
-      mutations.push(input);
-      Object.assign(project, input);
-    } };
+    const client = {
+      async call(method: string, input: Record<string, unknown>) {
+        assert.equal(method, "projects.mutate");
+        mutations.push(input);
+        Object.assign(project, input);
+      },
+    };
     await syncBotProject(client, bot, project);
     assert.equal(mutations.length, 1);
     assert.equal(project.title, bot.name);
@@ -104,26 +117,30 @@ test("project favicon follows edits, is readable from disk, and converges withou
   }
 });
 
-test('picker silhouettes and colors render', () => {
+test("picker silhouettes and colors render", () => {
   assert.equal(config.shapes.length, 17);
   assert.equal(Object.keys(config.colors).length, 12);
   assert.equal(config.pickerShapes.length, 14);
-  assert.equal(config.pickerShapes.at(-1), 't3');
+  assert.equal(config.pickerShapes.at(-1), "t3");
   assert.equal(config.pickerColors.length, 11);
   const paths = new Set();
-  for (const shape of config.pickerShapes.filter(shape => shape !== 't3')) {
-    const svg = renderBotAvatar({ shape, color: 'blue' });
+  for (const shape of config.pickerShapes.filter((shape) => shape !== "t3")) {
+    const svg = renderBotAvatar({ shape, color: "blue" });
     assert.doesNotMatch(svg, /NaN|undefined|Infinity/);
-    const doc = new DOMParser().parseFromString(svg, 'image/svg+xml');
-    const body = doc.querySelector('path[mask]');
-    assert.equal(body.getAttribute('fill'), '#1084FE');
-    paths.add(body.getAttribute('d'));
+    const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+    const body = doc.querySelector("path[mask]");
+    assert.equal(body.getAttribute("fill"), "#1084FE");
+    paths.add(body.getAttribute("d"));
   }
   assert.equal(paths.size, 13);
 });
 
 test("every Bot icon is a standalone SVG a browser can draw as an image", () => {
-  for (const bot of [{ shape: "t3", color: "violet" }, { shape: "ball", color: "teal" }, { shape: "star", color: "white" }]) {
+  for (const bot of [
+    { shape: "t3", color: "violet" },
+    { shape: "ball", color: "teal" },
+    { shape: "star", color: "white" },
+  ]) {
     assert.match(renderBotAvatar(bot), /^<svg[^>]*\sxmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   }
 });

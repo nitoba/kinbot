@@ -85,22 +85,14 @@ Finally @Sam.
 
 test("mentionsInText respects leading policy", () => {
   const names = ["Alpha", "Beta", "Gamma"];
-  assert.deepEqual(
-    mentionsInText("@Alpha, @Beta and @Gamma: review this", names, "leading"),
-    ["Alpha", "Beta", "Gamma"]
-  );
-  assert.deepEqual(
-    mentionsInText("@Alpha & @Beta what do you think?", names, "leading"),
-    ["Alpha", "Beta"]
-  );
-  assert.deepEqual(
-    mentionsInText("Hello @Alpha", names, "leading"),
-    []
-  );
-  assert.deepEqual(
-    mentionsInText("@Alpha hello @Beta", names, "leading"),
-    ["Alpha"]
-  );
+  assert.deepEqual(mentionsInText("@Alpha, @Beta and @Gamma: review this", names, "leading"), [
+    "Alpha",
+    "Beta",
+    "Gamma",
+  ]);
+  assert.deepEqual(mentionsInText("@Alpha & @Beta what do you think?", names, "leading"), ["Alpha", "Beta"]);
+  assert.deepEqual(mentionsInText("Hello @Alpha", names, "leading"), []);
+  assert.deepEqual(mentionsInText("@Alpha hello @Beta", names, "leading"), ["Alpha"]);
 });
 
 test("mentionsInText recognizes @all", () => {
@@ -121,10 +113,7 @@ test("mentionSegments splits text into plain runs and bots", () => {
   assert.deepEqual(mentionSegments("Hola equipo", names), [{ text: "Hola equipo" }]);
 
   // Different casing resolves to the canonical name.
-  assert.deepEqual(mentionSegments("@max ping", names), [
-    { text: "@max", bot: "Max" },
-    { text: " ping" },
-  ]);
+  assert.deepEqual(mentionSegments("@max ping", names), [{ text: "@max", bot: "Max" }, { text: " ping" }]);
 });
 
 test("mentionSegments respects word boundaries, multi-word names and code", () => {

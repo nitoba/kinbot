@@ -75,7 +75,10 @@ export function isAllowedSyncPath(rel: string): boolean {
   const sub = rest.join("/");
   if (sub === ".bot/bot.json" || sub === ".bot/last-context.md" || sub === "AGENTS.md") return true;
   if (sub.startsWith("memory/") || sub.startsWith("library/")) {
-    return !sub.endsWith(".tmp") && !rest.some((seg) => seg === ".git" || seg === "node_modules" || seg === "" || seg === ".");
+    return (
+      !sub.endsWith(".tmp") &&
+      !rest.some((seg) => seg === ".git" || seg === "node_modules" || seg === "" || seg === ".")
+    );
   }
   return false;
 }
@@ -85,7 +88,9 @@ function resolveSyncTarget(botsRoot: string, vaultFile: string, rel: string): st
   return path.join(botsRoot, ...rel.split("/"));
 }
 
-async function hashFile(file: string): Promise<{ sha256: string; size: number; mtimeMs: number; bytes: Buffer } | null> {
+async function hashFile(
+  file: string,
+): Promise<{ sha256: string; size: number; mtimeMs: number; bytes: Buffer } | null> {
   const info = await lstat(file).catch(() => null);
   if (!info || !info.isFile() || info.isSymbolicLink() || info.size > MAX_SYNC_FILE_BYTES) return null;
   const bytes = await readFile(file);
@@ -146,12 +151,20 @@ export function createNodeSync({
       try {
         const parsed = JSON.parse(raw) as ClusterConfig;
         if (parsed?.clusterId && parsed?.clusterToken) {
-          cachedConfig = { clusterId: parsed.clusterId, clusterToken: parsed.clusterToken, peers: Array.isArray(parsed.peers) ? parsed.peers : [] };
+          cachedConfig = {
+            clusterId: parsed.clusterId,
+            clusterToken: parsed.clusterToken,
+            peers: Array.isArray(parsed.peers) ? parsed.peers : [],
+          };
           return cachedConfig;
         }
       } catch {}
     }
-    cachedConfig = { clusterId: randomBytes(12).toString("hex"), clusterToken: randomBytes(32).toString("hex"), peers: [] };
+    cachedConfig = {
+      clusterId: randomBytes(12).toString("hex"),
+      clusterToken: randomBytes(32).toString("hex"),
+      peers: [],
+    };
     await saveConfig(cachedConfig);
     return cachedConfig;
   }
@@ -192,7 +205,13 @@ export function createNodeSync({
     if (!origin) throw failure("Peer URL must be HTTPS or loopback HTTP.");
     ticket = null; // One-time use
     const cfg = await loadConfig();
-    const peer: ClusterPeer = { id: String(input.id || origin), label: String(input.label || new URL(origin).hostname), url: origin, lastSyncedAt: null, lastError: null };
+    const peer: ClusterPeer = {
+      id: String(input.id || origin),
+      label: String(input.label || new URL(origin).hostname),
+      url: origin,
+      lastSyncedAt: null,
+      lastError: null,
+    };
     cfg.peers = [...cfg.peers.filter((p) => p.url !== origin && p.id !== peer.id), peer];
     await saveConfig(cfg);
     const vaultKeyBase64 = existsSync(vaultKeyFile) ? (await readFile(vaultKeyFile)).toString("base64") : null;
@@ -201,7 +220,15 @@ export function createNodeSync({
   }
 
   /** Join an existing Kinbot node using its one-time join code, bootstrapping Vault + session parity. */
-  async function joinPeer({ peerUrl, code, self }: { peerUrl: string; code: string; self: { id: string; label: string; url: string } }) {
+  async function joinPeer({
+    peerUrl,
+    code,
+    self,
+  }: {
+    peerUrl: string;
+    code: string;
+    self: { id: string; label: string; url: string };
+  }) {
     const origin = safeOrigin(peerUrl);
     if (!origin) throw failure("Peer URL must be HTTPS or loopback HTTP.");
     const res = await fetcher(`${origin}/api/cluster/redeem`, {
@@ -218,7 +245,13 @@ export function createNodeSync({
     const cfg = await loadConfig();
     cfg.clusterId = String(body.clusterId ?? cfg.clusterId);
     cfg.clusterToken = body.clusterToken;
-    const peer: ClusterPeer = { id: String(body.peerId ?? new URL(origin).hostname), label: String(body.peerLabel ?? new URL(origin).hostname), url: origin, lastSyncedAt: null, lastError: null };
+    const peer: ClusterPeer = {
+      id: String(body.peerId ?? new URL(origin).hostname),
+      label: String(body.peerLabel ?? new URL(origin).hostname),
+      url: origin,
+      lastSyncedAt: null,
+      lastError: null,
+    };
     cfg.peers = [...cfg.peers.filter((p) => p.url !== origin), peer];
     await saveConfig(cfg);
 
@@ -270,7 +303,13 @@ export function createNodeSync({
           if (typeof parsed?.placementEpoch === "number") epoch = parsed.placementEpoch;
         } catch {}
       }
-      entries.push({ path: rel, sha256: hashed.sha256, size: hashed.size, mtimeMs: hashed.mtimeMs, ...(epoch !== undefined ? { epoch } : {}) });
+      entries.push({
+        path: rel,
+        sha256: hashed.sha256,
+        size: hashed.size,
+        mtimeMs: hashed.mtimeMs,
+        ...(epoch !== undefined ? { epoch } : {}),
+      });
     }
     return entries;
   }
@@ -283,14 +322,20 @@ export function createNodeSync({
   }
 
   /** Decide whether an incoming file version should replace the local copy. */
-  function incomingWins(local: SyncFileEntry | undefined, incoming: Pick<SyncFileEntry, "sha256" | "mtimeMs" | "epoch">): boolean {
+  function incomingWins(
+    local: SyncFileEntry | undefined,
+    incoming: Pick<SyncFileEntry, "sha256" | "mtimeMs" | "epoch">,
+  ): boolean {
     if (!local) return true;
     if (local.sha256 === incoming.sha256) return false;
     const localEpoch = local.epoch ?? 0;
     const incomingEpoch = incoming.epoch ?? 0;
     if (incomingEpoch !== localEpoch) return incomingEpoch > localEpoch;
     // SQLite snapshots may commit on two machines in the same millisecond.
-    if (incoming.mtimeMs === local.mtimeMs && (local.path === ".botapp/rooms.json" || local.path === ".botapp/projects.json")) {
+    if (
+      incoming.mtimeMs === local.mtimeMs &&
+      (local.path === ".botapp/rooms.json" || local.path === ".botapp/projects.json")
+    ) {
       return incoming.sha256 > local.sha256;
     }
     return incoming.mtimeMs > local.mtimeMs;
@@ -301,7 +346,7 @@ export function createNodeSync({
     if (bytes.length > MAX_SYNC_FILE_BYTES) throw failure("File exceeds sync size limit", 413);
     const full = resolveSyncTarget(botsRoot, vaultFile, rel);
     const write = () => writeIncomingFile(full, rel, bytes, mtimeMs, epoch);
-    return withFileLock(full, () => applyFile ? applyFile(rel, write) : write());
+    return withFileLock(full, () => (applyFile ? applyFile(rel, write) : write()));
   }
 
   async function writeIncomingFile(full: string, rel: string, bytes: Buffer, mtimeMs: number, epoch?: number) {
@@ -315,7 +360,9 @@ export function createNodeSync({
     }
     const sha256 = createHash("sha256").update(bytes).digest("hex");
     const shouldWrite = incomingWins(
-      local ? { path: rel, sha256: local.sha256, size: local.size, mtimeMs: local.mtimeMs, epoch: localEpoch } : undefined,
+      local
+        ? { path: rel, sha256: local.sha256, size: local.size, mtimeMs: local.mtimeMs, epoch: localEpoch }
+        : undefined,
       { sha256, mtimeMs, epoch },
     );
     if (!shouldWrite) return false;
@@ -332,7 +379,11 @@ export function createNodeSync({
   async function syncWithPeer(peer: ClusterPeer): Promise<{ pulled: number; pushed: number }> {
     const cfg = await loadConfig();
     const headers = { authorization: `Bearer ${cfg.clusterToken}` };
-    const manifestRes = await fetcher(`${peer.url}/api/cluster/manifest`, { redirect: "error", signal: AbortSignal.timeout(15_000), headers });
+    const manifestRes = await fetcher(`${peer.url}/api/cluster/manifest`, {
+      redirect: "error",
+      signal: AbortSignal.timeout(15_000),
+      headers,
+    });
     if (!manifestRes.ok) throw new Error(`Peer manifest HTTP ${manifestRes.status}`);
     const remoteList = ((await manifestRes.json())?.files ?? []) as SyncFileEntry[];
     const localList = await manifest();
@@ -347,12 +398,19 @@ export function createNodeSync({
     for (const remote of remoteList) {
       if (!isAllowedSyncPath(remote.path)) continue;
       if (!incomingWins(localMap.get(remote.path), remote)) continue;
-      const res = await fetcher(`${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}`, { redirect: "error", signal: AbortSignal.timeout(20_000), headers });
+      const res = await fetcher(`${peer.url}/api/cluster/file?path=${encodeURIComponent(remote.path)}`, {
+        redirect: "error",
+        signal: AbortSignal.timeout(20_000),
+        headers,
+      });
       if (!res.ok) continue;
       const bytes = Buffer.from(await res.arrayBuffer());
       if (createHash("sha256").update(bytes).digest("hex") !== remote.sha256) continue;
       const wrote = await applyIncomingFile(remote.path, bytes, remote.mtimeMs, remote.epoch);
-      if (wrote) { pulled++; appliedPaths.push(remote.path); }
+      if (wrote) {
+        pulled++;
+        appliedPaths.push(remote.path);
+      }
     }
 
     // Push files where local wins.
@@ -366,7 +424,12 @@ export function createNodeSync({
         redirect: "error",
         signal: AbortSignal.timeout(20_000),
         headers: { ...headers, "content-type": "application/json" },
-        body: JSON.stringify({ path: local.path, mtimeMs: local.mtimeMs, epoch: local.epoch, contentBase64: data.bytes.toString("base64") }),
+        body: JSON.stringify({
+          path: local.path,
+          mtimeMs: local.mtimeMs,
+          epoch: local.epoch,
+          contentBase64: data.bytes.toString("base64"),
+        }),
       });
       if (res.ok) pushed++;
     }
@@ -406,9 +469,11 @@ export function createNodeSync({
       syncTimer = undefined;
       changesPending = false;
       syncingChanges = true;
-      try { await syncAll(); }
-      catch (error) { console.error("cluster sync", (error as Error).message); }
-      finally {
+      try {
+        await syncAll();
+      } catch (error) {
+        console.error("cluster sync", (error as Error).message);
+      } finally {
         syncingChanges = false;
         if (changesPending) scheduleSync();
       }
@@ -420,7 +485,8 @@ export function createNodeSync({
     return {
       clusterId: cfg.clusterId,
       peers: cfg.peers,
-      activeJoinCode: ticket && now() < ticket.expiresAt ? { expiresAt: new Date(ticket.expiresAt).toISOString() } : null,
+      activeJoinCode:
+        ticket && now() < ticket.expiresAt ? { expiresAt: new Date(ticket.expiresAt).toISOString() } : null,
     };
   }
 

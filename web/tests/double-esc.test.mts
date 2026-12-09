@@ -11,10 +11,26 @@ import { buildOnce, domWindow, entryChunk } from "./support.mts";
 // The real StopAllButton, store and double-Esc hook; only the RPC transport is scripted.
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
-  constructor() { super(); channels.push(this); }
+  constructor() {
+    super();
+    channels.push(this);
+  }
 };
 const window = domWindow(new Window({ url: "http://double-esc.test" }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "KeyboardEvent", "MouseEvent", "localStorage", "requestAnimationFrame", "cancelAnimationFrame"]) {
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "KeyboardEvent",
+  "MouseEvent",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -22,27 +38,43 @@ globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{
-    name: "double-esc-test",
-    resolveId: (id) => id.endsWith("virtual:double-esc") ? "\0double-esc" : undefined,
-    load: (id) => id === "\0double-esc" ? `
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "double-esc-test",
+      resolveId: (id) => (id.endsWith("virtual:double-esc") ? "\0double-esc" : undefined),
+      load: (id) =>
+        id === "\0double-esc"
+          ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { StopAllButton } from ${JSON.stringify(`${src}components/RunControls.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
-      export { createDoubleEsc, hasOpenOverlay, isStopEscape, DOUBLE_ESC_WINDOW_MS } from ${JSON.stringify(`${src}lib/doubleEsc.ts`)};` : undefined,
-  }],
-  ssr: { noExternal: true }, build: { ssr: "virtual:double-esc", write: false },
+      export { createDoubleEsc, hasOpenOverlay, isStopEscape, DOUBLE_ESC_WINDOW_MS } from ${JSON.stringify(`${src}lib/doubleEsc.ts`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:double-esc", write: false },
 });
 const entry = entryChunk(bundle);
 const directory = await mkdtemp(join(tmpdir(), "bot-double-esc-"));
 const filename = join(directory, "components.mjs");
 await writeFile(filename, entry.code);
 const {
-  act, createElement: h, createRoot, StopAllButton, useApp, t3,
-  createDoubleEsc, hasOpenOverlay, isStopEscape, DOUBLE_ESC_WINDOW_MS,
+  act,
+  createElement: h,
+  createRoot,
+  StopAllButton,
+  useApp,
+  t3,
+  createDoubleEsc,
+  hasOpenOverlay,
+  isStopEscape,
+  DOUBLE_ESC_WINDOW_MS,
 } = await import(pathToFileURL(filename).href);
 
 const bot = { slug: "example", name: "Example", mainThreadId: "main", color: "teal", shape: "sphere", projectId: null };
@@ -80,19 +112,33 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 after(async () => {
-  for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
   await window.happyDOM.close();
   await rm(directory, { recursive: true });
 });
 
-const render = (threadId = bot.mainThreadId, working = true) => act(async () => {
-  useApp.setState((state) => ({ threads: { ...state.threads, [threadId]: { ...state.threads[threadId], status: working ? "running" : "idle", activeRunId: working ? `run-${threadId}` : null } } }));
-  root.render(h(StopAllButton, { threadId, working }));
-});
+const render = (threadId = bot.mainThreadId, working = true) =>
+  act(async () => {
+    useApp.setState((state) => ({
+      threads: {
+        ...state.threads,
+        [threadId]: {
+          ...state.threads[threadId],
+          status: working ? "running" : "idle",
+          activeRunId: working ? `run-${threadId}` : null,
+        },
+      },
+    }));
+    root.render(h(StopAllButton, { threadId, working }));
+  });
 const hint = () => host.querySelector(".composer-stop-hint");
-const press = async (init: Record<string, unknown> = {}) => act(async () => {
-  window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", cancelable: true, ...init }));
-});
+const press = async (init: Record<string, unknown> = {}) =>
+  act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", cancelable: true, ...init }));
+  });
 const stops = () => commands.filter((command) => command.type === "thread.stop");
 
 test("the first Esc arms a quiet hint and the second stops the visible thread", async () => {
@@ -203,10 +249,12 @@ test("blur and an outside press clear the armed window", async () => {
 });
 
 test("only the innermost running composer stops", async () => {
-  await act(async () => root.render([
-    h(StopAllButton, { key: "main", threadId: bot.mainThreadId, working: true }),
-    h(StopAllButton, { key: "side", threadId: otherThread, working: true }),
-  ]));
+  await act(async () =>
+    root.render([
+      h(StopAllButton, { key: "main", threadId: bot.mainThreadId, working: true }),
+      h(StopAllButton, { key: "side", threadId: otherThread, working: true }),
+    ]),
+  );
   await press();
   await press();
   assert.equal(stops().length, 1);
@@ -234,7 +282,10 @@ test("a failed stop uses the same error feedback as the Stop button", async () =
   await render();
   await press();
   await press();
-  await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+  });
   assert.equal(stops().length, 1);
   assert.match(host.querySelector('[role="alert"]')?.textContent ?? "", /Couldn't confirm this change/);
   assert.match(host.querySelector('[role="alert"] button')?.textContent ?? "", /Retry/);

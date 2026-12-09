@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { HELPER_BOTS_COPY, type HelperBotsRequestSummary } from "../shared/helper-bots.mts";
-import { replaceFile } from "./fork-safe-write.mts";
+import { replaceFile } from "./safe-write.mts";
 import type { HelperBotInput, HelperBotOrigin } from "./helper-bot-mcp.mts";
 import { creatorLabel } from "./helper-bot-mcp.mts";
 
@@ -85,10 +85,10 @@ export function createHelperRequests({
   const valid = (entry: HelperRequest | null): entry is HelperRequest =>
     Boolean(
       entry &&
-        typeof entry.id === "string" &&
-        typeof entry.creator?.slug === "string" &&
-        typeof entry.input?.name === "string" &&
-        typeof entry.createdAt === "string",
+      typeof entry.id === "string" &&
+      typeof entry.creator?.slug === "string" &&
+      typeof entry.input?.name === "string" &&
+      typeof entry.createdAt === "string",
     );
   async function write(requests: HelperRequest[]) {
     await fs.mkdir(path.dirname(file), { recursive: true });
@@ -123,7 +123,13 @@ export function createHelperRequests({
           createdAt: now().toISOString(),
         };
         await write([...(await read()), request]);
-        audit({ botSlug: creator.slug, action: "bot_create_asked", target: input.name, status: "ok", details: { id: request.id } });
+        audit({
+          botSlug: creator.slug,
+          action: "bot_create_asked",
+          target: input.name,
+          status: "ok",
+          details: { id: request.id },
+        });
         onChange();
         return request;
       }),
@@ -146,13 +152,25 @@ export function createHelperRequests({
         } catch (error) {
           const why = (error as Error).message;
           await write(rest);
-          audit({ botSlug: creator.slug, action: "bot_create", target: request.input.name, status: "denied", details: { reason: "error", id } });
+          audit({
+            botSlug: creator.slug,
+            action: "bot_create",
+            target: request.input.name,
+            status: "denied",
+            details: { reason: "error", id },
+          });
           onChange();
           await tell(creator.slug, HELPER_BOTS_COPY.toBot.failed(request.input.name, why));
           throw error;
         }
         await write(rest);
-        audit({ botSlug: creator.slug, action: "bot_create", target: made.slug, status: "ok", details: { id, approved: true, name: made.name } });
+        audit({
+          botSlug: creator.slug,
+          action: "bot_create",
+          target: made.slug,
+          status: "ok",
+          details: { id, approved: true, name: made.name },
+        });
         onChange();
         await tell(creator.slug, HELPER_BOTS_COPY.toBot.approved(made.name, made.slug));
         return made;
@@ -161,7 +179,13 @@ export function createHelperRequests({
       exclusive(async () => {
         const { request, rest } = await take(id);
         await write(rest);
-        audit({ botSlug: request.creator.slug, action: "bot_create_declined", target: request.input.name, status: "denied", details: { id } });
+        audit({
+          botSlug: request.creator.slug,
+          action: "bot_create_declined",
+          target: request.input.name,
+          status: "denied",
+          details: { id },
+        });
         onChange();
         await tell(request.creator.slug, HELPER_BOTS_COPY.toBot.declined(request.input.name));
       }),

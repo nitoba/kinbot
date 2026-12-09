@@ -50,9 +50,10 @@ export function roomCards(
         const runId = entry.item.runId;
         if (!runId || !knownRuns.has(runId)) continue;
       }
-      const pending = entry.kind === "secret"
-        ? secretStatus(entry.item) === "pending"
-        : requestStatus(entry.item, entry.request) === "pending";
+      const pending =
+        entry.kind === "secret"
+          ? secretStatus(entry.item) === "pending"
+          : requestStatus(entry.item, entry.request) === "pending";
       if (!pending) continue;
       cards.push({
         kind: "card",

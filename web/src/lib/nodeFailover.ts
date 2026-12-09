@@ -35,23 +35,36 @@ export function rememberNodes(entries: Array<{ url: string; label: string; envir
   for (const entry of entries) {
     const origin = normalizeOrigin(entry.url);
     if (!origin) continue;
-    byOrigin.set(origin, { url: origin, label: entry.label || new URL(origin).hostname, environmentId: entry.environmentId, seenAt: now });
+    byOrigin.set(origin, {
+      url: origin,
+      label: entry.label || new URL(origin).hostname,
+      environmentId: entry.environmentId,
+      seenAt: now,
+    });
   }
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...byOrigin.values()])); } catch { /* private mode */ }
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify([...byOrigin.values()]));
+  } catch {
+    /* private mode */
+  }
 }
 
 /** Probe remembered peer Kinbot gateways in parallel and return the first healthy one. */
-export async function findOnlinePeerNode(currentOrigin = typeof location !== "undefined" ? location.origin : ""): Promise<KnownNode | null> {
+export async function findOnlinePeerNode(
+  currentOrigin = typeof location !== "undefined" ? location.origin : "",
+): Promise<KnownNode | null> {
   const candidates = knownNodes().filter((node) => node.url !== currentOrigin);
   if (!candidates.length) return null;
-  const checks = await Promise.all(candidates.map(async (node) => {
-    try {
-      const res = await fetch(`${node.url}/api/health`, { mode: "cors", signal: AbortSignal.timeout(3_000) });
-      return res.ok ? node : null;
-    } catch {
-      return null;
-    }
-  }));
+  const checks = await Promise.all(
+    candidates.map(async (node) => {
+      try {
+        const res = await fetch(`${node.url}/api/health`, { mode: "cors", signal: AbortSignal.timeout(3_000) });
+        return res.ok ? node : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
   return checks.find((n): n is KnownNode => Boolean(n)) ?? null;
 }
 

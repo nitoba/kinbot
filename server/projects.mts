@@ -7,7 +7,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export type Kind = "project" | "task" | "machine" | "service" | "repo" | "note" | "link";
 export type LinkType = "thread" | "bot" | "item" | "url" | "t3project";
@@ -39,7 +39,19 @@ export type ItemLink =
   | { type: "url"; url: string; label?: string }
   | { type: "t3project"; projectId: string; environmentId?: string; label?: string };
 /** A link as it arrives from the page or a Bot, before cleanLink checks it. */
-type LinkInput = { type?: unknown; label?: unknown; threadId?: unknown; environmentId?: unknown; slug?: unknown; id?: unknown; url?: unknown; projectId?: unknown } | null | undefined;
+type LinkInput =
+  | {
+      type?: unknown;
+      label?: unknown;
+      threadId?: unknown;
+      environmentId?: unknown;
+      slug?: unknown;
+      id?: unknown;
+      url?: unknown;
+      projectId?: unknown;
+    }
+  | null
+  | undefined;
 
 export type Item = {
   id: string;
@@ -128,7 +140,11 @@ function cleanUrl(value: unknown, field = "url"): string | undefined {
   const v = oneLine(value, field, 2000);
   if (v === undefined) return undefined;
   let url: URL;
-  try { url = new URL(v); } catch { throw invalid(`${field} must be a full address, like https://example.com.`); }
+  try {
+    url = new URL(v);
+  } catch {
+    throw invalid(`${field} must be a full address, like https://example.com.`);
+  }
   if (!["http:", "https:"].includes(url.protocol)) throw invalid(`${field} must start with http:// or https://.`);
   return url.href;
 }
@@ -136,7 +152,8 @@ function cleanUrl(value: unknown, field = "url"): string | undefined {
 function cleanDate(value: unknown): string | undefined {
   const v = oneLine(value, "due", 10);
   if (v === undefined) return undefined;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`))) throw invalid("due must be a date like 2026-11-03.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || Number.isNaN(Date.parse(`${v}T00:00:00Z`)))
+    throw invalid("due must be a date like 2026-11-03.");
   return v;
 }
 
@@ -210,7 +227,15 @@ function cleanLink(link: LinkInput): ItemLink {
       return { type: "item", id, ...base };
     }
     case "url":
-      return { type: "url", url: cleanUrl(link.url, "link url") ?? (() => { throw invalid("A url link needs url."); })(), ...base };
+      return {
+        type: "url",
+        url:
+          cleanUrl(link.url, "link url") ??
+          (() => {
+            throw invalid("A url link needs url.");
+          })(),
+        ...base,
+      };
     case "t3project": {
       const projectId = oneLine(link.projectId, "projectId", 200);
       if (!projectId) throw invalid("A t3project link needs projectId.");
@@ -222,7 +247,20 @@ function cleanLink(link: LinkInput): ItemLink {
   }
 }
 
-const linkKey = (link: { type: string; threadId?: string; slug?: string; id?: string; url?: string; projectId?: string; environmentId?: string }) => JSON.stringify([link.type, link.threadId ?? link.slug ?? link.id ?? link.url ?? link.projectId, link.environmentId ?? null]);
+const linkKey = (link: {
+  type: string;
+  threadId?: string;
+  slug?: string;
+  id?: string;
+  url?: string;
+  projectId?: string;
+  environmentId?: string;
+}) =>
+  JSON.stringify([
+    link.type,
+    link.threadId ?? link.slug ?? link.id ?? link.url ?? link.projectId,
+    link.environmentId ?? null,
+  ]);
 function cleanLinks(list: unknown): ItemLink[] {
   if (!Array.isArray(list)) throw invalid("links must be a list.");
   const seen = new Map<string, ItemLink>();
@@ -239,7 +277,17 @@ export function actorLabel(actor: Actor | null | undefined): string {
   return actor.name || actor.slug || "A Bot";
 }
 
-export function createProjects({ file, now = () => new Date().toISOString(), db, onChange }: { file: string; now?: () => string; db?: KinbotDb; onChange?: () => void }) {
+export function createProjects({
+  file,
+  now = () => new Date().toISOString(),
+  db,
+  onChange,
+}: {
+  file: string;
+  now?: () => string;
+  db?: KinbotDb;
+  onChange?: () => void;
+}) {
   // null until load() runs; everything that reads it awaits load() first.
   let state: BoardState = null!;
   let writing: Promise<unknown> = Promise.resolve();
@@ -249,7 +297,9 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
     const version = Number(db.getMeta("projects:version") ?? "0") || 0;
     const seq = Number(db.getMeta("projects:seq") ?? "0") || 0;
     const itemRows = db.raw.prepare("SELECT data FROM projects_items").all() as Array<{ data: string }>;
-    const actRows = db.raw.prepare("SELECT data FROM projects_activity ORDER BY seq ASC").all() as Array<{ data: string }>;
+    const actRows = db.raw.prepare("SELECT data FROM projects_activity ORDER BY seq ASC").all() as Array<{
+      data: string;
+    }>;
     const items: Record<string, Item> = {};
     for (const row of itemRows) {
       const item = JSON.parse(row.data) as Item;
@@ -259,7 +309,7 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
     return { version, seq, items, activity };
   }
 
-  // fork (#145): one read of the file, shared by every caller that came before it ended. Two reads at once (the live stream's
+  // (#145) One read of the file, shared by every caller that came before it ended. Two reads at once (the live stream's
   // hello and a save) each set `state`, and the one that ended last put back the board it had read over the save made meanwhile.
   let loading: Promise<BoardState> | null = null;
   function load(): Promise<BoardState> {
@@ -281,9 +331,15 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
   async function readBoardFile(): Promise<BoardState> {
     try {
       const raw = JSON.parse(await fs.readFile(file, "utf8"));
-      return { version: Number(raw.version) || 0, seq: Number(raw.seq) || 0, items: raw.items && typeof raw.items === "object" ? raw.items : {}, activity: Array.isArray(raw.activity) ? raw.activity : [] };
+      return {
+        version: Number(raw.version) || 0,
+        seq: Number(raw.seq) || 0,
+        items: raw.items && typeof raw.items === "object" ? raw.items : {},
+        activity: Array.isArray(raw.activity) ? raw.activity : [],
+      };
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw Object.assign(new Error("The Projects board file can't be read."), { cause: error });
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+        throw Object.assign(new Error("The Projects board file can't be read."), { cause: error });
       return { version: 0, seq: 0, items: {}, activity: [] };
     }
   }
@@ -299,7 +355,17 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
           "INSERT INTO projects_items (id, kind, title, status, area, archived, pinned, updated_at, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         for (const item of Object.values(next.items)) {
-          insertItem.run(item.id, item.kind, item.title, item.status ?? null, item.area ?? null, item.archived ? 1 : 0, item.pinned ? 1 : 0, item.updatedAt, JSON.stringify(item));
+          insertItem.run(
+            item.id,
+            item.kind,
+            item.title,
+            item.status ?? null,
+            item.area ?? null,
+            item.archived ? 1 : 0,
+            item.pinned ? 1 : 0,
+            item.updatedAt,
+            JSON.stringify(item),
+          );
         }
         db.raw.prepare("DELETE FROM projects_activity").run();
         const insertAct = db.raw.prepare("INSERT INTO projects_activity (seq, at, item_id, data) VALUES (?, ?, ?, ?)");
@@ -310,7 +376,7 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
       return;
     }
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await replaceFile(file, JSON.stringify(next), 0o600); // fork
+    await replaceFile(file, JSON.stringify(next), 0o600);
   }
 
   /** Writes run one at a time, so two Bots saving together never lose each other's change. */
@@ -322,7 +388,9 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
 
   function emit(event: ProjectsEvent) {
     for (const listener of listeners) {
-      try { listener(event); } catch {}
+      try {
+        listener(event);
+      } catch {}
     }
   }
 
@@ -372,23 +440,41 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
       const taken = new Set(Object.keys(state.items));
       // Give every new item its id first, so items later in the batch can point at earlier ones and back.
       const plan = inputs.map((input, index) => {
-        if (!input || typeof input !== "object" || Array.isArray(input)) throw invalid(`Item ${index + 1} must be an object.`);
+        if (!input || typeof input !== "object" || Array.isArray(input))
+          throw invalid(`Item ${index + 1} must be an object.`);
         if (input.id !== undefined) {
-          if (typeof input.id !== "string" || !state.items[input.id]) throw invalid(`There's no item "${input.id}". Leave id out to create one.`);
+          if (typeof input.id !== "string" || !state.items[input.id])
+            throw invalid(`There's no item "${input.id}". Leave id out to create one.`);
           return { input, id: input.id, created: false };
         }
         const id = newId(taken);
         taken.add(id);
         if (input.ref !== undefined) {
-          if (typeof input.ref !== "string" || !/^[\w-]{1,40}$/.test(input.ref)) throw invalid("ref must be a short name of letters, digits, - or _.");
+          if (typeof input.ref !== "string" || !/^[\w-]{1,40}$/.test(input.ref))
+            throw invalid("ref must be a short name of letters, digits, - or _.");
           if (refs.has(input.ref)) throw invalid(`ref "${input.ref}" is used twice.`);
           refs.set(input.ref, id);
         }
         return { input, id, created: true };
       });
-      if (Object.keys(state.items).length + plan.filter((p) => p.created).length > MAX_ITEMS) throw invalid(`The board holds at most ${MAX_ITEMS} items. Archive or delete some first.`);
+      if (Object.keys(state.items).length + plan.filter((p) => p.created).length > MAX_ITEMS)
+        throw invalid(`The board holds at most ${MAX_ITEMS} items. Archive or delete some first.`);
       try {
-        for (const step of plan) if (step.created) state.items[step.id] = { id: step.id, kind: KINDS.includes(step.input.kind) ? step.input.kind : "task", title: "(untitled)", fields: {}, links: [], pinned: false, archived: false, createdAt: stamp, updatedAt: stamp, createdBy: who, updatedBy: who };
+        for (const step of plan)
+          if (step.created)
+            state.items[step.id] = {
+              id: step.id,
+              kind: KINDS.includes(step.input.kind) ? step.input.kind : "task",
+              title: "(untitled)",
+              fields: {},
+              links: [],
+              pinned: false,
+              archived: false,
+              createdAt: stamp,
+              updatedAt: stamp,
+              createdBy: who,
+              updatedBy: who,
+            };
         const changed: Item[] = [];
         const entries: ActivityEntry[] = [];
         for (const { input, id, created } of plan) {
@@ -407,58 +493,113 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
           const statuses = STATUSES[item.kind];
           if (input.status !== undefined) {
             if (input.status === null || input.status === "") delete item.status;
-            else if (!statuses.includes(input.status)) throw invalid(statuses.length ? `A ${item.kind}'s status is one of ${statuses.join(", ")}.` : `A ${item.kind} has no status.`);
+            else if (!statuses.includes(input.status))
+              throw invalid(
+                statuses.length
+                  ? `A ${item.kind}'s status is one of ${statuses.join(", ")}.`
+                  : `A ${item.kind} has no status.`,
+              );
             else item.status = input.status;
           }
           if (item.status && !statuses.includes(item.status)) delete item.status;
-          if (!item.status && statuses.length) item.status = statuses[item.kind === "machine" || item.kind === "service" ? statuses.length - 1 : 0];
+          if (!item.status && statuses.length)
+            item.status = statuses[item.kind === "machine" || item.kind === "service" ? statuses.length - 1 : 0];
           if (input.area !== undefined) {
             const area = oneLine(input.area, "area", 40)?.toLowerCase();
-            if (area) item.area = area; else delete item.area;
+            if (area) item.area = area;
+            else delete item.area;
           }
           if (input.body !== undefined) {
             const body = text(input.body, "body", 20000);
-            if (body) item.body = body; else delete item.body;
+            if (body) item.body = body;
+            else delete item.body;
           }
           for (const key of ["parentId", "machineId"] as const) {
             if (input[key] === undefined) continue;
             const target = resolveRef(input[key], refs, key);
             if (target === id) throw invalid(`An item can't be its own ${key === "parentId" ? "parent" : "machine"}.`);
-            if (target && key === "machineId" && state.items[target].kind !== "machine") throw invalid("machineId must point at a machine.");
-            if (target) item[key] = target; else delete item[key];
+            if (target && key === "machineId" && state.items[target].kind !== "machine")
+              throw invalid("machineId must point at a machine.");
+            if (target) item[key] = target;
+            else delete item[key];
           }
           if (item.parentId) assertNoCycle(id, item.parentId);
           if (input.fields !== undefined) item.fields = cleanFields(input.fields, item.fields);
           if (input.links !== undefined) item.links = input.links === null ? [] : cleanLinks(input.links);
-          if (input.addLinks !== undefined) item.links = cleanLinks([...item.links, ...(Array.isArray(input.addLinks) ? input.addLinks : [input.addLinks])]);
+          if (input.addLinks !== undefined)
+            item.links = cleanLinks([
+              ...item.links,
+              ...(Array.isArray(input.addLinks) ? input.addLinks : [input.addLinks]),
+            ]);
           if (input.removeLinks !== undefined) {
-            const drop = new Set(cleanLinks(Array.isArray(input.removeLinks) ? input.removeLinks : [input.removeLinks]).map(linkKey));
+            const drop = new Set(
+              cleanLinks(Array.isArray(input.removeLinks) ? input.removeLinks : [input.removeLinks]).map(linkKey),
+            );
             item.links = item.links.filter((link) => !drop.has(linkKey(link)));
           }
           for (const link of item.links) if (link.type === "item") link.id = resolveRef(link.id, refs, "link id");
           if (input.pinned !== undefined) item.pinned = Boolean(input.pinned);
           if (input.order !== undefined) {
             if (input.order === null) delete item.order;
-            else if (typeof input.order !== "number" || !Number.isFinite(input.order)) throw invalid("order must be a number.");
+            else if (typeof input.order !== "number" || !Number.isFinite(input.order))
+              throw invalid("order must be a number.");
             else item.order = input.order;
           }
           if (input.archived !== undefined) item.archived = Boolean(input.archived);
-          const fieldsChanged = (["kind", "title", "status", "area", "body", "parentId", "machineId", "fields", "links", "pinned", "order", "archived"] as const).filter((key) => created || !sameValue(prev?.[key], item[key]));
+          const fieldsChanged = (
+            [
+              "kind",
+              "title",
+              "status",
+              "area",
+              "body",
+              "parentId",
+              "machineId",
+              "fields",
+              "links",
+              "pinned",
+              "order",
+              "archived",
+            ] as const
+          ).filter((key) => created || !sameValue(prev?.[key], item[key]));
           if (!created && fieldsChanged.length === 0) continue;
-          if (item.kind === "task" && item.status === "done" && (created || prev?.status !== "done")) item.doneAt = stamp;
+          if (item.kind === "task" && item.status === "done" && (created || prev?.status !== "done"))
+            item.doneAt = stamp;
           if (item.status !== "done") delete item.doneAt;
           item.updatedAt = stamp;
           item.updatedBy = who;
           changed.push(item);
-          const action = created ? "created" : fieldsChanged.includes("archived") ? (item.archived ? "archived" : "restored") : item.kind === "task" && fieldsChanged.includes("status") && item.status === "done" ? "completed" : "updated";
-          entries.push({ seq: ++state.seq, at: stamp, actor: who, itemId: id, kind: item.kind, title: item.title, action, changed: created ? [] : fieldsChanged });
+          const action = created
+            ? "created"
+            : fieldsChanged.includes("archived")
+              ? item.archived
+                ? "archived"
+                : "restored"
+              : item.kind === "task" && fieldsChanged.includes("status") && item.status === "done"
+                ? "completed"
+                : "updated";
+          entries.push({
+            seq: ++state.seq,
+            at: stamp,
+            actor: who,
+            itemId: id,
+            kind: item.kind,
+            title: item.title,
+            action,
+            changed: created ? [] : fieldsChanged,
+          });
         }
         if (changed.length === 0) return { version: state.version, items: [], unchanged: true };
         state.version += 1;
         record(entries);
         await persist();
         onChange?.();
-        const event: ProjectsEvent = { version: state.version, items: structuredClone(changed), removed: [], activity: entries };
+        const event: ProjectsEvent = {
+          version: state.version,
+          items: structuredClone(changed),
+          removed: [],
+          activity: entries,
+        };
         emit(event);
         return { version: state.version, items: event.items };
       } catch (error) {
@@ -485,21 +626,45 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
         if (item.parentId && goneSet.has(item.parentId)) {
           let parent = state.items[item.parentId].parentId;
           while (parent && goneSet.has(parent)) parent = state.items[parent].parentId;
-          if (parent) item.parentId = parent; else delete item.parentId;
+          if (parent) item.parentId = parent;
+          else delete item.parentId;
           changed = true;
         }
-        if (item.machineId && goneSet.has(item.machineId)) { delete item.machineId; changed = true; }
+        if (item.machineId && goneSet.has(item.machineId)) {
+          delete item.machineId;
+          changed = true;
+        }
         const links = item.links.filter((link) => !(link.type === "item" && goneSet.has(link.id)));
-        if (links.length !== item.links.length) { item.links = links; changed = true; }
-        if (changed) { item.updatedAt = stamp; moved.push(item); }
+        if (links.length !== item.links.length) {
+          item.links = links;
+          changed = true;
+        }
+        if (changed) {
+          item.updatedAt = stamp;
+          moved.push(item);
+        }
       }
-      const entries = gone.map((id): ActivityEntry => ({ seq: ++state.seq, at: stamp, actor: who, itemId: id, kind: state.items[id].kind, title: state.items[id].title, action: "deleted", changed: [] }));
+      const entries = gone.map((id): ActivityEntry => ({
+        seq: ++state.seq,
+        at: stamp,
+        actor: who,
+        itemId: id,
+        kind: state.items[id].kind,
+        title: state.items[id].title,
+        action: "deleted",
+        changed: [],
+      }));
       for (const id of gone) delete state.items[id];
       state.version += 1;
       record(entries);
       await persist();
       onChange?.();
-      const event: ProjectsEvent = { version: state.version, items: structuredClone(moved), removed: gone, activity: entries };
+      const event: ProjectsEvent = {
+        version: state.version,
+        items: structuredClone(moved),
+        removed: gone,
+        activity: entries,
+      };
       emit(event);
       return { version: state.version, removed: gone };
     });
@@ -523,7 +688,13 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
   async function flushSnapshot() {
     if (!db) return;
     const committed = fromDatabase(db);
-    await flushStoreSnapshot(db, "projects", file, committed, !committed.version && !Object.keys(committed.items).length);
+    await flushStoreSnapshot(
+      db,
+      "projects",
+      file,
+      committed,
+      !committed.version && !Object.keys(committed.items).length,
+    );
   }
 
   function reload(writeIncoming?: () => Promise<boolean>) {
@@ -531,20 +702,42 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
       await load();
       if (writeIncoming) {
         await flushSnapshot();
-        if (!await writeIncoming()) return false;
+        if (!(await writeIncoming())) return false;
       }
       const next = JSON.parse(await fs.readFile(file, "utf8")) as BoardState;
-      if (!Number.isSafeInteger(next?.version) || !Number.isSafeInteger(next.seq) || !next.items ||
-          typeof next.items !== "object" || Array.isArray(next.items) || !Array.isArray(next.activity)) throw new Error("Invalid projects snapshot");
+      if (
+        !Number.isSafeInteger(next?.version) ||
+        !Number.isSafeInteger(next.seq) ||
+        !next.items ||
+        typeof next.items !== "object" ||
+        Array.isArray(next.items) ||
+        !Array.isArray(next.activity)
+      )
+        throw new Error("Invalid projects snapshot");
       if (db) await persist(next, Math.round((await fs.stat(file)).mtimeMs));
       const removed = Object.keys(state.items).filter((id) => !Object.hasOwn(next.items, id));
       state = next;
-      emit({ version: state.version, items: structuredClone(Object.values(state.items)), removed, activity: state.activity.slice() });
+      emit({
+        version: state.version,
+        items: structuredClone(Object.values(state.items)),
+        removed,
+        activity: state.activity.slice(),
+      });
       return true;
     });
   }
 
-  return { flushSnapshot: () => exclusive(flushSnapshot), reload, snapshot, save, remove, get, list, subscribe, activity: async () => (await load()).activity.slice() };
+  return {
+    flushSnapshot: () => exclusive(flushSnapshot),
+    reload,
+    snapshot,
+    save,
+    remove,
+    get,
+    list,
+    subscribe,
+    activity: async () => (await load()).activity.slice(),
+  };
 }
 
 export type ProjectStore = ReturnType<typeof createProjects>;
@@ -581,7 +774,8 @@ export type FindQuery = {
 };
 
 const OPEN_TASK = (item: Item) => item.kind === "task" && item.status !== "done" && !item.archived;
-const byOrder = (a: Item, b: Item) => (a.order ?? Infinity) - (b.order ?? Infinity) || String(a.createdAt).localeCompare(String(b.createdAt));
+const byOrder = (a: Item, b: Item) =>
+  (a.order ?? Infinity) - (b.order ?? Infinity) || String(a.createdAt).localeCompare(String(b.createdAt));
 
 export function itemLink(id: string, appUrl = ""): string {
   return `${appUrl.replace(/\/$/, "")}/?item=${encodeURIComponent(id)}`;
@@ -602,18 +796,34 @@ export function brief(item: Item, appUrl?: string): Brief {
 export function overview(items: Item[], activity: ActivityEntry[], { appUrl = "" }: { appUrl?: string } = {}) {
   const live = items.filter((item) => !item.archived);
   const title = (id: string) => live.find((item) => item.id === id)?.title;
-  const projects = live.filter((item) => item.kind === "project").sort(byOrder).map((p) => ({
-    ...brief(p, appUrl),
-    openTasks: live.filter((item) => OPEN_TASK(item) && item.parentId === p.id).length,
-  }));
-  const tasks = live.filter(OPEN_TASK).sort((a, b) => PRIORITIES.indexOf(a.fields?.priority ?? "normal") - PRIORITIES.indexOf(b.fields?.priority ?? "normal") || String(a.fields?.due ?? "9999").localeCompare(String(b.fields?.due ?? "9999")) || byOrder(a, b))
-    .slice(0, 60).map((t) => ({ ...brief(t, appUrl), ...(t.parentId ? { project: title(t.parentId) } : {}) }));
-  const machines = live.filter((item) => item.kind === "machine").sort(byOrder).map((m) => ({
-    ...brief(m, appUrl),
-    services: live.filter((item) => item.kind === "service" && item.machineId === m.id).map((s) => brief(s, appUrl)),
-    repos: live.filter((item) => item.kind === "repo" && item.machineId === m.id).map((r) => brief(r, appUrl)),
-  }));
-  const unplacedServices = live.filter((item) => item.kind === "service" && !item.machineId).map((s) => brief(s, appUrl));
+  const projects = live
+    .filter((item) => item.kind === "project")
+    .sort(byOrder)
+    .map((p) => ({
+      ...brief(p, appUrl),
+      openTasks: live.filter((item) => OPEN_TASK(item) && item.parentId === p.id).length,
+    }));
+  const tasks = live
+    .filter(OPEN_TASK)
+    .sort(
+      (a, b) =>
+        PRIORITIES.indexOf(a.fields?.priority ?? "normal") - PRIORITIES.indexOf(b.fields?.priority ?? "normal") ||
+        String(a.fields?.due ?? "9999").localeCompare(String(b.fields?.due ?? "9999")) ||
+        byOrder(a, b),
+    )
+    .slice(0, 60)
+    .map((t) => ({ ...brief(t, appUrl), ...(t.parentId ? { project: title(t.parentId) } : {}) }));
+  const machines = live
+    .filter((item) => item.kind === "machine")
+    .sort(byOrder)
+    .map((m) => ({
+      ...brief(m, appUrl),
+      services: live.filter((item) => item.kind === "service" && item.machineId === m.id).map((s) => brief(s, appUrl)),
+      repos: live.filter((item) => item.kind === "repo" && item.machineId === m.id).map((r) => brief(r, appUrl)),
+    }));
+  const unplacedServices = live
+    .filter((item) => item.kind === "service" && !item.machineId)
+    .map((s) => brief(s, appUrl));
   return {
     page: `${appUrl.replace(/\/$/, "")}/?page=projects`,
     counts: Object.fromEntries(KINDS.map((kind) => [kind, live.filter((item) => item.kind === kind).length])),
@@ -621,7 +831,16 @@ export function overview(items: Item[], activity: ActivityEntry[], { appUrl = ""
     openTasks: tasks,
     machines,
     ...(unplacedServices.length ? { servicesWithoutMachine: unplacedServices } : {}),
-    recent: activity.slice(-12).reverse().map((entry) => ({ at: entry.at, who: actorLabel(entry.actor), action: entry.action, id: entry.itemId, title: entry.title })),
+    recent: activity
+      .slice(-12)
+      .reverse()
+      .map((entry) => ({
+        at: entry.at,
+        who: actorLabel(entry.actor),
+        action: entry.action,
+        id: entry.itemId,
+        title: entry.title,
+      })),
   };
 }
 
@@ -636,22 +855,48 @@ export function find(items: Item[], query: FindQuery = {}, { appUrl = "" }: { ap
     if (query.area && item.area !== String(query.area).toLowerCase()) return false;
     if (query.parentId && item.parentId !== query.parentId) return false;
     if (query.machineId && item.machineId !== query.machineId) return false;
-    if (query.threadId && !item.links?.some((link) => link.type === "thread" && link.threadId === query.threadId)) return false;
+    if (query.threadId && !item.links?.some((link) => link.type === "thread" && link.threadId === query.threadId))
+      return false;
     if (words.length) {
-      const hay = [item.title, item.body, item.area, ...(item.fields?.tags ?? []), item.fields?.url, item.fields?.path, item.fields?.host].filter(Boolean).join(" ").toLowerCase();
+      const hay = [
+        item.title,
+        item.body,
+        item.area,
+        ...(item.fields?.tags ?? []),
+        item.fields?.url,
+        item.fields?.path,
+        item.fields?.host,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
       if (!words.every((word) => hay.includes(word))) return false;
     }
     return true;
   });
   const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 200);
-  return { total: matches.length, items: matches.sort(byOrder).slice(0, limit).map((item) => brief(item, appUrl)) };
+  return {
+    total: matches.length,
+    items: matches
+      .sort(byOrder)
+      .slice(0, limit)
+      .map((item) => brief(item, appUrl)),
+  };
 }
 
 export function detail(items: Item[], id: string, { appUrl = "" }: { appUrl?: string } = {}) {
   const item = items.find((candidate) => candidate.id === id);
   if (!item) return null;
-  const children = items.filter((candidate) => candidate.parentId === id && !candidate.archived).sort(byOrder).map((child) => brief(child, appUrl));
-  const onMachine = item.kind === "machine" ? items.filter((candidate) => candidate.machineId === id && !candidate.archived).map((child) => brief(child, appUrl)) : undefined;
+  const children = items
+    .filter((candidate) => candidate.parentId === id && !candidate.archived)
+    .sort(byOrder)
+    .map((child) => brief(child, appUrl));
+  const onMachine =
+    item.kind === "machine"
+      ? items
+          .filter((candidate) => candidate.machineId === id && !candidate.archived)
+          .map((child) => brief(child, appUrl))
+      : undefined;
   const parent = item.parentId ? items.find((candidate) => candidate.id === item.parentId) : null;
   return {
     ...item,
@@ -659,6 +904,8 @@ export function detail(items: Item[], id: string, { appUrl = "" }: { appUrl?: st
     ...(parent ? { parent: { id: parent.id, title: parent.title, kind: parent.kind } } : {}),
     children,
     ...(onMachine ? { onThisMachine: onMachine } : {}),
-    linkedFrom: items.filter((candidate) => candidate.links?.some((link) => link.type === "item" && link.id === id)).map((candidate) => ({ id: candidate.id, title: candidate.title, kind: candidate.kind })),
+    linkedFrom: items
+      .filter((candidate) => candidate.links?.some((link) => link.type === "item" && link.id === id))
+      .map((candidate) => ({ id: candidate.id, title: candidate.title, kind: candidate.kind })),
   };
 }

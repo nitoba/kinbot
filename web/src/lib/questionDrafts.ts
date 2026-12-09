@@ -14,7 +14,7 @@ type Snapshot = {
 
 function editor(question: Question | undefined) {
   return {
-    custom: question?.allowCustomAnswer ? question.initialAnswer ?? "" : "",
+    custom: question?.allowCustomAnswer ? (question.initialAnswer ?? "") : "",
     showCustom: question?.allowCustomAnswer === true && question.initialAnswer !== undefined,
   };
 }
@@ -27,14 +27,19 @@ class QuestionDraft {
   private listeners = new Set<() => void>();
   private editors = new Map<string, Pick<Snapshot, "custom" | "showCustom">>();
 
-  constructor(readonly identity: Identity, questions: Question[]) {
+  constructor(
+    readonly identity: Identity,
+    questions: Question[],
+  ) {
     this.snapshot = { step: 0, answers: {}, ...editor(questions[0]), response: "idle" };
   }
 
   getSnapshot = () => this.snapshot;
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
-    return () => { this.listeners.delete(listener); };
+    return () => {
+      this.listeners.delete(listener);
+    };
   };
 
   private update(patch: Partial<Snapshot>) {
@@ -54,13 +59,27 @@ class QuestionDraft {
     if (custom.trim().length || question.initialAnswer !== undefined) delete answers[question.id];
     this.update({ custom, answers });
   };
-  showCustom = () => { if (this.editable) this.update({ showCustom: true }); };
-  setAnswers = (answers: QuestionAnswers) => { if (this.editable) this.update({ answers }); };
+  showCustom = () => {
+    if (this.editable) this.update({ showCustom: true });
+  };
+  setAnswers = (answers: QuestionAnswers) => {
+    if (this.editable) this.update({ answers });
+  };
   selectAnswers = (answers: QuestionAnswers) => {
     if (this.editable) this.update({ answers, custom: "", showCustom: false });
   };
 
-  advance = ({ fromStep, answers, question, nextQuestion }: { fromStep: number; answers: QuestionAnswers; question: Question; nextQuestion: Question }) => {
+  advance = ({
+    fromStep,
+    answers,
+    question,
+    nextQuestion,
+  }: {
+    fromStep: number;
+    answers: QuestionAnswers;
+    question: Question;
+    nextQuestion: Question;
+  }) => {
     if (!this.editable || this.snapshot.step !== fromStep) return;
     this.editors.set(question.id, { custom: this.snapshot.custom, showCustom: this.snapshot.showCustom });
     this.update({ step: fromStep + 1, answers, ...(this.editors.get(nextQuestion.id) ?? editor(nextQuestion)) });
@@ -69,7 +88,10 @@ class QuestionDraft {
   back = ({ question, previousQuestion }: { question: Question; previousQuestion: Question }) => {
     if (!this.editable || this.snapshot.step === 0) return;
     this.editors.set(question.id, { custom: this.snapshot.custom, showCustom: this.snapshot.showCustom });
-    this.update({ step: this.snapshot.step - 1, ...(this.editors.get(previousQuestion.id) ?? editor(previousQuestion)) });
+    this.update({
+      step: this.snapshot.step - 1,
+      ...(this.editors.get(previousQuestion.id) ?? editor(previousQuestion)),
+    });
   };
 
   send = async (action: () => Promise<void>, discard = false): Promise<boolean> => {
@@ -105,13 +127,22 @@ export function finishQuestionDraft(draft: QuestionDraft) {
   draft.finish();
   const key = keyFor(draft.identity);
   if (drafts.get(key) === draft) drafts.delete(key);
-  if (!drafts.size) { stopWatching?.(); stopWatching = null; }
+  if (!drafts.size) {
+    stopWatching?.();
+    stopWatching = null;
+  }
 }
 
 function terminal(item: TurnItem, request: RuntimeRequest | undefined) {
-  return item.status === "completed" || item.status === "cancelled" || item.status === "expired" ||
-    request?.status === "resolved" || request?.status === "cancelled" || request?.status === "expired" ||
-    request?.responseCapability?.type === "not_resumable";
+  return (
+    item.status === "completed" ||
+    item.status === "cancelled" ||
+    item.status === "expired" ||
+    request?.status === "resolved" ||
+    request?.status === "cancelled" ||
+    request?.status === "expired" ||
+    request?.responseCapability?.type === "not_resumable"
+  );
 }
 
 export function questionDraft(identity: Identity, questions: Question[]) {

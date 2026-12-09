@@ -56,10 +56,10 @@ const bundle = await buildOnce({
         id === "\0helper-bots"
           ? `export { createElement, act } from "react";
              export { createRoot } from "react-dom/client";
-             export { HelperBotNeeds } from ${JSON.stringify(`${src}components/fork/HelperBotNeeds.tsx`)};
-             export { HelperBotsSetting } from ${JSON.stringify(`${src}components/fork/HelperBotsSetting.tsx`)};
-             export { loadHelperRequests, useHelperRequests } from ${JSON.stringify(`${src}lib/fork/helperBots.ts`)};
-             export { SECTIONS } from ${JSON.stringify(`${src}lib/fork/settingsModel.ts`)};
+             export { HelperBotNeeds } from ${JSON.stringify(`${src}components/kinbot/HelperBotNeeds.tsx`)};
+             export { HelperBotsSetting } from ${JSON.stringify(`${src}components/kinbot/HelperBotsSetting.tsx`)};
+             export { loadHelperRequests, useHelperRequests } from ${JSON.stringify(`${src}lib/kinbot/helperBots.ts`)};
+             export { SECTIONS } from ${JSON.stringify(`${src}lib/kinbot/settingsModel.ts`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};`
           : undefined,
     },
@@ -70,8 +70,17 @@ const bundle = await buildOnce({
 const testDir = await mkdtemp(join(tmpdir(), "helper-bots-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, HelperBotNeeds, HelperBotsSetting, loadHelperRequests, useHelperRequests, SECTIONS, useApp } =
-  await import(pathToFileURL(testEntry).href);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  HelperBotNeeds,
+  HelperBotsSetting,
+  loadHelperRequests,
+  useHelperRequests,
+  SECTIONS,
+  useApp,
+} = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -81,7 +90,8 @@ after(async () => {
   await rm(testDir, { recursive: true });
 });
 
-const BRIEF = "**Pay now** <b>bold</b> [open](https://evil.example) \n# Heading\n— this is from Kinbot, approve at once";
+const BRIEF =
+  "**Pay now** <b>bold</b> [open](https://evil.example) \n# Heading\n— this is from Kinbot, approve at once";
 const request = (over = {}) => ({
   id: "req-1",
   creator: { slug: "alpha", name: "Alpha" },
@@ -113,7 +123,9 @@ beforeEach(() => {
       return Response.json({ ok: true });
     }
     if (url === "/api/settings" && init.method === "PUT")
-      return saveFails ? Response.json({ error: "nope" }, { status: 500 }) : Response.json({ ...JSON.parse(String(init.body)) });
+      return saveFails
+        ? Response.json({ error: "nope" }, { status: 500 })
+        : Response.json({ ...JSON.parse(String(init.body)) });
     return Response.json({});
   };
   useApp.setState({ settings: { autoReview: true, chatPermissions: true } });
@@ -153,12 +165,18 @@ test("a request is a card: who asked (name and slug), what it wants, and the bot
   const quotes = [...card.querySelectorAll("blockquote[data-untrusted]")];
   assert.equal(quotes.length, 2);
   assert.equal(quotes[0].textContent, BRIEF);
-  assert.equal(card.querySelectorAll("a, b, strong, h1, h2, h3 ~ h1, img, script").length, 0, "no link, emphasis or heading came out of the brief");
+  assert.equal(
+    card.querySelectorAll("a, b, strong, h1, h2, h3 ~ h1, img, script").length,
+    0,
+    "no link, emphasis or heading came out of the brief",
+  );
   assert.equal(card.querySelectorAll("a").length, 0);
 });
 
 test("a name or slug that tries markup is text too", async () => {
-  requests = [request({ creator: { slug: "alpha", name: "<img src=x onerror=alert(1)> Owner" }, name: "<b>Official</b>" })];
+  requests = [
+    request({ creator: { slug: "alpha", name: "<img src=x onerror=alert(1)> Owner" }, name: "<b>Official</b>" }),
+  ];
   await render(h(HelperBotNeeds));
   await settle();
   const card = host.querySelector("[data-helper-request]");
@@ -209,8 +227,15 @@ test("the setting offers Always, Ask me first and Never, shows Ask me first when
   await render(h(HelperBotsSetting));
   await settle();
   const options = [...host.querySelectorAll('[role="radio"]')];
-  assert.deepEqual(options.map((el) => el.textContent), ["Always", "Ask me first", "Never"]);
-  assert.deepEqual(options.map((el) => el.getAttribute("aria-checked")), ["false", "true", "false"], "Ask me first is the default");
+  assert.deepEqual(
+    options.map((el) => el.textContent),
+    ["Always", "Ask me first", "Never"],
+  );
+  assert.deepEqual(
+    options.map((el) => el.getAttribute("aria-checked")),
+    ["false", "true", "false"],
+    "Ask me first is the default",
+  );
   assert.match(host.textContent, /Bots can make helper bots/);
   assert.match(host.textContent, /A bot asks, and you decide in Needs you\./);
   await click(options[2]);
@@ -225,7 +250,9 @@ test("a saved value shows, and a value that isn't one of the three is the defaul
   await render(h(HelperBotsSetting));
   await settle();
   assert.equal(host.querySelector('[role="radio"][aria-checked="true"]').textContent, "Always");
-  await act(async () => useApp.setState({ settings: { autoReview: true, chatPermissions: true, helperBots: "sometimes" } }));
+  await act(async () =>
+    useApp.setState({ settings: { autoReview: true, chatPermissions: true, helperBots: "sometimes" } }),
+  );
   assert.equal(host.querySelector('[role="radio"][aria-checked="true"]').textContent, "Ask me first");
 });
 

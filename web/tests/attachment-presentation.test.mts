@@ -12,41 +12,117 @@ import { fileURLToPath } from "node:url";
 // Real attachment tiles, viewer, React DOM and signed-resource adapter. RPC,
 // signed HTTP responses and browser downloads are the external boundaries.
 const channels = [];
-globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
-const window = domWindow(new Window({ url: "https://attachment-presentation.test/", settings: { navigation: { disableChildFrameNavigation: true }, enableImageFileLoading: false } }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "IntersectionObserver", "localStorage", "requestAnimationFrame", "cancelAnimationFrame", "history"]) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(
+  new Window({
+    url: "https://attachment-presentation.test/",
+    settings: { navigation: { disableChildFrameNavigation: true }, enableImageFileLoading: false },
+  }),
+);
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "KeyboardEvent",
+  "IntersectionObserver",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "history",
+])
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{ name: "attachment-presentation-test", resolveId: (id) => id.endsWith("virtual:attachment-presentation") ? "\0attachment-presentation" : undefined,
-    load: (id) => id === "\0attachment-presentation" ? `
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "attachment-presentation-test",
+      resolveId: (id) => (id.endsWith("virtual:attachment-presentation") ? "\0attachment-presentation" : undefined),
+      load: (id) =>
+        id === "\0attachment-presentation"
+          ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { ChatAttachmentList } from ${JSON.stringify(src + "components/ChatAttachments.tsx")};
-      export { t3 } from ${JSON.stringify(src + "lib/t3.ts")};` : undefined }],
-  ssr: { noExternal: true }, build: { ssr: "virtual:attachment-presentation", write: false },
+      export { t3 } from ${JSON.stringify(src + "lib/t3.ts")};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:attachment-presentation", write: false },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry);
 const directory = await mkdtemp(join(tmpdir(), "bot-attachment-presentation-"));
-const filename = join(directory, "components.mjs"); await writeFile(filename, entry.code);
+const filename = join(directory, "components.mjs");
+await writeFile(filename, entry.code);
 const { createElement: h, act, createRoot, ChatAttachmentList, t3 } = await import(pathToFileURL(filename).href);
-after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(directory, { recursive: true });
+});
 let root, host, calls, downloads, fetches;
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-const button = (label) => [...document.querySelectorAll("button")].find((element) => element.getAttribute("aria-label") === label || element.textContent.trim() === label);
-const render = async (attachments) => act(async () => { root.render(h(ChatAttachmentList, { attachments })); await flush(); });
-const click = async (label) => { const element = button(label); assert.ok(element, label + " exists"); await act(async () => { element.click(); await flush(); }); };
+const button = (label) =>
+  [...document.querySelectorAll("button")].find(
+    (element) => element.getAttribute("aria-label") === label || element.textContent.trim() === label,
+  );
+const render = async (attachments) =>
+  act(async () => {
+    root.render(h(ChatAttachmentList, { attachments }));
+    await flush();
+  });
+const click = async (label) => {
+  const element = button(label);
+  assert.ok(element, label + " exists");
+  await act(async () => {
+    element.click();
+    await flush();
+  });
+};
 beforeEach(() => {
-  calls = []; downloads = []; fetches = [];
-  t3.call = async (tag, payload) => { assert.equal(tag, "assets.createUrl"); calls.push(payload.resource); return { relativeUrl: `/assets/current-${calls.length}` }; };
-  globalThis.fetch = async (url) => { fetches.push(url); return new Response("name,value\nexample,1", { status: 200 }); };
-  mock.method(window.HTMLAnchorElement.prototype, "click", function () { downloads.push({ href: this.getAttribute("href"), filename: this.download }); });
-  host = document.createElement("main"); document.body.append(host); root = createRoot(host);
+  calls = [];
+  downloads = [];
+  fetches = [];
+  t3.call = async (tag, payload) => {
+    assert.equal(tag, "assets.createUrl");
+    calls.push(payload.resource);
+    return { relativeUrl: `/assets/current-${calls.length}` };
+  };
+  globalThis.fetch = async (url) => {
+    fetches.push(url);
+    return new Response("name,value\nexample,1", { status: 200 });
+  };
+  mock.method(window.HTMLAnchorElement.prototype, "click", function () {
+    downloads.push({ href: this.getAttribute("href"), filename: this.download });
+  });
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); mock.restoreAll(); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  mock.restoreAll();
+});
 
 test("CSV tile shows the full file name, compact size and a signed table preview", async () => {
   await render([{ id: "csv", type: "file", name: "sample.csv", mimeType: "text/csv", sizeBytes: 27 }]);
@@ -56,21 +132,35 @@ test("CSV tile shows the full file name, compact size and a signed table preview
   assert.equal(open.querySelector("[data-glyph]").getAttribute("data-glyph"), "sheet");
   assert.equal(button("Download sample.csv").title, "Download sample.csv");
   await click("Open sample.csv");
-  assert.deepEqual([...document.querySelectorAll('[role="dialog"] td')].map((cell) => cell.textContent), ["example", "1"]);
+  assert.deepEqual(
+    [...document.querySelectorAll('[role="dialog"] td')].map((cell) => cell.textContent),
+    ["example", "1"],
+  );
   assert.deepEqual(calls, [{ _tag: "attachment", attachmentId: "csv", disposition: "inline" }]);
   assert.deepEqual(fetches, ["/t3/assets/current-1"]);
   assert.equal(document.querySelector('[role="dialog"] a').getAttribute("href"), "/t3/assets/current-1");
 });
 
 test("the card glyph follows the file type: PDF, spreadsheet, document, slides and everything else", async () => {
-  for (const [name, accent] of [["doc.pdf", "pdf"], ["table.xlsx", "sheet"], ["memo.docx", "doc"], ["deck.pptx", "slides"], ["archive.bin", "other"]]) {
+  for (const [name, accent] of [
+    ["doc.pdf", "pdf"],
+    ["table.xlsx", "sheet"],
+    ["memo.docx", "doc"],
+    ["deck.pptx", "slides"],
+    ["archive.bin", "other"],
+  ]) {
     await render([{ id: "typed", name }]);
     assert.equal(button(`Open ${name}`).querySelector("[data-glyph]").getAttribute("data-glyph"), accent, name);
   }
 });
 
 test("file sizes include genuine zero and scale valid byte counts without invented metadata", async () => {
-  for (const [bytes, detail] of [[0, "0B"], [1023, "1023B"], [1024, "1kB"], [1572864, "1.5MB"]]) {
+  for (const [bytes, detail] of [
+    [0, "0B"],
+    [1023, "1023B"],
+    [1024, "1kB"],
+    [1572864, "1.5MB"],
+  ]) {
     await render([{ id: "size", name: "archive.bin", sizeBytes: bytes }]);
     assert.equal(button("Open archive.bin").textContent, "archive.bin" + detail);
   }
@@ -81,7 +171,9 @@ test("file sizes include genuine zero and scale valid byte counts without invent
 });
 
 test("extensionless image MIME survives thumbnail failure and opens the real image without inventing a filename", async () => {
-  await render([{ id: "photo", type: "file", name: "holiday", mimeType: " Image/PNG ; charset=binary ", sizeBytes: 512 }]);
+  await render([
+    { id: "photo", type: "file", name: "holiday", mimeType: " Image/PNG ; charset=binary ", sizeBytes: 512 },
+  ]);
   const thumbnail = button("Open holiday").querySelector("img");
   assert.equal(thumbnail.getAttribute("src"), "/t3/assets/current-1");
   await act(async () => thumbnail.dispatchEvent(new window.Event("error")));
@@ -90,8 +182,12 @@ test("extensionless image MIME survives thumbnail failure and opens the real ima
   const image = document.querySelector<HTMLImageElement>('[role="dialog"] img');
   assert.equal(image.getAttribute("src"), "/t3/assets/current-2");
   assert.equal(image.alt, "holiday");
-  assert.deepEqual(calls.slice(0, 2), Array(2).fill({ _tag: "attachment", attachmentId: "photo", disposition: "inline" }));
-  await click("Close"); await click("Download holiday");
+  assert.deepEqual(
+    calls.slice(0, 2),
+    Array(2).fill({ _tag: "attachment", attachmentId: "photo", disposition: "inline" }),
+  );
+  await click("Close");
+  await click("Download holiday");
   assert.deepEqual(calls[2], { _tag: "attachment", attachmentId: "photo", disposition: "attachment" });
   assert.deepEqual(downloads, [{ href: "/t3/assets/current-3", filename: "holiday" }]);
 });
@@ -114,7 +210,12 @@ test("unknown formats and invalid MIME retain full accessible names and a workin
   }
 });
 
-for (const [mimeType, selector] of [["application/pdf", null], ["video/mp4", "video"], ["text/plain", "pre"], ["text/html", "iframe"]]) {
+for (const [mimeType, selector] of [
+  ["application/pdf", null],
+  ["video/mp4", "video"],
+  ["text/plain", "pre"],
+  ["text/html", "iframe"],
+]) {
   test(`extensionless ${mimeType} uses metadata for the actual resource viewer`, async () => {
     await render([{ id: "extensionless", name: "resource", mimeType, sizeBytes: 27 }]);
     assert.equal(button("Open resource").textContent, "resource27B");

@@ -1,17 +1,36 @@
 export function codeLanguage(tag: string) {
   switch (tag.toLowerCase()) {
-    case "js": case "javascript": return "javascript";
-    case "ts": case "typescript": return "typescript";
-    case "jsx": return "jsx";
-    case "tsx": return "tsx";
-    case "json": return "json";
-    case "py": case "python": return "python";
-    case "sh": case "shell": case "bash": case "shellscript": return "shellscript";
-    case "html": return "html";
-    case "css": return "css";
-    case "sql": return "sql";
-    case "yml": case "yaml": return "yaml";
-    default: return null;
+    case "js":
+    case "javascript":
+      return "javascript";
+    case "ts":
+    case "typescript":
+      return "typescript";
+    case "jsx":
+      return "jsx";
+    case "tsx":
+      return "tsx";
+    case "json":
+      return "json";
+    case "py":
+    case "python":
+      return "python";
+    case "sh":
+    case "shell":
+    case "bash":
+    case "shellscript":
+      return "shellscript";
+    case "html":
+      return "html";
+    case "css":
+      return "css";
+    case "sql":
+      return "sql";
+    case "yml":
+    case "yaml":
+      return "yaml";
+    default:
+      return null;
   }
 }
 

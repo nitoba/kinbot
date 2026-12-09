@@ -1,11 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { automatedMessage } from "./automatedMessage";
 import { t3, uuid, type StreamHandle } from "./t3";
 
@@ -17,12 +10,9 @@ export function record(value: unknown): Record<string, unknown> {
     : {};
 }
 const rows = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const text = (value: unknown): string =>
-  typeof value === "string" ? value : "";
+const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const number = (value: unknown): number | null =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0
-    ? value
-    : null;
+  typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
 export type WorkRun = {
   id: string;
   status: string;
@@ -46,10 +36,7 @@ export type WorkPlan = {
   status: string;
   detailInTurnItem?: boolean;
   runId?: string;
-} & (
-  | { kind: "todo_list"; steps: PlanStep[]; explanation: string }
-  | { kind: "proposed_plan"; markdown: string }
-);
+} & ({ kind: "todo_list"; steps: PlanStep[]; explanation: string } | { kind: "proposed_plan"; markdown: string });
 export type WorkGoal = {
   objective: string;
   status: string;
@@ -128,8 +115,7 @@ export function decodePlan(value: unknown): WorkPlan | null {
     detailInTurnItem: r.detailInTurnItem === true,
     ...(text(r.runId) ? { runId: text(r.runId) } : {}),
   };
-  if (kind === "proposed_plan" && typeof r.markdown === "string")
-    return { ...base, kind, markdown: r.markdown };
+  if (kind === "proposed_plan" && typeof r.markdown === "string") return { ...base, kind, markdown: r.markdown };
   if (kind === "todo_list" && Array.isArray(r.steps))
     return {
       ...base,
@@ -137,9 +123,7 @@ export function decodePlan(value: unknown): WorkPlan | null {
       explanation: text(r.explanation),
       steps: r.steps.flatMap((value) => {
         const s = record(value);
-        return typeof s.id === "string" &&
-          typeof s.text === "string" &&
-          typeof s.status === "string"
+        return typeof s.id === "string" && typeof s.text === "string" && typeof s.status === "string"
           ? [{ id: s.id, text: s.text, status: s.status }]
           : [];
       }),
@@ -271,15 +255,13 @@ function decoded<T>(value: unknown, parse: (value: unknown) => T | null): T[] {
 export function decodeWorkProjection(value: unknown): WorkState {
   const p = record(value),
     thread = record(p.thread);
-  if (typeof thread.id !== "string" || !Array.isArray(p.runs))
-    throw new Error("Conversation work unavailable");
+  if (typeof thread.id !== "string" || !Array.isArray(p.runs)) throw new Error("Conversation work unavailable");
   const itemPlans = rows(p.turnItems).flatMap((item) => {
     const plan = decodePlan(item);
     return plan ? [plan] : [];
   });
   const plans = decoded(p.plans, decodePlan).map((plan) =>
-    record(rows(p.plans).find((value) => record(value).id === plan.id))
-      .detailInTurnItem === true
+    record(rows(p.plans).find((value) => record(value).id === plan.id)).detailInTurnItem === true
       ? (itemPlans.find((item) => item.id === plan.id) ?? plan)
       : plan,
   );
@@ -301,27 +283,20 @@ export function decodeWorkProjection(value: unknown): WorkState {
     projectId: text(thread.projectId),
     pullRequests: decoded(thread.pullRequests, decodePR),
     rollbackFailure: text(record(thread.rollbackFailure).requestId) || null,
-    background:
-      children.some((child) => childActive(child.status)) ||
-      goals.some((source) => source.background),
+    background: children.some((child) => childActive(child.status)) || goals.some((source) => source.background),
     children,
   };
 }
-const childActive = (status: string) =>
-  ["pending", "running", "waiting"].includes(status);
+const childActive = (status: string) => ["pending", "running", "waiting"].includes(status);
 function decodeChild(value: unknown) {
   const r = record(value);
-  return typeof r.id === "string" && typeof r.status === "string"
-    ? { id: r.id, status: r.status }
-    : null;
+  return typeof r.id === "string" && typeof r.status === "string" ? { id: r.id, status: r.status } : null;
 }
 function replace<T extends { id: string }>(values: T[], next: T | null): T[] {
   if (!next) return values;
   const current = values.find((value) => value.id === next.id);
   if (JSON.stringify(current) === JSON.stringify(next)) return values;
-  return current
-    ? values.map((value) => (value.id === next.id ? next : value))
-    : [...values, next];
+  return current ? values.map((value) => (value.id === next.id ? next : value)) : [...values, next];
 }
 /** Unrelated text/tool deltas keep the identical snapshot and do not render cards. */
 export function reduceWorkEvent(state: WorkState, value: unknown): WorkState {
@@ -351,15 +326,13 @@ export function reduceWorkEvent(state: WorkState, value: unknown): WorkState {
       const goals =
         previous &&
         next &&
-        JSON.stringify({ ...previous, updatedAt: "" }) ===
-          JSON.stringify({ ...next, updatedAt: "" })
+        JSON.stringify({ ...previous, updatedAt: "" }) === JSON.stringify({ ...next, updatedAt: "" })
           ? state.goals
           : replace(state.goals, next);
       patch = {
         goals,
         background:
-          state.children.some((child) => childActive(child.status)) ||
-          goals.some((source) => source.background),
+          state.children.some((child) => childActive(child.status)) || goals.some((source) => source.background),
       };
       break;
     }
@@ -368,61 +341,37 @@ export function reduceWorkEvent(state: WorkState, value: unknown): WorkState {
       patch = {
         children,
         background:
-          children.some((child) => childActive(child.status)) ||
-          state.goals.some((source) => source.background),
+          children.some((child) => childActive(child.status)) || state.goals.some((source) => source.background),
       };
       break;
     }
     case "thread.pull-request-link-updated": {
       const pr = decodePR(p);
       const previous = state.pullRequests.filter(
-        (pr) =>
-          !(
-            pr.host === p.host &&
-            pr.repository === p.repository &&
-            pr.number === p.number
-          ),
+        (pr) => !(pr.host === p.host && pr.repository === p.repository && pr.number === p.number),
       );
       patch = { pullRequests: pr ? [...previous, pr] : previous };
       break;
     }
     default:
-      if (
-        typeof event.type === "string" &&
-        event.type.startsWith("thread.") &&
-        typeof p.id === "string"
-      ) {
-        if ("pullRequests" in p)
-          patch.pullRequests = decoded(p.pullRequests, decodePR);
-        if ("modelSelection" in p)
-          patch.instance = text(record(p.modelSelection).instanceId);
-        if ("activeProviderThreadId" in p)
-          patch.activeProviderThreadId = text(p.activeProviderThreadId);
-        if ("rollbackFailure" in p)
-          patch.rollbackFailure =
-            text(record(p.rollbackFailure).requestId) || null;
+      if (typeof event.type === "string" && event.type.startsWith("thread.") && typeof p.id === "string") {
+        if ("pullRequests" in p) patch.pullRequests = decoded(p.pullRequests, decodePR);
+        if ("modelSelection" in p) patch.instance = text(record(p.modelSelection).instanceId);
+        if ("activeProviderThreadId" in p) patch.activeProviderThreadId = text(p.activeProviderThreadId);
+        if ("rollbackFailure" in p) patch.rollbackFailure = text(record(p.rollbackFailure).requestId) || null;
       } else return state;
   }
-  return Object.entries(patch).every(
-    ([key, value]) =>
-      JSON.stringify(record(state)[key]) === JSON.stringify(value),
-  )
+  return Object.entries(patch).every(([key, value]) => JSON.stringify(record(state)[key]) === JSON.stringify(value))
     ? state
     : { ...state, ...patch };
 }
 export function queuedWork(state: WorkState) {
   return state.runs
     .filter((run) => run.status === "queued")
-    .sort(
-      (a, b) =>
-        (a.queuePosition ?? Infinity) - (b.queuePosition ?? Infinity) ||
-        a.ordinal - b.ordinal,
-    )
+    .sort((a, b) => (a.queuePosition ?? Infinity) - (b.queuePosition ?? Infinity) || a.ordinal - b.ordinal)
     .map((run) => ({
       run,
-      message:
-        state.messages.find((message) => message.id === run.userMessageId) ??
-        null,
+      message: state.messages.find((message) => message.id === run.userMessageId) ?? null,
     }));
 }
 export type QueuedSender = { kind: "routine" | "agent" | "server"; label: string; text: string };
@@ -439,23 +388,20 @@ export function queuedSender(
   if (message.senderThreadId || (message.createdBy === "agent" && message.creationSource !== "server")) {
     const prefix = /^From ([^:\n]{1,60}):\s*/.exec(message.text);
     const named = message.senderThreadId ? names.thread(message.senderThreadId) : undefined;
-    return { kind: "agent", label: named ?? prefix?.[1] ?? "Another thread", text: prefix ? message.text.slice(prefix[0].length) : message.text };
+    return {
+      kind: "agent",
+      label: named ?? prefix?.[1] ?? "Another thread",
+      text: prefix ? message.text.slice(prefix[0].length) : message.text,
+    };
   }
   return message.createdBy === "agent" ? { kind: "server", label: "T3 Code", text: message.text } : null;
 }
 export const activeWork = (state: WorkState) =>
-  state.runs.findLast((run) =>
-    ["preparing", "starting", "running", "waiting"].includes(run.status),
-  );
-export function checkpointReverted(
-  state: WorkState,
-  checkpoint: Checkpoint,
-): boolean {
+  state.runs.findLast((run) => ["preparing", "starting", "running", "waiting"].includes(run.status));
+export function checkpointReverted(state: WorkState, checkpoint: Checkpoint): boolean {
   const turn = checkpoint.turn;
   if (turn === null || state.rollbackFailure !== null) return false;
-  const later = state.runs.filter(
-    (run) => run.ordinal > turn && run.status !== "queued",
-  );
+  const later = state.runs.filter((run) => run.ordinal > turn && run.status !== "queued");
   return later.length > 0 && later.every((run) => run.status === "rolled_back");
 }
 export function currentGoal(state: WorkState) {
@@ -470,12 +416,7 @@ export function currentGoal(state: WorkState) {
 export function goalControls(driver: string, goal: WorkGoal | null) {
   if (!goal || !["codex", "claudeAgent"].includes(driver)) return [];
   return driver === "codex"
-    ? [
-        ...(goal.status === "complete"
-          ? []
-          : [goal.status === "paused" ? "resume" : "pause"]),
-        "clear",
-      ]
+    ? [...(goal.status === "complete" ? [] : [goal.status === "paused" ? "resume" : "pause"]), "clear"]
     : ["clear"];
 }
 
@@ -497,12 +438,8 @@ class RuntimeWork {
   refresh = async () => {
     const generation = this.generation;
     const revision = this.revision;
-    const projection = await t3.call<unknown>(
-      "orchestration.getThreadProjection",
-      { threadId: this.threadId },
-    );
-    if (generation === this.generation && revision === this.revision)
-      this.update(decodeWorkProjection(projection));
+    const projection = await t3.call<unknown>("orchestration.getThreadProjection", { threadId: this.threadId });
+    if (generation === this.generation && revision === this.revision) this.update(decodeWorkProjection(projection));
   };
   private open = () => {
     this.stream?.cancel();
@@ -514,25 +451,24 @@ class RuntimeWork {
         if (generation !== this.generation) return;
         const r = record(value);
         try {
-          if (r.kind === "snapshot")
-            this.update(decodeWorkProjection(r.projection));
-          else if (r.kind === "event")
-            this.update(reduceWorkEvent(this.state, r.event));
+          if (r.kind === "snapshot") this.update(decodeWorkProjection(r.projection));
+          else if (r.kind === "event") this.update(reduceWorkEvent(this.state, r.event));
         } catch {
           this.update({ ...this.state, error: true });
         }
       },
     );
     void this.stream.done.catch(() => {
-      if (generation === this.generation)
-        this.update({ ...this.state, error: true });
+      if (generation === this.generation) this.update({ ...this.state, error: true });
     });
   };
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
       // A stream already sent on the new socket (queued before it opened) is live; don't open it twice.
-      this.reconnect = t3.onReconnect(() => { if (!this.stream?.live()) this.open(); });
+      this.reconnect = t3.onReconnect(() => {
+        if (!this.stream?.live()) this.open();
+      });
       this.open();
     }
     return () => {
@@ -558,18 +494,11 @@ export function runtimeWork(threadId: string) {
 }
 export function useRuntimeWork(threadId: string) {
   const source = useMemo(() => runtimeWork(threadId), [threadId]);
-  return useSyncExternalStore(
-    source.subscribe,
-    source.getSnapshot,
-    source.getSnapshot,
-  );
+  return useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
 }
 export function useRuntimePlan(threadId: string, planId: string) {
   const source = useMemo(() => runtimeWork(threadId), [threadId]);
-  const getPlan = useCallback(
-    () => source.getSnapshot().plans.find((plan) => plan.id === planId),
-    [source, planId],
-  );
+  const getPlan = useCallback(() => source.getSnapshot().plans.find((plan) => plan.id === planId), [source, planId]);
   return useSyncExternalStore(source.subscribe, getPlan, getPlan);
 }
 export type WorkAttachment = {
@@ -610,9 +539,7 @@ export type WorkCommand = { threadId: string; commandId?: string } & (
 );
 /** Retains command identity after ambiguous errors. A receipt never hides a card. */
 export function useWorkCommand(version: string) {
-  const [state, setState] = useState<
-    "idle" | "sending" | "submitted" | "error"
-  >("idle");
+  const [state, setState] = useState<"idle" | "sending" | "submitted" | "error">("idle");
   const pending = useRef<{
     command: WorkCommand;
     commandId: string;
@@ -623,15 +550,11 @@ export function useWorkCommand(version: string) {
     pending.current = null;
     setState("idle");
   }, [version]);
-  const send = async (
-    command: WorkCommand,
-    onAccepted?: () => void,
-  ): Promise<boolean> => {
+  const send = async (command: WorkCommand, onAccepted?: () => void): Promise<boolean> => {
     if (pending.current?.sending || state === "submitted") return false;
     const request = pending.current ?? {
       command,
-      commandId:
-        typeof command.commandId === "string" ? command.commandId : uuid(),
+      commandId: typeof command.commandId === "string" ? command.commandId : uuid(),
       sending: false,
       onAccepted,
     };
@@ -675,20 +598,15 @@ export function messageCommand(
 ): WorkCommand {
   const payload = { text, extra };
   let messageId = uuid();
-  let mode: "queue_after_active" | "start_immediately" = active
-    ? "queue_after_active"
-    : "start_immediately";
+  let mode: "queue_after_active" | "start_immediately" = active ? "queue_after_active" : "start_immediately";
   // A reload after an ambiguous Queue/goal send must replay the same receipt.
   // This is tab-scoped metadata, like the existing composer draft, never a token.
   try {
-    const saved = record(
-      JSON.parse(window.sessionStorage.getItem(messageKey(threadId)) ?? "null"),
-    );
+    const saved = record(JSON.parse(window.sessionStorage.getItem(messageKey(threadId)) ?? "null"));
     if (
       saved.signature === JSON.stringify(payload) &&
       typeof saved.messageId === "string" &&
-      (saved.mode === "queue_after_active" ||
-        saved.mode === "start_immediately")
+      (saved.mode === "queue_after_active" || saved.mode === "start_immediately")
     ) {
       messageId = saved.messageId;
       mode = saved.mode;
@@ -718,34 +636,21 @@ const messageKey = (threadId: string) => `bot.workMessage.${threadId}`;
 function acknowledgeMessage(command: WorkCommand) {
   if (command.type !== "message.dispatch") return;
   try {
-    const saved = record(
-      JSON.parse(
-        window.sessionStorage.getItem(messageKey(command.threadId)) ?? "null",
-      ),
-    );
-    if (saved.messageId === command.messageId)
-      window.sessionStorage.removeItem(messageKey(command.threadId));
+    const saved = record(JSON.parse(window.sessionStorage.getItem(messageKey(command.threadId)) ?? "null"));
+    if (saved.messageId === command.messageId) window.sessionStorage.removeItem(messageKey(command.threadId));
   } catch {
     /* Storage is optional; a confirmed message remains confirmed. */
   }
 }
-export async function readWorkDiff(
-  threadId: string,
-  checkpoint: Checkpoint,
-  full = false,
-): Promise<string> {
-  if (checkpoint.status !== "ready" || checkpoint.turn === null)
-    throw new Error("Checkpoint files unavailable");
+export async function readWorkDiff(threadId: string, checkpoint: Checkpoint, full = false): Promise<string> {
+  if (checkpoint.status !== "ready" || checkpoint.turn === null) throw new Error("Checkpoint files unavailable");
   const toTurnCount = checkpoint.turn;
   const result = record(
-    await t3.call<unknown>(
-      full ? "orchestration.getFullThreadDiff" : "orchestration.getTurnDiff",
-      {
-        threadId,
-        toTurnCount,
-        ...(!full ? { fromTurnCount: Math.max(0, toTurnCount - 1) } : {}),
-      },
-    ),
+    await t3.call<unknown>(full ? "orchestration.getFullThreadDiff" : "orchestration.getTurnDiff", {
+      threadId,
+      toTurnCount,
+      ...(!full ? { fromTurnCount: Math.max(0, toTurnCount - 1) } : {}),
+    }),
   );
   if (typeof result.diff !== "string") throw new Error("Changes unavailable");
   return result.diff;
@@ -763,15 +668,9 @@ export async function readRollbackFiles(
       toTurnCount,
     }),
   );
-  if (typeof result.diff !== "string")
-    throw new Error("Checkpoint preview unavailable");
-  const headers = result.diff
-    .split("\n")
-    .filter((line) => line.startsWith("diff --git "));
-  const paths = Array.from(
-    result.diff.matchAll(/^diff --git a\/(.*?) b\/(.*)$/gm),
-    (match) => match[2],
-  );
+  if (typeof result.diff !== "string") throw new Error("Checkpoint preview unavailable");
+  const headers = result.diff.split("\n").filter((line) => line.startsWith("diff --git "));
+  const paths = Array.from(result.diff.matchAll(/^diff --git a\/(.*?) b\/(.*)$/gm), (match) => match[2]);
   if (headers.length !== paths.length || (result.diff.trim() && !paths.length))
     throw new Error("Checkpoint paths unavailable");
   return [...new Set(paths)];
@@ -788,9 +687,7 @@ export async function readPR(projectId: string, pr: WorkPR): Promise<WorkPR> {
     t3.call<unknown>("pullRequests.checks", reference),
   ]);
   const d = record(detail),
-    statuses = new Set(
-      rows(record(checks).checks).map((check) => text(record(check).status)),
-    );
+    statuses = new Set(rows(record(checks).checks).map((check) => text(record(check).status)));
   // Same rollup as T3 Code's checksState; no reported checks stays unknown.
   return {
     ...pr,
@@ -829,8 +726,7 @@ export function prStatus(pr: WorkPR): {
   const known = PR_STATES[pr.state.toLowerCase()];
   const [state, tone]: [string, PRTone] =
     known?.[1] === "open" && pr.draft ? ["Draft", "draft"] : (known ?? ["", "unknown"]);
-  const checks =
-    tone === "open" || tone === "draft" ? PR_CHECKS[pr.checks.toLowerCase()] ?? "" : "";
+  const checks = tone === "open" || tone === "draft" ? (PR_CHECKS[pr.checks.toLowerCase()] ?? "") : "";
   return {
     label: [`PR #${pr.number}`, state, checks].filter(Boolean).join(" · "),
     tone,

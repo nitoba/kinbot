@@ -4,10 +4,17 @@
 import { readFileSync } from "node:fs";
 import { contrast } from "../shared/avatar-color.mts";
 import { renderAvatarSvg, validateAvatar, type AvatarDefinition } from "open-bot-avatar";
-import { renderAvatarSvg as renderLegacyAvatarSvg, validateAvatar as validateLegacyAvatar } from "open-bot-avatar-legacy";
+import {
+  renderAvatarSvg as renderLegacyAvatarSvg,
+  validateAvatar as validateLegacyAvatar,
+} from "open-bot-avatar-legacy";
 
 export const OBJECT_PREFIX = "object:";
-const gallery = new Map<string, AvatarDefinition>(JSON.parse(readFileSync(new URL("./object-avatars.json", import.meta.url), "utf8")).map((definition: AvatarDefinition) => [definition.id, definition]));
+const gallery = new Map<string, AvatarDefinition>(
+  JSON.parse(readFileSync(new URL("./object-avatars.json", import.meta.url), "utf8")).map(
+    (definition: AvatarDefinition) => [definition.id, definition],
+  ),
+);
 export const OBJECT_AVATAR_IDS = [...gallery.keys()];
 
 const isObject = (shape: unknown): shape is string => typeof shape === "string" && shape.startsWith(OBJECT_PREFIX);
@@ -35,14 +42,19 @@ export function objectDefinition(bot: { shape?: unknown; avatarDefinition?: unkn
 type ObjectAvatarPatch<T> = T & { shape?: unknown; avatarDefinition?: AvatarDefinition | null };
 
 /** Stores only a validated definition, and keeps `shape` pointing at it. */
-export function objectAvatarPatch<T extends { shape?: unknown; avatarDefinition?: unknown; [key: string]: unknown }>(patch: T): ObjectAvatarPatch<T> {
+export function objectAvatarPatch<T extends { shape?: unknown; avatarDefinition?: unknown; [key: string]: unknown }>(
+  patch: T,
+): ObjectAvatarPatch<T> {
   if (patch.avatarDefinition) {
     const result = validateObject(patch.avatarDefinition);
     if (!result.ok) throw Object.assign(new Error(`Invalid avatar: ${result.errors[0]}`), { status: 400 });
-    if (gallery.has(result.value.id)) throw Object.assign(new Error("Invalid avatar: that id belongs to a built-in object"), { status: 400 });
+    if (gallery.has(result.value.id))
+      throw Object.assign(new Error("Invalid avatar: that id belongs to a built-in object"), { status: 400 });
     return { ...patch, shape: `${OBJECT_PREFIX}${result.value.id}`, avatarDefinition: result.value };
   }
-  return "shape" in patch || "avatarDefinition" in patch ? { ...patch, avatarDefinition: null } : patch as ObjectAvatarPatch<T>;
+  return "shape" in patch || "avatarDefinition" in patch
+    ? { ...patch, avatarDefinition: null }
+    : (patch as ObjectAvatarPatch<T>);
 }
 
 /** Painted eyes on an object: white or near-black, whichever contrasts more with the body. */

@@ -17,7 +17,10 @@ import { fileURLToPath } from "node:url";
 const web = fileURLToPath(new URL("../", import.meta.url));
 const digest = (bytes) => createHash("sha256").update(bytes).digest("hex");
 let temporary, app, nested, update, later, sameLazy, origin, server;
-let files, offline = false, failure, edgeTokens = 0;
+let files,
+  offline = false,
+  failure,
+  edgeTokens = 0;
 // Stand-in bytes for a Bot's avatar or badge PNG, and the small copy a push carries.
 const BOT_PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
 const EMBEDDED = "data:image/webp;base64,UklGRg==";
@@ -25,7 +28,9 @@ const seen = [];
 async function tree(directory) {
   const files = new Map();
   for (const entry of await readdir(directory, { withFileTypes: true })) {
-    if (entry.isDirectory()) for (const [name, bytes] of await tree(path.join(directory, entry.name))) files.set(entry.name + "/" + name, bytes);
+    if (entry.isDirectory())
+      for (const [name, bytes] of await tree(path.join(directory, entry.name)))
+        files.set(entry.name + "/" + name, bytes);
     else files.set(entry.name, await readFile(path.join(directory, entry.name)));
   }
   return files;
@@ -38,18 +43,38 @@ function produced(directory, files) {
 async function fixtureBuild(base, revision, lazy = revision) {
   const root = path.join(temporary, revision);
   await mkdir(root);
-  await writeFile(path.join(root, "index.html"), '<!doctype html><html><head><title>Fixture</title></head><body><div id="root">' + revision + '</div><script type="module" src="./main.js"></script></body></html>' );
+  await writeFile(
+    path.join(root, "index.html"),
+    '<!doctype html><html><head><title>Fixture</title></head><body><div id="root">' +
+      revision +
+      '</div><script type="module" src="./main.js"></script></body></html>',
+  );
   await writeFile(path.join(root, "main.js"), 'import "./style.css"; window.loadDiagram = () => import("./lazy.js");');
   await writeFile(path.join(root, "lazy.js"), 'export const diagram = "' + lazy + '";');
-  await writeFile(path.join(root, "style.css"), 'body { background: #121212; }');
+  await writeFile(path.join(root, "style.css"), "body { background: #121212; }");
   const outDir = path.join(root, "built");
-  await build({ root, configFile: false, publicDir: path.join(web, "public"), base, plugins: [pwaPrecache()], logLevel: "silent", build: { outDir } });
+  await build({
+    root,
+    configFile: false,
+    publicDir: path.join(web, "public"),
+    base,
+    plugins: [pwaPrecache()],
+    logLevel: "silent",
+    build: { outDir },
+  });
   return produced(outDir, await tree(outDir));
 }
 before(async () => {
   temporary = await mkdtemp(path.join(tmpdir(), "bot-pwa-worker-"));
   const outDir = path.join(temporary, "app");
-  await build({ root: web, configFile: path.join(web, "vite.config.ts"), envDir: false, envPrefix: [], logLevel: "silent", build: { outDir, emptyOutDir: true } });
+  await build({
+    root: web,
+    configFile: path.join(web, "vite.config.ts"),
+    envDir: false,
+    envPrefix: [],
+    logLevel: "silent",
+    build: { outDir, emptyOutDir: true },
+  });
   app = produced(outDir, await tree(outDir));
   nested = await fixtureBuild("/nested/bot/", "nested-one");
   update = await fixtureBuild("/", "updated-two");
@@ -60,21 +85,40 @@ before(async () => {
     response.setHeader("Vary", "Origin"); // Vite preview varies even same-origin static responses.
     const filename = decodeURIComponent(request.url.slice(1));
     if (failure?.url === request.url) {
-      if (failure.kind === "redirect") { response.writeHead(302, { location: "/cdn-cgi/access/login" }); response.end(); return; }
-      if (failure.kind === "missing") { response.writeHead(404); response.end("missing"); return; }
+      if (failure.kind === "redirect") {
+        response.writeHead(302, { location: "/cdn-cgi/access/login" });
+        response.end();
+        return;
+      }
+      if (failure.kind === "missing") {
+        response.writeHead(404);
+        response.end("missing");
+        return;
+      }
       if (failure.kind === "edge-script") {
-        const body = Buffer.from(files.get(filename)).toString().replace("</body>", `<script>window.__CF$cv$params={r:'${++edgeTokens}'}</script></body>`);
-        response.writeHead(200, { "content-type": "text/html" }); response.end(body); return;
+        const body = Buffer.from(files.get(filename))
+          .toString()
+          .replace("</body>", `<script>window.__CF$cv$params={r:'${++edgeTokens}'}</script></body>`);
+        response.writeHead(200, { "content-type": "text/html" });
+        response.end(body);
+        return;
       }
       if (failure.kind === "flaky") {
         failure.drops = (failure.drops ?? 0) + 1;
-        if (failure.drops <= 2) response.destroy(); else response.end(files.get(filename));
+        if (failure.drops <= 2) response.destroy();
+        else response.end(files.get(filename));
         return;
       }
-      response.setHeader("content-type", "text/html"); response.end('<title>Cloudflare Access login</title>'); return;
+      response.setHeader("content-type", "text/html");
+      response.end("<title>Cloudflare Access login</title>");
+      return;
     }
     // A Bot's notification images, as the gateway serves them.
-    if (/^\/api\/bots\/[a-z0-9-]+\/(avatar|badge)\.png(\?|$)/.test(request.url)) { response.writeHead(200, { "content-type": "image/png" }); response.end(BOT_PNG); return; }
+    if (/^\/api\/bots\/[a-z0-9-]+\/(avatar|badge)\.png(\?|$)/.test(request.url)) {
+      response.writeHead(200, { "content-type": "image/png" });
+      response.end(BOT_PNG);
+      return;
+    }
     const bytes = files?.get(filename);
     response.writeHead(bytes ? 200 : 404);
     response.end(bytes ?? "not found");
@@ -83,13 +127,16 @@ before(async () => {
   origin = `http://127.0.0.1:${server.address().port}`;
 });
 after(async () => {
-  if (server) { server.closeAllConnections(); await new Promise((resolve) => server.close(resolve)); }
+  if (server) {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
   await rm(temporary, { recursive: true, force: true });
 });
 
 function cacheStorage() {
   const stores = new Map();
-  const key = (request) => typeof request === "string" ? request : request.url ?? request.href;
+  const key = (request) => (typeof request === "string" ? request : (request.url ?? request.href));
   return {
     stores,
     async open(name) {
@@ -114,22 +161,37 @@ function cacheStorage() {
           // Cache API Query Cache matches every response Vary field against the
           // stored request, unless explicitly disabled. URL-only maps hide this.
           if (!options.ignoreVary) {
-            const vary = stored.headers.get("vary")?.split(",").map((name) => name.trim()).filter(Boolean) ?? [];
-            if (vary.some((name) => name === "*" || query.headers.get(name) !== stored.request.headers.get(name))) return undefined;
+            const vary =
+              stored.headers
+                .get("vary")
+                ?.split(",")
+                .map((name) => name.trim())
+                .filter(Boolean) ?? [];
+            if (vary.some((name) => name === "*" || query.headers.get(name) !== stored.request.headers.get(name)))
+              return undefined;
           }
           return new Response(stored.body.slice(0), { status: stored.status, headers: stored.headers });
         },
-        async keys() { return [...data.values()].map((stored) => stored.request); },
-        async delete(request) { return data.delete(key(request)); },
+        async keys() {
+          return [...data.values()].map((stored) => stored.request);
+        },
+        async delete(request) {
+          return data.delete(key(request));
+        },
       };
     },
-    async keys() { return [...stores.keys()]; },
-    async delete(name) { return stores.delete(name); },
+    async keys() {
+      return [...stores.keys()];
+    },
+    async delete(name) {
+      return stores.delete(name);
+    },
   };
 }
 function worker(build, caches = cacheStorage()) {
   const listeners = new Map();
-  let claimCalls = 0, skipCalls = 0;
+  let claimCalls = 0,
+    skipCalls = 0;
   const navigated = [];
   const opened: string[] = [];
   const shown: { title: string; options: NotificationOptions }[] = [];
@@ -138,9 +200,24 @@ function worker(build, caches = cacheStorage()) {
   const self = {
     location: new URL(build.manifest.base + "sw.js", origin),
     clients: {
-      async claim() { claimCalls++; },
-      async matchAll() { return (build.openWindows ?? []).map((url) => ({ url, visibilityState: build.visible ? "visible" : "hidden", async focus() {}, async navigate(target) { if (build.navigateFails) throw new Error("not controlled"); navigated.push(target); } })); },
-      async openWindow(target: string) { opened.push(target); return null; },
+      async claim() {
+        claimCalls++;
+      },
+      async matchAll() {
+        return (build.openWindows ?? []).map((url) => ({
+          url,
+          visibilityState: build.visible ? "visible" : "hidden",
+          async focus() {},
+          async navigate(target) {
+            if (build.navigateFails) throw new Error("not controlled");
+            navigated.push(target);
+          },
+        }));
+      },
+      async openWindow(target: string) {
+        opened.push(target);
+        return null;
+      },
     },
     registration: {
       async showNotification(title: string, options: NotificationOptions) {
@@ -150,7 +227,15 @@ function worker(build, caches = cacheStorage()) {
         const tag = options.tag ?? "";
         const kept = tray.filter((notice) => notice.tag !== tag || !tag);
         tray.splice(0, tray.length, ...kept);
-        const notice = { tag, title, body: options.body, close() { const index = tray.indexOf(notice); if (index >= 0) tray.splice(index, 1); } };
+        const notice = {
+          tag,
+          title,
+          body: options.body,
+          close() {
+            const index = tray.indexOf(notice);
+            if (index >= 0) tray.splice(index, 1);
+          },
+        };
         tray.push(notice);
       },
       async getNotifications({ tag }: { tag?: string } = {}) {
@@ -158,23 +243,62 @@ function worker(build, caches = cacheStorage()) {
         return tray.filter((notice) => !tag || notice.tag === tag);
       },
     },
-    skipWaiting() { skipCalls++; },
-    addEventListener(name, listener) { listeners.set(name, listener); },
+    skipWaiting() {
+      skipCalls++;
+    },
+    addEventListener(name, listener) {
+      listeners.set(name, listener);
+    },
   };
-  vm.runInNewContext(build.source, {
-    self, caches, URL, Request, Response, Uint8Array, crypto: webcrypto, setTimeout, AbortSignal, btoa,
-    fetch: async (request) => { if (offline) throw new TypeError("Network offline"); return fetch(request); },
-  }, { filename: "produced-sw.js" });
+  vm.runInNewContext(
+    build.source,
+    {
+      self,
+      caches,
+      URL,
+      Request,
+      Response,
+      Uint8Array,
+      crypto: webcrypto,
+      setTimeout,
+      AbortSignal,
+      btoa,
+      fetch: async (request) => {
+        if (offline) throw new TypeError("Network offline");
+        return fetch(request);
+      },
+    },
+    { filename: "produced-sw.js" },
+  );
   return {
-    caches, navigated, opened, shown, tray, get claimCalls() { return claimCalls; }, get skipCalls() { return skipCalls; },
+    caches,
+    navigated,
+    opened,
+    shown,
+    tray,
+    get claimCalls() {
+      return claimCalls;
+    },
+    get skipCalls() {
+      return skipCalls;
+    },
     async lifecycle(name) {
       const pending = [];
-      listeners.get(name)({ waitUntil(promise) { pending.push(promise); } });
+      listeners.get(name)({
+        waitUntil(promise) {
+          pending.push(promise);
+        },
+      });
       await Promise.all(pending);
     },
     async click(data: unknown) {
       const pending: Promise<unknown>[] = [];
-      listeners.get("notificationclick")({ notification: { data, close() {} }, waitUntil(promise: Promise<unknown>) { pending.push(promise); } });
+      listeners.get("notificationclick")({
+        notification: { data, close() {} },
+        waitUntil(promise: Promise<unknown>) {
+          pending.push(promise);
+        },
+      });
       await Promise.all(pending);
     },
     async push(payload: unknown) {
@@ -184,21 +308,41 @@ function worker(build, caches = cacheStorage()) {
     /** Dispatches a push and returns its waitUntil work without waiting for it. */
     pushStarted(payload: unknown) {
       const pending: Promise<unknown>[] = [];
-      listeners.get("push")({ data: { json: () => payload }, waitUntil(promise: Promise<unknown>) { pending.push(promise); } });
+      listeners.get("push")({
+        data: { json: () => payload },
+        waitUntil(promise: Promise<unknown>) {
+          pending.push(promise);
+        },
+      });
       return Promise.all(pending);
     },
-    async request(pathname: string, { method = "GET", navigate = false, headers, body }: { method?: string; navigate?: boolean; headers?: HeadersInit; body?: BodyInit | null } = {}) {
+    async request(
+      pathname: string,
+      {
+        method = "GET",
+        navigate = false,
+        headers,
+        body,
+      }: { method?: string; navigate?: boolean; headers?: HeadersInit; body?: BodyInit | null } = {},
+    ) {
       const request = new Request(new URL(pathname, origin), { method, headers, body });
       if (navigate) Object.defineProperty(request, "mode", { value: "navigate" });
       let response;
-      listeners.get("fetch")({ request, respondWith(promise) { response = promise; } });
+      listeners.get("fetch")({
+        request,
+        respondWith(promise) {
+          response = promise;
+        },
+      });
       return response;
     },
   };
 }
 function serve(build) {
   files = new Map([...build.files].map(([name, bytes]) => [build.manifest.base.slice(1) + name, bytes]));
-  seen.length = 0; offline = false; failure = undefined;
+  seen.length = 0;
+  offline = false;
+  failure = undefined;
 }
 const coreEntries = (manifest) => manifest.entries.filter((entry) => !entry.optional);
 const optionalEntries = (manifest) => manifest.entries.filter((entry) => entry.optional);
@@ -214,9 +358,18 @@ test("actual app build precaches core shell on install and caches optional asset
   const core = coreEntries(app.manifest);
   const optional = optionalEntries(app.manifest);
   assert.ok(core.length > 0 && optional.length > 0, "entries are partitioned into core and optional");
-  assert.ok(optional.some((entry) => /mermaid|diagram|flowchart/i.test(entry.url)), "real lazy diagram engine is optional");
-  assert.ok(optional.some((entry) => /pdf\.worker/.test(entry.url)), "the PDF worker is optional");
-  assert.ok(core.some((entry) => entry.url.endsWith(".woff2")), "math fonts the core CSS names install with the shell");
+  assert.ok(
+    optional.some((entry) => /mermaid|diagram|flowchart/i.test(entry.url)),
+    "real lazy diagram engine is optional",
+  );
+  assert.ok(
+    optional.some((entry) => /pdf\.worker/.test(entry.url)),
+    "the PDF worker is optional",
+  );
+  assert.ok(
+    core.some((entry) => entry.url.endsWith(".woff2")),
+    "math fonts the core CSS names install with the shell",
+  );
   const runtime = worker(app);
   await runtime.lifecycle("install");
   assert.equal(runtime.claimCalls, 0, "installation must finish before activation claims pages");
@@ -232,23 +385,34 @@ test("actual app build precaches core shell on install and caches optional asset
   assert.deepEqual(Buffer.from(await shell.arrayBuffer()), app.files.get("index.html"));
   for (const entry of core) {
     const response = await runtime.request(entry.url);
-    assert.equal(digest(Buffer.from(await response.arrayBuffer())), entry.sha256, `${entry.url} loads offline immediately`);
+    assert.equal(
+      digest(Buffer.from(await response.arrayBuffer())),
+      entry.sha256,
+      `${entry.url} loads offline immediately`,
+    );
   }
   // Optional asset loads on demand when online, then becomes available offline.
-  offline = false; seen.length = 0;
+  offline = false;
+  seen.length = 0;
   const lazyEntry = optional.find((entry) => entry.url.endsWith(".js"));
   assert.ok(lazyEntry);
   const lazyOnline = await runtime.request(lazyEntry.url);
   assert.equal(digest(Buffer.from(await lazyOnline.arrayBuffer())), lazyEntry.sha256);
   assert.equal(seen.includes(lazyEntry.url), true);
   assert.equal([...runtime.caches.stores.values()][0].size, core.length + 1);
-  offline = true; seen.length = 0;
+  offline = true;
+  seen.length = 0;
   const lazyOffline = await runtime.request(lazyEntry.url);
   assert.equal(digest(Buffer.from(await lazyOffline.arrayBuffer())), lazyEntry.sha256);
   assert.equal(seen.length, 0, "subsequent load uses the stored cache without network");
-  const total = app.manifest.entries.reduce((sum, entry) => sum + app.files.get(decodeURIComponent(entry.url.slice(1))).length, 0);
+  const total = app.manifest.entries.reduce(
+    (sum, entry) => sum + app.files.get(decodeURIComponent(entry.url.slice(1))).length,
+    0,
+  );
   const coreBytes = core.reduce((sum, entry) => sum + app.files.get(decodeURIComponent(entry.url.slice(1))).length, 0);
-  t.diagnostic(`Total assets ${app.manifest.entries.length} (${total} bytes); Core precache ${core.length} files (${coreBytes} bytes); Optional ${optional.length} files.`);
+  t.diagnostic(
+    `Total assets ${app.manifest.entries.length} (${total} bytes); Core precache ${core.length} files (${coreBytes} bytes); Optional ${optional.length} files.`,
+  );
 });
 
 test("API, T3, auth, cross-origin, unknown static and mutations never enter shell cache", async () => {
@@ -256,19 +420,35 @@ test("API, T3, auth, cross-origin, unknown static and mutations never enter shel
   const runtime = worker(app);
   await runtime.lifecycle("install");
   offline = true;
-  for (const pathname of ["/api", "/api/session", "/t3", "/t3/ws", "/cdn-cgi/access/login", "/login", "/logout", "/auth/callback", "/private.png", "https://external.invalid/assets/app.js"]) {
+  for (const pathname of [
+    "/api",
+    "/api/session",
+    "/t3",
+    "/t3/ws",
+    "/cdn-cgi/access/login",
+    "/login",
+    "/logout",
+    "/auth/callback",
+    "/private.png",
+    "https://external.invalid/assets/app.js",
+  ]) {
     assert.equal(await runtime.request(pathname), undefined, pathname);
-    if (!pathname.includes("private.png") && !pathname.includes("external")) assert.equal(await runtime.request(pathname, { navigate: true }), undefined, pathname + " navigation");
+    if (!pathname.includes("private.png") && !pathname.includes("external"))
+      assert.equal(await runtime.request(pathname, { navigate: true }), undefined, pathname + " navigation");
   }
   assert.equal(await runtime.request("/", { method: "POST", navigate: true }), undefined);
-  assert.equal(await runtime.request(coreEntries(app.manifest).find((entry) => entry.url.endsWith(".js")).url + "?private=token"), undefined);
+  assert.equal(
+    await runtime.request(coreEntries(app.manifest).find((entry) => entry.url.endsWith(".js")).url + "?private=token"),
+    undefined,
+  );
   assert.equal([...runtime.caches.stores.values()][0].size, coreEntries(app.manifest).length);
 });
 
 test("SHA-verified static JS and CSS load offline even when request Origin differs from precaching", async () => {
   serve(app);
   const runtime = worker(app);
-  await runtime.lifecycle("install"); await runtime.lifecycle("activate");
+  await runtime.lifecycle("install");
+  await runtime.lifecycle("activate");
   const cache = await runtime.caches.open((await runtime.caches.keys())[0]);
   offline = true;
   for (const suffix of [".js", ".css"]) {
@@ -284,17 +464,26 @@ test("SHA-verified static JS and CSS load offline even when request Origin diffe
   }
 });
 
-for (const kind of ["missing", "redirect", "login-html"]) test(`first install rejects ${kind} asset and leaves prior caches intact`, async () => {
-  serve(app);
-  failure = { url: kind === "login-html" ? "/index.html" : coreEntries(app.manifest).find((entry) => entry.url.endsWith(".js")).url, kind };
-  const caches = cacheStorage(); await caches.open("bot-shell-v7"); await caches.open("unrelated-app-cache");
-  const runtime = worker(app, caches);
-  await assert.rejects(runtime.lifecycle("install"));
-  assert.deepEqual(await caches.keys(), ["bot-shell-v7", "unrelated-app-cache"]);
-  assert.equal(runtime.claimCalls, 0);
-  assert.equal(runtime.skipCalls, 0);
-  assert.equal(seen.includes("/cdn-cgi/access/login"), false, "an Access redirect is never followed");
-});
+for (const kind of ["missing", "redirect", "login-html"])
+  test(`first install rejects ${kind} asset and leaves prior caches intact`, async () => {
+    serve(app);
+    failure = {
+      url:
+        kind === "login-html"
+          ? "/index.html"
+          : coreEntries(app.manifest).find((entry) => entry.url.endsWith(".js")).url,
+      kind,
+    };
+    const caches = cacheStorage();
+    await caches.open("bot-shell-v7");
+    await caches.open("unrelated-app-cache");
+    const runtime = worker(app, caches);
+    await assert.rejects(runtime.lifecycle("install"));
+    assert.deepEqual(await caches.keys(), ["bot-shell-v7", "unrelated-app-cache"]);
+    assert.equal(runtime.claimCalls, 0);
+    assert.equal(runtime.skipCalls, 0);
+    assert.equal(seen.includes("/cdn-cgi/access/login"), false, "an Access redirect is never followed");
+  });
 
 test("an edge rewriting the page per request cannot block an update", async () => {
   serve(app);
@@ -332,44 +521,60 @@ test("an interrupted install resumes without downloading verified files again", 
   assert.equal(seen.filter((url) => url !== "/").length, core.length - 1);
 });
 
-// fork: an update no longer navigates open windows; the page shows "New version · Reload" (lib/fork/appUpdate.ts).
+// An update no longer navigates open windows; the page shows "New version · Reload" (lib/kinbot/appUpdate.ts).
 test("activating an update leaves open windows alone (the page offers Reload), and a first install does too", async () => {
   serve(app);
   const caches = cacheStorage();
   const first = worker({ ...app, openWindows: [`${origin}/`] }, caches);
-  await first.lifecycle("install"); await first.lifecycle("activate");
+  await first.lifecycle("install");
+  await first.lifecycle("activate");
   assert.deepEqual(first.navigated, []);
   serve(update);
   const next = worker({ ...update, openWindows: [`${origin}/?bot=main`] }, caches);
-  await next.lifecycle("install"); await next.lifecycle("activate");
+  await next.lifecycle("install");
+  await next.lifecycle("activate");
   assert.deepEqual(next.navigated, []);
 });
 
 test("content revisions migrate only this app's caches on activation, leaving old shell usable while waiting", async () => {
   serve(app);
   const caches = cacheStorage();
-  await caches.open("bot-shell-v7"); await caches.open("unrelated-app-cache"); await caches.open("bot-shell-%2Fnested%2Fbot%2F-retained");
+  await caches.open("bot-shell-v7");
+  await caches.open("unrelated-app-cache");
+  await caches.open("bot-shell-%2Fnested%2Fbot%2F-retained");
   const old = worker(app, caches);
-  await old.lifecycle("install"); await old.lifecycle("activate");
+  await old.lifecycle("install");
+  await old.lifecycle("activate");
   const oldKey = (await caches.keys()).find((key) => key.endsWith(app.manifest.revision));
   assert.ok(oldKey);
   assert.equal((await caches.keys()).includes("bot-shell-v7"), false);
   assert.notEqual(app.manifest.revision, update.manifest.revision);
   serve(update);
   const next = worker(update, caches);
-  const changed = coreEntries(update.manifest).filter((entry) => !coreEntries(app.manifest).some((old) => old.url === entry.url && old.sha256 === entry.sha256));
+  const changed = coreEntries(update.manifest).filter(
+    (entry) => !coreEntries(app.manifest).some((old) => old.url === entry.url && old.sha256 === entry.sha256),
+  );
   failure = { url: changed.find((entry) => entry.url.endsWith(".js")).url, kind: "missing" };
   await assert.rejects(next.lifecycle("install"));
-  assert.deepEqual(Buffer.from(await (await old.request("/", { navigate: true })).arrayBuffer()), app.files.get("index.html"));
+  assert.deepEqual(
+    Buffer.from(await (await old.request("/", { navigate: true })).arrayBuffer()),
+    app.files.get("index.html"),
+  );
   failure = undefined;
   seen.length = 0;
   await next.lifecycle("install");
   assert.deepEqual(seen.filter((url) => url !== "/").sort(), changed.map((entry) => entry.url).sort());
   assert.ok((await caches.keys()).includes(oldKey), "waiting update cannot delete active old shell");
   offline = true;
-  assert.deepEqual(Buffer.from(await (await old.request("/", { navigate: true })).arrayBuffer()), app.files.get("index.html"));
+  assert.deepEqual(
+    Buffer.from(await (await old.request("/", { navigate: true })).arrayBuffer()),
+    app.files.get("index.html"),
+  );
   await next.lifecycle("activate");
-  assert.deepEqual(Buffer.from(await (await next.request("/", { navigate: true })).arrayBuffer()), update.files.get("index.html"));
+  assert.deepEqual(
+    Buffer.from(await (await next.request("/", { navigate: true })).arrayBuffer()),
+    update.files.get("index.html"),
+  );
   assert.equal((await caches.keys()).includes(oldKey), true);
   assert.ok((await caches.keys()).includes("unrelated-app-cache"));
   assert.ok((await caches.keys()).includes("bot-shell-%2Fnested%2Fbot%2F-retained"));
@@ -380,9 +585,14 @@ test("an update after a rollback retains the last active shell", async () => {
   for (const build of [app, update, app, later, app]) {
     serve(build);
     const runtime = worker(build, caches);
-    await runtime.lifecycle("install"); await runtime.lifecycle("activate");
+    await runtime.lifecycle("install");
+    await runtime.lifecycle("activate");
   }
-  assert.deepEqual(seen.filter((url) => url !== "/"), [], "the rollback reuses every entry of the last active build");
+  assert.deepEqual(
+    seen.filter((url) => url !== "/"),
+    [],
+    "the rollback reuses every entry of the last active build",
+  );
 });
 
 test("non-root base emits scoped manifest, cache and offline navigation without intercepting sibling apps", async () => {
@@ -393,8 +603,13 @@ test("non-root base emits scoped manifest, cache and offline navigation without 
   assert.ok(manifest.icons.every((icon) => icon.src.startsWith("/nested/bot/")));
   assert.ok(nested.manifest.entries.every((entry) => entry.url.startsWith("/nested/bot/")));
   const runtime = worker(nested);
-  await runtime.lifecycle("install"); await runtime.lifecycle("activate"); offline = true;
-  assert.deepEqual(Buffer.from(await (await runtime.request("/nested/bot/thread", { navigate: true })).arrayBuffer()), nested.files.get("index.html"));
+  await runtime.lifecycle("install");
+  await runtime.lifecycle("activate");
+  offline = true;
+  assert.deepEqual(
+    Buffer.from(await (await runtime.request("/nested/bot/thread", { navigate: true })).arrayBuffer()),
+    nested.files.get("index.html"),
+  );
   assert.equal(await runtime.request("/nested/bot/api/session", { navigate: true }), undefined);
   assert.equal(await runtime.request("/nested/other/", { navigate: true }), undefined);
   assert.equal(await runtime.request("/", { navigate: true }), undefined);
@@ -403,7 +618,8 @@ test("non-root base emits scoped manifest, cache and offline navigation without 
 test("unfetched optional assets fail gracefully when offline without crashing shell", async () => {
   serve(app);
   const runtime = worker(app);
-  await runtime.lifecycle("install"); await runtime.lifecycle("activate");
+  await runtime.lifecycle("install");
+  await runtime.lifecycle("activate");
   offline = true;
   const unvisited = optionalEntries(app.manifest).find((entry) => entry.url.endsWith(".js"));
   assert.ok(unvisited);
@@ -417,29 +633,42 @@ test("an update serves a lazy chunk the previous shell cached on demand, and nev
   serve(update);
   const caches = cacheStorage();
   const first = worker(update, caches);
-  await first.lifecycle("install"); await first.lifecycle("activate");
+  await first.lifecycle("install");
+  await first.lifecycle("activate");
   const lazy = optionalEntries(update.manifest).find((entry) => entry.url.endsWith(".js"));
   assert.ok(lazy);
   await (await first.request(lazy.url)).arrayBuffer();
   serve(sameLazy);
-  assert.ok(optionalEntries(sameLazy.manifest).some((entry) => entry.url === lazy.url && entry.sha256 === lazy.sha256), "the chunk is unchanged across these builds");
+  assert.ok(
+    optionalEntries(sameLazy.manifest).some((entry) => entry.url === lazy.url && entry.sha256 === lazy.sha256),
+    "the chunk is unchanged across these builds",
+  );
   const next = worker(sameLazy, caches);
-  await next.lifecycle("install"); await next.lifecycle("activate");
+  await next.lifecycle("install");
+  await next.lifecycle("activate");
   offline = true;
   const reusedChunk = await next.request(lazy.url);
-  assert.equal(digest(Buffer.from(await reusedChunk.arrayBuffer())), lazy.sha256, "first use offline after the update still loads");
+  assert.equal(
+    digest(Buffer.from(await reusedChunk.arrayBuffer())),
+    lazy.sha256,
+    "first use offline after the update still loads",
+  );
 
   // Another release's bytes stored under this build's name are refused, offline and online.
   offline = false;
   serve(later);
   const tampered = cacheStorage();
   const laterLazy = optionalEntries(later.manifest).find((entry) => entry.url.endsWith(".js"));
-  await (await tampered.open("bot-shell2-%2F-older")).put(new URL(laterLazy.url, origin).href, new Response('export const diagram = "older";'));
+  await (
+    await tampered.open("bot-shell2-%2F-older")
+  ).put(new URL(laterLazy.url, origin).href, new Response('export const diagram = "older";'));
   const third = worker(later, tampered);
-  await third.lifecycle("install"); await third.lifecycle("activate");
+  await third.lifecycle("install");
+  await third.lifecycle("activate");
   offline = true;
   await assert.rejects(third.request(laterLazy.url));
-  offline = false; seen.length = 0;
+  offline = false;
+  seen.length = 0;
   const fresh = await third.request(laterLazy.url);
   assert.equal(digest(Buffer.from(await fresh.arrayBuffer())), laterLazy.sha256);
   assert.deepEqual(seen, [laterLazy.url]);
@@ -471,19 +700,60 @@ test("a push shows the Bot's icon, badge and timestamp", async () => {
 
 test("a resolved push closes that conversation's notice and shows nothing", async () => {
   const runtime = worker(app);
-  await runtime.push({ title: "Alpha", body: "A side chat is waiting for you", tag: "waiting:alpha:side-1", url: "/?bot=alpha&thread=side-1", kind: "waiting" });
-  await runtime.push({ title: "Alpha", body: "A side chat is waiting for you", tag: "waiting:alpha:side-2", url: "/?bot=alpha&thread=side-2", kind: "waiting" });
-  assert.deepEqual(runtime.tray.map((notice) => notice.tag), ["waiting:alpha:side-1", "waiting:alpha:side-2"], "two waiting side chats stay visible");
-  await runtime.push({ title: "Alpha", body: "Answered", tag: "waiting:alpha:side-1", url: "/?bot=alpha&thread=side-1", kind: "resolved" });
+  await runtime.push({
+    title: "Alpha",
+    body: "A side chat is waiting for you",
+    tag: "waiting:alpha:side-1",
+    url: "/?bot=alpha&thread=side-1",
+    kind: "waiting",
+  });
+  await runtime.push({
+    title: "Alpha",
+    body: "A side chat is waiting for you",
+    tag: "waiting:alpha:side-2",
+    url: "/?bot=alpha&thread=side-2",
+    kind: "waiting",
+  });
+  assert.deepEqual(
+    runtime.tray.map((notice) => notice.tag),
+    ["waiting:alpha:side-1", "waiting:alpha:side-2"],
+    "two waiting side chats stay visible",
+  );
+  await runtime.push({
+    title: "Alpha",
+    body: "Answered",
+    tag: "waiting:alpha:side-1",
+    url: "/?bot=alpha&thread=side-1",
+    kind: "resolved",
+  });
   assert.equal(runtime.shown.length, 2, "nothing new is shown");
-  assert.deepEqual(runtime.tray.map((notice) => notice.tag), ["waiting:alpha:side-2"]);
+  assert.deepEqual(
+    runtime.tray.map((notice) => notice.tag),
+    ["waiting:alpha:side-2"],
+  );
 });
 
 test("resolving the last notice with no window in view leaves a quiet Answered notice, not Chromium's own", async () => {
   const runtime = worker(app);
-  await runtime.push({ title: "Alpha", body: "Waiting for you", tag: "waiting:alpha:main", url: "/?bot=alpha&thread=main", kind: "waiting" });
-  await runtime.push({ title: "Alpha", body: "Answered", tag: "waiting:alpha:main", url: "/?bot=alpha&thread=main", icon: "/api/bots/alpha/avatar.png", kind: "resolved" });
-  assert.deepEqual(runtime.tray.map((notice) => [notice.tag, notice.title]), [["waiting:alpha:main", "Alpha"]]);
+  await runtime.push({
+    title: "Alpha",
+    body: "Waiting for you",
+    tag: "waiting:alpha:main",
+    url: "/?bot=alpha&thread=main",
+    kind: "waiting",
+  });
+  await runtime.push({
+    title: "Alpha",
+    body: "Answered",
+    tag: "waiting:alpha:main",
+    url: "/?bot=alpha&thread=main",
+    icon: "/api/bots/alpha/avatar.png",
+    kind: "resolved",
+  });
+  assert.deepEqual(
+    runtime.tray.map((notice) => [notice.tag, notice.title]),
+    [["waiting:alpha:main", "Alpha"]],
+  );
   const quiet = runtime.shown.at(-1)!;
   assert.equal(quiet.options.body, "Answered");
   assert.equal(quiet.options.silent, true);
@@ -492,30 +762,86 @@ test("resolving the last notice with no window in view leaves a quiet Answered n
 
 test("a resolution that arrives while its waiting notice is still loading closes it afterwards", async () => {
   const runtime = worker({ ...app, showDelay: 30 });
-  const waiting = runtime.pushStarted({ title: "Alpha", body: "Waiting for you", tag: "waiting:alpha:side-1", url: "/", icon: "/api/bots/alpha/avatar.png", kind: "waiting" });
-  const resolved = runtime.pushStarted({ title: "Alpha", body: "Answered", tag: "waiting:alpha:side-1", url: "/", kind: "resolved" });
+  const waiting = runtime.pushStarted({
+    title: "Alpha",
+    body: "Waiting for you",
+    tag: "waiting:alpha:side-1",
+    url: "/",
+    icon: "/api/bots/alpha/avatar.png",
+    kind: "waiting",
+  });
+  const resolved = runtime.pushStarted({
+    title: "Alpha",
+    body: "Answered",
+    tag: "waiting:alpha:side-1",
+    url: "/",
+    kind: "resolved",
+  });
   await Promise.all([waiting, resolved]);
   // Out of order, the waiting notice would land last and stay; in turn, the answer has the last word.
-  assert.deepEqual(runtime.tray.map((notice) => [notice.tag, notice.body]), [["waiting:alpha:side-1", "Answered"]]);
+  assert.deepEqual(
+    runtime.tray.map((notice) => [notice.tag, notice.body]),
+    [["waiting:alpha:side-1", "Answered"]],
+  );
 });
 
 test("two resolutions at once leave one Answered notice, not one each", async () => {
   const runtime = worker({ ...app, trayDelay: 5, showDelay: 20 });
-  await runtime.push({ title: "Alpha", body: "Waiting for you", tag: "waiting:alpha:side-1", url: "/", kind: "waiting" });
-  await runtime.push({ title: "Alpha", body: "Waiting for you", tag: "waiting:alpha:side-2", url: "/", kind: "waiting" });
+  await runtime.push({
+    title: "Alpha",
+    body: "Waiting for you",
+    tag: "waiting:alpha:side-1",
+    url: "/",
+    kind: "waiting",
+  });
+  await runtime.push({
+    title: "Alpha",
+    body: "Waiting for you",
+    tag: "waiting:alpha:side-2",
+    url: "/",
+    kind: "waiting",
+  });
   await Promise.all([
     runtime.pushStarted({ title: "Alpha", body: "Answered", tag: "waiting:alpha:side-1", url: "/", kind: "resolved" }),
     runtime.pushStarted({ title: "Alpha", body: "Answered", tag: "waiting:alpha:side-2", url: "/", kind: "resolved" }),
   ]);
-  assert.deepEqual(runtime.tray.map((notice) => notice.body), ["Answered"]);
+  assert.deepEqual(
+    runtime.tray.map((notice) => notice.body),
+    ["Answered"],
+  );
 });
 
 test("Firefox's resolution always leaves a quiet notice, so it never spends push quota", async () => {
   const runtime = worker(app);
-  await runtime.push({ title: "Alpha", body: "Waiting for you", tag: "waiting:alpha:side-1", url: "/", kind: "waiting" });
-  await runtime.push({ title: "Alpha", body: "Waiting for you", tag: "waiting:alpha:side-2", url: "/", kind: "waiting" });
-  await runtime.push({ title: "Alpha", body: "Answered", tag: "waiting:alpha:side-1", url: "/", kind: "resolved", show: true });
-  assert.deepEqual(runtime.tray.map((notice) => [notice.tag, notice.title]), [["waiting:alpha:side-2", "Alpha"], ["waiting:alpha:side-1", "Alpha"]]);
+  await runtime.push({
+    title: "Alpha",
+    body: "Waiting for you",
+    tag: "waiting:alpha:side-1",
+    url: "/",
+    kind: "waiting",
+  });
+  await runtime.push({
+    title: "Alpha",
+    body: "Waiting for you",
+    tag: "waiting:alpha:side-2",
+    url: "/",
+    kind: "waiting",
+  });
+  await runtime.push({
+    title: "Alpha",
+    body: "Answered",
+    tag: "waiting:alpha:side-1",
+    url: "/",
+    kind: "resolved",
+    show: true,
+  });
+  assert.deepEqual(
+    runtime.tray.map((notice) => [notice.tag, notice.title]),
+    [
+      ["waiting:alpha:side-2", "Alpha"],
+      ["waiting:alpha:side-1", "Alpha"],
+    ],
+  );
   assert.equal(runtime.shown.at(-1)!.options.body, "Answered");
   assert.equal(runtime.shown.at(-1)!.options.silent, true);
 });
@@ -531,7 +857,17 @@ test("resolving the last notice while a window is in view just closes it", async
 test("offline with nothing cached, the push's own small copies show the Bot", async () => {
   const runtime = worker(app);
   offline = true;
-  const notice = await runtime.push({ title: "Alpha", body: "Finished", tag: "alpha", url: "/", icon: "/api/bots/alpha/avatar.png?v=one", badge: "/api/bots/alpha/badge.png?v=one", iconData: EMBEDDED, badgeData: "data:image/png;base64,iVBORw==", kind: "finished" });
+  const notice = await runtime.push({
+    title: "Alpha",
+    body: "Finished",
+    tag: "alpha",
+    url: "/",
+    icon: "/api/bots/alpha/avatar.png?v=one",
+    badge: "/api/bots/alpha/badge.png?v=one",
+    iconData: EMBEDDED,
+    badgeData: "data:image/png;base64,iVBORw==",
+    kind: "finished",
+  });
   offline = false;
   assert.equal(notice!.options.icon, EMBEDDED);
   assert.equal(notice!.options.badge, "data:image/png;base64,iVBORw==");
@@ -539,27 +875,75 @@ test("offline with nothing cached, the push's own small copies show the Bot", as
 
 test("once fetched, a Bot's icon shows offline at full size, and a new look replaces the old one", async () => {
   const runtime = worker(app);
-  await runtime.push({ title: "Alpha", body: "Finished", tag: "alpha", url: "/", icon: "/api/bots/alpha/avatar.png?v=one", iconData: EMBEDDED, kind: "finished" });
+  await runtime.push({
+    title: "Alpha",
+    body: "Finished",
+    tag: "alpha",
+    url: "/",
+    icon: "/api/bots/alpha/avatar.png?v=one",
+    iconData: EMBEDDED,
+    kind: "finished",
+  });
   offline = true;
-  const cached = await runtime.push({ title: "Alpha", body: "Finished", tag: "alpha", url: "/", icon: "/api/bots/alpha/avatar.png?v=one", iconData: EMBEDDED, kind: "finished" });
+  const cached = await runtime.push({
+    title: "Alpha",
+    body: "Finished",
+    tag: "alpha",
+    url: "/",
+    icon: "/api/bots/alpha/avatar.png?v=one",
+    iconData: EMBEDDED,
+    kind: "finished",
+  });
   offline = false;
   assert.equal(cached!.options.icon, `data:image/png;base64,${BOT_PNG.toString("base64")}`);
-  await runtime.push({ title: "Alpha", body: "Finished", tag: "alpha", url: "/", icon: "/api/bots/alpha/avatar.png?v=two", kind: "finished" });
+  await runtime.push({
+    title: "Alpha",
+    body: "Finished",
+    tag: "alpha",
+    url: "/",
+    icon: "/api/bots/alpha/avatar.png?v=two",
+    kind: "finished",
+  });
   const icons = [...runtime.caches.stores.entries()].find(([name]) => name.startsWith("bot-icons-"))![1];
-  assert.deepEqual([...icons.keys()].map((url) => new URL(url).search), ["?v=two"]);
+  assert.deepEqual(
+    [...icons.keys()].map((url) => new URL(url).search),
+    ["?v=two"],
+  );
 });
 
 test("a cache that can't be opened still shows the fetched image", async () => {
   const broken = cacheStorage();
-  const runtime = worker(app, { ...broken, async open(name) { if (name.startsWith("bot-icons-")) throw new Error("quota"); return broken.open(name); } });
-  const notice = await runtime.push({ title: "Alpha", body: "Finished", tag: "alpha", url: "/", icon: "/api/bots/alpha/avatar.png?v=one", iconData: EMBEDDED, kind: "finished" });
+  const runtime = worker(app, {
+    ...broken,
+    async open(name) {
+      if (name.startsWith("bot-icons-")) throw new Error("quota");
+      return broken.open(name);
+    },
+  });
+  const notice = await runtime.push({
+    title: "Alpha",
+    body: "Finished",
+    tag: "alpha",
+    url: "/",
+    icon: "/api/bots/alpha/avatar.png?v=one",
+    iconData: EMBEDDED,
+    kind: "finished",
+  });
   assert.equal(notice!.options.icon, `data:image/png;base64,${BOT_PNG.toString("base64")}`);
 });
 
 test("a sign-in page instead of the image falls back to the push's own copy, and is not kept", async () => {
   const runtime = worker(app);
   failure = { url: "/api/bots/alpha/avatar.png?v=signed-out", kind: "login-html" };
-  const notice = await runtime.push({ title: "Alpha", body: "Finished", tag: "alpha", url: "/", icon: "/api/bots/alpha/avatar.png?v=signed-out", iconData: EMBEDDED, kind: "finished" });
+  const notice = await runtime.push({
+    title: "Alpha",
+    body: "Finished",
+    tag: "alpha",
+    url: "/",
+    icon: "/api/bots/alpha/avatar.png?v=signed-out",
+    iconData: EMBEDDED,
+    kind: "finished",
+  });
   failure = undefined;
   assert.equal(notice!.options.icon, EMBEDDED);
   const icons = [...runtime.caches.stores.entries()].find(([name]) => name.startsWith("bot-icons-"))?.[1];
@@ -632,7 +1016,9 @@ test("a share target POST is stored for the app and opens it on ?share=<id>", as
   form.set("url", "https://example.com/page");
   form.append("files", new File(["hello"], "note.txt", { type: "text/plain" }));
   form.append("files", new File(["hidden"], "../outside.txt", { type: "text/plain" }));
-  const { location, id } = shareIdOf(await runtime.request("/share-target", { method: "POST", body: form, navigate: true }));
+  const { location, id } = shareIdOf(
+    await runtime.request("/share-target", { method: "POST", body: form, navigate: true }),
+  );
   assert.equal(location.pathname, "/");
   const read = await readShare(runtime.caches, shareBase(location.href), id);
   assert.equal(read.state, "ready");
@@ -650,7 +1036,9 @@ test("a share target POST is stored for the app and opens it on ?share=<id>", as
 test("a GET fallback and too many files still reach the app, the extra one flagged", async () => {
   serve(app);
   const runtime = worker(app);
-  const query = shareIdOf(await runtime.request("/share-target?text=Hello%20there&url=https%3A%2F%2Fexample.com", { navigate: true }));
+  const query = shareIdOf(
+    await runtime.request("/share-target?text=Hello%20there&url=https%3A%2F%2Fexample.com", { navigate: true }),
+  );
   const queryShare = await readShare(runtime.caches, shareBase(query.location.href), query.id);
   assert.equal(queryShare.state, "ready");
   assert.equal(queryShare.payload.text, "Hello there");
@@ -658,14 +1046,26 @@ test("a GET fallback and too many files still reach the app, the extra one flagg
 
   const form = new FormData();
   form.set("text", "A dozen files");
-  for (let index = 0; index < 11; index++) form.append("files", new File(["bytes"], `row-${index}.txt`, { type: "text/plain" }));
+  for (let index = 0; index < 11; index++)
+    form.append("files", new File(["bytes"], `row-${index}.txt`, { type: "text/plain" }));
   const many = shareIdOf(await runtime.request("/share-target", { method: "POST", body: form, navigate: true }));
   const manyShare = await readShare(runtime.caches, shareBase(many.location.href), many.id);
   assert.equal(manyShare.state, "ready");
   assert.equal(manyShare.payload.files.length, 11);
-  assert.ok(manyShare.payload.files.slice(0, 10).every((file) => file.stored), "ten files come through");
-  assert.deepEqual(manyShare.payload.files[10], { name: "row-10.txt", mimeType: "text/plain", size: 5, stored: false, reason: "too-many" }, "the row says why it stays behind");
-  assert.equal((await readShare(runtime.caches, shareBase(query.location.href), query.id)).state, "unavailable", "only the newest handoff is kept");
+  assert.ok(
+    manyShare.payload.files.slice(0, 10).every((file) => file.stored),
+    "ten files come through",
+  );
+  assert.deepEqual(
+    manyShare.payload.files[10],
+    { name: "row-10.txt", mimeType: "text/plain", size: 5, stored: false, reason: "too-many" },
+    "the row says why it stays behind",
+  );
+  assert.equal(
+    (await readShare(runtime.caches, shareBase(query.location.href), query.id)).state,
+    "unavailable",
+    "only the newest handoff is kept",
+  );
 });
 
 test("an empty share opens the app without a payload, and an unreadable body is still a clean start", async () => {
@@ -674,7 +1074,12 @@ test("an empty share opens the app without a payload, and an unreadable body is 
   const empty = await runtime.request("/share-target?other=1", { navigate: true });
   assert.equal(empty.status, 303);
   assert.equal(empty.headers.get("location"), `${origin}/`);
-  const broken = await runtime.request("/share-target", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=nope" }, body: "not a form", navigate: true });
+  const broken = await runtime.request("/share-target", {
+    method: "POST",
+    headers: { "content-type": "multipart/form-data; boundary=nope" },
+    body: "not a form",
+    navigate: true,
+  });
   assert.equal(broken.status, 303);
   assert.equal(broken.headers.get("location"), `${origin}/`);
 });
@@ -684,7 +1089,9 @@ test("a nested app scope stores a share under its own base", async () => {
   const runtime = worker(nested);
   const form = new FormData();
   form.set("text", "Nested");
-  const { location, id } = shareIdOf(await runtime.request("/nested/bot/share-target", { method: "POST", body: form, navigate: true }));
+  const { location, id } = shareIdOf(
+    await runtime.request("/nested/bot/share-target", { method: "POST", body: form, navigate: true }),
+  );
   assert.equal(location.pathname, "/nested/bot/");
   const read = await readShare(runtime.caches, shareBase(location.href), id);
   assert.equal(read.state, "ready");

@@ -4,7 +4,15 @@ import { openProjects } from "../store";
 import { ensureBoard, useBoard, type Kind } from "../lib/projects";
 import "./projects.css";
 
-export const KIND_ICON: Record<Kind, typeof Box> = { project: FolderKanban, task: CircleDot, machine: Server, service: Box, repo: FolderGit2, note: FileText, link: Link2 };
+export const KIND_ICON: Record<Kind, typeof Box> = {
+  project: FolderKanban,
+  task: CircleDot,
+  machine: Server,
+  service: Box,
+  repo: FolderGit2,
+  note: FileText,
+  link: Link2,
+};
 
 // ---------- item links in chat ----------
 

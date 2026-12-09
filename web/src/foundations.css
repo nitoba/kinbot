@@ -1,0 +1,2426 @@
+/* Kinbot's visual foundations (docs/design/DESIGN.md, Guide · Foundations in the .pen file).
+ * Imported after index.css and kinbot.css, so it overrides Kinbot's tokens without editing them.
+ * Keep Kinbot's variable names: every existing component reads them. New roles are added beside. */
+
+@import "@fontsource-variable/geist/wght.css";
+@import "@fontsource-variable/geist-mono/wght.css";
+@import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "@fontsource-variable/inter/wght.css"; /* Settings › Appearance › Shape and type › Font (#118) */
+@import "./themes.css"; /* the theme engine: gallery, editor, import and export, and the look switches */
+@import "./motion.css"; /* interaction feel and motion, written once */
+@import "./conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
+@import "./tools.css"; /* the work log's tool call rows: they open, group, wrap on a phone */
+@import "./what-i-did.css"; /* "What I did": the evidence block under a turn (issue #64) */
+@import "./sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
+@import "./logo.css"; /* the logo: porcelain body by theme, the bulb's states */
+@import "./inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */
+@import "./lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
+@import "./controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
+@import "./screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
+@import "./settings.css"; /* issue #92 front 4: the designed Settings pages */
+@import "./browser.css"; /* the Browser view: T3's browser, streamed, in four places (#119) */
+@import "./spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
+@import "./router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
+@import "./memory.css"; /* the Memory tab's search (issue #112) */
+@import "./access.css"; /* Details › Access, masked secrets and the isolation criteria (issue #67) */
+@import "./context.css"; /* the context meter (issue #65) */
+@import "./signin.css"; /* signing in to an app from the phone (issue #72) */
+@import "./helper-bots.css"; /* bots making helper bots: the setting and the Needs you card (#169) */
+@import "./memory-review.css"; /* what a bot knows about you: the page, the toast and the chat chips (issue #66) */
+@import "./onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
+@import "./voice.css"; /* voice: Listen under a reply, the dictation bar, Settings › Voice (issue #75) */
+@import "./skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
+
+/* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
+/* Kinbot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first
+ * value it sees. Override them in the theme layer instead, so every font-sans/font-mono use follows. */
+@layer theme {
+  :root,
+  :host {
+    --font-sans: "Geist Variable", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --font-mono: "Geist Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+}
+
+/* ---- Role tokens. Derived from each palette's own variables, so all 8 palettes keep working. ---- */
+:root {
+  /* Neutrals in the 12-step pattern, mixed from the palette's text and canvas. */
+  --surface-raised: var(--bg-elevated);
+  --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
+  --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
+  --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
+  --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
+  /* 3:1 on a light canvas (docs/design, reading contrast, #118); the dark block keeps 42%. */
+  --text-placeholder: color-mix(in srgb, var(--fg) 52%, transparent);
+  --focus: #0063d1;
+
+  /* Status: "needs you" is amber, never the bot colour, so it reads the same on every bot. */
+  --warn: #e08a00;
+  --warn-bg: color-mix(in srgb, #ffb020 14%, transparent);
+  --warn-text: #9a5b00;
+  --on-warn: #1a1000;
+  --danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
+  --danger-text: #c21a2e;
+  --success-bg: color-mix(in srgb, var(--success) 12%, transparent);
+  --success-text: #007442;
+
+  --on-bot: #0b0d10;
+
+  /* Motion: one easing for most things (Guide · Foundations). */
+  --ease-kin: cubic-bezier(0.2, 0.8, 0.2, 1);
+
+  /* Shimmer: the sweep's base and highlight for skeletons. */
+  --shimmer-base: var(--fill-1);
+  --shimmer-hl: var(--fill-2);
+}
+
+.dark {
+  --focus: #5ca8ff;
+  --warn: #ffb020;
+  --warn-bg: color-mix(in srgb, #ffb020 13%, transparent);
+  --warn-text: #ffc757;
+  --danger-text: #ff7a86;
+  --success-text: #3be39a;
+  --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
+  --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
+}
+
+/* The bot colour. A bot surface sets --bot-fill (and --bot-ink for text) inline; see lib/kinbot/botTokens.ts.
+ * A custom property resolves where it is declared, so tokens declared on :root alone would stay the accent
+ * inside every surface: each surface derives its own. */
+:root,
+[style*="--bot-fill"] {
+  --bot: var(--bot-fill, var(--accent));
+  --bot-text: var(--bot-ink, var(--bot));
+  --bot-bg: color-mix(in srgb, var(--bot) 11%, transparent);
+  --bot-ring: color-mix(in srgb, var(--bot) 32%, transparent);
+}
+
+.dark,
+.dark [style*="--bot-fill"] {
+  --bot-bg: color-mix(in srgb, var(--bot) 13%, transparent);
+  --bot-ring: color-mix(in srgb, var(--bot) 36%, transparent);
+}
+
+/* Kinbot's @theme is `inline`, so .font-sans/.font-mono carry the old stacks as literals: point them back. */
+@layer utilities {
+  .font-sans {
+    font-family: var(--font-sans);
+  }
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+/* Names and titles in the display face. Opt in with the class; Kinbot's markup stays as it is.
+ * The face comes from theme.css's utility: the inline theme defines no --font-display variable. */
+.font-display {
+  letter-spacing: -0.01em;
+}
+
+/* Numbers that line up in tables, timers and counts. */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Shimmer: the one loading look (tw-shimmer). Spinners are not used. ---- */
+/* A muted line of text with a sweep, for live work ("Reading nginx logs…"). */
+.kin-shimmer-text {
+  color: var(--text-subtle);
+}
+/* A placeholder block in the final layout; group several in .shimmer-container to sync the sweep. */
+.kin-skeleton {
+  display: block;
+  border-radius: var(--radius-sm);
+  background-color: var(--shimmer-base);
+  --shimmer-color: var(--shimmer-hl);
+}
+
+/* ---- Sidebar (delivery 3): the rail's width animation and the hover card's entrance are in motion.css. ---- */
+
+/* ---- Chat switcher (delivery 2): the phone's bottom sheet of a bot's chats. ---- */
+/* On the phone the title opens the chats, so the conversation details get their own round button in the header. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .chat-header:has(.chat-title[aria-haspopup]) [title="Show details"] {
+    display: grid;
+    width: 42px;
+    height: 42px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+  }
+  .chat-header:has(.chat-title[aria-haspopup]) .chat-title {
+    max-width: calc(100% - 165px);
+  }
+}
+@keyframes kin-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+@keyframes kin-sheet-fade {
+  from {
+    opacity: 0;
+  }
+}
+.kin-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: var(--overlay);
+}
+.kin-sheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 560px;
+  /* Never taller than the screen below the status bar, and never over the home indicator. */
+  max-height: calc(100dvh - max(44px, env(safe-area-inset-top)));
+  /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
+  min-height: min(640px, 76dvh);
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 28px 28px 0 0;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+  outline: none;
+}
+.kin-sheet-head {
+  flex: none;
+  /* A finger drags the heading; the list below keeps its own scroll. */
+  touch-action: none;
+  user-select: none;
+}
+.kin-sheet-grabber {
+  display: block;
+  width: 38px;
+  height: 5px;
+  margin: 10px auto 10px;
+  border-radius: 3px;
+  background: var(--fill-2);
+}
+.kin-sheet-list {
+  overscroll-behavior: contain;
+}
+/* Touch targets are 44 px (docs/design/DESIGN.md). */
+.kin-sheet .kin-chat-item {
+  min-height: 62px;
+  gap: 12px;
+  padding: 8px 10px;
+  align-items: center;
+  border-radius: 14px;
+}
+.kin-sheet .kin-chat-icon {
+  width: 40px;
+  height: 40px;
+  margin-top: 0;
+  border-radius: 12px;
+}
+/* The tile of a chat that isn't open is a step darker than the sheet, as on the boards. */
+.kin-sheet .kin-chat-icon:not(.bg-bot-bg) {
+  background: var(--fill-2);
+}
+.kin-sheet .kin-chat-title {
+  font-size: 15px;
+  line-height: 20px;
+}
+.kin-sheet .kin-chat-time {
+  font-size: 12px;
+}
+.kin-sheet .kin-chat-preview {
+  font-size: 13px;
+  line-height: 18px;
+}
+/* A group's header: its name at the left and, on a long list or with "Needs you", its count at the right. */
+.kin-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 8px 6px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 600;
+}
+.kin-group-head[data-needs] {
+  color: var(--warn-text);
+}
+.kin-sheet-invite {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+  margin-top: 12px;
+  padding: 22px 18px;
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+}
+.kin-sheet-invite-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+.kin-sheet button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* The search box lights in the bot's colour while you type in it. */
+.kin-sheet-search:focus-within {
+  box-shadow: 0 0 0 3px var(--bot-ring);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-sheet-backdrop {
+    animation: kin-sheet-fade 160ms var(--ease-kin);
+  }
+  .kin-sheet {
+    animation: kin-sheet-up 240ms var(--ease-kin);
+    transition: transform 180ms var(--ease-kin);
+  }
+  .kin-sheet[data-dragging] {
+    transition: none;
+  }
+  .kin-sheet-search {
+    transition:
+      border-color 140ms var(--ease-kin),
+      box-shadow 140ms var(--ease-kin);
+  }
+}
+
+/* ---- Chat switcher, the phone's sheet (front 5 of the design audit): bot faces, swipe, lifted menu, Undo. ---- */
+/* The row of bot faces ("Switching bot"): the one on view sits on a tile with its name; the rest are faces. */
+.kin-bot-strip {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 2px 16px 14px;
+  /* Sideways scrolls the faces; a drag down the sheet starts on the grabber, not here. */
+  touch-action: pan-x;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.kin-bot-tile {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 52px;
+  min-height: 52px;
+  padding: 6px 6px;
+  border-radius: 16px;
+}
+.kin-bot-tile[data-here] {
+  min-width: 64px;
+  min-height: 68px;
+}
+.kin-bot-tile:not([data-here]):hover {
+  background: var(--bg-hover);
+}
+.kin-bot-name {
+  display: none;
+  max-width: 64px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 14px;
+}
+.kin-bot-tile[data-here] .kin-bot-name {
+  display: block;
+}
+/* Renaming a chat brings the keyboard up: the faces step aside so the search and "New" stay in view (frame y2dtcJ). */
+.kin-sheet:has(.kin-chat-renaming) .kin-bot-strip {
+  display: none;
+}
+.kin-sheet:has(.kin-chat-renaming) {
+  min-height: calc(100dvh - max(44px, env(safe-area-inset-top)));
+}
+.kin-sheet-find .kin-sheet-search {
+  box-shadow: none;
+}
+.kin-sheet-find .kin-sheet-search:focus-within {
+  box-shadow: 0 0 0 3px var(--bot-ring);
+}
+/* The bot's colour reaches the sheet's "New" button when another bot is on view. */
+.kin-sheet-find button[class*="bg-bot"] {
+  min-width: 83px;
+}
+/* The rename field keeps the row's icon and last words and takes the bot's ring (frame y2dtcJ). */
+.kin-rename-input {
+  min-height: 32px;
+  margin: -4px 0;
+  padding: 0 8px;
+  border-radius: 10px;
+  box-shadow:
+    0 0 0 2px var(--bot),
+    0 0 0 5px var(--bot-ring);
+  font-size: 15px;
+  line-height: 20px;
+}
+/* Archived sits at the bottom of the sheet, above the home indicator, whatever the list does. */
+.kin-sheet-archived {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 0 28px 0 24px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 14px;
+}
+.kin-sheet-archived:hover {
+  background: var(--bg-hover);
+}
+/* Swipe to archive (frame Icvcj): the face of the row slides left over Pin, Rename and Archive. */
+.kin-swipe {
+  --swipe-blue: #58a6ff;
+  --swipe-blue-ink: #06121f;
+  --swipe-warn-ink: #2a1c00;
+}
+.kin-swipe-face {
+  /* A finger moving up or down scrolls the list; sideways is the row's. */
+  touch-action: pan-y;
+  background: var(--surface-raised);
+  border-radius: 14px;
+}
+.kin-swipe-actions button {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.kin-swipe-actions [data-action="pin"] {
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.kin-swipe-actions [data-action="rename"] {
+  background: var(--swipe-blue);
+  color: var(--swipe-blue-ink);
+}
+.kin-swipe-actions [data-action="archive"] {
+  background: var(--warn);
+  color: var(--swipe-warn-ink);
+}
+/* A shut row's actions are out of sight, and out of Tab's reach. */
+.kin-swipe:not([data-open], [data-dragging]) .kin-swipe-actions {
+  visibility: hidden;
+}
+/* The long-press menu (frame J41DrP): the sheet dims, the pressed row is lifted under the faces, the menu opens below.
+   Its layer has its own class: .kin-lift is the Home cards' hover lift (lists.css), and fixing it would cover the page (#184). */
+.kin-lift-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+}
+.kin-lift-scrim {
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 0.55);
+}
+.kin-lift-row {
+  position: fixed;
+  z-index: 56;
+  align-items: center;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+}
+.kin-lift-layer .app-menu {
+  min-width: 250px;
+  padding: 6px;
+  border-radius: 16px;
+}
+.kin-lift-layer .app-menu-item {
+  height: 46px;
+  gap: 14px;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.kin-lift-layer .app-menu-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-lift-layer .app-menu-item > span:first-child {
+  width: 20px;
+}
+/* The Undo toast (frame hyeWA) floats over the foot of the sheet. */
+.kin-sheet-toast-slot {
+  position: absolute;
+  right: 16px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  left: 16px;
+  z-index: 3;
+  pointer-events: none;
+}
+.kin-sheet-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 0 14px 0 16px;
+  border-radius: 14px;
+  background: var(--pill);
+  color: var(--pill-fg);
+  box-shadow: var(--shadow-pop);
+  font-size: 14px;
+  pointer-events: auto;
+}
+.kin-sheet-toast > svg:first-child {
+  color: inherit;
+  opacity: 0.7;
+}
+.kin-sheet-toast-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin: 0 -6px 0 0;
+  padding: 0 6px;
+  font-weight: 700;
+}
+.kin-undo-ring circle {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  opacity: 0.85;
+}
+@keyframes kin-undo-run {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+.kin-sheet:has(.kin-sheet-toast) .kin-sheet-list {
+  padding-bottom: 72px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-swipe-face {
+    transition: transform 200ms var(--ease-kin);
+  }
+  .kin-swipe[data-dragging] .kin-swipe-face {
+    transition: none;
+  }
+  .kin-bot-tile {
+    transition:
+      background-color 160ms var(--ease-kin),
+      transform 120ms var(--ease-kin);
+  }
+  .kin-bot-tile:active {
+    transform: scale(0.94);
+  }
+  .kin-sheet-find button[class*="bg-bot"],
+  .kin-sheet-search {
+    transition:
+      background-color 200ms var(--ease-kin),
+      border-color 140ms var(--ease-kin),
+      box-shadow 140ms var(--ease-kin);
+  }
+  .kin-sheet-archived {
+    transition: background-color 140ms var(--ease-kin);
+  }
+  .kin-lift-scrim {
+    animation: kin-sheet-fade 160ms var(--ease-kin);
+  }
+  .kin-lift-row {
+    animation: kin-pop-in 180ms var(--ease-kin);
+  }
+  .kin-undo-ring circle {
+    animation-name: kin-undo-run;
+    animation-timing-function: linear;
+    animation-fill-mode: forwards;
+  }
+}
+
+/* ---- All chats (delivery 5) ---- */
+/* The words a search matched: amber, like Needs you's status, readable on both themes. */
+.kin-mark {
+  padding: 0 2px;
+  border-radius: 3px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-weight: 600;
+}
+/* A row that just came back from Archived or moved: lit in the bot's colour while the page marks it (1.5 s). */
+.kin-flash {
+  background-color: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot-ring);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-all-row {
+    transition: background-color 150ms var(--ease-kin);
+  }
+}
+
+/* ---- Rooms with discussions (delivery 6): the room as three columns (docs/design: frames 03 · Room). ---- */
+.kin-room-workspace {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+}
+.kin-room-channel {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+}
+.kin-room-panel,
+.kin-disc-panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg-chat);
+}
+.kin-room-panel {
+  width: 288px;
+  border-right: 1px solid var(--border);
+}
+.kin-disc-panel {
+  width: 380px;
+  border-left: 1px solid var(--border);
+}
+.kin-room-scrim,
+.kin-room-panel-toggle {
+  display: none;
+}
+/* Beside the channel only where it keeps room to read: 264 sidebar + 288 + 380 leaves the 500 px of the frames at 1440. */
+@media (max-width: 1379px) {
+  .kin-disc-panel {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 30;
+    box-shadow: var(--shadow-pop);
+  }
+}
+@media (max-width: 999px) {
+  .kin-room-panel {
+    position: absolute;
+    inset: 0 auto 0 0;
+    z-index: 30;
+    display: none;
+    box-shadow: var(--shadow-pop);
+  }
+  .kin-room-workspace[data-panel-open] .kin-room-panel {
+    display: flex;
+  }
+  .kin-room-workspace[data-panel-open] .kin-room-scrim {
+    position: absolute;
+    inset: 0;
+    z-index: 29;
+    display: block;
+    background: var(--overlay);
+  }
+  .kin-room-panel-toggle {
+    display: grid;
+  }
+}
+/* A phone: a discussion opens over the whole channel. */
+@media (max-width: 760px) {
+  .kin-disc-panel,
+  .kin-room-panel {
+    width: 100%;
+    max-width: none;
+  }
+}
+
+/* A discussion's card under the reply it hangs from (the channel). */
+/* Every discussion card starts where a message's text does: past the 32px avatar and the 10px gap of a room row. */
+.kin-disc-cards {
+  margin-left: 42px;
+}
+.kin-disc-card {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  text-align: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-disc-card {
+    transition: background-color 150ms var(--ease-kin);
+  }
+}
+.kin-disc-card:hover {
+  background: var(--bg-hover);
+}
+.kin-disc-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-disc-card-open {
+  border-color: var(--border-strong);
+  background: var(--fill-2);
+}
+.kin-disc-card-needs {
+  border-color: var(--warn);
+  background: var(--warn-bg);
+}
+
+/* The strip on top of the composer: who is at work. */
+.kin-room-activity {
+  display: flex;
+  flex-direction: column;
+  min-height: 33px;
+  justify-content: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Settings page (delivery 8). Kinbot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules
+   the modal gave `.settings-row` and the model picker are given again here, scoped to the page. */
+.kin-settings .settings-row {
+  column-gap: 16px;
+  row-gap: 8px;
+  padding-inline: 16px;
+}
+.kin-settings .settings-row > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.kin-settings .settings-row > :first-child {
+  overflow-wrap: anywhere;
+}
+.kin-settings .model-trigger {
+  min-height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding-inline: 12px;
+}
+.kin-settings [data-pill] {
+  height: 36px;
+  max-width: 100%;
+  flex-shrink: 0;
+  padding-inline: 14px;
+  font-size: 13px;
+}
+.kin-settings [data-pill="soft"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.kin-settings .appearance-themes,
+.kin-settings .appearance-palettes,
+.kin-settings .appearance-accents {
+  margin-bottom: 0;
+}
+.kin-settings .appearance-tile {
+  height: 64px;
+}
+.kin-settings .appearance-swatch {
+  height: 48px;
+}
+.kin-settings .kin-set-row[data-match] .kin-mark {
+  background: var(--warn-bg);
+}
+@media (max-width: 760px) {
+  .kin-settings .kin-set-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kin-settings .appearance-palettes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- Modal shell (delivery 8): every Kinbot modal is ui.tsx's Modal, so this restyles them all. ---- */
+/* Panel: the dialog frames (docs/design, "07 · Modal · …"): 20px corners, a hairline border, no divider under the head. */
+.kin-modal {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+}
+/* The footer (components/kinbot/ModalFooter.tsx): the canvas colour, a step below the panel, a hairline above it, the actions on
+ * the right and an optional note on the left. This is the one footer: boards "Give full access", "Delete forever", "Connect apps". */
+.kin-modal-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 13px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-chat);
+}
+.kin-modal-foot > .kin-modal-foot-note {
+  flex: 1;
+  min-width: 0;
+  margin-right: auto;
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.4;
+}
+/* A footer of actions only (Cancel, then the one that does it) sits at the end, like the dialog frames' footers. */
+.kin-modal-foot-end {
+  justify-content: flex-end;
+}
+.kin-modal .dialog-footer {
+  padding: 13px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-chat);
+}
+/* A dialog opens on its first field or on the panel (lib/kinbot/modalFocus.ts): the panel itself never draws a ring. */
+.kin-modal:focus {
+  outline: none;
+}
+/* The head of a modal that draws its own (title and subtitle, a face above them). */
+.kin-modal-title {
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.kin-modal > .bot-modal-header > .bot-modal-title {
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .kin-modal > .bot-modal-header {
+    min-height: 0;
+    gap: 12px;
+    padding: 14px 14px 12px 20px;
+    border: 0;
+  }
+  .kin-modal > .bot-modal-header > .bot-modal-title {
+    font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+    font-size: 19px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.3;
+  }
+  /* Close and Back: a 30px square with soft corners (not Kinbot's round 32px). */
+  .kin-modal > .bot-modal-header > button:not([data-pill]) {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    color: var(--text-subtle);
+  }
+  .kin-modal > .bot-modal-header > button:not([data-pill]):hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  /* Footer and header buttons: 36px, 8px corners; the quiet one is an outline. */
+  .kin-modal > .bot-modal-header [data-pill],
+  .kin-modal .dialog-footer [data-pill],
+  .kin-modal-foot [data-pill] {
+    height: 36px;
+    padding-inline: 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .kin-modal > .bot-modal-header [data-pill="soft"],
+  .kin-modal .dialog-footer [data-pill="soft"],
+  .kin-modal-foot [data-pill="soft"] {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+}
+
+/* ---- Modal on a phone: a bottom sheet (frame "07 · Modal · On mobile (sheet)"). ---- */
+/* Kinbot filled the screen from the status bar down. A sheet is as tall as its content, capped below the status bar,
+ * with a grabber, 28px top corners and the home indicator's room. The modals in lib/kinbot/modalShape.ts's PAGE_MODALS
+ * (`kin-modal-page`) are whole pages and keep Kinbot's full-height layout. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .bot-modal-backdrop.kin-modal-backdrop:has(> .kin-modal-sheet) {
+    padding: 0;
+    align-items: end;
+    justify-items: center;
+  }
+  .bot-modal-backdrop.kin-modal-backdrop > .kin-modal.kin-modal-sheet {
+    width: 100% !important;
+    max-width: 560px !important;
+    height: auto !important;
+    max-height: calc(100dvh - max(44px, env(safe-area-inset-top))) !important;
+    /* Kinbot's phone rule hides overflow for its full-height panels, whose lists scroll inside. A sheet stops at the
+     * cap instead, so what doesn't fit (a short phone, landscape) scrolls here; inner scrollers still shrink first. */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    margin: 0 !important;
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 28px 28px 0 0;
+    background: var(--surface-raised);
+    box-shadow: var(--shadow-pop);
+  }
+  .kin-modal-sheet::before {
+    content: "";
+    flex: none;
+    align-self: center;
+    width: 38px;
+    height: 5px;
+    margin: 8px 0 6px;
+    border-radius: 3px;
+    background: var(--border-strong);
+  }
+  .kin-modal-sheet > .bot-modal-header {
+    min-height: 0;
+    gap: 8px;
+    padding: 6px 12px 12px 20px;
+    border: 0;
+  }
+  .kin-modal-sheet > .bot-modal-header > .bot-modal-title {
+    font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+    font-size: 22px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+  }
+  /* Close goes to the right, 44px for a finger; Back stays first. */
+  .kin-modal-sheet > .bot-modal-header > button:not([data-pill]) {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--text-subtle);
+  }
+  .kin-modal-sheet > .bot-modal-header > .bot-modal-dismiss {
+    order: 5;
+  }
+  .kin-modal-sheet > .bot-modal-header [data-pill] {
+    height: 44px;
+    border-radius: 14px;
+    font-size: 15px;
+  }
+  /* The footer runs under the home indicator, so its colour reaches the edge. */
+  .kin-modal-sheet .dialog-footer,
+  .kin-modal-sheet .kin-modal-foot {
+    gap: 10px;
+    margin-bottom: calc(-1 * env(safe-area-inset-bottom));
+    padding: 12px 20px calc(20px + env(safe-area-inset-bottom));
+  }
+  .kin-modal-sheet .dialog-footer [data-pill],
+  .kin-modal-sheet .kin-modal-foot [data-pill] {
+    height: 50px;
+    padding-inline: 20px;
+    border-radius: 14px;
+    font-size: 15px;
+  }
+  .kin-modal-sheet .dialog-footer [data-pill="soft"],
+  .kin-modal-sheet .kin-modal-foot [data-pill="soft"] {
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+  }
+  .kin-modal-sheet .kin-modal-foot > :last-child {
+    flex: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .kin-modal-backdrop:has(> .kin-modal-sheet) {
+      animation: kin-sheet-fade 160ms var(--ease-kin);
+    }
+  }
+}
+
+/* ---- Delete bot (delivery 8): the note, "Archive instead" and "Delete" in one footer; the note takes a row on a phone. ---- */
+.kin-delete-foot {
+  flex-wrap: wrap;
+}
+.kin-delete-foot > .kin-modal-foot-note {
+  flex: 1 1 160px;
+  max-width: 200px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-delete-foot > .kin-modal-foot-note {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .kin-delete-foot [data-pill] {
+    flex: 1;
+  }
+}
+
+/* ---- Open on phone (delivery 8): the QR code beside the routes; above them on a phone. ---- */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-phone-body {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kin-phone-qr {
+    align-self: center;
+    width: 184px;
+    height: 184px;
+  }
+}
+
+/* ---- File viewer (delivery 8): the image viewer as the frame's dialog (880px: head, stage, foot). ---- */
+/* The viewer is its own backdrop (ImageViewer.tsx). On a desktop its rows become a centred column drawn as one dialog;
+ * a phone keeps the full-screen black viewer, which swipes. The foot's arrows only show where there is a pointer. */
+.image-viewer-file,
+.image-viewer-where,
+.image-viewer-hint {
+  display: none;
+}
+.image-viewer-foot {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 12px 8px;
+}
+.image-viewer-foot > .flex-1 {
+  flex: 1;
+}
+.image-viewer-foot .image-viewer-nav {
+  position: static;
+  translate: none;
+  width: 40px;
+  height: 40px;
+}
+@media (hover: none) and (pointer: coarse) {
+  .image-viewer-foot {
+    display: none;
+  }
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .image-viewer {
+    display: grid;
+    grid-template-columns: min(880px, calc(100vw - 64px));
+    grid-template-rows: auto auto auto auto;
+    align-content: center;
+    justify-content: center;
+    padding: 0;
+    background: var(--overlay);
+    color: var(--fg);
+  }
+  .image-viewer-bar {
+    min-height: 0;
+    gap: 10px;
+    padding: 12px 14px 12px 18px;
+    border: 1px solid var(--border);
+    border-bottom: 0;
+    border-radius: 20px 20px 0 0;
+    background: var(--surface-raised);
+  }
+  .image-viewer-file {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    align-items: center;
+    gap: 10px;
+  }
+  .image-viewer-file-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: var(--fill-1);
+    color: var(--text-subtle);
+  }
+  .image-viewer-name {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .image-viewer-count {
+    display: none;
+  }
+  .image-viewer-button {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--text-subtle);
+  }
+  .image-viewer-button:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  .image-viewer-button[data-viewer-close] {
+    box-shadow: none;
+  }
+  .image-viewer-button:focus-visible,
+  .image-viewer-retry:focus-visible {
+    outline-color: var(--focus);
+  }
+  .image-viewer-stage {
+    flex: none;
+    height: min(420px, calc(100dvh - 240px));
+    padding: 24px;
+    border-inline: 1px solid var(--border);
+    background: var(--bg-app);
+  }
+  .image-viewer-note,
+  .image-viewer-retry {
+    color: var(--text-subtle);
+  }
+  .image-viewer-retry {
+    background: var(--fill-2);
+    color: var(--fg);
+  }
+  .image-viewer-caption {
+    max-width: none;
+    max-height: 72px;
+    margin: 0;
+    padding: 8px 18px;
+    border-inline: 1px solid var(--border);
+    background: var(--surface-raised);
+    color: var(--text-subtle);
+    font-size: 12px;
+    line-height: 18px;
+    text-align: left;
+  }
+  .image-viewer-foot {
+    gap: 10px;
+    min-height: 47px;
+    padding: 10px 18px;
+    border: 1px solid var(--border);
+    border-top: 0;
+    border-radius: 0 0 20px 20px;
+    background: var(--bg-chat);
+  }
+  .image-viewer-where {
+    display: block;
+    color: var(--text-subtle);
+    font-size: 12px;
+  }
+  .image-viewer-hint {
+    display: block;
+    color: var(--text-placeholder);
+    font-size: 11.5px;
+  }
+  .image-viewer-foot .image-viewer-nav {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+  }
+}
+
+/* ---- Dialog parts shared by the redesigned modals (delivery 8): the sentence under a title, a search field, chips. ---- */
+/* The sentence under the title: the head's own padding ends above it, so it pulls up and takes the same side padding. */
+.kin-modal-note {
+  margin: -4px 0 0;
+  padding: 0 20px 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.45;
+}
+/* A search field: 38px, an icon inside its left edge. The input keeps its own class (tests and callers find it). */
+.kin-modal-search {
+  display: block;
+  position: relative;
+  flex: none;
+  margin: 0 20px 10px;
+}
+.kin-modal-search > svg {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  translate: 0 -50%;
+  color: var(--text-placeholder);
+  pointer-events: none;
+}
+.kin-modal-search > input {
+  width: 100%;
+  height: 38px;
+  padding-inline: 36px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--fg);
+  font-size: 13.5px;
+  outline: none;
+}
+.kin-modal-search > input::placeholder {
+  color: var(--text-placeholder);
+}
+.kin-modal-search > input:focus-visible {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--focus) 35%, transparent);
+}
+/* Chips: a row of 28px pills that scrolls sideways instead of wrapping; the chosen one is filled. */
+.kin-chips {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  padding: 0 20px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kin-chips::-webkit-scrollbar {
+  display: none;
+}
+.kin-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 14px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.kin-chip:hover {
+  background: var(--bg-hover);
+}
+.kin-chip[aria-selected="true"],
+.kin-chip[aria-pressed="true"] {
+  background: var(--fill-2);
+  box-shadow: none;
+  color: var(--fg);
+}
+.kin-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+/* A segmented control: a track one step below the dialog, the chosen segment a step above it. */
+.kin-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--fill-1);
+}
+.kin-seg-item {
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.kin-seg-item:hover {
+  color: var(--fg);
+}
+.kin-seg-item[aria-checked="true"],
+.kin-seg-item[aria-pressed="true"] {
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.kin-seg-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .kin-seg-item {
+    height: 34px;
+  }
+  .kin-chip {
+    height: 36px;
+    border-radius: 18px;
+  }
+}
+
+/* ---- Model picker (delivery 8): rows with the provider's mark, a footer for the model's options. ---- */
+.kin-model-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: min(340px, 48dvh);
+  padding: 0 10px 10px;
+  overflow-y: auto;
+}
+.kin-model-item {
+  display: flex;
+  flex: none;
+  align-items: center;
+  border-radius: 8px;
+}
+.kin-model-sheet .kin-model-row {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  min-height: 46px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  text-align: left;
+}
+.kin-model-sheet .kin-model-row:hover {
+  background: var(--bg-hover);
+}
+.kin-model-sheet .kin-model-row[aria-checked="true"] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot-ring);
+}
+.kin-model-row:focus-visible,
+.kin-model-star:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-model-chip {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+}
+.kin-model-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kin-model-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.kin-model-line > .model-name {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-model-provider,
+.kin-model-meta {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-model-provider {
+  flex: none;
+}
+.kin-model-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-model-meta .model-subprovider {
+  color: inherit;
+  font-size: inherit;
+}
+.kin-model-check {
+  flex: none;
+  color: var(--bot-text);
+}
+.kin-model-star {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-placeholder);
+  opacity: 0;
+}
+.kin-model-item:hover .kin-model-star,
+.kin-model-star:focus-visible,
+.kin-model-star.is-favorite {
+  opacity: 1;
+}
+.kin-model-star:hover {
+  color: var(--fg);
+}
+.kin-model-star.is-favorite {
+  color: var(--warn);
+}
+@media (hover: none) {
+  .kin-model-star {
+    opacity: 1;
+  }
+}
+.kin-model-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 16px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  text-align: center;
+}
+.kin-model-options {
+  flex-wrap: wrap;
+  gap: 10px 22px;
+}
+.kin-model-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kin-model-option-label {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-model-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 20px 18px;
+}
+
+/* ---- Skills (delivery 8): a row per skill, its command one click away. ---- */
+.kin-skills .kin-modal-search > input {
+  height: 36px;
+  font-size: 13px;
+}
+.kin-skill-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: min(420px, 52dvh);
+  padding: 0 10px 10px;
+  overflow-y: auto;
+}
+.kin-skill-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.kin-skill-row:hover {
+  background: var(--bg-hover);
+}
+.kin-skill-row.is-off {
+  opacity: 0.5;
+}
+.kin-skill-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+}
+.kin-skill-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kin-skill-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.kin-skill-name {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-skill-provider,
+.kin-skill-desc {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-skill-provider {
+  flex: none;
+}
+.kin-skill-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.kin-skill-copy {
+  flex: none;
+  height: 28px;
+  padding: 0 14px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-skill-copy:hover {
+  background: var(--bg-hover);
+}
+.kin-skill-copy:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.kin-skill-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.kin-skill-error {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 13px;
+}
+.kin-skill-empty {
+  padding: 28px 10px;
+  color: var(--text-subtle);
+  font-size: 13px;
+  text-align: center;
+}
+.kin-skill-foot-note {
+  flex: 1;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+@media (pointer: coarse) {
+  .kin-skill-copy {
+    height: 36px;
+  }
+}
+
+/* ---- What <bot> knows (delivery 8): instructions and memory in one dialog, a file list beside the editor. ---- */
+.kin-know.instructions-editor {
+  height: auto;
+}
+.kin-know-pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.kin-know-pane[hidden] {
+  display: none;
+}
+.kin-know-tabs {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.kin-know-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding: 10px 8px;
+  border-bottom: 2px solid transparent;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.kin-know-tab:hover {
+  color: var(--fg);
+}
+.kin-know-tab[aria-selected="true"] {
+  border-bottom-color: var(--fg);
+  color: var(--fg);
+}
+.kin-know-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-know-count {
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.kin-know-body {
+  display: flex;
+  height: min(400px, calc(100dvh - 300px));
+  min-height: 220px;
+}
+.kin-know-files {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 2px;
+  width: 240px;
+  padding: 10px;
+  overflow-y: auto;
+}
+.kin-know-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.kin-know-file[aria-current="true"] {
+  background: var(--fill-2);
+}
+.kin-know-file-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-know-file-note {
+  flex: none;
+  color: var(--text-placeholder);
+  font-size: 11.5px;
+}
+.kin-know-file-note.is-unsaved {
+  color: var(--warn-text);
+  font-weight: 600;
+}
+.kin-know-editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.kin-know-eh {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+}
+.kin-know-path {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-know-eh .kin-seg {
+  flex: none;
+  padding: 2px;
+  border-radius: 7px;
+}
+.kin-know-eh .kin-seg-item {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 5px;
+}
+.kin-know-textarea {
+  padding: 14px 18px;
+}
+.kin-know-read {
+  padding: 14px 18px;
+}
+.kin-know-hint {
+  padding: 0 18px 10px;
+}
+.kin-know-notice {
+  flex: none;
+  margin: 0 20px 10px;
+}
+.kin-know-foot > .kin-know-note {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-know-wait {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 20px;
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-know-files {
+    display: none;
+  }
+  .kin-know-body {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+  .kin-know-tabs {
+    padding-inline: 14px;
+  }
+  .kin-know .kin-modal-note {
+    padding-inline: 18px;
+  }
+  .kin-know-notice {
+    margin-inline: 18px;
+  }
+  .kin-know-foot.kin-modal-foot {
+    padding: 10px 18px max(12px, env(safe-area-inset-bottom));
+  }
+  .kin-know-foot > .kin-know-note {
+    font-size: 11.5px;
+  }
+}
+
+/* ---- Connect apps (delivery 8): a desktop dialog with the apps as cards; a phone keeps its page. ---- */
+/* On a phone the bar's wrapper vanishes (search stays at the bottom, chips on top) and the desktop-only parts are off. */
+.kin-apps-bar {
+  display: contents;
+}
+.kin-apps-note,
+.kin-apps-foot,
+.kin-apps-to {
+  display: none;
+}
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .connect-apps-sheet {
+    width: min(760px, 96vw);
+    height: min(720px, 90vh);
+  }
+  .kin-apps-to {
+    display: inline;
+  }
+  .kin-apps-note {
+    display: block;
+  }
+  .kin-apps-foot {
+    display: flex;
+  }
+  /* A flex column: the dialog's parts are ordered by index.css (header 0, search 1, chips 2, list 3), and the foot, with no
+   * order of its own, drew right under the search instead of at the bottom. It is the last. */
+  .connect-apps-sheet > .kin-apps-foot {
+    order: 4;
+  }
+  .kin-apps-foot > .kin-modal-foot-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .kin-modal > .bot-modal-header .connected-count {
+    height: 30px;
+    padding-inline: 12px;
+    border-radius: 15px;
+    font-size: 12.5px;
+  }
+  .kin-apps-bar {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 0 20px 12px;
+  }
+  .kin-apps-bar > .apps-search {
+    position: static;
+    flex: none;
+    width: 260px;
+    height: 36px;
+    padding-inline: 12px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--fill-1);
+    box-shadow: none;
+  }
+  .kin-apps-bar > .apps-search input {
+    font-size: 13px;
+  }
+  .kin-apps-bar > .apps-filters {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+  .kin-apps-bar > .apps-filters button {
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 15px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .kin-apps-bar > .apps-filters button[aria-selected="true"] {
+    background: var(--fill-2);
+    box-shadow: none;
+    color: var(--fg);
+  }
+  .connect-apps-sheet .apps-catalog {
+    padding: 0 20px 16px;
+  }
+  .connect-apps-sheet .apps-section {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .connect-apps-sheet .apps-section > :not(.apps-row) {
+    grid-column: 1 / -1;
+  }
+  .connect-apps-sheet .apps-section-title {
+    padding: 4px 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .connect-apps-sheet .apps-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    min-height: 0;
+    padding: 14px;
+    border-radius: 12px;
+    background: var(--bg-chat);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .connect-apps-sheet .apps-row[data-tone="connected"] {
+    box-shadow: inset 0 0 0 1px var(--bot-ring);
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] {
+    box-shadow: inset 0 0 0 1px var(--danger);
+  }
+  .connect-apps-sheet .apps-row-main {
+    flex: none;
+    gap: 10px;
+    padding: 0;
+  }
+  .connect-apps-sheet .apps-row-main > span:first-child {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+  .connect-apps-sheet .apps-row-copy > span {
+    overflow: hidden;
+    font-size: 13.5px;
+    font-weight: 600;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .connect-apps-sheet .apps-row-copy small {
+    -webkit-line-clamp: 1;
+    margin-top: 1px;
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .connect-apps-sheet .apps-row[data-tone="connected"] small {
+    color: var(--success-text);
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] small {
+    color: var(--danger-text);
+  }
+  .connect-apps-sheet .apps-row > button:last-child {
+    align-self: flex-start;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: transparent;
+    box-shadow: inset 0 0 0 1px var(--border-strong);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .connect-apps-sheet .apps-row > button:last-child:hover {
+    background: var(--bg-hover);
+  }
+  .connect-apps-sheet .apps-row[data-tone="idle"] > button:last-child {
+    background: var(--bot);
+    box-shadow: none;
+    color: var(--on-bot);
+    font-weight: 600;
+  }
+  .connect-apps-sheet .apps-row[data-tone="reconnect"] > button:last-child {
+    background: var(--fill-1);
+    box-shadow: none;
+  }
+  .connect-apps-sheet .apps-row > button:disabled {
+    opacity: 0.5;
+    color: inherit;
+  }
+}
+
+/* ---- Make a bot from a project (delivery 8): the projects, the main conversation, then the face. ---- */
+.kin-adopt-list {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-height: 0;
+  max-height: min(300px, 38dvh);
+  padding: 0 12px 12px;
+  overflow-y: auto;
+}
+.kin-adopt-project {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 0 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.kin-adopt-project:hover {
+  background: var(--bg-hover);
+}
+.kin-adopt-project[aria-checked="true"] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot-ring);
+}
+.kin-adopt-project:focus-visible,
+.kin-adopt-choice:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-adopt-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+}
+.kin-adopt-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.kin-adopt-name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-tag {
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+.kin-adopt-path {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* (#84) a project Kinbot can't read: listed with why, never picked. */
+.kin-adopt-project[data-blocked] {
+  cursor: default;
+}
+.kin-adopt-project[data-blocked]:hover {
+  background: none;
+}
+.kin-adopt-project[data-blocked] .kin-adopt-name {
+  color: var(--fg-muted);
+}
+.kin-adopt-why {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+@keyframes kin-adopt-blocked-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-adopt-project[data-blocked] {
+    animation: kin-adopt-blocked-in 180ms ease-out both;
+  }
+}
+.kin-adopt-count {
+  flex: none;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-adopt-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 28px 20px 32px;
+  color: var(--text-subtle);
+  font-size: 13.5px;
+  text-align: center;
+}
+.kin-adopt-main {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px 20px 16px;
+}
+.kin-adopt-label {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-adopt-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kin-adopt-choice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  box-shadow: inset 0 0 0 1px var(--border);
+  text-align: left;
+}
+.kin-adopt-choice:hover {
+  background: var(--bg-hover);
+}
+.kin-adopt-choice[aria-checked="true"],
+.kin-adopt-other[data-picked] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 1px var(--bot);
+}
+.kin-adopt-radio {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+[aria-checked="true"] > .kin-adopt-radio {
+  box-shadow: inset 0 0 0 4px var(--bot);
+}
+.kin-adopt-other {
+  padding-left: 36px;
+}
+.kin-adopt-choice-title {
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-adopt-choice-detail {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-adopt-other .kin-select {
+  width: 100%;
+  height: 32px;
+  margin-top: 4px;
+  padding-inline: 8px;
+  border-radius: 8px;
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg);
+  font-size: 13px;
+}
+.kin-adopt-face {
+  display: flex;
+  gap: 24px;
+  padding: 4px 20px 12px;
+  overflow-y: auto;
+}
+.kin-adopt-keeps {
+  padding: 0 20px 16px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-adopt-face {
+    flex-direction: column;
+  }
+  .kin-adopt-list {
+    max-height: 34dvh;
+  }
+}
+
+/* ---- Avatar editor · Draw (delivery 8): a prompt, the options as cards, the model and Use this face. ---- */
+.kin-draw-prompt {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding: 0 20px 14px;
+}
+.kin-draw-prompt > input {
+  min-width: 0;
+  flex: 1;
+  height: 42px;
+  padding-inline: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--fill-1);
+  color: var(--fg);
+  font-size: 13.5px;
+  outline: none;
+}
+.kin-draw-prompt > input::placeholder {
+  color: var(--text-placeholder);
+}
+.kin-draw-prompt > input:focus-visible {
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+.kin-draw-go,
+.kin-draw-use {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 42px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--bot);
+  color: var(--on-bot);
+  font-size: 13px;
+  font-weight: 600;
+}
+.kin-draw-use {
+  height: 36px;
+}
+.kin-draw-go:hover:enabled,
+.kin-draw-use:hover:enabled {
+  opacity: 0.9;
+}
+.kin-draw-go:disabled,
+.kin-draw-use:disabled {
+  opacity: 0.5;
+}
+.kin-draw-error {
+  margin: -4px 20px 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 13px;
+}
+.kin-draw-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 0 20px 16px;
+}
+.kin-draw-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 150px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+  color: var(--fg-muted);
+}
+button.kin-draw-card:hover {
+  background: var(--fill-2);
+}
+.kin-draw-card[aria-pressed="true"] {
+  background: var(--bot-bg);
+  box-shadow: inset 0 0 0 2px var(--bot);
+}
+.kin-draw-card[data-failed] {
+  color: var(--danger-text);
+}
+.kin-draw-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-draw-note {
+  font-size: 12px;
+}
+.kin-draw-foot .avatar-draw-model {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-draw-foot .avatar-draw-model button {
+  color: var(--fg-muted);
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-draw-prompt {
+    flex-wrap: wrap;
+  }
+  .kin-draw-prompt > input {
+    flex-basis: 100%;
+    height: 48px;
+    font-size: 16px;
+  }
+  .kin-draw-go {
+    flex: 1;
+    height: 48px;
+  }
+  .kin-draw-card {
+    height: 124px;
+  }
+  .kin-draw-foot {
+    flex-wrap: wrap;
+  }
+  .kin-draw-foot .avatar-draw-model {
+    flex-basis: 100%;
+  }
+}
+
+/* ---- Faces: the status badge (Guide · Characters). ----
+ * The chip sits at the face's bottom-right and is drawn by components/kinbot/FaceBadge.tsx. Its colours are tokens: the
+ * working and sleeping chips are dark in both themes (the guide's), "waiting for you" is the amber every surface uses
+ * for needs-you, failed is the danger red. The ring is the page behind the face, so the chip reads as cut into it:
+ * the page the face says it is on (`data-surface`), or the card it sits in (--face-ring-base), with the translucent
+ * hover or selected wash of its row painted over it (--face-ring-tint), exactly as the row paints its own background. */
+:root {
+  --face-badge-chip: #14171c;
+  --face-badge-chip-fg: #f3f5f7;
+  --face-badge-waiting: var(--warn);
+  --face-badge-waiting-fg: var(--on-warn);
+  --face-badge-failed: var(--danger);
+  --face-badge-failed-fg: #ffffff;
+  --face-badge-ring: var(--bg-chat);
+}
+
+.kin-face-badge {
+  position: absolute;
+  right: -6%;
+  bottom: -6%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--face-badge-chip);
+  color: var(--face-badge-chip-fg);
+  box-shadow:
+    0 0 0 var(--face-badge-ring-w, 2px) var(--face-ring-tint, transparent),
+    0 0 0 var(--face-badge-ring-w, 2px) var(--face-ring-base, var(--face-badge-ring));
+  pointer-events: none;
+}
+/* The surfaces a face sits on inside its page. A card is opaque, so it is the base; a row's hover and selected washes
+ * are translucent over whatever is under them, so they are the tint (a card starts clean of any wash around it).
+ * Hover follows Tailwind's own (hover: hover). */
+.bg-fill-1 {
+  --face-ring-base: var(--fill-1);
+  --face-ring-tint: transparent;
+}
+.bg-fill-2 {
+  --face-ring-base: var(--fill-2);
+  --face-ring-tint: transparent;
+}
+.bg-card {
+  --face-ring-tint: var(--bg-card);
+}
+.bg-bot-bg {
+  --face-ring-tint: var(--bot-bg);
+}
+.bg-active {
+  --face-ring-tint: var(--bg-active);
+}
+.bg-hover {
+  --face-ring-tint: var(--bg-hover);
+}
+@media (hover: hover) {
+  .hover\:bg-fill-2:hover {
+    --face-ring-base: var(--fill-2);
+  }
+  .hover\:bg-hover:hover {
+    --face-ring-tint: var(--bg-hover);
+  }
+}
+.kin-face-badge[data-surface="sidebar"] {
+  --face-badge-ring: var(--bg-sidebar);
+}
+.kin-face-badge[data-surface="elevated"] {
+  --face-badge-ring: var(--bg-elevated);
+}
+.kin-face-badge[data-kind="waiting"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
+.kin-face-badge[data-kind="paused"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
+.kin-face-badge[data-kind="stuck"] {
+  background: var(--face-badge-waiting);
+  color: var(--face-badge-waiting-fg);
+}
+.kin-face-badge[data-kind="failed"] {
+  background: var(--face-badge-failed);
+  color: var(--face-badge-failed-fg);
+}
+.kin-face-badge .kin-working-dots circle {
+  fill: currentColor;
+}
+
+@keyframes kin-badge-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  65% {
+    transform: scale(1.18);
+  }
+}
+@keyframes kin-badge-out {
+  to {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes kin-badge-dot {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-face-badge[data-pop] {
+    animation: kin-badge-pop var(--motion-in) var(--ease-kin) both;
+  }
+  .kin-face-badge[data-leaving] {
+    animation: kin-badge-out var(--motion-out) ease-in forwards;
+  }
+  .kin-face-badge[data-kind="working"] .kin-working-dots circle {
+    animation: kin-badge-dot 1.2s ease-in-out infinite;
+  }
+  /* A main bot's star slides up while a badge owns the corner, and back down (quicker) when it leaves. */
+  .kin-face-role {
+    transition: transform var(--motion-out) ease-in;
+  }
+  .kin-face-role[data-raised] {
+    transition: transform var(--motion-in) var(--ease-kin);
+  }
+  .kin-face-badge[data-kind="working"] .kin-working-dots circle:nth-child(2) {
+    animation-delay: 0.15s;
+  }
+  .kin-face-badge[data-kind="working"] .kin-working-dots circle:nth-child(3) {
+    animation-delay: 0.3s;
+  }
+}
+
+/* ---- Faces: halo and inner shading (Guide · Characters). ----
+ * Both come from the bot's colour (--face-fill, set on the face by Avatar) and only on faces of 24 px and up
+ * (`[data-lit]`). The halo is a soft radial under the face, one layer that never repaints with the engine's frames;
+ * the shading is the two gradient layers lib/kinbot/faceShade.ts puts inside the character, filled from --face-rim and
+ * --face-hi. A light page needs a fainter halo (colour on white goes muddy) and a gentler rim than a dark one. */
+:root {
+  --face-glow-a: 26%;
+  --face-rim: color-mix(in srgb, black 24%, transparent);
+  --face-hi: color-mix(in srgb, white 36%, transparent);
+}
+.dark {
+  --face-glow-a: 44%;
+  --face-rim: color-mix(in srgb, black 34%, transparent);
+  --face-hi: color-mix(in srgb, white 24%, transparent);
+}
+
+.kin-face {
+  isolation: isolate;
+}
+.kin-face[data-lit]::before {
+  content: "";
+  position: absolute;
+  inset: -30%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--face-fill) var(--face-glow-a), transparent),
+    transparent
+  );
+  transform: translateY(8%);
+  pointer-events: none;
+}
+.kin-face[data-lit] .kin-shade {
+  display: inline;
+}
+
+/* ---- Faces: the one-shot shake as a bot fails (Guide · Characters). ----
+ * lib/kinbot/faceMotion.ts sets [data-face-shake] for 480 ms when a face moves into failure. `translate` (a percentage
+ * of the face's own box, so it reads the same at 24 px and at 120) leaves the engine's transforms alone.
+ * Reduced motion: no shake; the red badge says it. */
+@keyframes kin-face-shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  15% {
+    translate: -9% 0;
+  }
+  35% {
+    translate: 9% 0;
+  }
+  55% {
+    translate: -6% 0;
+  }
+  75% {
+    translate: 4% 0;
+  }
+  90% {
+    translate: -2% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-face[data-face-shake] {
+    animation: kin-face-shake 480ms var(--ease-kin) 1;
+  }
+}
+
+/* The composer's hint stays on one line and ends in "…" when the bot's name is long (a phone is ~260 px wide there):
+   wrapped, its second line was cut in half by the one-line box. Only while empty: typed text still wraps. */
+.kin-composer-input:placeholder-shown {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

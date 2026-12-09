@@ -34,7 +34,13 @@ export type T3Descriptor = {
 
 export type T3PairClientResult =
   | { type: "credential"; environmentId: string; label: string; urls: string[]; credential: string; expiresAt: string }
-  | { type: "unsupported"; environmentId: string; label: string; urls: string[]; reason: "link_access" | "version" | "refused" | "unreachable" };
+  | {
+      type: "unsupported";
+      environmentId: string;
+      label: string;
+      urls: string[];
+      reason: "link_access" | "version" | "refused" | "unreachable";
+    };
 
 export type T3HandoffOption = {
   environmentId: string;
@@ -67,7 +73,14 @@ export type T3ThreadSummary = {
 export type T3ThreadProjection = {
   thread?: T3ThreadSummary | null;
   messages?: Array<{ id: string; scheduledTaskId?: string | null; [key: string]: unknown }> | null;
-  runs?: Array<{ id: string; threadId: string; userMessageId: string; requestedAt: string; startedAt?: string | null; status: unknown }> | null;
+  runs?: Array<{
+    id: string;
+    threadId: string;
+    userMessageId: string;
+    requestedAt: string;
+    startedAt?: string | null;
+    status: unknown;
+  }> | null;
   attempts?: Array<{ id?: string; runId?: string }> | null;
   providerTurns?: unknown[] | null;
   turnItems?: unknown[] | null;
@@ -76,7 +89,14 @@ export type T3ThreadProjection = {
 
 export type T3ShellSnapshot = {
   threads?: T3ThreadSummary[];
-  projects?: Array<{ id: string; title?: string; workspaceRoot?: string; archivedAt?: string | null; defaultModelSelection?: unknown; [key: string]: unknown }>;
+  projects?: Array<{
+    id: string;
+    title?: string;
+    workspaceRoot?: string;
+    archivedAt?: string | null;
+    defaultModelSelection?: unknown;
+    [key: string]: unknown;
+  }>;
 };
 
 export type T3ScheduledTask = {
@@ -145,10 +165,17 @@ export function createT3Adapter({
   /** The live shell (the first snapshot of `orchestration.subscribeShell`), or with `archived` the archived one. */
   async function getShellSnapshot(archived = false): Promise<T3ShellSnapshot> {
     if (archived) return (await call<T3ShellSnapshot>("orchestration.getArchivedShellSnapshot", {})) ?? {};
-    return firstShellSnapshot<T3ShellSnapshot>((payload, onItem) => stream("orchestration.subscribeShell", payload, onItem));
+    return firstShellSnapshot<T3ShellSnapshot>((payload, onItem) =>
+      stream("orchestration.subscribeShell", payload, onItem),
+    );
   }
 
-  async function getUsageSummary(params: { sinceDay: string; untilDay: string; timeZone: string; provisional?: boolean }): Promise<{ buckets?: unknown } | null> {
+  async function getUsageSummary(params: {
+    sinceDay: string;
+    untilDay: string;
+    timeZone: string;
+    provisional?: boolean;
+  }): Promise<{ buckets?: unknown } | null> {
     return call<{ buckets?: unknown } | null>("server.getUsageSummary", params);
   }
 
@@ -180,7 +207,12 @@ export function createT3Adapter({
     return call("peerLinks.threadHistoryPage", input, 20_000);
   }
 
-  async function linkedThreadItem(input: { environmentId: string; threadId: string; itemId: string; revision?: string }) {
+  async function linkedThreadItem(input: {
+    environmentId: string;
+    threadId: string;
+    itemId: string;
+    revision?: string;
+  }) {
     return call("peerLinks.threadItem", input, 20_000);
   }
 
@@ -188,7 +220,12 @@ export function createT3Adapter({
     return call<{ options: T3HandoffOption[] }>("threadHandoff.options", { threadId }, 20_000);
   }
 
-  async function threadHandoffStart(input: { threadId: string; environmentId: string; projectId?: string; turnItemId?: string }): Promise<T3HandoffState> {
+  async function threadHandoffStart(input: {
+    threadId: string;
+    environmentId: string;
+    projectId?: string;
+    turnItemId?: string;
+  }): Promise<T3HandoffState> {
     return call<T3HandoffState>("threadHandoff.start", input, 60_000);
   }
 

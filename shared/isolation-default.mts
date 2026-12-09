@@ -1,0 +1,316 @@
+// (#67) When isolation turns on by default. The criteria below are defined in docs/design/ISOLATION-DEFAULT.md; this file is
+// the same list as data, so Settings › Isolation can show each one with its live state. Each criterion is a condition that is checked,
+// never a promise: the default flips only when every one is met and the owner says so (a change of its own, not this file).
+
+/** Where a gap of docs/design/ISOLATION.md stands. `tracked`: a child issue of #67 holds it. `closed`: nothing is left to do, and `note` says why. */
+export type Gap = {
+  id: string;
+  /** The start of each bullet of ISOLATION.md this gap covers (markdown marks left out); a test reads the doc and checks every bullet is in one. */
+  sources: string[];
+  title: string;
+  status: "tracked" | "closed";
+  /** The issues that hold it (the first is the main one). */
+  issues: number[];
+  note?: string;
+};
+
+export const GAPS: readonly Gap[] = [
+  {
+    id: "os-user",
+    sources: ["O bot roda como o mesmo usuário"],
+    title: "Bots run as the same OS user",
+    status: "tracked",
+    issues: [157],
+  },
+  {
+    id: "mcp-hooks",
+    sources: ["Servidores MCP e hooks"],
+    title: "MCP servers and hooks run outside Claude's sandbox",
+    status: "tracked",
+    issues: [158],
+  },
+  {
+    id: "path-folders",
+    sources: ["As pastas do PATH", "Outras pastas no PATH"],
+    title: "PATH folders stay writable",
+    status: "tracked",
+    issues: [159],
+  },
+  {
+    id: "running-sessions",
+    sources: [
+      "Arquivos reescritos por",
+      "Sessões que já rodavam",
+      "`profiles.json` e `personal-profile.json` trocados",
+    ],
+    title: "Running sessions keep the old mounts",
+    status: "tracked",
+    issues: [160],
+  },
+  {
+    id: "config-links",
+    sources: ["Links são recusados", "`~/.config` ou `KINBOT_HOME` por link"],
+    title: "A config link blocks turning it on",
+    status: "tracked",
+    issues: [161],
+  },
+  {
+    id: "config-changes",
+    sources: ["Se a configuração vira link", "Link reparado zera", "Mudar a pasta de dados"],
+    title: "The config folder changes under a running gateway",
+    status: "tracked",
+    issues: [162],
+  },
+  {
+    id: "codex",
+    sources: ["Bots no Codex", "Wrapper para o Codex", "Codex (instância"],
+    title: "Codex bots aren't isolated",
+    status: "tracked",
+    issues: [163],
+  },
+  {
+    id: "browser",
+    sources: ["O navegador"],
+    title: "Shared browser and connected apps; browser profiles not hidden",
+    status: "tracked",
+    issues: [164],
+  },
+  {
+    id: "credentials-off",
+    sources: ["Credenciais lidas com a opção"],
+    title: "Credentials read while it was off are not rotated",
+    status: "closed",
+    issues: [],
+    note: "Done in #165: one step replaces the vault key and the bot and webhook keys; T3's token and the password stay with the owner, and the step says so.",
+  },
+  {
+    id: "persistence",
+    sources: [
+      "Outros pontos de persistência",
+      "Arquivos de inicialização que não existem",
+      "Fechar os pontos de persistência restantes",
+    ],
+    title: "Places a bot can plant something that runs later",
+    status: "tracked",
+    issues: [167, 166, 168],
+  },
+  {
+    id: "login-limit",
+    sources: ["O limite de login"],
+    title: "One bot can use up the login limit",
+    status: "tracked",
+    issues: [173],
+  },
+  {
+    id: "executor-token",
+    sources: ["O token do Executor não chega"],
+    title: "The Executor token's old copies",
+    status: "tracked",
+    issues: [174],
+  },
+  {
+    id: "locked-links",
+    sources: ["`.mcp.json` que já é um link", "Uma pasta renomeada antes", "Links de nome fixo"],
+    title: "Links the wrapper can't lock",
+    status: "tracked",
+    issues: [175],
+  },
+  {
+    id: "command-mcp",
+    sources: ["Servidores MCP de comando"],
+    title: "Command MCP servers run as you",
+    status: "tracked",
+    issues: [177],
+  },
+  {
+    id: "bot-folders",
+    sources: ["Pasta de cada bot separada", "Dados privados que não são credenciais"],
+    title: "Claude's history and other threads' attachments stay readable",
+    status: "tracked",
+    issues: [178],
+  },
+  {
+    id: "keys-one-folder",
+    sources: ["Segredos numa pasta só"],
+    title: "Keys and tokens in one folder",
+    status: "tracked",
+    issues: [170],
+  },
+  {
+    id: "macos-windows",
+    sources: ["macOS e Windows", "macOS com `sandbox-exec`"],
+    title: "macOS and Windows have no layer",
+    status: "tracked",
+    issues: [78, 171],
+  },
+  {
+    id: "git-no-bwrap",
+    sources: ["O git do gateway sem bwrap"],
+    title: "The gateway's git without bubblewrap",
+    status: "tracked",
+    issues: [172],
+  },
+  {
+    id: "measure-and-test",
+    sources: ["O guard depende", "Com a opção ligada, a rede", "Teste de ponta a ponta"],
+    title: "Network behaviour, the guard and an end-to-end run are unmeasured",
+    status: "tracked",
+    issues: [176],
+  },
+  {
+    id: "password-removed",
+    sources: ["Senha que some"],
+    title: "A password removed while it is on closes the API",
+    status: "closed",
+    issues: [],
+    note: "By design: it fails closed, and `kinbot password` sets one from the terminal.",
+  },
+  {
+    id: "rollback",
+    sources: ["Voltar para uma versão anterior"],
+    title: "Rolling back past the keys' move",
+    status: "closed",
+    issues: [],
+    note: "Decision: no compatibility layer for the old folder.",
+  },
+  {
+    id: "t3-token-missing",
+    sources: ["`t3-token` que não existe"],
+    title: "A t3-token that doesn't exist yet",
+    status: "closed",
+    issues: [],
+    note: "A bot that plants it makes T3 refuse the gateway and gains nothing else.",
+  },
+  {
+    id: "claude-credentials",
+    sources: ["As credenciais do próprio Claude"],
+    title: "Claude's own credentials",
+    status: "closed",
+    issues: [],
+    note: "By design: the sandboxed `claude` needs them.",
+  },
+  {
+    id: "bash-writes",
+    sources: ["Com a opção ligada, o Bash do bot só"],
+    title: "Bash writes only the bot's folder and the bots' folder",
+    status: "closed",
+    issues: [],
+    note: "A documented limit, not a hole: edits elsewhere go through the Write tool.",
+  },
+  {
+    id: "userdata-allowlist",
+    sources: ["`~/.t3/userdata` por lista"],
+    title: "T3's userdata by allow-list",
+    status: "closed",
+    issues: [],
+    note: "Done in #101 (round 3): the folder reads empty in a bot session, with only attachments and secrets/files back.",
+  },
+];
+
+/** Limits of the secret mask (#67), tracked beside the gaps. */
+export const MASKING_LIMITS: readonly { id: string; title: string; issue: number }[] = [
+  { id: "mask-streams", title: "A secret split across streamed chat deltas", issue: 179 },
+  { id: "mask-doors", title: "Rooms, routine history, search and push aren't masked yet", issue: 180 },
+];
+
+export type CriterionId = "gaps" | "git-sandbox" | "masking" | "two-weeks" | "macos";
+export type CriterionState = "met" | "pending";
+export type Criterion = { id: CriterionId; label: string; state: CriterionState; detail: string };
+export type CriteriaAnswer = {
+  criteria: Criterion[];
+  met: number;
+  total: number;
+  /** Whether new installs start with isolation on. Never true here: the owner flips it, in a change of its own. */
+  defaultOn: false;
+  summary: string;
+};
+
+/** Days isolation has to run on this computer, with no broken bot, before criterion 4 is met. */
+export const SOAK_DAYS = 14;
+/** Whether a macOS sandbox exists (`sandbox-exec`, #78 U11). */
+export const MACOS_SANDBOX = false;
+
+export type CriteriaFacts = {
+  platform: string;
+  /** Bubblewrap is here, so the sandbox can run (the same answer the switch gives). */
+  supported: boolean;
+  enabled: boolean;
+  active: boolean | null;
+  error: string | null;
+  /** When the switch went on and has stayed on. */
+  since: string | null;
+  now: number;
+  /** The secret mask is running, and how many secrets it knows. */
+  masking: { running: boolean; known: number };
+};
+
+const DAY = 86_400_000;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** The five criteria with their state on this computer. */
+export function evaluateCriteria(facts: CriteriaFacts, gaps: readonly Gap[] = GAPS): CriteriaAnswer {
+  const open = gaps.filter((gap) => gap.status === "tracked" && gap.issues.length === 0);
+  const tracked = gaps.filter((gap) => gap.status === "tracked").length;
+  const closed = gaps.filter((gap) => gap.status === "closed").length;
+  const linux = facts.platform === "linux";
+  const days = facts.since ? Math.floor((facts.now - Date.parse(facts.since)) / DAY) : 0;
+  const soaked = facts.enabled && linux && facts.active === true && !facts.error && days >= SOAK_DAYS;
+
+  const criteria: Criterion[] = [
+    {
+      id: "gaps",
+      label: "Every gap in ISOLATION.md closed or tracked",
+      state: open.length === 0 ? "met" : "pending",
+      detail:
+        open.length === 0
+          ? `${plural(tracked, "gap")} tracked as issues, ${closed} closed`
+          : `${plural(open.length, "gap")} with no issue yet`,
+    },
+    {
+      id: "git-sandbox",
+      label: "Gateway git runs in the bot's sandbox",
+      state: facts.supported ? "met" : "pending",
+      detail: facts.supported
+        ? facts.enabled
+          ? "On: git in a bot's folder runs in the sandbox"
+          : "Ready: git runs in the sandbox once isolation is on"
+        : linux
+          ? "Needs bubblewrap on this computer"
+          : "Only on Linux for now (macOS: #78)",
+    },
+    {
+      id: "masking",
+      label: "Secrets masked in chat and audit",
+      state: facts.masking.running ? "met" : "pending",
+      detail: facts.masking.running
+        ? `Masking ${plural(facts.masking.known, "known secret")} and token shapes`
+        : "The mask isn't running",
+    },
+    {
+      id: "two-weeks",
+      label: "Two weeks on with no broken bot on Linux",
+      state: soaked ? "met" : "pending",
+      detail: !linux
+        ? "Counted on Linux"
+        : facts.error
+          ? `Stopped by a problem: ${facts.error}`
+          : !facts.enabled
+            ? "Off here: turn isolation on to start the count"
+            : facts.active === false
+              ? "On, but T3 isn't launching the sandbox"
+              : `On for ${plural(days, "day")} of ${SOAK_DAYS}`,
+    },
+    {
+      id: "macos",
+      label: "macOS has its own sandbox",
+      state: MACOS_SANDBOX ? "met" : "pending",
+      detail: MACOS_SANDBOX ? "sandbox-exec is in use" : "Not built yet (#78)",
+    },
+  ];
+  const met = criteria.filter((criterion) => criterion.state === "met").length;
+  const summary =
+    met === criteria.length
+      ? `${met} of ${criteria.length} · every criterion is met; the default changes when you approve it`
+      : `${met} of ${criteria.length} · new installs still start with isolation off`;
+  return { criteria, met, total: criteria.length, defaultOn: false, summary };
+}

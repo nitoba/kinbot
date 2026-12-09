@@ -11,7 +11,10 @@ export function readShareRecipients(storage: ReadStorage = localStorage): string
   try {
     const value: unknown = JSON.parse(storage.getItem(SHARE_RECENT_KEY) ?? "[]");
     if (!Array.isArray(value)) return [];
-    return [...new Set(value.filter((item): item is string => typeof item === "string" && item.length > 0))].slice(0, SHARE_RECENT_LIMIT);
+    return [...new Set(value.filter((item): item is string => typeof item === "string" && item.length > 0))].slice(
+      0,
+      SHARE_RECENT_LIMIT,
+    );
   } catch {
     return [];
   }
@@ -22,7 +25,9 @@ export function rememberShareRecipient(slug: string, storage: WriteStorage = loc
   const next = [slug, ...readShareRecipients(storage).filter((item) => item !== slug)].slice(0, SHARE_RECENT_LIMIT);
   try {
     storage.setItem(SHARE_RECENT_KEY, JSON.stringify(next));
-  } catch { /* Quota/private-mode failures must not cost the send that just worked. */ }
+  } catch {
+    /* Quota/private-mode failures must not cost the send that just worked. */
+  }
   return next;
 }
 
@@ -32,7 +37,11 @@ type RecentThread = { lastVisitedAt?: string | null; updatedAt?: string | null }
  * Up to three shortcuts: the Bots shared to last, then the Bots used last on this device. The
  * full roster stays below them, so this is a shortcut and never the only way to pick a Bot.
  */
-export function recentShareBots({ bots, threads, recipients }: {
+export function recentShareBots({
+  bots,
+  threads,
+  recipients,
+}: {
   bots: Record<string, Bot>;
   threads: Record<string, RecentThread>;
   recipients: string[];

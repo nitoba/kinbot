@@ -4,18 +4,19 @@
 // file decides whether now is a good time, and the gateway installs the same way its Update button does.
 import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
-import { isActive, isFinished, type UpdateRun } from "./fork-update-run.mts"; // fork: what the guarded updater says happened
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
+import { isActive, isFinished, type UpdateRun } from "./update-run.mts"; // What the guarded updater says happened
 
 /** An update that hasn't restarted us by then failed (on Linux the gateway can't see the updater exit). */
 export const PENDING_MS = 30 * 60 * 1000;
 /** How long a release waits for Bots to go quiet before the automatic update stops waiting for it. */
 export const MAX_WAIT_MS = 24 * 60 * 60 * 1000;
 const BUSY = new Set(["preparing", "queued", "starting", "running", "waiting"]);
-/** fork: why a held-back release waits instead of being downloaded again at every check: until T3 Code changes, or a newer release. */
+/** Why a held-back release waits instead of being downloaded again at every check: until T3 Code changes, or a newer release. */
 const HELD = ["t3-incompatible", "rolled-back", "no-way-back"];
-/** fork: what a release held back for having no way back tells the person to do. */
-const UPDATE_BY_HAND = "run the installer again (curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh)";
+/** What a release held back for having no way back tells the person to do. */
+const UPDATE_BY_HAND =
+  "run the installer again (curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh)";
 
 /** The fields of a T3 thread this file reads. */
 export interface BotThread {
@@ -35,8 +36,15 @@ export interface BotRef {
   ownedThreadIds?: Iterable<string>;
 }
 
-// fork: `deferred` is an update held back (T3 Code out of range or down); `reason` says why a rolled-back, failed or deferred one was.
-export interface AutoUpdateNotice { kind: "updated" | "rolledBack" | "failed" | "waited" | "deferred"; version: string; from: string; url: string; at: string; reason?: string }
+// `deferred` is an update held back (T3 Code out of range or down); `reason` says why a rolled-back, failed or deferred one was.
+export interface AutoUpdateNotice {
+  kind: "updated" | "rolledBack" | "failed" | "waited" | "deferred";
+  version: string;
+  from: string;
+  url: string;
+  at: string;
+  reason?: string;
+}
 /** What auto-update.json holds. */
 export interface AutoUpdateState {
   auto: boolean;
@@ -45,12 +53,17 @@ export interface AutoUpdateState {
   skip?: string[];
   gaveUp?: string | null;
   notice?: AutoUpdateNotice | null;
-  /** fork: the release held back (for T3 Code, or because the guard rolled it back), and the T3 it was held back at: it is looked at again when T3 changes. */
+  /** The release held back (for T3 Code, or because the guard rolled it back), and the T3 it was held back at: it is looked at again when T3 changes. */
   deferred?: { version: string; code: string; t3: string | null } | null;
 }
 export type AutoUpdateStore = ReturnType<typeof createAutoUpdateStore>;
 /** The fields of an update check's answer (release.mts's UpdateStatus) this file reads. */
-type CheckResult = { checkedAt?: string | null; error?: string | null; updateAvailable?: boolean; latest?: { version: string; url: string } | null };
+type CheckResult = {
+  checkedAt?: string | null;
+  error?: string | null;
+  updateAvailable?: boolean;
+  latest?: { version: string; url: string } | null;
+};
 
 /**
  * Bot threads that a restart would interrupt: running, or waiting on an approval or question.
@@ -58,8 +71,14 @@ type CheckResult = { checkedAt?: string | null; error?: string | null; updateAva
  * The restart guard stays conservative even when routine ownership is unknown.
  */
 export function busyBotThreads<T extends BotThread>(threads: T[], bots: BotRef[]): T[] {
-  return botThreads(threads, bots.map(({ projectId, mainThreadId }) => ({ projectId, mainThreadId }))).filter((thread) => !thread.archivedAt
-    && (Boolean(thread.pendingRuntimeRequest) || BUSY.has(thread.activityRunStatus ?? thread.status)));
+  return botThreads(
+    threads,
+    bots.map(({ projectId, mainThreadId }) => ({ projectId, mainThreadId })),
+  ).filter(
+    (thread) =>
+      !thread.archivedAt &&
+      (Boolean(thread.pendingRuntimeRequest) || BUSY.has(thread.activityRunStatus ?? thread.status)),
+  );
 }
 
 /** Find a thread's owner by explicit identity or lineage, then by a Kinbot-managed project. */
@@ -72,15 +91,20 @@ export function botThreadOwner<T extends BotRef>(bots: T[]) {
     for (const id of bot.ownedThreadIds ?? []) roots.set(id, bot);
   }
   return (thread: Pick<BotThread, "id" | "projectId" | "lineage">): T | undefined =>
-    roots.get(thread.id) ?? roots.get(thread.lineage?.rootThreadId ?? "")
-    ?? roots.get(thread.lineage?.parentThreadId ?? "") ?? projects.get(thread.projectId ?? "");
+    roots.get(thread.id) ??
+    roots.get(thread.lineage?.rootThreadId ?? "") ??
+    roots.get(thread.lineage?.parentThreadId ?? "") ??
+    projects.get(thread.projectId ?? "");
 }
 
-export function botThreads<T extends Pick<BotThread, "id" | "projectId" | "lineage">>(threads: T[], bots: BotRef[]): T[] {
+export function botThreads<T extends Pick<BotThread, "id" | "projectId" | "lineage">>(
+  threads: T[],
+  bots: BotRef[],
+): T[] {
   return threads.filter(botThreadOwner(bots));
 }
 
-/** fork: how long a lock on auto-update.json is believed held; a process that died holding it lets go after this. */
+/** How long a lock on auto-update.json is believed held; a process that died holding it lets go after this. */
 const STORE_LOCK_STALE_MS = 10_000;
 const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code;
@@ -89,9 +113,16 @@ async function remove(file: string): Promise<boolean> {
   const st = await fs.lstat(file).catch(() => null);
   if (!st) return true;
   if (!st.isDirectory()) return fs.rm(file, { force: true }).then(() => true);
-  return fs.rmdir(file).then(() => true, (error) => errorCode(error) === "ENOENT");
+  return fs.rmdir(file).then(
+    () => true,
+    (error) => errorCode(error) === "ENOENT",
+  );
 }
-const ageOf = (file: string) => fs.lstat(file).then((st) => Date.now() - st.mtimeMs, () => 0);
+const ageOf = (file: string) =>
+  fs.lstat(file).then(
+    (st) => Date.now() - st.mtimeMs,
+    () => 0,
+  );
 /**
  * Removes the stale `lock` when it is still stale, one process at a time: two that both saw it stale would otherwise each remove it,
  * the second taking the lock the first had just made. Who makes `<lock>.steal` (O_EXCL) looks again and removes it; the others wait.
@@ -114,7 +145,7 @@ async function stealStale(lock: string): Promise<boolean> {
   }
 }
 /**
- * fork (#85): `work` with `lock` made (O_EXCL), so a change in one process never lands on a copy another process is about to write
+ * (#85) `work` with `lock` made (O_EXCL), so a change in one process never lands on a copy another process is about to write
  * back. A lock older than STORE_LOCK_STALE_MS is a holder that died: taken over. Waits at most twice that, then works anyway: a
  * change that may race is better than one that never happens. So does a lock that can't be taken at all (a full folder at its name).
  */
@@ -146,11 +177,14 @@ async function withProcessLock<T>(lock: string, work: () => Promise<T>): Promise
   }
 }
 
-// fork (#144): `beforeWrite` runs before every write; in the keys' folder it is `assertAppKeys` (fork-auto-update-file.mts).
+// (#144) `beforeWrite` runs before every write; in the keys' folder it is `assertAppKeys` (auto-update-file.mts).
 export function createAutoUpdateStore(file: string, { beforeWrite = () => {} }: { beforeWrite?: () => void } = {}) {
-  // fork: read from the file every time, never a copy kept in memory: `kinbot rollback` writes its skip from another process, and a
+  // Read from the file every time, never a copy kept in memory: `kinbot rollback` writes its skip from another process, and a
   // gateway that wrote back the copy it held would undo it (#84, L2).
-  const read = async (): Promise<AutoUpdateState> => ({ auto: false, ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}) });
+  const read = async (): Promise<AutoUpdateState> => ({
+    auto: false,
+    ...(JSON.parse(await fs.readFile(file, "utf8").catch(() => "{}")) || {}),
+  });
   let chain: Promise<unknown> = Promise.resolve();
   const store = {
     read,
@@ -158,12 +192,12 @@ export function createAutoUpdateStore(file: string, { beforeWrite = () => {} }: 
     update(change: (state: AutoUpdateState) => Partial<AutoUpdateState>): Promise<AutoUpdateState> {
       const next = chain.then(async () => {
         await fs.mkdir(path.dirname(file), { recursive: true });
-        // fork (#85): the gateway and `kinbot rollback` or `kinbot update` (other processes) change this file too; one at a time.
+        // (#85) The gateway and `kinbot rollback` or `kinbot update` (other processes) change this file too; one at a time.
         return withProcessLock(`${file}.lock`, async () => {
           const s = await read();
           const state = { ...s, ...change(s) };
-          beforeWrite(); // fork (#144)
-          await replaceFile(file, JSON.stringify(state, null, 2) + "\n"); // fork
+          beforeWrite();
+          await replaceFile(file, JSON.stringify(state, null, 2) + "\n");
           return state;
         });
       });
@@ -171,7 +205,7 @@ export function createAutoUpdateStore(file: string, { beforeWrite = () => {} }: 
       return next;
     },
     /**
-     * fork: a new install updates itself. Called once, on the gateway's first start ever (its data folder didn't exist),
+     * a new install updates itself. Called once, on the gateway's first start ever (its data folder didn't exist),
      * and only when the user hasn't chosen yet: no file means no choice. An install that already ran keeps what it has,
      * on or off, and the switch in Settings → Updates still wins from then on.
      */
@@ -179,14 +213,18 @@ export function createAutoUpdateStore(file: string, { beforeWrite = () => {} }: 
       if (existsSync(file)) return read();
       return store.update(() => ({ auto: true }));
     },
-    /** fork: never install `version` on its own again: the user went back from it (`kinbot rollback`). A newer release still comes. */
-    skip: (version: string) => store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), version])] })),
+    /** Never install `version` on its own again: the user went back from it (`kinbot rollback`). A newer release still comes. */
+    skip: (version: string) =>
+      store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), version])] })),
     /**
-     * fork: an updater for `version` was turned away by the lock (another update, or `kinbot rollback`, held it): the release was never
+     * An updater for `version` was turned away by the lock (another update, or `kinbot rollback`, held it): the release was never
      * tried, so the pending update is let go and the next check looks at it again, never counted as failed. Not while `run` says an
      * updater for that same release is going (that one is the update, and it was this one that was turned away).
      */
-    turnedAway: (version: string, run: UpdateRun | null) => store.update((cur) => (cur.pending?.to === version && !(run?.to === version && isActive(run)) ? { pending: null } : {})),
+    turnedAway: (version: string, run: UpdateRun | null) =>
+      store.update((cur) =>
+        cur.pending?.to === version && !(run?.to === version && isActive(run)) ? { pending: null } : {},
+      ),
   };
   return store;
 }
@@ -196,24 +234,37 @@ export function createAutoUpdateStore(file: string, { beforeWrite = () => {} }: 
  * once it's running; `onExit` from the gateway reports an updater that ended while this process lives,
  * which only happens when it failed before swapping. `isBusy()` resolves to the busy Bot threads.
  */
-export function createAutoUpdater({ store, version, isBusy, install, installed = () => false, outcome = () => null, t3Version = async () => null, now = Date.now, maxWaitMs = MAX_WAIT_MS, log = () => {} }: {
+export function createAutoUpdater({
+  store,
+  version,
+  isBusy,
+  install,
+  installed = () => false,
+  outcome = () => null,
+  t3Version = async () => null,
+  now = Date.now,
+  maxWaitMs = MAX_WAIT_MS,
+  log = () => {},
+}: {
   store: AutoUpdateStore;
   version: string;
   isBusy: () => Promise<unknown[]>;
   install: (version: string) => Promise<unknown>;
   installed?: (version: string) => boolean;
-  /** fork: what the guarded updater wrote about its last run (update-run.json). */
+  /** What the guarded updater wrote about its last run (update-run.json). */
   outcome?: () => UpdateRun | null;
-  /** fork: the T3 Code version now, so a release held back for it is tried again when it changes. */
+  /** The T3 Code version now, so a release held back for it is tried again when it changes. */
   t3Version?: () => Promise<string | null>;
   now?: () => number;
   maxWaitMs?: number;
   log?: (line: string) => void;
 }) {
-  let lastCheckedAt: string | null = null, running = false, settledBefore = false;
+  let lastCheckedAt: string | null = null,
+    running = false,
+    settledBefore = false;
 
   /**
-   * fork: the guarded updater's run for some other release, going now or finished since `since` (when this release's update was
+   * The guarded updater's run for some other release, going now or finished since `since` (when this release's update was
    * started). The one updater at a time (the lock) turns a second one away, so this release's updater was refused, not defeated:
    * the release itself was never tried.
    */
@@ -234,7 +285,7 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     if (!s.pending) return s;
     const { from, to, url } = s.pending;
     const at = new Date(now()).toISOString();
-    // fork: the guarded updater's verdict, with its reason, when it has one for this release.
+    // The guarded updater's verdict, with its reason, when it has one for this release.
     const run = outcome()?.to === to ? outcome() : null;
     // Still going: the new version may have booted while it is checked, and the check isn't over until the guard says so.
     if (run && isActive(run)) return s;
@@ -242,30 +293,66 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
       // The guard undid it, and this gateway is about to be replaced by the one it put back: it says nothing.
       if (run?.phase === "rolledBack") return s;
       log(`auto-update: now running ${to} (was ${from})`);
-      return store.update(() => ({ pending: null, waiting: null, deferred: null, notice: { kind: "updated", version: to, from, url, at } }));
+      return store.update(() => ({
+        pending: null,
+        waiting: null,
+        deferred: null,
+        notice: { kind: "updated", version: to, from, url, at },
+      }));
     }
     if (run && isFinished(run) && run.phase !== "done") {
       running = false; // the updater ended without restarting us: this gateway may look again
       const reason = run.reason;
       if (run.phase === "deferred" && run.code === "no-way-back") {
-        // fork: nothing was tried, so nothing failed: this install keeps no copy of the version it runs, so an update it can't undo is
+        // Nothing was tried, so nothing failed: this install keeps no copy of the version it runs, so an update it can't undo is
         // never made on its own. Held until a newer release (it would be downloaded in full every check), and the person is told.
         log(`auto-update: ${to} is waiting: ${reason}`);
         const same = s.deferred?.version === to && s.deferred.code === run.code;
-        return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: run.code, t3: null }, ...(same ? {} : { notice: { kind: "deferred" as const, version: to, from: version, url, at, reason: `${reason}. Update by hand: ${UPDATE_BY_HAND}` } }) }));
+        return store.update(() => ({
+          pending: null,
+          waiting: null,
+          deferred: { version: to, code: run.code, t3: null },
+          ...(same
+            ? {}
+            : {
+                notice: {
+                  kind: "deferred" as const,
+                  version: to,
+                  from: version,
+                  url,
+                  at,
+                  reason: `${reason}. Update by hand: ${UPDATE_BY_HAND}`,
+                },
+              }),
+        }));
       }
       if (run.phase === "deferred" && (run.code === "t3-incompatible" || run.code === "t3-down")) {
         const same = s.deferred?.version === to && s.deferred.code === run.code && s.deferred.t3 === run.t3;
         log(`auto-update: ${to} is waiting: ${reason}`);
-        return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: run.code, t3: run.t3 }, ...(same ? {} : { notice: { kind: "deferred" as const, version: to, from: version, url, at, reason } }) }));
+        return store.update(() => ({
+          pending: null,
+          waiting: null,
+          deferred: { version: to, code: run.code, t3: run.t3 },
+          ...(same ? {} : { notice: { kind: "deferred" as const, version: to, from: version, url, at, reason } }),
+        }));
       }
       if (run.phase === "rolledBack") {
         // Not tried again until a newer release comes, or T3 Code changes (consider reads this, and the run itself).
         log(`auto-update: ${to} didn't work, rolled back: ${reason}; staying on ${version}`);
-        return store.update(() => ({ pending: null, waiting: null, deferred: { version: to, code: "rolled-back", t3: run.t3 ?? null }, notice: { kind: "rolledBack", version: to, from: version, url, at, reason } }));
+        return store.update(() => ({
+          pending: null,
+          waiting: null,
+          deferred: { version: to, code: "rolled-back", t3: run.t3 ?? null },
+          notice: { kind: "rolledBack", version: to, from: version, url, at, reason },
+        }));
       }
       log(`auto-update: ${to} failed: ${reason}; staying on ${version}`);
-      return store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), to])], notice: { kind: "failed", version: to, from: version, url, at, reason } }));
+      return store.update((cur) => ({
+        pending: null,
+        waiting: null,
+        skip: [...new Set([...(cur.skip ?? []), to])],
+        notice: { kind: "failed", version: to, from: version, url, at, reason },
+      }));
     }
     // No verdict from the updater about this release. It may not have written one yet (still looking for the release), or have been
     // turned away by another update; only at start-up, or once it has had PENDING_MS, does that count as the release having failed.
@@ -279,7 +366,12 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     // Still on the old version: the new one was installed and didn't start (rolled back), or never got that far.
     const kind = installed(to) ? "rolledBack" : "failed";
     log(`auto-update: ${to} ${kind === "rolledBack" ? "didn't start, rolled back" : "failed"}; staying on ${version}`);
-    return store.update((cur) => ({ pending: null, waiting: null, skip: [...new Set([...(cur.skip ?? []), to])], notice: { kind, version: to, from: version, url, at } }));
+    return store.update((cur) => ({
+      pending: null,
+      waiting: null,
+      skip: [...new Set([...(cur.skip ?? []), to])],
+      notice: { kind, version: to, from: version, url, at },
+    }));
   }
 
   /** Called with every answer from the background check; acts at most once per new check. */
@@ -287,33 +379,61 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     if (!result?.checkedAt || result.checkedAt === lastCheckedAt) return;
     lastCheckedAt = result.checkedAt;
     let s = await store.read();
-    if (s.pending && now() - Date.parse(s.pending.at) >= PENDING_MS) { await failed(s.pending.to, new Error("it didn't finish")); s = await store.read(); }
+    if (s.pending && now() - Date.parse(s.pending.at) >= PENDING_MS) {
+      await failed(s.pending.to, new Error("it didn't finish"));
+      s = await store.read();
+    }
     if (!s.auto || running || s.pending) return;
     if (result.error || !result.updateAvailable || !result.latest) return;
-    const target = result.latest.version, url = result.latest.url;
+    const target = result.latest.version,
+      url = result.latest.url;
     if (s.skip?.includes(target) || s.gaveUp === target) return;
-    // fork: a release held back for T3 Code, or rolled back by the guard, waits for T3 Code to change (or a newer release), so it isn't
+    // a release held back for T3 Code, or rolled back by the guard, waits for T3 Code to change (or a newer release), so it isn't
     // downloaded again every check. The guard's own run says so too, whatever this file was told: a gateway that settled early, or never.
     const last = outcome();
-    const heldAt = s.deferred?.version === target && HELD.includes(s.deferred.code) ? s.deferred.t3 : last?.to !== target ? undefined : last.phase === "rolledBack" ? (last.t3 ?? null) : last.phase === "deferred" && last.code === "no-way-back" ? null : undefined;
+    const heldAt =
+      s.deferred?.version === target && HELD.includes(s.deferred.code)
+        ? s.deferred.t3
+        : last?.to !== target
+          ? undefined
+          : last.phase === "rolledBack"
+            ? (last.t3 ?? null)
+            : last.phase === "deferred" && last.code === "no-way-back"
+              ? null
+              : undefined;
     // A T3 Code that wasn't known then (null) is held until a newer release: that it shows a version now is no evidence this one works.
-    if (heldAt !== undefined && (heldAt === null || heldAt === await t3Version().catch(() => null))) return;
+    if (heldAt !== undefined && (heldAt === null || heldAt === (await t3Version().catch(() => null)))) return;
     const since = s.waiting?.version === target ? s.waiting.since : now();
     let busy;
-    try { busy = await isBusy(); } catch (error) { busy = [{ id: `unknown (${error instanceof Error ? error.message : error})` }]; }
+    try {
+      busy = await isBusy();
+    } catch (error) {
+      busy = [{ id: `unknown (${error instanceof Error ? error.message : error})` }];
+    }
     if (busy.length) {
       if (now() - since >= maxWaitMs) {
-        log(`auto-update: Bots stayed busy for ${Math.round((now() - since) / 3600000)}h; not waiting for ${target} any longer`);
-        await store.update(() => ({ waiting: null, gaveUp: target, notice: { kind: "waited", version: target, from: version, url, at: new Date(now()).toISOString() } }));
+        log(
+          `auto-update: Bots stayed busy for ${Math.round((now() - since) / 3600000)}h; not waiting for ${target} any longer`,
+        );
+        await store.update(() => ({
+          waiting: null,
+          gaveUp: target,
+          notice: { kind: "waited", version: target, from: version, url, at: new Date(now()).toISOString() },
+        }));
       } else {
-        log(`auto-update: ${target} is ready, waiting for ${busy.length} busy Bot thread${busy.length === 1 ? "" : "s"}`);
+        log(
+          `auto-update: ${target} is ready, waiting for ${busy.length} busy Bot thread${busy.length === 1 ? "" : "s"}`,
+        );
         await store.update(() => ({ waiting: { version: target, since } }));
       }
       return;
     }
     running = true;
     try {
-      await store.update(() => ({ waiting: null, pending: { from: version, to: target, url, at: new Date(now()).toISOString() } }));
+      await store.update(() => ({
+        waiting: null,
+        pending: { from: version, to: target, url, at: new Date(now()).toISOString() },
+      }));
       log(`auto-update: nothing is busy, updating ${version} → ${target}`);
       await install(target);
     } catch (error) {
@@ -326,9 +446,12 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
     running = false;
     const s = await store.read();
     if (s.pending?.to !== target) return;
-    // fork: the updater's own verdict wins, whatever its exit code: held back is not given up on, and a run still going isn't over.
+    // The updater's own verdict wins, whatever its exit code: held back is not given up on, and a run still going isn't over.
     const run = outcome();
-    if (run?.to === target) { await settle(); return; }
+    if (run?.to === target) {
+      await settle();
+      return;
+    }
     if (turnedAwayBy(target, s.pending.at)) {
       // Another update's run is going, or finished since: our updater was turned away. The release is still wanted; it is looked at again at the next check.
       log(`auto-update: ${target} waits: another update was running`);
@@ -336,16 +459,33 @@ export function createAutoUpdater({ store, version, isBusy, install, installed =
       return;
     }
     log(`auto-update: ${target} failed: ${error instanceof Error ? error.message : error}`);
-    await store.update((cur) => ({ pending: null, skip: [...new Set([...(cur.skip ?? []), target])], notice: { kind: "failed", version: target, from: version, url: cur.pending!.url, at: new Date(now()).toISOString() } }));
+    await store.update((cur) => ({
+      pending: null,
+      skip: [...new Set([...(cur.skip ?? []), target])],
+      notice: {
+        kind: "failed",
+        version: target,
+        from: version,
+        url: cur.pending!.url,
+        at: new Date(now()).toISOString(),
+      },
+    }));
   }
 
   return {
-    settle, consider, failed,
-    async status() { const s = await store.read(); return { auto: Boolean(s.auto), waiting: s.waiting ?? null, notice: s.notice ?? null }; },
+    settle,
+    consider,
+    failed,
+    async status() {
+      const s = await store.read();
+      return { auto: Boolean(s.auto), waiting: s.waiting ?? null, notice: s.notice ?? null };
+    },
     /** Turning it on (again) gives a release that was given up on another chance. */
     setAuto: (auto: unknown) => store.update(() => ({ auto: Boolean(auto), waiting: null, gaveUp: null })),
-    dismiss: (at?: string | null) => store.update((cur) => (cur.notice && (!at || cur.notice.at === at) ? { notice: null } : {})),
+    dismiss: (at?: string | null) =>
+      store.update((cur) => (cur.notice && (!at || cur.notice.at === at) ? { notice: null } : {})),
   };
 }
 
-export const versionInstalled = (versionsDir: string) => (v: string) => existsSync(path.join(versionsDir, v, ".install-complete"));
+export const versionInstalled = (versionsDir: string) => (v: string) =>
+  existsSync(path.join(versionsDir, v, ".install-complete"));

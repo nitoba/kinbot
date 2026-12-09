@@ -46,9 +46,19 @@ test("the note file always sits in .bot/routines inside the Bot's folder", () =>
 test("a note is replaced whole, read back, and cleared with an empty save", async (t) => {
   const directory = await botDir(t);
   const empty = await readRoutineProgress({ botDir: directory, routineId: "task-1" });
-  assert.deepEqual(empty, { routineId: "task-1", progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES });
+  assert.deepEqual(empty, {
+    routineId: "task-1",
+    progress: null,
+    updatedAt: null,
+    bytes: 0,
+    maxBytes: ROUTINE_PROGRESS_MAX_BYTES,
+  });
 
-  const saved = await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "  Handled up to #40.\nNext: #41–#50.  " });
+  const saved = await saveRoutineProgress({
+    botDir: directory,
+    routineId: "task-1",
+    content: "  Handled up to #40.\nNext: #41–#50.  ",
+  });
   assert.equal(saved.progress, "Handled up to #40.\nNext: #41–#50.");
   assert.equal(saved.bytes, Buffer.byteLength(saved.progress!, "utf8"));
   assert.equal(saved.maxBytes, ROUTINE_PROGRESS_MAX_BYTES);
@@ -62,7 +72,13 @@ test("a note is replaced whole, read back, and cleared with an empty save", asyn
   assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).progress, "Handled up to #60.");
 
   const cleared = await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: " \n\t" });
-  assert.deepEqual(cleared, { routineId: "task-1", progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES });
+  assert.deepEqual(cleared, {
+    routineId: "task-1",
+    progress: null,
+    updatedAt: null,
+    bytes: 0,
+    maxBytes: ROUTINE_PROGRESS_MAX_BYTES,
+  });
   assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).progress, null);
   assert.equal(path.extname(routineProgressFile(directory, "task-1")), ".md");
 });
@@ -79,19 +95,62 @@ test("a save past the cap, or carrying a secret or control character, is refused
   const directory = await botDir(t);
   await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "Handled up to #40." });
 
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "x".repeat(ROUTINE_PROGRESS_MAX_BYTES + 1) }), /limit is 8192/u);
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "é".repeat(4097) }), /limit is 8192/u);
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "a\u0000b" }), /control character/u);
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "-----BEGIN RSA PRIVATE KEY-----\nnope" }), /private key/u);
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789" }), /GitHub token/u);
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "key AKIAIOSFODNN7EXAMPLE" }), /AWS access key/u);
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "Authorization: Bearer abcdefghijklmnopqrstuvwxyz" }), /bearer token/u);
+  await assert.rejects(
+    () =>
+      saveRoutineProgress({
+        botDir: directory,
+        routineId: "task-1",
+        content: "x".repeat(ROUTINE_PROGRESS_MAX_BYTES + 1),
+      }),
+    /limit is 8192/u,
+  );
+  await assert.rejects(
+    () => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "é".repeat(4097) }),
+    /limit is 8192/u,
+  );
+  await assert.rejects(
+    () => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "a\u0000b" }),
+    /control character/u,
+  );
+  await assert.rejects(
+    () =>
+      saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "-----BEGIN RSA PRIVATE KEY-----\nnope" }),
+    /private key/u,
+  );
+  await assert.rejects(
+    () =>
+      saveRoutineProgress({
+        botDir: directory,
+        routineId: "task-1",
+        content: "token: ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      }),
+    /GitHub token/u,
+  );
+  await assert.rejects(
+    () => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "key AKIAIOSFODNN7EXAMPLE" }),
+    /AWS access key/u,
+  );
+  await assert.rejects(
+    () =>
+      saveRoutineProgress({
+        botDir: directory,
+        routineId: "task-1",
+        content: "Authorization: Bearer abcdefghijklmnopqrstuvwxyz",
+      }),
+    /bearer token/u,
+  );
   assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).progress, "Handled up to #40.");
-  await assert.rejects(() => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: 42 }), /content is required/u);
+  await assert.rejects(
+    () => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: 42 }),
+    /content is required/u,
+  );
 
   // Exactly the cap is allowed, including when the note is multi-byte.
   await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "é".repeat(4096) });
-  assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).bytes, ROUTINE_PROGRESS_MAX_BYTES);
+  assert.equal(
+    (await readRoutineProgress({ botDir: directory, routineId: "task-1" })).bytes,
+    ROUTINE_PROGRESS_MAX_BYTES,
+  );
 });
 
 test("prose about tokens and passwords is not mistaken for a secret", async (t) => {
@@ -113,29 +172,51 @@ test("a note grown past the cap outside the gateway is refused on read, and can 
 
 test("concurrent saves leave one whole note and no temporary files", async (t) => {
   const directory = await botDir(t);
-  await Promise.all(Array.from({ length: 12 }, (_, index) => saveRoutineProgress({ botDir: directory, routineId: "task-1", content: `note ${index}` })));
+  await Promise.all(
+    Array.from({ length: 12 }, (_, index) =>
+      saveRoutineProgress({ botDir: directory, routineId: "task-1", content: `note ${index}` }),
+    ),
+  );
   const result = await readRoutineProgress({ botDir: directory, routineId: "task-1" });
   assert.match(result.progress ?? "", /^note \d+$/u);
   const files = await readdir(path.join(directory, ".bot", "routines"));
   assert.deepEqual(files, [`${safeRoutineId("task-1")}.md`]);
-  if (process.platform !== "win32") assert.equal((await stat(routineProgressFile(directory, "task-1"))).mode & 0o777, 0o600);
+  if (process.platform !== "win32")
+    assert.equal((await stat(routineProgressFile(directory, "task-1"))).mode & 0o777, 0o600);
 });
 
 test("a note is plain Markdown on disk, so the user can read and edit it", async (t) => {
   const directory = await botDir(t);
-  await saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "## Where it stands\n- Handled #40\n- Next #41" });
-  assert.equal(await readFile(routineProgressFile(directory, "task-1"), "utf8"), "## Where it stands\n- Handled #40\n- Next #41");
+  await saveRoutineProgress({
+    botDir: directory,
+    routineId: "task-1",
+    content: "## Where it stands\n- Handled #40\n- Next #41",
+  });
+  assert.equal(
+    await readFile(routineProgressFile(directory, "task-1"), "utf8"),
+    "## Where it stands\n- Handled #40\n- Next #41",
+  );
 });
 
-test("a linked .bot or routines folder can't lead a note outside the Bot's folder", { skip: process.platform === "win32" }, async (t) => {
-  const directory = await botDir(t);
-  const outside = await botDir(t);
-  await symlink(outside, path.join(directory, ".bot"));
-  await assert.rejects(saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "Handled up to #40." }), /outside the Bot's folder/u);
-  assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).progress, null);
-  assert.deepEqual(await readdir(outside), []);
-  const other = await botDir(t);
-  await mkdir(path.join(other, ".bot"));
-  await symlink(outside, path.join(other, ".bot", "routines"));
-  await assert.rejects(saveRoutineProgress({ botDir: other, routineId: "task-1", content: "x" }), /outside the Bot's folder/u);
-});
+test(
+  "a linked .bot or routines folder can't lead a note outside the Bot's folder",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const directory = await botDir(t);
+    const outside = await botDir(t);
+    await symlink(outside, path.join(directory, ".bot"));
+    await assert.rejects(
+      saveRoutineProgress({ botDir: directory, routineId: "task-1", content: "Handled up to #40." }),
+      /outside the Bot's folder/u,
+    );
+    assert.equal((await readRoutineProgress({ botDir: directory, routineId: "task-1" })).progress, null);
+    assert.deepEqual(await readdir(outside), []);
+    const other = await botDir(t);
+    await mkdir(path.join(other, ".bot"));
+    await symlink(outside, path.join(other, ".bot", "routines"));
+    await assert.rejects(
+      saveRoutineProgress({ botDir: other, routineId: "task-1", content: "x" }),
+      /outside the Bot's folder/u,
+    );
+  },
+);

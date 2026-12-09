@@ -3,7 +3,13 @@ import type { Entry } from "./transcript";
 
 type Offset = { top: number; left: number };
 type ContentOffset = Offset & { entryId: string; path: number[]; tag: string };
-type View = { top: number; followLatest: boolean; content: Map<string, ContentOffset>; visibleCount: number; entryCount: number };
+type View = {
+  top: number;
+  followLatest: boolean;
+  content: Map<string, ContentOffset>;
+  visibleCount: number;
+  entryCount: number;
+};
 
 const HISTORY_BATCH = 20;
 
@@ -34,7 +40,15 @@ function contentOffset(target: HTMLElement, scroller: HTMLElement): ContentOffse
   return { entryId, path, tag: target.tagName, top: target.scrollTop, left: target.scrollLeft };
 }
 
-export function useChatScroll({ threadKey, loaded, entries }: { threadKey: string; loaded: boolean; entries: readonly Entry[] }) {
+export function useChatScroll({
+  threadKey,
+  loaded,
+  entries,
+}: {
+  threadKey: string;
+  loaded: boolean;
+  entries: readonly Entry[];
+}) {
   const scroller = useRef<HTMLDivElement>(null);
   const view = useMemo(() => {
     const view = viewFor(threadKey);
@@ -42,7 +56,15 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
     if (view.followLatest) view.visibleCount = HISTORY_BATCH;
     return view;
   }, [threadKey]);
-  const active = useRef<{ key: string; view: View; loaded: boolean; restoring: boolean; height: number; viewportHeight: number; anchoring: string } | null>(null);
+  const active = useRef<{
+    key: string;
+    view: View;
+    loaded: boolean;
+    restoring: boolean;
+    height: number;
+    viewportHeight: number;
+    anchoring: string;
+  } | null>(null);
   const written = useRef(new WeakMap<HTMLElement, Offset>());
   const [showJump, setShowJump] = useState(!view.followLatest);
   const [, refreshHistory] = useState(0);
@@ -50,7 +72,8 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
   // Keep the oldest displayed entry when new content arrives. Initial snapshots
   // start at the latest batch; unrelated shell updates never expand history.
   if (loaded) {
-    if (view.entryCount > view.visibleCount && entries.length > view.entryCount) view.visibleCount += entries.length - view.entryCount;
+    if (view.entryCount > view.visibleCount && entries.length > view.entryCount)
+      view.visibleCount += entries.length - view.entryCount;
     view.entryCount = entries.length;
   }
   const hiddenCount = Math.max(0, entries.length - view.visibleCount);
@@ -73,7 +96,12 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
     if (current.view.followLatest) write(element, element.scrollHeight);
     else if (current.restoring) write(element, current.view.top);
     if (!current.restoring || !current.view.content.size) return;
-    const entries = new Map(Array.from(element.querySelectorAll<HTMLElement>("[data-chat-entry]")).map((entry) => [entry.getAttribute("data-chat-entry"), entry]));
+    const entries = new Map(
+      Array.from(element.querySelectorAll<HTMLElement>("[data-chat-entry]")).map((entry) => [
+        entry.getAttribute("data-chat-entry"),
+        entry,
+      ]),
+    );
     for (const offset of current.view.content.values()) {
       let target: Element | undefined = entries.get(offset.entryId);
       for (const index of offset.path) target = target?.children.item(index) ?? undefined;
@@ -83,7 +111,15 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
 
   useLayoutEffect(() => {
     const element = scroller.current;
-    const current = { key: threadKey, view, loaded, restoring: true, height: element?.scrollHeight ?? 0, viewportHeight: element?.clientHeight ?? 0, anchoring: element?.style.overflowAnchor ?? "" };
+    const current = {
+      key: threadKey,
+      view,
+      loaded,
+      restoring: true,
+      height: element?.scrollHeight ?? 0,
+      viewportHeight: element?.clientHeight ?? 0,
+      anchoring: element?.style.overflowAnchor ?? "",
+    };
     active.current = current;
     const revealSearch = () => {
       current.restoring = false;
@@ -96,7 +132,9 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
     setShowJump(!view.followLatest);
     restore();
     const content = scroller.current?.querySelector(".chat-messages");
-    const observer = new ResizeObserver(() => { if (active.current === current) restore(); });
+    const observer = new ResizeObserver(() => {
+      if (active.current === current) restore();
+    });
     if (content) observer.observe(content);
     if (scroller.current) observer.observe(scroller.current);
     return () => {
@@ -110,14 +148,32 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
   // Streaming text and status updates may change height without changing the
   // number of entries. Readers away from the bottom keep their position.
   useLayoutEffect(() => {
-    const before = shown.current, current = active.current, element = scroller.current;
+    const before = shown.current,
+      current = active.current,
+      element = scroller.current;
     // The first message, not a day divider: a divider takes its id from the day's first message, which an earlier one replaces.
-    const anchorAt = visibleEntries.findIndex((entry) => entry.kind !== "date"), last = visibleEntries.at(-1)?.id;
-    shown.current = { key: threadKey, count: visibleEntries.length, anchor: visibleEntries[anchorAt]?.id, anchorAt, last };
+    const anchorAt = visibleEntries.findIndex((entry) => entry.kind !== "date"),
+      last = visibleEntries.at(-1)?.id;
+    shown.current = {
+      key: threadKey,
+      count: visibleEntries.length,
+      anchor: visibleEntries[anchorAt]?.id,
+      anchorAt,
+      last,
+    };
     // Entries above the same first message and the same last one: earlier messages arrived, so move down by their height.
     // An entry inserted lower down moves that first message no further from the top and must not move the reader.
     const added = visibleEntries.length - (before?.count ?? 0);
-    if (element && current && !view.followLatest && before?.key === threadKey && before.last === last && added > 0 && before.anchor !== undefined && visibleEntries[before.anchorAt + added]?.id === before.anchor) {
+    if (
+      element &&
+      current &&
+      !view.followLatest &&
+      before?.key === threadKey &&
+      before.last === last &&
+      added > 0 &&
+      before.anchor !== undefined &&
+      visibleEntries[before.anchorAt + added]?.id === before.anchor
+    ) {
       // Browsers that also hold the position themselves would move twice.
       element.style.overflowAnchor = "none";
       view.top = element.scrollTop + element.scrollHeight - current.height;
@@ -170,12 +226,27 @@ export function useChatScroll({ threadKey, loaded, entries }: { threadKey: strin
     if (target === element) {
       // A shrinking transcript can clamp scrollTop before ResizeObserver runs.
       // That is layout, not a new reading position chosen by the user.
-      if (current.restoring && (current.height !== element.scrollHeight || current.viewportHeight !== element.clientHeight)) { restore(); return; }
+      if (
+        current.restoring &&
+        (current.height !== element.scrollHeight || current.viewportHeight !== element.clientHeight)
+      ) {
+        restore();
+        return;
+      }
       onUserScrollIntent();
     } else {
       const offset = contentOffset(target, element);
       if (offset) current.view.content.set(JSON.stringify([offset.entryId, offset.path]), offset);
     }
   };
-  return { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier, revealEntry };
+  return {
+    scroller,
+    showJump,
+    onScrollCapture,
+    onUserScrollIntent,
+    visibleEntries,
+    hiddenCount,
+    loadEarlier,
+    revealEntry,
+  };
 }

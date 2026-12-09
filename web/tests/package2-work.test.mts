@@ -49,8 +49,7 @@ const bundle = await buildOnce({
     {
       name: "package2-tests",
       enforce: "pre",
-      resolveId: (id) =>
-        id.endsWith("virtual:package2-tests") ? "\0package2-tests" : undefined,
+      resolveId: (id) => (id.endsWith("virtual:package2-tests") ? "\0package2-tests" : undefined),
       transform: (code, id) => {
         if (isModule(id, src + "components/ThreadFamily.tsx"))
           return code.replace(
@@ -86,10 +85,7 @@ export { useApp } from ${JSON.stringify(src + "store.ts")}; export { t3 } from $
 });
 const dir = await mkdtemp(join(tmpdir(), "package2-tests-")),
   filename = join(dir, "entry.mjs");
-await writeFile(
-  filename,
-  entryChunk(bundle).code,
-);
+await writeFile(filename, entryChunk(bundle).code);
 const {
   createElement: h,
   StrictMode,
@@ -188,10 +184,7 @@ beforeEach(() => {
     if (tag === "pullRequests.detail") return prDetail;
     if (tag === "pullRequests.checks") return prChecks;
     if (tag === "orchestration.getThreadFamily") return { threads: [] };
-    if (
-      tag === "orchestration.getTurnDiff" ||
-      tag === "orchestration.getFullThreadDiff"
-    )
+    if (tag === "orchestration.getTurnDiff" || tag === "orchestration.getFullThreadDiff")
       return { diff: "diff --git a/later.txt b/later.txt\n+hello" };
     return {};
   };
@@ -216,24 +209,17 @@ afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
 });
-const render = async (component, props) =>
-  act(async () => root.render(h(component, props)));
+const render = async (component, props) => act(async () => root.render(h(component, props)));
 const button = (label) =>
   [...host.querySelectorAll("button")].find(
-    (b) =>
-      b.textContent === label ||
-      b.getAttribute("aria-label") === label ||
-      b.title === label,
+    (b) => b.textContent === label || b.getAttribute("aria-label") === label || b.title === label,
   );
 const click = async (label) => {
   const b = button(label);
   assert.ok(b, `Button ${label}`);
   await act(async () => b.click());
 };
-const commands = () =>
-  calls
-    .filter((c) => c.tag === "orchestration.dispatchCommand")
-    .map((c) => c.payload);
+const commands = () => calls.filter((c) => c.tag === "orchestration.dispatchCommand").map((c) => c.payload);
 test("queue uses run position and matching messages; unknown states remain unknown", () => {
   const state = decodeWorkProjection(p);
   assert.deepEqual(
@@ -272,53 +258,63 @@ test("assistant deltas and unrelated shell events preserve snapshot identity", (
 test("queued work stays visible until a confirmed cancellation without offering controls", async () => {
   const state = decodeWorkProjection(p);
   await render(QueuedWork, { state });
-  assert.equal(host.querySelectorAll('[data-queued-run]').length, 2);
-  assert.equal(host.querySelectorAll('button').length, 0);
+  assert.equal(host.querySelectorAll("[data-queued-run]").length, 2);
+  assert.equal(host.querySelectorAll("button").length, 0);
   assert.match(host.textContent, /First prompt/);
-  await render(QueuedWork, { state: reduceWorkEvent(state, { type:'run.updated', payload:{...p.runs[1],status:'cancelled'} }) });
-  assert.equal(host.querySelectorAll('[data-queued-run]').length, 1);
+  await render(QueuedWork, {
+    state: reduceWorkEvent(state, { type: "run.updated", payload: { ...p.runs[1], status: "cancelled" } }),
+  });
+  assert.equal(host.querySelectorAll("[data-queued-run]").length, 1);
   assert.deepEqual(commands(), []);
 });
 
 test("ambiguous goal retry keeps original command identity", async () => {
-  const state = decodeWorkProjection(projection({ providerThreads:[{id:'provider',driver:'codex',goal:{objective:'Read project',status:'active'}}] }));
+  const state = decodeWorkProjection(
+    projection({
+      providerThreads: [{ id: "provider", driver: "codex", goal: { objective: "Read project", status: "active" } }],
+    }),
+  );
   failDispatch = true;
-  await render(GoalCard, { threadId:'work', state });
-  await click('Pause');
+  await render(GoalCard, { threadId: "work", state });
+  await click("Pause");
   failDispatch = false;
-  await click('Retry');
+  await click("Retry");
   assert.equal(commands().length, 2);
   assert.equal(commands()[0].commandId, commands()[1].commandId);
 });
 
 test("queued work preserves backend order and offers no reorder or promote controls", async () => {
-  p = projection({runs:[run('active','running',0),...p.runs]});
+  p = projection({ runs: [run("active", "running", 0), ...p.runs] });
   const state = decodeWorkProjection(p);
-  await render(QueuedWork, {state});
-  assert.deepEqual([...host.querySelectorAll('[data-queued-run]')].map(row=>row.dataset.queuedRun),['a','b']);
-  for (const label of ['Move queued message down','Steer now','Up next']) assert.equal(button(label),undefined);
-  assert.deepEqual(commands(),[]);
+  await render(QueuedWork, { state });
+  assert.deepEqual(
+    [...host.querySelectorAll("[data-queued-run]")].map((row) => row.dataset.queuedRun),
+    ["a", "b"],
+  );
+  for (const label of ["Move queued message down", "Steer now", "Up next"]) assert.equal(button(label), undefined);
+  assert.deepEqual(commands(), []);
 });
 
 test("quiet queue retains message text and attachments without an edit control", async () => {
-  const state = decodeWorkProjection(p), before = structuredClone(state);
-  await render(QueuedWork,{state});
-  assert.match(host.textContent,/First prompt/);
-  assert.match(host.textContent,/keep.csv/);
-  assert.equal(button('Edit'),undefined);
-  assert.equal(host.querySelector('textarea'),null);
-  assert.deepEqual(state,before);
-  assert.deepEqual(commands(),[]);
+  const state = decodeWorkProjection(p),
+    before = structuredClone(state);
+  await render(QueuedWork, { state });
+  assert.match(host.textContent, /First prompt/);
+  assert.match(host.textContent, /keep.csv/);
+  assert.equal(button("Edit"), undefined);
+  assert.equal(host.querySelector("textarea"), null);
+  assert.deepEqual(state, before);
+  assert.deepEqual(commands(), []);
 });
 
 test("held queues stay quiet and an empty queue renders nothing", async () => {
-  await render(QueuedWork,{state:decodeWorkProjection(p)});
-  assert.match(host.textContent,/2 queued messages/);
-  assert.equal(host.querySelector('button'),null);
-  assert.deepEqual(commands(),[]);
-  await render(QueuedWork,{state:decodeWorkProjection(projection({runs:[]}))});
-  assert.equal(host.textContent,'');
-  assert.equal(host.querySelector('section'),null);
+  await render(QueuedWork, { state: decodeWorkProjection(p) });
+  assert.match(host.textContent, /2 queued messages/);
+  assert.equal(host.querySelector("button"), null);
+  assert.deepEqual(commands(), []);
+  await render(QueuedWork, { state: decodeWorkProjection(projection({ runs: [] })) });
+  assert.equal(host.textContent, "");
+  assert.equal(host.querySelector("section"), null);
 });
 
 test("structured plan reaches the transcript as normal message content", async () => {
@@ -394,24 +390,45 @@ test("active provider wins; Claude only clears; goals dispatch a separate queued
   assert.equal(command.text, "/goal clear");
   assert.equal(command.deliveryIntent, "auto");
   assert.equal(command.dispatchMode.type, "queue_after_active");
-  assert.equal(
-    messageCommand("work", "/goal x", false).dispatchMode.type,
-    "start_immediately",
-  );
+  assert.equal(messageCommand("work", "/goal x", false).dispatchMode.type, "start_immediately");
 });
 test("checkpoints and turn diffs render nothing and never read or restore workspace files", async () => {
-  const state=decodeWorkProjection(projection({checkpoints:[{id:'cp',scopeId:'scope',appRunOrdinal:1,status:'ready',files:[{path:'earlier.txt',additions:2,deletions:0}]}]}));
-  const before=structuredClone(state);
-  await render(TaskChanges,{state});
-  assert.equal(host.childElementCount,0);
-  assert.deepEqual(calls,[]);
-  assert.deepEqual(state,before);
+  const state = decodeWorkProjection(
+    projection({
+      checkpoints: [
+        {
+          id: "cp",
+          scopeId: "scope",
+          appRunOrdinal: 1,
+          status: "ready",
+          files: [{ path: "earlier.txt", additions: 2, deletions: 0 }],
+        },
+      ],
+    }),
+  );
+  const before = structuredClone(state);
+  await render(TaskChanges, { state });
+  assert.equal(host.childElementCount, 0);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(state, before);
 });
 
-const prLink = (number, snapshot = { state: "open" }) => ({ host: "github.com", repository: "test/example", number, url: `https://github.com/test/example/pull/${number}`, source: "manual", snapshot, watch: {} });
-const withPRs = (prs, extra = {}) => decodeWorkProjection(projection({ thread: { ...p.thread, pullRequests: prs }, ...extra }));
+const prLink = (number, snapshot = { state: "open" }) => ({
+  host: "github.com",
+  repository: "test/example",
+  number,
+  url: `https://github.com/test/example/pull/${number}`,
+  source: "manual",
+  snapshot,
+  watch: {},
+});
+const withPRs = (prs, extra = {}) =>
+  decodeWorkProjection(projection({ thread: { ...p.thread, pullRequests: prs }, ...extra }));
 const chips = () => [...host.querySelectorAll("a")].map((a) => a.textContent);
-const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
+const settle = () =>
+  act(async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  });
 
 test("PR chips map state, draft and checks to their label and tone", () => {
   const pr = (snapshot) => decodePR(prLink(7, snapshot));
@@ -425,12 +442,18 @@ test("PR chips map state, draft and checks to their label and tone", () => {
     [{ state: "open", isDraft: true, checksState: "pending" }, "PR #7 · Draft · Checks running", "draft", "pending"],
     [{}, "PR #7", "unknown", ""],
   ];
-  for (const [snapshot, label, tone, checks] of cases) assert.deepEqual(prStatus(pr(snapshot)), { label, tone, checks });
+  for (const [snapshot, label, tone, checks] of cases)
+    assert.deepEqual(prStatus(pr(snapshot)), { label, tone, checks });
 });
 
 test("PR chips read live status on mount, keep the link and title, and refresh on focus", async () => {
   prDetail = { title: "Fix Safari forms", state: "open", isDraft: false };
-  prChecks = { checks: [{ name: "ci", status: "success" }, { name: "lint", status: "pending" }] };
+  prChecks = {
+    checks: [
+      { name: "ci", status: "success" },
+      { name: "lint", status: "pending" },
+    ],
+  };
   await render(TaskChanges, { state: withPRs([prLink(4)]) });
   await settle();
   const link = host.querySelector("a");
@@ -439,7 +462,12 @@ test("PR chips read live status on mount, keep the link and title, and refresh o
   assert.equal(link.title, "Fix Safari forms");
   assert.equal(link.dataset.prState, "open");
   assert.deepEqual(calls.map((c) => c.tag).sort(), ["pullRequests.checks", "pullRequests.detail"]);
-  assert.deepEqual(calls[0].payload, { projectId: "project", host: "github.com", repository: "test/example", number: 4 });
+  assert.deepEqual(calls[0].payload, {
+    projectId: "project",
+    host: "github.com",
+    repository: "test/example",
+    number: 4,
+  });
   window.dispatchEvent(new Event("focus"));
   await settle();
   assert.equal(calls.length, 2, "focus inside the throttle window does not refetch");
@@ -448,7 +476,9 @@ test("PR chips read live status on mount, keep the link and title, and refresh o
 test("PRs already merged or closed when the thread loads show no chip", async () => {
   // #2's snapshot is stale ("open") but T3 reports it merged: that is how Roka's chips looked stuck.
   prDetail = { state: "merged" };
-  await render(TaskChanges, { state: withPRs([prLink(2), prLink(10, { state: "merged" }), prLink(11, { state: "closed" })]) });
+  await render(TaskChanges, {
+    state: withPRs([prLink(2), prLink(10, { state: "merged" }), prLink(11, { state: "closed" })]),
+  });
   await settle();
   assert.deepEqual(chips(), []);
   assert.equal(host.querySelector("div")?.childElementCount ?? 0, 0);
@@ -474,13 +504,19 @@ test("a PR merged while open flips to Merged, then leaves at the next user messa
   await render(TaskChanges, { state: open });
   await settle();
   assert.deepEqual(chips(), ["PR #4 · Open"]);
-  const merged = reduceWorkEvent(open, { type: "thread.pull-request-link-updated", payload: prLink(4, { state: "merged" }) });
+  const merged = reduceWorkEvent(open, {
+    type: "thread.pull-request-link-updated",
+    payload: prLink(4, { state: "merged" }),
+  });
   await render(TaskChanges, { state: merged });
   assert.deepEqual(chips(), ["PR #4 · Merged"]);
   assert.equal(host.querySelector("a").dataset.prState, "merged");
   await render(TaskChanges, { state: { ...merged } });
   assert.deepEqual(chips(), ["PR #4 · Merged"], "other updates keep the flipped chip");
-  const next = reduceWorkEvent(merged, { type: "message.updated", payload: { id: "m-c", role: "user", text: "Thanks", attachments: [] } });
+  const next = reduceWorkEvent(merged, {
+    type: "message.updated",
+    payload: { id: "m-c", role: "user", text: "Thanks", attachments: [] },
+  });
   await render(TaskChanges, { state: next });
   assert.deepEqual(chips(), []);
   assert.ok(!calls.some((c) => !c.tag.startsWith("pullRequests.")), "display only: nothing is unlinked in T3");
@@ -492,7 +528,9 @@ test("a PR closed while open leaves after an hour without a new message", async 
   const open = withPRs([prLink(5)]);
   await render(TaskChanges, { state: open });
   await settle();
-  await render(TaskChanges, { state: reduceWorkEvent(open, { type: "thread.pull-request-link-updated", payload: prLink(5, { state: "closed" }) }) });
+  await render(TaskChanges, {
+    state: reduceWorkEvent(open, { type: "thread.pull-request-link-updated", payload: prLink(5, { state: "closed" }) }),
+  });
   assert.deepEqual(chips(), ["PR #5 · Closed"]);
   await act(async () => t.mock.timers.tick(PR_DONE_LINGER_MS - 1));
   assert.deepEqual(chips(), ["PR #5 · Closed"]);
@@ -629,10 +667,7 @@ test("child task stop uses authoritative subagent ID and preserves remote target
   };
   useApp.setState({ bots: { lab: bot } });
   await render(SubagentRow, { bot, parentThreadId: "work", item, card: true });
-  assert.match(
-    host.querySelector("a").href,
-    /environmentId=remote-machine&threadId=remote-child/,
-  );
+  assert.match(host.querySelector("a").href, /environmentId=remote-machine&threadId=remote-child/);
   await click("Stop task");
   const command = commands()[0];
   assert.equal(command.type, "subagent.stop");
@@ -678,38 +713,49 @@ test("a partly loaded thread adds only child tasks from the runs it holds rows f
   const old = { id: "old", runId: "run:thread:t:ordinal:198", status: "failed", updatedAt: "2026-01-01" };
   const recent = { id: "recent", runId: "run:thread:t:ordinal:216", status: "running", updatedAt: "2026-01-02" };
   const items = supplementSubagents([row], [old, recent], "t", floor);
-  assert.deepEqual(items.map((item) => item.subagentId ?? item.id), ["row", "recent"]);
+  assert.deepEqual(
+    items.map((item) => item.subagentId ?? item.id),
+    ["row", "recent"],
+  );
 });
 
 test("a child task without a row sits where it started, not at the end of the chat", () => {
-  const row = (id, ordinal, startedAt) => ({ id, type: "assistant_message", runId: "run:thread:t:ordinal:5", ordinal, startedAt });
-  const rows = [row("a", 10, "2026-01-01T10:00:00Z"), row("b", 20, "2026-01-01T11:00:00Z"), row("c", 30, "2026-01-01T12:00:00Z")];
-  const agent = { id: "task", runId: "run:thread:t:ordinal:5", status: "completed", startedAt: "2026-01-01T11:30:00Z", updatedAt: "2026-01-01T11:40:00Z" };
+  const row = (id, ordinal, startedAt) => ({
+    id,
+    type: "assistant_message",
+    runId: "run:thread:t:ordinal:5",
+    ordinal,
+    startedAt,
+  });
+  const rows = [
+    row("a", 10, "2026-01-01T10:00:00Z"),
+    row("b", 20, "2026-01-01T11:00:00Z"),
+    row("c", 30, "2026-01-01T12:00:00Z"),
+  ];
+  const agent = {
+    id: "task",
+    runId: "run:thread:t:ordinal:5",
+    status: "completed",
+    startedAt: "2026-01-01T11:30:00Z",
+    updatedAt: "2026-01-01T11:40:00Z",
+  };
   const placed = supplementSubagents(rows, [agent], "t").find((item) => item.subagentId === "task");
   assert.ok(placed.ordinal > 20 && placed.ordinal < 30, "between the rows around its start");
   const early = { ...agent, id: "early", startedAt: "2026-01-01T09:00:00Z" };
-  assert.equal(supplementSubagents(rows, [early], "t", 5).some((item) => item.subagentId === "early"), false, "a partly loaded thread leaves out tasks from before its oldest row");
+  assert.equal(
+    supplementSubagents(rows, [early], "t", 5).some((item) => item.subagentId === "early"),
+    false,
+    "a partly loaded thread leaves out tasks from before its oldest row",
+  );
 });
 
 test("ambiguous Queue payload keeps both IDs and dispatch mode across reconstruction", () => {
-  const first = messageCommand(
-    "reload-test",
-    "Keep the same queued prompt",
-    true,
-  );
-  const replay = messageCommand(
-    "reload-test",
-    "Keep the same queued prompt",
-    false,
-  );
+  const first = messageCommand("reload-test", "Keep the same queued prompt", true);
+  const replay = messageCommand("reload-test", "Keep the same queued prompt", false);
   assert.equal(replay.commandId, first.commandId);
   assert.equal(replay.messageId, first.messageId);
   assert.deepEqual(replay.dispatchMode, first.dispatchMode);
-  const edited = messageCommand(
-    "reload-test",
-    "A deliberately edited prompt",
-    false,
-  );
+  const edited = messageCommand("reload-test", "A deliberately edited prompt", false);
   assert.notEqual(edited.commandId, first.commandId);
 });
 
@@ -733,10 +779,7 @@ test("an older projection read cannot overwrite a newer stream event", async () 
   });
   resolve(p);
   await reading;
-  assert.equal(
-    source.getSnapshot().runs.find((run) => run.id === "a").status,
-    "cancelled",
-  );
+  assert.equal(source.getSnapshot().runs.find((run) => run.id === "a").status, "cancelled");
   unsubscribe();
 });
 
@@ -799,10 +842,7 @@ test("chat plan and task cards do not render again for identical Bot polling or 
     },
   });
   await render(Chat, { bot, threadId: bot.mainThreadId });
-  const counts = [
-    globalThis.package2PlanRenders,
-    globalThis.package2ChildRenders,
-  ];
+  const counts = [globalThis.package2PlanRenders, globalThis.package2ChildRenders];
   assert.deepEqual(counts, [1, 1]);
   await act(async () =>
     useApp.setState({
@@ -811,14 +851,9 @@ test("chat plan and task cards do not render again for identical Bot polling or 
     }),
   );
   await render(Chat, { bot: { ...bot }, threadId: bot.mainThreadId });
-  assert.deepEqual(
-    [globalThis.package2PlanRenders, globalThis.package2ChildRenders],
-    counts,
-  );
+  assert.deepEqual([globalThis.package2PlanRenders, globalThis.package2ChildRenders], counts);
   await act(async () => {
-    for (const stream of streams.filter(
-      (stream) => stream.payload.threadId === bot.mainThreadId,
-    ))
+    for (const stream of streams.filter((stream) => stream.payload.threadId === bot.mainThreadId))
       stream.callback({
         kind: "event",
         event: {
@@ -833,24 +868,66 @@ test("chat plan and task cards do not render again for identical Bot polling or 
       });
   });
   assert.equal(host.querySelectorAll('[aria-label="Plan progress"]').length, 0);
-  assert.equal([...host.querySelectorAll('.bubble')].filter(node=>node.textContent.includes('Read project')).length,1);
+  assert.equal(
+    [...host.querySelectorAll(".bubble")].filter((node) => node.textContent.includes("Read project")).length,
+    1,
+  );
 });
 
-test('proposed plan text is visible without an extra View plan step',async()=>{
- await render(PlanMessage,{plan:decodePlan({id:'proposal',kind:'proposed_plan',markdown:'## A useful proposal\n\nKeep every detail.',status:'proposed'})});
- assert.match(host.textContent,/A useful proposal/);assert.match(host.textContent,/Keep every detail/);
- assert.equal(host.querySelector('details'),null);assert.equal(host.querySelector('section'),null);
+test("proposed plan text is visible without an extra View plan step", async () => {
+  await render(PlanMessage, {
+    plan: decodePlan({
+      id: "proposal",
+      kind: "proposed_plan",
+      markdown: "## A useful proposal\n\nKeep every detail.",
+      status: "proposed",
+    }),
+  });
+  assert.match(host.textContent, /A useful proposal/);
+  assert.match(host.textContent, /Keep every detail/);
+  assert.equal(host.querySelector("details"), null);
+  assert.equal(host.querySelector("section"), null);
 });
 
 test("a tidy routine reads as a preset and its report is a transcript line", () => {
   const bot = { slug: "tester", name: "Tester", projectId: "project-1", mainThreadId: "thread-main" };
-  const task = { id: "task-1", title: "Tidy memory", enabled: true, projectId: "project-1", threadId: "thread-routine", schedule: { type: "fixed_time", timeOfDay: "03:30" }, runCount: 1, lastRunAt: "2026-11-16T10:09:10.000Z", lastRunStatus: "succeeded" };
+  const task = {
+    id: "task-1",
+    title: "Tidy memory",
+    enabled: true,
+    projectId: "project-1",
+    threadId: "thread-routine",
+    schedule: { type: "fixed_time", timeOfDay: "03:30" },
+    runCount: 1,
+    lastRunAt: "2026-11-16T10:09:10.000Z",
+    lastRunStatus: "succeeded",
+  };
   assert.equal(tidyState(task), "nightly");
   assert.equal(tidyState({ ...task, schedule: { ...task.schedule, weekdays: [1] } }), "weekly");
   assert.equal(tidyState({ ...task, enabled: false }), "off");
   assert.equal(findTidyTask(bot, [task])?.id, "task-1");
-  const report = { id: "task-1", at: task.lastRunAt, title: "Tidy memory", summary: "Nothing changed.", threadId: "thread-routine", state: "finished" as const, bot: "tester" };
-  const entries = buildEntries([{ id: "m1", type: "user_message", text: "hello", messageId: "m1", startedAt: "2026-11-16T10:10:00.000Z", ordinal: 1 }], { bot, botsByThread: new Map(), tasks: [], requests: {}, routineReports: [report] });
+  const report = {
+    id: "task-1",
+    at: task.lastRunAt,
+    title: "Tidy memory",
+    summary: "Nothing changed.",
+    threadId: "thread-routine",
+    state: "finished" as const,
+    bot: "tester",
+  };
+  const entries = buildEntries(
+    [
+      {
+        id: "m1",
+        type: "user_message",
+        text: "hello",
+        messageId: "m1",
+        startedAt: "2026-11-16T10:10:00.000Z",
+        ordinal: 1,
+      },
+    ],
+    { bot, botsByThread: new Map(), tasks: [], requests: {}, routineReports: [report] },
+  );
   const kinds = entries.map((entry) => entry.kind);
   assert.ok(kinds.includes("routine-report"));
   assert.ok(kinds.indexOf("routine-report") < kinds.indexOf("user"));

@@ -3,19 +3,19 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import App from "./App";
 import "./kinbot.css";
-import "./fork.css"; // fork: Kinbot's foundations, after Kinbot's styles
+import "./foundations.css"; // Kinbot's foundations, after Kinbot's styles
 import { LocaleBoundary } from "./components/LocaleBoundary";
 import { applyCorners } from "./lib/corners";
-import { watchAppUpdate } from "./lib/fork/appUpdate"; // fork: "New version · Reload"
-import { watchInstall } from "./lib/fork/install"; // fork: "Install app"
-import { installOverlayExit } from "./lib/fork/overlayExit"; // fork: overlays fade out
+import { watchAppUpdate } from "./lib/kinbot/appUpdate"; // "New version · Reload"
+import { watchInstall } from "./lib/kinbot/install"; // "Install app"
+import { installOverlayExit } from "./lib/kinbot/overlayExit"; // Overlays fade out
 import { keepFullscreen } from "./lib/fullscreen";
 import { ensurePushSubscription, startPushPresence } from "./lib/push";
 import { useApp, watchedView } from "./store";
 
 applyCorners();
-installOverlayExit(); // fork
-watchInstall(); // fork: the install event can fire before the app renders, so listen first
+installOverlayExit();
+watchInstall(); // The install event can fire before the app renders, so listen first
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <LocaleBoundary>
@@ -26,7 +26,7 @@ createRoot(document.getElementById("root")!).render(
 keepFullscreen();
 
 if ("serviceWorker" in navigator && window.isSecureContext && !import.meta.env.DEV) {
-  // fork: the page looks for a newer worker itself and says so when one takes over (lib/fork/appUpdate.ts); the worker
+  // The page looks for a newer worker itself and says so when one takes over (lib/kinbot/appUpdate.ts); the worker
   // no longer reloads the window on its own, so this used to be a silent reload (or none at all) after an upgrade.
   watchAppUpdate({
     serviceWorker: navigator.serviceWorker,
@@ -43,7 +43,8 @@ if ("serviceWorker" in navigator && window.isSecureContext && !import.meta.env.D
     },
   });
   window.addEventListener("load", () => {
-    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, updateViaCache: "none" })
+    void navigator.serviceWorker
+      .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, updateViaCache: "none" })
       .then(() => ensurePushSubscription())
       .catch(() => {});
   });

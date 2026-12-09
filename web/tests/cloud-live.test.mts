@@ -7,7 +7,12 @@ import { test } from "node:test";
 import { buildOnce, entryChunk } from "./support.mts";
 import { fileURLToPath } from "node:url";
 
-const bundle = await buildOnce({ configFile: false, logLevel: "silent", build: { ssr: fileURLToPath(new URL("../src/lib/cloudLive.ts", import.meta.url)), write: false }, ssr: { noExternal: true } });
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  build: { ssr: fileURLToPath(new URL("../src/lib/cloudLive.ts", import.meta.url)), write: false },
+  ssr: { noExternal: true },
+});
 const directory = await mkdtemp(join(tmpdir(), "bot-cloud-live-"));
 const file = join(directory, "module.mjs");
 await writeFile(file, entryChunk(bundle).code);
@@ -62,29 +67,51 @@ test("live dictation applies socket turn metadata without editing a draft before
     readyState = 1;
     onmessage: ((event: { data: string }) => void) | null = null;
     onclose: ((event: { code: number }) => void) | null = null;
-    constructor() { socket = this; }
+    constructor() {
+      socket = this;
+    }
     send() {}
-    close() { this.readyState = 3; this.onclose?.({ code: 1000 }); }
+    close() {
+      this.readyState = 3;
+      this.onclose?.({ code: 1000 });
+    }
   }
   class FakeAudioContext {
     state = "running";
     destination = {};
-    createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
-    createScriptProcessor() { return { connect() {}, disconnect() {}, onaudioprocess: null }; }
+    createMediaStreamSource() {
+      return { connect() {}, disconnect() {} };
+    }
+    createScriptProcessor() {
+      return { connect() {}, disconnect() {}, onaudioprocess: null };
+    }
     async close() {}
   }
   const globals = {
-    navigator: { mediaDevices: { async getUserMedia() { return { getTracks: () => [{ stop() {} }] }; } } },
+    navigator: {
+      mediaDevices: {
+        async getUserMedia() {
+          return { getTracks: () => [{ stop() {} }] };
+        },
+      },
+    },
     window: { AudioContext: FakeAudioContext },
     location: { protocol: "http:", host: "gateway.invalid" },
     WebSocket: FakeWebSocket,
   };
-  const originals = Object.keys(globals).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
-  for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { configurable: true, value });
+  const originals = Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
+  for (const [key, value] of Object.entries(globals))
+    Object.defineProperty(globalThis, key, { configurable: true, value });
   const written: string[] = [];
   let dictation: { cancel: () => void } | undefined;
   try {
-    dictation = await startLiveDictation({ lang: "en-US", onText: (text: string) => written.push(text), onError: assert.fail, onLimit() {}, onEnd() {} });
+    dictation = await startLiveDictation({
+      lang: "en-US",
+      onText: (text: string) => written.push(text),
+      onError: assert.fail,
+      onLimit() {},
+      onEnd() {},
+    });
     const receive = (event: object) => socket.onmessage!({ data: JSON.stringify(event) });
     receive({ type: "committed", item: "a", previous: null });
     receive({ type: "committed", item: "b", previous: "a" });

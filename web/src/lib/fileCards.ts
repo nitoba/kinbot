@@ -18,7 +18,80 @@ const GLYPH_KINDS: [FileGlyphKind, string[]][] = [
   ["json", ["json"]],
   ["archive", ["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar"]],
   ["audio", ["mp3", "wav", "m4a", "ogg", "oga", "aac", "flac", "opus"]],
-  ["text", ["txt", "md", "markdown", "html", "htm", "xml", "xsl", "yaml", "yml", "toml", "ini", "cfg", "conf", "env", "log", "sql", "css", "scss", "less", "sh", "bash", "zsh", "fish", "ps1", "bat", "py", "pyw", "rb", "php", "pl", "lua", "js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx", "swift", "kt", "kts", "go", "rs", "java", "c", "h", "cpp", "hpp", "cc", "hh", "cs", "m", "mm", "r", "jl", "dart", "scala", "groovy", "gradle", "vue", "svelte", "astro", "proto", "graphql", "gql", "prisma", "diff", "patch"]],
+  [
+    "text",
+    [
+      "txt",
+      "md",
+      "markdown",
+      "html",
+      "htm",
+      "xml",
+      "xsl",
+      "yaml",
+      "yml",
+      "toml",
+      "ini",
+      "cfg",
+      "conf",
+      "env",
+      "log",
+      "sql",
+      "css",
+      "scss",
+      "less",
+      "sh",
+      "bash",
+      "zsh",
+      "fish",
+      "ps1",
+      "bat",
+      "py",
+      "pyw",
+      "rb",
+      "php",
+      "pl",
+      "lua",
+      "js",
+      "mjs",
+      "cjs",
+      "jsx",
+      "ts",
+      "mts",
+      "cts",
+      "tsx",
+      "swift",
+      "kt",
+      "kts",
+      "go",
+      "rs",
+      "java",
+      "c",
+      "h",
+      "cpp",
+      "hpp",
+      "cc",
+      "hh",
+      "cs",
+      "m",
+      "mm",
+      "r",
+      "jl",
+      "dart",
+      "scala",
+      "groovy",
+      "gradle",
+      "vue",
+      "svelte",
+      "astro",
+      "proto",
+      "graphql",
+      "gql",
+      "prisma",
+      "diff",
+      "patch",
+    ],
+  ],
 ];
 
 const GLYPH_BY_EXTENSION = new Map<string, FileGlyphKind>(
@@ -37,11 +110,16 @@ export function fileCardAccent(name: string): FileCardAccent {
 
 export function fileTypeLabel(name: string): string {
   switch (fileCardAccent(name)) {
-    case "pdf": return "PDF document";
-    case "sheet": return "Spreadsheet";
-    case "doc": return "Word document";
-    case "slides": return "Presentation";
-    default: return "File";
+    case "pdf":
+      return "PDF document";
+    case "sheet":
+      return "Spreadsheet";
+    case "doc":
+      return "Word document";
+    case "slides":
+      return "Presentation";
+    default:
+      return "File";
   }
 }
 
@@ -51,7 +129,10 @@ export function formatSize(bytes: number | null): string | null {
   const units = ["kB", "MB", "GB", "TB", "PB"];
   let value = bytes;
   let unit = -1;
-  do { value /= 1024; unit++; } while (value >= 1024 && unit < units.length - 1);
+  do {
+    value /= 1024;
+    unit++;
+  } while (value >= 1024 && unit < units.length - 1);
   return `${value >= 10 ? Math.round(value) : Number(value.toFixed(1))}${units[unit]}`;
 }
 
@@ -62,10 +143,12 @@ export const fileSizeCache = new Map<string, Promise<number | null>>();
 export function cachedFileSize(key: string, probe: () => Promise<number | null>): Promise<number | null> {
   const cached = fileSizeCache.get(key);
   if (cached) return cached;
-  const pending = probe().catch(() => null).then((bytes) => {
-    if (bytes === null) fileSizeCache.delete(key);
-    return bytes;
-  });
+  const pending = probe()
+    .catch(() => null)
+    .then((bytes) => {
+      if (bytes === null) fileSizeCache.delete(key);
+      return bytes;
+    });
   fileSizeCache.set(key, pending);
   return pending;
 }
@@ -83,7 +166,8 @@ export async function fileSizeFromHead(url: string): Promise<number | null> {
     const length = head.ok ? byteCount(head.headers.get("Content-Length")) : null;
     if (length !== null) return length;
     const ranged = await fetch(url, { headers: { Range: "bytes=0-0" } });
-    const total = ranged.status === 206 ? byteCount(/\/(\d+)\s*$/.exec(ranged.headers.get("Content-Range") ?? "")?.[1]) : null;
+    const total =
+      ranged.status === 206 ? byteCount(/\/(\d+)\s*$/.exec(ranged.headers.get("Content-Range") ?? "")?.[1]) : null;
     await ranged.body?.cancel().catch(() => {});
     return total;
   } catch {
@@ -117,21 +201,27 @@ const MARKDOWN_LINK = /(?<!!)\[([^\]]*)\]\(([^()\s]+)(?:\s+"[^"]*")?\)/g;
 
 function outsideCode(text: string): string {
   let fence: { char: string; length: number; maxIndent: number } | null = null;
-  return text.split("\n").map((line) => {
-    const marker = /^([ \t]*)(`{3,}|~{3,})/.exec(line);
-    if (marker) {
-      const indent = marker[1].replaceAll("\t", "    ").length;
-      const char = marker[2][0];
-      const length = marker[2].length;
-      if (!fence) { fence = { char, length, maxIndent: Math.max(3, indent) }; return ""; }
-      const trailing = line.slice(marker[0].length);
-      if (char === fence.char && length >= fence.length && indent <= fence.maxIndent && /^[ \t\r]*$/.test(trailing)) {
-        fence = null;
-        return "";
+  return text
+    .split("\n")
+    .map((line) => {
+      const marker = /^([ \t]*)(`{3,}|~{3,})/.exec(line);
+      if (marker) {
+        const indent = marker[1].replaceAll("\t", "    ").length;
+        const char = marker[2][0];
+        const length = marker[2].length;
+        if (!fence) {
+          fence = { char, length, maxIndent: Math.max(3, indent) };
+          return "";
+        }
+        const trailing = line.slice(marker[0].length);
+        if (char === fence.char && length >= fence.length && indent <= fence.maxIndent && /^[ \t\r]*$/.test(trailing)) {
+          fence = null;
+          return "";
+        }
       }
-    }
-    return fence ? "" : line.replace(/`[^`\n]*`/g, " ");
-  }).join("\n");
+      return fence ? "" : line.replace(/`[^`\n]*`/g, " ");
+    })
+    .join("\n");
 }
 
 /** Every workspace-file link in a bot message, in document order, deduplicated by path. */
@@ -168,10 +258,19 @@ export function mediaRowTiles(count: number): { visible: number; overlay: number
   return { visible: MEDIA_ROW_LIMIT, overlay: count - 2 };
 }
 
-type HastNode = { type?: unknown; tagName?: unknown; value?: unknown; properties?: { href?: unknown }; children?: unknown };
+type HastNode = {
+  type?: unknown;
+  tagName?: unknown;
+  value?: unknown;
+  properties?: { href?: unknown };
+  children?: unknown;
+};
 
 /** A paragraph renders as a file card only when a workspace-file link is its entire content. */
-export function soloFileLinkParagraph(node: unknown, resolve: (href: string) => string | null): { href: string; path: string; text: string } | null {
+export function soloFileLinkParagraph(
+  node: unknown,
+  resolve: (href: string) => string | null,
+): { href: string; path: string; text: string } | null {
   if (!node || typeof node !== "object") return null;
   const paragraph = node as HastNode;
   if (paragraph.type !== "element" || paragraph.tagName !== "p") return null;
@@ -183,7 +282,7 @@ export function soloFileLinkParagraph(node: unknown, resolve: (href: string) => 
   const path = href ? resolve(href) : null;
   if (!path) return null;
   const text = (Array.isArray(link.children) ? link.children : [])
-    .map((child) => (child as HastNode)?.type === "text" ? String((child as HastNode).value ?? "") : "")
+    .map((child) => ((child as HastNode)?.type === "text" ? String((child as HastNode).value ?? "") : ""))
     .join("");
   return { href, path, text };
 }

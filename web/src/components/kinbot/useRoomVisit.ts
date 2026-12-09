@@ -1,0 +1,17 @@
+// The time this room was last seen before the visit that is on screen now (`lib/kinbot/roomUnread.ts`), for the
+// "New since" divider. Null on a first visit. It is read as the room opens, and held for the visit.
+import { useEffect, useSyncExternalStore } from "react";
+import { beginVisit, endVisit, sinceOf, subscribeSeen } from "../../lib/kinbot/roomUnread";
+
+export function useRoomVisit(roomId: string): string | null {
+  const since = useSyncExternalStore(
+    subscribeSeen,
+    () => sinceOf(roomId),
+    () => null,
+  );
+  useEffect(() => {
+    beginVisit(roomId);
+    return () => endVisit(roomId);
+  }, [roomId]);
+  return since;
+}

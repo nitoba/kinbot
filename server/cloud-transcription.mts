@@ -22,8 +22,18 @@ export const MAX_AUDIO_BYTES = 12 * 1024 * 1024;
 const TIMEOUT_MS = 90_000;
 
 type Stored = { provider: Provider | null; models: Record<Provider, string>; keys: Partial<Record<Provider, string>> };
-export type CloudTranscriptionStatus = { provider: Provider | null; model: string | null; models: Record<Provider, string>; options: typeof MODELS; hasKey: Record<Provider, boolean> };
-export type CloudTranscriptionPatch = { provider?: Provider | null; model?: string; apiKey?: { provider: Provider; value: string } };
+export type CloudTranscriptionStatus = {
+  provider: Provider | null;
+  model: string | null;
+  models: Record<Provider, string>;
+  options: typeof MODELS;
+  hasKey: Record<Provider, boolean>;
+};
+export type CloudTranscriptionPatch = {
+  provider?: Provider | null;
+  model?: string;
+  apiKey?: { provider: Provider; value: string };
+};
 
 const DEFAULTS: Stored = { provider: null, models: { openai: MODELS.openai[0]!, gemini: MODELS.gemini[0]! }, keys: {} };
 
@@ -41,23 +51,45 @@ export function languageHints(lang: string): { iso: string[]; bcp47: string[] } 
   return base === "en" ? { iso: ["en"], bcp47: [tag] } : { iso: [base, "en"], bcp47: [tag, "en-US"] };
 }
 
-export function createCloudTranscription({ file, keyFile, fetch: request = globalThis.fetch }: { file: string; keyFile: string; fetch?: typeof globalThis.fetch }) {
+export function createCloudTranscription({
+  file,
+  keyFile,
+  fetch: request = globalThis.fetch,
+}: {
+  file: string;
+  keyFile: string;
+  fetch?: typeof globalThis.fetch;
+}) {
   let queue: Promise<unknown> = Promise.resolve();
-  const serial = <T,>(task: () => Promise<T>) => { const next = queue.then(task, task); queue = next.catch(() => {}); return next; };
+  const serial = <T,>(task: () => Promise<T>) => {
+    const next = queue.then(task, task);
+    queue = next.catch(() => {});
+    return next;
+  };
 
   async function load(): Promise<Stored> {
     let text: string;
-    try { text = await fs.readFile(file, "utf8"); }
-    catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return structuredClone(DEFAULTS); throw e; }
-    const saved = decrypt(await loadOrCreateKey(keyFile), JSON.parse(text) as VaultEnvelope) as unknown as Partial<Stored>;
+    try {
+      text = await fs.readFile(file, "utf8");
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return structuredClone(DEFAULTS);
+      throw e;
+    }
+    const saved = decrypt(
+      await loadOrCreateKey(keyFile),
+      JSON.parse(text) as VaultEnvelope,
+    ) as unknown as Partial<Stored>;
     const models = { ...DEFAULTS.models };
-    for (const provider of PROVIDERS) if (MODELS[provider].includes(saved.models?.[provider] ?? "")) models[provider] = saved.models![provider];
+    for (const provider of PROVIDERS)
+      if (MODELS[provider].includes(saved.models?.[provider] ?? "")) models[provider] = saved.models![provider];
     const keys: Stored["keys"] = {};
-    for (const provider of PROVIDERS) if (typeof saved.keys?.[provider] === "string" && saved.keys[provider]) keys[provider] = saved.keys[provider];
+    for (const provider of PROVIDERS)
+      if (typeof saved.keys?.[provider] === "string" && saved.keys[provider]) keys[provider] = saved.keys[provider];
     return { provider: isProvider(saved.provider) ? saved.provider : null, models, keys };
   }
 
-  const save = async (stored: Stored) => writeAtomic(file, JSON.stringify(encrypt(await loadOrCreateKey(keyFile), stored)));
+  const save = async (stored: Stored) =>
+    writeAtomic(file, JSON.stringify(encrypt(await loadOrCreateKey(keyFile), stored)));
 
   const view = (stored: Stored): CloudTranscriptionStatus => ({
     provider: stored.provider,
@@ -69,26 +101,38 @@ export function createCloudTranscription({ file, keyFile, fetch: request = globa
 
   // Readers go through the same queue as the writes, so a read never lands between the files of a key replacement.
   const loadSettled = () => serial(load);
-  async function status() { return view(await loadSettled()); }
+  async function status() {
+    return view(await loadSettled());
+  }
 
   function update(patch: CloudTranscriptionPatch) {
     return serial(async () => {
       const stored = await load();
       if (patch.apiKey !== undefined) {
         const { provider, value } = patch.apiKey ?? {};
-        if (!isProvider(provider) || typeof value !== "string" || value.length > 512 || /[\s\x00-\x1f]/.test(value.trim())) throw httpError(400, "That API key doesn't look right.");
-        if (value.trim()) stored.keys[provider] = value.trim(); else delete stored.keys[provider];
+        if (
+          !isProvider(provider) ||
+          typeof value !== "string" ||
+          value.length > 512 ||
+          /[\s\x00-\x1f]/.test(value.trim())
+        )
+          throw httpError(400, "That API key doesn't look right.");
+        if (value.trim()) stored.keys[provider] = value.trim();
+        else delete stored.keys[provider];
       }
       if (patch.provider !== undefined) {
-        if (patch.provider !== null && !isProvider(patch.provider)) throw httpError(400, "Unknown transcription provider.");
+        if (patch.provider !== null && !isProvider(patch.provider))
+          throw httpError(400, "Unknown transcription provider.");
         stored.provider = patch.provider;
       }
       if (patch.model !== undefined) {
         const provider = stored.provider;
-        if (!provider || !MODELS[provider].includes(patch.model)) throw httpError(400, "Pick one of the listed models.");
+        if (!provider || !MODELS[provider].includes(patch.model))
+          throw httpError(400, "Pick one of the listed models.");
         stored.models[provider] = patch.model;
       }
-      if (stored.provider && !stored.keys[stored.provider]) throw httpError(400, "Save an API key for this provider first.");
+      if (stored.provider && !stored.keys[stored.provider])
+        throw httpError(400, "Save an API key for this provider first.");
       await save(stored);
       return view(stored);
     });
@@ -117,19 +161,35 @@ export function createCloudTranscription({ file, keyFile, fetch: request = globa
         form.set("model", fileModel);
         if (fileModel === "gpt-transcribe") for (const code of hints.iso) form.append("languages[]", code);
         form.set("response_format", "json");
-        res = await request("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: form, signal });
+        res = await request("https://api.openai.com/v1/audio/transcriptions", {
+          method: "POST",
+          headers: { authorization: `Bearer ${key}` },
+          body: form,
+          signal,
+        });
       } else {
         const body = {
           contents: [{ parts: [{ inline_data: { mime_type: "audio/wav", data: wav.toString("base64") } }] }],
           generationConfig: { audioTranscriptionConfig: { languageCodes: hints.bcp47 } },
         };
-        res = await request(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-          method: "POST", headers: { "x-goog-api-key": key, "content-type": "application/json" }, body: JSON.stringify(body), signal,
-        });
+        res = await request(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+          {
+            method: "POST",
+            headers: { "x-goog-api-key": key, "content-type": "application/json" },
+            body: JSON.stringify(body),
+            signal,
+          },
+        );
       }
     } catch (e) {
       const name = (e as Error)?.name;
-      throw httpError(502, name === "TimeoutError" ? `${label(provider)} took too long to transcribe.` : `Couldn't reach ${label(provider)}.`);
+      throw httpError(
+        502,
+        name === "TimeoutError"
+          ? `${label(provider)} took too long to transcribe.`
+          : `Couldn't reach ${label(provider)}.`,
+      );
     }
     const data: unknown = await res.json().catch(() => null);
     if (!res.ok) throw httpError(502, providerError(provider, res.status, data));
@@ -139,7 +199,8 @@ export function createCloudTranscription({ file, keyFile, fetch: request = globa
   /** The key and model for a live session, or why there can't be one. */
   async function liveTarget() {
     const stored = await loadSettled();
-    if (stored.provider !== "openai" || !stored.keys.openai) throw httpError(409, "Live dictation needs OpenAI. Turn it on in Settings › Beta.");
+    if (stored.provider !== "openai" || !stored.keys.openai)
+      throw httpError(409, "Live dictation needs OpenAI. Turn it on in Settings › Beta.");
     return { key: stored.keys.openai, model: stored.models.openai };
   }
 
@@ -171,17 +232,23 @@ const OPEN = 1;
 export function liveSessionConfig(model: string, lang: string) {
   const hints = languageHints(lang);
   const live = model === "gpt-live-transcribe";
-  const transcription = live || model === "gpt-transcribe"
-    ? { model, ...(hints.iso.length ? { languages: hints.iso } : {}) }
-    : { model, ...(hints.iso[0] ? { language: hints.iso[0] } : {}) };
+  const transcription =
+    live || model === "gpt-transcribe"
+      ? { model, ...(hints.iso.length ? { languages: hints.iso } : {}) }
+      : { model, ...(hints.iso[0] ? { language: hints.iso[0] } : {}) };
   return {
     type: "session.update",
-    session: { type: "transcription", audio: { input: {
-      format: { type: "audio/pcm", rate: 24_000 },
-      transcription,
-      noise_reduction: { type: "near_field" },
-      turn_detection: live ? null : { type: "server_vad", silence_duration_ms: 500 },
-    } } },
+    session: {
+      type: "transcription",
+      audio: {
+        input: {
+          format: { type: "audio/pcm", rate: 24_000 },
+          transcription,
+          noise_reduction: { type: "near_field" },
+          turn_detection: live ? null : { type: "server_vad", silence_duration_ms: 500 },
+        },
+      },
+    },
   };
 }
 
@@ -190,7 +257,25 @@ export function liveSessionConfig(model: string, lang: string) {
  * comes back as {"type":"committed", item, previous}, {"type":"delta"|"done", item, text}
  * and {"type":"error", message}. The key stays here.
  */
-export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { model, lang, maxMs = MAX_LIVE_MS, finishMs = FINISH_MS, connectMs = LIVE_CONNECT_MS, log = console }: { model: string; lang: string; maxMs?: number; finishMs?: number; connectMs?: number; log?: Pick<Console, "warn"> }) {
+export function relayLiveDictation(
+  client: LiveSocket,
+  upstream: LiveSocket,
+  {
+    model,
+    lang,
+    maxMs = MAX_LIVE_MS,
+    finishMs = FINISH_MS,
+    connectMs = LIVE_CONNECT_MS,
+    log = console,
+  }: {
+    model: string;
+    lang: string;
+    maxMs?: number;
+    finishMs?: number;
+    connectMs?: number;
+    log?: Pick<Console, "warn">;
+  },
+) {
   const pending = new Set<string>();
   const queued: string[] = [];
   let queuedBytes = 0;
@@ -214,9 +299,15 @@ export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { m
       return finish(1013, "upstream backpressure");
     }
     if (upstream.readyState === OPEN) {
-      try { upstream.send(text); } catch { finish(1011, "upstream closed"); }
-    } else if (upstream.readyState === 0) { queued.push(text); queuedBytes += bytes; }
-    else finish(1011, "upstream closed");
+      try {
+        upstream.send(text);
+      } catch {
+        finish(1011, "upstream closed");
+      }
+    } else if (upstream.readyState === 0) {
+      queued.push(text);
+      queuedBytes += bytes;
+    } else finish(1011, "upstream closed");
   };
   const finish = (code = 1000, reason = "done") => {
     if (closed) return;
@@ -230,7 +321,9 @@ export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { m
     if (client.readyState <= OPEN) client.close(code, reason);
   };
   let finishTimer: ReturnType<typeof setTimeout> | undefined;
-  const maybeFinish = () => { if (stopping && pending.size === 0 && !awaitingFlush) finish(); };
+  const maybeFinish = () => {
+    if (stopping && pending.size === 0 && !awaitingFlush) finish();
+  };
   const stop = () => {
     if (stopping || closed) return;
     stopping = true;
@@ -246,11 +339,15 @@ export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { m
     }
     maybeFinish();
   };
-  const cap = setTimeout(() => { toClient({ type: "limit" }); stop(); }, maxMs);
-  if (upstream.readyState === 0) connectTimer = setTimeout(() => {
-    toClient({ type: "error", message: "Couldn't reach OpenAI." });
-    finish(1011, "upstream connection timeout");
-  }, connectMs);
+  const cap = setTimeout(() => {
+    toClient({ type: "limit" });
+    stop();
+  }, maxMs);
+  if (upstream.readyState === 0)
+    connectTimer = setTimeout(() => {
+      toClient({ type: "error", message: "Couldn't reach OpenAI." });
+      finish(1011, "upstream connection timeout");
+    }, connectMs);
 
   toUpstream(liveSessionConfig(model, lang));
   upstream.on("open", () => {
@@ -261,8 +358,19 @@ export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { m
     for (const text of messages) toUpstream(JSON.parse(text));
   });
   upstream.on("message", (data) => {
-    let event: { type?: string; item_id?: string; previous_item_id?: string | null; delta?: string; transcript?: string; error?: { message?: string; code?: string } };
-    try { event = JSON.parse(String(data)); } catch { return; }
+    let event: {
+      type?: string;
+      item_id?: string;
+      previous_item_id?: string | null;
+      delta?: string;
+      transcript?: string;
+      error?: { message?: string; code?: string };
+    };
+    try {
+      event = JSON.parse(String(data));
+    } catch {
+      return;
+    }
     switch (event.type) {
       case "input_audio_buffer.committed":
         if (event.item_id) {
@@ -274,10 +382,14 @@ export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { m
         if (stopping) awaitingFlush = false;
         return maybeFinish();
       case "conversation.item.input_audio_transcription.delta":
-        if (event.item_id && typeof event.delta === "string") toClient({ type: "delta", item: event.item_id, text: event.delta });
+        if (event.item_id && typeof event.delta === "string")
+          toClient({ type: "delta", item: event.item_id, text: event.delta });
         return;
       case "conversation.item.input_audio_transcription.completed":
-        if (event.item_id) { pending.delete(event.item_id); toClient({ type: "done", item: event.item_id, text: String(event.transcript ?? "") }); }
+        if (event.item_id) {
+          pending.delete(event.item_id);
+          toClient({ type: "done", item: event.item_id, text: String(event.transcript ?? "") });
+        }
         return maybeFinish();
       case "conversation.item.input_audio_transcription.failed":
         if (event.item_id) pending.delete(event.item_id);
@@ -291,7 +403,10 @@ export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { m
         return finish(1011, "upstream error");
     }
   });
-  upstream.on("error", () => { toClient({ type: "error", message: "Couldn't reach OpenAI." }); finish(1011, "upstream error"); });
+  upstream.on("error", () => {
+    toClient({ type: "error", message: "Couldn't reach OpenAI." });
+    finish(1011, "upstream error");
+  });
   upstream.on("close", () => finish(stopping ? 1000 : 1011, stopping ? "done" : "upstream closed"));
 
   client.on("message", (data, isBinary) => {
@@ -304,10 +419,17 @@ export function relayLiveDictation(client: LiveSocket, upstream: LiveSocket, { m
       frame = frame.subarray(0, MAX_LIVE_AUDIO_BYTES - audioBytes);
       audioBytes += frame.length;
       toUpstream({ type: "input_audio_buffer.append", audio: frame.toString("base64") });
-      if (!closed && audioBytes === MAX_LIVE_AUDIO_BYTES) { toClient({ type: "limit" }); stop(); }
+      if (!closed && audioBytes === MAX_LIVE_AUDIO_BYTES) {
+        toClient({ type: "limit" });
+        stop();
+      }
       return;
     }
-    try { if (JSON.parse(String(data))?.type === "stop") stop(); } catch { /* ignore */ }
+    try {
+      if (JSON.parse(String(data))?.type === "stop") stop();
+    } catch {
+      /* ignore */
+    }
   });
   client.on("close", () => finish());
   client.on("error", () => finish());
@@ -319,7 +441,8 @@ export function wavSeconds(wav: Buffer): number | null {
   if (wav.length < 12 || wav.toString("ascii", 0, 4) !== "RIFF" || wav.toString("ascii", 8, 12) !== "WAVE") return null;
   let byteRate = 0;
   for (let at = 12; at + 8 <= wav.length;) {
-    const id = wav.toString("ascii", at, at + 4), size = wav.readUInt32LE(at + 4);
+    const id = wav.toString("ascii", at, at + 4),
+      size = wav.readUInt32LE(at + 4);
     if (id === "fmt " && at + 16 <= wav.length - 8) {
       if (wav.readUInt16LE(at + 8) !== 1) return null;
       byteRate = wav.readUInt32LE(at + 16);
@@ -331,7 +454,7 @@ export function wavSeconds(wav: Buffer): number | null {
   return null;
 }
 
-const label = (provider: Provider) => provider === "openai" ? "OpenAI" : "Gemini";
+const label = (provider: Provider) => (provider === "openai" ? "OpenAI" : "Gemini");
 
 /**
  * Provider messages help ("invalid API key", "quota exceeded"), but OpenAI quotes a masked key in some.
@@ -355,7 +478,11 @@ export function extractText(provider: Provider, data: unknown): string {
     if (typeof text !== "string") throw httpError(502, "OpenAI returned no transcript.");
     return text.trim();
   }
-  const parts = (data as { candidates?: { content?: { parts?: { text?: unknown }[] } }[] } | null)?.candidates?.[0]?.content?.parts;
+  const parts = (data as { candidates?: { content?: { parts?: { text?: unknown }[] } }[] } | null)?.candidates?.[0]
+    ?.content?.parts;
   if (!Array.isArray(parts)) throw httpError(502, "Gemini returned no transcript.");
-  return parts.map((part) => typeof part.text === "string" ? part.text : "").join("").trim();
+  return parts
+    .map((part) => (typeof part.text === "string" ? part.text : ""))
+    .join("")
+    .trim();
 }

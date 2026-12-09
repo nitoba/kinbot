@@ -13,7 +13,7 @@ Enquanto faltar um critério, a tela diz "N of 5 · new installs still start wit
 
 ## Os cinco critérios
 
-Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tela mostra o estado de **este computador**, lido na hora (`GET /api/isolation/criteria`; os dados em `shared/fork-isolation-default.mts`, a conta em `evaluateCriteria`).
+Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tela mostra o estado de **este computador**, lido na hora (`GET /api/isolation/criteria`; os dados em `shared/isolation-default.mts`, a conta em `evaluateCriteria`).
 
 ### 1. Toda lacuna de ISOLATION.md fechada ou com issue
 
@@ -23,7 +23,7 @@ Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tel
 
 ### 2. O git do gateway roda no sandbox do bot
 
-- **Condição:** quando o isolamento está ligado, o git que o gateway roda numa pasta de bot roda dentro de um bubblewrap próprio (`server/fork-git-sandbox.mts`), e não no processo do gateway.
+- **Condição:** quando o isolamento está ligado, o git que o gateway roda numa pasta de bot roda dentro de um bubblewrap próprio (`server/git-sandbox.mts`), e não no processo do gateway.
 - **Como se confere:** este computador tem bubblewrap e é Linux (a mesma resposta do interruptor, `bwrapStatus`). A tela diz se o git já roda no sandbox (isolamento ligado) ou se rodará quando ele for ligado.
 - **Pendente quando:** sem bubblewrap, ou fora do Linux (o git sem bwrap tem a corrida descrita na lacuna `git-no-bwrap`, #172).
 
@@ -42,7 +42,7 @@ Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tel
 ### 5. O macOS tem o próprio sandbox
 
 - **Condição:** `sandbox-exec` isola os bots no macOS com a mesma lista (`isolationPlan`) e há um teste que passa num Mac de verdade (#78, U11; os acertos pendentes do macOS estão na #138).
-- **Como se confere:** `MACOS_SANDBOX` em `shared/fork-isolation-default.mts` só vira `true` no PR que traz o sandbox. Hoje é `false` e o critério está pendente em toda máquina.
+- **Como se confere:** `MACOS_SANDBOX` em `shared/isolation-default.mts` só vira `true` no PR que traz o sandbox. Hoje é `false` e o critério está pendente em toda máquina.
 - **Por que conta mesmo para quem usa Linux:** o padrão é um só para todas as instalações novas; ligar por padrão em Linux e deixar o Mac "rodando como você" sem aviso daria duas promessas diferentes sob o mesmo nome. Se o dono preferir ligar o padrão só em Linux, ele tira este critério da lista numa decisão própria.
 
 ## Como a tela mostra

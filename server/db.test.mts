@@ -12,33 +12,93 @@ test("SQLite database enables WAL mode, migrates JSON files idempotently, and le
   const dir = mkdtempSync(path.join(tmpdir(), "kinbot-db-"));
   try {
     mkdirSync(dir, { recursive: true });
-    writeFileSync(path.join(dir, "projects.json"), JSON.stringify({
-      version: 3,
-      seq: 2,
-      items: {
-        a1b2: {
-          id: "a1b2", kind: "task", title: "Ship SQLite", status: "open",
-          fields: {}, links: [], pinned: false, archived: false,
-          createdAt: "2026-11-27T00:00:00.000Z", updatedAt: "2026-11-27T00:00:00.000Z",
-          createdBy: { type: "user" }, updatedBy: { type: "user" },
+    writeFileSync(
+      path.join(dir, "projects.json"),
+      JSON.stringify({
+        version: 3,
+        seq: 2,
+        items: {
+          a1b2: {
+            id: "a1b2",
+            kind: "task",
+            title: "Ship SQLite",
+            status: "open",
+            fields: {},
+            links: [],
+            pinned: false,
+            archived: false,
+            createdAt: "2026-11-27T00:00:00.000Z",
+            updatedAt: "2026-11-27T00:00:00.000Z",
+            createdBy: { type: "user" },
+            updatedBy: { type: "user" },
+          },
         },
-      },
-      activity: [{ seq: 1, at: "2026-11-27T00:00:00.000Z", actor: { type: "user" }, itemId: "a1b2", kind: "task", title: "Ship SQLite", action: "created", changed: ["title"] }],
-    }));
-    writeFileSync(path.join(dir, "rooms.json"), JSON.stringify({
-      version: 1,
-      rooms: [{
-        id: "room-1", name: "Core", description: "", guidance: "", section: null, pinned: false,
-        createdAt: "2026-11-27T00:00:00.000Z",
-        settings: { mode: "panel", defaultResponder: "lead", lead: "alpha", model: "inherit", mentionPolicy: "anywhere", allowCrossMentions: true, maxWaves: 2, maxReplies: 4, memberTimeoutMin: 5, turnDeadlineMin: 15, notifications: true },
-        members: [], formerMembers: [], turns: [],
-      }],
-    }));
-    writeFileSync(path.join(dir, "routine-history.json"), JSON.stringify({
-      version: 1,
-      observingSince: "2026-11-27T00:00:00.000Z",
-      rows: [{ id: "dispatch:t1:2026-11-27T00:00:00.000Z", taskId: "t1", at: "2026-11-27T00:00:00.000Z", status: "dispatched", trigger: "scheduled", threadId: null, runId: null, source: "dispatch" }],
-    }));
+        activity: [
+          {
+            seq: 1,
+            at: "2026-11-27T00:00:00.000Z",
+            actor: { type: "user" },
+            itemId: "a1b2",
+            kind: "task",
+            title: "Ship SQLite",
+            action: "created",
+            changed: ["title"],
+          },
+        ],
+      }),
+    );
+    writeFileSync(
+      path.join(dir, "rooms.json"),
+      JSON.stringify({
+        version: 1,
+        rooms: [
+          {
+            id: "room-1",
+            name: "Core",
+            description: "",
+            guidance: "",
+            section: null,
+            pinned: false,
+            createdAt: "2026-11-27T00:00:00.000Z",
+            settings: {
+              mode: "panel",
+              defaultResponder: "lead",
+              lead: "alpha",
+              model: "inherit",
+              mentionPolicy: "anywhere",
+              allowCrossMentions: true,
+              maxWaves: 2,
+              maxReplies: 4,
+              memberTimeoutMin: 5,
+              turnDeadlineMin: 15,
+              notifications: true,
+            },
+            members: [],
+            formerMembers: [],
+            turns: [],
+          },
+        ],
+      }),
+    );
+    writeFileSync(
+      path.join(dir, "routine-history.json"),
+      JSON.stringify({
+        version: 1,
+        observingSince: "2026-11-27T00:00:00.000Z",
+        rows: [
+          {
+            id: "dispatch:t1:2026-11-27T00:00:00.000Z",
+            taskId: "t1",
+            at: "2026-11-27T00:00:00.000Z",
+            status: "dispatched",
+            trigger: "scheduled",
+            threadId: null,
+            runId: null,
+            source: "dispatch",
+          },
+        ],
+      }),
+    );
 
     const db = createDatabase(path.join(dir, "kinbot.db"));
     const mode = db.raw.prepare("PRAGMA journal_mode").get() as { journal_mode: string };
@@ -68,7 +128,13 @@ test("SQLite database enables WAL mode, migrates JSON files idempotently, and le
     assert.equal(hist.rows.length, 1);
     assert.equal(hist.observingSince, "2026-11-27T00:00:00.000Z");
 
-    const audit = db.recordAudit({ botSlug: "alpha", action: "vault.fill", target: "example.com", status: "ok", details: { field: "password" } });
+    const audit = db.recordAudit({
+      botSlug: "alpha",
+      action: "vault.fill",
+      target: "example.com",
+      status: "ok",
+      details: { field: "password" },
+    });
     assert.equal(audit.botSlug, "alpha");
     assert.equal(db.listAudit({ botSlug: "alpha" }).length, 1);
 
@@ -83,7 +149,9 @@ test("SQLite-backed stores handle concurrent writes cleanly", async () => {
   try {
     const db = createDatabase(path.join(dir, "kinbot.db"));
     const projects = createProjects({ file: path.join(dir, "projects.json"), db });
-    await Promise.all(Array.from({ length: 10 }, (_, i) => projects.save([{ kind: "note", title: `Note ${i}` }], { type: "user" })));
+    await Promise.all(
+      Array.from({ length: 10 }, (_, i) => projects.save([{ kind: "note", title: `Note ${i}` }], { type: "user" })),
+    );
     const snap = await projects.snapshot();
     assert.equal(snap.items.length, 10);
     db.close();

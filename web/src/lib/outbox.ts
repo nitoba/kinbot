@@ -14,7 +14,9 @@ const OUTBOX_KEY = "kinbot.outbox.v1";
 function readOutbox(): OutboxEntry[] {
   try {
     const raw = JSON.parse(localStorage.getItem(OUTBOX_KEY) ?? "[]");
-    return Array.isArray(raw) ? raw.filter((e): e is OutboxEntry => Boolean(e && typeof e.id === "string" && typeof e.threadId === "string")) : [];
+    return Array.isArray(raw)
+      ? raw.filter((e): e is OutboxEntry => Boolean(e && typeof e.id === "string" && typeof e.threadId === "string"))
+      : [];
   } catch {
     return [];
   }
@@ -25,42 +27,63 @@ function writeOutbox(entries: OutboxEntry[]) {
   else localStorage.setItem(OUTBOX_KEY, JSON.stringify(entries));
 }
 
-// fork: the conversation shows what waits for the connection ("Queued · sends when T3 is back"), so a change is announced.
+// The conversation shows what waits for the connection ("Queued · sends when T3 is back"), so a change is announced.
 const outboxListeners = new Set<() => void>();
 export const onOutboxChange = (fn: () => void) => (outboxListeners.add(fn), () => void outboxListeners.delete(fn));
-const outboxChanged = () => { for (const fn of outboxListeners) fn(); };
+const outboxChanged = () => {
+  for (const fn of outboxListeners) fn();
+};
 /** The messages of one conversation waiting to be sent, oldest first. */
 export const outboxFor = (threadId: string) => readOutbox().filter((entry) => entry.threadId === threadId);
 
 export function queueOutboxMessage(entry: OutboxEntry) {
   const list = readOutbox().filter((queued) => queued.id !== entry.id);
   list.push(entry);
-  try { writeOutbox(list); }
-  catch { throw new Error("This device couldn’t save the message for offline delivery."); }
-  outboxChanged(); // fork
+  try {
+    writeOutbox(list);
+  } catch {
+    throw new Error("This device couldn’t save the message for offline delivery.");
+  }
+  outboxChanged();
 }
 
 export function clearOutbox() {
-  try { writeOutbox([]); } catch { /* Storage may be unavailable. */ }
-  outboxChanged(); // fork
+  try {
+    writeOutbox([]);
+  } catch {
+    /* Storage may be unavailable. */
+  }
+  outboxChanged();
 }
 
 let flushing: Promise<number> | undefined;
-// fork: `holds` says an error holds back only its own thread's entries; any other error still stops the pass.
-export function flushOutbox(dispatch: (entry: OutboxEntry) => Promise<void>, holds?: (error: unknown) => boolean): Promise<number> {
-  return flushing ??= drainOutbox(dispatch, holds).finally(() => { flushing = undefined; });
+// `holds` says an error holds back only its own thread's entries; any other error still stops the pass.
+export function flushOutbox(
+  dispatch: (entry: OutboxEntry) => Promise<void>,
+  holds?: (error: unknown) => boolean,
+): Promise<number> {
+  return (flushing ??= drainOutbox(dispatch, holds).finally(() => {
+    flushing = undefined;
+  }));
 }
 
-async function drainOutbox(dispatch: (entry: OutboxEntry) => Promise<void>, holds?: (error: unknown) => boolean): Promise<number> {
+async function drainOutbox(
+  dispatch: (entry: OutboxEntry) => Promise<void>,
+  holds?: (error: unknown) => boolean,
+): Promise<number> {
   let sent = 0;
-  const held = new Set<string>(); // fork: threads whose first entry is held: their later entries wait too (order per thread), the rest go on
-  for (let entry = readOutbox().find((queued) => !held.has(queued.threadId)); entry; entry = readOutbox().find((queued) => !held.has(queued.threadId))) {
+  const held = new Set<string>(); // Threads whose first entry is held: their later entries wait too (order per thread), the rest go on
+  for (
+    let entry = readOutbox().find((queued) => !held.has(queued.threadId));
+    entry;
+    entry = readOutbox().find((queued) => !held.has(queued.threadId))
+  ) {
     const id = entry.id;
     try {
       await dispatch(entry);
       // Re-read after the await so a new message queued during dispatch is preserved.
       writeOutbox(readOutbox().filter((queued) => queued.id !== id));
-      outboxChanged(); // fork
+      outboxChanged();
       sent++;
     } catch (error) {
       if (!holds?.(error)) break;

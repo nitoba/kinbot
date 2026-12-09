@@ -25,7 +25,10 @@ export function createMcpTokenBroker({
     }
   }
 
-  function issue(botSlug: string, { ttlMs = defaultTtlMs, runId = null }: { ttlMs?: number; runId?: string | null } = {}): BrokeredToken {
+  function issue(
+    botSlug: string,
+    { ttlMs = defaultTtlMs, runId = null }: { ttlMs?: number; runId?: string | null } = {},
+  ): BrokeredToken {
     const at = now();
     prune(at);
     const token = `tb_mcp_${randomBytes(24).toString("hex")}`;

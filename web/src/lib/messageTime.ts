@@ -34,7 +34,11 @@ export function useLocalCalendar() {
       const now = new Date();
       const settings = refreshLocalFormats();
       const day = now.toDateString();
-      setCalendar((current) => current.timeZone === settings.timeZone && current.locale === settings.locale && current.day === day ? current : { ...settings, day });
+      setCalendar((current) =>
+        current.timeZone === settings.timeZone && current.locale === settings.locale && current.day === day
+          ? current
+          : { ...settings, day },
+      );
       const midnight = new Date(now);
       midnight.setHours(24, 0, 0, 0);
       window.clearTimeout(timer);

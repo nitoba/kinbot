@@ -9,36 +9,57 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withFileLock } from "./file-lock.mts";
 import { T3Client } from "./t3rpc.mts";
-import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
-import { currentRuntime, runtimeArgs } from "./fork-runtime.mts"; // fork
-import { descriptorOf, listenRefusing, PORT_FD, PORT_FD_ENV } from "./fork-port-hold.mts"; // fork
-import { forwardedFromThisMachine, localName, ownName, viaLocalProxy } from "./fork-local-names.mts"; // fork
+import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
+import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./ipc.mts";
+import { currentRuntime, runtimeArgs } from "./runtime.mts";
+import { descriptorOf, listenRefusing, PORT_FD, PORT_FD_ENV } from "./port-hold.mts";
+import { forwardedFromThisMachine, localName, ownName, viaLocalProxy } from "./local-names.mts";
 
 /**
  * Another user profile: its own gateway process, data folder and T3 Code environment. It never gets
  * the default profile's T3 token, Vault or sessions, and only answers on this device.
  */
 export type Profile = {
-  id: string; name: string; port: number; color?: ProfileColor; avatar?: ProfileAvatar; archived?: boolean;
-  t3Url: string; environmentId: string; t3SecretsDir?: string;
+  id: string;
+  name: string;
+  port: number;
+  color?: ProfileColor;
+  avatar?: ProfileAvatar;
+  archived?: boolean;
+  t3Url: string;
+  environmentId: string;
+  t3SecretsDir?: string;
 };
 export type UserProfile = {
-  id: string; name: string; url: string; port?: number; color?: ProfileColor; avatar?: ProfileAvatar;
-  archived?: boolean; t3Url?: string; t3SecretsDir?: string;
+  id: string;
+  name: string;
+  url: string;
+  port?: number;
+  color?: ProfileColor;
+  avatar?: ProfileAvatar;
+  archived?: boolean;
+  t3Url?: string;
+  t3SecretsDir?: string;
 };
 const ID = /^[a-z][a-z0-9-]{0,31}$/;
 export const PROFILE_COLORS = ["slate", "blue", "green", "purple", "rose", "amber"] as const;
-type ProfileColor = typeof PROFILE_COLORS[number];
+type ProfileColor = (typeof PROFILE_COLORS)[number];
 const PROFILE_AVATARS = ["initials", "person", "work", "book", "code", "star"] as const;
-type ProfileAvatar = typeof PROFILE_AVATARS[number];
+type ProfileAvatar = (typeof PROFILE_AVATARS)[number];
 const BACKOFF_MS = [5_000, 10_000, 30_000, 60_000] as const;
 const HEALTHY_RESET_MS = 30_000;
 function profileStyle(value: { name?: unknown; color?: unknown; avatar?: unknown }) {
-  if (typeof value.name !== "string" || !value.name.trim() || value.name.trim().length > 40) throw new Error("Profile names must be 1–40 characters");
-  if (value.color !== undefined && !PROFILE_COLORS.includes(value.color as ProfileColor)) throw new Error("Choose a profile color");
-  if (value.avatar !== undefined && !PROFILE_AVATARS.includes(value.avatar as ProfileAvatar)) throw new Error("Choose a profile avatar");
-  return { name: value.name.trim(), color: (value.color ?? "slate") as ProfileColor, avatar: (value.avatar ?? "initials") as ProfileAvatar };
+  if (typeof value.name !== "string" || !value.name.trim() || value.name.trim().length > 40)
+    throw new Error("Profile names must be 1–40 characters");
+  if (value.color !== undefined && !PROFILE_COLORS.includes(value.color as ProfileColor))
+    throw new Error("Choose a profile color");
+  if (value.avatar !== undefined && !PROFILE_AVATARS.includes(value.avatar as ProfileAvatar))
+    throw new Error("Choose a profile avatar");
+  return {
+    name: value.name.trim(),
+    color: (value.color ?? "slate") as ProfileColor,
+    avatar: (value.avatar ?? "initials") as ProfileAvatar,
+  };
 }
 
 const primary = { id: "personal", name: "Personal" };
@@ -52,23 +73,30 @@ export function personalProfile(home: string) {
 }
 const profileHome = (home: string, id: string) => path.join(home, "profiles", id);
 const profileHost = (id: string) => `${id}.kinbot.localhost`;
-export const profileUrl = (p: { id: string; port: number }) => `http://${p.id === primary.id ? "127.0.0.1" : profileHost(p.id)}:${p.port}`;
+export const profileUrl = (p: { id: string; port: number }) =>
+  `http://${p.id === primary.id ? "127.0.0.1" : profileHost(p.id)}:${p.port}`;
 
 /** Where the default profile's T3 Code leaves secret-card values, as the gateway works it out. */
-export const defaultT3SecretsDir = (env: NodeJS.ProcessEnv = process.env) => env.T3_SECRETS_DIR ?? path.join(homedir(), ".t3", "userdata", "secrets", "files");
+export const defaultT3SecretsDir = (env: NodeJS.ProcessEnv = process.env) =>
+  env.T3_SECRETS_DIR ?? path.join(homedir(), ".t3", "userdata", "secrets", "files");
 /** The real path, through symlinks (macOS's /tmp is /private/tmp), even for a folder that doesn't exist yet. */
 function canonical(dir: string): string {
   const resolved = path.resolve(dir);
-  try { return realpathSync(resolved); }
-  catch {
+  try {
+    return realpathSync(resolved);
+  } catch {
     const parent = path.dirname(resolved);
     return parent === resolved ? resolved : path.join(canonical(parent), path.basename(resolved));
   }
 }
 /** A profile reading another profile's secrets folder (or one inside or around it) would take its Vault logins. */
 function sharesSecrets(dir: string, other: string) {
-  const a = canonical(dir), b = canonical(other);
-  const within = (root: string, candidate: string) => { const rel = path.relative(root, candidate); return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel)); };
+  const a = canonical(dir),
+    b = canonical(other);
+  const within = (root: string, candidate: string) => {
+    const rel = path.relative(root, candidate);
+    return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel));
+  };
   return within(a, b) || within(b, a);
 }
 
@@ -83,7 +111,11 @@ function assertNoSecretsOverlap(
   profiles: Profile[],
   excludeId?: string,
 ) {
-  if ([candidateDir, ...(excludeId ? [profileHome(home, excludeId)] : [])].some(dir => sharesSecrets(dir, primaryT3SecretsDir))) {
+  if (
+    [candidateDir, ...(excludeId ? [profileHome(home, excludeId)] : [])].some((dir) =>
+      sharesSecrets(dir, primaryT3SecretsDir),
+    )
+  ) {
     throw new Error("Choose the secrets directory of this profile's own T3 Code environment");
   }
   for (const other of profiles) {
@@ -91,7 +123,7 @@ function assertNoSecretsOverlap(
     // Removing a profile deletes its folder, so no secrets directory may sit in or around another's.
     const theirs = [profileHome(home, other.id), ...(other.t3SecretsDir ? [other.t3SecretsDir] : [])];
     const ours = excludeId ? [candidateDir, profileHome(home, excludeId)] : [candidateDir];
-    if (theirs.some(dir => ours.some(mine => sharesSecrets(mine, dir)))) {
+    if (theirs.some((dir) => ours.some((mine) => sharesSecrets(mine, dir)))) {
       throw new Error("Choose a secrets directory that does not overlap with another profile's T3 secrets directory");
     }
   }
@@ -99,7 +131,14 @@ function assertNoSecretsOverlap(
 
 export function normalizeT3Url(input: string) {
   const url = new URL(input);
-  if (!["http:", "https:"].includes(url.protocol) || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
     throw new Error("T3 URL must be an HTTP origin, such as http://127.0.0.1:4773");
   }
   return url.origin;
@@ -115,16 +154,29 @@ export function readProfiles(home: string, primaryPort: number): Profile[] {
   const t3Urls = new Set<string>();
   const environments = new Set<string>();
   for (const profile of value as Profile[]) {
-    if (!profile || typeof profile.id !== "string" || !ID.test(profile.id) || ids.has(profile.id)) throw new Error("Invalid or duplicate profile ID");
+    if (!profile || typeof profile.id !== "string" || !ID.test(profile.id) || ids.has(profile.id))
+      throw new Error("Invalid or duplicate profile ID");
     profileStyle(profile);
-    if (profile.archived !== undefined && typeof profile.archived !== "boolean") throw new Error("Invalid archived flag");
-    if (!Number.isInteger(profile.port) || profile.port < 1024 || profile.port > 65535 || ports.has(profile.port)) throw new Error("Each profile needs its own port between 1024 and 65535");
+    if (profile.archived !== undefined && typeof profile.archived !== "boolean")
+      throw new Error("Invalid archived flag");
+    if (!Number.isInteger(profile.port) || profile.port < 1024 || profile.port > 65535 || ports.has(profile.port))
+      throw new Error("Each profile needs its own port between 1024 and 65535");
     ids.add(profile.id);
     ports.add(profile.port);
     if (typeof profile.t3Url !== "string") throw new Error("Each profile needs a T3 URL");
     profile.t3Url = normalizeT3Url(profile.t3Url);
-    if (typeof profile.environmentId !== "string" || !profile.environmentId || environments.has(profile.environmentId) || t3Urls.has(profile.t3Url)) throw new Error("Each profile needs its own T3 Code environment");
-    if (profile.t3SecretsDir !== undefined && (typeof profile.t3SecretsDir !== "string" || !path.isAbsolute(profile.t3SecretsDir))) throw new Error("T3 secrets directory must be an absolute path");
+    if (
+      typeof profile.environmentId !== "string" ||
+      !profile.environmentId ||
+      environments.has(profile.environmentId) ||
+      t3Urls.has(profile.t3Url)
+    )
+      throw new Error("Each profile needs its own T3 Code environment");
+    if (
+      profile.t3SecretsDir !== undefined &&
+      (typeof profile.t3SecretsDir !== "string" || !path.isAbsolute(profile.t3SecretsDir))
+    )
+      throw new Error("T3 secrets directory must be an absolute path");
     t3Urls.add(profile.t3Url);
     environments.add(profile.environmentId);
   }
@@ -135,7 +187,8 @@ async function readEnvironment(url: string, signal = AbortSignal.timeout(3000)) 
   const response = await fetch(`${url}/.well-known/t3/environment`, { signal, redirect: "error" });
   if (!response.ok) throw new Error(`T3 Code at ${url} returned HTTP ${response.status}`);
   const descriptor = await response.json();
-  if (typeof descriptor?.environmentId !== "string" || !descriptor.environmentId) throw new Error(`T3 Code at ${url} did not give an environment ID`);
+  if (typeof descriptor?.environmentId !== "string" || !descriptor.environmentId)
+    throw new Error(`T3 Code at ${url} did not give an environment ID`);
   return descriptor;
 }
 
@@ -154,12 +207,17 @@ export function createProfileT3Guard(url: string, expected: string) {
   return () => {
     // Coalesce only overlapping reads; a finished check cannot authorize a later connection.
     pending ??= readEnvironment(url)
-      .catch(() => { throw Object.assign(new Error("This profile's T3 Code environment is unavailable"), { status: 503 }); })
-      .then(descriptor => {
-        if (descriptor.environmentId !== expected) throw Object.assign(new Error("This address now points to a different T3 Code environment"), { status: 409 });
+      .catch(() => {
+        throw Object.assign(new Error("This profile's T3 Code environment is unavailable"), { status: 503 });
+      })
+      .then((descriptor) => {
+        if (descriptor.environmentId !== expected)
+          throw Object.assign(new Error("This address now points to a different T3 Code environment"), { status: 409 });
         return descriptor;
       })
-      .finally(() => { pending = undefined; });
+      .finally(() => {
+        pending = undefined;
+      });
     return pending;
   };
 }
@@ -171,7 +229,9 @@ export type ProfileGatewayDiagnostic = {
 };
 
 type ProfileConnection = {
-  url: string; label?: string | null; version?: string | null;
+  url: string;
+  label?: string | null;
+  version?: string | null;
   status: "connected" | "offline" | "different-environment" | "token-required" | "unchecked" | "archived";
   gateway?: "available" | "unavailable" | "archived";
   gatewayError?: string | null;
@@ -181,15 +241,20 @@ type ProfileConnection = {
 async function inspectProfileConnection(url: string, token: string, expected?: string): Promise<ProfileConnection> {
   const signal = AbortSignal.timeout(2000);
   let descriptor;
-  try { descriptor = await environmentDescriptor(url, signal); }
-  catch { return { url, status: "offline" }; }
+  try {
+    descriptor = await environmentDescriptor(url, signal);
+  } catch {
+    return { url, status: "offline" };
+  }
   const info = { url, label: descriptor.label, version: descriptor.version };
   // The credential stays with its original T3 environment even if the configured address is reused.
   if (expected && descriptor.id !== expected) return { ...info, status: "different-environment" };
   if (!token) return { ...info, status: "token-required" };
   try {
     const response = await fetch(`${url}/api/auth/session`, {
-      signal, redirect: "error", headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      signal,
+      redirect: "error",
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
     });
     if (response.status === 401 || response.status === 403) return { ...info, status: "token-required" };
     if (response.ok) {
@@ -198,7 +263,9 @@ async function inspectProfileConnection(url: string, token: string, expected?: s
         return { ...info, status: session.authenticated ? "connected" : "token-required" };
       }
     }
-  } catch { /* Older or unreachable auth endpoints leave the descriptor independently verified. */ }
+  } catch {
+    /* Older or unreachable auth endpoints leave the descriptor independently verified. */
+  }
   return { ...info, status: "unchecked" };
 }
 
@@ -210,11 +277,7 @@ function reservedProfilePorts(
   reservedPorts: number[] = [],
   excludeId?: string,
 ): Set<number> {
-  const ports = new Set<number>([
-    primaryPort,
-    tailnetDefault(primaryPort),
-    ...reservedPorts,
-  ]);
+  const ports = new Set<number>([primaryPort, tailnetDefault(primaryPort), ...reservedPorts]);
   for (const other of profiles) {
     if (other.id === excludeId) continue;
     ports.add(other.port);
@@ -223,59 +286,106 @@ function reservedProfilePorts(
 }
 
 export async function profileConnections({
-  home, profiles, current, t3Url, token, gatewayStatus,
+  home,
+  profiles,
+  current,
+  t3Url,
+  token,
+  gatewayStatus,
 }: {
-  home: string; profiles: Profile[]; current: string; t3Url: string; token: string;
+  home: string;
+  profiles: Profile[];
+  current: string;
+  t3Url: string;
+  token: string;
   gatewayStatus?: Record<string, ProfileGatewayDiagnostic>;
 }) {
-  const own = profiles.find(profile => profile.id === current);
-  const targets = current === primary.id
-    ? [{ id: current, t3Url }, ...profiles]
-    : [{ id: current, t3Url, environmentId: own?.environmentId }];
-  const results = await Promise.all(targets.map(async (target: { id: string; t3Url: string; environmentId?: string; archived?: boolean; port?: number }): Promise<[string, ProfileConnection]> => {
-    const url = normalizeT3Url(target.t3Url);
-    if (target.archived) return [target.id, { url, status: "archived", gateway: "archived" }];
-    // Each profile is checked with its own token; the default one's never goes to another environment.
-    const credential = target.id === current ? token : await readFile(profileTokenFile(home, target.id), "utf8").then(text => text.trim()).catch(() => "");
-    const [connection, available] = await Promise.all([
-      inspectProfileConnection(url, credential, target.environmentId),
-      target.id === current || (target.port !== undefined && profileGatewayAvailable({ id: target.id, port: target.port })),
-    ]);
-    const diag = target.id !== current ? gatewayStatus?.[target.id] : undefined;
-    return [target.id, {
-      ...connection,
-      gateway: available ? "available" : "unavailable",
-      ...(diag ? {
-        gatewayError: available ? null : diag.gatewayError,
-        retryInMs: available ? null : diag.retryInMs,
-      } : {}),
-    }];
-  }));
+  const own = profiles.find((profile) => profile.id === current);
+  const targets =
+    current === primary.id
+      ? [{ id: current, t3Url }, ...profiles]
+      : [{ id: current, t3Url, environmentId: own?.environmentId }];
+  const results = await Promise.all(
+    targets.map(
+      async (target: {
+        id: string;
+        t3Url: string;
+        environmentId?: string;
+        archived?: boolean;
+        port?: number;
+      }): Promise<[string, ProfileConnection]> => {
+        const url = normalizeT3Url(target.t3Url);
+        if (target.archived) return [target.id, { url, status: "archived", gateway: "archived" }];
+        // Each profile is checked with its own token; the default one's never goes to another environment.
+        const credential =
+          target.id === current
+            ? token
+            : await readFile(profileTokenFile(home, target.id), "utf8")
+                .then((text) => text.trim())
+                .catch(() => "");
+        const [connection, available] = await Promise.all([
+          inspectProfileConnection(url, credential, target.environmentId),
+          target.id === current ||
+            (target.port !== undefined && profileGatewayAvailable({ id: target.id, port: target.port })),
+        ]);
+        const diag = target.id !== current ? gatewayStatus?.[target.id] : undefined;
+        return [
+          target.id,
+          {
+            ...connection,
+            gateway: available ? "available" : "unavailable",
+            ...(diag
+              ? {
+                  gatewayError: available ? null : diag.gatewayError,
+                  retryInMs: available ? null : diag.retryInMs,
+                }
+              : {}),
+          },
+        ];
+      },
+    ),
+  );
   return Object.fromEntries(results);
 }
 
 function profileGatewayAvailable(profile: { id: string; port: number }) {
-  return new Promise<boolean>(resolve => {
+  return new Promise<boolean>((resolve) => {
     // Keep the probe on IPv4 loopback and preserve the profile's Host, even where *.localhost
     // only resolves in the browser. The worker's identity distinguishes it from a port collision.
-    const req = get({ hostname: "127.0.0.1", port: profile.port, path: "/api/health",
-      headers: { host: new URL(profileUrl(profile)).host }, signal: AbortSignal.timeout(700),
-    }, res => {
-      if (res.statusCode !== 200) { res.resume(); resolve(false); return; }
-      let body = "";
-      res.setEncoding("utf8");
-      res.on("data", chunk => {
-        body += chunk;
-        if (body.length > 4096) { resolve(false); res.destroy(); }
-      });
-      res.once("end", () => {
-        try {
-          const health = JSON.parse(body);
-          resolve(health?.ok === true && health.profile === profile.id);
-        } catch { resolve(false); }
-      });
-      res.once("error", () => resolve(false));
-    });
+    const req = get(
+      {
+        hostname: "127.0.0.1",
+        port: profile.port,
+        path: "/api/health",
+        headers: { host: new URL(profileUrl(profile)).host },
+        signal: AbortSignal.timeout(700),
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          resolve(false);
+          return;
+        }
+        let body = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk) => {
+          body += chunk;
+          if (body.length > 4096) {
+            resolve(false);
+            res.destroy();
+          }
+        });
+        res.once("end", () => {
+          try {
+            const health = JSON.parse(body);
+            resolve(health?.ok === true && health.profile === profile.id);
+          } catch {
+            resolve(false);
+          }
+        });
+        res.once("error", () => resolve(false));
+      },
+    );
     req.once("error", () => resolve(false));
   });
 }
@@ -285,38 +395,79 @@ async function writeTokenAtomically(file: string, token: string) {
   try {
     await writeFile(temporary, token + "\n", { flag: "wx", mode: 0o600 });
     await rename(temporary, file);
-  } finally { await unlink(temporary).catch(() => {}); }
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
 }
 
-export async function renewProfileToken(home: string, primaryPort: number, id: string, input: unknown, primaryToken?: string) {
-  if (typeof input !== "string" || !input.trim() || /\s/.test(input.trim())) throw new Error("Enter one T3 Code access token");
+export async function renewProfileToken(
+  home: string,
+  primaryPort: number,
+  id: string,
+  input: unknown,
+  primaryToken?: string,
+) {
+  if (typeof input !== "string" || !input.trim() || /\s/.test(input.trim()))
+    throw new Error("Enter one T3 Code access token");
   const token = input.trim();
-  if (primaryToken && token === primaryToken.trim()) throw new Error("Use a token from this profile's own T3 Code environment");
-  const profile = readProfiles(home, primaryPort).find(p => p.id === id && !p.archived);
+  if (primaryToken && token === primaryToken.trim())
+    throw new Error("Use a token from this profile's own T3 Code environment");
+  const profile = readProfiles(home, primaryPort).find((p) => p.id === id && !p.archived);
   if (!profile) throw new Error("Choose an active additional profile");
   const connection = await inspectProfileConnection(profile.t3Url, token, profile.environmentId);
-  if (connection.status === "different-environment") throw new Error("This address now points to a different T3 Code environment");
+  if (connection.status === "different-environment")
+    throw new Error("This address now points to a different T3 Code environment");
   if (connection.status === "offline") throw new Error("Start this profile's T3 Code environment first");
   if (connection.status !== "connected") throw new Error("T3 Code could not verify this access token");
-  await updateProfiles(home, primaryPort, async profiles => {
-    const latest = profiles.find(p => p.id === id && !p.archived);
-    if (!latest || latest.t3Url !== profile.t3Url || latest.environmentId !== profile.environmentId) throw new Error("The profile connection changed. Try again");
+  await updateProfiles(home, primaryPort, async (profiles) => {
+    const latest = profiles.find((p) => p.id === id && !p.archived);
+    if (!latest || latest.t3Url !== profile.t3Url || latest.environmentId !== profile.environmentId)
+      throw new Error("The profile connection changed. Try again");
     await writeTokenAtomically(profileTokenFile(home, id), token);
   });
 }
 
-export async function addProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir = defaultT3SecretsDir(), primaryToken, reservedPorts = [], id, name, port, t3Url, token, t3SecretsDir, color, avatar }: {
-  home: string; primaryPort: number; primaryT3Url: string; primaryT3SecretsDir?: string; primaryToken?: string; reservedPorts?: number[];
-  id: string; name: string; port: number; t3Url: string; token: string; t3SecretsDir?: string; color?: unknown; avatar?: unknown;
+export async function addProfile({
+  home,
+  primaryPort,
+  primaryT3Url,
+  primaryT3SecretsDir = defaultT3SecretsDir(),
+  primaryToken,
+  reservedPorts = [],
+  id,
+  name,
+  port,
+  t3Url,
+  token,
+  t3SecretsDir,
+  color,
+  avatar,
+}: {
+  home: string;
+  primaryPort: number;
+  primaryT3Url: string;
+  primaryT3SecretsDir?: string;
+  primaryToken?: string;
+  reservedPorts?: number[];
+  id: string;
+  name: string;
+  port: number;
+  t3Url: string;
+  token: string;
+  t3SecretsDir?: string;
+  color?: unknown;
+  avatar?: unknown;
 }) {
-  if (!ID.test(id) || id === primary.id) throw new Error("Choose a profile ID such as work. Personal is the existing profile");
+  if (!ID.test(id) || id === primary.id)
+    throw new Error("Choose a profile ID such as work. Personal is the existing profile");
   const style = profileStyle({ name, color, avatar });
   if (!token || /\s/.test(token)) throw new Error("Enter one T3 Code access token");
   // Personal's token is never sent to another environment, not even to be refused there.
-  if (primaryToken && token === primaryToken.trim()) throw new Error("Use a token from this profile's own T3 Code environment");
+  if (primaryToken && token === primaryToken.trim())
+    throw new Error("Use a token from this profile's own T3 Code environment");
   t3Url = normalizeT3Url(t3Url);
   const existing = readProfiles(home, primaryPort);
-  if (existing.some(p => p.id === id)) throw new Error(`Profile ${id} already exists`);
+  if (existing.some((p) => p.id === id)) throw new Error(`Profile ${id} already exists`);
   if (t3SecretsDir !== undefined) {
     if (!path.isAbsolute(t3SecretsDir)) throw new Error("T3 secrets directory must be an absolute path");
     assertNoSecretsOverlap(home, t3SecretsDir, primaryT3SecretsDir, existing, id);
@@ -324,17 +475,37 @@ export async function addProfile({ home, primaryPort, primaryT3Url, primaryT3Sec
     assertNoSecretsOverlap(home, path.join(profileHome(home, id), "t3-secrets"), primaryT3SecretsDir, existing, id);
   }
   const reserved = reservedProfilePorts(existing, primaryPort, reservedPorts);
-  if (!Number.isInteger(port) || port < 1024 || port > 65535 || reserved.has(port)) throw new Error("Choose an unused profile port between 1024 and 65535");
-  const [personalEnvironment, targetEnvironment] = await Promise.all([environmentId(normalizeT3Url(primaryT3Url)), environmentId(t3Url)]);
-  if (targetEnvironment === personalEnvironment || existing.some(p => p.environmentId === targetEnvironment || p.t3Url === t3Url)) throw new Error("Choose a different T3 Code environment for this profile");
-  const client = new T3Client({ baseUrl: t3Url, token, clientLabel: `${CLI_NAME} profile setup`, beforeRequest: createProfileT3Guard(t3Url, targetEnvironment) }); // fork
-  try { await client.connect(); }
-  catch { throw new Error("Could not sign in to the T3 Code environment. Check its URL and token"); }
-  finally { client.close(); }
+  if (!Number.isInteger(port) || port < 1024 || port > 65535 || reserved.has(port))
+    throw new Error("Choose an unused profile port between 1024 and 65535");
+  const [personalEnvironment, targetEnvironment] = await Promise.all([
+    environmentId(normalizeT3Url(primaryT3Url)),
+    environmentId(t3Url),
+  ]);
+  if (
+    targetEnvironment === personalEnvironment ||
+    existing.some((p) => p.environmentId === targetEnvironment || p.t3Url === t3Url)
+  )
+    throw new Error("Choose a different T3 Code environment for this profile");
+  const client = new T3Client({
+    baseUrl: t3Url,
+    token,
+    clientLabel: `${CLI_NAME} profile setup`,
+    beforeRequest: createProfileT3Guard(t3Url, targetEnvironment),
+  });
+  try {
+    await client.connect();
+  } catch {
+    throw new Error("Could not sign in to the T3 Code environment. Check its URL and token");
+  } finally {
+    client.close();
+  }
 
   return updateProfiles(home, primaryPort, async (latest, save) => {
     const latestReserved = reservedProfilePorts(latest, primaryPort, reservedPorts);
-    if (latest.some(p => p.id === id || p.environmentId === targetEnvironment || p.t3Url === t3Url) || latestReserved.has(port)) {
+    if (
+      latest.some((p) => p.id === id || p.environmentId === targetEnvironment || p.t3Url === t3Url) ||
+      latestReserved.has(port)
+    ) {
       throw new Error("That profile ID, port, or T3 environment is already in use");
     }
     const candidateSecrets = t3SecretsDir ?? path.join(profileHome(home, id), "t3-secrets");
@@ -343,9 +514,20 @@ export async function addProfile({ home, primaryPort, primaryT3Url, primaryT3Sec
     const tokenFile = path.join(dir, "t3-token");
     await mkdir(dir, { recursive: true, mode: 0o700 });
     await writeFile(tokenFile, token + "\n", { flag: "wx", mode: 0o600 });
-    const profile: Profile = { id, ...style, port, t3Url, environmentId: targetEnvironment, ...(t3SecretsDir ? { t3SecretsDir } : {}) };
-    try { await save([...latest, profile]); }
-    catch (error) { await unlink(tokenFile).catch(() => {}); throw error; }
+    const profile: Profile = {
+      id,
+      ...style,
+      port,
+      t3Url,
+      environmentId: targetEnvironment,
+      ...(t3SecretsDir ? { t3SecretsDir } : {}),
+    };
+    try {
+      await save([...latest, profile]);
+    } catch (error) {
+      await unlink(tokenFile).catch(() => {});
+      throw error;
+    }
     return profile;
   });
 }
@@ -365,7 +547,9 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
           if (code === "EPERM") return false;
         }
       }
-    } catch { /* Legacy empty or truncated lock falls back to mtime age. */ }
+    } catch {
+      /* Legacy empty or truncated lock falls back to mtime age. */
+    }
     return Date.now() - info.mtimeMs > 30_000;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return true;
@@ -373,25 +557,32 @@ async function isStaleLock(lockPath: string): Promise<boolean> {
   }
 }
 
-async function updateProfiles<T>(home: string, port: number, update: (current: Profile[], save: (profiles: Profile[]) => Promise<void>) => Promise<T>) {
+async function updateProfiles<T>(
+  home: string,
+  port: number,
+  update: (current: Profile[], save: (profiles: Profile[]) => Promise<void>) => Promise<T>,
+) {
   return withFileLock(profileFile(home), async () => {
     const lock = profileFile(home) + ".lock";
     const temp = profileFile(home) + `.${process.pid}.tmp`;
     await mkdir(home, { recursive: true, mode: 0o700 });
     const lockBody = () => JSON.stringify({ pid: process.pid, createdAt: Date.now() }) + "\n";
-    try { await writeFile(lock, lockBody(), { flag: "wx", mode: 0o600 }); }
-    catch (error) {
+    try {
+      await writeFile(lock, lockBody(), { flag: "wx", mode: 0o600 });
+    } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (!(await isStaleLock(lock))) throw new Error("Another profile change is being saved. Try again");
       await unlink(lock).catch(() => {});
-      try { await writeFile(lock, lockBody(), { flag: "wx", mode: 0o600 }); }
-      catch (retryError) {
-        if ((retryError as NodeJS.ErrnoException).code === "EEXIST") throw new Error("Another profile change is being saved. Try again");
+      try {
+        await writeFile(lock, lockBody(), { flag: "wx", mode: 0o600 });
+      } catch (retryError) {
+        if ((retryError as NodeJS.ErrnoException).code === "EEXIST")
+          throw new Error("Another profile change is being saved. Try again");
         throw retryError;
       }
     }
     try {
-      return await update(readProfiles(home, port), async profiles => {
+      return await update(readProfiles(home, port), async (profiles) => {
         await writeFile(temp, JSON.stringify(profiles, null, 2) + "\n", { flag: "wx", mode: 0o600 });
         await rename(temp, profileFile(home));
       });
@@ -407,8 +598,14 @@ export async function editProfile(
   primaryPort: number,
   id: string,
   patch: {
-    name?: unknown; color?: unknown; avatar?: unknown; archived?: boolean;
-    port?: unknown; t3Url?: unknown; t3SecretsDir?: unknown; t3Token?: unknown;
+    name?: unknown;
+    color?: unknown;
+    avatar?: unknown;
+    archived?: boolean;
+    port?: unknown;
+    t3Url?: unknown;
+    t3SecretsDir?: unknown;
+    t3Token?: unknown;
   },
   context: {
     primaryT3Url?: string;
@@ -440,7 +637,7 @@ export async function editProfile(
     if (id === primary.id) throw new Error("Cannot edit connection settings on the default profile");
     if (typeof patch.t3Url !== "string" || !patch.t3Url.trim()) throw new Error("Enter a valid T3 Code URL");
     nextT3Url = normalizeT3Url(patch.t3Url.trim());
-    const existing = readProfiles(home, primaryPort).find(p => p.id === id);
+    const existing = readProfiles(home, primaryPort).find((p) => p.id === id);
     if (!existing) throw new Error("Choose an additional profile to edit");
     checkedExistingConnection = { t3Url: existing.t3Url, environmentId: existing.environmentId };
     // The same address is no connection change.
@@ -461,53 +658,80 @@ export async function editProfile(
     }
     nextEnvironmentId = targetEnv;
     // Another profile's environment is never signed in to from here, not even to be refused.
-    if (readProfiles(home, primaryPort).some(p => p.id !== id && (p.t3Url === nextT3Url || p.environmentId === targetEnv))) {
+    if (
+      readProfiles(home, primaryPort).some(
+        (p) => p.id !== id && (p.t3Url === nextT3Url || p.environmentId === targetEnv),
+      )
+    ) {
       throw new Error("Choose a different T3 Code environment for this profile");
     }
 
     const client = new T3Client({
       baseUrl: nextT3Url,
       token: nextToken!,
-      clientLabel: `${CLI_NAME} profile edit`, // fork
+      clientLabel: `${CLI_NAME} profile edit`,
       beforeRequest: createProfileT3Guard(nextT3Url, nextEnvironmentId),
     });
-    try { await client.connect(); }
-    catch { throw new Error("Could not sign in to the T3 Code environment. Check its URL and token"); }
-    finally { client.close(); }
+    try {
+      await client.connect();
+    } catch {
+      throw new Error("Could not sign in to the T3 Code environment. Check its URL and token");
+    } finally {
+      client.close();
+    }
   } else if (nextToken) {
-    const existing = readProfiles(home, primaryPort).find(p => p.id === id);
+    const existing = readProfiles(home, primaryPort).find((p) => p.id === id);
     if (!existing) throw new Error("Choose an additional profile to edit");
     checkedExistingConnection = { t3Url: existing.t3Url, environmentId: existing.environmentId };
     const client = new T3Client({
       baseUrl: existing.t3Url,
       token: nextToken,
-      clientLabel: `${CLI_NAME} profile edit`, // fork
+      clientLabel: `${CLI_NAME} profile edit`,
       beforeRequest: createProfileT3Guard(existing.t3Url, existing.environmentId),
     });
-    try { await client.connect(); }
-    catch { throw new Error("Could not sign in to the T3 Code environment. Check its URL and token"); }
-    finally { client.close(); }
+    try {
+      await client.connect();
+    } catch {
+      throw new Error("Could not sign in to the T3 Code environment. Check its URL and token");
+    } finally {
+      client.close();
+    }
   }
 
   return updateProfiles(home, primaryPort, async (profiles, save) => {
     if (id === primary.id) {
       if (patch.archived !== undefined) throw new Error("The default profile stays available");
-      if (patch.port !== undefined || patch.t3Url !== undefined || patch.t3SecretsDir !== undefined || patch.t3Token !== undefined) {
+      if (
+        patch.port !== undefined ||
+        patch.t3Url !== undefined ||
+        patch.t3SecretsDir !== undefined ||
+        patch.t3Token !== undefined
+      ) {
         throw new Error("Cannot edit connection settings on the default profile");
       }
       const current = personalProfile(home);
-      const style = profileStyle({ name: patch.name ?? current.name, color: patch.color ?? ("color" in current ? current.color : undefined), avatar: patch.avatar ?? ("avatar" in current ? current.avatar : undefined) });
+      const style = profileStyle({
+        name: patch.name ?? current.name,
+        color: patch.color ?? ("color" in current ? current.color : undefined),
+        avatar: patch.avatar ?? ("avatar" in current ? current.avatar : undefined),
+      });
       const file = personalFile(home);
       const temp = `${file}.${process.pid}.tmp`;
       try {
         await writeFile(temp, JSON.stringify(style) + "\n", { flag: "wx", mode: 0o600 });
         await rename(temp, file);
-      } finally { await unlink(temp).catch(() => {}); }
+      } finally {
+        await unlink(temp).catch(() => {});
+      }
       return;
     }
-    const profile = profiles.find(p => p.id === id);
+    const profile = profiles.find((p) => p.id === id);
     if (!profile) throw new Error("Choose an additional profile to edit");
-    if (checkedExistingConnection && (profile.t3Url !== checkedExistingConnection.t3Url || profile.environmentId !== checkedExistingConnection.environmentId)) {
+    if (
+      checkedExistingConnection &&
+      (profile.t3Url !== checkedExistingConnection.t3Url ||
+        profile.environmentId !== checkedExistingConnection.environmentId)
+    ) {
       throw new Error("The profile connection changed. Try again");
     }
 
@@ -524,7 +748,7 @@ export async function editProfile(
     }
 
     if (nextT3Url && nextEnvironmentId) {
-      if (profiles.some(p => p.id !== id && (p.t3Url === nextT3Url || p.environmentId === nextEnvironmentId))) {
+      if (profiles.some((p) => p.id !== id && (p.t3Url === nextT3Url || p.environmentId === nextEnvironmentId))) {
         throw new Error("Choose a different T3 Code environment for this profile");
       }
     }
@@ -545,7 +769,11 @@ export async function editProfile(
 
     const updated: Profile = {
       ...profile,
-      ...profileStyle({ name: patch.name ?? profile.name, color: patch.color ?? profile.color, avatar: patch.avatar ?? profile.avatar }),
+      ...profileStyle({
+        name: patch.name ?? profile.name,
+        color: patch.color ?? profile.color,
+        avatar: patch.avatar ?? profile.avatar,
+      }),
       port: nextPort,
       ...(nextT3Url ? { t3Url: nextT3Url } : {}),
       ...(nextEnvironmentId ? { environmentId: nextEnvironmentId } : {}),
@@ -556,7 +784,7 @@ export async function editProfile(
     // Last, so a rejected edit never leaves a new environment's token beside the old URL.
     if (nextToken) await writeTokenAtomically(profileTokenFile(home, id), nextToken);
 
-    await save(profiles.map(p => p.id === id ? updated : p));
+    await save(profiles.map((p) => (p.id === id ? updated : p)));
     return updated;
   });
 }
@@ -570,11 +798,12 @@ export async function removeProfile(home: string, primaryPort: number, id: strin
   if (!ID.test(id)) throw new Error("Profile not found");
   let doomed: string | undefined;
   const removed = await updateProfiles(home, primaryPort, async (profiles, save) => {
-    const target = profiles.find(p => p.id === id);
+    const target = profiles.find((p) => p.id === id);
     if (!target) throw new Error("Profile not found");
     if (!target.archived) throw new Error("Archive this profile before deleting it");
     // A gateway that never heard of the archive (Windows has no SIGHUP) still has the folder open.
-    if (await profileGatewayAvailable(target)) throw new Error(`This profile's gateway is still running. Restart ${PRODUCT_NAME}, then delete it`); // fork
+    if (await profileGatewayAvailable(target))
+      throw new Error(`This profile's gateway is still running. Restart ${PRODUCT_NAME}, then delete it`);
     // Move the folder aside while the lock is held, so a profile added again under this ID right
     // after can't lose its new folder to the delete below.
     const dir = profileHome(home, id);
@@ -582,8 +811,9 @@ export async function removeProfile(home: string, primaryPort: number, id: strin
       doomed = path.join(home, "profiles", `.removed-${id}-${randomBytes(6).toString("hex")}`);
       await rename(dir, doomed);
     }
-    try { await save(profiles.filter(p => p.id !== id)); }
-    catch (error) {
+    try {
+      await save(profiles.filter((p) => p.id !== id));
+    } catch (error) {
       if (doomed) await rename(doomed, dir).catch(() => {});
       doomed = undefined;
       throw error;
@@ -606,12 +836,15 @@ function releaseHeldListener(id: string) {
 }
 
 /**
- * Picks a free port for a new profile. The listener stays open and is held for the gateway (`fork-port-hold.mts` says
+ * Picks a free port for a new profile. The listener stays open and is held for the gateway (`port-hold.mts` says
  * how it is handed over).
  */
-export async function bindProfilePort(primaryPort: number, avoidPorts: Set<number>): Promise<{ port: number; held: Server }> {
+export async function bindProfilePort(
+  primaryPort: number,
+  avoidPorts: Set<number>,
+): Promise<{ port: number; held: Server }> {
   const bind = async (port: number) => {
-    const listener = await listenRefusing(port, "127.0.0.1"); // fork
+    const listener = await listenRefusing(port, "127.0.0.1");
     return listener && { port: (listener.address() as AddressInfo).port, held: listener };
   };
   let candidate = primaryPort + 1;
@@ -624,33 +857,78 @@ export async function bindProfilePort(primaryPort: number, avoidPorts: Set<numbe
   return (await bind(0))!;
 }
 
-export async function addLocalProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir, primaryToken, reservedPorts = [], name, color, avatar, t3Url, token, t3SecretsDir }: {
-  home: string; primaryPort: number; primaryT3Url: string; primaryT3SecretsDir?: string; primaryToken?: string;
+export async function addLocalProfile({
+  home,
+  primaryPort,
+  primaryT3Url,
+  primaryT3SecretsDir,
+  primaryToken,
+  reservedPorts = [],
+  name,
+  color,
+  avatar,
+  t3Url,
+  token,
+  t3SecretsDir,
+}: {
+  home: string;
+  primaryPort: number;
+  primaryT3Url: string;
+  primaryT3SecretsDir?: string;
+  primaryToken?: string;
   /** Ports the default profile may still listen on, such as a Tailscale listener. */
-  reservedPorts?: number[]; name: unknown; color: unknown; avatar: unknown;
-  t3Url: unknown; token: unknown; t3SecretsDir?: unknown;
+  reservedPorts?: number[];
+  name: unknown;
+  color: unknown;
+  avatar: unknown;
+  t3Url: unknown;
+  token: unknown;
+  t3SecretsDir?: unknown;
 }) {
   const style = profileStyle({ name, color, avatar });
   if (typeof token !== "string" || typeof t3Url !== "string") throw new Error("Enter a T3 Code URL and access token");
-  if (t3SecretsDir != null && typeof t3SecretsDir !== "string") throw new Error("T3 secrets directory must be an absolute path");
+  if (t3SecretsDir != null && typeof t3SecretsDir !== "string")
+    throw new Error("T3 secrets directory must be an absolute path");
   const url = new URL(normalizeT3Url(t3Url.trim()));
   if (url.hostname !== "127.0.0.1") throw new Error("Enter a local T3 Code URL using 127.0.0.1");
-  const connection = { t3Url: url.origin, token: token.trim(), ...(t3SecretsDir?.trim() ? { t3SecretsDir: t3SecretsDir.trim() } : {}) };
+  const connection = {
+    t3Url: url.origin,
+    token: token.trim(),
+    ...(t3SecretsDir?.trim() ? { t3SecretsDir: t3SecretsDir.trim() } : {}),
+  };
   const existing = readProfiles(home, primaryPort);
-  const base = style.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24).replace(/-+$/, "");
+  const base = style.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 24)
+    .replace(/-+$/, "");
   const prefix = /^[a-z]/.test(base) && base !== primary.id ? base : "profile";
   let id = prefix;
-  for (let n = 2; existing.some(p => p.id === id) || existsSync(profileHome(home, id)); n++) id = `${prefix}-${n}`;
+  for (let n = 2; existing.some((p) => p.id === id) || existsSync(profileHome(home, id)); n++) id = `${prefix}-${n}`;
   const avoidPorts = reservedProfilePorts(existing, primaryPort, reservedPorts);
   for (const rawUrl of [primaryT3Url, connection.t3Url]) {
     try {
       const parsedPort = Number(new URL(rawUrl).port);
       if (Number.isInteger(parsedPort) && parsedPort > 0) avoidPorts.add(parsedPort);
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }
   const { port, held } = await bindProfilePort(primaryPort, avoidPorts);
   try {
-    const profile = await addProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir, primaryToken, reservedPorts, id, ...style, port, ...connection });
+    const profile = await addProfile({
+      home,
+      primaryPort,
+      primaryT3Url,
+      primaryT3SecretsDir,
+      primaryToken,
+      reservedPorts,
+      id,
+      ...style,
+      port,
+      ...connection,
+    });
     releaseHeldListener(profile.id);
     heldListeners.set(profile.id, held);
     return profile;
@@ -660,20 +938,37 @@ export async function addLocalProfile({ home, primaryPort, primaryT3Url, primary
   }
 }
 
-
-export function isLocalProfileRequest(req: IncomingMessage, id: string, port: number, { allowLoopbackHost = false }: { allowLoopbackHost?: boolean } = {}) {
+export function isLocalProfileRequest(
+  req: IncomingMessage,
+  id: string,
+  port: number,
+  { allowLoopbackHost = false }: { allowLoopbackHost?: boolean } = {},
+) {
   const host = req.headers.host;
   const address = req.socket.remoteAddress;
   const loopbackHosts = [`127.0.0.1:${port}`, `localhost:${port}`, `[::1]:${port}`];
-  // fork: a proxy's headers still refuse the request, unless it is the exact shape a portless proxy on this machine sends
+  // a proxy's headers still refuse the request, unless it is the exact shape a portless proxy on this machine sends
   // (issue #88): loopback hops and this process's own name in X-Forwarded-Host. A lone X-Forwarded-Proto is refused as before.
-  const proxied = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "cf-ray", "tailscale-user-login"].some(key => key in req.headers);
-  return ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address ?? "")
-    && forwardedFromThisMachine(req.headers)
-    && (!proxied || viaLocalProxy(req.headers))
-    && (id === primary.id
+  const proxied = [
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "cf-ray",
+    "tailscale-user-login",
+  ].some((key) => key in req.headers);
+  return (
+    ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(address ?? "") &&
+    forwardedFromThisMachine(req.headers) &&
+    (!proxied || viaLocalProxy(req.headers)) &&
+    (id === primary.id
       ? loopbackHosts.includes(host ?? "") || localName(host)
-      : host === `${profileHost(id)}:${port}` || (localName(host) && ownName()?.startsWith(`${id}.`) === true) /* fork: this profile's own name (PORTLESS_URL, `<id>.kinbot.localhost`), not the default's */ || (allowLoopbackHost && loopbackHosts.includes(host ?? "")));
+      : host === `${profileHost(id)}:${port}` ||
+        (localName(host) &&
+          ownName()?.startsWith(`${id}.`) ===
+            true) /* This profile's own name (PORTLESS_URL, `<id>.kinbot.localhost`), not the default's */ ||
+        (allowLoopbackHost && loopbackHosts.includes(host ?? "")))
+  );
 }
 
 export function profileDirectory(
@@ -684,21 +979,23 @@ export function profileDirectory(
   options: { includeConnectionDetails?: boolean; named?: (id: string) => string | null } = {},
 ) {
   const { includeConnectionDetails = false } = options;
-  const entries: UserProfile[] = [{ ...(home ? personalProfile(home) : primary), port: rootPort }, ...profiles].map((p) => {
-    const full = p as Partial<Profile>;
-    return {
-      id: p.id,
-      name: p.name,
-      url: options.named?.(p.id) ?? profileUrl(p), // fork: the profile's name when this page was opened through Kinbot's (issue #88)
-      port: p.port,
-      ...(full.color && full.color !== "slate" ? { color: full.color } : {}),
-      ...(full.avatar && full.avatar !== "initials" ? { avatar: full.avatar } : {}),
-      ...(full.archived ? { archived: true } : {}),
-      ...(includeConnectionDetails && p.id !== primary.id
-        ? { t3Url: full.t3Url, ...(full.t3SecretsDir ? { t3SecretsDir: full.t3SecretsDir } : {}) }
-        : {}),
-    };
-  });
+  const entries: UserProfile[] = [{ ...(home ? personalProfile(home) : primary), port: rootPort }, ...profiles].map(
+    (p) => {
+      const full = p as Partial<Profile>;
+      return {
+        id: p.id,
+        name: p.name,
+        url: options.named?.(p.id) ?? profileUrl(p), // The profile's name when this page was opened through Kinbot's (issue #88)
+        port: p.port,
+        ...(full.color && full.color !== "slate" ? { color: full.color } : {}),
+        ...(full.avatar && full.avatar !== "initials" ? { avatar: full.avatar } : {}),
+        ...(full.archived ? { archived: true } : {}),
+        ...(includeConnectionDetails && p.id !== primary.id
+          ? { t3Url: full.t3Url, ...(full.t3SecretsDir ? { t3SecretsDir: full.t3SecretsDir } : {}) }
+          : {}),
+      };
+    },
+  );
   return {
     current,
     entries,
@@ -706,22 +1003,38 @@ export function profileDirectory(
 }
 
 function profileConfigChanged(a: Profile, b: Profile): boolean {
-  return a.port !== b.port
-    || a.t3Url !== b.t3Url
-    || a.environmentId !== b.environmentId
-    || a.t3SecretsDir !== b.t3SecretsDir;
+  return (
+    a.port !== b.port || a.t3Url !== b.t3Url || a.environmentId !== b.environmentId || a.t3SecretsDir !== b.t3SecretsDir
+  );
 }
 
 /** Run each extra gateway in its own process, with only its own data and T3 credentials. */
-export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url, primaryT3SecretsDir = defaultT3SecretsDir(), staticDir, names }: {
-  home: string; profiles: Profile[]; primaryPort: number; primaryT3Url: string; primaryT3SecretsDir?: string; staticDir: string;
-  /** fork: each profile's own name under Kinbot's (fork-profile-names.mts), when Kinbot has one. */
-  names?: { planned: (id: string) => string | null; up: (id: string, port: number) => Promise<void>; down: (id: string, port: number) => Promise<void> };
+export function startProfileGateways({
+  home,
+  profiles,
+  primaryPort,
+  primaryT3Url,
+  primaryT3SecretsDir = defaultT3SecretsDir(),
+  staticDir,
+  names,
+}: {
+  home: string;
+  profiles: Profile[];
+  primaryPort: number;
+  primaryT3Url: string;
+  primaryT3SecretsDir?: string;
+  staticDir: string;
+  /** Each profile's own name under Kinbot's (profile-names.mts), when Kinbot has one. */
+  names?: {
+    planned: (id: string) => string | null;
+    up: (id: string, port: number) => Promise<void>;
+    down: (id: string, port: number) => Promise<void>;
+  };
 }) {
   type Entry = {
     profile: Profile;
     child?: ChildProcess;
-    channel?: Channel; // fork: the child's lifeline (fork-ipc.mts), in place of Node's IPC
+    channel?: Channel; // The child's lifeline (ipc.mts), in place of Node's IPC
     timer?: ReturnType<typeof setTimeout>;
     healthyTimer?: ReturnType<typeof setTimeout>;
     restart?: boolean;
@@ -737,13 +1050,31 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
   const stopping = new Map<string, Promise<void>>();
   let stopped = false;
   const gateway = fileURLToPath(new URL("./gateway.mjs", import.meta.url));
-  const inherited = Object.fromEntries(Object.entries(process.env).filter(([key]) => /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|TZ|TMP(DIR)?|TEMP|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|XDG_RUNTIME_DIR|NODE_EXTRA_CA_CERTS|KINBOT_SANDBOX_.*|KINBOT_TELEMETRY|DO_NOT_TRACK)$/i.test(key)));
+  const inherited = Object.fromEntries(
+    Object.entries(process.env).filter(([key]) =>
+      /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|TZ|TMP(DIR)?|TEMP|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|XDG_RUNTIME_DIR|NODE_EXTRA_CA_CERTS|KINBOT_SANDBOX_.*|KINBOT_TELEMETRY|DO_NOT_TRACK)$/i.test(
+        key,
+      ),
+    ),
+  );
   const wanted = (entry: Entry) => !stopped && running.get(entry.profile.id) === entry;
-  const currentToken = (id: string) => { try { return readFileSync(profileTokenFile(home, id), "utf8").trim(); } catch { return undefined; } };
+  const currentToken = (id: string) => {
+    try {
+      return readFileSync(profileTokenFile(home, id), "utf8").trim();
+    } catch {
+      return undefined;
+    }
+  };
 
   function clearEntryTimers(entry: Entry) {
-    if (entry.timer) { clearTimeout(entry.timer); entry.timer = undefined; }
-    if (entry.healthyTimer) { clearTimeout(entry.healthyTimer); entry.healthyTimer = undefined; }
+    if (entry.timer) {
+      clearTimeout(entry.timer);
+      entry.timer = undefined;
+    }
+    if (entry.healthyTimer) {
+      clearTimeout(entry.healthyTimer);
+      entry.healthyTimer = undefined;
+    }
     entry.nextRetryAt = null;
   }
 
@@ -763,7 +1094,11 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
   async function start(entry: Entry) {
     if (entry.starting) return;
     entry.starting = true;
-    try { await startOnce(entry); } finally { entry.starting = false; }
+    try {
+      await startOnce(entry);
+    } finally {
+      entry.starting = false;
+    }
   }
   async function startOnce(entry: Entry) {
     const { profile } = entry;
@@ -774,34 +1109,53 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       // The default server can be offline while this profile starts.
       const personal = await environmentId(primaryT3Url).catch(() => null);
       if (!wanted(entry)) return;
-      if (profile.t3Url === primaryT3Url || personal === profile.environmentId) throw new Error("The profile and default gateway point to the same T3 environment");
-      const activeProfiles = [...running.values()].map(e => e.profile);
+      if (profile.t3Url === primaryT3Url || personal === profile.environmentId)
+        throw new Error("The profile and default gateway point to the same T3 environment");
+      const activeProfiles = [...running.values()].map((e) => e.profile);
       assertNoSecretsOverlap(home, effectiveSecretsDir(home, profile), primaryT3SecretsDir, activeProfiles, profile.id);
       const dir = profileHome(home, profile.id);
       const t3 = {
-        T3_URL: profile.t3Url, T3_TOKEN_FILE: path.join(dir, "t3-token"),
-        KINBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
+        T3_URL: profile.t3Url,
+        T3_TOKEN_FILE: path.join(dir, "t3-token"),
+        KINBOT_PROFILE_ENVIRONMENT: profile.environmentId,
+        T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
-      // fork: a new profile's port is held here from the moment it was picked. The gateway inherits the listening socket
-      // on fd 4 and this side closes its copy once `spawn` returns, so the port is never unbound (fork-port-hold.mts).
+      // a new profile's port is held here from the moment it was picked. The gateway inherits the listening socket
+      // on fd 4 and this side closes its copy once `spawn` returns, so the port is never unbound (port-hold.mts).
       // Where there is no descriptor to pass (Windows) the hold is let go first and the gateway binds the port itself.
       const held = heldListeners.get(profile.id);
       const heldFd = held && (held.address() as AddressInfo | null)?.port === profile.port ? descriptorOf(held) : null;
       if (heldFd === null) releaseHeldListener(profile.id);
-      const stdio: StdioOptions = heldFd === null ? CHANNEL_STDIO : [...(CHANNEL_STDIO as Exclude<StdioOptions, string>), heldFd];
-      const child = spawn(process.execPath, [...runtimeArgs(currentRuntime()) /* fork: Bun's --no-env-file, as the service has */, gateway], { stdio /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
-        ...inherited, KINBOT_HOME: dir, KINBOT_PROFILE_ROOT: home, KINBOT_PROFILE_ID: profile.id,
-        KINBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
-        ...(heldFd === null ? {} : { [PORT_FD_ENV]: String(PORT_FD) }), // fork
-        ...t3, STATIC_DIR: staticDir,
-        ...(names?.planned(profile.id) ? { PORTLESS_URL: names.planned(profile.id)! } : {}), // fork: its own name, so it accepts it (issue #88)
-        APP_URL: profileUrl(profile), BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
-      }) });
+      const stdio: StdioOptions =
+        heldFd === null ? CHANNEL_STDIO : [...(CHANNEL_STDIO as Exclude<StdioOptions, string>), heldFd];
+      const child = spawn(
+        process.execPath,
+        [...runtimeArgs(currentRuntime()) /* Bun's --no-env-file, as the service has */, gateway],
+        {
+          stdio,
+          env: withChannelEnv({
+            // The channel's launch marker
+            ...inherited,
+            KINBOT_HOME: dir,
+            KINBOT_PROFILE_ROOT: home,
+            KINBOT_PROFILE_ID: profile.id,
+            KINBOT_PROFILE_ROOT_PORT: String(primaryPort),
+            HOST: "127.0.0.1",
+            PORT: String(profile.port),
+            ...(heldFd === null ? {} : { [PORT_FD_ENV]: String(PORT_FD) }),
+            ...t3,
+            STATIC_DIR: staticDir,
+            ...(names?.planned(profile.id) ? { PORTLESS_URL: names.planned(profile.id)! } : {}), // Its own name, so it accepts it (issue #88)
+            APP_URL: profileUrl(profile),
+            BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
+          }),
+        },
+      );
       entry.child = child;
-      void names?.up(profile.id, profile.port); // fork: the route to its port, when Kinbot has a name (best effort)
-      entry.channel = openParentChannel(child); // fork
-      // fork: `spawn` returns once the child exists with its own copy of the socket (or failed to start): this one goes.
+      void names?.up(profile.id, profile.port); // The route to its port, when Kinbot has a name (best effort)
+      entry.channel = openParentChannel(child);
+      // `spawn` returns once the child exists with its own copy of the socket (or failed to start): this one goes.
       releaseHeldListener(profile.id);
       entry.healthyTimer = setTimeout(() => {
         entry.healthyTimer = undefined;
@@ -815,7 +1169,10 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       const onExit = (code?: number | null, signal?: NodeJS.Signals | null) => {
         if (entry.child !== child) return;
         entry.child = undefined;
-        if (entry.healthyTimer) { clearTimeout(entry.healthyTimer); entry.healthyTimer = undefined; }
+        if (entry.healthyTimer) {
+          clearTimeout(entry.healthyTimer);
+          entry.healthyTimer = undefined;
+        }
         if (!wanted(entry)) return;
         if (entry.restart) {
           entry.restart = false;
@@ -832,8 +1189,8 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         }
       };
       child.once("exit", (code, signal) => onExit(code, signal));
-      child.once("error", error => {
-        console.error(`${PRODUCT_NAME} profile ${profile.id}:`, error.message); // fork
+      child.once("error", (error) => {
+        console.error(`${PRODUCT_NAME} profile ${profile.id}:`, error.message);
         if (!child.pid) {
           onExit(1, null);
           entry.lastError = error.message;
@@ -843,7 +1200,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       if (!wanted(entry)) return;
       entry.failures += 1;
       entry.lastError = error instanceof Error ? error.message : String(error);
-      console.error(`${PRODUCT_NAME} profile ${profile.id}:`, entry.lastError); // fork
+      console.error(`${PRODUCT_NAME} profile ${profile.id}:`, entry.lastError);
       schedule(entry);
     }
   }
@@ -854,7 +1211,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     clearEntryTimers(entry);
     const child = entry.child;
     if (child && child.pid !== undefined && child.exitCode === null && child.signalCode === null) {
-      const done = new Promise<void>(resolve => {
+      const done = new Promise<void>((resolve) => {
         const fallback = setTimeout(() => {
           if (child.exitCode === null && child.signalCode === null) child.kill();
         }, 2000);
@@ -867,17 +1224,17 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         if (stopping.get(id) === done) stopping.delete(id);
       });
       stopping.set(id, done);
-      if (entry.channel?.connected) entry.channel.disconnect(); // fork
+      if (entry.channel?.connected) entry.channel.disconnect();
       else child.kill();
     }
   }
 
   function sync(nextProfiles: Profile[]) {
-    const active = nextProfiles.filter(p => !p.archived);
-    const byId = new Map(active.map(p => [p.id, p]));
+    const active = nextProfiles.filter((p) => !p.archived);
+    const byId = new Map(active.map((p) => [p.id, p]));
     for (const [id, entry] of running) {
       const next = byId.get(id);
-      if (!next && !stopped) void names?.down(id, entry.profile.port); // fork: archived or deleted: its route goes (the gateway's own shutdown keeps it)
+      if (!next && !stopped) void names?.down(id, entry.profile.port); // Archived or deleted: its route goes (the gateway's own shutdown keeps it)
       if (!next || profileConfigChanged(entry.profile, next)) stopEntry(id, entry);
       // A token renewed from the CLI reaches a running gateway only through this sync (SIGHUP).
       else if (entry.child && entry.token !== currentToken(id)) reload(id);
@@ -895,7 +1252,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     if (!entry) return;
     if (entry.child) {
       entry.restart = true;
-      if (entry.channel?.connected) entry.channel.disconnect(); // fork
+      if (entry.channel?.connected) entry.channel.disconnect();
     } else if (entry.timer) {
       clearTimeout(entry.timer);
       entry.timer = undefined;
@@ -911,7 +1268,7 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     entry.lastError = null;
     if (entry.child) {
       entry.restart = true;
-      if (entry.channel?.connected) entry.channel.disconnect(); // fork
+      if (entry.channel?.connected) entry.channel.disconnect();
       else entry.child.kill();
     } else {
       void start(entry);
@@ -934,5 +1291,15 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
     const pending = stopping.get(id);
     if (pending) await pending;
   }
-  return { sync, reload, restart, status, stopAndWait, stop: () => { stopped = true; sync([]); } };
+  return {
+    sync,
+    reload,
+    restart,
+    status,
+    stopAndWait,
+    stop: () => {
+      stopped = true;
+      sync([]);
+    },
+  };
 }

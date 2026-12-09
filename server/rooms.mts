@@ -6,7 +6,7 @@ import path from "node:path";
 import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
@@ -23,7 +23,7 @@ export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 export const MAX_ATTACHMENTS_BYTES = 25 * 1024 * 1024;
 
 export const ROOM_MODES = ["panel", "roundtable"] as const;
-export const RESPONDERS = ["lead", "everyone", "mentions", "router"] as const; // fork (#125): "router" lets a decision model pick the bot when nobody is @mentioned
+export const RESPONDERS = ["lead", "everyone", "mentions", "router"] as const; // (#125) "router" lets a decision model pick the bot when nobody is @mentioned
 export const MENTION_POLICIES = ["anywhere", "leading"] as const;
 
 export type RoomMode = (typeof ROOM_MODES)[number];
@@ -87,7 +87,7 @@ export type RoomTurnStatus = "queued" | "running" | "done" | "stopped" | "interr
 export type RoomRun = {
   slug: string;
   runId: string | null;
-  /** fork: the message the member was sent, so the room tools can tell its run from an older one on the thread. */
+  /** The message the member was sent, so the room tools can tell its run from an older one on the thread. */
   messageId?: string;
   /** The wake-up run that produced the published answer. */
   replyRunId?: string;
@@ -102,9 +102,9 @@ export type RoomRun = {
   error?: string;
   /** When the outcome was recorded. */
   at?: string;
-  /** fork: it spoke because another bot brought it in (a cross-mention wave): nobody waits for it (shared/fork-room-attention.mts). */
+  /** It spoke because another bot brought it in (a cross-mention wave): nobody waits for it (shared/room-attention.mts). */
   viaBot?: boolean;
-  /** fork: a reply brought in by a bot is still for the person when it @mentions them, or when it closes a turn they asked for. */
+  /** a reply brought in by a bot is still for the person when it @mentions them, or when it closes a turn they asked for. */
   toUser?: boolean;
 };
 export type RoomTurn = {
@@ -132,10 +132,10 @@ export type Room = {
   /** Members that were removed; their threads are read-only history, never addressed. */
   formerMembers: FormerMember[];
   turns: RoomTurn[];
-  /** fork: set on a discussion's room: the channel it was opened from. Top-level rooms have none. */
+  /** Set on a discussion's room: the channel it was opened from. Top-level rooms have none. */
   parentId?: string | null;
   /**
-   * fork (#125): what each member is good at, in a line the person wrote; the room router reads these. Only the room's own
+   * (#125) What each member is good at, in a line the person wrote; the room router reads these. Only the room's own
    * routes write them (no bot tool does), but the rooms live in `.botapp/kinbot.db`, which a bot can write while bots are
    * isolated: moving room settings and these lines out of a bot's reach is a follow-up, not something this field enforces.
    */
@@ -188,8 +188,9 @@ export function normalizeSettings(patch: unknown, members: string[], current?: R
   const input = (patch && typeof patch === "object" ? patch : {}) as Record<string, unknown>;
   const pick = <T,>(key: keyof RoomSettings, allowed: readonly T[], fallback: T): T => {
     const value = input[key];
-    if (value === undefined) return current ? (current[key] as T) ?? fallback : fallback;
-    if (!allowed.includes(value as T)) throw new RoomsError(`settings.${String(key)} must be one of ${allowed.join(", ")}`);
+    if (value === undefined) return current ? ((current[key] as T) ?? fallback) : fallback;
+    if (!allowed.includes(value as T))
+      throw new RoomsError(`settings.${String(key)} must be one of ${allowed.join(", ")}`);
     return value as T;
   };
   const settings: RoomSettings = {
@@ -198,7 +199,8 @@ export function normalizeSettings(patch: unknown, members: string[], current?: R
     lead: current && input.lead === undefined ? current.lead : String(input.lead ?? base.lead),
     model: input.model === undefined ? base.model : input.model,
     mentionPolicy: pick("mentionPolicy", MENTION_POLICIES, base.mentionPolicy),
-    allowCrossMentions: input.allowCrossMentions === undefined ? base.allowCrossMentions : input.allowCrossMentions === true,
+    allowCrossMentions:
+      input.allowCrossMentions === undefined ? base.allowCrossMentions : input.allowCrossMentions === true,
     maxWaves: input.maxWaves === undefined ? base.maxWaves : int(input.maxWaves, 1, 5),
     maxReplies: input.maxReplies === undefined ? base.maxReplies : int(input.maxReplies, 1, 20),
     memberTimeoutMin: input.memberTimeoutMin === undefined ? base.memberTimeoutMin : int(input.memberTimeoutMin, 1, 60),
@@ -212,13 +214,17 @@ export function normalizeSettings(patch: unknown, members: string[], current?: R
   return settings;
 }
 
-/** fork (#125): the router's lines about a room's current members: one short line of plain text each. */
+/** (#125) The router's lines about a room's current members: one short line of plain text each. */
 export const MAX_ROUTING_LINE = 160;
 export function routingLines(value: object, members: { slug: string }[]): Record<string, string> {
   const lines: Record<string, string> = {};
   for (const member of members) {
     const line = (value as Record<string, unknown>)[member.slug];
-    if (typeof line === "string") lines[member.slug] = line.replace(/[\u0000-\u001f\u007f]+/g, " ").trim().slice(0, MAX_ROUTING_LINE);
+    if (typeof line === "string")
+      lines[member.slug] = line
+        .replace(/[\u0000-\u001f\u007f]+/g, " ")
+        .trim()
+        .slice(0, MAX_ROUTING_LINE);
   }
   return lines;
 }
@@ -263,12 +269,20 @@ export function validateAttachments(value: unknown): RoomAttachment[] {
     const { type, id, name, mimeType, sizeBytes } = item as Record<string, unknown>;
     if (type !== "image" && type !== "file") throw new RoomsError("an attachment is neither an image nor a file");
     if (typeof id !== "string" || !id.trim() || id.length > 256) throw new RoomsError("an attachment needs an id");
-    if (typeof name !== "string" || !name.trim() || name.length > 255) throw new RoomsError("an attachment needs a name");
-    if (typeof mimeType !== "string" || !mimeType.trim() || mimeType.length > 100) throw new RoomsError("an attachment needs a mime type");
-    if (typeof sizeBytes !== "number" || !Number.isSafeInteger(sizeBytes) || sizeBytes < 0 || sizeBytes > MAX_ATTACHMENT_BYTES) {
+    if (typeof name !== "string" || !name.trim() || name.length > 255)
+      throw new RoomsError("an attachment needs a name");
+    if (typeof mimeType !== "string" || !mimeType.trim() || mimeType.length > 100)
+      throw new RoomsError("an attachment needs a mime type");
+    if (
+      typeof sizeBytes !== "number" ||
+      !Number.isSafeInteger(sizeBytes) ||
+      sizeBytes < 0 ||
+      sizeBytes > MAX_ATTACHMENT_BYTES
+    ) {
       throw new RoomsError("an attachment has a size the room cannot relay");
     }
-    if (type === "image" && !/^image\//i.test(mimeType)) throw new RoomsError("an image attachment needs an image mime type");
+    if (type === "image" && !/^image\//i.test(mimeType))
+      throw new RoomsError("an image attachment needs an image mime type");
     return { type, id: id.trim(), name: name.trim(), mimeType: mimeType.trim(), sizeBytes };
   });
   if (attachments.reduce((total, attachment) => total + attachment.sizeBytes, 0) > MAX_ATTACHMENTS_BYTES) {
@@ -279,7 +293,16 @@ export function validateAttachments(value: unknown): RoomAttachment[] {
 
 /** A member starts `pending`; the launcher fills in its thread and model. */
 export function pendingMember(slug: string, name: string, at: string): RoomMember {
-  return { slug, name, threadId: null, status: "pending", model: null, runtimeMode: "inherit", lastTurnAt: null, addedAt: at };
+  return {
+    slug,
+    name,
+    threadId: null,
+    status: "pending",
+    model: null,
+    runtimeMode: "inherit",
+    lastTurnAt: null,
+    addedAt: at,
+  };
 }
 
 export type CreateRoomInput = {
@@ -290,9 +313,9 @@ export type CreateRoomInput = {
   pinned?: unknown;
   members: BotIdentity[];
   settings?: unknown;
-  /** fork (#125): the lines of "What each bot is good at", kept as the update route keeps them: one plain short line per member. */
+  /** (#125) The lines of "What each bot is good at", kept as the update route keeps them: one plain short line per member. */
   routing?: unknown;
-  /** fork: the channel a discussion room belongs to; the fork's discussions module is the only caller that sets it. */
+  /** The channel a discussion room belongs to; the discussions module is the only caller that sets it. */
   parentId?: string | null;
 };
 
@@ -300,7 +323,13 @@ export type CreateRoomInput = {
  * The rooms file: one writer, serialized, atomic (temp file + rename) and mode 0600.
  * Reads are cached in memory; every write replaces the cache.
  */
-export function createRooms({ file, now = () => new Date().toISOString(), newId = () => randomBytes(4).toString("hex"), onChange, db }: {
+export function createRooms({
+  file,
+  now = () => new Date().toISOString(),
+  newId = () => randomBytes(4).toString("hex"),
+  onChange,
+  db,
+}: {
   file: string;
   now?: () => string;
   newId?: () => string;
@@ -324,7 +353,9 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
 
   function fromDatabase(db: KinbotDb): RoomsFile {
     const rows = db.raw.prepare("SELECT data FROM rooms").all() as Array<{ data: string }>;
-    const rooms = rows.map((row) => JSON.parse(row.data) as Room).filter((room) => !!room && typeof room.id === "string");
+    const rooms = rows
+      .map((row) => JSON.parse(row.data) as Room)
+      .filter((room) => !!room && typeof room.id === "string");
     return normalized(rooms);
   }
 
@@ -336,7 +367,9 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
     }
     try {
       const raw = JSON.parse(await fs.readFile(file, "utf8")) as Partial<RoomsFile>;
-      const rooms = Array.isArray(raw.rooms) ? raw.rooms.filter((room): room is Room => !!room && typeof room.id === "string") : [];
+      const rooms = Array.isArray(raw.rooms)
+        ? raw.rooms.filter((room): room is Room => !!room && typeof room.id === "string")
+        : [];
       cache = normalized(rooms);
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
@@ -360,7 +393,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
       return;
     }
     await fs.mkdir(path.dirname(file), { recursive: true });
-    await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600); // fork
+    await replaceFile(file, JSON.stringify(next, null, 2) + "\n", 0o600);
     cache = next;
     onChange?.();
   }
@@ -390,7 +423,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
       return serialize(async () => {
         if (writeIncoming) {
           await flushSnapshot();
-          if (!await writeIncoming()) return false;
+          if (!(await writeIncoming())) return false;
         }
         const raw = JSON.parse(await fs.readFile(file, "utf8"));
         if (!Array.isArray(raw?.rooms)) throw new Error("Invalid rooms snapshot");
@@ -417,7 +450,10 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
     async create(input: CreateRoomInput): Promise<Room> {
       return serialize((state) => {
         const members = input.members.map((bot) => pendingMember(bot.slug, bot.name, now()));
-        const settings = normalizeSettings(input.settings, members.map((member) => member.slug));
+        const settings = normalizeSettings(
+          input.settings,
+          members.map((member) => member.slug),
+        );
         const room: Room = {
           id: newId(),
           name: normalizeName(input.name),
@@ -430,13 +466,16 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
           members,
           formerMembers: [],
           turns: [],
-          ...(input.routing && typeof input.routing === "object" ? { routing: routingLines(input.routing, members) } : {}), // fork (#125)
-          ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // fork: a discussion's room names its channel in the same write that creates it
+          ...(input.routing && typeof input.routing === "object"
+            ? { routing: routingLines(input.routing, members) }
+            : {}),
+          ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // a discussion's room names its channel in the same write that creates it
         };
         if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {
           throw new RoomsError("a room with that name already exists", 409);
         }
-        if (room.parentId && !state.rooms.some((candidate) => candidate.id === room.parentId && !candidate.parentId)) throw new RoomsError("no such room", 404); // fork: a discussion is created only while its channel exists, in the same write
+        if (room.parentId && !state.rooms.some((candidate) => candidate.id === room.parentId && !candidate.parentId))
+          throw new RoomsError("no such room", 404); // a discussion is created only while its channel exists, in the same write
         state.rooms.push(room);
         return save(state).then(() => clone(room));
       });
@@ -450,21 +489,26 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
         const room = clone(current);
         if (patch.name !== undefined) {
           const name = normalizeName(patch.name);
-          if (state.rooms.some((candidate) => candidate.id !== id && candidate.name.toLowerCase() === name.toLowerCase())) {
+          if (
+            state.rooms.some((candidate) => candidate.id !== id && candidate.name.toLowerCase() === name.toLowerCase())
+          ) {
             throw new RoomsError("a room with that name already exists", 409);
           }
           room.name = name;
         }
-        if (patch.description !== undefined) room.description = normalizeText(patch.description, MAX_DESCRIPTION, "the description");
+        if (patch.description !== undefined)
+          room.description = normalizeText(patch.description, MAX_DESCRIPTION, "the description");
         if (patch.guidance !== undefined) room.guidance = normalizeText(patch.guidance, MAX_GUIDANCE, "the guidance");
-        if (patch.section !== undefined) room.section = typeof patch.section === "string" && patch.section.trim() ? patch.section.trim().slice(0, 60) : null;
+        if (patch.section !== undefined)
+          room.section =
+            typeof patch.section === "string" && patch.section.trim() ? patch.section.trim().slice(0, 60) : null;
         if (patch.pinned !== undefined) room.pinned = patch.pinned === true;
         if (Array.isArray(patch.members)) {
           // The route passes validated `{slug, name}` pairs; a direct store caller may pass slugs.
           const identities: BotIdentity[] = [];
           const seen = new Set<string>();
           for (const item of patch.members) {
-            const candidate = item && typeof item === "object" ? item as { slug?: unknown; name?: unknown } : null;
+            const candidate = item && typeof item === "object" ? (item as { slug?: unknown; name?: unknown }) : null;
             const slug = text(candidate ? candidate.slug : item);
             if (!slug || seen.has(slug)) continue;
             seen.add(slug);
@@ -495,8 +539,13 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
           room.formerMembers = [...room.formerMembers.filter((member) => !kept.has(member.slug)), ...removed];
           room.members = next;
         }
-        if (patch.routing && typeof patch.routing === "object") room.routing = routingLines(patch.routing, room.members); // fork (#125)
-        room.settings = normalizeSettings(patch.settings, room.members.map((member) => member.slug), room.settings);
+        if (patch.routing && typeof patch.routing === "object")
+          room.routing = routingLines(patch.routing, room.members);
+        room.settings = normalizeSettings(
+          patch.settings,
+          room.members.map((member) => member.slug),
+          room.settings,
+        );
         await save({ ...state, rooms: state.rooms.map((candidate) => (candidate.id === id ? room : candidate)) });
         return clone(room);
       });
@@ -552,7 +601,11 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
         const turn = room?.turns.find((candidate) => candidate.id === turnId);
         if (!turn) return;
         // Roundtables can dispatch the same member more than once.
-        const entry = turn.runs.find((candidate) => candidate.slug === part.slug && (candidate.runId === part.runId || (candidate.runId === null && candidate.status === undefined))); // fork: a run recorded at dispatch, before T3 named it, is the one T3 now names
+        const entry = turn.runs.find(
+          (candidate) =>
+            candidate.slug === part.slug &&
+            (candidate.runId === part.runId || (candidate.runId === null && candidate.status === undefined)),
+        ); // a run recorded at dispatch, before T3 named it, is the one T3 now names
         if (entry) Object.assign(entry, part);
         else turn.runs.push({ ...part });
         await save(state);

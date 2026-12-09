@@ -1,12 +1,22 @@
-import { Children, isValidElement, useEffect, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from "react";
+import {
+  Children,
+  isValidElement,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+  type ReactNode,
+} from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math-extended";
 import type Katex from "katex";
 import { remarkBotLinks } from "../lib/remarkBotLinks";
 import { remarkProse } from "../lib/remarkProse";
-import { remarkSecretMarks } from "../lib/fork/remarkSecretMarks"; // fork (#67)
-import { MaskedText, SecretMark } from "./fork/SecretMark"; // fork (#67)
+import { remarkSecretMarks } from "../lib/kinbot/remarkSecretMarks";
+import { MaskedText, SecretMark } from "./kinbot/SecretMark";
 import { parseThreadLink } from "../lib/botMessages";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { MermaidDiagram } from "./MermaidDiagram";
@@ -21,7 +31,7 @@ export type RichMarkdownProps = {
 };
 
 function literalCode(node: ExtraProps["node"]) {
-  return node?.children.map((child) => child.type === "text" ? child.value : "").join("") ?? "";
+  return node?.children.map((child) => (child.type === "text" ? child.value : "")).join("") ?? "";
 }
 
 // KaTeX is a sixth of the app's startup code, and most chats have no formulas.
@@ -32,23 +42,52 @@ function MathMarkup({ source, display }: { source: string; display: boolean }) {
   useEffect(() => {
     if (katex) return;
     let current = true;
-    void import("katex").then((module) => { loadedKatex = module.default; if (current) setKatex(() => loadedKatex); }).catch(() => { /* The formula stays readable as text. */ });
-    return () => { current = false; };
+    void import("katex")
+      .then((module) => {
+        loadedKatex = module.default;
+        if (current) setKatex(() => loadedKatex);
+      })
+      .catch(() => {
+        /* The formula stays readable as text. */
+      });
+    return () => {
+      current = false;
+    };
   }, [katex]);
-  const html = useMemo(() => katex && source.length <= 20000 ? katex.renderToString(source, {
-    displayMode: display, output: "htmlAndMathml", trust: false, throwOnError: false,
-    strict: "ignore", maxExpand: 1000, maxSize: 20,
-  }) : null, [katex, source, display]);
+  const html = useMemo(
+    () =>
+      katex && source.length <= 20000
+        ? katex.renderToString(source, {
+            displayMode: display,
+            output: "htmlAndMathml",
+            trust: false,
+            throwOnError: false,
+            strict: "ignore",
+            maxExpand: 1000,
+            maxSize: 20,
+          })
+        : null,
+    [katex, source, display],
+  );
   if (html === null) return <code className="rich-math-literal">{source}</code>;
-  return <span className={display ? "rich-math rich-math-display" : "rich-math"} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    <span
+      className={display ? "rich-math rich-math-display" : "rich-math"}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
 }
 
 function RichCode({ node, children, className, ...props }: ComponentPropsWithoutRef<"code"> & ExtraProps) {
   if (className?.split(/\s+/).includes("math-inline")) return <MathMarkup source={literalCode(node)} display={false} />;
-  return <code {...props} className={className}>{typeof children === "string" ? <MaskedText text={children} /> : children}</code>; // fork (#67): a masked secret in inline code
+  return (
+    <code {...props} className={className}>
+      {typeof children === "string" ? <MaskedText text={children} /> : children}
+    </code>
+  ); // (#67) a masked secret in inline code
 }
 
-/** fork (#67): the span the secret marks become (`remarkSecretMarks`); any other span is left as it is. */
+/** (#67) The span the secret marks become (`remarkSecretMarks`); any other span is left as it is. */
 function RichSpan({ node: _node, children, ...props }: ComponentPropsWithoutRef<"span"> & ExtraProps) {
   const id = (props as Record<string, unknown>)["data-secret"];
   return typeof id === "string" ? <SecretMark id={id} /> : <span {...props}>{children}</span>;
@@ -90,7 +129,10 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
   const thead = parts.find((c) => isValidElement(c) && c.type === "thead");
   const tbody = parts.find((c) => isValidElement(c) && c.type === "tbody");
   const bodyRows = isValidElement<{ children?: ReactNode }>(tbody) ? Children.toArray(tbody.props.children) : [];
-  const interactive = isValidElement<{ children?: ReactNode }>(thead) && isValidElement<{ children?: ReactNode }>(tbody) && bodyRows.length > 3;
+  const interactive =
+    isValidElement<{ children?: ReactNode }>(thead) &&
+    isValidElement<{ children?: ReactNode }>(tbody) &&
+    bodyRows.length > 3;
 
   const measure = () => {
     const element = scroll.current;
@@ -130,7 +172,8 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
         const tb = textOfNode(cb).trim();
         const na = Number(ta.replace(/[$,%]/g, ""));
         const nb = Number(tb.replace(/[$,%]/g, ""));
-        const cmp = Number.isFinite(na) && Number.isFinite(nb) && ta !== "" && tb !== "" ? na - nb : ta.localeCompare(tb);
+        const cmp =
+          Number.isFinite(na) && Number.isFinite(nb) && ta !== "" && tb !== "" ? na - nb : ta.localeCompare(tb);
         return sort.dir === "asc" ? cmp : -cmp;
       });
   }
@@ -147,7 +190,9 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
             aria-label="Filter table rows"
             className="w-44 bg-transparent text-[12px] outline-none placeholder:text-faint"
           />
-          <span className="text-[11px] text-muted">{visibleRows.length} / {bodyRows.length}</span>
+          <span className="text-[11px] text-muted">
+            {visibleRows.length} / {bodyRows.length}
+          </span>
         </div>
       )}
       <div
@@ -167,7 +212,15 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
             <thead>
               <tr>
                 {headCells.map((cell, idx) => (
-                  <th key={idx} className="cursor-pointer select-none" onClick={() => setSort((s) => s?.col === idx ? { col: idx, dir: s.dir === "asc" ? "desc" : "asc" } : { col: idx, dir: "asc" })}>
+                  <th
+                    key={idx}
+                    className="cursor-pointer select-none"
+                    onClick={() =>
+                      setSort((s) =>
+                        s?.col === idx ? { col: idx, dir: s.dir === "asc" ? "desc" : "asc" } : { col: idx, dir: "asc" },
+                      )
+                    }
+                  >
                     {isValidElement<{ children?: ReactNode }>(cell) ? cell.props.children : cell}
                     {sort?.col === idx ? (sort.dir === "asc" ? " ▲" : " ▼") : ""}
                   </th>
@@ -180,17 +233,33 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
           <table {...props}>{children}</table>
         )}
       </div>
-      {scrollable && <p className="md-table-hint" id={hintId}>Scroll horizontally for more columns.</p>}
+      {scrollable && (
+        <p className="md-table-hint" id={hintId}>
+          Scroll horizontally for more columns.
+        </p>
+      )}
     </div>
   );
 }
 
 /** Drop-in message renderer. Caller retains workspace/link/image navigation. */
 export function RichMarkdown({ children, bots = [], components, urlTransform }: RichMarkdownProps) {
-  return <ReactMarkdown
-    skipHtml
-    remarkPlugins={[[remarkGfm, { singleTilde: false }], [remarkMath, { backslashDelimiters: true }], remarkProse, [remarkBotLinks, { bots }], remarkSecretMarks]}
-    components={{ table: RichTable, span: RichSpan, ...components, pre: RichPre, code: RichCode }}
-    urlTransform={urlTransform ?? ((url) => parseThreadLink(url) || url.startsWith("bot:") ? url : defaultUrlTransform(url))}
-  >{children}</ReactMarkdown>;
+  return (
+    <ReactMarkdown
+      skipHtml
+      remarkPlugins={[
+        [remarkGfm, { singleTilde: false }],
+        [remarkMath, { backslashDelimiters: true }],
+        remarkProse,
+        [remarkBotLinks, { bots }],
+        remarkSecretMarks,
+      ]}
+      components={{ table: RichTable, span: RichSpan, ...components, pre: RichPre, code: RichCode }}
+      urlTransform={
+        urlTransform ?? ((url) => (parseThreadLink(url) || url.startsWith("bot:") ? url : defaultUrlTransform(url)))
+      }
+    >
+      {children}
+    </ReactMarkdown>
+  );
 }

@@ -39,12 +39,18 @@ test("joinPeer bootstraps vault key and bidirectional sync resolves bot.json con
     await writeFile(nas.sessionSecretFile, "shared-session-secret");
     await mkdir(path.join(nas.root, "ops", ".bot"), { recursive: true });
     await mkdir(path.join(nas.root, "ops", "memory"), { recursive: true });
-    await writeFile(path.join(nas.root, "ops", ".bot", "bot.json"), JSON.stringify({ name: "Ops", activeEnvironmentId: "env-nas", placementEpoch: 1 }));
+    await writeFile(
+      path.join(nas.root, "ops", ".bot", "bot.json"),
+      JSON.stringify({ name: "Ops", activeEnvironmentId: "env-nas", placementEpoch: 1 }),
+    );
     await writeFile(path.join(nas.root, "ops", "memory", "MEMORY.md"), "# NAS memory\n");
 
     const nasSync = createNodeSync({
-      botsRoot: nas.root, appDir: nas.appDir, vaultFile: nas.vaultFile,
-      vaultKeyFile: nas.vaultKeyFile, sessionSecretFile: nas.sessionSecretFile,
+      botsRoot: nas.root,
+      appDir: nas.appDir,
+      vaultFile: nas.vaultFile,
+      vaultKeyFile: nas.vaultKeyFile,
+      sessionSecretFile: nas.sessionSecretFile,
     });
 
     // In-memory HTTP bridge from M5 -> NAS.
@@ -52,8 +58,11 @@ test("joinPeer bootstraps vault key and bidirectional sync resolves bot.json con
       const u = new URL(url);
       const auth = (init.headers as Record<string, string> | undefined)?.authorization;
       if (u.pathname === "/api/cluster/redeem" && init.method === "POST") {
-        try { return Response.json(await nasSync.redeemJoinCode(JSON.parse(String(init.body)))); }
-        catch (e: any) { return Response.json({ error: e.message }, { status: e.status ?? 400 }); }
+        try {
+          return Response.json(await nasSync.redeemJoinCode(JSON.parse(String(init.body))));
+        } catch (e: any) {
+          return Response.json({ error: e.message }, { status: e.status ?? 400 });
+        }
       }
       if (!(await nasSync.verifyBearer(auth))) return Response.json({ error: "unauthorized" }, { status: 401 });
       if (u.pathname === "/api/cluster/manifest") return Response.json({ files: await nasSync.manifest() });
@@ -63,20 +72,32 @@ test("joinPeer bootstraps vault key and bidirectional sync resolves bot.json con
       }
       if (u.pathname === "/api/cluster/file" && init.method === "PUT") {
         const body = JSON.parse(String(init.body));
-        const applied = await nasSync.applyIncomingFile(body.path, Buffer.from(body.contentBase64, "base64"), body.mtimeMs, body.epoch);
+        const applied = await nasSync.applyIncomingFile(
+          body.path,
+          Buffer.from(body.contentBase64, "base64"),
+          body.mtimeMs,
+          body.epoch,
+        );
         return Response.json({ applied });
       }
       return new Response("not found", { status: 404 });
     };
 
     const m5Sync = createNodeSync({
-      botsRoot: m5.root, appDir: m5.appDir, vaultFile: m5.vaultFile,
-      vaultKeyFile: m5.vaultKeyFile, sessionSecretFile: m5.sessionSecretFile,
+      botsRoot: m5.root,
+      appDir: m5.appDir,
+      vaultFile: m5.vaultFile,
+      vaultKeyFile: m5.vaultKeyFile,
+      sessionSecretFile: m5.sessionSecretFile,
       fetcher,
     });
 
     const { code } = await nasSync.createJoinCode();
-    await m5Sync.joinPeer({ peerUrl: "https://nas.ts.net", code, self: { id: "env-m5", label: "Air M5", url: "https://m5.ts.net" } });
+    await m5Sync.joinPeer({
+      peerUrl: "https://nas.ts.net",
+      code,
+      self: { id: "env-m5", label: "Air M5", url: "https://m5.ts.net" },
+    });
 
     // M5 received the vault key, vault ciphertext, session secret, and Ops bot!
     assert.equal((await readFile(m5.vaultKeyFile)).toString(), "0123456789abcdef0123456789abcdef");
@@ -84,9 +105,15 @@ test("joinPeer bootstraps vault key and bidirectional sync resolves bot.json con
     assert.match(await readFile(path.join(m5.root, "ops", "memory", "MEMORY.md"), "utf8"), /NAS memory/);
 
     // Simulate failover on M5 while NAS was offline: M5 bumps placementEpoch to 2.
-    await writeFile(path.join(m5.root, "ops", ".bot", "bot.json"), JSON.stringify({ name: "Ops", activeEnvironmentId: "env-m5", placementEpoch: 2 }));
+    await writeFile(
+      path.join(m5.root, "ops", ".bot", "bot.json"),
+      JSON.stringify({ name: "Ops", activeEnvironmentId: "env-m5", placementEpoch: 2 }),
+    );
     // Even if NAS's file has a newer mtime at epoch 1, M5's epoch 2 wins on sync!
-    await writeFile(path.join(nas.root, "ops", ".bot", "bot.json"), JSON.stringify({ name: "Ops", activeEnvironmentId: "env-nas", placementEpoch: 1 }));
+    await writeFile(
+      path.join(nas.root, "ops", ".bot", "bot.json"),
+      JSON.stringify({ name: "Ops", activeEnvironmentId: "env-nas", placementEpoch: 1 }),
+    );
 
     const res = await m5Sync.syncAll();
     assert.equal(res[0].pushed >= 1, true);

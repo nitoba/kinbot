@@ -1,13 +1,13 @@
-# DESIGN.md · Kinbot (fork do ThreeBot)
+# DESIGN.md · Kinbot (nascido do ThreeBot)
 
 > **Um só arquivo de design.** O Pencil abre e edita apenas `/var/home/nitoba/Documents/repos/kinbot/docs/design/kinbot-redesign.pen`, no checkout principal; nenhum worktree abre a sua cópia. Uma mudança de desenho vira commit numa branch `design/*` desse checkout e entra na `main` por PR; os worktrees recebem o arquivo pela `main`, sem editar. Pedido do dono do produto (2026-12-07): cópias abertas em vários worktrees ficavam dessincronizadas.
 
 > Se este arquivo e o código discordarem, o código vale até a pessoa decidir. Registre o conflito em Perguntas em aberto.
 
 ## Produto
-Fork do ThreeBot 0.1.29 (swk-tools/threebot, commit `dcbb702`): app de assistentes pessoais auto-hospedado sobre o T3 Code. Cada bot é um projeto T3 com rosto (personagem), memória em Markdown, rotinas, cofre de logins, apps conectados e salas com outros bots. Uso no desktop (navegador ou app) e no celular (PWA).
+Nascido do ThreeBot 0.1.29 (swk-tools/threebot, commit `dcbb702`): app de assistentes pessoais auto-hospedado sobre o T3 Code. Cada bot é um projeto T3 com rosto (personagem), memória em Markdown, rotinas, cofre de logins, apps conectados e salas com outros bots. Uso no desktop (navegador ou app) e no celular (PWA).
 Tarefa principal da tela mais usada: conversar com um bot e decidir o que ele pede (aprovações e perguntas) sem perder o fio.
-Primeira entrega do fork: várias conversas normais por bot (threads no mesmo projeto T3), com criar, alternar, renomear, arquivar, reabrir e referenciar uma conversa em outra.
+Primeira entrega: várias conversas normais por bot (threads no mesmo projeto T3), com criar, alternar, renomear, arquivar, reabrir e referenciar uma conversa em outra.
 
 ## Público e voz
 Quem usa: o dono da máquina e das assinaturas de IA, usando os bots no dia a dia, para trabalho e vida pessoal. Pode ser uma pessoa leiga: a instalação e o primeiro uso não pedem terminal nem termos técnicos (o detalhe técnico fica escondido em "Details").
@@ -23,7 +23,7 @@ Palavras: **Friendly, Alive, Crisp**.
 Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infantil ou de brinquedo, neon ou degradês roxo-azul, nem um terminal de desenvolvedor.
 
 ## Marca
-- **Logo:** o "Porcelana" (`Guide · Logo · Porcelana` no `.pen`, referências em `docs/design/logo/`). Um personagem neutro com o material 3D dos bots: corpo squircle (claro no tema escuro, escuro no claro), olhos com reflexo, bochechas leves e uma antena com lâmpada de vidro. A lâmpada mostra o estado do gateway: verde conectado, verde com halo quando um bot trabalha, âmbar reconectando, vermelha com olhos fechados quando o gateway cai. Abaixo de 24 px some o volume (sem reflexo nem bochechas). Ícones do app e favicon em fundo `#0B0C0E`. No código: `KinbotMark` (`web/src/components/fork/KinbotMark.tsx`, cores em `fork-logo.css`); o estado sai de `lib/fork/markState.ts` (conexão com o T3 + algum chat de bot rodando) e o favicon da aba troca junto (`favicon-32-{estado}.png`; a foto de um bot aberto continua valendo).
+- **Logo:** o "Porcelana" (`Guide · Logo · Porcelana` no `.pen`, referências em `docs/design/logo/`). Um personagem neutro com o material 3D dos bots: corpo squircle (claro no tema escuro, escuro no claro), olhos com reflexo, bochechas leves e uma antena com lâmpada de vidro. A lâmpada mostra o estado do gateway: verde conectado, verde com halo quando um bot trabalha, âmbar reconectando, vermelha com olhos fechados quando o gateway cai. Abaixo de 24 px some o volume (sem reflexo nem bochechas). Ícones do app e favicon em fundo `#0B0C0E`. No código: `KinbotMark` (`web/src/components/kinbot/KinbotMark.tsx`, cores em `logo.css`); o estado sai de `lib/kinbot/markState.ts` (conexão com o T3 + algum chat de bot rodando) e o favicon da aba troca junto (`favicon-32-{estado}.png`; a foto de um bot aberto continua valendo).
 - **Personagens:** as formas e cores vêm de `shared/avatar-config.json`. São 17 formas (ball, squircle, hex, drop, tablet…), 11 cores nomeadas (green `#00C972`, blue `#1084FE`, orange `#FF6700`, magenta `#FF309B`, violet `#9159FE`…) e estados de humor (idle, working, thinking, waiting, sleeping, happy, failed…). O personagem é a identidade do produto.
 - **Cor de destaque:** a cor do bot ativo. O tema não tem uma cor de destaque fixa.
 - **Paletas:** as 8 do original (`web/src/lib/themes.ts`) continuam valendo, com AMOLED como padrão. Os neutros seguem uma escala de 12 passos (padrão Radix).
@@ -153,4 +153,4 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 ## Perguntas em aberto
 - Renders dos personagens em 640 px para cada humor e forma da landing (lista em `Landing · Asset spec and copy`); os de `onboarding/faces/` têm 160 px.
 - Contagem de estrelas do GitHub na landing: o número nos desenhos é exemplo.
-- O fork vai ter uma biblioteca de componentes no código (por exemplo, Radix ou shadcn) ou manter os componentes próprios?
+- O Kinbot vai ter uma biblioteca de componentes no código (por exemplo, Radix ou shadcn) ou manter os componentes próprios?

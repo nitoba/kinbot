@@ -3,7 +3,13 @@
 import type { IncomingMessage } from "node:http";
 import { createRouter, type SendFn } from "./router.mts";
 
-export function createTailscaleServiceRoutes({ access, status, send, readBody, blocked = () => null }: {
+export function createTailscaleServiceRoutes({
+  access,
+  status,
+  send,
+  readBody,
+  blocked = () => null,
+}: {
   access: {
     enableTailscaleService: (serviceName?: string) => Promise<unknown>;
     disableTailscaleService: (serviceName?: string) => Promise<unknown>;

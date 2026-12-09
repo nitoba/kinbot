@@ -9,64 +9,157 @@ import { workspaceFileKind } from "../lib/workspaceLinks";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import { useOpenImage } from "./ImageViewer";
 import { Spinner } from "./ui";
-import "./composer-photos.css"; // fork: #73
+import "./composer-photos.css"; // #73
 
 type FileKind = ReturnType<typeof workspaceFileKind>;
-type ChatAttachment = { id: string; name: string; type: "image" | "file"; fileKind: FileKind; mimeType: string | null; sizeBytes: number | null; previewUrl?: string };
+type ChatAttachment = {
+  id: string;
+  name: string;
+  type: "image" | "file";
+  fileKind: FileKind;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  previewUrl?: string;
+};
 
 const MIME_FORMATS = new Map<string, { label: string; kind: FileKind }>([
-  ["image/png", { label: "PNG", kind: "image" }], ["image/jpeg", { label: "JPEG", kind: "image" }],
-  ["image/gif", { label: "GIF", kind: "image" }], ["image/webp", { label: "WEBP", kind: "image" }],
-  ["image/avif", { label: "AVIF", kind: "image" }], ["image/bmp", { label: "BMP", kind: "image" }],
-  ["image/svg+xml", { label: "SVG", kind: "image" }], ["image/tiff", { label: "TIFF", kind: "image" }],
-  ["image/heic", { label: "HEIC", kind: "image" }], ["image/heif", { label: "HEIF", kind: "image" }],
-  ["image/x-icon", { label: "ICO", kind: "image" }], ["image/vnd.microsoft.icon", { label: "ICO", kind: "image" }],
-  ["video/mp4", { label: "MP4", kind: "video" }], ["video/webm", { label: "WEBM", kind: "video" }],
-  ["video/quicktime", { label: "MOV", kind: "video" }], ["video/ogg", { label: "OGV", kind: "video" }],
-  ["application/pdf", { label: "PDF", kind: "pdf" }], ["text/html", { label: "HTML", kind: "html" }],
-  ["text/plain", { label: "Text", kind: "text" }], ["text/csv", { label: "CSV", kind: "text" }],
-  ["text/tab-separated-values", { label: "TSV", kind: "text" }], ["text/markdown", { label: "Markdown", kind: "text" }],
-  ["application/json", { label: "JSON", kind: "text" }], ["application/xml", { label: "XML", kind: "text" }],
-  ["text/xml", { label: "XML", kind: "text" }], ["text/css", { label: "CSS", kind: "text" }],
-  ["text/javascript", { label: "JavaScript", kind: "text" }], ["application/javascript", { label: "JavaScript", kind: "text" }],
-  ["application/yaml", { label: "YAML", kind: "text" }], ["text/yaml", { label: "YAML", kind: "text" }],
+  ["image/png", { label: "PNG", kind: "image" }],
+  ["image/jpeg", { label: "JPEG", kind: "image" }],
+  ["image/gif", { label: "GIF", kind: "image" }],
+  ["image/webp", { label: "WEBP", kind: "image" }],
+  ["image/avif", { label: "AVIF", kind: "image" }],
+  ["image/bmp", { label: "BMP", kind: "image" }],
+  ["image/svg+xml", { label: "SVG", kind: "image" }],
+  ["image/tiff", { label: "TIFF", kind: "image" }],
+  ["image/heic", { label: "HEIC", kind: "image" }],
+  ["image/heif", { label: "HEIF", kind: "image" }],
+  ["image/x-icon", { label: "ICO", kind: "image" }],
+  ["image/vnd.microsoft.icon", { label: "ICO", kind: "image" }],
+  ["video/mp4", { label: "MP4", kind: "video" }],
+  ["video/webm", { label: "WEBM", kind: "video" }],
+  ["video/quicktime", { label: "MOV", kind: "video" }],
+  ["video/ogg", { label: "OGV", kind: "video" }],
+  ["application/pdf", { label: "PDF", kind: "pdf" }],
+  ["text/html", { label: "HTML", kind: "html" }],
+  ["text/plain", { label: "Text", kind: "text" }],
+  ["text/csv", { label: "CSV", kind: "text" }],
+  ["text/tab-separated-values", { label: "TSV", kind: "text" }],
+  ["text/markdown", { label: "Markdown", kind: "text" }],
+  ["application/json", { label: "JSON", kind: "text" }],
+  ["application/xml", { label: "XML", kind: "text" }],
+  ["text/xml", { label: "XML", kind: "text" }],
+  ["text/css", { label: "CSS", kind: "text" }],
+  ["text/javascript", { label: "JavaScript", kind: "text" }],
+  ["application/javascript", { label: "JavaScript", kind: "text" }],
+  ["application/yaml", { label: "YAML", kind: "text" }],
+  ["text/yaml", { label: "YAML", kind: "text" }],
 ]);
 
 function presentation(attachment: ChatAttachment) {
   const extension = /^(.+)\.([a-z\d]{1,12})$/i.exec(attachment.name);
   const format = MIME_FORMATS.get(attachment.mimeType ?? "");
-  const label = extension ? fileTypeLabel(attachment.name) : format?.label ?? (attachment.type === "image" ? "Image" : "File");
+  const label = extension
+    ? fileTypeLabel(attachment.name)
+    : (format?.label ?? (attachment.type === "image" ? "Image" : "File"));
   return { name: attachment.name, detail: formatSize(attachment.sizeBytes) ?? label };
 }
 
 function attachmentsFrom(values: unknown[]): ChatAttachment[] {
   return values.flatMap((value): ChatAttachment[] => {
-    if (typeof value !== "object" || value === null || !("id" in value) || typeof value.id !== "string" || !value.id.trim() || value.id.length > 256) return [];
-    const name = "name" in value && typeof value.name === "string" && value.name.trim().length ? value.name : "Attachment";
-    const mime = "mimeType" in value && typeof value.mimeType === "string" && value.mimeType.length <= 256 ? value.mimeType.split(";", 1)[0].trim().toLowerCase() : "";
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      !("id" in value) ||
+      typeof value.id !== "string" ||
+      !value.id.trim() ||
+      value.id.length > 256
+    )
+      return [];
+    const name =
+      "name" in value && typeof value.name === "string" && value.name.trim().length ? value.name : "Attachment";
+    const mime =
+      "mimeType" in value && typeof value.mimeType === "string" && value.mimeType.length <= 256
+        ? value.mimeType.split(";", 1)[0].trim().toLowerCase()
+        : "";
     const mimeType = /^[a-z\d!#$&^_.+-]+\/[a-z\d!#$&^_.+-]+$/.test(mime) ? mime : null;
-    const fileKind = MIME_FORMATS.get(mimeType ?? "")?.kind ?? ("type" in value && value.type === "image" ? "image" : workspaceFileKind(name));
-    const sizeBytes = "sizeBytes" in value && typeof value.sizeBytes === "number" && Number.isSafeInteger(value.sizeBytes) && value.sizeBytes >= 0 ? value.sizeBytes : null;
-    return [{ id: value.id, name, type: fileKind === "image" ? "image" : "file", fileKind, mimeType, sizeBytes, previewUrl: "previewUrl" in value && typeof value.previewUrl === "string" ? value.previewUrl : undefined }];
+    const fileKind =
+      MIME_FORMATS.get(mimeType ?? "")?.kind ??
+      ("type" in value && value.type === "image" ? "image" : workspaceFileKind(name));
+    const sizeBytes =
+      "sizeBytes" in value &&
+      typeof value.sizeBytes === "number" &&
+      Number.isSafeInteger(value.sizeBytes) &&
+      value.sizeBytes >= 0
+        ? value.sizeBytes
+        : null;
+    return [
+      {
+        id: value.id,
+        name,
+        type: fileKind === "image" ? "image" : "file",
+        fileKind,
+        mimeType,
+        sizeBytes,
+        previewUrl: "previewUrl" in value && typeof value.previewUrl === "string" ? value.previewUrl : undefined,
+      },
+    ];
   });
 }
 
 /** `owner`: the conversation (`view:<thread>`) or room (`room:<id>`) showing these, so its deletion takes the kept pictures. */
-export function ChatAttachmentList({ attachments, align = "end", onAsk, owner }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string) => Promise<void>; owner?: string }) {
+export function ChatAttachmentList({
+  attachments,
+  align = "end",
+  onAsk,
+  owner,
+}: {
+  attachments: unknown[];
+  align?: "start" | "end";
+  onAsk?: (fileName: string, text: string) => Promise<void>;
+  owner?: string;
+}) {
   const items = useMemo(() => attachmentsFrom(attachments), [attachments]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = items.find((item) => item.id === selectedId);
-  useEffect(() => { if (selectedId && !selected) setSelectedId(null); }, [selectedId, selected]);
+  useEffect(() => {
+    if (selectedId && !selected) setSelectedId(null);
+  }, [selectedId, selected]);
   const resource: { _tag: "attachment"; attachmentId: string; disposition?: "inline" } | null = selected
-    ? { _tag: "attachment", attachmentId: selected.id, ...(!["file", "sheet", "doc"].includes(selected.fileKind) ? { disposition: "inline" } : {}) }
+    ? {
+        _tag: "attachment",
+        attachmentId: selected.id,
+        ...(!["file", "sheet", "doc"].includes(selected.fileKind) ? { disposition: "inline" } : {}),
+      }
     : null;
-  return <>
-    <div className={clsx("chat-attachments mb-1 flex min-w-0 flex-wrap gap-1.5", align === "start" ? "justify-start" : "justify-end")}>
-      {items.map((attachment) => <Attachment key={attachment.id} attachment={attachment} owner={owner} onOpen={() => setSelectedId(attachment.id)} />)}
-    </div>
-    {selected && <WorkspaceResourceViewer key={selected.id} resource={resource} title={selected.name} fileKind={selected.fileKind} onClose={() => setSelectedId(null)}
-      onAsk={onAsk ? (text) => onAsk(selected.name, text) : undefined} />}
-  </>;
+  return (
+    <>
+      <div
+        className={clsx(
+          "chat-attachments mb-1 flex min-w-0 flex-wrap gap-1.5",
+          align === "start" ? "justify-start" : "justify-end",
+        )}
+      >
+        {items.map((attachment) => (
+          <Attachment
+            key={attachment.id}
+            attachment={attachment}
+            owner={owner}
+            onOpen={() => setSelectedId(attachment.id)}
+          />
+        ))}
+      </div>
+      {selected && (
+        <WorkspaceResourceViewer
+          key={selected.id}
+          resource={resource}
+          title={selected.name}
+          fileKind={selected.fileKind}
+          onClose={() => setSelectedId(null)}
+          onAsk={onAsk ? (text) => onAsk(selected.name, text) : undefined}
+        />
+      )}
+    </>
+  );
 }
 
 function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment; onOpen: () => void; owner?: string }) {
@@ -75,70 +168,144 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
   const operation = useRef<symbol | null>(null);
   useEffect(() => {
     let live = true;
-    setThumbnail(attachment.previewUrl ?? null); setDownloadState("idle");
+    setThumbnail(attachment.previewUrl ?? null);
+    setDownloadState("idle");
     if (attachment.type === "image" && !attachment.previewUrl) {
       assetSource(
         () => assetUrl({ _tag: "attachment", attachmentId: attachment.id, disposition: "inline" }),
         assetKey({ _tag: "attachment", attachmentId: attachment.id }),
         { knownBytes: attachment.sizeBytes ?? undefined, owner },
-      ).then((url) => {
-        if (!isAssetSource(url)) throw new Error("Invalid asset response");
-        if (live) setThumbnail(url);
-      }).catch(() => { if (live) setThumbnail(null); });
+      )
+        .then((url) => {
+          if (!isAssetSource(url)) throw new Error("Invalid asset response");
+          if (live) setThumbnail(url);
+        })
+        .catch(() => {
+          if (live) setThumbnail(null);
+        });
     }
-    return () => { live = false; operation.current = null; };
+    return () => {
+      live = false;
+      operation.current = null;
+    };
   }, [attachment.id, attachment.name, attachment.previewUrl, attachment.type]);
   const download = async () => {
     if (operation.current) return;
-    const token = Symbol(); operation.current = token; setDownloadState("preparing");
+    const token = Symbol();
+    operation.current = token;
+    setDownloadState("preparing");
     try {
       // A download is the original, signed now: a kept copy is only ever drawn, never handed out.
       const url = await assetUrl({ _tag: "attachment", attachmentId: attachment.id, disposition: "attachment" });
       if (operation.current !== token) return;
       if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
       const link = document.createElement("a");
-      link.href = url; link.download = attachment.name; link.hidden = true;
+      link.href = url;
+      link.download = attachment.name;
+      link.hidden = true;
       document.body.appendChild(link);
-      try { link.click(); } finally { link.remove(); }
-      operation.current = null; setDownloadState("started");
+      try {
+        link.click();
+      } finally {
+        link.remove();
+      }
+      operation.current = null;
+      setDownloadState("started");
     } catch {
-      if (operation.current === token) { operation.current = null; setDownloadState("error"); }
+      if (operation.current === token) {
+        operation.current = null;
+        setDownloadState("error");
+      }
     }
   };
   const image = attachment.type === "image" && thumbnail;
   // Image attachments join their message's gallery; other files open in the resource sheet.
-  const { ref, open, viewer } = useOpenImage(attachment.fileKind === "image" ? { key: `attachment:${attachment.id}`, alt: attachment.name, name: attachment.name,
-    resource: { _tag: "attachment", attachmentId: attachment.id, disposition: "inline" }, download: { _tag: "attachment", attachmentId: attachment.id, disposition: "attachment" } } : null);
+  const { ref, open, viewer } = useOpenImage(
+    attachment.fileKind === "image"
+      ? {
+          key: `attachment:${attachment.id}`,
+          alt: attachment.name,
+          name: attachment.name,
+          resource: { _tag: "attachment", attachmentId: attachment.id, disposition: "inline" },
+          download: { _tag: "attachment", attachmentId: attachment.id, disposition: "attachment" },
+        }
+      : null,
+  );
   const { name, detail } = presentation(attachment);
-  return <div className="min-w-0 max-w-full">
-    {image ? <div className="chat-attachment group relative flex min-w-0 max-w-full items-center gap-1 rounded-2xl">
-      <button type="button" ref={ref} onClick={open} aria-label={`Open ${attachment.name}`} title={attachment.name} className="min-w-0 overflow-hidden rounded-2xl text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent">
-        <img src={thumbnail} alt={attachment.name} onError={() => setThumbnail(null)} className="chat-attachment-image max-h-56 max-w-[260px] rounded-2xl border border-line object-cover" />
-      </button>
-      <button type="button" onClick={download} disabled={downloadState === "preparing"} aria-label={`Download ${attachment.name}`} title={`Download ${attachment.name}`}
-        className="absolute right-1 bottom-1 grid size-9 shrink-0 place-items-center rounded-full border border-line bg-elevated/90 text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">
-        {downloadState === "preparing" ? <Spinner size={15} /> : <Download size={15} aria-hidden="true" />}
-      </button>
+  return (
+    <div className="min-w-0 max-w-full">
+      {image ? (
+        <div className="chat-attachment group relative flex min-w-0 max-w-full items-center gap-1 rounded-2xl">
+          <button
+            type="button"
+            ref={ref}
+            onClick={open}
+            aria-label={`Open ${attachment.name}`}
+            title={attachment.name}
+            className="min-w-0 overflow-hidden rounded-2xl text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
+          >
+            <img
+              src={thumbnail}
+              alt={attachment.name}
+              onError={() => setThumbnail(null)}
+              className="chat-attachment-image max-h-56 max-w-[260px] rounded-2xl border border-line object-cover"
+            />
+          </button>
+          <button
+            type="button"
+            onClick={download}
+            disabled={downloadState === "preparing"}
+            aria-label={`Download ${attachment.name}`}
+            title={`Download ${attachment.name}`}
+            className="absolute right-1 bottom-1 grid size-9 shrink-0 place-items-center rounded-full border border-line bg-elevated/90 text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+          >
+            {downloadState === "preparing" ? <Spinner size={15} /> : <Download size={15} aria-hidden="true" />}
+          </button>
+        </div>
+      ) : (
+        <FileCard
+          name={name}
+          detail={detail}
+          kind={fileGlyphKind(attachment.name)}
+          onOpen={attachment.fileKind === "image" ? open : onOpen}
+          buttonRef={ref}
+        >
+          <button
+            type="button"
+            onClick={download}
+            disabled={downloadState === "preparing"}
+            aria-label={`Download ${attachment.name}`}
+            title={`Download ${attachment.name}`}
+            className="grid size-[18px] place-items-center rounded-full text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
+          >
+            {downloadState === "preparing" ? <Spinner size={18} /> : <CloudDownload size={18} aria-hidden="true" />}
+          </button>
+        </FileCard>
+      )}
+      {downloadState === "error" && (
+        <p role="alert" className="px-2 pt-1 text-[12px] text-muted">
+          Couldn't download. Try again.
+        </p>
+      )}
+      {viewer}
+      <span role="status" className="sr-only">
+        {downloadState === "started" ? "Download started." : downloadState === "preparing" ? "Preparing download…" : ""}
+      </span>
     </div>
-      : <FileCard name={name} detail={detail} kind={fileGlyphKind(attachment.name)} onOpen={attachment.fileKind === "image" ? open : onOpen} buttonRef={ref}>
-        <button type="button" onClick={download} disabled={downloadState === "preparing"} aria-label={`Download ${attachment.name}`} title={`Download ${attachment.name}`}
-          className="grid size-[18px] place-items-center rounded-full text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50">
-          {downloadState === "preparing" ? <Spinner size={18} /> : <CloudDownload size={18} aria-hidden="true" />}
-        </button>
-      </FileCard>}
-    {downloadState === "error" && <p role="alert" className="px-2 pt-1 text-[12px] text-muted">Couldn't download. Try again.</p>}
-    {viewer}
-    <span role="status" className="sr-only">{downloadState === "started" ? "Download started." : downloadState === "preparing" ? "Preparing download…" : ""}</span>
-  </div>;
+  );
 }
 
 /**
  * The files chosen in a composer, before the message is sent. One place for the chip, the spinner
  * and the remove button, shared by a Bot's composer and a room's.
- * `vision` (fork, #73): a Bot's composer says, under each picture, whether the model will see it.
+ * `vision` (#73): a Bot's composer says, under each picture, whether the model will see it.
  */
 export type PendingVision = { botName: string; sees: boolean; modelName: string };
-export function PendingAttachments({ items, onRemove, vision }: {
+export function PendingAttachments({
+  items,
+  onRemove,
+  vision,
+}: {
   items: { attachment: Attachment; state: "uploading" | "ready"; progress?: number }[];
   onRemove: (id: string) => void;
   vision?: PendingVision;
@@ -148,12 +315,33 @@ export function PendingAttachments({ items, onRemove, vision }: {
   if (items.length === 0) return null;
   return (
     <div className="composer-pending flex flex-wrap gap-2 px-3 pt-3">
-      {items.map(({ attachment: a, state, progress }) => <PendingAttachment key={a.id} attachment={a} state={state} progress={progress} onRemove={onRemove} vision={vision} />)}
+      {items.map(({ attachment: a, state, progress }) => (
+        <PendingAttachment
+          key={a.id}
+          attachment={a}
+          state={state}
+          progress={progress}
+          onRemove={onRemove}
+          vision={vision}
+        />
+      ))}
     </div>
   );
 }
 
-function PendingAttachment({ attachment: a, state, progress, onRemove, vision }: { attachment: Attachment; state: "uploading" | "ready"; progress?: number; onRemove: (id: string) => void; vision?: PendingVision }) {
+function PendingAttachment({
+  attachment: a,
+  state,
+  progress,
+  onRemove,
+  vision,
+}: {
+  attachment: Attachment;
+  state: "uploading" | "ready";
+  progress?: number;
+  onRemove: (id: string) => void;
+  vision?: PendingVision;
+}) {
   // A draft restored after a reload or a room switch keeps only metadata: sign the uploaded picture again.
   const restored = a.type === "image" && !a.previewUrl && state === "ready";
   const [signed, setSigned] = useState<string | null>(null);
@@ -161,23 +349,44 @@ function PendingAttachment({ attachment: a, state, progress, onRemove, vision }:
     if (!restored) return;
     let live = true;
     assetUrl({ _tag: "attachment", attachmentId: a.id, disposition: "inline" }, a.environmentId)
-      .then((url) => { if (live && isAssetSource(url)) setSigned(url); }).catch(() => {});
-    return () => { live = false; };
+      .then((url) => {
+        if (live && isAssetSource(url)) setSigned(url);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
   }, [a.id, a.environmentId, restored]);
   const preview = a.previewUrl ?? signed ?? undefined;
   const percent = state === "uploading" && progress !== undefined ? Math.round(progress * 100) : null;
   // The card with words beside the picture is the phone's (and any Bot composer's) photo: it says how the upload is going and what the model will do with it.
   const card = !!vision && a.type === "image";
   const remove = (
-    <button onClick={() => onRemove(a.id)} className="composer-remove-attachment absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-pill text-pill-fg" aria-label={`Remove ${a.name}`} title={`Remove ${a.name}`}>
+    <button
+      onClick={() => onRemove(a.id)}
+      className="composer-remove-attachment absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-pill text-pill-fg"
+      aria-label={`Remove ${a.name}`}
+      title={`Remove ${a.name}`}
+    >
       <X size={11} />
     </button>
   );
   return (
-    <div className={clsx("chat-pending-attachment group relative", card && "chat-pending-card")} data-uploading={state === "uploading" || undefined}>
+    <div
+      className={clsx("chat-pending-attachment group relative", card && "chat-pending-card")}
+      data-uploading={state === "uploading" || undefined}
+    >
       <div className="chat-pending-thumb relative">
         {preview ? (
-          <img src={preview} alt={a.name} onError={() => setSigned(null)} className={clsx("size-14 rounded-xl object-cover", state === "uploading" && percent === null && "opacity-50")} />
+          <img
+            src={preview}
+            alt={a.name}
+            onError={() => setSigned(null)}
+            className={clsx(
+              "size-14 rounded-xl object-cover",
+              state === "uploading" && percent === null && "opacity-50",
+            )}
+          />
         ) : (
           <div className="flex h-14 items-center gap-2 rounded-xl bg-card px-3 text-[12.5px]">
             <FileText size={14} /> <span className="max-w-[140px] truncate">{a.name}</span>
@@ -188,16 +397,35 @@ function PendingAttachment({ attachment: a, state, progress, onRemove, vision }:
             <Spinner />
           </span>
         )}
-        {percent !== null && <span className="chat-pending-bar" role="progressbar" aria-label={`Uploading ${a.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}><span style={{ transform: `scaleX(${percent / 100})` }} /></span>}
+        {percent !== null && (
+          <span
+            className="chat-pending-bar"
+            role="progressbar"
+            aria-label={`Uploading ${a.name}`}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={percent}
+          >
+            <span style={{ transform: `scaleX(${percent / 100})` }} />
+          </span>
+        )}
         {remove}
       </div>
-      {card && <div className="chat-pending-words min-w-0">
-        <p className="truncate text-[13px] text-fg">Photo · {formatSize(a.sizeBytes) ?? ""}</p>
-        {percent !== null && <p role="status" className="text-[12px] text-muted">Uploading… {percent}%</p>}
-        <p className={clsx("chat-pending-vision text-[12px]", vision.sees ? "is-sees" : "is-blind")}>
-          {vision.sees ? `${vision.botName} can see images` : `Can't see images${vision.modelName ? ` · ${vision.modelName}` : ""}`}
-        </p>
-      </div>}
+      {card && (
+        <div className="chat-pending-words min-w-0">
+          <p className="truncate text-[13px] text-fg">Photo · {formatSize(a.sizeBytes) ?? ""}</p>
+          {percent !== null && (
+            <p role="status" className="text-[12px] text-muted">
+              Uploading… {percent}%
+            </p>
+          )}
+          <p className={clsx("chat-pending-vision text-[12px]", vision.sees ? "is-sees" : "is-blind")}>
+            {vision.sees
+              ? `${vision.botName} can see images`
+              : `Can't see images${vision.modelName ? ` · ${vision.modelName}` : ""}`}
+          </p>
+        </div>
+      )}
     </div>
   );
 }

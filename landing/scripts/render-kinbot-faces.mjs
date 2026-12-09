@@ -1,6 +1,6 @@
-// Renders Porcelana, Kinbot's own character (web/src/components/fork/KinbotMark.tsx), in every mood the landing shows,
+// Renders Porcelana, Kinbot's own character (web/src/components/kinbot/KinbotMark.tsx), in every mood the landing shows,
 // as 640 px PNGs (4x the 160 px canvas): public/assets/faces/kinbot-{mood}.png.
-// Porcelana is drawn by CSS (web/src/fork-logo.css), so this one needs a browser to rasterise it.
+// Porcelana is drawn by CSS (web/src/logo.css), so this one needs a browser to rasterise it.
 //
 // Run: bun scripts/render-kinbot-faces.mjs
 //   PLAYWRIGHT_CORE=<path to playwright-core>  CHROME_PATH=<chromium binary>   (defaults: the global bun install, ms-playwright)
@@ -17,16 +17,16 @@ const out = path.join(root, 'public/assets/faces');
 
 // KinbotMark resolves react from the landing's node_modules when it lives under it: stage a copy there.
 const stage = path.join(root, 'node_modules/.kinbot-face-src');
-await mkdir(path.join(stage, 'components/fork'), { recursive: true });
-await mkdir(path.join(stage, 'lib/fork'), { recursive: true });
-await copyFile(path.join(web, 'components/fork/KinbotMark.tsx'), path.join(stage, 'components/fork/KinbotMark.tsx'));
-await copyFile(path.join(web, 'lib/fork/kinbotMood.ts'), path.join(stage, 'lib/fork/kinbotMood.ts'));
-const { KinbotMark } = await import(pathToFileURL(path.join(stage, 'components/fork/KinbotMark.tsx')).href);
-const { KINBOT_MOODS, lampFor } = await import(pathToFileURL(path.join(stage, 'lib/fork/kinbotMood.ts')).href);
+await mkdir(path.join(stage, 'components/kinbot'), { recursive: true });
+await mkdir(path.join(stage, 'lib/kinbot'), { recursive: true });
+await copyFile(path.join(web, 'components/kinbot/KinbotMark.tsx'), path.join(stage, 'components/kinbot/KinbotMark.tsx'));
+await copyFile(path.join(web, 'lib/kinbot/kinbotMood.ts'), path.join(stage, 'lib/kinbot/kinbotMood.ts'));
+const { KinbotMark } = await import(pathToFileURL(path.join(stage, 'components/kinbot/KinbotMark.tsx')).href);
+const { KINBOT_MOODS, lampFor } = await import(pathToFileURL(path.join(stage, 'lib/kinbot/kinbotMood.ts')).href);
 
 const CANVAS = 160;
 const SIZE = 102.4; // the old renders' framing: the mark's 128 box at 0.8, centred
-const css = await readFile(path.join(web, 'fork-logo.css'), 'utf8');
+const css = await readFile(path.join(web, 'logo.css'), 'utf8');
 const cells = KINBOT_MOODS.map((mood) => {
   const svg = renderToStaticMarkup(createElement(KinbotMark, { size: SIZE, state: lampFor(mood, 'ok'), mood }));
   return `<div class="cell" id="${mood}">${svg}</div>`;

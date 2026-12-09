@@ -13,14 +13,19 @@ const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
   define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{
-    name: "release-notes-test-entry",
-    resolveId: (id) => id.endsWith("virtual:release-notes-test") ? "\0release-notes-test" : undefined,
-    load: (id) => id === "\0release-notes-test" ? `
+  plugins: [
+    {
+      name: "release-notes-test-entry",
+      resolveId: (id) => (id.endsWith("virtual:release-notes-test") ? "\0release-notes-test" : undefined),
+      load: (id) =>
+        id === "\0release-notes-test"
+          ? `
       export { createElement as h } from "react";
       export { renderToStaticMarkup } from "react-dom/server";
-      export { ReleaseNotesView } from ${JSON.stringify(`${src}components/ReleaseNotes.tsx`)};` : undefined,
-  }],
+      export { ReleaseNotesView } from ${JSON.stringify(`${src}components/ReleaseNotes.tsx`)};`
+          : undefined,
+    },
+  ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:release-notes-test", write: false },
 });
@@ -28,7 +33,9 @@ const dir = await mkdtemp(join(tmpdir(), "bot-release-notes-"));
 const file = join(dir, "entry.mjs");
 await writeFile(file, entryChunk(bundle).code);
 const { h, renderToStaticMarkup, ReleaseNotesView } = await import(pathToFileURL(file).href);
-after(async () => { await rm(dir, { recursive: true, force: true }); });
+after(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
 
 const pr = (n: number) => `https://github.com/nitoba/kinbot/pull/${n}`;
 
@@ -90,22 +97,33 @@ test("reads GitHub's own notes, with no highlights, and counts the header from t
   assert.equal(notes.stats, "4 changes from 3 contributors");
   assert.deepEqual(notes.highlights, []);
   assert.equal(notes.footer, null);
-  assert.deepEqual(notes.changes.map((c) => [c.title, c.author]), [
-    ["Landing: show the GitHub star count", "RokaSwK"], ["feat: add Web Push notifications", "cristianbdev"],
-    ["Mac app: Kinbot in a native window", "mertbozkir"], ["Kinbot 0.1.6", "RokaSwK"],
-  ]);
+  assert.deepEqual(
+    notes.changes.map((c) => [c.title, c.author]),
+    [
+      ["Landing: show the GitHub star count", "RokaSwK"],
+      ["feat: add Web Push notifications", "cristianbdev"],
+      ["Mac app: Kinbot in a native window", "mertbozkir"],
+      ["Kinbot 0.1.6", "RokaSwK"],
+    ],
+  );
   assert.deepEqual(parseReleaseNotes(GITHUB_GENERATED.replace(/\n/g, "\r\n")).changes.length, 4, "Windows line ends");
 });
 
 test("empty and odd bodies give nothing to show instead of throwing", () => {
-  for (const body of [null, undefined, "", "   ", 42, { body: "x" }]) assert.deepEqual(parseReleaseNotes(body).changes, []);
+  for (const body of [null, undefined, "", "   ", 42, { body: "x" }])
+    assert.deepEqual(parseReleaseNotes(body).changes, []);
   assert.equal(parseReleaseNotes("Just a paragraph.").stats, null);
 });
 
 test("limits: seven highlights, a hundred changes, long titles cut", () => {
   const many = Array.from({ length: 10 }, (_, i) => `- **H${i}.** Sentence ${i}.`).join("\n");
-  const list = Array.from({ length: 150 }, (_, i) => `* Change ${i} ${"word ".repeat(i === 0 ? 80 : 1)}by @person${i % 5} in ${pr(i + 1)}`).join("\n");
-  const notes = parseReleaseNotes(`**v1.0.0** · 150 changes from 5 contributors\n\n${many}\n\n<details><summary>Full changelog</summary>\n\n## What's Changed\n${list}\n</details>`);
+  const list = Array.from(
+    { length: 150 },
+    (_, i) => `* Change ${i} ${"word ".repeat(i === 0 ? 80 : 1)}by @person${i % 5} in ${pr(i + 1)}`,
+  ).join("\n");
+  const notes = parseReleaseNotes(
+    `**v1.0.0** · 150 changes from 5 contributors\n\n${many}\n\n<details><summary>Full changelog</summary>\n\n## What's Changed\n${list}\n</details>`,
+  );
   assert.equal(notes.highlights.length, MAX_HIGHLIGHTS);
   assert.equal(notes.changes.length, MAX_CHANGES);
   assert.equal(notes.totalChanges, 150);
@@ -132,13 +150,33 @@ const MALICIOUS = `**v6.6.6** · <img src=x onerror=alert(1)>2 changes from 1 co
 test("untrusted bodies: markup stripped, only github.com links, only valid logins", () => {
   const notes = parseReleaseNotes(MALICIOUS);
   const all = JSON.stringify(notes);
-  for (const bad of ["<script", "onerror", "<img", "<iframe", "<svg", "javascript:", "evil.test", "display:none", "‮", "onclick"]) assert.ok(!all.includes(bad), `no ${bad} in ${all}`);
+  for (const bad of [
+    "<script",
+    "onerror",
+    "<img",
+    "<iframe",
+    "<svg",
+    "javascript:",
+    "evil.test",
+    "display:none",
+    "‮",
+    "onclick",
+  ])
+    assert.ok(!all.includes(bad), `no ${bad} in ${all}`);
   assert.equal(notes.stats, "2 changes from 1 contributor");
   assert.equal(notes.highlights[0].label, "Pwned.");
   // An escaped tag is text, and stays text: it's decoded once and rendered as text, never as HTML.
   assert.match(notes.highlights[0].text, /^Click here scriptalert\(2\)\/script link$/);
   assert.equal(notes.footer, "Plus 1 more change.");
-  assert.deepEqual(notes.changes.map((c) => [c.author, c.url]), [[null, null], ["real-user", null], [null, pr(2)], ["good-user", pr(3)]]);
+  assert.deepEqual(
+    notes.changes.map((c) => [c.author, c.url]),
+    [
+      [null, null],
+      ["real-user", null],
+      [null, pr(2)],
+      ["good-user", pr(3)],
+    ],
+  );
   assert.deepEqual(notes.contributors, ["real-user", "good-user"]);
 });
 
@@ -149,29 +187,61 @@ test("avatars and profiles are GitHub URLs built from a checked login", () => {
 });
 
 test("the view shows the header, highlights, Plus N more, contributors, the changelog with authors and View on GitHub", () => {
-  const html = renderToStaticMarkup(h(ReleaseNotesView, { release: { version: "0.1.7", url: "https://github.com/nitoba/kinbot/releases/tag/v0.1.7", notes: T3_FORMAT, publishedAt: null } }));
+  const html = renderToStaticMarkup(
+    h(ReleaseNotesView, {
+      release: {
+        version: "0.1.7",
+        url: "https://github.com/nitoba/kinbot/releases/tag/v0.1.7",
+        notes: T3_FORMAT,
+        publishedAt: null,
+      },
+    }),
+  );
   assert.match(html, /v0\.1\.7<\/span><span[^>]*>· 5 changes from 3 contributors/);
   assert.match(html, /Web Push\. <\/span><span[^>]*>Get a notification/);
   assert.match(html, /Plus 3 more changes\./);
   assert.match(html, /href="https:\/\/github\.com\/mertbozkir"[^>]*aria-label="@mertbozkir on GitHub"/);
   assert.match(html, /<img src="https:\/\/github\.com\/RokaSwK\.png\?size=40"[^>]*loading="lazy"/);
-  assert.match(html, /<details[^>]*>.*Full changelog.*Bump vite<\/a> <a href="https:\/\/github\.com\/dependabot"[^>]*>@dependabot<\/a>/s);
+  assert.match(
+    html,
+    /<details[^>]*>.*Full changelog.*Bump vite<\/a> <a href="https:\/\/github\.com\/dependabot"[^>]*>@dependabot<\/a>/s,
+  );
   assert.match(html, />View on GitHub</);
   assert.ok(!/aria-label="@dependabot on GitHub"/.test(html), "no bot in the contributor row");
 });
 
 test("a highlight's bold span shows as written, even when it ends in a comma or mid-sentence", () => {
-  const notes = "**v0.1.34** · 2 changes from 1 contributor\n\n- **Choose which Bots get each server,** and copy servers from a linked machine.\n- **Gemini Bots get the Vault and Executor tools** again.\n\n<details>\n<summary>Full changelog</summary>\n\n</details>\n";
-  const html = renderToStaticMarkup(h(ReleaseNotesView, { release: { version: "0.1.34", url: "https://github.com/nitoba/kinbot/releases/tag/v0.1.34", notes, publishedAt: null } }));
+  const notes =
+    "**v0.1.34** · 2 changes from 1 contributor\n\n- **Choose which Bots get each server,** and copy servers from a linked machine.\n- **Gemini Bots get the Vault and Executor tools** again.\n\n<details>\n<summary>Full changelog</summary>\n\n</details>\n";
+  const html = renderToStaticMarkup(
+    h(ReleaseNotesView, {
+      release: {
+        version: "0.1.34",
+        url: "https://github.com/nitoba/kinbot/releases/tag/v0.1.34",
+        notes,
+        publishedAt: null,
+      },
+    }),
+  );
   assert.match(html, /Choose which Bots get each server, <\/span><span[^>]*>and copy servers/);
   assert.match(html, /Gemini Bots get the Vault and Executor tools <\/span><span[^>]*>again\./);
   assert.doesNotMatch(html, /server,\.|tools\. /);
 });
 
 test("the view renders a malicious body as text", () => {
-  const html = renderToStaticMarkup(h(ReleaseNotesView, { release: { version: "6.6.6", url: "https://github.com/nitoba/kinbot/releases/tag/v6.6.6", notes: MALICIOUS, publishedAt: null } }));
+  const html = renderToStaticMarkup(
+    h(ReleaseNotesView, {
+      release: {
+        version: "6.6.6",
+        url: "https://github.com/nitoba/kinbot/releases/tag/v6.6.6",
+        notes: MALICIOUS,
+        publishedAt: null,
+      },
+    }),
+  );
   // (The view's own icons are SVG, so look for the body's onload instead of <svg.)
-  for (const bad of ["<script", "onerror", "onload", "<iframe", "javascript:", "evil.test", "onclick", "onmouseover"]) assert.ok(!html.includes(bad), `no ${bad}`);
+  for (const bad of ["<script", "onerror", "onload", "<iframe", "javascript:", "evil.test", "onclick", "onmouseover"])
+    assert.ok(!html.includes(bad), `no ${bad}`);
   // The decoded `<script>` from `&lt;script&gt;` would come out escaped, but the parser drops brackets anyway.
   assert.ok(!html.includes("&lt;script"));
 });

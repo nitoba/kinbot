@@ -7,17 +7,27 @@ import type { ScheduledTask } from "./types";
  * then each paired machine's in a fixed order, so a push from one machine never reorders the others.
  * An id two machines share stays with the first, so an id still names one routine.
  */
-export function mergeTasks(current: ScheduledTask[], environmentId: string | undefined, incoming: ScheduledTask[]): ScheduledTask[] {
+export function mergeTasks(
+  current: ScheduledTask[],
+  environmentId: string | undefined,
+  incoming: ScheduledTask[],
+): ScheduledTask[] {
   const groups = new Map<string, ScheduledTask[]>();
   for (const task of current) {
     const key = task.environmentId ?? "";
     if (key === (environmentId ?? "")) continue;
     const group = groups.get(key);
-    if (group) group.push(task); else groups.set(key, [task]);
+    if (group) group.push(task);
+    else groups.set(key, [task]);
   }
-  groups.set(environmentId ?? "", incoming.map((task) => tagTask(task, environmentId)));
+  groups.set(
+    environmentId ?? "",
+    incoming.map((task) => tagTask(task, environmentId)),
+  );
   const seen = new Set<string>();
-  return [...groups.keys()].sort().flatMap((key) => groups.get(key)!.filter((task) => !seen.has(task.id) && Boolean(seen.add(task.id))));
+  return [...groups.keys()]
+    .sort()
+    .flatMap((key) => groups.get(key)!.filter((task) => !seen.has(task.id) && Boolean(seen.add(task.id))));
 }
 
 /** A routine as the list keeps it: tagged with its machine, or with no tag at all when it is this one's. */

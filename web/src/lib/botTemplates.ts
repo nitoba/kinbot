@@ -80,7 +80,13 @@ export function exportBotBundle(bot: Bot, instructions = ""): PortableBotBundle 
 
 export function parseBotBundle(raw: string): PortableBotBundle {
   const parsed = JSON.parse(raw) as Partial<PortableBotBundle>;
-  if (!parsed || typeof parsed !== "object" || parsed.format !== "kinbot-bot-v1" || typeof parsed.name !== "string" || !parsed.name.trim()) {
+  if (
+    !parsed ||
+    typeof parsed !== "object" ||
+    parsed.format !== "kinbot-bot-v1" ||
+    typeof parsed.name !== "string" ||
+    !parsed.name.trim()
+  ) {
     throw new Error("Invalid .kinbot.json bundle");
   }
   return {

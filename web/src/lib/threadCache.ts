@@ -7,7 +7,7 @@
 
 import type { Bot, Run, RuntimeRequest, Settings, Subagent, ThreadShell, TurnItem } from "./types";
 import type { RoomSummary, RoomView } from "./rooms";
-import type { UsageFacts } from "./fork/contextUsage"; // fork
+import type { UsageFacts } from "./kinbot/contextUsage";
 
 /** One conversation, as the store holds it. */
 export type CachedView = {
@@ -22,7 +22,7 @@ export type CachedView = {
   subagents: Subagent[];
   historyCursor: string | null;
   hasMoreHistory: boolean;
-  /** fork: the last usage T3 reported, so an offline start still shows the meter's last value. */
+  /** The last usage T3 reported, so an offline start still shows the meter's last value. */
   usage?: UsageFacts;
 };
 
@@ -93,13 +93,16 @@ function memoryBackend(): Backend {
 
 function indexedBackend(): Backend {
   let opening: Promise<IDBDatabase> | null = null;
-  const open = () => (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-    request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE); };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-    request.onblocked = () => reject(new Error("Another tab holds an older cache"));
-  }));
+  const open = () =>
+    (opening ??= new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE);
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Another tab holds an older cache"));
+    }));
   return {
     async transact(mode, work) {
       const db = await open();
@@ -113,10 +116,11 @@ function indexedBackend(): Backend {
       // A failed request rejects the work and the commit both; the work's rejection is the one reported.
       done.catch(() => {});
       // Each request settles inside the transaction's own event, so awaiting it keeps the transaction open.
-      const ask = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
+      const ask = <T>(request: IDBRequest<T>) =>
+        new Promise<T>((resolve, reject) => {
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
       const store: Store = {
         get: (id) => ask(objects.get(id)),
         put: async (id, value) => void (await ask(objects.put(value, id))),
@@ -128,7 +132,11 @@ function indexedBackend(): Backend {
         await done;
         return result;
       } catch (error) {
-        try { transaction.abort(); } catch { /* already finished */ }
+        try {
+          transaction.abort();
+        } catch {
+          /* already finished */
+        }
         throw error;
       }
     },
@@ -169,7 +177,9 @@ function tabGeneration(): Promise<string> {
 
 /** Signing out stops the cache: a pending timer or a late render must not write back what was just forgotten. */
 let stopped = false;
-export function stopCacheWrites() { stopped = true; }
+export function stopCacheWrites() {
+  stopped = true;
+}
 function storage(): Backend {
   if (backend) return backend;
   try {
@@ -197,16 +207,22 @@ export const FORGET_CHANNEL = `${DB_NAME}.forget`;
  * store goes, not only what the index names: an interrupted write may have left a record unindexed.
  */
 export async function clearCache(): Promise<void> {
-  await serial(() => storage().transact("readwrite", async (store) => {
-    await store.clear();
-    await store.put(GENERATION, newGeneration());
-  })).catch(() => {});
+  await serial(() =>
+    storage().transact("readwrite", async (store) => {
+      await store.clear();
+      await store.put(GENERATION, newGeneration());
+    }),
+  ).catch(() => {});
   backend = null;
   generation = null;
 }
 
 const bytesOf = (value: unknown) => {
-  try { return JSON.stringify(value)?.length ?? 0; } catch { return Number.MAX_SAFE_INTEGER; }
+  try {
+    return JSON.stringify(value)?.length ?? 0;
+  } catch {
+    return Number.MAX_SAFE_INTEGER;
+  }
 };
 
 /** `view:<thread>`, `room:<id>`, `rooms`, `boot` or `asset:<key>`: the prefix is the kind that budgets it. */
@@ -219,7 +235,8 @@ async function readIndex(store: Store): Promise<Index> {
   for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
     if (!entry || typeof entry !== "object") continue;
     const { savedAt, bytes, owner } = entry as Entry;
-    if (typeof savedAt === "number" && typeof bytes === "number") out[id] = { savedAt, bytes, ...(typeof owner === "string" ? { owner } : {}) };
+    if (typeof savedAt === "number" && typeof bytes === "number")
+      out[id] = { savedAt, bytes, ...(typeof owner === "string" ? { owner } : {}) };
   }
   return out;
 }
@@ -233,14 +250,17 @@ async function writeRecord(id: string, value: unknown, knownBytes?: number, owne
   const written = await storage().transact("readwrite", async (store) => {
     // Signed out since this tab started: what it holds belongs to the last sign-in. Deleted (in any
     // tab): a save queued before the deletion must not bring it back.
-    if (await store.get(GENERATION) !== mine || await store.get(`gone:${id}`) !== undefined) return false;
+    if ((await store.get(GENERATION)) !== mine || (await store.get(`gone:${id}`)) !== undefined) return false;
     // Its conversation or room was deleted: the picture or member copy goes with it.
-    if (owner && await store.get(`gone:${owner}`) !== undefined) return false;
+    if (owner && (await store.get(`gone:${owner}`)) !== undefined) return false;
     const index = await readIndex(store);
     const now = Date.now();
     /** What the store keeps and drops, with or without the incoming record. */
     const plan = (incoming: boolean) => {
-      const rows0: Index = { ...index, ...(incoming ? { [id]: { savedAt: now, bytes, ...(owner ? { owner } : {}) } } : {}) };
+      const rows0: Index = {
+        ...index,
+        ...(incoming ? { [id]: { savedAt: now, bytes, ...(owner ? { owner } : {}) } } : {}),
+      };
       const dropping: string[] = [];
       const kept: Index = {};
       for (const kind of new Set(Object.keys(rows0).map(kindOf))) {
@@ -248,7 +268,12 @@ async function writeRecord(id: string, value: unknown, knownBytes?: number, owne
         const rows = Object.entries(rows0)
           .filter(([key]) => kindOf(key) === kind)
           // The record being written counts first, so it never sits outside the budget.
-          .sort((a, b) => (incoming ? Number(b[0] === id) - Number(a[0] === id) : 0) || (b[1].savedAt - a[1].savedAt) || (a[0] < b[0] ? -1 : 1));
+          .sort(
+            (a, b) =>
+              (incoming ? Number(b[0] === id) - Number(a[0] === id) : 0) ||
+              b[1].savedAt - a[1].savedAt ||
+              (a[0] < b[0] ? -1 : 1),
+          );
         let count = 0;
         let total = 0;
         for (const [key, entry] of rows) {
@@ -257,7 +282,10 @@ async function writeRecord(id: string, value: unknown, knownBytes?: number, owne
           const overCount = count >= rule.keep;
           const overBytes = count > 0 && total + entry.bytes > rule.bytes;
           // Only an incoming record is exempt: without it, an older copy under the same id is judged like any other.
-          if (!(incoming && key === id) && (overAge || overCount || overBytes)) { dropping.push(key); continue; }
+          if (!(incoming && key === id) && (overAge || overCount || overBytes)) {
+            dropping.push(key);
+            continue;
+          }
           kept[key] = entry;
           count++;
           total += entry.bytes;
@@ -268,7 +296,11 @@ async function writeRecord(id: string, value: unknown, knownBytes?: number, owne
       for (let grew = true; grew;) {
         grew = false;
         for (const [key, entry] of Object.entries(kept)) {
-          if (!(incoming && key === id) && entry.owner && going.has(entry.owner)) { going.add(key); delete kept[key]; grew = true; }
+          if (!(incoming && key === id) && entry.owner && going.has(entry.owner)) {
+            going.add(key);
+            delete kept[key];
+            grew = true;
+          }
         }
       }
       return { kept, going };
@@ -303,16 +335,24 @@ function dropBroadcast(): BroadcastChannel | null {
   if (dropChannel || typeof BroadcastChannel === "undefined") return dropChannel;
   try {
     dropChannel = new BroadcastChannel(`${DB_NAME}.dropped`);
-    dropChannel.onmessage = (event) => { if (Array.isArray(event.data)) for (const listener of droppedListeners) listener(event.data); };
+    dropChannel.onmessage = (event) => {
+      if (Array.isArray(event.data)) for (const listener of droppedListeners) listener(event.data);
+    };
     // Node (the tests) keeps a process alive for an open channel; a browser page does not care.
     (dropChannel as BroadcastChannel & { unref?: () => void }).unref?.();
-  } catch { dropChannel = null; }
+  } catch {
+    dropChannel = null;
+  }
   return dropChannel;
 }
 function announceDropped(ids: string[]) {
   if (!ids.length) return;
   for (const listener of droppedListeners) listener(ids);
-  try { dropBroadcast()?.postMessage(ids); } catch { /* other tabs learn on their next read */ }
+  try {
+    dropBroadcast()?.postMessage(ids);
+  } catch {
+    /* other tabs learn on their next read */
+  }
 }
 export function onRecordsDropped(listener: (ids: string[]) => void) {
   droppedListeners.add(listener);
@@ -325,12 +365,14 @@ export async function readRecord<T>(id: string, usable: (value: unknown) => valu
   // Reading pins this tab to the sign-in whose copy it paints; a later sign-in's records are not its to read.
   const mine = await tabGeneration().catch(() => null);
   if (!mine) return null;
-  const value = await storage().transact("readonly", async (store) => {
-    if (await store.get(GENERATION) !== mine) return null;
-    // Older than a sign-in lasts: never painted, even on an offline launch where no write evicts it.
-    const entry = (await readIndex(store))[id];
-    return entry && fresh(entry.savedAt) ? store.get(id) : null;
-  }).catch(() => null);
+  const value = await storage()
+    .transact("readonly", async (store) => {
+      if ((await store.get(GENERATION)) !== mine) return null;
+      // Older than a sign-in lasts: never painted, even on an offline launch where no write evicts it.
+      const entry = (await readIndex(store))[id];
+      return entry && fresh(entry.savedAt) ? store.get(id) : null;
+    })
+    .catch(() => null);
   return !stopped && usable(value) ? value : null;
 }
 
@@ -340,40 +382,53 @@ export async function readRecord<T>(id: string, usable: (value: unknown) => valu
  */
 export async function forgetRecords(ids: string[], { deleted = false }: { deleted?: boolean } = {}): Promise<string[]> {
   if (!ids.length) return [];
-  return serial(() => storage().transact("readwrite", async (store) => {
-    const index = await readIndex(store);
-    const now = Date.now();
-    // A deleted conversation or room takes what it owned (its pictures, a room's member copies, and theirs).
-    const going = new Set(ids);
-    if (deleted) {
-      for (let grew = true; grew;) {
-        grew = false;
-        for (const [key, entry] of Object.entries(index)) {
-          if (entry.owner && going.has(entry.owner) && !going.has(key)) { going.add(key); grew = true; }
+  return serial(() =>
+    storage().transact("readwrite", async (store) => {
+      const index = await readIndex(store);
+      const now = Date.now();
+      // A deleted conversation or room takes what it owned (its pictures, a room's member copies, and theirs).
+      const going = new Set(ids);
+      if (deleted) {
+        for (let grew = true; grew;) {
+          grew = false;
+          for (const [key, entry] of Object.entries(index)) {
+            if (entry.owner && going.has(entry.owner) && !going.has(key)) {
+              going.add(key);
+              grew = true;
+            }
+          }
         }
       }
-    }
-    for (const id of going) delete index[id];
-    if (deleted) {
-      for (const id of going) {
-        if (id.startsWith("asset:")) continue;
-        index[`gone:${id}`] = { savedAt: now, bytes: 0 };
-        await store.put(`gone:${id}`, now);
+      for (const id of going) delete index[id];
+      if (deleted) {
+        for (const id of going) {
+          if (id.startsWith("asset:")) continue;
+          index[`gone:${id}`] = { savedAt: now, bytes: 0 };
+          await store.put(`gone:${id}`, now);
+        }
       }
-    }
-    await store.put(INDEX, index);
-    for (const id of going) await store.remove(id);
-    return [...going];
-  })).then((gone) => { announceDropped(gone); return gone; }, () => [] as string[]);
+      await store.put(INDEX, index);
+      for (const id of going) await store.remove(id);
+      return [...going];
+    }),
+  ).then(
+    (gone) => {
+      announceDropped(gone);
+      return gone;
+    },
+    () => [] as string[],
+  );
 }
 
 /** Which of these records were deleted (in any tab), so a list fetched before the deletion can't name them. */
 export async function deletedRecords(ids: string[]): Promise<Set<string>> {
   const found = new Set<string>();
   if (!ids.length) return found;
-  await storage().transact("readonly", async (store) => {
-    for (const id of ids) if (await store.get(`gone:${id}`) !== undefined) found.add(id);
-  }).catch(() => {});
+  await storage()
+    .transact("readonly", async (store) => {
+      for (const id of ids) if ((await store.get(`gone:${id}`)) !== undefined) found.add(id);
+    })
+    .catch(() => {});
   return found;
 }
 
@@ -386,11 +441,15 @@ async function writeQuietly(id: string, value: unknown, knownBytes?: number, own
   return serial(() => writeRecord(id, value, knownBytes, owner)).catch(() => false);
 }
 
-const isView = (key: string) => (value: unknown): value is CachedView => {
-  if (!value || typeof value !== "object") return false;
-  const view = value as Partial<CachedView>;
-  return view.v === 1 && view.key === key && fresh(view.savedAt) && Array.isArray(view.items) && Array.isArray(view.runs);
-};
+const isView =
+  (key: string) =>
+  (value: unknown): value is CachedView => {
+    if (!value || typeof value !== "object") return false;
+    const view = value as Partial<CachedView>;
+    return (
+      view.v === 1 && view.key === key && fresh(view.savedAt) && Array.isArray(view.items) && Array.isArray(view.runs)
+    );
+  };
 
 /** The last copy of one conversation, or null when this device never painted it. */
 export async function readView(key: string): Promise<CachedView | null> {
@@ -400,8 +459,13 @@ export async function readView(key: string): Promise<CachedView | null> {
 /** `owner`: the room a member conversation belongs to, so deleting the room takes this copy too. */
 export async function writeView(view: CachedView, limit = VIEW_BYTES, owner?: string): Promise<void> {
   // Keep the newest rows when one conversation outgrows its budget: a cold start wants the tail, not the head.
-  const trimmed: CachedView = { ...view, requests: view.requests.slice(0, 40), subagents: view.subagents.slice(0, 200) };
-  while (bytesOf(trimmed) > limit && trimmed.items.length > 20) trimmed.items = trimmed.items.slice(Math.ceil(trimmed.items.length / 4));
+  const trimmed: CachedView = {
+    ...view,
+    requests: view.requests.slice(0, 40),
+    subagents: view.subagents.slice(0, 200),
+  };
+  while (bytesOf(trimmed) > limit && trimmed.items.length > 20)
+    trimmed.items = trimmed.items.slice(Math.ceil(trimmed.items.length / 4));
   if (bytesOf(trimmed) > limit) trimmed.runs = trimmed.runs.slice(-40);
   // A few rows too big to fit are not kept at all: an over-budget record would never be evicted fairly.
   if (bytesOf(trimmed) > limit) return;
@@ -423,7 +487,14 @@ export async function writeBoot(boot: Omit<CachedBoot, "v" | "savedAt">): Promis
 
 /** The sidebar's rooms, so it lists them before the gateway answers. */
 export async function readRooms(): Promise<RoomSummary[] | null> {
-  const cached = await readRecord("rooms", (value): value is CachedRooms => !!value && typeof value === "object" && (value as CachedRooms).v === 1 && Array.isArray((value as CachedRooms).rooms));
+  const cached = await readRecord(
+    "rooms",
+    (value): value is CachedRooms =>
+      !!value &&
+      typeof value === "object" &&
+      (value as CachedRooms).v === 1 &&
+      Array.isArray((value as CachedRooms).rooms),
+  );
   return cached?.rooms ?? null;
 }
 

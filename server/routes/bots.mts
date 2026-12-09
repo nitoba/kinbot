@@ -66,7 +66,7 @@ export function createBotRoutes({
   requireJson,
   maskValue = (value) => value,
 }: {
-  /** fork (#67): masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
+  /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
   maskValue?: <T>(value: T) => T;
   appDir: string;
   listBots: () => Promise<Bot[]>;
@@ -75,7 +75,9 @@ export function createBotRoutes({
   createBot: (input: any) => Promise<Bot>;
   selectMainBot: (slug: string) => Promise<Bot[]>;
   removeBot: (slug: string) => Promise<Bot[]>;
-  archivedBotIdentities: (trashDir: string) => Promise<Array<{ slug: string; workspaceRoot: string; [key: string]: any }>>;
+  archivedBotIdentities: (
+    trashDir: string,
+  ) => Promise<Array<{ slug: string; workspaceRoot: string; [key: string]: any }>>;
   adoptableProjects: () => Promise<unknown[]>;
   /** Projects on other online, directly paired machines (see remote-bots.mts); absent lists only this machine's. */
   remoteAdoptableProjects?: () => Promise<unknown[]>;
@@ -90,12 +92,27 @@ export function createBotRoutes({
   readMemoryFiles: (opts: { botDir: string; sharedFile: string; botPath?: string }) => Promise<Record<string, unknown>>;
   listMemoryNotes: (botDir: string) => Promise<string[]>;
   readMemoryNote: (botDir: string, name: string) => Promise<string | null>;
-  saveMemoryFile: (opts: { botDir: string; sharedFile: string; scope: "shared" | "bot"; text: unknown; expectedRevision: unknown; source?: "user" | "automated" }) => Promise<{ ok: boolean; code?: string; [key: string]: unknown }>;
+  saveMemoryFile: (opts: {
+    botDir: string;
+    sharedFile: string;
+    scope: "shared" | "bot";
+    text: unknown;
+    expectedRevision: unknown;
+    source?: "user" | "automated";
+  }) => Promise<{ ok: boolean; code?: string; [key: string]: unknown }>;
   memoryTidyPrompt: (bot: Bot) => string;
-  setMemoryTidy: (opts: { client: any; bot: Bot; frequency: MemoryTidyFrequency; modelSelection: unknown }) => Promise<{ task?: { id: string } | null }>;
+  setMemoryTidy: (opts: {
+    client: any;
+    bot: Bot;
+    frequency: MemoryTidyFrequency;
+    modelSelection: unknown;
+  }) => Promise<{ task?: { id: string } | null }>;
   loadInstructions: (bot: Bot) => Promise<{ revision: string; [key: string]: unknown }>;
   instructionsTarget: (bot: Bot) => InstructionsTarget;
-  saveInstructions: (target: InstructionsTarget, opts: { text: unknown; expectedRevision: unknown }) => Promise<{ ok: boolean; code?: string; [key: string]: unknown }>;
+  saveInstructions: (
+    target: InstructionsTarget,
+    opts: { text: unknown; expectedRevision: unknown },
+  ) => Promise<{ ok: boolean; code?: string; [key: string]: unknown }>;
   writeAgentsMd: (bot: Bot, settings: TemplateSettings) => Promise<void>;
   getSettings: () => Promise<TemplateSettings>;
   t3rpc: () => Promise<any>;
@@ -127,17 +144,26 @@ export function createBotRoutes({
   router.get("/api/memory", async ({ res, url }) => {
     const bot = await getBot(url.searchParams.get("slug") ?? "");
     if (!bot) return send(res, 404, { error: "Bot not found" });
-    const files = await readMemoryFiles({ botDir: bot.dataDir, sharedFile: path.join(appDir, "shared-memory.md"), botPath: bot.adopted ? ".bot/memory/MEMORY.md" : undefined });
+    const files = await readMemoryFiles({
+      botDir: bot.dataDir,
+      sharedFile: path.join(appDir, "shared-memory.md"),
+      botPath: bot.adopted ? ".bot/memory/MEMORY.md" : undefined,
+    });
     return send(res, 200, { ...maskValue(files), tidyPrompt: memoryTidyPrompt(bot) }, { "cache-control": "no-store" });
   });
 
   router.get(/^\/api\/bots\/([^/]+)\/memory\/notes(?:\/([^/]+))?$/u, async ({ res, match }) => {
     let slug: string, name: string | undefined;
-    try { slug = decodeURIComponent(match![1]); name = match![2] === undefined ? undefined : decodeURIComponent(match![2]); }
-    catch { return send(res, 400, { error: "Invalid path" }); }
+    try {
+      slug = decodeURIComponent(match![1]);
+      name = match![2] === undefined ? undefined : decodeURIComponent(match![2]);
+    } catch {
+      return send(res, 400, { error: "Invalid path" });
+    }
     const bot = await getBot(slug);
     if (!bot) return send(res, 404, { error: "Bot not found" });
-    if (name === undefined) return send(res, 200, { notes: await listMemoryNotes(bot.dataDir) }, { "cache-control": "no-store" });
+    if (name === undefined)
+      return send(res, 200, { notes: await listMemoryNotes(bot.dataDir) }, { "cache-control": "no-store" });
     const text = await readMemoryNote(bot.dataDir, name);
     if (text === null) return send(res, 404, { error: "Note not found" });
     return send(res, 200, { name, text: maskValue(text) }, { "cache-control": "no-store" });
@@ -149,11 +175,18 @@ export function createBotRoutes({
     const bot = await getBot(String(body?.slug ?? ""));
     if (!bot) return send(res, 404, { error: "Bot not found" });
     const frequency = body?.frequency;
-    if (frequency !== "off" && frequency !== "weekly" && frequency !== "nightly") return send(res, 400, { error: "frequency must be off, weekly or nightly" });
-    if (bot.environmentId !== "local") return send(res, 409, { error: "Memory tidy is only available for Bots on this machine." });
-    if (!bot.projectId || !bot.mainThreadId) return send(res, 409, { error: "This Bot needs a main conversation first." });
+    if (frequency !== "off" && frequency !== "weekly" && frequency !== "nightly")
+      return send(res, 400, { error: "frequency must be off, weekly or nightly" });
+    if (bot.environmentId !== "local")
+      return send(res, 409, { error: "Memory tidy is only available for Bots on this machine." });
+    if (!bot.projectId || !bot.mainThreadId)
+      return send(res, 409, { error: "This Bot needs a main conversation first." });
     const client = await withTimeout(t3rpc(), 10_000, "T3 timed out");
-    const projection = await withTimeout(client.call("orchestration.getThreadProjection", { threadId: bot.mainThreadId }), 15_000, "T3 timed out") as { thread?: { modelSelection?: unknown } } | null;
+    const projection = (await withTimeout(
+      client.call("orchestration.getThreadProjection", { threadId: bot.mainThreadId }),
+      15_000,
+      "T3 timed out",
+    )) as { thread?: { modelSelection?: unknown } } | null;
     const modelSelection = projection?.thread?.modelSelection ?? bot.model;
     if (!modelSelection) return send(res, 409, { error: "Pick a model for this Bot first." });
     const result = await setMemoryTidy({ client, bot, frequency: frequency as MemoryTidyFrequency, modelSelection });
@@ -178,7 +211,10 @@ export function createBotRoutes({
     await loadInstructions(bot);
     // An adopted Bot's text is copied into its managed files, which are written from the settings: read them before saving.
     const settings = bot.adopted ? await getSettings() : null;
-    const result = await saveInstructions(instructionsTarget(bot), { text: body?.text, expectedRevision: body?.expectedRevision });
+    const result = await saveInstructions(instructionsTarget(bot), {
+      text: body?.text,
+      expectedRevision: body?.expectedRevision,
+    });
     // Write the managed files now, not on the next watcher tick.
     if (result.ok && settings) await writeAgentsMd(bot, settings);
     return send(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, result, { "cache-control": "no-store" });
@@ -201,7 +237,12 @@ export function createBotRoutes({
   });
 
   router.get("/api/bot-identities", async ({ res }) => {
-    return send(res, 200, { bots: await archivedBotIdentities(path.join(appDir, "trash")) }, { "cache-control": "no-store" });
+    return send(
+      res,
+      200,
+      { bots: await archivedBotIdentities(path.join(appDir, "trash")) },
+      { "cache-control": "no-store" },
+    );
   });
 
   router.post("/api/bots", async ({ req, res }) => {
@@ -219,8 +260,13 @@ export function createBotRoutes({
       !remoteAdoptableProjects || only === "local" ? Promise.resolve([]) : remoteAdoptableProjects(),
     ]);
     if (local.status === "rejected" && (remote.status === "rejected" || remote.value.length === 0)) throw local.reason;
-    const all = [...(local.status === "fulfilled" ? local.value : []), ...(remote.status === "fulfilled" ? remote.value : [])];
-    const projects = only ? all.filter((project) => ((project as { environmentId?: string }).environmentId ?? "local") === only) : all;
+    const all = [
+      ...(local.status === "fulfilled" ? local.value : []),
+      ...(remote.status === "fulfilled" ? remote.value : []),
+    ];
+    const projects = only
+      ? all.filter((project) => ((project as { environmentId?: string }).environmentId ?? "local") === only)
+      : all;
     return send(res, 200, { projects }, { "cache-control": "no-store" });
   });
 
@@ -238,17 +284,26 @@ export function createBotRoutes({
     return send(res, 200, released, { "cache-control": "no-store" });
   });
 
-  router.get(/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\/([a-f0-9]{64})\.png$/, async ({ res, path: p, match }) => {
-    const candidates = [await getBot(match![1]), ...await archivedBotIdentities(path.join(appDir, "trash"))].filter((b): b is NonNullable<typeof b> => b?.slug === match![1]);
-    for (const bot of candidates) {
-      try {
-        return send(res, 200, await readAvatarImage(bot as Parameters<typeof readAvatarImage>[0], p), { "content-type": "image/png", "content-security-policy": "default-src 'none'", "cache-control": "private, max-age=31536000, immutable" });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  router.get(
+    /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\/([a-f0-9]{64})\.png$/,
+    async ({ res, path: p, match }) => {
+      const candidates = [await getBot(match![1]), ...(await archivedBotIdentities(path.join(appDir, "trash")))].filter(
+        (b): b is NonNullable<typeof b> => b?.slug === match![1],
+      );
+      for (const bot of candidates) {
+        try {
+          return send(res, 200, await readAvatarImage(bot as Parameters<typeof readAvatarImage>[0], p), {
+            "content-type": "image/png",
+            "content-security-policy": "default-src 'none'",
+            "cache-control": "private, max-age=31536000, immutable",
+          });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        }
       }
-    }
-    return send(res, 404, { error: "not found" });
-  });
+      return send(res, 404, { error: "not found" });
+    },
+  );
 
   router.get(/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\.png$/, async ({ res, match }) => {
     const bot = await getBot(match![1]);
@@ -268,7 +323,8 @@ export function createBotRoutes({
   router.put(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
     requireJson(req);
     const patch = await readBody(req, avatarBodyLimit);
-    if (patch && typeof patch === "object" && "codingWork" in patch) patch.codingWork = codingWorkPatch(patch.codingWork);
+    if (patch && typeof patch === "object" && "codingWork" in patch)
+      patch.codingWork = codingWorkPatch(patch.codingWork);
     const updated = await saveBot(match![1], patch);
     events.emit("bots", { action: "updated", slug: match![1] });
     return send(res, 200, updated);

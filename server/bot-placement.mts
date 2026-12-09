@@ -23,21 +23,36 @@ const MAX_ITEM_CHARS = 1_600;
 const MAX_TURNS = 24;
 
 /** Resolve where a Bot is currently active, preserving backwards compatibility with legacy `bot.json`. */
-export function activeEnvironmentOf(bot: Pick<Bot, "environmentId" | "activeEnvironmentId" | "homeEnvironmentId">, localId?: string | null): string {
-  const raw = typeof bot.activeEnvironmentId === "string" && bot.activeEnvironmentId
-    ? bot.activeEnvironmentId
-    : typeof bot.environmentId === "string" && bot.environmentId
-      ? bot.environmentId
-      : "local";
+export function activeEnvironmentOf(
+  bot: Pick<Bot, "environmentId" | "activeEnvironmentId" | "homeEnvironmentId">,
+  localId?: string | null,
+): string {
+  const raw =
+    typeof bot.activeEnvironmentId === "string" && bot.activeEnvironmentId
+      ? bot.activeEnvironmentId
+      : typeof bot.environmentId === "string" && bot.environmentId
+        ? bot.environmentId
+        : "local";
   return localId && raw === "local" ? localId : raw;
 }
 
 /** Resolve the Bot's active `{ environmentId, projectId, mainThreadId }` tuple. */
-export function activePlacementOf(bot: Bot, localId?: string | null): { environmentId: string; projectId: string | null; mainThreadId: string | null } {
+export function activePlacementOf(
+  bot: Bot,
+  localId?: string | null,
+): { environmentId: string; projectId: string | null; mainThreadId: string | null } {
   const envId = activeEnvironmentOf(bot, localId);
-  const placements = (bot.placements && typeof bot.placements === "object" ? bot.placements : null) as Record<string, BotPlacement> | null;
+  const placements = (bot.placements && typeof bot.placements === "object" ? bot.placements : null) as Record<
+    string,
+    BotPlacement
+  > | null;
   const active = placements?.[envId] ?? (envId === localId ? placements?.local : undefined);
-  if (active) return { environmentId: envId, projectId: active.projectId || bot.projectId, mainThreadId: active.mainThreadId || bot.mainThreadId };
+  if (active)
+    return {
+      environmentId: envId,
+      projectId: active.projectId || bot.projectId,
+      mainThreadId: active.mainThreadId || bot.mainThreadId,
+    };
   return { environmentId: envId, projectId: bot.projectId, mainThreadId: bot.mainThreadId };
 }
 
@@ -45,11 +60,12 @@ export function activePlacementOf(bot: Bot, localId?: string | null): { environm
 export function pickFailoverTarget(bot: Bot, machines: Machine[], localId?: string | null): Machine | null {
   if (bot.adopted || bot.policy === "pinned") return null;
   const activeEnv = activeEnvironmentOf(bot, localId);
-  const eligible = machines.filter((m) =>
-    m.status === "online"
-    && (m.route === "local" || m.route === "direct")
-    && m.environmentId !== activeEnv
-    && !(activeEnv === "local" && m.local),
+  const eligible = machines.filter(
+    (m) =>
+      m.status === "online" &&
+      (m.route === "local" || m.route === "direct") &&
+      m.environmentId !== activeEnv &&
+      !(activeEnv === "local" && m.local),
   );
   if (!eligible.length) return null;
   const preferred = Array.isArray(bot.fallbackOrder) ? (bot.fallbackOrder as string[]) : [];
@@ -62,14 +78,20 @@ export function pickFailoverTarget(bot: Bot, machines: Machine[], localId?: stri
 }
 
 /** Record a planned move (T3 native `ThreadHandoff`) into `bot.json` placement state. */
-export function recordMovePlacement(bot: Bot, move: {
-  sourceEnvironmentId: string;
-  targetEnvironmentId: string;
-  targetProjectId: string;
-  targetThreadId: string;
-  at: string;
-}): BotPatch {
-  const existing = ((bot.placements && typeof bot.placements === "object" ? bot.placements : {}) as Record<string, BotPlacement>);
+export function recordMovePlacement(
+  bot: Bot,
+  move: {
+    sourceEnvironmentId: string;
+    targetEnvironmentId: string;
+    targetProjectId: string;
+    targetThreadId: string;
+    at: string;
+  },
+): BotPatch {
+  const existing = (bot.placements && typeof bot.placements === "object" ? bot.placements : {}) as Record<
+    string,
+    BotPlacement
+  >;
   const nextPlacements: Record<string, BotPlacement> = { ...existing };
   if (bot.projectId && bot.mainThreadId) {
     nextPlacements[move.sourceEnvironmentId] = {
@@ -100,14 +122,20 @@ export function recordMovePlacement(bot: Bot, move: {
 }
 
 /** Record an unplanned failover (original host offline) with a bumped epoch for later reconciliation. */
-export function recordFailoverPlacement(bot: Bot, failover: {
-  previousEnvironmentId: string;
-  targetEnvironmentId: string;
-  targetProjectId: string;
-  targetThreadId: string;
-  at: string;
-}): BotPatch {
-  const existing = ((bot.placements && typeof bot.placements === "object" ? bot.placements : {}) as Record<string, BotPlacement>);
+export function recordFailoverPlacement(
+  bot: Bot,
+  failover: {
+    previousEnvironmentId: string;
+    targetEnvironmentId: string;
+    targetProjectId: string;
+    targetThreadId: string;
+    at: string;
+  },
+): BotPatch {
+  const existing = (bot.placements && typeof bot.placements === "object" ? bot.placements : {}) as Record<
+    string,
+    BotPlacement
+  >;
   const nextPlacements: Record<string, BotPlacement> = { ...existing };
   if (bot.projectId && bot.mainThreadId) {
     nextPlacements[failover.previousEnvironmentId] = {
@@ -128,7 +156,8 @@ export function recordFailoverPlacement(bot: Bot, failover: {
   const epoch = (typeof bot.placementEpoch === "number" ? bot.placementEpoch : 0) + 1;
   return {
     policy: bot.policy ?? "portable",
-    homeEnvironmentId: typeof bot.homeEnvironmentId === "string" ? bot.homeEnvironmentId : failover.previousEnvironmentId,
+    homeEnvironmentId:
+      typeof bot.homeEnvironmentId === "string" ? bot.homeEnvironmentId : failover.previousEnvironmentId,
     activeEnvironmentId: failover.targetEnvironmentId,
     projectId: failover.targetProjectId,
     mainThreadId: failover.targetThreadId,
@@ -142,7 +171,11 @@ export function recordFailoverPlacement(bot: Bot, failover: {
  * Build a compact, portable conversation snapshot from a T3 thread projection (same budgeted
  * approach as T3's `portable-handoffs.md`) so any replica node can wake this Bot if its home dies.
  */
-export function buildContextSnapshot(botName: string, projection: T3ThreadProjection | null | undefined, at = new Date().toISOString()): string {
+export function buildContextSnapshot(
+  botName: string,
+  projection: T3ThreadProjection | null | undefined,
+  at = new Date().toISOString(),
+): string {
   const rawItems = Array.isArray(projection?.turnItems) ? projection.turnItems : [];
   const rawMessages = Array.isArray(projection?.messages) ? projection.messages : [];
   type Entry = { role: "user" | "assistant"; text: string; at?: string };
@@ -156,7 +189,12 @@ export function buildContextSnapshot(botName: string, projection: T3ThreadProjec
     entries.push({
       role: type === "user_message" ? "user" : "assistant",
       text: text.length > MAX_ITEM_CHARS ? text.slice(0, MAX_ITEM_CHARS - 1) + "…" : text,
-      at: typeof item.updatedAt === "string" ? item.updatedAt : typeof item.startedAt === "string" ? item.startedAt : undefined,
+      at:
+        typeof item.updatedAt === "string"
+          ? item.updatedAt
+          : typeof item.startedAt === "string"
+            ? item.startedAt
+            : undefined,
     });
   }
   if (!entries.length) {
@@ -202,12 +240,20 @@ export async function writeContextSnapshot(botDir: string, content: string): Pro
 }
 
 export async function readContextSnapshot(botDir: string): Promise<string | null> {
-  try { return await readFile(path.join(botDir, CONTEXT_SNAPSHOT_FILE), "utf8"); }
-  catch { return null; }
+  try {
+    return await readFile(path.join(botDir, CONTEXT_SNAPSHOT_FILE), "utf8");
+  } catch {
+    return null;
+  }
 }
 
 /** Build the portable continuation prompt used to wake a Bot on a failover machine. */
-export function buildFailoverPrompt(bot: Bot, previousLabel: string, snapshot: string | null, userMessage?: string): string {
+export function buildFailoverPrompt(
+  bot: Bot,
+  previousLabel: string,
+  snapshot: string | null,
+  userMessage?: string,
+): string {
   const parts = [
     `[Kinbot Failover] Your previous host (${previousLabel}) is currently offline, so you are continuing this conversation here.`,
     `Your workspace files, AGENTS.md, standing instructions, and memory/MEMORY.md are synced locally.`,

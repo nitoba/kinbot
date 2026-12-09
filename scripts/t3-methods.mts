@@ -6,16 +6,39 @@
  * in its app.asar. A method that isn't here doesn't exist there (`orchestration.getShellSnapshot` is an internal service call, not an
  * RPC), so the fakes refuse it as T3 would.
  */
-export const REAL_ORCHESTRATION_METHODS: ReadonlySet<string> = new Set([
-  'dispatchCommand', 'forceStopThread', 'getArchivedShellSnapshot', 'getFullThreadDiff', 'getNativeChildWork', 'getOlderSettledThreads',
-  'getThreadFamily', 'getThreadLinkMetadata', 'getThreadProjection', 'getThreadTitles', 'getTurnDiff', 'getTurnItem', 'getWorkflowScript',
-  'getWorktreeThreadIds', 'launchThread', 'searchThread', 'searchThreadStream', 'searchThreads', 'stopWorkflow', 'subscribeCommandOutput',
-  'subscribePromptSuggestion', 'subscribeShell', 'subscribeThread',
-].map((name) => `orchestration.${name}`));
+export const REAL_ORCHESTRATION_METHODS: ReadonlySet<string> = new Set(
+  [
+    "dispatchCommand",
+    "forceStopThread",
+    "getArchivedShellSnapshot",
+    "getFullThreadDiff",
+    "getNativeChildWork",
+    "getOlderSettledThreads",
+    "getThreadFamily",
+    "getThreadLinkMetadata",
+    "getThreadProjection",
+    "getThreadTitles",
+    "getTurnDiff",
+    "getTurnItem",
+    "getWorkflowScript",
+    "getWorktreeThreadIds",
+    "launchThread",
+    "searchThread",
+    "searchThreadStream",
+    "searchThreads",
+    "stopWorkflow",
+    "subscribeCommandOutput",
+    "subscribePromptSuggestion",
+    "subscribeShell",
+    "subscribeThread",
+  ].map((name) => `orchestration.${name}`),
+);
 
 /** Why T3 would refuse `tag`, or null when it is a method T3 has (only `orchestration.*` is checked). */
 export function unknownT3Method(tag: unknown): string | null {
-  return typeof tag === 'string' && tag.startsWith('orchestration.') && !REAL_ORCHESTRATION_METHODS.has(tag) ? `Unknown RPC method: ${tag}` : null;
+  return typeof tag === "string" && tag.startsWith("orchestration.") && !REAL_ORCHESTRATION_METHODS.has(tag)
+    ? `Unknown RPC method: ${tag}`
+    : null;
 }
 
 /**
@@ -25,13 +48,13 @@ export function unknownT3Method(tag: unknown): string | null {
  */
 export function realT3<T extends object>(fake: T, tagAt = 0): T {
   const target = fake as Record<string, unknown>;
-  for (const key of ['call', 'stream'] as const) {
+  for (const key of ["call", "stream"] as const) {
     const inner = target[key];
-    if (typeof inner !== 'function') continue;
+    if (typeof inner !== "function") continue;
     target[key] = function (this: unknown, ...args: unknown[]) {
       const refusal = unknownT3Method(args[tagAt]);
       if (refusal) {
-        if (key === 'call') return Promise.reject(new Error(refusal));
+        if (key === "call") return Promise.reject(new Error(refusal));
         throw new Error(refusal);
       }
       return inner.apply(this, args);

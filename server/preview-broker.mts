@@ -6,7 +6,11 @@ import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 /** A browser tab as T3's preview.list reports it; only the fields used here. */
 type PreviewSession = { runtime?: string; tabId: string; navStatus?: { url?: string; title?: string } };
 
-export function createPreviewBroker({ environmentForThread, environmentPool, resolveEnvironment }: {
+export function createPreviewBroker({
+  environmentForThread,
+  environmentPool,
+  resolveEnvironment,
+}: {
   environmentForThread: (threadId: string) => Promise<string | null>;
   environmentPool: Pick<EnvironmentPool, "call">;
   resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
@@ -19,7 +23,9 @@ export function createPreviewBroker({ environmentForThread, environmentPool, res
     } catch {
       throw new Error("Couldn't reach your browser on T3 right now. Try again in a moment.");
     }
-    return (r?.sessions ?? []).filter((s: PreviewSession) => s.runtime === "server").map((s: PreviewSession) => ({ tabId: s.tabId, url: s.navStatus?.url ?? "", title: s.navStatus?.title ?? "" }));
+    return (r?.sessions ?? [])
+      .filter((s: PreviewSession) => s.runtime === "server")
+      .map((s: PreviewSession) => ({ tabId: s.tabId, url: s.navStatus?.url ?? "", title: s.navStatus?.title ?? "" }));
   }
 
   /**
@@ -32,8 +38,19 @@ export function createPreviewBroker({ environmentForThread, environmentPool, res
     const envTarget = await resolveEnvironment(envId && envId !== "local" ? envId : null);
     return new Promise<void>((resolve, reject) => {
       const target = new URL(envTarget.baseUrl.replace(/^http/, "ws") + "/api/preview-stream/ws");
-      for (const [k, v] of Object.entries({ threadId, tabId, interactive: "true", maxWidth: "320", maxHeight: "240", quality: "10" })) target.searchParams.set(k, v);
-      const ws = new WebSocket(target, { headers: { authorization: `Bearer ${envTarget.token}` }, maxPayload: MAX_WS_PAYLOAD });
+      for (const [k, v] of Object.entries({
+        threadId,
+        tabId,
+        interactive: "true",
+        maxWidth: "320",
+        maxHeight: "240",
+        quality: "10",
+      }))
+        target.searchParams.set(k, v);
+      const ws = new WebSocket(target, {
+        headers: { authorization: `Bearer ${envTarget.token}` },
+        maxPayload: MAX_WS_PAYLOAD,
+      });
       let stage = "connecting"; // → taking → typing → releasing
       let settled = false;
       const timers: ReturnType<typeof setTimeout>[] = [];
@@ -41,10 +58,24 @@ export function createPreviewBroker({ environmentForThread, environmentPool, res
         if (settled) return;
         settled = true;
         for (const t of timers) clearTimeout(t);
-        try { ws.close(); } catch {}
+        try {
+          ws.close();
+        } catch {}
         err ? reject(err) : resolve();
       };
-      timers.push(setTimeout(() => finish(new Error(stage === "typing" ? "The browser didn't confirm the input. Take a fresh snapshot to check the field." : "The browser didn't respond in time.")), 15000));
+      timers.push(
+        setTimeout(
+          () =>
+            finish(
+              new Error(
+                stage === "typing"
+                  ? "The browser didn't confirm the input. Take a fresh snapshot to check the field."
+                  : "The browser didn't respond in time.",
+              ),
+            ),
+          15000,
+        ),
+      );
       const sendJson = (m: Record<string, unknown>) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
       ws.on("open", () => {
         stage = "taking";
@@ -53,9 +84,16 @@ export function createPreviewBroker({ environmentForThread, environmentPool, res
       ws.on("message", (data, isBinary) => {
         if (isBinary) return sendJson({ type: "ack" }); // frames are paced by acks
         let msg;
-        try { msg = JSON.parse(data.toString()); } catch { return; }
+        try {
+          msg = JSON.parse(data.toString());
+        } catch {
+          return;
+        }
         if (msg.type === "control") {
-          if (msg.canOperate === false) return finish(new Error("The gateway's T3 token can't operate the browser (it needs the preview:operate scope)."));
+          if (msg.canOperate === false)
+            return finish(
+              new Error("The gateway's T3 token can't operate the browser (it needs the preview:operate scope)."),
+            );
           if (stage === "taking" && msg.controller === "you") {
             stage = "typing";
             sendJson({ type: "text", text });
@@ -72,11 +110,25 @@ export function createPreviewBroker({ environmentForThread, environmentPool, res
           timers.push(setTimeout(() => finish(), 1000));
         }
       });
-      ws.on("unexpected-response", (_r, res) => finish(new Error(res.statusCode === 404 ? "That browser tab isn't open." : `The browser stream refused the connection (${res.statusCode}).`)));
+      ws.on("unexpected-response", (_r, res) =>
+        finish(
+          new Error(
+            res.statusCode === 404
+              ? "That browser tab isn't open."
+              : `The browser stream refused the connection (${res.statusCode}).`,
+          ),
+        ),
+      );
       ws.on("error", () => finish(new Error("Couldn't connect to the browser.")));
       ws.on("close", (code) => {
         if (stage === "releasing") return finish();
-        finish(new Error(code === 4404 ? "That browser tab was closed." : "The browser closed the connection before the text was typed."));
+        finish(
+          new Error(
+            code === 4404
+              ? "That browser tab was closed."
+              : "The browser closed the connection before the text was typed.",
+          ),
+        );
       });
     });
   }

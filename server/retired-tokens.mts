@@ -4,7 +4,7 @@
 // key), with the bot it belonged to, in the keys' folder. A bot's name is shown in Settings › Isolation until it restarts.
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { replaceFile } from "./fork-safe-write.mts";
+import { replaceFile } from "./safe-write.mts";
 
 type Entry = { hash: string; slug: string | null; at: string };
 

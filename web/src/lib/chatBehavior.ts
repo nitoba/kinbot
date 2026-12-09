@@ -60,7 +60,10 @@ export function splitBubbles(text: string): string[] {
   // Block Markdown must reach its parser intact, including unfinished streamed
   // blocks. Keep the original bytes rather than splitting at internal blank lines.
   if (text.length > 900 || /```|~~~|\$\$|\\\[|\n\|/.test(text)) return [text];
-  const parts = text.split(/\n{2,}/).map((s) => s.trim()).filter(Boolean);
+  const parts = text
+    .split(/\n{2,}/)
+    .map((s) => s.trim())
+    .filter(Boolean);
   // Keep lists attached to the sentence that introduces them.
   const out: string[] = [];
   for (const p of parts) {
@@ -83,7 +86,11 @@ const LIST_ITEM = /^([ \t]*)(?:([-*+])|(\d{1,9})([.)]))[ \t]+(?:\[[ xX]\](?:[ \t
  * Returns the range to replace and its new text, or null when the line is not a list item.
  * The text stays plain Markdown, so what you type is what is sent.
  */
-export function listNewline(value: string, start: number, end = start): { from: number; to: number; insert: string } | null {
+export function listNewline(
+  value: string,
+  start: number,
+  end = start,
+): { from: number; to: number; insert: string } | null {
   if (start !== end) return null;
   const lineStart = value.lastIndexOf("\n", start - 1) + 1;
   const newline = value.indexOf("\n", start);
@@ -103,9 +110,15 @@ export function listNewline(value: string, start: number, end = start): { from: 
  * Replace part of the composer's text as if typed: insertText keeps the browser's undo history,
  * leaves the caret after the new text and fires onChange. Falls back where it is missing.
  */
-export function replaceText(el: HTMLTextAreaElement, edit: { from: number; to: number; insert: string }, setText: (value: string) => void) {
+export function replaceText(
+  el: HTMLTextAreaElement,
+  edit: { from: number; to: number; insert: string },
+  setText: (value: string) => void,
+) {
   el.setSelectionRange(edit.from, edit.to);
-  const done = edit.insert ? document.execCommand?.("insertText", false, edit.insert) : document.execCommand?.("delete");
+  const done = edit.insert
+    ? document.execCommand?.("insertText", false, edit.insert)
+    : document.execCommand?.("delete");
   if (done) return;
   el.setRangeText(edit.insert, edit.from, edit.to, "end");
   setText(el.value);

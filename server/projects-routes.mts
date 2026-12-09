@@ -10,7 +10,11 @@ import type { ProjectStore, ProjectsError } from "./projects.mts";
 const HEARTBEAT_MS = 25_000;
 
 /** What the routes read from a request (an http.IncomingMessage, or a test double). */
-export type ProjectsRequest = { method?: string; headers: IncomingHttpHeaders; on(event: "close", listener: () => void): unknown };
+export type ProjectsRequest = {
+  method?: string;
+  headers: IncomingHttpHeaders;
+  on(event: "close", listener: () => void): unknown;
+};
 /** What the live stream writes to (an http.ServerResponse, or a test double). */
 export type ProjectsResponse = {
   writeHead(status: number, headers?: OutgoingHttpHeaders): unknown;
@@ -24,8 +28,14 @@ export function sameOrigin(req: { headers: IncomingHttpHeaders }): boolean {
   const origin = req.headers.origin;
   if (!origin) return req.headers["sec-fetch-site"] ? req.headers["sec-fetch-site"] === "same-origin" : true;
   let host: string;
-  try { host = new URL(origin).host; } catch { return false; }
-  const forwarded = String(req.headers["x-forwarded-host"] ?? "").split(",")[0].trim();
+  try {
+    host = new URL(origin).host;
+  } catch {
+    return false;
+  }
+  const forwarded = String(req.headers["x-forwarded-host"] ?? "")
+    .split(",")[0]
+    .trim();
   return host === req.headers.host || (forwarded !== "" && host === forwarded);
 }
 
@@ -33,7 +43,16 @@ export function sameOrigin(req: { headers: IncomingHttpHeaders }): boolean {
  * `checkOrigin` lets the gateway use its own origin policy when it has one.
  * `enabled` is the Settings → Beta switch: while it's off every /api/projects route answers 404.
  */
-export function createProjectRoutes<Req extends ProjectsRequest, Res extends ProjectsResponse>({ projects, send, readBody, requireJson, heartbeatMs = HEARTBEAT_MS, log = () => {}, checkOrigin = sameOrigin, enabled = async () => true }: {
+export function createProjectRoutes<Req extends ProjectsRequest, Res extends ProjectsResponse>({
+  projects,
+  send,
+  readBody,
+  requireJson,
+  heartbeatMs = HEARTBEAT_MS,
+  log = () => {},
+  checkOrigin = sameOrigin,
+  enabled = async () => true,
+}: {
   projects: ProjectStore;
   send: (res: Res, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: Req, limit?: number) => Promise<unknown>;
@@ -64,18 +83,31 @@ export function createProjectRoutes<Req extends ProjectsRequest, Res extends Pro
     streams.add(res);
     const beat = setInterval(() => res.write(`: keep-alive\n\n`), heartbeatMs);
     beat.unref?.();
-    const close = () => { clearInterval(beat); streams.delete(res); closers.delete(res); };
+    const close = () => {
+      clearInterval(beat);
+      streams.delete(res);
+      closers.delete(res);
+    };
     req.on("close", close);
     res.on("error", close);
-    closers.set(res, () => { close(); res.end(); });
+    closers.set(res, () => {
+      close();
+      res.end();
+    });
     // Tell the page which version it's now following, so it can tell whether it missed anything.
-    void projects.snapshot().then((snap) => res.write(`event: hello\ndata: ${JSON.stringify({ version: snap.version })}\n\n`)).catch(() => {});
+    void projects
+      .snapshot()
+      .then((snap) => res.write(`event: hello\ndata: ${JSON.stringify({ version: snap.version })}\n\n`))
+      .catch(() => {});
   }
 
   async function handle(req: Req, res: Res, url: URL): Promise<boolean> {
     const p = url.pathname;
     if (p !== "/api/projects" && !p.startsWith("/api/projects/")) return false;
-    if (!(await enabled())) { send(res, 404, { error: "not found" }); return true; }
+    if (!(await enabled())) {
+      send(res, 404, { error: "not found" });
+      return true;
+    }
     if (p === "/api/projects" && req.method === "GET") {
       send(res, 200, await projects.snapshot(), { "cache-control": "no-store" });
       return true;
@@ -85,7 +117,10 @@ export function createProjectRoutes<Req extends ProjectsRequest, Res extends Pro
       return true;
     }
     if ((p === "/api/projects/items" || p === "/api/projects/delete") && req.method === "POST") {
-      if (!checkOrigin(req)) { send(res, 403, { error: "This change didn't come from the app." }); return true; }
+      if (!checkOrigin(req)) {
+        send(res, 403, { error: "This change didn't come from the app." });
+        return true;
+      }
       requireJson(req);
       // The page's JSON; save() and remove() check what is in it.
       const body = (await readBody(req, 4 << 20)) as { items?: unknown; ids?: unknown } | null | undefined;
@@ -99,7 +134,10 @@ export function createProjectRoutes<Req extends ProjectsRequest, Res extends Pro
           send(res, 200, result, { "cache-control": "no-store" });
         }
       } catch (error) {
-        if ((error as ProjectsError).expose) { send(res, (error as ProjectsError).status ?? 400, { error: (error as ProjectsError).message }); return true; }
+        if ((error as ProjectsError).expose) {
+          send(res, (error as ProjectsError).status ?? 400, { error: (error as ProjectsError).message });
+          return true;
+        }
         throw error;
       }
       return true;

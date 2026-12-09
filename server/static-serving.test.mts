@@ -35,25 +35,56 @@ async function startGateway(t3Url = "http://127.0.0.1:1") {
   await writeFile(path.join(root, "dist/assets/tiny.js"), tiny);
   await writeFile(path.join(root, "dist/assets/logo.png"), png);
   await writeFile(path.join(root, "dist/media/clip.mp4"), mp4);
-  const port = await freePort(), tailnet = await freePort();
+  const port = await freePort(),
+    tailnet = await freePort();
   const child = spawn(process.execPath, [fileURLToPath(new URL("./gateway.mts", import.meta.url))], {
     env: {
-      PATH: process.env.PATH, HOME: root, CODEX_HOME: path.join(root, "codex"), HOST: "127.0.0.1", PORT: String(port),
-      BOTS_ROOT: path.join(root, "bots"), STATIC_DIR: path.join(root, "dist"), T3_URL: t3Url, T3_TOKEN: "fixture-only",
-      BOT_MCP_TOKEN: "fixture-only", BOT_PASSWORD: "", VAULT_FILE: path.join(root, "vault.enc"), VAULT_KEY_FILE: path.join(root, "vault-key"),
-      CF_ACCESS_TEAM_DOMAIN: "fixture.invalid", CF_ACCESS_AUD: "fixture", CF_ACCESS_EMAILS: "me@example.com",
-      TAILNET_PORT: String(tailnet), TAILNET_USERS: "me@example.com",
-    }, stdio: ["ignore", "pipe", "ignore"],
+      PATH: process.env.PATH,
+      HOME: root,
+      CODEX_HOME: path.join(root, "codex"),
+      HOST: "127.0.0.1",
+      PORT: String(port),
+      BOTS_ROOT: path.join(root, "bots"),
+      STATIC_DIR: path.join(root, "dist"),
+      T3_URL: t3Url,
+      T3_TOKEN: "fixture-only",
+      BOT_MCP_TOKEN: "fixture-only",
+      BOT_PASSWORD: "",
+      VAULT_FILE: path.join(root, "vault.enc"),
+      VAULT_KEY_FILE: path.join(root, "vault-key"),
+      CF_ACCESS_TEAM_DOMAIN: "fixture.invalid",
+      CF_ACCESS_AUD: "fixture",
+      CF_ACCESS_EMAILS: "me@example.com",
+      TAILNET_PORT: String(tailnet),
+      TAILNET_USERS: "me@example.com",
+    },
+    stdio: ["ignore", "pipe", "ignore"],
   });
   await new Promise<void>((resolve, reject) => {
     const timeout = setTimeout(() => reject(new Error("fixture gateway did not start")), 8000);
     let seen = "";
-    child.stdout.on("data", (data) => { seen += data; if (seen.includes("bot gateway on") && seen.includes("tailnet listener")) { clearTimeout(timeout); resolve(); } });
+    child.stdout.on("data", (data) => {
+      seen += data;
+      if (seen.includes("bot gateway on") && seen.includes("tailnet listener")) {
+        clearTimeout(timeout);
+        resolve();
+      }
+    });
     child.once("exit", (code) => reject(new Error(`gateway exited ${code}`)));
   });
   return {
-    port, tailnet, bundle, tiny, png, mp4,
-    stop: async () => { child.removeAllListeners("exit"); child.kill(); await once(child, "exit").catch(() => {}); await rm(root, { recursive: true, force: true }); },
+    port,
+    tailnet,
+    bundle,
+    tiny,
+    png,
+    mp4,
+    stop: async () => {
+      child.removeAllListeners("exit");
+      child.kill();
+      await once(child, "exit").catch(() => {});
+      await rm(root, { recursive: true, force: true });
+    },
   };
 }
 
@@ -70,7 +101,9 @@ const request = (port: number, urlPath: string, headers: Record<string, string> 
 
 describe("static responses are compressed for clients that ask", () => {
   let gateway: Awaited<ReturnType<typeof startGateway>>;
-  before(async () => { gateway = await startGateway(); });
+  before(async () => {
+    gateway = await startGateway();
+  });
   after(() => gateway.stop());
 
   test("brotli wins when the client accepts it, and the body still decodes byte for byte", async () => {
@@ -121,7 +154,10 @@ describe("static responses are compressed for clients that ask", () => {
   });
 
   test("range requests stay uncompressed and byte-exact", async () => {
-    const res = await request(gateway.port, "/media/clip.mp4", { "accept-encoding": "br, gzip", range: "bytes=100-199" });
+    const res = await request(gateway.port, "/media/clip.mp4", {
+      "accept-encoding": "br, gzip",
+      range: "bytes=100-199",
+    });
     assert.equal(res.status, 206);
     assert.equal(res.headers["content-encoding"], undefined);
     assert.equal(res.body.length, 100);
@@ -129,7 +165,10 @@ describe("static responses are compressed for clients that ask", () => {
   });
 
   test("If-Range cannot match without a validator and non-video ranges get a full response", async () => {
-    const video = await request(gateway.port, "/media/clip.mp4", { range: "bytes=100-199", "if-range": '"other-build"' });
+    const video = await request(gateway.port, "/media/clip.mp4", {
+      range: "bytes=100-199",
+      "if-range": '"other-build"',
+    });
     assert.equal(video.status, 200);
     assert.equal(video.headers.etag, undefined);
     assert.deepEqual(video.body, gateway.mp4);
@@ -158,10 +197,14 @@ describe("static responses are compressed for clients that ask", () => {
 });
 
 describe("chat data from T3 is compressed on its way to the browser", () => {
-  const history = JSON.stringify(Array.from({ length: 2000 }, (_, i) => ({ id: `item-${i}`, text: "Generic message" })));
+  const history = JSON.stringify(
+    Array.from({ length: 2000 }, (_, i) => ({ id: `item-${i}`, text: "Generic message" })),
+  );
   const t3 = http.createServer((req, res) => {
     const events = req.url!.endsWith("/events");
-    res.writeHead(200, { "content-type": events ? "text/event-stream" : "application/json", vary: "Origin" }).end(history);
+    res
+      .writeHead(200, { "content-type": events ? "text/event-stream" : "application/json", vary: "Origin" })
+      .end(history);
   });
   const me = { "tailscale-user-login": "me@example.com" };
   let gateway: Awaited<ReturnType<typeof startGateway>>;
@@ -171,28 +214,44 @@ describe("chat data from T3 is compressed on its way to the browser", () => {
     await once(t3, "listening");
     gateway = await startGateway(`http://127.0.0.1:${(t3.address() as net.AddressInfo).port}`);
   });
-  after(async () => { await gateway.stop(); t3.closeAllConnections(); t3.close(); });
+  after(async () => {
+    await gateway.stop();
+    t3.closeAllConnections();
+    t3.close();
+  });
 
   test("a page of history is compressed, and event streams and files pass through", async () => {
-    const page = await request(gateway.tailnet, "/t3/api/orchestration/threads/sample/history", { ...me, "accept-encoding": "gzip, br" });
+    const page = await request(gateway.tailnet, "/t3/api/orchestration/threads/sample/history", {
+      ...me,
+      "accept-encoding": "gzip, br",
+    });
     assert.equal(page.headers["content-encoding"], "br");
     assert.equal(page.headers.vary, "Origin, Accept-Encoding");
     assert.equal(brotliDecompressSync(page.body).toString(), history);
-    const events = await request(gateway.tailnet, "/t3/api/orchestration/threads/sample/events", { ...me, "accept-encoding": "br" });
+    const events = await request(gateway.tailnet, "/t3/api/orchestration/threads/sample/events", {
+      ...me,
+      "accept-encoding": "br",
+    });
     assert.equal(events.headers["content-encoding"], undefined);
     assert.equal(events.body.toString(), history);
-    const file = await request(gateway.tailnet, "/t3/api/assets/report.json", { ...me, "accept-encoding": "br" }, "HEAD");
+    const file = await request(
+      gateway.tailnet,
+      "/t3/api/assets/report.json",
+      { ...me, "accept-encoding": "br" },
+      "HEAD",
+    );
     assert.equal(file.headers["content-length"], undefined, "a file card would show this length as the file's size");
   });
 
   test("a chat opens over a compressed WebSocket", async () => {
     const client = new WebSocket(`ws://127.0.0.1:${gateway.tailnet}/t3/ws`, { headers: me });
     await once(client, "open");
-    const socket = (client as unknown as { _socket: net.Socket })._socket, start = socket.bytesRead;
+    const socket = (client as unknown as { _socket: net.Socket })._socket,
+      start = socket.bytesRead;
     client.send("open");
     const [data] = await once(client, "message");
     assert.equal(String(data), history);
-    // fork: Bun's WebSocket client has no socket to count bytes on; there the negotiated extension is the proof.
+    // Bun's WebSocket client has no socket to count bytes on; there the negotiated extension is the proof.
     if (typeof socket?.bytesRead === "number") assert.ok(socket.bytesRead - start < history.length / 7);
     else assert.match(client.extensions, /permessage-deflate/);
     client.close();

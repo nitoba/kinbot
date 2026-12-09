@@ -16,10 +16,13 @@ const workspacePath = fileURLToPath(new URL("../src/components/WorkspaceResource
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
-  plugins: [{
-    name: "mobile-chat-test",
-    resolveId: (id) => id.endsWith("virtual:mobile-chat-test") ? "\0mobile-chat-test" : undefined,
-    load: (id) => id === "\0mobile-chat-test" ? `
+  plugins: [
+    {
+      name: "mobile-chat-test",
+      resolveId: (id) => (id.endsWith("virtual:mobile-chat-test") ? "\0mobile-chat-test" : undefined),
+      load: (id) =>
+        id === "\0mobile-chat-test"
+          ? `
       export { ChatComposer as Composer } from ${JSON.stringify(chatComposerPath)};
       export { BotBubble, AttachmentList } from ${JSON.stringify(chatPath)};
       export { ComposerActions } from ${JSON.stringify(composerPath)};
@@ -28,12 +31,13 @@ const bundle = await buildOnce({
       export { WorkspaceFileContext } from ${JSON.stringify(workspacePath)};
       export { createElement } from "react";
       export { renderToStaticMarkup } from "react-dom/server";
-    ` : undefined,
-    // Exercise the real components without making their implementation public app APIs.
-    transform: (code, id) => isModule(id, chatPath)
-      ? { code: code + "\nexport { AttachmentList };", map: null }
-      : undefined,
-  }],
+    `
+          : undefined,
+      // Exercise the real components without making their implementation public app APIs.
+      transform: (code, id) =>
+        isModule(id, chatPath) ? { code: code + "\nexport { AttachmentList };", map: null } : undefined,
+    },
+  ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:mobile-chat-test", write: false },
 });
@@ -55,16 +59,31 @@ try {
   await rm(temporary, { recursive: true, force: true });
 }
 const {
-  composerFocusBehavior, MOBILE_CHAT_QUERY, splitBubbles, takeAttachmentFiles,
-  Composer, ComposerActions, BotBubble, AttachmentList, useApp, WorkspaceFileContext,
-  createElement: h, renderToStaticMarkup: render,
+  composerFocusBehavior,
+  MOBILE_CHAT_QUERY,
+  splitBubbles,
+  takeAttachmentFiles,
+  Composer,
+  ComposerActions,
+  BotBubble,
+  AttachmentList,
+  useApp,
+  WorkspaceFileContext,
+  createElement: h,
+  renderToStaticMarkup: render,
 } = loaded;
 
 function textarea(readOnly) {
   return {
-    readOnly, focusCalls: 0, blurCalls: 0,
-    focus() { this.focusCalls++; },
-    blur() { this.blurCalls++; },
+    readOnly,
+    focusCalls: 0,
+    blurCalls: 0,
+    focus() {
+      this.focusCalls++;
+    },
+    blur() {
+      this.blurCalls++;
+    },
   };
 }
 
@@ -136,7 +155,12 @@ test("the real composer renders mobile tap protection while retaining each threa
   drafts.set("bot.draft.example", "A saved main draft");
   drafts.set("bot.draft.child", "A saved child draft");
   const queries = [];
-  globalThis.window = { matchMedia: (query) => { queries.push(query); return { matches: true } as MediaQueryList; } } as Partial<BrowserWindow> as BrowserWindow;
+  globalThis.window = {
+    matchMedia: (query) => {
+      queries.push(query);
+      return { matches: true } as MediaQueryList;
+    },
+  } as Partial<BrowserWindow> as BrowserWindow;
   const main = render(h(Composer, { bot, threadId: "main", working: false }));
   const child = render(h(Composer, { bot, threadId: "child", working: true }));
   assert.match(main, /<textarea[^>]*readOnly=""[^>]*>A saved main draft<\/textarea>/);
@@ -145,7 +169,9 @@ test("the real composer renders mobile tap protection while retaining each threa
   assert.ok(queries.every((query) => query === MOBILE_CHAT_QUERY));
   assert.match(MOBILE_CHAT_QUERY, /max-width: 760px/);
   assert.match(MOBILE_CHAT_QUERY, /pointer: coarse/);
-  globalThis.window = { matchMedia: () => ({ matches: false }) as MediaQueryList } as Partial<BrowserWindow> as BrowserWindow;
+  globalThis.window = {
+    matchMedia: () => ({ matches: false }) as MediaQueryList,
+  } as Partial<BrowserWindow> as BrowserWindow;
   const desktop = render(h(Composer, { bot, threadId: "main", working: false }));
   assert.doesNotMatch(desktop, /<textarea[^>]*readOnly/);
   assert.doesNotMatch(desktop, /enterkeyhint/i);
@@ -154,7 +180,9 @@ test("the real composer renders mobile tap protection while retaining each threa
 
 test("a composer with no network keeps the draft and says why it cannot send", () => {
   drafts.set("bot.draft.tunnel", "Typed in the tunnel");
-  globalThis.window = { matchMedia: () => ({ matches: false }) as MediaQueryList } as Partial<BrowserWindow> as BrowserWindow;
+  globalThis.window = {
+    matchMedia: () => ({ matches: false }) as MediaQueryList,
+  } as Partial<BrowserWindow> as BrowserWindow;
   const offline = render(h(Composer, { bot, threadId: "tunnel", working: false, offline: true }));
   assert.match(offline, /Your draft is kept here until the connection is back\./);
   assert.match(offline, /<button[^>]*disabled=""[^>]*title="You&#x27;re offline\. Reconnect to send\."/);
@@ -211,9 +239,16 @@ test("picker results snapshot files before reset and allow reselecting the same 
   let nativeFiles = [first, photo];
   let nativeValue = "C:\\fakepath\\example.txt";
   const pickerInput = {
-    get files() { return nativeFiles; },
-    get value() { return nativeValue; },
-    set value(value) { nativeValue = value; nativeFiles = []; },
+    get files() {
+      return nativeFiles;
+    },
+    get value() {
+      return nativeValue;
+    },
+    set value(value) {
+      nativeValue = value;
+      nativeFiles = [];
+    },
   };
   const selected = takeAttachmentFiles(pickerInput);
   assert.deepEqual(selected, [first, photo]);
@@ -228,26 +263,39 @@ test("rich message markup preserves full URLs, code, tables, images and attachme
   useApp.setState({ bots: {} });
   const longUrl = "https://example.test/" + "segment".repeat(100);
   const code = "wide ".repeat(150);
-  const markup = render(h(BotBubble, { text: `${longUrl}\n\n\`\`\`text\n${code}\n\`\`\`\n\n| Name | Value |\n| --- | --- |\n| Wide | ${"cell".repeat(100)} |\n\n![Example](https://example.test/image.png)` }));
+  const markup = render(
+    h(BotBubble, {
+      text: `${longUrl}\n\n\`\`\`text\n${code}\n\`\`\`\n\n| Name | Value |\n| --- | --- |\n| Wide | ${"cell".repeat(100)} |\n\n![Example](https://example.test/image.png)`,
+    }),
+  );
   assert.ok(markup.includes(`href="${longUrl}"`), "long links are preserved");
   assert.ok(markup.includes(code), "wide code stays intact inside pre/code");
   assert.match(markup, /<pre><code/);
   assert.match(markup, /<table>/);
   assert.match(markup, /<img[^>]*src="https:\/\/example.test\/image.png"/);
-  const attachments = render(h(AttachmentList, { attachments: [
-    { id: "image", type: "image", name: "photo.jpg", previewUrl: "https://example.test/photo.jpg" },
-    { id: "file", type: "file", name: "long-file-name".repeat(100) + ".pdf" },
-  ] }));
+  const attachments = render(
+    h(AttachmentList, {
+      attachments: [
+        { id: "image", type: "image", name: "photo.jpg", previewUrl: "https://example.test/photo.jpg" },
+        { id: "file", type: "file", name: "long-file-name".repeat(100) + ".pdf" },
+      ],
+    }),
+  );
   assert.match(attachments, /chat-attachments/);
   assert.match(attachments, /chat-attachment-image/);
   assert.ok(attachments.includes("long-file-name".repeat(100) + ".pdf"));
 });
 
-
 test("short prose still groups into bubbles, keeping introductions and lists together", () => {
   assert.deepEqual(splitBubbles("First paragraph.\n\nSecond paragraph."), ["First paragraph.", "Second paragraph."]);
-  assert.deepEqual(splitBubbles("Choose one:\n\n- One\n- Two\n\nAnother thought."), ["Choose one:\n\n- One\n- Two", "Another thought."]);
-  assert.deepEqual(splitBubbles("Steps\n\n1. First\n2. Second\n\nFinished."), ["Steps\n\n1. First\n2. Second", "Finished."]);
+  assert.deepEqual(splitBubbles("Choose one:\n\n- One\n- Two\n\nAnother thought."), [
+    "Choose one:\n\n- One\n- Two",
+    "Another thought.",
+  ]);
+  assert.deepEqual(splitBubbles("Steps\n\n1. First\n2. Second\n\nFinished."), [
+    "Steps\n\n1. First\n2. Second",
+    "Finished.",
+  ]);
   assert.deepEqual(splitBubbles("Budget $5.\n\nRemaining $10."), ["Budget $5.", "Remaining $10."]);
   const many = "One.\n\nTwo.\n\nThree.\n\nFour.\n\nFive.";
   assert.deepEqual(splitBubbles(many), [many], "long stacks keep the existing single-bubble limit");
@@ -255,14 +303,25 @@ test("short prose still groups into bubbles, keeping introductions and lists tog
 
 test("display math and both code fence styles survive bubble grouping verbatim", () => {
   useApp.setState({ bots: {} });
-  for (const [open, close] of [["$$", "$$"], ["\\[", "\\]"]]) {
+  for (const [open, close] of [
+    ["$$", "$$"],
+    ["\\[", "\\]"],
+  ]) {
     const text = `Before.\n\n${open}\nx^2 +\n\ny^2\n${close}\n\nAfter.`;
     assert.deepEqual(splitBubbles(text), [text], `${open} math keeps its internal blank lines`);
     const markup = render(h(BotBubble, { text }));
     // A static render runs no effects, so KaTeX isn't loaded and the formula shows the source it was given.
-    assert.deepEqual(markup.match(/(?<=rich-math-literal">)[^<]*/g), ["x^2 +\n\ny^2"], `${open} reaches the real math parser intact`);
+    assert.deepEqual(
+      markup.match(/(?<=rich-math-literal">)[^<]*/g),
+      ["x^2 +\n\ny^2"],
+      `${open} reaches the real math parser intact`,
+    );
     assert.ok(markup.includes("Before.") && markup.includes("After."));
-    assert.deepEqual(splitBubbles(`Before.\n\n${open}\nx^2\n\ny^2`), [`Before.\n\n${open}\nx^2\n\ny^2`], "streaming math stays together before its closing delimiter arrives");
+    assert.deepEqual(
+      splitBubbles(`Before.\n\n${open}\nx^2\n\ny^2`),
+      [`Before.\n\n${open}\nx^2\n\ny^2`],
+      "streaming math stays together before its closing delimiter arrives",
+    );
   }
   for (const fence of ["```", "~~~", "~~~~"]) {
     const code = "first line\n\nsecond line";
@@ -270,7 +329,11 @@ test("display math and both code fence styles survive bubble grouping verbatim",
     assert.deepEqual(splitBubbles(text), [text], `${fence} code keeps its internal blank lines`);
     const markup = render(h(BotBubble, { text }));
     assert.match(markup, /<pre><code[^>]*>first line\n\nsecond line\n<\/code><\/pre>/);
-    assert.deepEqual(splitBubbles(`Before.\n\n${fence}mermaid\ngraph TD\n\nA --> B`), [`Before.\n\n${fence}mermaid\ngraph TD\n\nA --> B`], "streaming fences stay together before their closing fence arrives");
+    assert.deepEqual(
+      splitBubbles(`Before.\n\n${fence}mermaid\ngraph TD\n\nA --> B`),
+      [`Before.\n\n${fence}mermaid\ngraph TD\n\nA --> B`],
+      "streaming fences stay together before their closing fence arrives",
+    );
   }
 });
 

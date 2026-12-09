@@ -18,7 +18,7 @@ import {
   type RotationFacts,
 } from "./rotate-keys-routes.mts";
 import { createRevealOnce } from "./reveal-once.mts";
-import { testDir } from "./fork-testdirs.mts";
+import { testDir } from "./testdirs.mts";
 import { encrypt, createVault } from "./vault.mts";
 import { handleMcpHttp } from "./vault-mcp.mts";
 

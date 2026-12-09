@@ -1,0 +1,53 @@
+// Which component draws which Settings section.
+import type { SectionId } from "../../lib/kinbot/settingsModel";
+import type { Settings } from "../../lib/types";
+import { BotsSection } from "./SettingsBotsPage";
+import { ModelsSection, PermissionsSection } from "./SettingsBots";
+import { RouterSection } from "./RouterSection";
+import { ConnectorsSection } from "./ConnectorsSection";
+import { ComputerSection } from "./SettingsAccess";
+import { MachinesSection } from "./SettingsMachines";
+import { RemoteAccessSection } from "./SettingsRemote";
+import { VaultSection } from "./SettingsVault";
+import { BetaSection, UpdatesSection, UsageStatsSection } from "./SettingsSystem";
+import { NotificationsSection } from "./SettingsNotifications";
+import { VoiceSection } from "./SettingsVoice";
+import { AppearanceSection } from "./SettingsAppearance";
+import { GeneralSection } from "./SettingsYou";
+
+export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
+  switch (id) {
+    case "general":
+      return <GeneralSection settings={settings} />;
+    case "appearance":
+      return <AppearanceSection settings={settings} />;
+    case "notifications":
+      return <NotificationsSection />;
+    case "voice":
+      return <VoiceSection />;
+    case "bots":
+      return <BotsSection />;
+    case "permissions":
+      return <PermissionsSection settings={settings} narrow={narrow} />;
+    case "models":
+      return <ModelsSection settings={settings} />;
+    case "room-router":
+      return <RouterSection />;
+    case "connectors":
+      return <ConnectorsSection />;
+    case "vault":
+      return <VaultSection />;
+    case "machines":
+      return <MachinesSection />;
+    case "remote-access":
+      return <RemoteAccessSection />;
+    case "computer":
+      return <ComputerSection settings={settings} />;
+    case "updates":
+      return <UpdatesSection />;
+    case "usage-stats":
+      return <UsageStatsSection />;
+    case "beta":
+      return <BetaSection settings={settings} />;
+  }
+}

@@ -245,7 +245,7 @@ test('hiding, archiving or deleting the Bot Creator clears its role', async (t) 
   assert.equal((await registry.save('beta', { name: 'New Beta' }, { create: true })).creator, false);
 });
 
-// fork (#169 review): `.botapp/adopted.json` sits where a bot session reaches (read-only now, but it wasn't), so the registry reads it as
+// `.botapp/adopted.json` sits where a bot session reaches (read-only now, but it wasn't), so the registry reads it as
 // if a bot had written it. An adopted entry used to win over a folder of the same name, and its path could be anywhere.
 test('a planted adopted.json entry can\'t take a bot\'s name, point into the bots\' folder or hold it, or be listed twice', async (t) => {
   const { botsRoot, registry } = await fixture(t, { alpha: {}, beta: { name: 'Beta' } });

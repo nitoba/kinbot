@@ -686,7 +686,7 @@ test("a hidden file's folder swapped for a link stops the wrapper", needsBwrap, 
 test("a bot that links .botapp/tunnel-url to a key gets nothing written into the key", needsBwrap, async (t) => {
   const { seen, code, stderr, l } = await run(t, { extraEnv: { P_PLANT_TUNNEL: "1" } });
   assert.equal(code, 0, stderr);
-  // fork (#169 review): `.botapp` is read-only in a bot's session now, so the link can't be made from inside. One a session made before
+  // `.botapp` is read-only in a bot's session now, so the link can't be made from inside. One a session made before
   // (it was writable then), or one the owner's old tools left, is planted here: the key it names is in the config folder, hidden, and
   // the gateway still doesn't write through it.
   assert.equal(seen["tunnel-link"], "denied");
@@ -1650,7 +1650,7 @@ test(
       if (cwd === botTree)
         assert.match(said, new RegExp(`${path.join(botTree, "note.txt")}=wrote`), "and its own worktree");
     }
-    // fork (#169 review): with only the worktree's `.git` file (a worktree the list doesn't have yet) it is a bot's session, and the file,
+    // with only the worktree's `.git` file (a worktree the list doesn't have yet) it is a bot's session, and the file,
     // which the bot writes, can't name the folder that is mounted writable: only its own worktree is writable, not the bot's folder.
     rmSync(plan.botWorktrees);
     const hinted = write(botTree);

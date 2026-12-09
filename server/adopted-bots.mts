@@ -62,7 +62,7 @@ const ADOPTED_SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const refusedBefore = new Set<string>();
 
 /**
- * fork (#169 review): why an entry of `adopted.json` isn't trusted, or null. The file is the gateway's, but it sits in `.botapp`, which a bot
+ * why an entry of `adopted.json` isn't trusted, or null. The file is the gateway's, but it sits in `.botapp`, which a bot
  * session reaches (read-only now; it wasn't), so what is in it is checked as if a bot had written it: a slug that is a folder in the bots'
  * folder is that folder's bot (an adopted entry used to win, so a bot could take another's name), a path is a normal absolute path
  * and neither inside the bots' folder nor holding it or its parent (the data folder), and no slug or path is listed twice. A project

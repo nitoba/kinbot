@@ -654,7 +654,7 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
   // What turning it on changes for bots is said before the person turns it on.
   assert.match(
     row("permissions.isolation").parentElement!.textContent!,
-    /can't reach servers on this computer \(localhost\) and can only write inside the bots folder/,
+    /can't reach servers on this computer \(localhost\) and can only write inside their own folder/,
   );
   // And what it doesn't do: it lowers the risk, it doesn't make reaching the secrets impossible.
   assert.match(row("permissions.isolation").parentElement!.textContent!, /It lowers the risk, it doesn't remove it/);

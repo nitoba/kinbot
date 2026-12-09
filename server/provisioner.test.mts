@@ -107,7 +107,7 @@ test("interrupted saves replay the same launch and brief command", async () => {
   assert.equal(current.provisioningBrief, null);
 });
 
-// fork (#169): a helper bot the gateway made for a bot (`bot_create`) keeps who made it and its brief, and the brief is its first message.
+// a helper bot the gateway made for a bot (`bot_create`) keeps who made it and its brief, and the brief is its first message.
 test("a helper bot's brief reaches it as a message from the bot that made it", async () => {
   const sent: any[] = [];
   const client = realT3({
@@ -121,7 +121,7 @@ test("a helper bot's brief reaches it as a message from the bot that made it", a
   assert.equal(message.threadId, "thread-1");
 });
 
-// fork (#169 review): `brief` and `pendingBrief` are only ever written by a bot (the gateway's `bot_create`, which names the creator, or a
+// `brief` and `pendingBrief` are only ever written by a bot (the gateway's `bot_create`, which names the creator, or a
 // bot.json a bot wrote), so one with no creator on record must not read as the owner's own message.
 test("a brief with no creator on record is never delivered as if the owner wrote it", async () => {
   for (const field of ["brief", "pendingBrief"] as const) {

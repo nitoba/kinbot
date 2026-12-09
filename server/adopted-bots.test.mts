@@ -41,7 +41,7 @@ test('discovery finds Bots registered outside BOTS_ROOT, with their data in .bot
   const project = await tempDir(t, 'adopt-project-');
   await mkdir(path.join(botsRoot, 'plain', '.bot'), { recursive: true });
   await writeFile(path.join(botsRoot, 'plain', '.bot', 'bot.json'), JSON.stringify({ name: 'Plain', createdAt: '2026-01-01T00:00:00Z' }));
-  // fork (#169 review): a folder in BOTS_ROOT that collides with an adopted slug keeps the name, and the entry is ignored (main-bot.test.mts).
+  // a folder in BOTS_ROOT that collides with an adopted slug keeps the name, and the entry is ignored (main-bot.test.mts).
   await mkdir(path.join(project, '.bot'), { recursive: true });
   await writeFile(path.join(project, '.bot', 'bot.json'), JSON.stringify({ name: 'Repo Bot', createdAt: '2026-01-02T00:00:00Z' }));
   await registerAdopted(botsRoot, entryFor(project, 'repo', { environmentId: 'local' }));

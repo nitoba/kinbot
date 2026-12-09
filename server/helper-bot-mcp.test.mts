@@ -1,4 +1,4 @@
-// fork (#169): the arguments of `bot_create` are checked like the owner's New bot form, the caller is the bearer's bot, and the shared
+// the arguments of `bot_create` are checked like the owner's New bot form, the caller is the bearer's bot, and the shared
 // bearer can't make one.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -8,7 +8,7 @@ import {
   helperBotInput,
   HELPER_BOT_TOOLS,
   HELPER_BOTS_PER_DAY,
-} from "./fork-helper-bot-mcp.mts";
+} from "./helper-bot-mcp.mts";
 
 const creator = { slug: "alpha", name: "Alpha", section: "Work" };
 const made: { input: any; origin: any }[] = [];
@@ -118,7 +118,7 @@ test("a bot may make five helper bots in 24 hours; the sixth is refused, written
   }
   const refused: any = await tools.call("bot_create", { name: "One too many" }, context("alpha"));
   assert.equal(refused.isError, true);
-  assert.match(text(refused), /already made 5 helper Bots in the last 24 hours/);
+  assert.match(text(refused), /already made or asked for 5 helper Bots in the last 24 hours/);
   assert.equal(made.length, HELPER_BOTS_PER_DAY, "nothing was made");
   assert.deepEqual(
     audited.map((row) => row.status),
@@ -133,4 +133,91 @@ test("a bot may make five helper bots in 24 hours; the sixth is refused, written
   );
   assert.equal(results.filter((result) => !result.isError).length, HELPER_BOTS_PER_DAY);
   assert.equal(made.length, HELPER_BOTS_PER_DAY * 2);
+});
+
+// ---- the owner's setting: "Bots can make helper bots" (always, ask, never) ----
+
+function withSetting(initial: "always" | "ask" | "never") {
+  const state = { mode: initial, pending: 0 };
+  const made: any[] = [];
+  const asked: any[] = [];
+  const rows: any[] = [];
+  const tool = createHelperBotTools({
+    getBot: async (slug) => (slug === "alpha" ? creator : null),
+    mode: async () => state.mode,
+    ask: async (who, input, brief) => {
+      asked.push({ who: who.slug, input, brief });
+      state.pending += 1;
+      return { id: `req-${asked.length}` };
+    },
+    pendingCount: async () => state.pending,
+    create: async (input) => {
+      made.push(input);
+      return { slug: `made-${made.length}`, name: input.name };
+    },
+    madeSince: () => made.length,
+    audit: (entry) => rows.push(entry),
+  });
+  return { state, made, asked, rows, call: (args: Record<string, unknown>) => tool.call("bot_create", args, context("alpha")) as Promise<any> };
+}
+
+test("Always: the bot is made at once", async () => {
+  const w = withSetting("always");
+  const done = await w.call({ name: "Quick", brief: "Go" });
+  assert.equal(done.isError, undefined, text(done));
+  assert.deepEqual([w.made.length, w.asked.length], [1, 0]);
+  assert.equal(JSON.parse(text(done)).slug, "made-1");
+});
+
+test("Ask me first: the owner is asked, nothing is made, and the answer is immediate", async () => {
+  const w = withSetting("ask");
+  const done = await w.call({ name: "Maybe", brief: "Wait for a yes", instructions: "Role" });
+  assert.equal(done.isError, undefined, text(done));
+  const answer = JSON.parse(text(done));
+  assert.equal(answer.asked, true);
+  assert.equal(answer.requestId, "req-1");
+  assert.match(answer.note, /you'll get a message in this conversation/);
+  assert.equal(w.made.length, 0, "nothing is made until the owner says yes");
+  assert.deepEqual(w.asked, [
+    { who: "alpha", input: { name: "Maybe", section: "Work", instructions: "Role" }, brief: "Wait for a yes" },
+  ]);
+});
+
+test("Never: refused with a clear message, and the refusal is in the audit", async () => {
+  const w = withSetting("never");
+  const done = await w.call({ name: "Nope" });
+  assert.equal(done.isError, true);
+  assert.match(text(done), /doesn't let Bots make helper Bots \(Settings › Permissions\)/);
+  assert.deepEqual([w.made.length, w.asked.length], [0, 0]);
+  assert.deepEqual(w.rows, [
+    { botSlug: "alpha", target: "Nope", status: "denied", details: { reason: "setting is Never" } },
+  ]);
+});
+
+test("the cap counts the requests waiting on the owner, so asking can't get round it", async () => {
+  const w = withSetting("ask");
+  for (let n = 1; n <= HELPER_BOTS_PER_DAY; n += 1) assert.equal((await w.call({ name: `Ask ${n}` })).isError, undefined);
+  const sixth = await w.call({ name: "Ask 6" });
+  assert.equal(sixth.isError, true);
+  assert.match(text(sixth), /already made or asked for 5/);
+  assert.equal(w.asked.length, HELPER_BOTS_PER_DAY);
+  // Made ones and waiting ones add up: 3 made and 2 waiting is 5 already, in either mode.
+  const mixed = withSetting("always");
+  mixed.made.push({}, {}, {});
+  mixed.state.pending = 2;
+  assert.equal((await mixed.call({ name: "Over" })).isError, true);
+  mixed.state.pending = 1;
+  assert.equal((await mixed.call({ name: "Under" })).isError, undefined);
+});
+
+test("the setting is read at every call, and no tool of the bot can change it", async () => {
+  const w = withSetting("never");
+  assert.equal((await w.call({ name: "First" })).isError, true);
+  w.state.mode = "always";
+  assert.equal((await w.call({ name: "Second" })).isError, undefined);
+  assert.deepEqual(
+    HELPER_BOT_TOOLS.map((tool) => tool.name),
+    ["bot_create"],
+    "the helper tools are bot_create only: no tool reads or writes the setting",
+  );
 });

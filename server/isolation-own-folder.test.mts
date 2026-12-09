@@ -1,4 +1,4 @@
-// fork (#169): a bot's session sees only its own folder and `.botapp` in the bots' folder. With real bubblewrap: a sibling's folder, Kinbot's
+// a bot's session sees only its own folder and `.botapp` in the bots' folder. With real bubblewrap: a sibling's folder, Kinbot's
 // database, its logs and the bots taken to the trash read empty; nothing can be made in the bots' folder (a helper bot is the gateway's
 // to make); the bot's own folder, `.botapp`, a worktree of its repository and its skills and memory keep working; and the owner's own
 // session in the same wrapper sees everything it did.
@@ -35,7 +35,7 @@ const git = (cwd: string, ...args: string[]) =>
 
 /** A temp HOME laid out like an install with a bot `alpha` (the session's), a sibling `beta`, and what the gateway keeps. */
 function install(t: TestContext) {
-  const root = mkdtempSync(path.join(tmpdir(), "fork-own-folder-"));
+  const root = mkdtempSync(path.join(tmpdir(), "own-folder-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
   const kinbotHome = path.join(home, ".kinbot");

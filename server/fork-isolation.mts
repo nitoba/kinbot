@@ -120,7 +120,7 @@ export type IsolationPlan = {
    */
   botsRoot: string;
   /**
-   * fork (#169): `<botsRoot>/.botapp`, the one folder in `botsRoot` besides its own that a bot's session reads and writes (the shared
+   * `<botsRoot>/.botapp`, the one folder in `botsRoot` besides its own that a bot's session reads and writes (the shared
    * memory, the app's own files). Every other folder in `botsRoot` is another bot's, and is not there for a bot's session.
    */
   appDir: string;
@@ -141,7 +141,7 @@ export type IsolationPlan = {
   botHideFiles: string[];
   botPrivateDirs: string[];
   /**
-   * fork (#169): Kinbot's own database (`kinbot.db`, with its WAL and journal files; the rooms are in it) and what it keeps that
+   * Kinbot's own database (`kinbot.db`, with its WAL and journal files; the rooms are in it) and what it keeps that
    * isn't a bot's: `logs/` and the bots taken to the trash. They read as empty in a bot's session (the wrapper) and its tools may
    * not read them (the `Read` rules and Claude's `denyRead`). The owner's sessions keep them.
    */
@@ -423,7 +423,7 @@ function hiddenGroups({
     const id = groupOf(file);
     groups.set(id, [...(groups.get(id) ?? []), file]);
   }
-  // fork (#169): a bot's session sees none of the other bots' folders (the wrapper makes `botsRoot` an empty folder and puts back its own
+  // a bot's session sees none of the other bots' folders (the wrapper makes `botsRoot` an empty folder and puts back its own
   // and `.botapp`), not just their tokens and Git history.
   groups.set("other-bots", [path.join(botsRoot, "*")]);
   const ORDER: HiddenGroupId[] = [
@@ -665,7 +665,7 @@ export function renderWrapper({
   // before them) so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
   // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
   const botFiles = [
-    // fork (#169): in a bot's session (`k`, set by `botOnly`, which runs first) `botsRoot` is an empty folder with two things put
+    // in a bot's session (`k`, set by `botOnly`, which runs first) `botsRoot` is an empty folder with two things put
     // back in it: the bot's own folder (writable) and `.botapp` (read-only: it holds what the gateway trusts, the registry of bots
     // made from projects and the settings among it, so a bot must write none of it). In a session of a bot made from a project (`q`)
     // only `.botapp` is made read-only (the other bots' folders are the owner's to see there). The other bots' folders aren't there (nor are the ones made after the session
@@ -730,7 +730,7 @@ export function renderWrapper({
     ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
     `p=$(readlink -f -- ${quote(c.botTranscripts)}) && [ -d "$p" ] && { e=$(printf %s "$w" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9]/-/g'); if [ \${#e} -le 200 ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
   ].join(" ");
-  // fork (#169): Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), hidden in a bot's session and in one of a
+  // Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), hidden in a bot's session and in one of a
   // bot made from a project. A file that isn't there is left alone.
   const dataHides = [
     ...c.botDataFiles.map(

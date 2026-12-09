@@ -1,9 +1,10 @@
-// fork (#169): helper bots, made by the gateway. A bot used to make one by writing `<botsRoot>/<slug>/.bot/bot.json`, which needs
+// helper bots, made by the gateway. A bot used to make one by writing `<botsRoot>/<slug>/.bot/bot.json`, which needs
 // write access to the whole bots' folder. With bots isolated a bot writes only its own folder and `.botapp`, so the Bot tools
 // (`/mcp/bot`, beside the Vault's) have `bot_create`: it makes the bot through the same code as the owner's New bot (the colour, the
 // face, the instructions' limits, the folder, the first session), and the brief reaches it as its first message "From <creator>: …".
 // The Bot is the one its own bearer names (no thread id to pass); the shared legacy bearer is refused, as in the room tools.
 import avatarConfig from "../shared/avatar-config.json" with { type: "json" };
+import { HELPER_BOTS_COPY, HELPER_BOTS_PER_DAY, type HelperBotsMode } from "../shared/helper-bots.mts";
 import type { Bot } from "./main-bot.mts";
 import type { BotRef, ExtraTools, McpAuth } from "./vault-mcp.mts";
 
@@ -17,8 +18,7 @@ const toolError = (text: string): ToolResult => ({ content: [{ type: "text", tex
 export const HELPER_NAME_MAX = 100;
 export const HELPER_LABEL_MAX = 60;
 const BRIEF_MAX = 20_000;
-/** How many helper bots one bot may make in 24 hours (#169 review). More is the owner's to ask for. */
-export const HELPER_BOTS_PER_DAY = 5;
+export { HELPER_BOTS_PER_DAY };
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** The shapes the avatar engine draws, and the older names it still reads. */
 const SHAPES = new Set([...avatarConfig.shapes, ...Object.keys(avatarConfig.shapeAliases)]);
@@ -28,7 +28,7 @@ export const HELPER_BOT_TOOLS = [
     name: "bot_create",
     title: "Create a helper Bot",
     description:
-      "Create a new helper Bot, only when a job needs a long-lived owner (for short parallel work use subagents). The gateway makes the Bot: it gets its own folder, memory and conversation, appears in the user's sidebar like any other Bot, gets `instructions` as its standing role and receives `brief` as its first message. You can't make a Bot by writing a folder: you write only to your own folder. Returns the new Bot's slug.",
+      "Create a new helper Bot, only when a job needs a long-lived owner (for short parallel work use subagents). The gateway makes the Bot: it gets its own folder, memory and conversation, appears in the user's sidebar like any other Bot, gets `instructions` as its standing role and receives `brief` as its first message. You can't make a Bot by writing a folder: you write only to your own folder. Depending on your owner's setting the Bot is made at once (it returns its slug), your owner is asked (it returns at once with asked: true, and you get a message in this conversation when they decide), or it is refused. At most 5 a day, requests waiting on your owner included.",
     inputSchema: {
       type: "object",
       properties: {
@@ -107,6 +107,11 @@ export function helperBotInput(
 export function createHelperBotTools({
   getBot,
   create,
+  mode = async () => "always",
+  ask = async () => {
+    throw new Error("Asking the owner isn't set up here.");
+  },
+  pendingCount = async () => 0,
   madeSince,
   audit = () => {},
   now = Date.now,
@@ -114,6 +119,12 @@ export function createHelperBotTools({
 }: {
   getBot: (slug: string) => Promise<Pick<Bot, "slug" | "name" | "section"> | null>;
   create: (input: HelperBotInput, origin: HelperBotOrigin) => Promise<{ slug: string; name: string }>;
+  /** The owner's setting, read at every call (Settings › Permissions › "Bots can make helper bots"). */
+  mode?: () => Promise<HelperBotsMode>;
+  /** With "Ask me first": puts the request in Needs you. Returns at once; the owner's answer reaches the bot as a message. */
+  ask?: (creator: Pick<Bot, "slug" | "name">, input: HelperBotInput, brief?: string) => Promise<{ id: string }>;
+  /** How many requests of this bot wait on the owner: they count toward the daily cap. */
+  pendingCount?: (botSlug: string) => Promise<number>;
   /** How many helper bots this bot made since an ISO time: the audit's `bot_create` rows. */
   madeSince: (botSlug: string, since: string) => number;
   /** One row per creation and per refusal (action `bot_create`; status `ok` or `denied`). */
@@ -121,6 +132,7 @@ export function createHelperBotTools({
     botSlug: string;
     target: string | null;
     status: "ok" | "denied";
+    action?: "bot_create";
     details: Record<string, unknown>;
   }) => void;
   now?: () => number;
@@ -135,7 +147,8 @@ export function createHelperBotTools({
   };
   return {
     tools: HELPER_BOT_TOOLS,
-    instructions: "Also bot_create: it makes a helper Bot (the gateway does it; you can't write other Bots' folders).",
+    instructions:
+      "Also bot_create: it makes a helper Bot, or asks your owner to (the gateway does it; you can't write other Bots' folders).",
     async call(
       name: string,
       args: ToolArgs = {},
@@ -150,7 +163,13 @@ export function createHelperBotTools({
         if (!creator) return toolError("Your own Bot wasn't found.");
         const { input, brief } = helperBotInput(args, creator);
         return await one(async () => {
-          const made = madeSince(creator.slug, new Date(now() - DAY_MS).toISOString());
+          const setting = await mode();
+          if (setting === "never") {
+            audit({ botSlug: creator.slug, target: input.name, status: "denied", details: { reason: "setting is Never" } });
+            return toolError(HELPER_BOTS_COPY.tool.never);
+          }
+          // Made in the last 24 hours (the audit's creations) plus the ones waiting on the owner: asking can't get round the cap.
+          const made = madeSince(creator.slug, new Date(now() - DAY_MS).toISOString()) + (await pendingCount(creator.slug));
           if (made >= HELPER_BOTS_PER_DAY) {
             audit({
               botSlug: creator.slug,
@@ -158,9 +177,12 @@ export function createHelperBotTools({
               status: "denied",
               details: { reason: "daily limit", limit: HELPER_BOTS_PER_DAY },
             });
-            return toolError(
-              `You have already made ${HELPER_BOTS_PER_DAY} helper Bots in the last 24 hours, which is the most a Bot may make. Tell the user what you still need and let them create it, or use subagents.`,
-            );
+            return toolError(HELPER_BOTS_COPY.tool.cap(HELPER_BOTS_PER_DAY));
+          }
+          if (setting === "ask") {
+            const request = await ask(creator, input, brief);
+            log(`${creator.slug}: bot_create asked ${request.id}`);
+            return toolJson({ asked: true, requestId: request.id, note: HELPER_BOTS_COPY.tool.asked });
           }
           const created = await create(input, { createdBy: creatorLabel(creator), ...(brief ? { brief } : {}) });
           audit({

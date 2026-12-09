@@ -1,4 +1,4 @@
-// fork: the colour palette's one-time move to Kinbot's own. Kinbot's default, AMOLED, is pure black; the design is
+// fork: the colour palette's one-time move to Kinbot's own. Threebot's default, AMOLED, is pure black; the design is
 // graphite, so a new install starts on "kinbot". An install that never chose a palette on purpose moves once. The saved
 // settings can't tell a chosen AMOLED from the old default (every save writes the defaults too), so a marker records that
 // the move was made: after it, an AMOLED in settings.json is the person's choice and sticks.

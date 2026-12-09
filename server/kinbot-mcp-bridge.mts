@@ -7,6 +7,7 @@
 //
 // Antigravity can load this once from ~/.gemini/config/mcp_config.json; Pi can point at it from
 // a user or project mcp.json. It never prints the bearer.
+import "./fork-legacy-env.mts"; // fork: KINBOT_BOT_DIR may still be set as THREEBOT_BOT_DIR
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 

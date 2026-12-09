@@ -260,7 +260,7 @@ test('releasing a worktree adopted before the fix removes its block from the rec
   git(outside, 'init', '-q', '--separate-git-dir', path.join(outside, 'gitdir'), dir);
   const exclude = path.join(outside, 'gitdir', 'info', 'exclude');
   const before = await readFile(exclude, 'utf8');
-  await writeFile(exclude, `${before}# kinbot:a:start (added when this folder became a Bot; removed when it stops being one)\n/.bot/\n# kinbot:a:end\n`);
+  await writeFile(exclude, `${before}# threebot:a:start (added when this folder became a Bot; removed when it stops being one)\n/.bot/\n# threebot:a:end\n`); // what a release from before the rename wrote
   const botsRoot = await tempDir(t, 'adopt-legacy-root-');
   await mkdir(path.join(botsRoot, '.botapp'), { recursive: true });
   await writeFile(path.join(botsRoot, '.botapp', 'adopted.json'), JSON.stringify({ bots: [{ ...entryFor(dir, 'a', { files: [] }), git: { exclude, prefix: '' } }] }));

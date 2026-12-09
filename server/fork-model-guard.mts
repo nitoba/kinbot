@@ -33,6 +33,8 @@ import { replaceFile } from "./fork-safe-write.mts";
 
 /** The id prefix of a conversation made for one routine (web `lib/routines.ts`). */
 export const ROUTINE_THREAD_PREFIX = "kinbot-routine:";
+/** What routine conversations made before the rename are called: they live on in T3 under that id. */
+export const LEGACY_ROUTINE_THREAD_PREFIX = "threebot-routine:";
 export const MAX_PINS = 5_000;
 const MAX_CORRECTIONS = 4;
 const OWNER_MS = 5_000;
@@ -226,7 +228,8 @@ export function createModelGuard({
     const current = parseModelSelection(thread.modelSelection);
     const owner = current ? await ownsProject(thread.projectId) : null;
     if (!current || !owner) return;
-    const routineThread = thread.id.startsWith(ROUTINE_THREAD_PREFIX);
+    const routineThread =
+      thread.id.startsWith(ROUTINE_THREAD_PREFIX) || thread.id.startsWith(LEGACY_ROUTINE_THREAD_PREFIX);
     const ours =
       !owner.adopted || routineThread || thread.id === owner.mainThreadId || !!thread.tags?.includes("kinbot:chat");
     if (!ours) return;

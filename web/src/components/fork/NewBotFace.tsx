@@ -85,7 +85,7 @@ export function FaceStep({
   const { avatar } = draft;
   const [more, setMore] = useState(false);
   const setAvatar = (patch: Partial<AvatarDraft>) => setDraft({ avatar: { ...avatar, ...patch } });
-  // A picked shape drops a picture or an object the person chose in the editor, as Kinbot's picker does.
+  // A picked shape drops a picture or an object the person chose in the editor, as Threebot's picker did.
   const pickShape = (shape: string) =>
     setDraft({ avatar: { ...avatar, shape, avatarImage: null, avatarDefinition: null } });
   const plain = isPlainShape(avatar);

@@ -63,3 +63,16 @@ test('ZIP reader rejects real traversal names, duplicate names and symlinks', as
   await assert.rejects(readBotArchive(symlink), /Unsupported/);
   for (const name of ['CON', 'file:secret', 'folder/name.']) assert.equal(archivePath(name), null);
 });
+
+// An archive made before the rename (by Threebot or by Kinbot 0.2.0) is `threebot-export.json` with format `threebot-bot-export`.
+test("a Bot archive made before the rename still imports, and a new one imports too", async () => {
+  const { validateBotArchive } = await import("./bot-archive.mts");
+  const bot = JSON.stringify({ name: "Old Bot", label: "", shape: "ball", color: "teal" });
+  const make = (manifest: string, format: string) =>
+    writeBotArchive(new Map([[manifest, Buffer.from(JSON.stringify({ format, version: 1, report: {} }))], [".bot/bot.json", Buffer.from(bot)], ["AGENTS.md", Buffer.from("# Old\n")], ["memory/MEMORY.md", Buffer.from("")]]));
+  const old = await validateBotArchive(await make("threebot-export.json", "threebot-bot-export"));
+  assert.equal(old.preview.name, "Old Bot");
+  const current = await validateBotArchive(await make("kinbot-export.json", "kinbot-bot-export"));
+  assert.equal(current.preview.name, "Old Bot");
+  await assert.rejects(validateBotArchive(await make("kinbot-export.json", "other-export")), /Unsupported Bot archive format/);
+});

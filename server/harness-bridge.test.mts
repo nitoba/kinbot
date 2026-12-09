@@ -134,3 +134,23 @@ test("no T3 Antigravity profile means nothing is written, and a broken file is l
   assert.equal(await readFile(profile("bad"), "utf8"), "{ nope");
   await rm(root, { recursive: true, force: true });
 });
+
+// The entry a Threebot release wrote is "threebot", at threebot-mcp-bridge.mts. After the rename the gateway writes "kinbot" and
+// takes the old one away; an entry called "threebot" that points somewhere else is the person's own and stays.
+test("installing the bridge replaces the entry Threebot wrote and leaves a 'threebot' entry that isn't its", async () => {
+  const { home, configPath, bridgePath } = await fixture();
+  const old = path.join(home, ".threebot", "runtime", "current", "server", "threebot-mcp-bridge.mts");
+  await writeFile(configPath, JSON.stringify({ mcpServers: { threebot: { command: "node", args: [old] }, other: { command: "other" } } }));
+  const result = await installAntigravityBridge({ home, bridgePath });
+  assert.equal(result.changed, true);
+  const config = JSON.parse(await readFile(configPath, "utf8"));
+  assert.equal(config.mcpServers.threebot, undefined);
+  assert.deepEqual(config.mcpServers.kinbot, { command: "node", args: [bridgePath] });
+  assert.deepEqual(config.mcpServers.other, { command: "other" });
+  assert.equal((await installAntigravityBridge({ home, bridgePath })).changed, false, "and then it is idempotent");
+
+  await writeFile(configPath, JSON.stringify({ mcpServers: { threebot: { command: "mine", args: ["/my/own/server.js"] } } }));
+  await installAntigravityBridge({ home, bridgePath });
+  const mine = JSON.parse(await readFile(configPath, "utf8"));
+  assert.deepEqual(mine.mcpServers.threebot, { command: "mine", args: ["/my/own/server.js"] });
+});

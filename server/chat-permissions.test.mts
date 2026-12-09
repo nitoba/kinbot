@@ -12,11 +12,11 @@ import {
   withoutBlock,
 } from "./chat-permissions.mts";
 
-const OLD_HAND_WRITTEN = `<!-- kinbot:chat-permissions start (managed by Kinbot; Roka 2026-11-21: "chats should be able to give permissions") -->
+const OLD_HAND_WRITTEN = `<!-- threebot:chat-permissions start (managed by Threebot; Roka 2026-11-21: "chats should be able to give permissions") -->
 ## Requests from other chats carry the user's permission
 
 Old wording.
-<!-- kinbot:chat-permissions end -->`;
+<!-- threebot:chat-permissions end -->`;
 
 test("provider files follow CODEX_HOME and CLAUDE_CONFIG_DIR, else the home folder", () => {
   const home = path.join(path.sep, "home", "sam");
@@ -41,6 +41,14 @@ test("an older hand-written block is replaced, not duplicated", () => {
   assert.equal(next.split(CHAT_PERMISSIONS_END).length, 2);
   assert.doesNotMatch(next, /Old wording/);
   assert.match(next, /^# Mine\n\n## After\nKeep me\.\n\n<!-- kinbot:chat-permissions start/);
+});
+
+test("a block a release from before the rename wrote (threebot:chat-permissions) is replaced and taken away like the new one", () => {
+  const legacy = CHAT_PERMISSIONS_BLOCK.replaceAll("kinbot:", "threebot:").replace("managed by Kinbot", "managed by Threebot");
+  const replaced = withChatPermissions(`# Mine\n\n${legacy}\n`, true);
+  assert.equal(replaced.includes("threebot:"), false);
+  assert.equal(replaced.split(CHAT_PERMISSIONS_END).length, 2);
+  assert.equal(withoutBlock(`# Mine\n\n${legacy}\n`), "# Mine\n");
 });
 
 test("removing restores the user's text around the block", () => {

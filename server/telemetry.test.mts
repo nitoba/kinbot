@@ -135,7 +135,7 @@ test("the payload has only the documented fields, bucketed and cleaned", () => {
   const payload = buildPayload({ ...input({ bots: 7, routines: 12, t3code: "jaime's nas", os: "sunos", arch: "mips" }),
     // Extra fields a caller might pass by mistake never reach the ping.
     ...({ hostname: "nas.local", email: "sam@example.com", botNames: ["Alpha"], cwd: "/Users/sam" } as object) });
-  assert.deepEqual(Object.keys(payload).sort(), ["arch", "bots", "features", "installId", "node", "os", "routines", "schema", "t3code", "kinbot", "tokens"]);
+  assert.deepEqual(Object.keys(payload).sort(), ["arch", "bots", "features", "installId", "kinbot", "node", "os", "routines", "schema", "t3code", "tokens"]);
   assert.equal(payload.bots, "6-10"); assert.equal(payload.routines, "11+");
   assert.equal(payload.t3code, "other"); assert.equal(payload.os, "other"); assert.equal(payload.arch, "other");
   assert.doesNotMatch(JSON.stringify(payload), /nas|sam|Alpha|Users/);

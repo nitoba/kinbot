@@ -73,14 +73,14 @@ function swapper(target: string, aim: string, how: "link" | "hardlink") {
   const child = spawn(
     "sh",
     ["-c", 'while :; do mv -T --exchange -- "$1" "$2" 2>/dev/null; done', "swap", target, other],
-    {
-      stdio: "ignore",
-    },
+    // Its own process group, so an `mv` still running goes with the loop.
+    { stdio: "ignore", detached: true },
   );
   const exited = new Promise((resolve) => child.once("exit", resolve));
   return async () => {
-    child.kill("SIGKILL"); // by its PID
+    process.kill(-child.pid!, "SIGKILL"); // the group, by the loop's PID
     await exited;
+    await new Promise((resolve) => setTimeout(resolve, 50));
   };
 }
 

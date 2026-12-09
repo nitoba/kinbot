@@ -2,7 +2,7 @@
 // with the reason and "Continue anyway"; and one per cap that has reached 80% of its limit and that the person hasn't seen
 // yet, with "Raise limit" and "Dismiss". Both are derived from the spend view, never stored, and both count toward Needs you.
 import { t } from "../../lib/i18n";
-import { Pause, TriangleAlert } from "lucide-react";
+import { PauseIcon, TriangleAlertIcon } from "../../icons";
 import { useState } from "react";
 import { useApp } from "../../store";
 import { capStanding } from "../../lib/kinbot/spend";
@@ -39,7 +39,7 @@ function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string }) {
   const money = capStanding(cap).text.split(" · ").at(-1);
   const state = cap.state;
   const paused = need.kind === "paused" && state.phase === "paused";
-  const Icon = paused ? Pause : TriangleAlert;
+  const Icon = paused ? PauseIcon : TriangleAlertIcon;
   return (
     <li data-need={need.key} data-kind={need.kind} className="kin-paused-card flex items-start gap-2.5 p-3">
       <Icon size={16} className="mt-0.5 shrink-0" aria-hidden="true" />

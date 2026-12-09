@@ -1,6 +1,6 @@
 import type { ComponentPropsWithoutRef } from "react";
 import { Avatar } from "./Avatar";
-import { ChevronRight } from "lucide-react";
+import { ChevronRightIcon } from "../icons";
 import { botTextColor } from "../lib/character";
 import { botReferenceKey, openExchange, select, useApp } from "../store";
 import type { Bot } from "../lib/types";
@@ -88,7 +88,7 @@ export function BotEvent({ bots, count }: { bots: Bot[]; count: number }) {
           <span>
             {messages} with {first.name}
           </span>
-          <ChevronRight size={15} aria-hidden="true" />
+          <ChevronRightIcon size={15} aria-hidden="true" />
         </button>
       </div>
     );

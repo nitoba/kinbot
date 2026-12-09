@@ -1,49 +1,49 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import clsx from "clsx";
 import {
-  Archive,
-  ArrowLeftRight,
-  Bot as BotIcon,
-  BriefcaseBusiness,
-  FolderKanban,
-  CircleCheck,
-  ArrowUp,
-  ArrowDown,
-  RotateCcw,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  CloudDownload,
-  Copy,
-  Ellipsis,
-  EyeOff,
-  Eye,
-  Folder,
-  FolderInput,
-  FolderPlus,
-  Gauge,
-  Grid2x2Plus,
-  LayoutGrid,
-  ListChecks,
-  LogOut,
-  MailOpen,
-  PanelLeftClose,
-  Paperclip,
-  Pencil,
-  Pin,
-  PinOff,
-  Plus,
-  Search,
-  Send,
-  Settings as SettingsIcon,
-  Smartphone,
-  Star,
-  Trash2,
-  Users,
-  WandSparkles,
-  Map as MapIcon,
-} from "lucide-react";
+  ArchiveIcon,
+  ArrowDownIcon,
+  ArrowLeftRightIcon,
+  ArrowUpIcon,
+  BotIcon,
+  BriefcaseBusinessIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  CircleCheckIcon,
+  CloudDownloadIcon,
+  CopyIcon,
+  EllipsisIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FolderIcon,
+  FolderInputIcon,
+  FolderKanbanIcon,
+  FolderPlusIcon,
+  GaugeIcon,
+  Grid2x2PlusIcon,
+  LayoutGridIcon,
+  ListChecksIcon,
+  LogOutIcon,
+  MailOpenIcon,
+  MapIcon,
+  PanelLeftCloseIcon,
+  PaperclipIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  SendIcon,
+  SettingsIcon,
+  SmartphoneIcon,
+  StarIcon,
+  TrashIcon,
+  UsersIcon,
+  WandSparklesIcon,
+} from "../icons";
 import { ProfileSwitcher } from "./ProfileSwitcher";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
@@ -111,7 +111,7 @@ function preview(bot: Bot, status: BotStatus) {
   const s = useApp.getState();
   const latest = bot.mainThreadId ? s.previews[bot.mainThreadId] : undefined;
   if (status === "done")
-    return { text: latest?.text ?? "Finished", tone: "muted" as const, icon: <Check size={15} />, at: latest?.at };
+    return { text: latest?.text ?? "Finished", tone: "muted" as const, icon: <CheckIcon size={15} />, at: latest?.at };
   if (status === "waiting")
     return {
       text: `Waiting for you${latest ? `: ${latest.text}` : ""}`,
@@ -122,11 +122,11 @@ function preview(bot: Bot, status: BotStatus) {
   if (!latest) return { text: bot.label || "New Bot", tone: "muted" as const, icon: null, at: null };
   const icon =
     latest.kind === "attachment" ? (
-      <Paperclip size={15} />
+      <PaperclipIcon size={15} />
     ) : latest.kind === "sent" ? (
-      <Send size={15} />
+      <SendIcon size={15} />
     ) : latest.kind === "question" ? (
-      <ListChecks size={15} />
+      <ListChecksIcon size={15} />
     ) : null;
   return { text: latest.text, tone: "muted" as const, icon, at: latest.at };
 }
@@ -260,20 +260,20 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       y: event.clientY,
       items: [
         // The audit did not establish the Android Rename form or desktop save behavior.
-        { label: "Rename", icon: <Pencil size={14} />, disabled: true },
+        { label: "Rename", icon: <PencilIcon size={14} />, disabled: true },
         {
           label: wide ? "Move Up" : "Move up",
-          icon: <ArrowUp size={14} />,
+          icon: <ArrowUpIcon size={14} />,
           disabled: index <= 0,
           onSelect: () => move(-1),
         },
         {
           label: wide ? "Move Down" : "Move down",
-          icon: <ArrowDown size={14} />,
+          icon: <ArrowDownIcon size={14} />,
           disabled: index < 0 || index === sections.length - 1,
           onSelect: () => move(1),
         },
-        { label: "Delete", icon: <Trash2 size={14} />, danger: true, onSelect: () => setDeletingSection(name) },
+        { label: "Delete", icon: <TrashIcon size={14} />, danger: true, onSelect: () => setDeletingSection(name) },
       ],
     });
   };
@@ -309,7 +309,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         },
         {
           label: "New Room",
-          icon: <Users size={14} />,
+          icon: <UsersIcon size={14} />,
           detail: "Bots in one conversation",
           onSelect: () => openDialog({ kind: "room" }),
         },
@@ -325,30 +325,30 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       operation.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update the Bot"));
     const pinItem: MenuItem = {
       label: bot.pinned ? "Unpin" : "Pin",
-      icon: bot.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+      icon: bot.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
       onSelect: () => report(updateBot(bot.slug, { pinned: !bot.pinned })),
     };
     const moveItem: MenuItem = {
       label: "Move to",
-      icon: <Folder size={14} />,
+      icon: <FolderIcon size={14} />,
       items: [
         ...sections.map((s) => ({
           label: s,
-          icon: bot.section === s ? <Check size={14} /> : <FolderInput size={14} />,
+          icon: bot.section === s ? <CheckIcon size={14} /> : <FolderInputIcon size={14} />,
           onSelect: () => report(updateBot(bot.slug, { section: s, pinned: false })),
         })),
         ...(bot.section
           ? [
               {
                 label: "Unassigned",
-                icon: <FolderInput size={14} />,
+                icon: <FolderInputIcon size={14} />,
                 onSelect: () => report(updateBot(bot.slug, { section: null })),
               },
             ]
           : []),
         {
           label: "New section…",
-          icon: <FolderPlus size={14} />,
+          icon: <FolderPlusIcon size={14} />,
           onSelect: () => {
             const name = prompt("Section name")?.trim();
             if (!name) return;
@@ -365,12 +365,12 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const mainBotItem: MenuItem = bot.primary
       ? {
           label: wide ? "Replace Primary Bot…" : "Replace with different Bot",
-          icon: <ArrowLeftRight size={14} />,
+          icon: <ArrowLeftRightIcon size={14} />,
           onSelect: () => openDialog({ kind: "main-bot", intent: { kind: "replace" } }),
         }
       : {
           label: "Replace with different Bot",
-          icon: <Star size={14} />,
+          icon: <StarIcon size={14} />,
           onSelect: () => openDialog({ kind: "main-bot", intent: { kind: "replace" }, initialSlug: bot.slug }),
         };
     // The same read state as the dot, so a working Bot with an unread reply offers Mark as Read.
@@ -379,17 +379,17 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const mainKey = botMainThreadKey(bot);
     const unreadItem: MenuItem = {
       label: unread ? (wide ? "Mark Read" : "Mark as Read") : "Mark as Unread",
-      icon: unread && wide ? <CircleCheck size={14} /> : <MailOpen size={14} />,
+      icon: unread && wide ? <CircleCheckIcon size={14} /> : <MailOpenIcon size={14} />,
       onSelect: () => mainKey && report(unread ? markThreadRead(mainKey) : markThreadUnread(mainKey)),
     };
     const renameItem: MenuItem = {
       label: "Rename Bot",
-      icon: <Pencil size={14} />,
+      icon: <PencilIcon size={14} />,
       onSelect: () => openDialog({ kind: "rename-bot", slug: bot.slug }),
     };
     const copyIdItem: MenuItem = {
       label: "Copy conversation ID",
-      icon: <Copy size={14} />,
+      icon: <CopyIcon size={14} />,
       onSelect: () => {
         if (!bot.mainThreadId) {
           toast("Conversation ID unavailable");
@@ -404,7 +404,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const t3Archived = archivedInT3(bot, projects);
     const creatorItem: MenuItem = {
       label: bot.creator ? "Remove Bot Creator" : "Make Bot Creator",
-      icon: <WandSparkles size={14} />,
+      icon: <WandSparklesIcon size={14} />,
       disabled: bot.primary || bot.hidden || t3Archived,
       onSelect: () => report(updateBot(bot.slug, { creator: !bot.creator })),
     };
@@ -412,7 +412,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       bot.hidden || t3Archived
         ? {
             label: wide ? "Unhide" : "Show in sidebar",
-            icon: <Eye size={14} />,
+            icon: <EyeIcon size={14} />,
             onSelect: () =>
               report(
                 (async () => {
@@ -424,7 +424,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         : {
             label: wide ? "Hide" : "Hide from sidebar",
             danger: wide,
-            icon: <EyeOff size={14} />,
+            icon: <EyeOffIcon size={14} />,
             onSelect: () =>
               bot.primary
                 ? openDialog({ kind: "main-bot", intent: { kind: "hide", slug: bot.slug } })
@@ -432,7 +432,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           };
     const deleteItem: MenuItem = {
       label: bot.adopted ? "Turn back into a plain project" : "Delete",
-      icon: bot.adopted ? <FolderInput size={14} /> : <Trash2 size={14} />,
+      icon: bot.adopted ? <FolderInputIcon size={14} /> : <TrashIcon size={14} />,
       danger: true,
       onSelect: () =>
         bot.primary && Object.keys(bots).length > 1
@@ -448,7 +448,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         hideItem,
         {
           label: "More",
-          icon: <Ellipsis size={14} />,
+          icon: <EllipsisIcon size={14} />,
           items: [
             ...(pinned ? lifecycleItems(thread) : []),
             ...(bot.primary ? [] : [mainBotItem, creatorItem]),
@@ -469,7 +469,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       renameItem,
       {
         label: "More",
-        icon: <Ellipsis size={14} />,
+        icon: <EllipsisIcon size={14} />,
         items: [...archiveItems, mainBotItem, creatorItem, copyIdItem, hideItem],
       },
       "divider",
@@ -533,7 +533,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
           <ProfileSwitcher />
           <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search">
-            <Search size={19} />
+            <SearchIcon size={19} />
           </RoundButton>
           <button
             className="mobile-account grid size-11 place-items-center rounded-full border border-line bg-elevated text-[18px] font-semibold"
@@ -555,7 +555,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
             title="Search (⌘K)"
             aria-label="Search"
           >
-            <Search size={16} />
+            <SearchIcon size={16} />
           </RoundButton>
           <RoundButton
             ref={sidebarToggleRef}
@@ -565,7 +565,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
             aria-label="Collapse sidebar"
             aria-keyshortcuts="Meta+B"
           >
-            <PanelLeftClose size={16} />
+            <PanelLeftCloseIcon size={16} />
           </RoundButton>
         </SidebarBrand>
       )}
@@ -578,9 +578,9 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         >
           Needs attention
           {attention === "above" ? (
-            <ChevronUp size={18} aria-hidden="true" />
+            <ChevronUpIcon size={18} aria-hidden="true" />
           ) : (
-            <ChevronDown size={18} aria-hidden="true" />
+            <ChevronDownIcon size={18} aria-hidden="true" />
           )}
         </button>
       )}
@@ -651,7 +651,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                       onClick={(event) => openMenu(event, b)}
                       className="absolute -top-1 right-0 grid size-7 place-items-center rounded-full bg-sidebar text-muted hover:bg-hover"
                     >
-                      <Ellipsis size={16} />
+                      <EllipsisIcon size={16} />
                     </button>
                   </div>
                 );
@@ -685,7 +685,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                 >
                   {g.name}
                   {collapsed[g.name] && <span className="section-count">{g.bots.length}</span>}
-                  <ChevronDown
+                  <ChevronDownIcon
                     size={12}
                     className={clsx(
                       "section-chevron opacity-0 transition group-hover:opacity-100",
@@ -734,7 +734,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
               className="flex h-7 w-full items-center gap-1 px-2.5 text-[12.5px] text-muted hover:text-fg"
             >
               Hidden Bots {hidden.length}
-              <ChevronRight size={12} className={clsx("transition", showHidden && "rotate-90")} />
+              <ChevronRightIcon size={12} className={clsx("transition", showHidden && "rotate-90")} />
             </button>
             {showHidden &&
               hidden.map((b) => (
@@ -754,11 +754,11 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       {wide ? (
         <div className="mobile-home-toolbar flex shrink-0 items-center gap-3 px-4 py-3">
           <RoundButton className="size-11" onClick={() => openDialog("connect-apps")} aria-label="Connect apps">
-            <Grid2x2Plus size={21} />
+            <Grid2x2PlusIcon size={21} />
           </RoundButton>
           <UpdateButton large className="me-auto" />
           <button className="mobile-new-bot" onClick={openCreate} aria-label="Create">
-            <Plus size={20} aria-hidden="true" /> New
+            <PlusIcon size={20} aria-hidden="true" /> New
           </button>
         </div>
       ) : (
@@ -808,7 +808,7 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
           large ? "size-11" : "size-9",
         )}
       >
-        <FolderKanban size={large ? 20 : 17} />
+        <FolderKanbanIcon size={large ? 20 : 17} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13.5px] leading-5">Projects</span>
@@ -850,7 +850,7 @@ function WorkRow({ large, compact, current }: { large?: boolean; compact?: boole
           large ? "size-11" : "size-9",
         )}
       >
-        <BriefcaseBusiness size={large ? 20 : 17} aria-hidden="true" />
+        <BriefcaseBusinessIcon size={large ? 20 : 17} aria-hidden="true" />
       </span>
       {!compact && <span className="min-w-0 flex-1 text-[13.5px]">Work</span>}
       {count > 0 && (
@@ -978,7 +978,7 @@ function BotRow({
         onClick={(event) => onMenu(event, bot)}
         className="row-options absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-hover"
       >
-        <Ellipsis size={16} />
+        <EllipsisIcon size={16} />
       </button>
     </div>
   );
@@ -1036,7 +1036,7 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
       </button>
       {!compact && (
         <RoundButton onClick={() => openDialog("connect-apps")} title="Connect apps" aria-label="Connect apps">
-          <LayoutGrid size={15} />
+          <LayoutGridIcon size={15} />
         </RoundButton>
       )}
       {!compact && <UpdateButton />}
@@ -1072,7 +1072,7 @@ function UpdateButton({ large = false, className }: { large?: boolean; className
           className,
         )}
       >
-        <CloudDownload size={large ? 21 : 16} aria-hidden="true" />
+        <CloudDownloadIcon size={large ? 21 : 16} aria-hidden="true" />
       </button>
       {anchor && <UpdatePopover anchor={anchor} release={update.release} onClose={() => setAnchor(null)} />}
     </>
@@ -1133,12 +1133,12 @@ function lifecycleItems(thread: ThreadShell | undefined): MenuItem[] {
   return [
     {
       label: isSettled(thread) ? "Reopen" : "Mark as finished",
-      icon: isSettled(thread) ? <RotateCcw size={14} /> : <Check size={14} />,
+      icon: isSettled(thread) ? <RotateCcwIcon size={14} /> : <CheckIcon size={14} />,
       onSelect: () => report(setThreadDone(thread.id, !isSettled(thread))),
     },
     {
       label: thread.archivedAt ? "Unarchive conversation" : "Archive",
-      icon: <Archive size={14} />,
+      icon: <ArchiveIcon size={14} />,
       onSelect: () => report(setThreadArchived(thread.id, !thread.archivedAt)),
     }, // a reopened thread takes its bot's current access
   ];
@@ -1153,10 +1153,10 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
       y={y}
       onClose={onClose}
       items={[
-        { label: "Get Kinbot for mobile", icon: <Smartphone size={14} />, onSelect: () => openDialog("mobile") },
+        { label: "Get Kinbot for mobile", icon: <SmartphoneIcon size={14} />, onSelect: () => openDialog("mobile") },
         {
           label: "Usage",
-          icon: <Gauge size={14} />,
+          icon: <GaugeIcon size={14} />,
           detail: usagePeak === null ? undefined : `${usagePeak}% used`,
           chevron: true,
           onSelect: () => {
@@ -1169,7 +1169,7 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
         "divider",
         {
           label: "Log out",
-          icon: <LogOut size={14} />,
+          icon: <LogOutIcon size={14} />,
           onSelect: async () => {
             const target = await signOutTarget();
             // What this device kept is readable without a password: forget it before the session goes.

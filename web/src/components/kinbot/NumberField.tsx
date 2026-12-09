@@ -2,7 +2,7 @@
 // min/max validity, the form's value), but the browser's spin arrows are hidden (controls.css) and two buttons of
 // ours step it. The buttons are out of the tab order, since ArrowUp and ArrowDown already step the field.
 import { clsx } from "clsx";
-import { Minus, Plus } from "lucide-react";
+import { MinusIcon, PlusIcon } from "../../icons";
 import type { InputHTMLAttributes } from "react";
 
 /** The value after one step from `current` (a number's text, or ""), kept inside `min` and `max`. */
@@ -44,7 +44,7 @@ export function NumberField({
       onClick={() => onValue(stepNumber(value, direction, step, min, max))}
       className="kin-number-step"
     >
-      {direction === 1 ? <Plus size={14} aria-hidden="true" /> : <Minus size={14} aria-hidden="true" />}
+      {direction === 1 ? <PlusIcon size={14} aria-hidden="true" /> : <MinusIcon size={14} aria-hidden="true" />}
     </button>
   );
   return (

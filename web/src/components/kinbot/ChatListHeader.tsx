@@ -1,7 +1,14 @@
 // The top of a bot's chat column (frame 01 · Conversation): the bot's face wearing its status, its name and the
 // live line under it ("Busy in another chat"), a ⋯ menu, then New chat in the bot's colour and a search button.
 import { clsx } from "clsx";
-import { Ellipsis, MessageSquareText, Monitor, PanelRight, Search, SquarePen } from "lucide-react";
+import {
+  EllipsisIcon,
+  MessageSquareTextIcon,
+  MonitorIcon,
+  PanelRightIcon,
+  SearchIcon,
+  SquarePenIcon,
+} from "../../icons";
 import { useRef, useState } from "react";
 import { openAllChats, openDialog, setDetailsOpen, useApp } from "../../store";
 import { botFace, botLine } from "../../lib/kinbot/chatStatus";
@@ -35,15 +42,15 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
   const items: MenuItem[] = [
     {
       label: detailsOpen ? "Hide details" : `Details for ${bot.name}`,
-      icon: <PanelRight size={14} />,
+      icon: <PanelRightIcon size={14} />,
       onSelect: () => setDetailsOpen(!detailsOpen),
     },
     {
       label: "Open computer",
-      icon: <Monitor size={14} />,
+      icon: <MonitorIcon size={14} />,
       onSelect: () => openDialog({ kind: "computer", slug: bot.slug }),
     },
-    { label: "All chats", icon: <MessageSquareText size={14} />, onSelect: openAllChats },
+    { label: "All chats", icon: <MessageSquareTextIcon size={14} />, onSelect: openAllChats },
   ];
   return (
     <header className="kin-list-head flex flex-col gap-3 px-3 pt-3 pb-2">
@@ -74,7 +81,7 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
           }}
           className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
         >
-          <Ellipsis size={16} aria-hidden="true" />
+          <EllipsisIcon size={16} aria-hidden="true" />
         </button>
       </div>
       <div className="flex items-center gap-2">
@@ -84,7 +91,7 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
           disabled={chats.creating || !chats.canCreate}
           className="flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-bot px-3 text-[13px] font-semibold text-on-bot disabled:opacity-50"
         >
-          {chats.creating ? <Spinner size={13} /> : <SquarePen size={14} aria-hidden="true" />} New chat
+          {chats.creating ? <Spinner size={13} /> : <SquarePenIcon size={14} aria-hidden="true" />} New chat
         </button>
         <button
           type="button"
@@ -93,7 +100,7 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
           onClick={() => openDialog("search")}
           className="grid size-9 shrink-0 place-items-center rounded-lg bg-fill-1 text-muted hover:bg-hover hover:text-fg"
         >
-          <Search size={15} aria-hidden="true" />
+          <SearchIcon size={15} aria-hidden="true" />
         </button>
       </div>
       {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

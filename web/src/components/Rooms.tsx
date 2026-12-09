@@ -1,20 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
 import {
-  Check,
-  ChevronDown,
-  Copy,
-  Ellipsis,
-  Folder,
-  FolderInput,
-  FolderPlus,
-  MessageSquare,
-  Pencil,
-  Pin,
-  PinOff,
-  Trash2,
-  Users,
-} from "lucide-react";
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  EllipsisIcon,
+  FolderIcon,
+  FolderInputIcon,
+  FolderPlusIcon,
+  MessageSquareIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  TrashIcon,
+  UsersIcon,
+} from "../icons";
 import { GroupAvatar } from "./Avatar";
 import { HoldButton, Menu, Modal, Pill, Spinner, type MenuItem, type MenuPoint } from "./ui";
 import { loadRooms, openDialog, removeRoom, saveRoom, saveSettings, selectRoom, toast, useApp } from "../store";
@@ -55,33 +55,37 @@ export function useRoomMenu() {
       x: point.clientX,
       y: point.clientY,
       items: [
-        { label: "Open", icon: <MessageSquare size={14} />, onSelect: () => selectRoom(room.id) },
-        { label: "Edit room", icon: <Pencil size={14} />, onSelect: () => openDialog({ kind: "room", id: room.id }) },
+        { label: "Open", icon: <MessageSquareIcon size={14} />, onSelect: () => selectRoom(room.id) },
+        {
+          label: "Edit room",
+          icon: <PencilIcon size={14} />,
+          onSelect: () => openDialog({ kind: "room", id: room.id }),
+        },
         {
           label: room.pinned ? "Unpin" : "Pin to top",
-          icon: room.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+          icon: room.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
           onSelect: () => {
             void saveRoom(room.id, { pinned: !room.pinned }).catch(fail);
           },
         },
         {
           label: "Move to",
-          icon: <Folder size={14} />,
+          icon: <FolderIcon size={14} />,
           items: [
             ...sections.map((name) => ({
               label: name,
-              icon: room.section === name ? <Check size={14} /> : <FolderInput size={14} />,
+              icon: room.section === name ? <CheckIcon size={14} /> : <FolderInputIcon size={14} />,
               onSelect: () => move(name),
             })),
             {
               label: "No section",
-              icon: <FolderInput size={14} />,
+              icon: <FolderInputIcon size={14} />,
               disabled: !room.section,
               onSelect: () => move(null),
             },
             {
               label: "New section…",
-              icon: <FolderPlus size={14} />,
+              icon: <FolderPlusIcon size={14} />,
               onSelect: () => {
                 const name = prompt("Section name")?.trim();
                 if (!name) return;
@@ -95,7 +99,7 @@ export function useRoomMenu() {
         },
         {
           label: "Copy link",
-          icon: <Copy size={14} />,
+          icon: <CopyIcon size={14} />,
           onSelect: () => {
             void copyText(`${location.origin}/?room=${room.id}`).then(
               () => toast("Copied room link"),
@@ -104,7 +108,7 @@ export function useRoomMenu() {
           },
         },
         "divider",
-        { label: "Delete room", icon: <Trash2 size={14} />, danger: true, onSelect: () => setDeleting(room) },
+        { label: "Delete room", icon: <TrashIcon size={14} />, danger: true, onSelect: () => setDeleting(room) },
       ],
     });
   };
@@ -225,10 +229,10 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
           aria-label={`Rooms, ${total} room${total === 1 ? "" : "s"}`}
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
         >
-          <Users size={12} />
+          <UsersIcon size={12} />
           <span className="flex-1">Rooms</span>
           {collapsed.rooms && <span className="section-count">{total}</span>}
-          <ChevronDown
+          <ChevronDownIcon
             size={12}
             className={clsx(
               "section-chevron opacity-0 transition group-hover:opacity-100",
@@ -263,7 +267,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
                   >
                     <span className="min-w-0 flex-1 truncate text-left">{group.name}</span>
                     {collapsed[key] && <span className="section-count">{group.rooms.length}</span>}
-                    <ChevronDown
+                    <ChevronDownIcon
                       size={12}
                       className={clsx(
                         "section-chevron opacity-0 transition group-hover:opacity-100",
@@ -346,7 +350,7 @@ function RoomRow({
         onClick={(event) => onMenu(event, room)}
         className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted after:absolute after:-inset-1.5 hover:bg-hover"
       >
-        <Ellipsis size={16} />
+        <EllipsisIcon size={16} />
       </button>
     </div>
   );

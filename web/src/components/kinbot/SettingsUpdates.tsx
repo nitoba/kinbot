@@ -3,7 +3,7 @@
 // `UpdatesPane` did and calls the same routes: check now, update (the gateway restarts and the page reloads once it
 // answers with the new version), update automatically, why the last update didn't stay, the notes of this version, and the
 // T3 Code server's version. The board's Channel row isn't here: the gateway has one channel.
-import { Bot as BotIcon, CheckCircle2, ChevronRight, Download, Undo2 } from "lucide-react";
+import { BotIcon, ChevronRightIcon, CircleCheckIcon, DownloadIcon, Undo2Icon } from "../../icons";
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { api, type SystemInfo } from "../../lib/api";
@@ -134,7 +134,7 @@ export function UpdatesSection() {
       <Hero>
         <div className="flex min-h-[74px] items-center gap-3.5 px-4 py-3 max-sm:flex-wrap">
           <IconTile>
-            <CheckCircle2 size={17} />
+            <CircleCheckIcon size={17} />
           </IconTile>
           <div className="min-w-0 flex-1">
             <div className="text-[15px] leading-5 font-semibold">Couldn't check for updates</div>
@@ -155,7 +155,7 @@ export function UpdatesSection() {
       <Hero on>
         <div className="flex min-h-[74px] items-center gap-3.5 px-4 py-3">
           <IconTile tone="on">
-            <Download size={17} />
+            <DownloadIcon size={17} />
           </IconTile>
           <div className="min-w-0 flex-1">
             <div className="text-[14px] leading-5 font-semibold">Updating to {updating}</div>
@@ -171,7 +171,7 @@ export function UpdatesSection() {
       <Hero on>
         <div className="flex min-h-[74px] items-center gap-3.5 px-4 py-3 max-sm:flex-wrap">
           <IconTile tone="on">
-            <Download size={17} />
+            <DownloadIcon size={17} />
           </IconTile>
           <div className="min-w-0 flex-1">
             <div className="text-[15px] leading-5 font-semibold">
@@ -185,7 +185,7 @@ export function UpdatesSection() {
           </div>
           {canUpdate ? (
             <Pill className="bg-bot! text-on-bot!" onClick={() => void update()}>
-              <Download size={15} aria-hidden="true" /> Install and restart
+              <DownloadIcon size={15} aria-hidden="true" /> Install and restart
             </Pill>
           ) : (
             <Pill variant="soft" disabled={checking} onClick={() => void check(true)}>
@@ -225,7 +225,7 @@ export function UpdatesSection() {
       <Hero>
         <div className="flex min-h-[74px] items-center gap-3.5 px-4 py-3 max-sm:flex-wrap">
           <IconTile>
-            <CheckCircle2 size={17} />
+            <CircleCheckIcon size={17} />
           </IconTile>
           <div className="min-w-0 flex-1">
             <div className="text-[15px] leading-5 font-semibold">
@@ -282,9 +282,9 @@ export function UpdatesSection() {
               data-history={history.phase}
               lead={
                 history.phase === "done" ? (
-                  <CheckCircle2 size={18} aria-hidden="true" className="shrink-0 text-success-text" />
+                  <CircleCheckIcon size={18} aria-hidden="true" className="shrink-0 text-success-text" />
                 ) : (
-                  <Undo2 size={18} aria-hidden="true" className="shrink-0 text-warn-text" />
+                  <Undo2Icon size={18} aria-hidden="true" className="shrink-0 text-warn-text" />
                 )
               }
               title={history.to}
@@ -310,7 +310,11 @@ export function UpdatesSection() {
             onClick={() => setNotes((value) => !value)}
             className="flex h-9 items-center gap-1.5 text-[13px] text-text-subtle hover:text-fg"
           >
-            <ChevronRight size={14} aria-hidden="true" className={clsx("transition-transform", notes && "rotate-90")} />
+            <ChevronRightIcon
+              size={14}
+              aria-hidden="true"
+              className={clsx("transition-transform", notes && "rotate-90")}
+            />
             {info.updateAvailable ? "Your version" : `What's new in ${info.current.version}`}
           </button>
           {notes && (

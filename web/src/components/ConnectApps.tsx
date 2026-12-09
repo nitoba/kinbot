@@ -1,5 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, ExternalLink, Lock, Plug, Search } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ExternalLinkIcon,
+  LockIcon,
+  PlugIcon,
+  SearchIcon,
+} from "../icons";
 import { Modal, Pill, Spinner } from "./ui";
 import { SkillsDialog } from "./SkillsDialog";
 import { watchProviderData } from "../lib/providerData";
@@ -434,7 +442,7 @@ export function ConnectApps({
       <section className="apps-section" key={name}>
         <button className="apps-section-title" onClick={all}>
           {name}
-          <ChevronRight size={17} />
+          <ChevronRightIcon size={17} />
           <span>View all</span>
         </button>
         {entries.map(catalogRow)}
@@ -459,7 +467,7 @@ export function ConnectApps({
         onClose={onClose}
         onBack={view.kind !== "list" || shelf || onBack ? back : undefined}
         /* Back is a chevron, never a second ×; a caller whose Back would only close passes no onBack */ backIcon={
-          <ChevronLeft size={20} />
+          <ChevronLeftIcon size={20} />
         }
         title={view.kind === "list" ? title : <span className="sr-only">{title}</span>}
         className={`connect-apps-sheet h-[min(780px,90vh)] w-[min(640px,96vw)] ${view.kind === "list" ? "" : "connect-app-detail"}`}
@@ -525,7 +533,7 @@ export function ConnectApps({
         {status && (!status.configured || !status.hasToken) && (
           <div className="dialog-body mx-auto max-w-[420px] px-5 py-12 text-center">
             <span className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-card text-muted">
-              <Plug size={20} />
+              <PlugIcon size={20} />
             </span>
             <div className="text-[15px] font-medium">Set up Executor in Settings › Connectors</div>
             <p className="mt-2 text-[13px] text-muted">
@@ -549,7 +557,7 @@ export function ConnectApps({
             {/* The search and the chips share one row on a desktop (foundations.css, .kin-apps-bar); a phone keeps them apart */}
             <div className="kin-apps-bar">
               <div className="apps-search">
-                <Search size={18} />
+                <SearchIcon size={18} />
                 <input
                   aria-label="Search apps"
                   autoComplete="off"
@@ -623,7 +631,7 @@ export function ConnectApps({
                   {matches.slice(0, visibleCount).map(catalogRow)}
                   {catalog && !catalogError && !matches.length && !matchingSkills.length && (
                     <p className="apps-notice apps-empty">
-                      <Search size={22} aria-hidden="true" />
+                      <SearchIcon size={22} aria-hidden="true" />
                       <span>No results match "{query.trim()}".</span>
                     </p>
                   )}
@@ -649,7 +657,7 @@ export function ConnectApps({
                         }}
                       >
                         Your apps
-                        <ChevronRight size={17} />
+                        <ChevronRightIcon size={17} />
                         <span>View all</span>
                       </button>
                       {installed.slice(0, 4).map(installedRow)}
@@ -669,12 +677,12 @@ export function ConnectApps({
                 <section className="apps-section">
                   <button className="apps-section-title" onClick={() => setSkillsOpen(true)}>
                     Skills
-                    <ChevronRight size={17} />
+                    <ChevronRightIcon size={17} />
                     <span>{matchingSkills.length} matches</span>
                   </button>
                   {matchingSkills.slice(0, 3).map((skill) => (
                     <button key={skill.key} className="apps-row-main" onClick={() => setSkillsOpen(true)}>
-                      <Plug size={24} />
+                      <PlugIcon size={24} />
                       <span className="apps-row-copy">
                         <span>{skill.title}</span>
                         <small>
@@ -691,7 +699,7 @@ export function ConnectApps({
               className="kin-apps-foot"
               note={
                 <>
-                  <Lock size={12} aria-hidden="true" />
+                  <LockIcon size={12} aria-hidden="true" />
                   {loginsNote(status.backend)}
                 </>
               }
@@ -821,7 +829,7 @@ export function ConnectApps({
           <div className="dialog-body scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-6">
             {confirmed(view.connection, view.app) ? (
               <div role="status" className="flex items-center gap-2 text-[15px]">
-                <Check size={18} className="text-success" />
+                <CheckIcon size={18} className="text-success" />
                 Account connected
               </div>
             ) : (
@@ -850,7 +858,7 @@ export function ConnectApps({
                 <div className="mt-5 flex flex-wrap gap-2">
                   {view.connection.status === "pending" && (
                     <Pill onClick={() => window.open(view.connection.url, "_blank", "noopener,noreferrer")}>
-                      Continue sign-in <ExternalLink size={12} />
+                      Continue sign-in <ExternalLinkIcon size={12} />
                     </Pill>
                   )}
                   <Pill variant="soft" onClick={() => void checkConnection(view)} disabled={busy !== null}>

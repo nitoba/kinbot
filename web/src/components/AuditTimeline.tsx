@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, KeyRound, ShieldCheck } from "lucide-react";
+import { DownloadIcon, KeyRoundIcon, ShieldCheckIcon } from "../icons";
 import { api, type AuditEntry } from "../lib/api";
 import { exportBotBundle } from "../lib/botTemplates";
 import { toast } from "../store";
@@ -51,7 +51,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
   return (
     <div className="mb-5">
       <div className="mb-1.5 flex items-center gap-2 px-1 text-[12.5px] text-muted">
-        <ShieldCheck size={13} />
+        <ShieldCheckIcon size={13} />
         <span>Activity &amp; Security</span>
         <span className="ml-auto flex items-center gap-1.5">
           <button
@@ -60,7 +60,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
             className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
             title="Export Bot template (no secrets)"
           >
-            <Download size={12} className="inline mr-1" />
+            <DownloadIcon size={12} className="inline mr-1" />
             Export
           </button>
           <button
@@ -70,7 +70,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
             className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50"
             title="Revoke and reissue this Bot's MCP token"
           >
-            <KeyRound size={12} className="inline mr-1" />
+            <KeyRoundIcon size={12} className="inline mr-1" />
             {rotating ? "Rotating…" : "Rotate token"}
           </button>
         </span>

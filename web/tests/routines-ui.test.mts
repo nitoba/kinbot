@@ -1343,13 +1343,13 @@ test("the time field has its clock, the footer has an icon-only trash and Save w
   await render();
   await pick("brief");
   const time = editor().querySelector('input[aria-label="Time"]');
-  assert.ok(time.parentElement.querySelector("svg.lucide-clock"), "the clock icon sits in the field");
+  assert.ok(time.parentElement.querySelector("svg[data-icon=clock]"), "the clock icon sits in the field");
   const trash = editor().querySelector('footer button[aria-label="Delete routine"]');
   assert.ok(trash && trash.textContent.trim() === "", "the trash is icon-only and named");
-  assert.ok(trash.querySelector("svg.lucide-trash-2"));
+  assert.ok(trash.querySelector("svg[data-icon=trash]"));
   await click(editor().querySelector('input[aria-label="Time"]'));
   const save = byText("Save routine", editor());
-  assert.ok(save.querySelector("svg.lucide-check"), "Save carries the check");
+  assert.ok(save.querySelector("svg[data-icon=check]"), "Save carries the check");
   assert.ok(!/Access/.test(editor().textContent), "routines have no access setting of their own: the bot's governs");
 });
 

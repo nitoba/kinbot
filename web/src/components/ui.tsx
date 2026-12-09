@@ -12,7 +12,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "../icons";
 import "../mobile-settings.css";
 import { modalShape } from "../lib/kinbot/modalShape"; // a phone shows most modals as a bottom sheet
 import { modalPanels } from "../lib/kinbot/overlayExit"; // a dialog fading out is not the top dialog
@@ -258,11 +258,11 @@ export function Modal({
           <div className="bot-modal-header flex min-h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
             {onBack && (
               <IconButton onClick={onBack} aria-label="Back">
-                {backIcon ?? <ChevronLeft size={20} />}
+                {backIcon ?? <ChevronLeftIcon size={20} />}
               </IconButton>
             )}
             <IconButton className="bot-modal-dismiss" onClick={onClose} aria-label="Close">
-              <X size={16} />
+              <XIcon size={16} />
             </IconButton>
             <div id={titleId} className="bot-modal-title min-w-0 flex-1 break-words text-[14px] font-semibold">
               {title}
@@ -273,7 +273,7 @@ export function Modal({
         {title === undefined && !bare && (
           <div className="bot-mobile-only-header bot-modal-header">
             <IconButton onClick={onClose} className="bot-modal-dismiss" aria-label="Close">
-              <X size={16} />
+              <XIcon size={16} />
             </IconButton>
             <span className="bot-modal-title">{label === "Dialog" ? "" : label}</span>
           </div>
@@ -421,7 +421,7 @@ export function Menu({
             className="app-menu-item flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-muted hover:bg-hover"
           >
             <span className="grid w-4 place-items-center opacity-80">
-              <ChevronLeft size={14} />
+              <ChevronLeftIcon size={14} />
             </span>
             {submenu.label}
           </button>
@@ -459,7 +459,7 @@ export function Menu({
               <span className="grid w-4 place-items-center opacity-80">{it.icon}</span>
               <span className={clsx("min-w-0 truncate", it.detail ? "shrink-0" : "flex-1")}>{it.label}</span>
               {it.detail && <span className="min-w-0 flex-1 truncate text-right text-muted">{it.detail}</span>}
-              {(it.items || it.chevron) && <ChevronRight size={14} className="shrink-0 opacity-60" />}
+              {(it.items || it.chevron) && <ChevronRightIcon size={14} className="shrink-0 opacity-60" />}
             </button>
           ),
         )}

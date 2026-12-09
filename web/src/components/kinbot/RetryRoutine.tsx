@@ -4,7 +4,7 @@
 // "Run now" is the same call under the word that fits a run that never started.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { RotateCw } from "lucide-react";
+import { RotateCwIcon } from "../../icons";
 import { useState } from "react";
 import { dismissFailure } from "../../lib/kinbot/needsDismissedSync";
 import { runTaskNow, toast } from "../../store";
@@ -50,7 +50,7 @@ export function RetryRoutine({
         className,
       )}
     >
-      <RotateCw size={13} aria-hidden="true" />
+      <RotateCwIcon size={13} aria-hidden="true" />
       {state === "running" ? (
         <ShimmerText>{t("retry.running")}</ShimmerText>
       ) : state === "started" ? (

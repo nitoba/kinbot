@@ -2,18 +2,18 @@
 // address with its profile, zoom, the device toolbar, a picture of the page, recording, and More. A button that acts on the
 // page works only while you hold control; zoom, the picture and "open in the system browser" are yours at any time.
 import {
-  ArrowLeft,
-  ArrowRight,
-  Camera,
-  Circle,
-  Ellipsis,
-  Globe,
-  Lock,
-  Plus,
-  RotateCw,
-  Smartphone,
-  X,
-} from "lucide-react";
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  CameraIcon,
+  CircleIcon,
+  EllipsisIcon,
+  GlobeIcon,
+  LockIcon,
+  PlusIcon,
+  RotateCwIcon,
+  SmartphoneIcon,
+  XIcon,
+} from "../../icons";
 import { useRef, useState, type ReactNode } from "react";
 import { siteIconUrl } from "../../lib/siteIcons";
 import { domainOf } from "../../lib/kinbot/browserActions";
@@ -31,7 +31,7 @@ export const DEVICES = [
 
 function SiteIcon({ domain, size = 14 }: { domain: string | null; size?: number }) {
   const [broken, setBroken] = useState<string | null>(null);
-  if (!domain || broken === domain) return <Globe size={size} aria-hidden="true" className="kin-bv-muted" />;
+  if (!domain || broken === domain) return <GlobeIcon size={size} aria-hidden="true" className="kin-bv-muted" />;
   return (
     <img
       src={siteIconUrl(domain)}
@@ -97,13 +97,13 @@ export function BrowserTabs({
                 disabled={pending}
                 onClick={() => onClose(entry.tabId)}
               >
-                <X size={12} />
+                <XIcon size={12} />
               </button>
             )}
           </div>
         ))}
         <button type="button" className="kin-bv-icon" aria-label="Open a new tab" disabled={pending} onClick={onNew}>
-          <Plus size={14} />
+          <PlusIcon size={14} />
         </button>
       </div>
       {pill && <Pill label={pill.label} tone={pill.tone} />}
@@ -223,7 +223,7 @@ export function BrowserToolbar({
             disabled={!canAct}
             onClick={() => void send({ type: "history", delta: -1 })}
           >
-            <ArrowLeft size={15} />
+            <ArrowLeftIcon size={15} />
           </button>
           <button
             type="button"
@@ -233,7 +233,7 @@ export function BrowserToolbar({
             disabled={!canAct}
             onClick={() => void send({ type: "history", delta: 1 })}
           >
-            <ArrowRight size={15} />
+            <ArrowRightIcon size={15} />
           </button>
         </>
       )}
@@ -245,10 +245,14 @@ export function BrowserToolbar({
         disabled={!canAct}
         onClick={() => void send({ type: "reload" })}
       >
-        <RotateCw size={15} />
+        <RotateCwIcon size={15} />
       </button>
       <form className="kin-bv-address" onSubmit={submit} data-invalid={error ? "" : undefined}>
-        {tab?.url.startsWith("https:") ? <Lock size={12} aria-hidden="true" /> : <Globe size={12} aria-hidden="true" />}
+        {tab?.url.startsWith("https:") ? (
+          <LockIcon size={12} aria-hidden="true" />
+        ) : (
+          <GlobeIcon size={12} aria-hidden="true" />
+        )}
         {canAct ? (
           <input
             aria-label="Browser address"
@@ -303,13 +307,13 @@ export function BrowserToolbar({
             data-on={device ? "" : undefined}
             onClick={onDevice}
           >
-            <Smartphone size={15} />
+            <SmartphoneIcon size={15} />
           </button>
         </>
       )}
       {!compact && (
         <button type="button" className="kin-bv-icon" aria-label="Take a picture of the page" onClick={onShot}>
-          <Camera size={15} />
+          <CameraIcon size={15} />
         </button>
       )}
       {!basic && (
@@ -322,7 +326,7 @@ export function BrowserToolbar({
             data-rec={recording ? "" : undefined}
             onClick={onRecord}
           >
-            <Circle size={15} />
+            <CircleIcon size={15} />
           </button>
         </>
       )}
@@ -334,7 +338,7 @@ export function BrowserToolbar({
         aria-label="More"
         onClick={() => open("more", more.current)}
       >
-        <Ellipsis size={15} />
+        <EllipsisIcon size={15} />
       </button>
       {menu && <Menu items={items(menu.kind)} x={menu.x} y={menu.y} flipX={menu.x} onClose={() => setMenu(null)} />}
       {device && !basic && (

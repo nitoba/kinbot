@@ -13,7 +13,15 @@ import {
 } from "react";
 import clsx from "clsx";
 import { defaultUrlTransform, type ExtraProps } from "react-markdown";
-import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Globe, Monitor, PanelRight } from "lucide-react";
+import {
+  ArrowDownIcon,
+  AudioLinesIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  GlobeIcon,
+  MonitorIcon,
+  PanelRightIcon,
+} from "../icons";
 import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./kinbot/ChatSwitcher"; // The phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./kinbot/ConversationHeader"; // The wide screen's breadcrumb header
@@ -587,7 +595,7 @@ export function Chat({
                 className="chat-back pointer-events-auto absolute left-2"
                 aria-label={isChild ? "Back to parent thread" : "Back"}
               >
-                <ChevronLeft size={24} />
+                <ChevronLeftIcon size={24} />
               </IconButton>
             )}
             <button
@@ -629,11 +637,11 @@ export function Chat({
                 title="Open computer"
                 onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
               >
-                <Monitor size={16} />
+                <MonitorIcon size={16} />
               </IconButton>
               {!detailsOpen && (
                 <IconButton title="Show details" onClick={() => setDetailsOpen(true)}>
-                  <PanelRight size={16} />
+                  <PanelRightIcon size={16} />
                 </IconButton>
               )}
             </div>
@@ -816,7 +824,7 @@ export function Chat({
             className="absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
             aria-label="Scroll to latest"
           >
-            <ArrowDown size={15} />
+            <ArrowDownIcon size={15} />
           </button>
         )}
 
@@ -911,7 +919,7 @@ function ThreadReport({ entry, bot }: { entry: Extract<Entry, { kind: "thread-re
             · {entry.summary}
           </span>
         )}
-        <ChevronDown
+        <ChevronDownIcon
           size={13}
           aria-hidden="true"
           className={clsx("shrink-0 transition-transform", open && "rotate-180")}
@@ -1057,7 +1065,7 @@ function EntryView({
     case "voice-call":
       return (
         <p className="chat-voice-call">
-          <AudioLines size={16} aria-hidden="true" />
+          <AudioLinesIcon size={16} aria-hidden="true" />
           Voice chat <span>· {duration(entry.seconds)}</span>
         </p>
       );
@@ -1384,7 +1392,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   return (
     <a className="md-link" href={href} target="_blank" rel="noreferrer">
       {/^https?:/i.test(href) && (
-        <Globe size={14} className="mr-1 inline-block align-baseline text-muted" aria-hidden="true" />
+        <GlobeIcon size={14} className="mr-1 inline-block align-baseline text-muted" aria-hidden="true" />
       )}
       {children}
     </a>

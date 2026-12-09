@@ -1,5 +1,15 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { Check, EyeOff, Hourglass, RotateCw, Search, Send, Sparkles, WifiOff, CircleX } from "lucide-react";
+import {
+  CheckIcon,
+  CircleXIcon,
+  EyeOffIcon,
+  HourglassIcon,
+  RotateCwIcon,
+  SearchIcon,
+  SendIcon,
+  SparklesIcon,
+  WifiOffIcon,
+} from "../icons";
 import clsx from "clsx";
 import { Avatar } from "./Avatar";
 import { ShareLinkCard, ShareProblems, ShareTiles } from "./ShareParts";
@@ -286,7 +296,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
             </span>
           ) : null}
         </span>
-        {choice === bot.slug && <Check size={18} aria-hidden="true" className="share-check shrink-0" />}
+        {choice === bot.slug && <CheckIcon size={18} aria-hidden="true" className="share-check shrink-0" />}
       </button>
     );
   };
@@ -340,24 +350,24 @@ export function ShareDialog({ shareId }: { shareId: string }) {
             <ShareProblems states={states} plain={plain} bot={chosen?.name ?? ""} onToggle={togglePlain} />
             {failedIndex !== null && states[failedIndex] && (
               <div role="alert" className="share-problem is-error">
-                <CircleX size={16} aria-hidden="true" />
+                <CircleXIcon size={16} aria-hidden="true" />
                 <span className="min-w-0 flex-1">Couldn't upload {states[failedIndex].meta.name}</span>
                 <Pill variant="soft" className="share-problem-action" onClick={send} disabled={sending}>
-                  <RotateCw size={14} aria-hidden="true" />
+                  <RotateCwIcon size={14} aria-hidden="true" />
                   Try again
                 </Pill>
               </div>
             )}
             {blind && chosen && (
               <div role="status" className="share-problem is-warn share-blind">
-                <EyeOff size={16} aria-hidden="true" />
+                <EyeOffIcon size={16} aria-hidden="true" />
                 <span className="min-w-0 flex-1">
                   {chosen.name}'s model{vision.modelName ? ` (${vision.modelName})` : ""} can't see images. It would
                   only get the file names.
                 </span>
                 {vision.offer && (
                   <Pill variant="soft" className="share-problem-action" onClick={switchModel} disabled={switching}>
-                    {switching ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}Use {vision.offer.name} for
+                    {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}Use {vision.offer.name} for
                     this chat
                   </Pill>
                 )}
@@ -380,7 +390,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
                 <>
                   {shortcuts.length > 0 && <h3 className="share-section-sub">{othersTitle}</h3>}
                   <div className="share-search">
-                    <Search size={16} aria-hidden="true" />
+                    <SearchIcon size={16} aria-hidden="true" />
                     <input
                       type="search"
                       aria-label="Search Bots"
@@ -422,7 +432,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
         <div className="share-footer">
           {!online && (
             <p role="status" className="share-offline">
-              <WifiOff size={16} aria-hidden="true" />
+              <WifiOffIcon size={16} aria-hidden="true" />
               {sendable.length > 0
                 ? `You're offline. The ${count} will send${chosen ? ` to ${chosen.name}` : ""} when you're back.`
                 : `You're offline. This will send${chosen ? ` to ${chosen.name}` : ""} when you're back.`}
@@ -450,7 +460,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
           />
           {queued && chosen ? (
             <div className="share-queued" role="status">
-              <Hourglass size={16} aria-hidden="true" />
+              <HourglassIcon size={16} aria-hidden="true" />
               <span className="min-w-0 flex-1">Queued for {chosen.name}</span>
               <Pill variant="soft" onClick={cancelQueue}>
                 Cancel
@@ -463,7 +473,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
               disabled={!canSend}
               aria-busy={sending || undefined}
             >
-              {sending ? <Spinner /> : <Send size={16} aria-hidden="true" />}
+              {sending ? <Spinner /> : <SendIcon size={16} aria-hidden="true" />}
               {blind ? `${sendLabel} anyway` : sendLabel}
             </Pill>
           )}

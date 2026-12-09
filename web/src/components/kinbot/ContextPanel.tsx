@@ -2,7 +2,7 @@
 // One body for both, so they can't drift: the sentence for the state, the bar, the two actions, and for a room the
 // breakdown per bot. Never a modal: the person asked for this panel, and it closes the way a popover does.
 import { clsx } from "clsx";
-import { Sparkles, SquarePen } from "lucide-react";
+import { SparklesIcon, SquarePenIcon } from "../../icons";
 import { AMBER_AT, RED_AFTER, tokensLabel, type ContextReading } from "../../lib/kinbot/contextUsage";
 import { ShimmerText } from "./Shimmer";
 
@@ -107,7 +107,7 @@ export function ContextPanel(props: PanelProps) {
             aria-busy={summarizing || undefined}
             onClick={props.onSummarize}
           >
-            <Sparkles size={15} aria-hidden="true" />
+            <SparklesIcon size={15} aria-hidden="true" />
             {summarizing ? <ShimmerText>Summarizing…</ShimmerText> : "Summarize and continue"}
           </button>
           {why && <p className="kin-ctx-why">{why}</p>}
@@ -118,7 +118,7 @@ export function ContextPanel(props: PanelProps) {
             aria-busy={props.freshBusy || undefined}
             onClick={props.onFresh}
           >
-            <SquarePen size={15} aria-hidden="true" />
+            <SquarePenIcon size={15} aria-hidden="true" />
             Start fresh with a link back
           </button>
           <p className="kin-ctx-foot">

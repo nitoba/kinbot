@@ -2,7 +2,16 @@
 // themes, "New theme", and Import and Export. A card is a button that wears the theme at once (the whole app cross-fades); its
 // "…" menu duplicates, edits, exports and removes. Presets are never edited: "Edit" on one makes a copy first.
 import { clsx } from "clsx";
-import { Check, Copy, Download, Pencil, Plus, RefreshCw, Trash2, Upload } from "lucide-react";
+import {
+  CheckIcon,
+  CopyIcon,
+  DownloadIcon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  TrashIcon,
+  UploadIcon,
+} from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { PRESET_IDS, PRESET_LABELS, presetFace, type PresetId } from "../../../../shared/theme-presets.mts";
 import { resolveFace, type KinbotTheme } from "../../../../shared/theme.mts";
@@ -86,7 +95,7 @@ function Card({
           <span className="min-w-0 flex-1 truncate">{label}</span>
           {selected && (
             <span className="kin-gcard-check" aria-hidden="true">
-              <Check size={13} strokeWidth={3} />
+              <CheckIcon size={13} />
             </span>
           )}
         </span>
@@ -118,10 +127,10 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
       items={[
         {
           label: "Edit a copy",
-          icon: <Pencil size={14} />,
+          icon: <PencilIcon size={14} />,
           onSelect: () => actions.onEdit(duplicate(presetCopy(id, PRESET_LABELS[id]), taken), true),
         },
-        { label: "Export", icon: <Download size={14} />, onSelect: () => actions.onExport(presetAsTheme(id)) },
+        { label: "Export", icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(presetAsTheme(id)) },
       ]}
     />
   );
@@ -130,16 +139,16 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
     <MoreMenu
       label={`${entry.theme.name} actions`}
       items={[
-        { label: "Edit", icon: <Pencil size={14} />, onSelect: () => actions.onEdit(entry.theme, false) },
+        { label: "Edit", icon: <PencilIcon size={14} />, onSelect: () => actions.onEdit(entry.theme, false) },
         {
           label: "Duplicate",
-          icon: <Copy size={14} />,
+          icon: <CopyIcon size={14} />,
           onSelect: () => actions.onEdit(duplicate(entry.theme, taken), true),
         },
-        { label: "Export", icon: <Download size={14} />, onSelect: () => actions.onExport(entry.theme) },
+        { label: "Export", icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(entry.theme) },
         {
           label: "Remove",
-          icon: <Trash2 size={14} />,
+          icon: <TrashIcon size={14} />,
           danger: true,
           separated: true,
           onSelect: () => void remove(entry),
@@ -165,7 +174,7 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
       <div className="mb-2 flex flex-wrap items-center gap-2 pl-1">
         <h3 className="min-w-0 flex-1 text-[14px] leading-5 font-medium">Themes</h3>
         <button type="button" className="kin-gbtn" onClick={actions.onImport} aria-label="Import a theme">
-          <Upload size={14} aria-hidden="true" /> <span className="max-md:hidden">Import</span>
+          <UploadIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">Import</span>
         </button>
         <button
           type="button"
@@ -178,10 +187,10 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
             )
           }
         >
-          <Download size={14} aria-hidden="true" /> Export
+          <DownloadIcon size={14} aria-hidden="true" /> Export
         </button>
         <button type="button" className="kin-gbtn" data-primary onClick={actions.onNew} aria-label="New theme">
-          <Plus size={14} aria-hidden="true" /> <span className="max-md:hidden">New theme</span>
+          <PlusIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">New theme</span>
         </button>
       </div>
       <p className="mb-2 pl-1 text-[12.5px] text-text-subtle max-md:hidden">
@@ -219,7 +228,7 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
               />
             ))}
             <button type="button" className="kin-gnew" onClick={actions.onNew}>
-              <Plus size={18} aria-hidden="true" />
+              <PlusIcon size={18} aria-hidden="true" />
               New theme
             </button>
           </div>
@@ -240,7 +249,8 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
           </div>
         )}
         <p className="kin-gallery-sync">
-          <RefreshCw size={12} aria-hidden="true" /> Your themes are kept on this Kinbot and show up on every device.
+          <RefreshCwIcon size={12} aria-hidden="true" /> Your themes are kept on this Kinbot and show up on every
+          device.
         </p>
       </div>
     </section>

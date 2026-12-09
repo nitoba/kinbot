@@ -2,7 +2,7 @@
 // of four groups and a search on a wide screen; on a phone the list of sections, then the one you picked with Back.
 // Every control saves where it stands, so the page has no Save button. `lib/kinbot/settingsModel.ts` is the data shape.
 import { clsx } from "clsx";
-import { ArrowLeft, ChevronLeft, WifiOff } from "lucide-react";
+import { ArrowLeftIcon, ChevronLeftIcon, WifiOffIcon } from "../../icons";
 import { useEffect, useMemo, useState } from "react";
 import { globalRuntimeMode, effectiveAccessLevel } from "../../../../shared/access-level.mts";
 import { api } from "../../lib/api";
@@ -152,7 +152,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       role="status"
       className="kin-swap mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
     >
-      <WifiOff size={14} aria-hidden="true" className="shrink-0" />
+      <WifiOffIcon size={14} aria-hidden="true" className="shrink-0" />
       Offline · settings are read-only
     </div>
   );
@@ -173,7 +173,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
               onClick={onBack}
               className="-ml-1.5 flex h-11 items-center gap-0.5 pr-3 pl-1 text-[15px] text-bot-text"
             >
-              <ChevronLeft size={20} aria-hidden="true" /> Settings
+              <ChevronLeftIcon size={20} aria-hidden="true" /> Settings
             </button>
             <h1 className="font-display text-[28px] leading-9 font-semibold">{shown.label}</h1>
           </header>
@@ -185,7 +185,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
               onClick={onBack}
               className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
             >
-              <ArrowLeft size={20} aria-hidden="true" />
+              <ArrowLeftIcon size={20} aria-hidden="true" />
             </button>
             <h1 className="min-w-0 flex-1 truncate font-display text-[28px] leading-9 font-semibold">Settings</h1>
           </header>

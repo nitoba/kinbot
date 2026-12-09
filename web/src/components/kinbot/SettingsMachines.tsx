@@ -2,7 +2,7 @@
 // computer" help, where coding work runs, and the failover cluster. It does what Kinbot's `MachinesPane` did: list the
 // machines T3 links or Tailscale finds, pair one directly (or with a code) and unpair it, choose the preferred machine and
 // where work goes while it's away, and join, sync and leave the Kinbot nodes of a cluster.
-import { Laptop, Plus, RefreshCw, Server } from "lucide-react";
+import { LaptopIcon, PlusIcon, RefreshCwIcon, ServerIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
 import type { Machine } from "../../lib/types";
@@ -17,7 +17,7 @@ import { useFieldSave } from "./useFieldSave";
 const TONE: Record<Machine["status"], PillTone> = { online: "ok", asleep: "warn", unreachable: "off", expired: "off" };
 
 function MachineRow({ machine }: { machine: Machine }) {
-  const Icon = machine.laptop ? Laptop : Server;
+  const Icon = machine.laptop ? LaptopIcon : ServerIcon;
   const details = [
     machine.local
       ? "This computer"
@@ -174,7 +174,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
             key={peer.url}
             lead={
               <IconTile>
-                <Server size={17} />
+                <ServerIcon size={17} />
               </IconTile>
             }
             title={peer.label}
@@ -247,7 +247,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
           </Pill>
           {cluster.peers.length > 0 && (
             <Pill variant="ghost" disabled={busy} onClick={() => void syncNow()}>
-              <RefreshCw size={13} aria-hidden="true" /> Sync now
+              <RefreshCwIcon size={13} aria-hidden="true" /> Sync now
             </Pill>
           )}
         </div>
@@ -283,7 +283,7 @@ export function MachinesSection() {
           title="Linked computers"
           action={
             <Pill variant="soft" aria-expanded={linking} onClick={() => setLinking((value) => !value)}>
-              <Plus size={15} aria-hidden="true" /> Link a computer
+              <PlusIcon size={15} aria-hidden="true" /> Link a computer
             </Pill>
           }
         >

@@ -2,7 +2,7 @@
 // One pill that widens into the player and folds back, never moving the reply above it: idle (Listen), loading (Getting
 // ready…), playing (stop, the wave, 0:12 / 0:41) and failed. The browser's own voice reads it; only one reply plays at a
 // time (lib/kinbot/listen.ts). A failure for a language with no voice points to Settings › Voice.
-import { Loader, Settings2, Square, Volume2, VolumeX } from "lucide-react";
+import { LoaderIcon, Settings2Icon, SquareIcon, Volume2Icon, VolumeXIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { clock, listen, useListen } from "../../lib/kinbot/listen";
 import { openSettings } from "../../store";
@@ -42,7 +42,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
           onClick={play}
           aria-label="Couldn't play this reply. Try again"
         >
-          <VolumeX size={14} aria-hidden="true" />
+          <VolumeXIcon size={14} aria-hidden="true" />
           Couldn't play this reply
         </button>
         <div role="status" className="kin-listen-note">
@@ -62,7 +62,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
               }}
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg"
             >
-              <Settings2 size={13} aria-hidden="true" />
+              <Settings2Icon size={13} aria-hidden="true" />
               Open Voice
             </button>
           )}
@@ -81,7 +81,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
         aria-label="Getting ready to read this reply. Tap to cancel"
         onClick={() => listen().stop()}
       >
-        <Loader size={14} aria-hidden="true" className="kin-listen-spin" />
+        <LoaderIcon size={14} aria-hidden="true" className="kin-listen-spin" />
         <span>Getting ready…</span>
       </button>
     );
@@ -97,7 +97,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
         onClick={() => listen().stop()}
       >
         <span className="kin-listen-stop">
-          <Square size={9} fill="currentColor" aria-hidden="true" />
+          <SquareIcon size={9} aria-hidden="true" className="kin-icon-solid" />
         </span>
         <span className="kin-listen-wave" aria-hidden="true">
           {Array.from({ length: BARS }, (_, index) => (
@@ -112,7 +112,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
 
   return (
     <button type="button" data-phase="idle" className="kin-listen" aria-label="Listen to this reply" onClick={play}>
-      <Volume2 size={14} aria-hidden="true" />
+      <Volume2Icon size={14} aria-hidden="true" />
       <span>Listen</span>
     </button>
   );

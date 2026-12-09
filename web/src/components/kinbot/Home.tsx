@@ -2,7 +2,7 @@
 // glance, and one box to start a chat with any bot. It draws `useHomeModel()` and does nothing else: the stat cards,
 // the chats and the bot cards are doors to pages and chats that already exist.
 import { clsx } from "clsx";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeftIcon } from "../../icons";
 import { useHomeModel } from "../../lib/kinbot/useHome";
 import type { HomeStat } from "../../lib/kinbot/home";
 import {
@@ -47,7 +47,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
             onClick={onBack}
             className="grid size-11 place-items-center rounded-full text-muted hover:bg-hover"
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
           <h1 className="text-[17px] font-medium">Home</h1>
         </header>

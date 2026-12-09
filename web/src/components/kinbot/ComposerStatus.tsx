@@ -2,7 +2,7 @@
 // conversation ("Atlas is waiting for your approval above", "Atlas is working · 1 message waiting in line") and Stop
 // with its key, Esc. It comes and goes with the work; Esc stops the run from the composer, unless a menu took the key.
 import { clsx } from "clsx";
-import { Square } from "lucide-react";
+import { SquareIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { composerStatus } from "../../lib/kinbot/composerStatus";
 import { usePresence } from "../../lib/kinbot/presence";
@@ -106,7 +106,7 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
             "kin-stop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:opacity-50",
           )}
         >
-          <Square size={10} fill="currentColor" aria-hidden="true" /> Stop
+          <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> Stop
           <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted max-sm:hidden">Esc</kbd>
         </button>
       )}

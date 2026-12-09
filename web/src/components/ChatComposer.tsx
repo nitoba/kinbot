@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import clsx from "clsx";
-import { ArrowUp, AudioLines, Eraser, MessageCircle, Mic, X } from "lucide-react";
+import { ArrowUpIcon, AudioLinesIcon, EraserIcon, MessageCircleIcon, MicIcon, XIcon } from "../icons";
 import { PendingAttachments } from "./ChatAttachments";
 import { BlindModelNotice, CameraBlockedNotice, CameraButton } from "./ComposerPhotos"; // #73
 import { useBotVision } from "../lib/useBotVision"; // #73
@@ -118,12 +118,14 @@ export function ChatComposer({
           {
             key: "side-chat",
             label: "Side chat",
-            icon: MessageCircle,
+            icon: MessageCircleIcon,
             onSelect: () => void startSideChat(bot, threadId!),
           },
         ]
       : []),
-    ...(freshOn && !fresh ? [{ key: "start-fresh", label: "Start fresh", icon: Eraser, onSelect: startFresh }] : []),
+    ...(freshOn && !fresh
+      ? [{ key: "start-fresh", label: "Start fresh", icon: EraserIcon, onSelect: startFresh }]
+      : []),
   ];
   const clearCommand = () => {
     if (!freshOn) return toast(embedded ? "Side chats can't start fresh" : "Starting fresh needs a newer T3 Code");
@@ -430,7 +432,7 @@ export function ChatComposer({
                 title="Keep the current session"
                 onClick={() => setFresh(false)}
               >
-                <X size={16} aria-hidden="true" />
+                <XIcon size={16} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -438,7 +440,7 @@ export function ChatComposer({
             <div className="composer-reply">
               <span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span>
               <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}>
-                <X size={16} aria-hidden="true" />
+                <XIcon size={16} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -591,7 +593,7 @@ export function ChatComposer({
                 title={transcribing ? "Transcribing…" : "Start voice input"}
                 aria-label={transcribing ? "Transcribing" : `Start voice input (${dictation.label})`}
               >
-                {transcribing ? <Spinner /> : <Mic size={16} />}
+                {transcribing ? <Spinner /> : <MicIcon size={16} />}
               </IconButton>
             )}
             {threadId && (
@@ -620,7 +622,7 @@ export function ChatComposer({
                 className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
                 title={offline ? "You're offline. Reconnect to send." : "Send"}
               >
-                <ArrowUp size={17} />
+                <ArrowUpIcon size={17} />
               </IconButton>
             )}
           </div>
@@ -656,7 +658,7 @@ function ComposerRunAction({
       className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
       title="Start voice chat"
     >
-      <AudioLines size={17} />
+      <AudioLinesIcon size={17} />
     </IconButton>
   );
 }

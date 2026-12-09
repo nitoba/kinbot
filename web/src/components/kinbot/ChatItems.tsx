@@ -1,7 +1,7 @@
 // The rows of a bot's chat list (grouped chats, the empty hint, the archived part), drawn once for the desktop
 // column and the phone's bottom sheet. The column adds the long-press menu and renaming; the sheet only opens a chat.
 import { clsx } from "clsx";
-import { Archive, ChevronDown, ChevronRight, MessageSquare, Pin } from "lucide-react";
+import { ArchiveIcon, ChevronDownIcon, ChevronRightIcon, MessageSquareIcon, PinIcon } from "../../icons";
 import { useMemo, type ReactNode } from "react";
 import type { BotChats } from "../../lib/kinbot/useBotChats";
 import type { ChatRow } from "../../lib/kinbot/chats";
@@ -66,12 +66,12 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
             onClick={toggleArchived}
             className="kin-chat-item flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-muted hover:bg-hover"
           >
-            <Archive size={13} aria-hidden="true" /> <span className="flex-1 text-left">Archived</span>{" "}
+            <ArchiveIcon size={13} aria-hidden="true" /> <span className="flex-1 text-left">Archived</span>{" "}
             <span className="tabular text-text-subtle">{archived.length}</span>
             {showArchived ? (
-              <ChevronDown size={13} aria-hidden="true" />
+              <ChevronDownIcon size={13} aria-hidden="true" />
             ) : (
-              <ChevronRight size={13} aria-hidden="true" />
+              <ChevronRightIcon size={13} aria-hidden="true" />
             )}
           </button>
           {showArchived && (
@@ -159,7 +159,7 @@ function ChatItem({
   onMenu?: (point: MenuPoint) => void;
   onRename: (title: string) => void;
 }) {
-  const Icon = chat.main ? Pin : chat.archived ? Archive : MessageSquare;
+  const Icon = chat.main ? PinIcon : chat.archived ? ArchiveIcon : MessageSquareIcon;
   if (renaming)
     return (
       <form

@@ -2,7 +2,7 @@
 // its meter, its details, and the one button, which opens a place in the app, starts a sign-in, or asks the gateway to
 // do something after a confirmation. Used by the page and by the Needs you cards, so a row means the same in both.
 import { clsx } from "clsx";
-import { Check, ChevronDown, CircleDashed, TriangleAlert, X } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, CircleDashedIcon, TriangleAlertIcon, XIcon } from "../../icons";
 import { useState } from "react";
 import { formatBytes, type HealthAction, type HealthCheck, type HealthState } from "../../../../shared/health.mts";
 import { dismissNote, recheck, runHealthAction, useHealth } from "../../lib/kinbot/health";
@@ -43,7 +43,8 @@ export function StateMark({ state, size = 36 }: { state: HealthState | "checking
         <Skeleton width="100%" height={size} radius={12} />
       </span>
     );
-  const Icon = state === "ok" ? Check : state === "optional" ? CircleDashed : state === "warn" ? TriangleAlert : X;
+  const Icon =
+    state === "ok" ? CheckIcon : state === "optional" ? CircleDashedIcon : state === "warn" ? TriangleAlertIcon : XIcon;
   return (
     <span
       key={state}
@@ -53,7 +54,7 @@ export function StateMark({ state, size = 36 }: { state: HealthState | "checking
       style={{ width: size, height: size }}
       className={clsx("kin-count kin-health-mark grid shrink-0 place-items-center rounded-xl", TONE[state])}
     >
-      <Icon size={Math.round(size * 0.46)} strokeWidth={2.4} aria-hidden="true" />
+      <Icon size={Math.round(size * 0.46)} aria-hidden="true" />
     </span>
   );
 }
@@ -209,7 +210,7 @@ export function RowNote({ id }: { id: string }) {
         onClick={() => dismissNote(id)}
         className="grid size-5 shrink-0 place-items-center rounded-full text-text-subtle hover:bg-hover"
       >
-        <X size={12} aria-hidden="true" />
+        <XIcon size={12} aria-hidden="true" />
       </button>
     </p>
   );
@@ -265,7 +266,11 @@ export function HealthRow({ check }: { check: HealthCheck }) {
             className="mt-1.5 inline-flex items-center gap-1 rounded text-[12px] text-text-subtle hover:text-fg"
           >
             Details
-            <ChevronDown size={12} aria-hidden="true" className={clsx("kin-health-chevron", open && "rotate-180")} />
+            <ChevronDownIcon
+              size={12}
+              aria-hidden="true"
+              className={clsx("kin-health-chevron", open && "rotate-180")}
+            />
           </button>
         )}
         <Details check={check} open={open} />

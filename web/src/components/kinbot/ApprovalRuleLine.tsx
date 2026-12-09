@@ -2,7 +2,7 @@
 // each for this bot and for exactly the words the line says ("commands that start with `git status`"). The same two choices are
 // in the Always menu. A rule is saved after this request was answered, so the person's click is never raced by the gateway.
 import { t } from "../../lib/i18n";
-import { Ban, ShieldCheck } from "lucide-react";
+import { BanIcon, ShieldCheckIcon } from "../../icons";
 import { useMemo, useState } from "react";
 import { ruleOffer } from "../../lib/kinbot/approvalGuard";
 import {
@@ -88,7 +88,7 @@ export function ApprovalRuleLine({
           onClick={onAllow}
           className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
         >
-          <ShieldCheck size={14} aria-hidden="true" className="text-success-text" /> {t("approval.rule.always")}
+          <ShieldCheckIcon size={14} aria-hidden="true" className="text-success-text" /> {t("approval.rule.always")}
         </button>
       )}
       <button
@@ -97,7 +97,7 @@ export function ApprovalRuleLine({
         onClick={onNever}
         className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-11"
       >
-        <Ban size={14} aria-hidden="true" className="text-danger" /> {t("approval.rule.neverButton")}
+        <BanIcon size={14} aria-hidden="true" className="text-danger" /> {t("approval.rule.neverButton")}
       </button>
     </div>
   );

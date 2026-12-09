@@ -1,19 +1,30 @@
 // (#120) a skill's mark: the icon the design shows for the common ones, a puzzle piece for the rest. It tilts when
 // its card is hovered and flies to the header when a card opens (skills.css).
-import { Code2, FileText, Globe, Lightbulb, Mail, Palette, PenLine, Puzzle, Table2, Wallet } from "lucide-react";
+import {
+  CodeIcon,
+  FileTextIcon,
+  GlobeIcon,
+  LightbulbIcon,
+  MailIcon,
+  PaletteIcon,
+  PenLineIcon,
+  PuzzleIcon,
+  Table2Icon,
+  WalletIcon,
+} from "../../icons";
 import { iconKey } from "../../lib/kinbot/skillsStore";
 
 const ICONS = {
-  file: FileText,
-  table: Table2,
-  palette: Palette,
-  mail: Mail,
-  bulb: Lightbulb,
-  money: Wallet,
-  code: Code2,
-  globe: Globe,
-  pen: PenLine,
-  puzzle: Puzzle,
+  file: FileTextIcon,
+  table: Table2Icon,
+  palette: PaletteIcon,
+  mail: MailIcon,
+  bulb: LightbulbIcon,
+  money: WalletIcon,
+  code: CodeIcon,
+  globe: GlobeIcon,
+  pen: PenLineIcon,
+  puzzle: PuzzleIcon,
 };
 
 export function SkillIcon({ name, size = 18, className }: { name: string; size?: number; className?: string }) {

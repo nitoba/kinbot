@@ -1,6 +1,6 @@
 // The preview beside the All chats list ("Preview Panel" in docs/design): the chat's last messages, and the two
 // things to do with it. It reads the thread like the chat does (a bounded subscription), so a reply shows as it lands.
-import { Archive, ArchiveRestore, ArrowUpRight, Hand, Trash2, X } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, ArrowUpRightIcon, HandIcon, TrashIcon, XIcon } from "../../icons";
 import { useEffect, useMemo } from "react";
 import { previewMessages, type AllChatRow } from "../../lib/kinbot/allChats";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -72,7 +72,7 @@ export function ChatPreview({
           onClick={onClose}
           className="grid size-7 place-items-center rounded-md text-muted hover:bg-hover"
         >
-          <X size={16} aria-hidden="true" />
+          <XIcon size={16} aria-hidden="true" />
         </button>
       </header>
       <div
@@ -111,7 +111,7 @@ export function ChatPreview({
         )}
         {row.state === "approval" && (
           <p className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn-bg px-3 py-2 text-[12.5px] font-medium text-warn-text">
-            <Hand size={13} aria-hidden="true" /> Approval waiting in this chat
+            <HandIcon size={13} aria-hidden="true" /> Approval waiting in this chat
           </p>
         )}
       </div>
@@ -123,7 +123,7 @@ export function ChatPreview({
             disabled={offline}
             className="kin-state-btn flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-40"
           >
-            <Trash2 size={14} aria-hidden="true" /> Delete
+            <TrashIcon size={14} aria-hidden="true" /> Delete
           </button>
         ) : (
           !row.main && (
@@ -133,7 +133,7 @@ export function ChatPreview({
               disabled={offline}
               className="kin-state-btn flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-40"
             >
-              <Archive size={14} aria-hidden="true" /> Archive
+              <ArchiveIcon size={14} aria-hidden="true" /> Archive
             </button>
           )
         )}
@@ -145,7 +145,7 @@ export function ChatPreview({
             disabled={offline}
             className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
           >
-            <ArchiveRestore size={14} aria-hidden="true" /> Reopen
+            <ArchiveRestoreIcon size={14} aria-hidden="true" /> Reopen
           </button>
         ) : (
           <button
@@ -153,7 +153,7 @@ export function ChatPreview({
             onClick={onOpen}
             className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot"
           >
-            {query ? "Open at match" : "Open chat"} <ArrowUpRight size={14} aria-hidden="true" />
+            {query ? "Open at match" : "Open chat"} <ArrowUpRightIcon size={14} aria-hidden="true" />
           </button>
         )}
       </footer>

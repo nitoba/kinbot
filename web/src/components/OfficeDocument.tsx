@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon } from "../icons";
 import type { DocBlock, DocParagraph, DocRun, DocumentData, Workbook } from "../lib/office";
 
 type Parsed =
@@ -189,7 +189,11 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
             storeHintCollapsed(!hintCollapsed);
           }}
         >
-          {hintCollapsed ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+          {hintCollapsed ? (
+            <ChevronUpIcon size={14} aria-hidden="true" />
+          ) : (
+            <ChevronDownIcon size={14} aria-hidden="true" />
+          )}
         </button>
       </div>
       <div role="tablist" aria-label="Sheets" className="office-sheet-tabs scroll-thin">

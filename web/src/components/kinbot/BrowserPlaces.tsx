@@ -1,7 +1,15 @@
 // The four places the Browser view lives in, and the full screen (#119). The same view in every one, a switch that
 // moves it (the icons on its header, and the segmented control of the full screen), the place remembered on this device.
 // A phone has one place, the card in the chat, which opens full screen with the timeline as a sheet.
-import { ArrowLeft, ExternalLink, Maximize2, MessageSquare, PanelRight, PictureInPicture2, X } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  ExternalLinkIcon,
+  Maximize2Icon,
+  MessageSquareIcon,
+  PanelRightIcon,
+  PictureInPicture2Icon,
+  XIcon,
+} from "../../icons";
 import { useEffect } from "react";
 import { PLACES, placeFor, type Place } from "../../lib/kinbot/browserPlace";
 import { choosePlace, closeSurface, useSurface, type BrowserTarget } from "../../lib/kinbot/browserSurface";
@@ -38,10 +46,10 @@ export function PlaceIcons({
     );
   return (
     <span className="kin-bv-places" role="group" aria-label={`Where ${bot.name}’s browser is shown`}>
-      {icon("chat", "Back in the chat", <MessageSquare size={14} />)}
-      {icon("beside", "Beside the chat", <PanelRight size={14} />)}
-      {icon("floating", "Floating", <PictureInPicture2 size={14} />)}
-      {icon("window", "Open in a window", <ExternalLink size={14} />)}
+      {icon("chat", "Back in the chat", <MessageSquareIcon size={14} />)}
+      {icon("beside", "Beside the chat", <PanelRightIcon size={14} />)}
+      {icon("floating", "Floating", <PictureInPicture2Icon size={14} />)}
+      {icon("window", "Open in a window", <ExternalLinkIcon size={14} />)}
       {full && (
         <button
           type="button"
@@ -50,12 +58,12 @@ export function PlaceIcons({
           title="Full screen"
           onClick={() => openFull(target)}
         >
-          <Maximize2 size={14} />
+          <Maximize2Icon size={14} />
         </button>
       )}
       {close && (
         <button type="button" className="kin-bv-icon" aria-label="Close" title="Close" onClick={closeSurface}>
-          <X size={14} />
+          <XIcon size={14} />
         </button>
       )}
     </span>
@@ -73,7 +81,7 @@ export function BrowserSide({ bot, threadId, width }: { bot: Bot; threadId: stri
       aria-label={`${bot.name}’s browser`}
     >
       <header>
-        <PanelRight size={15} aria-hidden="true" />
+        <PanelRightIcon size={15} aria-hidden="true" />
         <h2>{bot.name}’s browser</h2>
         <PlaceIcons place="beside" target={target} bot={bot} close />
       </header>
@@ -139,7 +147,7 @@ export function BrowserFull({
       <header>
         {onBack && (
           <button type="button" className="kin-bv-back" aria-label="Back to the chat" onClick={onBack}>
-            <ArrowLeft size={16} />
+            <ArrowLeftIcon size={16} />
             {phone ? null : "Back to the chat"}
           </button>
         )}

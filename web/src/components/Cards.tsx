@@ -3,22 +3,22 @@ import { memo, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore
 import { flushSync } from "react-dom";
 import clsx from "clsx";
 import {
-  Check,
-  Clock,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  FileText,
-  KeyRound,
-  Lock,
-  Maximize2,
-  Monitor,
-  Pencil,
-  Send,
-  Square,
-  Sparkles,
-  X,
-} from "lucide-react";
+  CheckIcon,
+  ClockIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FileTextIcon,
+  KeyRoundIcon,
+  LockIcon,
+  Maximize2Icon,
+  MonitorIcon,
+  PencilIcon,
+  SendIcon,
+  SparklesIcon,
+  SquareIcon,
+  XIcon,
+} from "../icons";
 import { Avatar } from "./Avatar";
 import { SubagentRow } from "./ThreadFamily";
 import { sameTaskBot } from "../lib/threadFamily";
@@ -118,14 +118,14 @@ export function MessageTime({
 }
 
 const EVENT_ICON = {
-  routine: <Clock size={13} />,
-  memory: <Sparkles size={13} />,
-  rename: <Pencil size={12} />,
-  send: <Send size={12} />,
-  task: <Sparkles size={13} />,
-  stop: <Square size={11} />,
-  file: <FileText size={13} />,
-  vault: <KeyRound size={12} />,
+  routine: <ClockIcon size={13} />,
+  memory: <SparklesIcon size={13} />,
+  rename: <PencilIcon size={12} />,
+  send: <SendIcon size={12} />,
+  task: <SparklesIcon size={13} />,
+  stop: <SquareIcon size={11} />,
+  file: <FileTextIcon size={13} />,
+  vault: <KeyRoundIcon size={12} />,
 };
 
 export function EventLine({ entry }: { entry: Extract<Entry, { kind: "event" }> }) {
@@ -161,7 +161,7 @@ export function RoutineReportLine({ entry, bot }: { entry: Extract<Entry, { kind
       aria-label={`${bot.name}, routine ${entry.title}: ${state}`}
       className="fade-up flex flex-wrap items-center justify-start gap-x-2 gap-y-1 py-2 text-left text-[13px] text-muted sm:justify-center sm:text-center"
     >
-      <Clock size={13} className="shrink-0 opacity-80" aria-hidden="true" />
+      <ClockIcon size={13} className="shrink-0 opacity-80" aria-hidden="true" />
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} />
       <span className="sr-only">{bot.name}</span>
       <span className="break-words text-fg">{entry.title}</span>
@@ -212,7 +212,7 @@ export function AutomatedCard({ entry }: { entry: Extract<Entry, { kind: "automa
         {fromBot ? (
           <Avatar shape={fromBot.shape} color={fromBot.color} picture={fromBot.avatarImage} size={20} />
         ) : (
-          <Clock size={15} aria-hidden="true" />
+          <ClockIcon size={15} aria-hidden="true" />
         )}
         <span className="automated-title">{message.summary}</span>
         <span className="automated-from">From {message.from}</span>
@@ -524,9 +524,7 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
               className="question-option"
             >
               <span className="question-option-badge">
-                {q.multiSelect
-                  ? chosen && <Check size={14} strokeWidth={3} aria-hidden="true" />
-                  : String.fromCharCode(65 + index)}
+                {q.multiSelect ? chosen && <CheckIcon size={14} aria-hidden="true" /> : String.fromCharCode(65 + index)}
               </span>
               <span className="question-option-copy">
                 <span className="question-option-label">{option.label}</span>
@@ -750,7 +748,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
             className="question-dismiss"
             aria-label={t("common.dismiss")}
           >
-            <X size={18} />
+            <XIcon size={18} />
           </button>
         )}
       </div>
@@ -760,7 +758,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
       {takeOver && (
         <div className="pb-2">
           <Pill onClick={() => openDialog({ kind: "computer", slug: bot.slug })} className="w-full">
-            <Monitor size={14} /> {t("card.q.takeOver")}
+            <MonitorIcon size={14} /> {t("card.q.takeOver")}
           </Pill>
         </div>
       )}
@@ -790,7 +788,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
             >
               <span className="question-option-badge">
                 {checklist
-                  ? chosen(value) && <Check size={14} strokeWidth={3} aria-hidden="true" />
+                  ? chosen(value) && <CheckIcon size={14} aria-hidden="true" />
                   : String.fromCharCode(65 + index)}
               </span>
               <span className="question-option-copy">
@@ -986,7 +984,7 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
     const visible = !input.secret || shown.has(input.key);
     return (
       <div key={input.key} className="flex min-w-0 flex-1 items-center gap-2">
-        {input.secret && <Lock size={14} className="shrink-0 text-muted" />}
+        {input.secret && <LockIcon size={14} className="shrink-0 text-muted" />}
         <input
           ref={attachPrivateInput(input.key)}
           type={visible ? "text" : "password"}
@@ -1009,7 +1007,7 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
             aria-label={t(visible ? "card.s.hide" : "card.s.show", { label: input.label })}
             className="-m-1.5 shrink-0 p-1.5 text-muted hover:text-fg disabled:opacity-40"
           >
-            {visible ? <EyeOff size={14} /> : <Eye size={14} />}
+            {visible ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
           </button>
         )}
       </div>
@@ -1017,7 +1015,7 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
   };
   return (
     <CardShell>
-      <CardHeader icon={<KeyRound size={14} />} title={item.label || t("card.s.secret")} status={statusLabel} />
+      <CardHeader icon={<KeyRoundIcon size={14} />} title={item.label || t("card.s.secret")} status={statusLabel} />
       <div className="rounded-[13px] bg-card-inner px-3 py-2.5">
         {item.reason && <div className="mb-2 text-[13px] text-muted">{item.reason}</div>}
         {link && (
@@ -1029,7 +1027,7 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
               className="inline-flex h-8 max-w-full items-center gap-1.5 rounded-full bg-pill-soft px-3.5 text-[13px] font-medium text-fg hover:bg-active"
             >
               <span className="truncate">{t("card.s.open", { host: link.host })}</span>
-              <ExternalLink size={13} className="shrink-0" />
+              <ExternalLinkIcon size={13} className="shrink-0" />
             </a>
             {/* A link found in the reason is already shown there. */}
             {typeof item.url === "string" && (
@@ -1065,7 +1063,7 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
           <div className="flex items-center gap-2 text-[13px] text-muted">
             {status === "saved" ? (
               <>
-                <Check size={14} /> {t("card.s.savedPrivate")}
+                <CheckIcon size={14} /> {t("card.s.savedPrivate")}
               </>
             ) : (
               t("card.s.none")
@@ -1131,7 +1129,7 @@ export function FileCard({
       className="fade-up my-1 flex w-full max-w-[360px] items-center gap-3 rounded-2xl bg-card px-3 py-2.5 text-left hover:bg-active"
     >
       <span className="grid size-9 place-items-center rounded-xl bg-card-inner text-muted">
-        <FileText size={16} />
+        <FileTextIcon size={16} />
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[14px]">{name}</span>
@@ -1177,7 +1175,7 @@ export function ToolImage({
   };
   return (
     <CardShell className="max-w-[420px]">
-      <CardHeader icon={<Monitor size={14} />} title="Computer" status="Done" />
+      <CardHeader icon={<MonitorIcon size={14} />} title="Computer" status="Done" />
       {/* The picture may be this device's copy; the original opens from a URL signed now. */}
       <button
         type="button"
@@ -1395,7 +1393,7 @@ function PagePreview({
             aria-label={`Open page, ${title}`}
             title="Open full screen"
           >
-            <Maximize2 size={16} aria-hidden="true" />
+            <Maximize2Icon size={16} aria-hidden="true" />
           </button>
         </>
       ) : (
@@ -1449,7 +1447,7 @@ function PagePreview({
               className="page-viewer-action"
               aria-label="Close page"
             >
-              <X size={22} />
+              <XIcon size={22} />
             </button>
             <span className="page-viewer-title">{title}</span>
             <a
@@ -1459,7 +1457,7 @@ function PagePreview({
               className="page-viewer-action"
               aria-label="Open in new tab"
             >
-              <ExternalLink size={20} />
+              <ExternalLinkIcon size={20} />
             </a>
           </div>
           <div className="page-viewer-update" role="status">

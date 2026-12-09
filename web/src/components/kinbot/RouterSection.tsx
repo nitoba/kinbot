@@ -2,7 +2,7 @@
 // that names nobody, as before. First time: one card that says what it is and a button. After: the provider's card (its
 // state, Test and Edit, or the one button that fixes what stopped it), the daily limit and where the key lives. Adding
 // and editing is one form; Remove asks first and names the rooms that go back to their lead.
-import { Gauge, KeyRound, Shield, Split, Plus } from "lucide-react";
+import { GaugeIcon, KeyRoundIcon, PlusIcon, ShieldIcon, SplitIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import {
   draftOf,
@@ -25,9 +25,9 @@ import { RouterForm } from "./RouterForm";
 
 function FirstTime({ onAdd }: { onAdd: () => void }) {
   const lines = [
-    [KeyRound, "Bring a key from TypeSafe, OpenRouter, Google or OpenAI, or your own address"],
-    [Gauge, "It decides in a fraction of a second, before any bot starts"],
-    [Shield, "Bots never see the key, and it only reads the room's last few messages"],
+    [KeyRoundIcon, "Bring a key from TypeSafe, OpenRouter, Google or OpenAI, or your own address"],
+    [GaugeIcon, "It decides in a fraction of a second, before any bot starts"],
+    [ShieldIcon, "Bots never see the key, and it only reads the room's last few messages"],
   ] as const;
   return (
     <div data-router-first className="settings-card rounded-[16px] p-4">
@@ -36,7 +36,7 @@ function FirstTime({ onAdd }: { onAdd: () => void }) {
           aria-hidden="true"
           className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-fill-2 text-text-subtle"
         >
-          <Split size={17} />
+          <SplitIcon size={17} />
         </span>
         <div className="min-w-0">
           <div className="text-[14px] font-semibold">
@@ -56,7 +56,7 @@ function FirstTime({ onAdd }: { onAdd: () => void }) {
         ))}
       </ul>
       <Pill variant="soft" onClick={onAdd} className="mt-3.5 max-md:h-11 max-md:w-full">
-        <Plus size={14} aria-hidden="true" /> Add a decision model
+        <PlusIcon size={14} aria-hidden="true" /> Add a decision model
       </Pill>
     </div>
   );

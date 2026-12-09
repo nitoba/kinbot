@@ -1,7 +1,16 @@
 // What stands over the picture (#119, the state sheet): connecting, reconnecting with checks, paused, the tab closed,
 // the browser unavailable, the page's own dialog, its file picker and its native select, and the first-time privacy note. Each
 // says what happened and what to do; the app-wide banner covers T3 being down.
-import { Eye, Monitor, MonitorOff, MessageSquareWarning, Pause, Unplug, WifiOff, X } from "lucide-react";
+import {
+  EyeIcon,
+  MessageSquareWarningIcon,
+  MonitorIcon,
+  MonitorOffIcon,
+  PauseIcon,
+  UnplugIcon,
+  WifiOffIcon,
+  XIcon,
+} from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { browserHttpUrl } from "../../lib/previewApi";
 import { checks, type StreamState } from "../../lib/kinbot/browserStream";
@@ -131,13 +140,13 @@ export function BrowserOverlays({
     <div ref={box} className="kin-bv-over">
       {overlay === "connecting" && (
         <div className="kin-bv-shimmer" data-delay="">
-          <Card icon={<Monitor size={18} />} title={`Connecting to ${name}’s browser…`} />
+          <Card icon={<MonitorIcon size={18} />} title={`Connecting to ${name}’s browser…`} />
         </div>
       )}
       {overlay === "reconnecting" && (
         <div className="kin-bv-dim">
           <Card
-            icon={<WifiOff size={18} />}
+            icon={<WifiOffIcon size={18} />}
             title="Reconnecting…"
             detail={last ? `The last picture is from ${last}` : undefined}
           >
@@ -151,13 +160,13 @@ export function BrowserOverlays({
       )}
       {overlay === "paused" && (
         <div className="kin-bv-dim" data-blur="">
-          <Card icon={<Pause size={18} />} title={small ? "Paused" : "Paused · scroll to watch"} />
+          <Card icon={<PauseIcon size={18} />} title={small ? "Paused" : "Paused · scroll to watch"} />
         </div>
       )}
       {overlay === "closed" && (
         <div className="kin-bv-dim">
           <Card
-            icon={<X size={18} />}
+            icon={<XIcon size={18} />}
             title="The tab closed"
             detail="T3 closes a browser tab left idle. The timeline is kept."
           />
@@ -166,7 +175,7 @@ export function BrowserOverlays({
       {overlay === "unavailable" && (
         <div className="kin-bv-solid">
           <Card
-            icon={<MonitorOff size={18} />}
+            icon={<MonitorOffIcon size={18} />}
             title="Can’t show the browser"
             detail={
               stream.setup
@@ -183,7 +192,7 @@ export function BrowserOverlays({
       {overlay === "failed" && (
         <div className="kin-bv-solid">
           <Card
-            icon={<Unplug size={18} />}
+            icon={<UnplugIcon size={18} />}
             title="Couldn’t reach the browser"
             detail={
               stream.checked ? (
@@ -213,7 +222,7 @@ export function BrowserOverlays({
       {!overlay && dialog && (
         <div className="kin-bv-dim">
           <Card
-            icon={<MessageSquareWarning size={18} />}
+            icon={<MessageSquareWarningIcon size={18} />}
             title={dialog.authChallengeId ? "The page asks you to sign in" : <>The page asks: “{dialog.message}”</>}
             detail={you ? undefined : `${name} will answer, or take control to answer yourself.`}
           >
@@ -279,7 +288,7 @@ export function BrowserOverlays({
       {!overlay && !dialog && stream.chooser && (
         <div className="kin-bv-dim">
           <Card
-            icon={<MessageSquareWarning size={18} />}
+            icon={<MessageSquareWarningIcon size={18} />}
             title={stream.chooser.multiple ? "The page asks for files." : "The page asks for a file."}
             detail={you ? undefined : "Take control to respond."}
           >
@@ -344,7 +353,7 @@ export function BrowserOverlays({
       {firstTime && !overlay && (
         <div className="kin-bv-dim" data-delay="">
           <Card
-            icon={<Eye size={18} />}
+            icon={<EyeIcon size={18} />}
             title={`You’ll see what ${name} sees`}
             detail="Including pages it’s signed in to. What it types shows as a count."
           >

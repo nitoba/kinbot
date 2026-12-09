@@ -199,7 +199,7 @@ test("at the root there is one way out: the × on the right, and Back, when a ca
   await settle();
   const back = document.querySelector('.connect-apps-sheet .bot-modal-header button[aria-label="Back"]');
   assert.ok(back, "a caller with somewhere to go back to keeps its Back");
-  assert.ok(back.querySelector("svg.lucide-chevron-left"), "drawn as a chevron");
+  assert.ok(back.querySelector("svg[data-icon=chevron-left]"), "drawn as a chevron");
 });
 
 test("Kinbot's Settings page opens Connect apps without a Back that would only close it", async () => {

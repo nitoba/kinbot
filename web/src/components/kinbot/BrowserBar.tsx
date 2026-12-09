@@ -1,7 +1,7 @@
 // The bar under the picture (#119): who holds control, what the Bot is doing this second, the timeline, and the two
 // buttons that must never look alike: Take control (you act, the Bot waits) and Stop (the Bot's turn ends, after one short
 // confirm). Phones get the same bar in two rows; the floating player gets it as icons.
-import { Check, ChevronUp, Download, Hand, List, Square } from "lucide-react";
+import { CheckIcon, ChevronUpIcon, DownloadIcon, HandIcon, ListIcon, SquareIcon } from "../../icons";
 import { useEffect, useRef } from "react";
 import type { BrowserAction } from "../../lib/kinbot/browserActions";
 import type { BrowserStatus } from "../../lib/kinbot/browserState";
@@ -82,9 +82,9 @@ export function BrowserBar({
       <ActionIcon kind={line.kind} size={13} />
     ) : null
   ) : download ? (
-    <Download size={13} />
+    <DownloadIcon size={13} />
   ) : done ? (
-    <Check size={13} />
+    <CheckIcon size={13} />
   ) : line ? (
     <ActionIcon kind={line.kind} size={13} />
   ) : null;
@@ -100,7 +100,7 @@ export function BrowserBar({
       {stop !== "idle" ? (
         <>
           <span className="kin-bv-stopq">
-            <Square size={12} aria-hidden="true" />
+            <SquareIcon size={12} aria-hidden="true" />
             <span role="alertdialog" aria-label={`Stop ${name}?`}>{`Stop ${name}? This ends the turn.`}</span>
           </span>
           <span className="kin-bv-spacer" />
@@ -155,12 +155,12 @@ export function BrowserBar({
           {variant === "phone" && (
             <button type="button" className="kin-bv-ghost kin-bv-count" aria-pressed={timelineOn} onClick={onTimeline}>
               {count} action{count === 1 ? "" : "s"}
-              <ChevronUp size={14} aria-hidden="true" />
+              <ChevronUpIcon size={14} aria-hidden="true" />
             </button>
           )}
           {variant !== "panel" && variant !== "floating" && variant !== "phone" && (
             <button type="button" className="kin-bv-ghost" aria-pressed={timelineOn} onClick={onTimeline}>
-              <List size={13} aria-hidden="true" />
+              <ListIcon size={13} aria-hidden="true" />
               Timeline
             </button>
           )}
@@ -171,7 +171,7 @@ export function BrowserBar({
               onClick={onRelease}
               aria-label={icons ? "Done, hand back" : undefined}
             >
-              <Check size={14} aria-hidden="true" />
+              <CheckIcon size={14} aria-hidden="true" />
               {!icons && "Done, hand back"}
             </button>
           ) : canTake &&
@@ -186,7 +186,7 @@ export function BrowserBar({
               onClick={onTake}
               aria-label={icons ? "Take control" : undefined}
             >
-              <Hand size={14} aria-hidden="true" />
+              <HandIcon size={14} aria-hidden="true" />
               {!icons && (holder === "other" ? "Take control here" : "Take control")}
             </button>
           ) : null}
@@ -198,12 +198,12 @@ export function BrowserBar({
               onClick={onStop}
               aria-label={icons ? "Stop" : undefined}
             >
-              <Square size={12} aria-hidden="true" />
+              <SquareIcon size={12} aria-hidden="true" />
               {!icons && "Stop"}
             </button>
           ) : (done || noTab) && count > 0 && !icons ? (
             <button type="button" className="kin-bv-btn" data-danger="" onClick={onTimeline}>
-              <Square size={12} aria-hidden="true" />
+              <SquareIcon size={12} aria-hidden="true" />
               See what it did
             </button>
           ) : null}

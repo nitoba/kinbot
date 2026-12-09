@@ -3,7 +3,7 @@
 // model that draws and how many are ready, and Back / Use this face. The drawing itself (side chats, the model, Use,
 // Discard) is Kinbot's, behind the `DrawControls` the editor already gets; this only draws it.
 import { clsx } from "clsx";
-import { TriangleAlert } from "lucide-react";
+import { TriangleAlertIcon } from "../../icons";
 import { useState } from "react";
 import { Avatar } from "../Avatar";
 import { Pill } from "../ui";
@@ -61,7 +61,7 @@ function Card({
         aria-label={`${label}: couldn't draw it`}
         title={card.error}
       >
-        <TriangleAlert size={22} aria-hidden="true" />
+        <TriangleAlertIcon size={22} aria-hidden="true" />
         <span className="kin-draw-note">Couldn't draw it</span>
       </span>
     );

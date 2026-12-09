@@ -1,7 +1,7 @@
 // The sidebar's way to the Needs you page, with the count of what is waiting. The count is amber and
 // stays on screen until it reaches zero (docs/design: "a mão sempre significa algo parado esperando você").
 import { t } from "../../lib/i18n";
-import { Hand } from "lucide-react";
+import { HandIcon } from "../../icons";
 import { openNeeds } from "../../store";
 import { NavRow } from "./NavRow";
 import { useNeedsCount } from "./useNeedsYou";
@@ -10,7 +10,7 @@ export function NeedsYouRow({ large, compact, current }: { large?: boolean; comp
   const count = useNeedsCount();
   return (
     <NavRow
-      icon={Hand}
+      icon={HandIcon}
       warn={count > 0}
       label={t("needs.title")}
       large={large}

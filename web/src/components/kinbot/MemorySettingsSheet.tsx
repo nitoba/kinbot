@@ -2,7 +2,7 @@
 // for everything, Off, and whether "Remembered" shows in the chat. Each choice is saved where it stands. Kept in the keys' folder on the
 // gateway, where the bot can't change it.
 import { clsx } from "clsx";
-import { X } from "lucide-react";
+import { XIcon } from "../../icons";
 import { useState } from "react";
 import type { MemoryMode, MemorySettings } from "../../../../shared/memory-review.mts";
 import { IconButton, Modal, Switch } from "../ui";
@@ -42,7 +42,7 @@ export function MemorySettingsSheet({
       <div className="flex items-center gap-2 px-4 pt-3.5 pb-2">
         <h2 className="min-w-0 flex-1 font-display text-[17px] font-semibold">Memory settings</h2>
         <IconButton onClick={onClose} aria-label="Close">
-          <X size={16} />
+          <XIcon size={16} />
         </IconButton>
       </div>
       <p className="px-4 pb-3 text-[12.5px] text-muted">

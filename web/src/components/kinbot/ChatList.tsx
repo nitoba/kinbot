@@ -1,7 +1,7 @@
 // The bot's chats (delivery 2, "01 · Conversation" in docs/design). A column beside the chat: the bot's face,
 // name and live line with New chat and search (ChatListHeader), the chats grouped by Pinned / Today / This week /
 // Earlier with what each is doing, the archived ones, and what the bot remembers about the user.
-import { Brain, ChevronRight } from "lucide-react";
+import { BrainIcon, ChevronRightIcon } from "../../icons";
 import { selectThread, setDetailsOpen, useApp } from "../../store";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { memoryFooter, useMemoryCount } from "../../lib/kinbot/useMemoryCount";
@@ -35,11 +35,11 @@ export function ChatList({ bot }: { bot: Bot }) {
           }}
           className="kin-chat-foot flex h-11 shrink-0 items-center gap-2 border-t border-line px-3 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg"
         >
-          <Brain size={14} aria-hidden="true" />
+          <BrainIcon size={14} aria-hidden="true" />
           <span key={remembered} className="kin-swap min-w-0 flex-1 truncate">
             {memoryFooter(remembered)}
           </span>
-          <ChevronRight size={14} aria-hidden="true" />
+          <ChevronRightIcon size={14} aria-hidden="true" />
         </button>
       )}
       {menu.overlays}

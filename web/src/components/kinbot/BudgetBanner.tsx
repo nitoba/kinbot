@@ -1,6 +1,6 @@
 // What a bot's chat says while its budget has stopped it (issue #56): why, how much, and "Continue anyway". It sits
 // above the composer, so the reason is read where the person would have typed.
-import { Pause } from "lucide-react";
+import { PauseIcon } from "../../icons";
 import { capStanding, isCapPaused } from "../../lib/kinbot/spend";
 import { useBudgetPausedBot } from "../../lib/kinbot/spendHooks";
 import { continueAnyway } from "../../lib/kinbot/spendStore";
@@ -20,7 +20,7 @@ export function BudgetBanner({ slug, name }: { slug: string; name: string }) {
       className="kin-paused-card mx-auto mb-2 flex w-full max-w-[760px] items-start gap-3 p-3.5"
       data-bot={slug}
     >
-      <Pause size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <PauseIcon size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 text-[13.5px] leading-5">
         <div className="font-medium">{`${name} is paused. ${pauseReason(cap.state.cause)}.`}</div>
         <p className="mt-0.5 opacity-90">

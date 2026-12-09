@@ -3,19 +3,19 @@
 // is a count here and never the characters. On a phone the same list is a bottom sheet.
 import { clsx } from "clsx";
 import {
-  Code,
-  Eye,
-  Globe,
-  Hand,
-  Keyboard,
-  LogIn,
-  MousePointer2,
-  Scroll,
-  Video,
-  Image as ImageIcon,
-  List,
-  X,
-} from "lucide-react";
+  CodeIcon,
+  EyeIcon,
+  GlobeIcon,
+  HandIcon,
+  ImageIcon,
+  KeyboardIcon,
+  ListIcon,
+  LogInIcon,
+  MousePointerIcon,
+  ScrollIcon,
+  VideoIcon,
+  XIcon,
+} from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { clock, type BrowserAction, type BrowserActionKind } from "../../lib/kinbot/browserActions";
 import { usePresence } from "../../lib/kinbot/presence";
@@ -28,29 +28,29 @@ export function ActionIcon({ kind, size = 14 }: { kind: BrowserActionKind; size?
     case "click":
     case "hover":
     case "drag":
-      return <MousePointer2 {...props} />;
+      return <MousePointerIcon {...props} />;
     case "type":
     case "press":
     case "select":
-      return <Keyboard {...props} />;
+      return <KeyboardIcon {...props} />;
     case "scroll":
-      return <Scroll {...props} />;
+      return <ScrollIcon {...props} />;
     case "go":
     case "open":
     case "close":
-      return <Globe {...props} />;
+      return <GlobeIcon {...props} />;
     case "look":
-      return <Eye {...props} />;
+      return <EyeIcon {...props} />;
     case "script":
-      return <Code {...props} />;
+      return <CodeIcon {...props} />;
     case "upload":
-      return <LogIn {...props} />;
+      return <LogInIcon {...props} />;
     case "record":
-      return <Video {...props} />;
+      return <VideoIcon {...props} />;
     case "dialog":
-      return <Hand {...props} />;
+      return <HandIcon {...props} />;
     default:
-      return <List {...props} />;
+      return <ListIcon {...props} />;
   }
 }
 
@@ -104,7 +104,7 @@ export function BrowserTimeline({
       {showNote && (
         <aside className="kin-bv-note">
           <p>
-            <Eye size={13} aria-hidden="true" />
+            <EyeIcon size={13} aria-hidden="true" />
             What you see is what {name} sees
           </p>
           <p>Including pages it’s signed in to. Text it types shows as a count, never the characters.</p>
@@ -160,7 +160,7 @@ export function TimelineSheet({
           <span />
         </button>
         <button type="button" className="kin-bv-sheet-x" aria-label="Close" onClick={onClose}>
-          <X size={16} />
+          <XIcon size={16} />
         </button>
         {children}
       </div>

@@ -14,7 +14,7 @@ import {
   type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpRight, MessageSquare, SquarePen } from "lucide-react";
+import { ArrowUpRightIcon, MessageSquareIcon, SquarePenIcon } from "../../icons";
 import { selectThread, toast, useApp } from "../../store";
 import { botChats, groupChats } from "../../lib/kinbot/chats";
 import { createChat } from "../../lib/kinbot/chatActions";
@@ -222,7 +222,7 @@ function PeekCard({
                       onClick={() => go(chat.threadId)}
                       className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
                     >
-                      <MessageSquare size={13} className="shrink-0 text-text-subtle" aria-hidden="true" />
+                      <MessageSquareIcon size={13} className="shrink-0 text-text-subtle" aria-hidden="true" />
                       <span className="min-w-0 flex-1 truncate text-[13px] text-fg">{chat.title}</span>
                       <span className="tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
                     </button>
@@ -246,7 +246,7 @@ function PeekCard({
           }}
           className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-[12.5px] font-medium text-fg hover:bg-hover disabled:opacity-50"
         >
-          <SquarePen size={14} aria-hidden="true" /> New chat
+          <SquarePenIcon size={14} aria-hidden="true" /> New chat
         </button>
         <button
           type="button"
@@ -254,7 +254,7 @@ function PeekCard({
           disabled={!bot.mainThreadId}
           className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-bot text-[12.5px] font-semibold text-on-bot disabled:opacity-50"
         >
-          <ArrowUpRight size={14} aria-hidden="true" /> Open {bot.name}
+          <ArrowUpRightIcon size={14} aria-hidden="true" /> Open {bot.name}
         </button>
       </div>
     </div>

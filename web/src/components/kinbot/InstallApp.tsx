@@ -6,7 +6,7 @@
 // goes from asking to installing.
 import { t } from "../../lib/i18n";
 import { useState } from "react";
-import { Download } from "lucide-react";
+import { DownloadIcon } from "../../icons";
 import { useInstall, type InstallKind, type InstallStep } from "../../lib/kinbot/install";
 import { usePresence } from "../../lib/kinbot/presence";
 import { RoundButton } from "../ui";
@@ -49,7 +49,7 @@ export function InstallView({
         disabled={busy}
         onClick={press}
       >
-        <Download size={15} aria-hidden="true" />
+        <DownloadIcon size={15} aria-hidden="true" />
       </RoundButton>
     );
   }
@@ -67,7 +67,7 @@ export function InstallView({
         className="kin-install-row flex w-full min-w-0 items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left enabled:hover:bg-hover"
       >
         <span className="kin-install-icon grid size-8 shrink-0 place-items-center rounded-[10px] bg-fill-1 text-bot-text">
-          <Download size={15} aria-hidden="true" />
+          <DownloadIcon size={15} aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">
           <span key={label} className="kin-swap block truncate text-[13.5px] leading-5">

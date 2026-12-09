@@ -2,7 +2,7 @@
 // first bot. It finds the MCP servers already set up in Claude Code, Codex, Claude Desktop and Cursor and offers them to import, none of
 // them ticked: each one opens to show everything it runs (their keys stay where they are: Settings › Connectors copies one only when
 // asked), and the button says how many are ticked. It also offers Executor for Gmail, Calendar, Slack and more. It is never in the way: "Skip this step" is always there, and nothing found is just a line saying so. The crew cheers what is added.
-import { Check } from "lucide-react";
+import { CheckIcon } from "../../icons";
 import { STEPS, stepIndex } from "../../../../shared/onboarding.mts";
 import { useEffect, useMemo, useState } from "react";
 import { fmt, t } from "../../lib/i18n";
@@ -205,7 +205,7 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
           </div>
           {connected ? (
             <span className="kin-ob-chip" data-tone="good">
-              <Check size={12} aria-hidden="true" /> {t("connect.connected")}
+              <CheckIcon size={12} aria-hidden="true" /> {t("connect.connected")}
             </span>
           ) : (
             <Pill variant="soft" aria-expanded={settingUp} onClick={() => setSettingUp(!settingUp)}>

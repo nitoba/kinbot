@@ -4,7 +4,7 @@
 import { t } from "../../lib/i18n";
 import { useState, type ReactNode, type Ref } from "react";
 import { clsx } from "clsx";
-import { ChevronRight, PenLine } from "lucide-react";
+import { ChevronRightIcon, PenLineIcon } from "../../icons";
 import { Avatar } from "../Avatar";
 import { botColor } from "../../lib/character";
 import {
@@ -183,14 +183,14 @@ export function FaceStep({
           onClick={onDraw}
           className="flex items-center gap-2.5 rounded-xl border border-line bg-card p-3 text-left hover:bg-hover"
         >
-          <PenLine size={18} aria-hidden="true" className="shrink-0 text-bot-text" />
+          <PenLineIcon size={18} aria-hidden="true" className="shrink-0 text-bot-text" />
           <span className="min-w-0 flex-1">
             <span className="block text-[13px]">{t("newbot.draw")}</span>
             <span className="block truncate text-[12px] text-muted">
               {custom ? t("newbot.drawPicked") : t("newbot.drawHint")}
             </span>
           </span>
-          <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-muted" />
+          <ChevronRightIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
         </button>
       )}
     </div>

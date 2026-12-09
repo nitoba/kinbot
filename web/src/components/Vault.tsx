@@ -1,18 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
-  ChevronDown,
-  Copy,
-  Download,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  FileUp,
-  KeyRound,
-  Search,
-  UserRound,
-  X,
-} from "lucide-react";
+  ChevronDownIcon,
+  CopyIcon,
+  DownloadIcon,
+  ExternalLinkIcon,
+  EyeIcon,
+  EyeOffIcon,
+  FileUpIcon,
+  KeyRoundIcon,
+  SearchIcon,
+  UserRoundIcon,
+  XIcon,
+} from "../icons";
 import { IconButton, Modal, Pill, Spinner, Switch } from "./ui";
 import { toast, useApp } from "../store";
 import {
@@ -139,7 +139,7 @@ export function VaultPane() {
 
       <div className="vault-toolbar mb-3 flex items-center gap-2">
         <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-elevated px-3 focus-within:border-line-strong">
-          <Search size={14} className="shrink-0 text-muted" />
+          <SearchIcon size={14} className="shrink-0 text-muted" />
           <input
             aria-label="Search Vault"
             value={query}
@@ -149,13 +149,13 @@ export function VaultPane() {
           />
           {query && (
             <button onClick={() => setQuery("")} className="text-muted hover:text-fg" aria-label="Clear search">
-              <X size={13} />
+              <XIcon size={13} />
             </button>
           )}
         </label>
         <div ref={newItemMenu} className="vault-new-item relative shrink-0">
           <Pill onClick={() => setMenu((v) => !v)} aria-label="New item" aria-expanded={menu} className="h-9">
-            New item <ChevronDown size={14} />
+            New item <ChevronDownIcon size={14} />
           </Pill>
           {menu && (
             <>
@@ -164,17 +164,20 @@ export function VaultPane() {
                 data-popover
                 className="pop-in absolute top-10 right-0 z-50 w-[200px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
               >
-                <MenuButton icon={<KeyRound size={14} />} onClick={() => openFromMenu({ kind: "new", type: "login" })}>
+                <MenuButton
+                  icon={<KeyRoundIcon size={14} />}
+                  onClick={() => openFromMenu({ kind: "new", type: "login" })}
+                >
                   Login
                 </MenuButton>
                 <MenuButton
-                  icon={<UserRound size={14} />}
+                  icon={<UserRoundIcon size={14} />}
                   onClick={() => openFromMenu({ kind: "new", type: "contact" })}
                 >
                   Contact info
                 </MenuButton>
                 <div className="my-1 h-px bg-line" />
-                <MenuButton icon={<FileUp size={14} />} onClick={() => openFromMenu({ kind: "import" })}>
+                <MenuButton icon={<FileUpIcon size={14} />} onClick={() => openFromMenu({ kind: "import" })}>
                   Import from CSV…
                 </MenuButton>
               </div>
@@ -204,7 +207,7 @@ export function VaultPane() {
           <Spinner />
         </div>
       ) : items === null ? null : shown.length === 0 ? (
-        <Empty icon={<KeyRound size={18} />}>
+        <Empty icon={<KeyRoundIcon size={18} />}>
           {query ? "No matches." : "Nothing saved yet. Add a login or contact info with New item."}
         </Empty>
       ) : (
@@ -242,14 +245,14 @@ export function VaultPane() {
           download
           className="inline-flex items-center gap-1 text-muted underline-offset-2 hover:text-fg hover:underline"
         >
-          <Download size={12} /> Export logins (CSV)
+          <DownloadIcon size={12} /> Export logins (CSV)
         </a>
         <a
           href={exportUrl("contact")}
           download
           className="inline-flex items-center gap-1 text-muted underline-offset-2 hover:text-fg hover:underline"
         >
-          <Download size={12} /> Export contact info (CSV)
+          <DownloadIcon size={12} /> Export contact info (CSV)
         </a>
       </div>
 
@@ -316,7 +319,7 @@ export function SiteIcon({ domain, size = 32 }: { domain: string; size?: number 
       ) : domain ? (
         domain[0].toUpperCase()
       ) : (
-        <KeyRound size={size * 0.45} />
+        <KeyRoundIcon size={size * 0.45} />
       )}
     </span>
   );
@@ -330,7 +333,7 @@ export function ItemIcon({ item, size = 32 }: { item: VaultItem; size?: number }
       className="grid shrink-0 place-items-center rounded-lg bg-card-inner text-muted ring-1 ring-line"
       style={{ width: size, height: size }}
     >
-      <UserRound size={size * 0.5} />
+      <UserRoundIcon size={size * 0.5} />
     </span>
   );
 }
@@ -447,7 +450,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
                 className="inline-flex min-w-0 items-center gap-1 hover:underline"
               >
                 <span className="truncate">{item.website}</span>{" "}
-                <ExternalLink size={12} className="shrink-0 text-muted" />
+                <ExternalLinkIcon size={12} className="shrink-0 text-muted" />
               </a>
             ) : (
               <span className="text-muted">{item.website || "None"}</span>
@@ -487,7 +490,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
                       }
                     }}
                   >
-                    {reveal ? <EyeOff size={14} /> : <Eye size={14} />}
+                    {reveal ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
                   </IconButton>
                   <CopyButton
                     onClick={() =>
@@ -577,7 +580,7 @@ function ViewRow({ label, children, action }: { label: string; children: ReactNo
 function CopyButton({ onClick }: { onClick: () => void }) {
   return (
     <IconButton className="size-7" onClick={onClick} aria-label="Copy">
-      <Copy size={13} />
+      <CopyIcon size={13} />
     </IconButton>
   );
 }
@@ -638,7 +641,7 @@ export function PasswordInput({
         className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted hover:text-fg"
         aria-label={show ? "Hide password" : "Show password"}
       >
-        {show ? <EyeOff size={14} /> : <Eye size={14} />}
+        {show ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
       </button>
     </div>
   );
@@ -867,7 +870,9 @@ export function EditDialog({
           </Pill>
         ) : undefined
       }
-      icon={kind === "login" ? <SiteIcon domain={domain} size={30} /> : <UserRound size={18} className="text-muted" />}
+      icon={
+        kind === "login" ? <SiteIcon domain={domain} size={30} /> : <UserRoundIcon size={18} className="text-muted" />
+      }
       onClose={onClose}
       footer={
         <>
@@ -1012,7 +1017,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   return (
     <Sheet
       title="Import from CSV"
-      icon={<FileUp size={18} className="text-muted" />}
+      icon={<FileUpIcon size={18} className="text-muted" />}
       onClose={onClose}
       footer={
         <>
@@ -1041,7 +1046,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         onChange={(e) => e.target.files?.[0] && read(e.target.files[0])}
       />
       <Pill variant="soft" className="mt-4" onClick={() => input.current?.click()}>
-        <FileUp size={14} /> Choose CSV file
+        <FileUpIcon size={14} /> Choose CSV file
       </Pill>
       {parsed && (
         <div className="mt-4 rounded-xl border border-line px-3.5 py-3 text-[13px]">

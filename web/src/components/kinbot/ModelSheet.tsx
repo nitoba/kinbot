@@ -4,7 +4,7 @@
 // T3's providers and model order, its search ranking, the stars, writing a T3 model selection, and the confirm step
 // a caller may ask for after a pick (ModelPicker.tsx still owns the trigger and `ModelLabel`).
 import { clsx } from "clsx";
-import { Check, Search, Star } from "lucide-react";
+import { CheckIcon, SearchIcon, StarIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import {
   favoriteKey,
@@ -220,7 +220,7 @@ export function ModelSheet({
       ) : (
         <>
           <div className="kin-modal-search">
-            <Search size={15} aria-hidden="true" />
+            <SearchIcon size={15} aria-hidden="true" />
             <input
               ref={search}
               className="model-search"
@@ -241,7 +241,7 @@ export function ModelSheet({
                   className="model-tab kin-chip"
                   onClick={() => showTab(id)}
                 >
-                  {icon === "star" && <Star size={12} className={activeTab === id ? "fill-current" : ""} />}
+                  {icon === "star" && <StarIcon size={12} className={activeTab === id ? "kin-icon-solid" : ""} />}
                   {icon && icon !== "star" && (
                     <ProviderInstanceIcon
                       driver={icon.driver}
@@ -287,7 +287,7 @@ export function ModelSheet({
                         </span>
                       )}
                     </span>
-                    {selected && <Check size={15} className="kin-model-check" />}
+                    {selected && <CheckIcon size={15} className="kin-model-check" />}
                   </button>
                   <button
                     type="button"
@@ -299,7 +299,7 @@ export function ModelSheet({
                     aria-label={fav ? "Remove from favorites" : "Add to favorites"}
                     title={fav ? "Remove from favorites" : "Add to favorites"}
                   >
-                    <Star size={14} className={fav ? "fill-current" : ""} />
+                    <StarIcon size={14} className={fav ? "kin-icon-solid" : ""} />
                   </button>
                 </div>
               );
@@ -341,7 +341,7 @@ export function ModelSheet({
             )}
             {activeTab === "favorites" && items.length === 0 && !query.trim() && (
               <div className="kin-model-empty">
-                <Star size={24} aria-hidden="true" />
+                <StarIcon size={24} aria-hidden="true" />
                 <span className="font-medium text-fg">No favorite models yet</span>
                 <span>Star any model in a provider's list to quickly find it here.</span>
               </div>

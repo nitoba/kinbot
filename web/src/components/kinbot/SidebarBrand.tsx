@@ -3,7 +3,7 @@
 // bulb is the T3 connection and whether a bot works (lib/kinbot/markState.ts).
 import { type Ref, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { PanelLeftOpen } from "lucide-react";
+import { PanelLeftOpenIcon } from "../../icons";
 import { PRODUCT_NAME } from "../../../../shared/brand.mts";
 import { MARK_STATUS, markLabel } from "../../lib/kinbot/markState";
 import { useMarkState } from "../../lib/kinbot/useMarkState";
@@ -90,7 +90,7 @@ export function RailBrand({ onExpand, buttonRef }: { onExpand: () => void; butto
           />
         )}
         <span className="kin-brand-expand absolute inset-0 grid place-items-center rounded-full border border-line bg-elevated text-fg">
-          <PanelLeftOpen size={16} aria-hidden="true" />
+          <PanelLeftOpenIcon size={16} aria-hidden="true" />
         </span>
       </button>
     </div>

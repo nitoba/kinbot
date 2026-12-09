@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ShieldCheck, TriangleAlert } from "lucide-react";
+import { ShieldCheckIcon, TriangleAlertIcon } from "../icons";
 import { Modal, Pill } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
 import type { Bot } from "../lib/types";
@@ -137,7 +137,7 @@ export function InstructionsEditor({
         </div>
 
         <p id="instructions-editor-hint" className="instructions-editor-hint">
-          <ShieldCheck size={12} aria-hidden="true" /> No passwords, keys or tokens here; use the Vault.
+          <ShieldCheckIcon size={12} aria-hidden="true" /> No passwords, keys or tokens here; use the Vault.
         </p>
 
         {error && (
@@ -152,7 +152,7 @@ export function InstructionsEditor({
         )}
         {overWarn && !tooLong && (
           <p className="instructions-editor-alert text-attention">
-            <TriangleAlert size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
+            <TriangleAlertIcon size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
             Some models may cut a file this long. Consider tightening it.
           </p>
         )}

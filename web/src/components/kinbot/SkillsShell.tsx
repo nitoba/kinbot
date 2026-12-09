@@ -2,7 +2,7 @@
 // and name, two tabs (Installed and Store), and the screens under them: the grid, one skill's page, the GitHub link, and the sheets
 // that add, update or look at a change. A bot on another machine gets the "not yet" card in place of the Store. On a phone the dialog is
 // a whole page: the back arrow, the tabs across, one column of cards, and "Add to <bot>" pinned at the bottom of a skill's page.
-import { X } from "lucide-react";
+import { XIcon } from "../../icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   getDetail,
@@ -143,7 +143,7 @@ export function SkillsShell({
           }}
         />
         <IconButton className="kin-skill-close" onClick={onClose} aria-label="Close">
-          <X size={16} />
+          <XIcon size={16} />
         </IconButton>
       </header>
 
@@ -239,7 +239,7 @@ export function SkillsNoBot({ onClose }: { onClose: () => void }) {
           <p>Skills belong to a bot. Make a bot first, then teach it new things here.</p>
         </div>
         <IconButton className="kin-skill-close" onClick={onClose} aria-label="Close">
-          <X size={16} />
+          <XIcon size={16} />
         </IconButton>
       </header>
       <div className="kin-skill-foot">

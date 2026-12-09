@@ -1,7 +1,7 @@
 // (#112) The Memory tab's search. It looks through what the bot remembers (its memory file, its work log and topic
 // notes) and what every bot shares, and opens a result in place. Read-only: editing stays in the files below it. The gateway
 // does the looking and the plumbing is invisible: words in, snippets out, nothing about how.
-import { Search, X } from "lucide-react";
+import { SearchIcon, XIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { MEMORY_QUERY_MAX, memoryPageLabel } from "../../../../shared/memory.mts";
 import {
@@ -78,7 +78,7 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
         <h3 className="min-w-0 flex-1 text-[12.5px] text-muted">Search what {bot.name} remembers</h3>
       </div>
       <label className="kin-mem-field flex h-10 items-center gap-2 rounded-xl border border-line bg-card px-3">
-        <Search
+        <SearchIcon
           size={15}
           aria-hidden="true"
           className="kin-mem-glass shrink-0 text-text-placeholder"
@@ -101,7 +101,7 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
             className="kin-mem-clear -mr-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover focus-visible:outline-2"
             onClick={() => setQuery("")}
           >
-            <X size={14} aria-hidden="true" />
+            <XIcon size={14} aria-hidden="true" />
           </button>
         )}
       </label>

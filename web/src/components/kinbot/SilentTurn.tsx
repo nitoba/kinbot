@@ -3,7 +3,7 @@
 // the app already has (the watchdog's amber card, the red failed state), so a problem looks like a problem everywhere.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { OctagonX, RotateCw } from "lucide-react";
+import { OctagonXIcon, RotateCwIcon } from "../../icons";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "../../store";
 import { stopRun, tryAgain, type TryResult } from "../../lib/kinbot/retryTurn";
@@ -69,7 +69,7 @@ export function TryAgainButton({
         className,
       )}
     >
-      <RotateCw size={13} aria-hidden="true" />
+      <RotateCwIcon size={13} aria-hidden="true" />
       {state === "sending" ? (
         <ShimmerText>{t("silent.sending")}</ShimmerText>
       ) : state === "idle" ? (
@@ -117,7 +117,7 @@ export function StopRunButton({
         className,
       )}
     >
-      <OctagonX size={13} aria-hidden="true" />
+      <OctagonXIcon size={13} aria-hidden="true" />
       {state === "stopping" ? (
         <ShimmerText>{t("silent.stopping")}</ShimmerText>
       ) : state === "stopped" ? (

@@ -1,7 +1,7 @@
 // (#120) An update, or a look at what a bot changed ("Changed here") (board "Skills store · states", Update available): the two
 // commits, the files that differ with their line counts, anything that matters more than the counts (a new script), and what
 // the audits say now. "Update" adds the new commit the way an add does; "Not now" leaves things as they are.
-import { ArrowRight, ShieldAlert } from "lucide-react";
+import { ArrowRightIcon, ShieldAlertIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import {
   getDetail,
@@ -106,7 +106,7 @@ export function SkillUpdate({
             <code>{diff.shortFrom}</code>
             {diff.shortTo ? (
               <>
-                <ArrowRight size={12} aria-hidden="true" />
+                <ArrowRightIcon size={12} aria-hidden="true" />
                 <code>{diff.shortTo}</code>
               </>
             ) : (
@@ -143,18 +143,18 @@ export function SkillUpdate({
           </pre>
         )}
         {diff?.notes.map((note) => (
-          <Note key={note} tone="warn" icon={<ShieldAlert size={14} />}>
+          <Note key={note} tone="warn" icon={<ShieldAlertIcon size={14} />}>
             {note}
           </Note>
         ))}
         {audit && <p className="kin-skill-quiet">Audit now: {VERDICT_WORDS[audit.verdict]}.</p>}
         {problem && (
-          <Note tone="danger" icon={<ShieldAlert size={14} />}>
+          <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
             {problem}
           </Note>
         )}
         {install.problem && (
-          <Note tone="danger" icon={<ShieldAlert size={14} />}>
+          <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
             {install.problem}
           </Note>
         )}

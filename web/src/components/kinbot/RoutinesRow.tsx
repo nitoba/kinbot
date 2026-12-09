@@ -1,5 +1,5 @@
 // The sidebar's way to the Routines page ("Routines Nav" in docs/design), beside All chats.
-import { CalendarClock } from "lucide-react";
+import { CalendarClockIcon } from "../../icons";
 import { openRoutines } from "../../store";
 import { NavRow } from "./NavRow";
 import { useRoutineCount } from "./useSidebarCounts";
@@ -8,7 +8,7 @@ export function RoutinesRow({ large, compact, current }: { large?: boolean; comp
   const count = useRoutineCount();
   return (
     <NavRow
-      icon={CalendarClock}
+      icon={CalendarClockIcon}
       label="Routines"
       large={large}
       compact={compact}

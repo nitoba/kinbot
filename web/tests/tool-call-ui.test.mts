@@ -212,7 +212,7 @@ test("a call that failed shows its first error line while closed, in danger; ope
   assert.equal(li!.getAttribute("data-state"), "failed");
   assert.equal(text(li!.querySelector(".kin-call-meta")), "exit 1");
   assert.match(text(li!.querySelector(".kin-call-error")), /nginx: \[emerg\] unknown directive/);
-  assert.ok(li!.querySelector(".lucide-x"), "the node is crossed");
+  assert.ok(li!.querySelector("[data-icon=x]"), "the node is crossed");
   await env.click(rowButton(li!));
   assert.equal(li!.querySelector(".kin-call-error"), null, "opened, the line is in the output");
   assert.match(text(li!.querySelector(".kin-call-body")), /configuration file test failed/);
@@ -330,7 +330,7 @@ test("consecutive calls of one kind are one row that closes when done and opens 
   assert.equal(li!.querySelector(".kin-call-body"), null, "done: closed");
   await env.click(rowButton(li!));
   assert.equal(li!.querySelectorAll(".kin-call-children > li").length, 6);
-  assert.ok(li!.querySelector(".kin-call-children > li .lucide-check"), "each call has its own check");
+  assert.ok(li!.querySelector(".kin-call-children > li [data-icon=check]"), "each call has its own check");
 });
 
 test("a group stays open while one call runs, closes by itself when done, unless the person opened it", async () => {

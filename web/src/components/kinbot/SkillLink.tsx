@@ -1,7 +1,7 @@
 // (#120) "Add from a GitHub link": for a skill that isn't in the store, or when skills.sh doesn't answer. A link to a repository
 // or to one skill's folder; if the repository holds several skills, they are listed to pick from. Only GitHub works: the
 // gateway pins everything it adds to a commit, and says so in words when it can't.
-import { ArrowLeft, Link2 } from "lucide-react";
+import { ArrowLeftIcon, Link2Icon } from "../../icons";
 import { useState } from "react";
 import { getRepoSkills } from "../../lib/kinbot/skillsStore";
 import { Pill } from "../ui";
@@ -32,7 +32,7 @@ export function SkillLink({ onBack, onPick }: { onBack: () => void; onPick: (rep
   return (
     <div className="kin-skill-link-screen">
       <button type="button" className="kin-skill-back" onClick={onBack}>
-        <ArrowLeft size={14} aria-hidden="true" />
+        <ArrowLeftIcon size={14} aria-hidden="true" />
         Back
       </button>
       <h3 className="kin-skill-sheet-title">Add from a GitHub link</h3>
@@ -48,7 +48,7 @@ export function SkillLink({ onBack, onPick }: { onBack: () => void; onPick: (rep
         }}
       >
         <label className="kin-skill-search">
-          <Link2 size={15} aria-hidden="true" />
+          <Link2Icon size={15} aria-hidden="true" />
           <input
             aria-label="GitHub link"
             placeholder="https://github.com/owner/repo"
@@ -61,7 +61,7 @@ export function SkillLink({ onBack, onPick }: { onBack: () => void; onPick: (rep
         </Pill>
       </form>
       {problem && (
-        <Note tone="danger" icon={<Link2 size={14} />}>
+        <Note tone="danger" icon={<Link2Icon size={14} />}>
           {problem}
         </Note>
       )}

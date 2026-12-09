@@ -8,24 +8,24 @@
 // otherwise. Nothing there changed.
 import { clsx } from "clsx";
 import {
-  CalendarDays,
-  Check,
-  CircleX,
-  ExternalLink,
-  HardDrive,
-  Loader,
-  Mail,
-  Monitor,
-  NotebookText,
-  Plug,
-  RotateCw,
-  ShieldCheck,
-  Timer,
-  WifiOff,
-  X,
-  LogIn,
-  ArrowRight,
-} from "lucide-react";
+  ArrowRightIcon,
+  BookOpenIcon,
+  CalendarDaysIcon,
+  CheckIcon,
+  CircleXIcon,
+  ExternalLinkIcon,
+  HardDriveIcon,
+  HourglassIcon,
+  LoaderIcon,
+  LogInIcon,
+  MailIcon,
+  MonitorIcon,
+  PlugIcon,
+  RotateCwIcon,
+  ShieldCheckIcon,
+  WifiOffIcon,
+  XIcon,
+} from "../../icons";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { botColor } from "../../lib/character";
@@ -50,14 +50,14 @@ export type SheetBot = { name: string; color?: string };
 
 const POLL_MS = 2_000;
 
-const ICONS: [RegExp, typeof Mail][] = [
-  [/mail|inbox/i, Mail],
-  [/drive|file|disk/i, HardDrive],
-  [/calendar|cal\b/i, CalendarDays],
-  [/notion|note|docs?\b/i, NotebookText],
+const ICONS: [RegExp, typeof MailIcon][] = [
+  [/mail|inbox/i, MailIcon],
+  [/drive|file|disk/i, HardDriveIcon],
+  [/calendar|cal\b/i, CalendarDaysIcon],
+  [/notion|note|docs?\b/i, BookOpenIcon],
 ];
 function AppIcon({ server, size }: { server: string; size: number }) {
-  const Icon = ICONS.find(([pattern]) => pattern.test(server))?.[1] ?? Plug;
+  const Icon = ICONS.find(([pattern]) => pattern.test(server))?.[1] ?? PlugIcon;
   return <Icon size={size} aria-hidden="true" />;
 }
 /** `gmail` → "Gmail", `google-drive` → "Google drive". */
@@ -249,7 +249,7 @@ export function SignInSheet({
               )}
             </div>
             <Pill onClick={onClose} className="kin-si-primary h-12 w-full text-[15px] max-md:h-12">
-              <Check size={16} aria-hidden="true" /> Done
+              <CheckIcon size={16} aria-hidden="true" /> Done
             </Pill>
           </>
         ) : (
@@ -263,7 +263,7 @@ export function SignInSheet({
                 <p className="text-[14.5px] text-muted">For {who}</p>
               </div>
               <IconButton onClick={leave} aria-label="Close" className="self-start">
-                <X size={16} />
+                <XIcon size={16} />
               </IconButton>
             </div>
             <Body
@@ -335,12 +335,12 @@ function Body({
 }) {
   const again = (label: string) => (
     <Pill onClick={begin} className="kin-si-primary">
-      <RotateCw size={14} aria-hidden="true" /> {label}
+      <RotateCwIcon size={14} aria-hidden="true" /> {label}
     </Pill>
   );
   const computer = (label: string) => (
     <Pill variant="soft" onClick={onComputer}>
-      <Monitor size={14} aria-hidden="true" /> {label}
+      <MonitorIcon size={14} aria-hidden="true" /> {label}
     </Pill>
   );
 
@@ -348,7 +348,7 @@ function Body({
     const words = noRemoteWords(state.reason);
     return (
       <Card
-        icon={<WifiOff size={17} />}
+        icon={<WifiOffIcon size={17} />}
         title={words.title}
         actions={
           <>
@@ -360,7 +360,7 @@ function Body({
                   openSettings("remote-access");
                 }}
               >
-                <ArrowRight size={14} aria-hidden="true" /> Set up remote access
+                <ArrowRightIcon size={14} aria-hidden="true" /> Set up remote access
               </Pill>
             ) : null}
             {computer("Do it on my computer")}
@@ -376,7 +376,7 @@ function Body({
     return (
       <Card
         tone="danger"
-        icon={<CircleX size={17} />}
+        icon={<CircleXIcon size={17} />}
         title={words.title}
         actions={
           <>
@@ -391,7 +391,12 @@ function Body({
   }
   if (state.kind === "expired")
     return (
-      <Card tone="warn" icon={<Timer size={17} />} title="This sign-in link expired" actions={again("Start again")}>
+      <Card
+        tone="warn"
+        icon={<HourglassIcon size={17} />}
+        title="This sign-in link expired"
+        actions={again("Start again")}
+      >
         Sign-in links last 10 minutes. Start again and finish in one go.
       </Card>
     );
@@ -399,11 +404,11 @@ function Body({
     return (
       <Card
         tone="success"
-        icon={<Check size={17} strokeWidth={2.6} />}
+        icon={<CheckIcon size={17} />}
         title={`Connected on another device at ${timeOf(state.flow.connectedAt)}`}
         actions={
           <Pill variant="soft" onClick={onClose}>
-            <X size={14} aria-hidden="true" /> Close
+            <XIcon size={14} aria-hidden="true" /> Close
           </Pill>
         }
       >
@@ -413,12 +418,12 @@ function Body({
   if (state.kind === "cancelled")
     return (
       <Card
-        icon={<X size={17} />}
+        icon={<XIcon size={17} />}
         title="Sign-in cancelled"
         actions={
           <>
             <Pill variant="soft" onClick={begin}>
-              <LogIn size={14} aria-hidden="true" /> Sign in again
+              <LogInIcon size={14} aria-hidden="true" /> Sign in again
             </Pill>
             <Pill variant="ghost" onClick={onClose}>
               Close
@@ -445,16 +450,16 @@ function Body({
       <ol className="flex flex-col gap-4" aria-label="Sign-in steps">
         <Step
           state={steps[0]}
-          icon={opened || !waiting ? <Loader size={17} className="kin-si-spin" /> : <ExternalLink size={16} />}
+          icon={opened || !waiting ? <LoaderIcon size={17} className="kin-si-spin" /> : <ExternalLinkIcon size={16} />}
           title={first[0]}
           {...(first[1] ? { detail: first[1] } : {})}
         />
-        <Step state={steps[1]} icon={<Loader size={17} className="kin-si-spin" />} title={second} />
-        <Step state={steps[2]} icon={<Plug size={16} />} title="Connected" />
+        <Step state={steps[1]} icon={<LoaderIcon size={17} className="kin-si-spin" />} title={second} />
+        <Step state={steps[2]} icon={<PlugIcon size={16} />} title="Connected" />
       </ol>
       {flow && (
         <div className="kin-si-return" data-return={flow.returnAddress.host}>
-          <ShieldCheck size={19} className="shrink-0 text-success-text" aria-hidden="true" />
+          <ShieldCheckIcon size={19} className="shrink-0 text-success-text" aria-hidden="true" />
           <div className="min-w-0">
             <p className="text-[14.5px] font-semibold leading-5">Comes back to this phone</p>
             <code>
@@ -476,7 +481,7 @@ function Body({
               opened ? "bg-pill-soft text-fg" : "kin-si-primary",
             )}
           >
-            <ExternalLink size={16} aria-hidden="true" /> {opened ? `Open ${provider} again` : `Open ${provider}`}
+            <ExternalLinkIcon size={16} aria-hidden="true" /> {opened ? `Open ${provider} again` : `Open ${provider}`}
           </a>
         ) : (
           <span className="h-12 flex-1" aria-hidden="true" />

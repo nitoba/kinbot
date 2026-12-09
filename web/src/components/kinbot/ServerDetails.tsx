@@ -4,7 +4,7 @@
 // onboarding step (behind "What it runs"), so the person decides with the same facts in front of them.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { AlertTriangle } from "lucide-react";
+import { TriangleAlertIcon } from "../../icons";
 import { RISKY_VARIABLE } from "../../../../shared/mcp-import.mts";
 import type { FoundServer } from "../../lib/kinbot/connectorsAdd";
 
@@ -51,7 +51,7 @@ export function ServerDetails({ server, className }: { server: FoundServer; clas
       )}
       {server.risks.map((risk) => (
         <p key={risk} data-risk className="m-0 flex items-start gap-1.5 text-warn-text">
-          <AlertTriangle size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <TriangleAlertIcon size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
           {risk}
         </p>
       ))}

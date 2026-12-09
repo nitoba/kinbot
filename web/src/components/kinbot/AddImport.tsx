@@ -3,7 +3,7 @@
 // credentials the other app holds shows their names, masked, and only copies them when the person turns "Copy the key" on for it:
 // nothing secret moves silently. The gateway reads those files (read-only) and does the saving; this page never holds a secret.
 import { clsx } from "clsx";
-import { KeyRound } from "lucide-react";
+import { KeyRoundIcon } from "../../icons";
 import { useEffect, useMemo, useState } from "react";
 import {
   importApi,
@@ -92,7 +92,7 @@ function ServerRow({
               copying ? "border-fg bg-active" : "border-line text-text-subtle hover:bg-hover",
             )}
           >
-            <KeyRound size={12} aria-hidden="true" />
+            <KeyRoundIcon size={12} aria-hidden="true" />
             {copying ? `Copying ${keysLine(server)}` : `Copy ${keysLine(server)}`}
           </button>
         )

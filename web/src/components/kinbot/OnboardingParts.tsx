@@ -3,7 +3,7 @@
 // bodies are OnboardingSteps.tsx and OnboardingFirstBot.tsx.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon } from "../../icons";
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
 import { STEPS, stepIndex, type OnboardingState, type StepId } from "../../../../shared/onboarding.mts";
 import type { CrewEvent } from "../../lib/kinbot/crewReactions";
@@ -58,7 +58,7 @@ export function StepFooter({ back, secondary, note, primary }: FooterProps) {
     <footer className="kin-ob-footer">
       {back && (
         <Pill variant="soft" className="kin-ob-back" onClick={step.back}>
-          <ArrowLeft size={14} aria-hidden="true" />
+          <ArrowLeftIcon size={14} aria-hidden="true" />
           <span>{t("onboarding.back")}</span>
         </Pill>
       )}
@@ -84,7 +84,7 @@ export function StepFooter({ back, secondary, note, primary }: FooterProps) {
           {primary.label}
         </span>
         {primary.icon}
-        {primary.arrow !== false && !primary.icon && !primary.busy && <ArrowRight size={15} aria-hidden="true" />}
+        {primary.arrow !== false && !primary.icon && !primary.busy && <ArrowRightIcon size={15} aria-hidden="true" />}
       </Pill>
     </footer>
   );

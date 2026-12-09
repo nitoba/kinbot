@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { ChevronDown, Trash2 } from "lucide-react";
+import { ChevronDownIcon, TrashIcon } from "../icons";
 import { Avatar } from "./Avatar";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { createRoom, openDialog, removeRoom, saveRoom, saveSettings, showRoom, toast, useApp } from "../store";
@@ -387,7 +387,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
           className="flex w-full items-center justify-between rounded-xl border border-line bg-elevated px-3 py-2 text-[13px] hover:bg-hover"
         >
           <span>Advanced</span>
-          <ChevronDown size={16} className={clsx("transition-transform", advanced && "rotate-180")} />
+          <ChevronDownIcon size={16} className={clsx("transition-transform", advanced && "rotate-180")} />
         </button>
 
         {advanced && (
@@ -554,7 +554,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
           <div className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap gap-2">
               <Pill variant="ghost" className="text-danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
-                <Trash2 size={13} /> Delete room
+                <TrashIcon size={13} /> Delete room
               </Pill>
             </div>
             <p className="text-[12px] text-muted">

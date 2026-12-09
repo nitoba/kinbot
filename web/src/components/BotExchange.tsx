@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, X } from "lucide-react";
+import { ArrowLeftRightIcon, XIcon } from "../icons";
 import { Avatar } from "./Avatar";
 import { DateSep, MessageTime } from "./Cards";
 import { botTextColor } from "../lib/character";
@@ -98,12 +98,12 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
         <div className="flex min-w-0 items-center gap-2 rounded-full bg-elevated px-3 py-2 text-[13.5px]">
           <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={22} />
           <span className="truncate">{bot.name}</span>
-          <ArrowLeftRight size={14} className="shrink-0 text-muted" />
+          <ArrowLeftRightIcon size={14} className="shrink-0 text-muted" />
           <Avatar shape={other.shape} color={other.color} picture={other.avatarImage} size={22} />
           <span className="truncate">{other.name}</span>
         </div>
         <IconButton className="absolute right-3" onClick={() => openExchange(null)} aria-label="Close exchange">
-          <X size={17} />
+          <XIcon size={17} />
         </IconButton>
       </header>
       <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto" aria-label="Bot exchange transcript">

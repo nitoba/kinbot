@@ -5,7 +5,7 @@
 import { t } from "../../lib/i18n";
 import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRight, CalendarX, CircleAlert, Hourglass } from "lucide-react";
+import { ArrowUpRightIcon, CalendarXIcon, CircleAlertIcon, HourglassIcon } from "../../icons";
 import { openRoutines, refreshRoutineAlerts, selectThread, useApp } from "../../store";
 import {
   APPROVAL_ARM_MS,
@@ -413,7 +413,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
     return (
       <div className="rounded-2xl border border-warn bg-warn-bg px-4 py-3.5">
         <div className="flex items-start gap-3">
-          <Hourglass size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
+          <HourglassIcon size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
           <div className="min-w-0 text-[13.5px] leading-5">
             <p className="font-medium">{t("needs.stuck.title", { bot: item.bot.name })}</p>
             <p className="text-muted">
@@ -440,7 +440,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
             onClick={() => openThread(item)}
             className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            {t("needs.open")} <ArrowUpRight size={13} aria-hidden="true" />
+            {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
           </button>
           {/* Dismissed on the gateway like a failure, for this stuck run only: a new stuck run of the chat comes back. */}
           <DismissFailure id={stuckKey(item.id)} at={item.at} className="h-8 px-3 text-[13px]" />
@@ -452,7 +452,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
     return (
       <div className="rounded-2xl border border-dashed border-warn bg-warn-bg px-4 py-3.5">
         <div className="flex items-start gap-3">
-          <CalendarX size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
+          <CalendarXIcon size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
           <div className="min-w-0 text-[13.5px] leading-5">
             <p className="font-medium">
               {t("needs.missed.title", { bot: item.bot.name, thread: item.thread })}
@@ -470,7 +470,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
             onClick={() => openThread(item)}
             className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            {t("needs.open")} <ArrowUpRight size={13} aria-hidden="true" />
+            {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
           </button>
           <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>
@@ -481,7 +481,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
     return (
       <div className="rounded-2xl border border-danger bg-danger-bg px-4 py-3.5">
         <div className="flex items-start gap-3">
-          <CircleAlert size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-danger-text" />
+          <CircleAlertIcon size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-danger-text" />
           <div className="min-w-0 text-[13.5px] leading-5">
             <p className="font-medium">{t("needs.failed.title", { bot: item.bot.name })}</p>
             <p className="text-muted">
@@ -499,7 +499,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
             onClick={() => openThread(item)}
             className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            {t("needs.open")} <ArrowUpRight size={13} aria-hidden="true" />
+            {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
           </button>
           <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
         </div>

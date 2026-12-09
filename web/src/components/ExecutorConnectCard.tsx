@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Plug } from "lucide-react";
+import { CheckIcon, PlugIcon } from "../icons";
 import { AppIcon } from "./AppIcon";
 import { executorApi, executorConnectionConfirmed, type ExecutorApp } from "../lib/executor";
 import { openDialog, useApp } from "../store";
@@ -93,12 +93,12 @@ export function ExecutorConnectCard({ url, name }: { url: string; name: string }
           name={app.name}
           src={app.icon}
           domain={app.domain}
-          fallback={<Plug size={16} />}
-          badge={summary.confirmed ? <Check size={10} strokeWidth={3} aria-hidden="true" /> : undefined}
+          fallback={<PlugIcon size={16} />}
+          badge={summary.confirmed ? <CheckIcon size={10} aria-hidden="true" /> : undefined}
         />
       ) : (
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-card">
-          <Plug size={16} />
+          <PlugIcon size={16} />
         </span>
       )}
       <span className="min-w-0 flex-1">

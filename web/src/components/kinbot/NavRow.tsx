@@ -1,7 +1,7 @@
 // One item of the sidebar's navigation (Guide · Sidebar): an icon, its name and a count on the right; on the rail
 // only the icon, with the count as a badge when it is something waiting on you. A new number pops (`key` + `kin-count`).
 import { clsx } from "clsx";
-import type { LucideIcon } from "lucide-react";
+import type { IconComponent } from "../../icons";
 
 export type NavCount = { value: number; tone: "warn" | "neutral" };
 
@@ -16,7 +16,7 @@ export function NavRow({
   onClick,
   description,
 }: {
-  icon: LucideIcon;
+  icon: IconComponent;
   label: string;
   count?: NavCount | null;
   /** The icon is amber while something waits (the Needs you hand), as the design draws it; desktop rows only. */

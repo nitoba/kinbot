@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type CSSProperties } from "react";
 import clsx from "clsx";
-import { WandSparkles } from "lucide-react";
+import { WandSparklesIcon } from "../icons";
 import type { BotRole } from "../lib/botRoles";
 import { AvatarPlayer } from "./avatarPlayer";
 import { ObjectAvatar } from "./ObjectAvatar";
@@ -135,7 +135,7 @@ export function Avatar({
             transform: raised ? `translateY(${star - size - 4}px)` : undefined,
           }}
         >
-          {role === "Main Bot" ? "★" : <WandSparkles aria-hidden="true" size={Math.max(9, size * 0.2)} />}
+          {role === "Main Bot" ? "★" : <WandSparklesIcon aria-hidden="true" size={Math.max(9, size * 0.2)} />}
         </span>
       )}
       {badge !== undefined && badge !== false && (

@@ -1,6 +1,6 @@
 // "What <bot> knows about you" as a page (issue #66, boards `17 · Memory · Desktop` and `Phone`): the breadcrumb "Atlas › Memory", then
 // the view. On a phone the page is the view with a back arrow and the bot's name under "Memory".
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon } from "../../icons";
 import type { Bot } from "../../lib/types";
 import { selectThread, useApp } from "../../store";
 import { MemoryView } from "./MemoryView";
@@ -18,7 +18,7 @@ export function MemoryPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
         aria-label="Back"
         onClick={onBack}
       >
-        <ArrowLeft size={20} aria-hidden="true" />
+        <ArrowLeftIcon size={20} aria-hidden="true" />
       </button>
       <div className="min-w-0">
         <h1 className="font-display text-[17px] leading-5 font-semibold">Memory</h1>
@@ -36,7 +36,7 @@ export function MemoryPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
       >
         {bot.name}
       </button>
-      <ChevronRight size={14} aria-hidden="true" className="text-text-subtle" />
+      <ChevronRightIcon size={14} aria-hidden="true" className="text-text-subtle" />
       <h1 className="font-semibold" aria-current="page">
         Memory
       </h1>

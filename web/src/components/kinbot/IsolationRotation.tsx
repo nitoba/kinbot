@@ -1,7 +1,7 @@
 // the step under the isolation switch: "Replace the keys a bot could have copied". Five states (offer, running,
 // done, failed, rolled back), each with its own motion; with reduced motion every one is a fade. Kinbot replaces the vault
 // key and the bots' and webhook keys; T3's key and the password are said out loud, never skipped in silence.
-import { AlertTriangle, Check, Copy, KeyRound, Minus, Undo2, X } from "lucide-react";
+import { CheckIcon, CopyIcon, KeyRoundIcon, MinusIcon, TriangleAlertIcon, Undo2Icon, XIcon } from "../../icons";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   getRotation,
@@ -28,17 +28,17 @@ function Mark({ state }: { state: RotationStep["state"] | "offer" | "by-hand" })
   return (
     <span className="kin-rot-mark" data-state={state} aria-hidden="true">
       {state === "done" || state === "offer" ? (
-        <Check size={12} strokeWidth={3} />
+        <CheckIcon size={12} />
       ) : state === "failed" ? (
-        <X size={12} strokeWidth={3} />
+        <XIcon size={12} />
       ) : state === "rolled-back" ? (
-        <Undo2 size={12} strokeWidth={3} />
+        <Undo2Icon size={12} />
       ) : state === "partial" ? (
-        <AlertTriangle size={11} strokeWidth={2.6} />
+        <TriangleAlertIcon size={11} />
       ) : state === "running" ? (
         <span className="kin-rot-pulse" />
       ) : (
-        <Minus size={12} strokeWidth={3} />
+        <MinusIcon size={12} />
       )}
     </span>
   );
@@ -137,7 +137,7 @@ function RevealedKey({ value }: { value: string }) {
           data-copied={copied || undefined}
           onClick={() => void copy()}
         >
-          {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+          {copied ? <CheckIcon size={14} aria-hidden="true" /> : <CopyIcon size={14} aria-hidden="true" />}
           <span key={copied ? "copied" : "copy"} className="kin-rot-swap">
             {copied ? "Copied" : "Copy"}
           </span>
@@ -253,13 +253,13 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
       <div className="kin-rot-head">
         <span className="kin-rot-badge" aria-hidden="true" key={view}>
           {view === "done" ? (
-            <Check size={15} strokeWidth={2.6} />
+            <CheckIcon size={15} />
           ) : view === "failed" ? (
-            <X size={15} strokeWidth={2.6} />
+            <XIcon size={15} />
           ) : view === "rolled-back" || view === "stuck" || view === "blocked" ? (
-            <AlertTriangle size={15} />
+            <TriangleAlertIcon size={15} />
           ) : (
-            <KeyRound size={15} />
+            <KeyRoundIcon size={15} />
           )}
         </span>
         <div className="min-w-0 flex-1">
@@ -307,7 +307,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
 
       {names.length && view === "done" ? (
         <p className="kin-rot-stale" role="status">
-          <AlertTriangle size={13} aria-hidden="true" /> {staleSentence(names)}
+          <TriangleAlertIcon size={13} aria-hidden="true" /> {staleSentence(names)}
         </p>
       ) : null}
 
@@ -343,7 +343,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
         </button>
         {!state.passwordInEnv && !running ? (
           <button type="button" className="kin-acc-action kin-rot-pw" onClick={changePassword}>
-            <KeyRound size={14} aria-hidden="true" /> Change the Kinbot password
+            <KeyRoundIcon size={14} aria-hidden="true" /> Change the Kinbot password
           </button>
         ) : null}
       </div>

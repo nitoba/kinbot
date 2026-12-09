@@ -2,7 +2,7 @@
 // past its limit, with the same one button its row has, and a way to the page. Derived from the report, never stored, and
 // counted toward Needs you like the budget's cards (BudgetNeeds.tsx).
 import { t } from "../../lib/i18n";
-import { HeartPulse, TriangleAlert } from "lucide-react";
+import { HeartPulseIcon, TriangleAlertIcon } from "../../icons";
 import { useHealthNeeds } from "../../lib/kinbot/health";
 import { openHealth } from "../../store";
 import { Pill } from "../ui";
@@ -21,7 +21,7 @@ export function HealthNeeds() {
           data-state={check.state}
           className="kin-paused-card flex items-start gap-2.5 p-3"
         >
-          <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <TriangleAlertIcon size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
           <div className="min-w-0 flex-1 text-[13px] leading-5">
             <div className="font-medium">{check.title}</div>
             <div className="opacity-90">{check.message}</div>
@@ -38,7 +38,7 @@ export function HealthNeeds() {
                 />
               )}
               <Pill variant="ghost" onClick={openHealth}>
-                <HeartPulse size={14} aria-hidden="true" />
+                <HeartPulseIcon size={14} aria-hidden="true" />
                 {t("needs.health.open")}
               </Pill>
             </div>

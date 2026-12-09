@@ -1,5 +1,5 @@
 import { memo, useEffect } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRightIcon } from "../icons";
 import { MachineBadge } from "./MachineBadge";
 import { threadKey } from "../lib/t3";
 import clsx from "clsx";
@@ -173,7 +173,7 @@ function ThreadRow({
         />
         {subagentStatus(status)}
       </span>
-      {target && <ChevronRight size={14} className="shrink-0 text-muted" />}
+      {target && <ChevronRightIcon size={14} className="shrink-0 text-muted" />}
     </>
   );
   const className = clsx(

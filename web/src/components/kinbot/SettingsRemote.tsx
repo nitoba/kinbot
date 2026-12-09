@@ -3,17 +3,17 @@
 // calls the same gateway routes: Tailscale on or off (and its shared failover URL), the Cloudflare link, the password, and
 // the guide for your own domain. A Profile that isn't the main one only has its local sign-in.
 import {
-  AlertTriangle,
-  Cloud,
-  Copy,
-  ExternalLink,
-  Globe,
-  KeyRound,
-  Link2,
-  QrCode as QrIcon,
-  RefreshCw,
-  Shield,
-} from "lucide-react";
+  CloudIcon,
+  CopyIcon,
+  ExternalLinkIcon,
+  GlobeIcon,
+  KeyRoundIcon,
+  Link2Icon,
+  QrCodeIcon as QrIcon,
+  RefreshCwIcon,
+  ShieldIcon,
+  TriangleAlertIcon,
+} from "../../icons";
 import { clsx } from "clsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { PRODUCT_NAME } from "../../../../shared/brand.mts";
@@ -46,7 +46,7 @@ function OutLink({ href, children }: { href: string; children: ReactNode }) {
       className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pill-soft px-3.5 text-[13px] font-medium hover:bg-active"
     >
       {children}
-      <ExternalLink size={13} aria-hidden="true" />
+      <ExternalLinkIcon size={13} aria-hidden="true" />
     </a>
   );
 }
@@ -57,12 +57,12 @@ export function AddressLine({ url, scan = true }: { url: string; scan?: boolean 
   return (
     <div>
       <div className="kin-address">
-        <Link2 size={14} aria-hidden="true" className="shrink-0 text-text-subtle" />
+        <Link2Icon size={14} aria-hidden="true" className="shrink-0 text-text-subtle" />
         <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
           {url}
         </a>
         <Pill variant="soft" className="h-7! px-2.5!" aria-label="Copy link" onClick={() => void copy(url)}>
-          <Copy size={13} aria-hidden="true" /> Copy
+          <CopyIcon size={13} aria-hidden="true" /> Copy
         </Pill>
         {scan && (
           <button
@@ -135,14 +135,14 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
   if (state.password.fromEnv)
     return (
       <div className="flex items-center gap-2 text-success-text">
-        <KeyRound size={14} aria-hidden="true" /> Password set by BOT_PASSWORD in .env
+        <KeyRoundIcon size={14} aria-hidden="true" /> Password set by BOT_PASSWORD in .env
       </div>
     );
   if (set && !changing)
     return (
       <div className="flex items-center gap-2">
         <span className="flex flex-1 items-center gap-2 text-success-text">
-          <KeyRound size={14} aria-hidden="true" /> Password set · changing it signs out every other device
+          <KeyRoundIcon size={14} aria-hidden="true" /> Password set · changing it signs out every other device
         </span>
         <button
           type="button"
@@ -352,7 +352,7 @@ export function RemoteAccessSection() {
       title="Check again"
       className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg"
     >
-      <RefreshCw size={14} aria-hidden="true" />
+      <RefreshCwIcon size={14} aria-hidden="true" />
     </button>
   );
   // The shared URL rides on the Tailscale link, so it is only offered once that link is on.
@@ -421,7 +421,7 @@ export function RemoteAccessSection() {
     <>
       {errorNotice}
       <WayCard
-        icon={<Shield size={17} />}
+        icon={<ShieldIcon size={17} />}
         title="Tailscale"
         on={tsOn}
         badge={
@@ -461,7 +461,7 @@ export function RemoteAccessSection() {
         )}
       </WayCard>
       <WayCard
-        icon={<Cloud size={17} />}
+        icon={<CloudIcon size={17} />}
         title="Cloudflare link"
         on={tunnel.enabled}
         badge={
@@ -497,7 +497,7 @@ export function RemoteAccessSection() {
         </div>
       </WayCard>
       <WayCard
-        icon={<Globe size={17} />}
+        icon={<GlobeIcon size={17} />}
         title="Your own domain"
         on={!!cf}
         badge={
@@ -531,7 +531,7 @@ export function RemoteAccessSection() {
         )}
       </WayCard>
       {tunnel.enabled && (
-        <Notice icon={<AlertTriangle size={16} />}>
+        <Notice icon={<TriangleAlertIcon size={16} />}>
           Anyone with the Cloudflare link and password can use your bots, including their logins in the Vault. Use a
           long password.
         </Notice>

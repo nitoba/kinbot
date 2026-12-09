@@ -1,7 +1,7 @@
 // The phone composer's camera and its two warnings (issue #73, boards `21 · Share`): the camera button
 // beside "+", the notice when the camera is not allowed, and the one when the model can't see the picture.
 import { useRef, useState } from "react";
-import { Camera, CameraOff, CircleHelp, EyeOff, Send, Sparkles } from "lucide-react";
+import { CameraIcon, CameraOffIcon, CircleHelpIcon, EyeOffIcon, SendIcon, SparklesIcon } from "../icons";
 import { takeAttachmentFiles } from "../lib/chatBehavior";
 import { IconButton, Pill, Spinner } from "./ui";
 import type { BotVision } from "../lib/vision";
@@ -32,7 +32,7 @@ export function CameraButton({ onFiles, onBlocked }: { onFiles: (files: File[]) 
   return (
     <>
       <IconButton onClick={() => void open()} className="composer-camera size-9 bg-hover" aria-label="Take a photo">
-        <Camera size={18} />
+        <CameraIcon size={18} />
       </IconButton>
       <input
         ref={input}
@@ -55,7 +55,7 @@ export function CameraBlockedNotice({ onDismiss }: { onDismiss: () => void }) {
   const [steps, setSteps] = useState(false);
   return (
     <div role="alert" className="composer-note is-muted">
-      <CameraOff size={16} aria-hidden="true" />
+      <CameraOffIcon size={16} aria-hidden="true" />
       <span className="min-w-0 flex-1">
         Kinbot can't use the camera. Allow it in your phone's settings for this app.
         {steps && (
@@ -71,7 +71,7 @@ export function CameraBlockedNotice({ onDismiss }: { onDismiss: () => void }) {
         onClick={() => setSteps((value) => !value)}
         aria-expanded={steps}
       >
-        <CircleHelp size={14} aria-hidden="true" />
+        <CircleHelpIcon size={14} aria-hidden="true" />
         How to allow
       </Pill>
       <button type="button" className="composer-note-close" onClick={onDismiss} aria-label="Dismiss">
@@ -111,19 +111,19 @@ export function BlindModelNotice({
   };
   return (
     <div role="status" className="composer-note is-warn" data-asked={asked || undefined}>
-      <EyeOff size={16} aria-hidden="true" />
+      <EyeOffIcon size={16} aria-hidden="true" />
       <span className="min-w-0 flex-1">
         {botName}'s model{vision.modelName ? ` (${vision.modelName})` : ""} can't see images. It would only get the file
         names.{failed && " Couldn't switch the model. Try again."}
       </span>
       {vision.offer && (
         <Pill variant="soft" className="composer-note-action" onClick={() => void change()} disabled={switching}>
-          {switching ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}Use {vision.offer.name} for this chat
+          {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}Use {vision.offer.name} for this chat
         </Pill>
       )}
       {asked && (
         <Pill variant="soft" className="composer-note-action" onClick={onSendAnyway}>
-          <Send size={14} aria-hidden="true" />
+          <SendIcon size={14} aria-hidden="true" />
           Send anyway
         </Pill>
       )}

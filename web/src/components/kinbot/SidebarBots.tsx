@@ -3,7 +3,7 @@
 // arrives once. Kinbot's roster rows, kept for the phone's full-screen list, stay in Sidebar.tsx.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ChevronDown, Ellipsis, Plus } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, PlusIcon } from "../../icons";
 import { openDialog, select, toast, updateBot } from "../../store";
 import { botRole } from "../../lib/botRoles";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -107,7 +107,7 @@ export function SectionHeader({
         className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-md text-left text-[11px] font-semibold tracking-[0.8px] text-text-subtle uppercase hover:text-fg"
       >
         {title}
-        <ChevronDown
+        <ChevronDownIcon
           size={11}
           aria-hidden="true"
           className={clsx(
@@ -128,7 +128,7 @@ export function SectionHeader({
         title={addLabel}
         className="-mr-1 grid size-6 place-items-center rounded-md text-text-subtle hover:bg-hover hover:text-fg"
       >
-        <Plus size={14} aria-hidden="true" />
+        <PlusIcon size={14} aria-hidden="true" />
       </button>
     </div>
   );
@@ -241,7 +241,7 @@ export const SidebarBotRow = memo(function SidebarBotRow({
         onClick={(event) => onMenu(event, bot)}
         className="kin-row-options absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-sidebar text-muted hover:bg-hover"
       >
-        <Ellipsis size={15} aria-hidden="true" />
+        <EllipsisIcon size={15} aria-hidden="true" />
       </button>
     </div>
   );
@@ -256,7 +256,7 @@ export function NewBotRow() {
       className="kin-add-bot flex h-11 w-full items-center gap-3 rounded-xl pr-2.5 pl-3 text-left hover:bg-hover"
     >
       <span className="kin-add-bot-mark grid size-8 shrink-0 place-items-center rounded-[11px] border border-dashed border-line text-text-subtle">
-        <Plus size={16} aria-hidden="true" />
+        <PlusIcon size={16} aria-hidden="true" />
       </span>
       <span className="text-[13.5px] font-medium text-muted">New bot</span>
     </button>
@@ -274,7 +274,7 @@ export function NewBotRail() {
       className="kin-add-bot kin-rail-add grid size-10 place-items-center rounded-[12px] hover:bg-hover"
     >
       <span className="kin-add-bot-mark grid size-9 place-items-center rounded-full border border-dashed border-line text-text-subtle">
-        <Plus size={16} aria-hidden="true" />
+        <PlusIcon size={16} aria-hidden="true" />
       </span>
     </button>
   );
@@ -452,7 +452,7 @@ export function BotsSection({
                 className="group flex h-6 w-full items-center gap-1 px-2.5 text-[11.5px] text-text-subtle hover:text-fg"
               >
                 {group.name}
-                <ChevronDown
+                <ChevronDownIcon
                   size={11}
                   aria-hidden="true"
                   className={clsx(

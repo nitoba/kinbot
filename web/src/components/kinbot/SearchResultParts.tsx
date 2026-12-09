@@ -2,7 +2,7 @@
 // a chat with its match count and the excerpt lit up, a file with the line that matched, an action's shortcut, the
 // filter's spoken name, and the footer with the keys.
 import { useState } from "react";
-import { FileText, Search } from "lucide-react";
+import { FileTextIcon, SearchIcon } from "../../icons";
 import type { ChatResult } from "../../lib/kinbot/allChats";
 import { excerpt, type FileHit } from "../../lib/kinbot/chatSearch";
 import { shortcutLabel } from "../../lib/kinbot/searchActions";
@@ -36,7 +36,7 @@ export function SearchEmpty({
   const shown = query.length > 40 ? `${query.slice(0, 40)}…` : query;
   return (
     <div className="kin-search-empty fade-up grid min-h-[120px] place-content-center justify-items-center gap-1.5 py-8 text-center">
-      <Search size={26} aria-hidden="true" className="mb-1.5 text-muted" />
+      <SearchIcon size={26} aria-hidden="true" className="mb-1.5 text-muted" />
       <p className="text-[14.5px] font-medium text-fg">{shown ? `Nothing matches “${shown}”` : "No matches"}</p>
       <p className="max-w-[360px] text-[12.5px] text-muted">
         {filter === "All"
@@ -110,7 +110,7 @@ export function ChatMeta({ chat }: { chat: ChatResult }) {
 }
 
 export function FileIcon() {
-  return <FileText size={16} aria-hidden="true" />;
+  return <FileTextIcon size={16} aria-hidden="true" />;
 }
 
 /** The file's folder, and the line that matched when its contents did. */

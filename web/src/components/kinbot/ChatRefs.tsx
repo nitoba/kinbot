@@ -1,7 +1,7 @@
 // The @conversation chip. In the composer it sits above the text in the bot's colour, with a remove button; in
 // the transcript the sent message draws the same chip from its `<chat-reference>` block (lib/kinbot/chatRefs.ts).
 import { clsx } from "clsx";
-import { MessageSquare, X } from "lucide-react";
+import { MessageSquareIcon, XIcon } from "../../icons";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { chatRefStatus, REF_PROBLEM, type ChatRef } from "../../lib/kinbot/chatRefs";
 import type { Bot } from "../../lib/types";
@@ -38,7 +38,7 @@ function DraftChip({ chat, onRemove }: { chat: ChatRef; onRemove: (threadId: str
         onClick={() => onRemove(chat.threadId)}
         className="-mr-1 grid size-4 shrink-0 place-items-center rounded hover:bg-hover"
       >
-        <X size={12} aria-hidden="true" />
+        <XIcon size={12} aria-hidden="true" />
       </button>
     </span>
   );
@@ -137,7 +137,7 @@ export function ConversationOptions({
               index === activeIndex && "bg-hover",
             )}
           >
-            <MessageSquare size={16} className="shrink-0 text-muted" aria-hidden="true" />
+            <MessageSquareIcon size={16} className="shrink-0 text-muted" aria-hidden="true" />
             <span className="min-w-0 flex-1 truncate font-medium">{chat.title}</span>
           </div>
         );

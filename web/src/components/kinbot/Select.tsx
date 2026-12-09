@@ -7,7 +7,7 @@
 // A phone gets the same popover, with 44 px rows: the list is short and anchored to the field that asked for it, and a
 // bottom sheet on top of a bottom sheet (most dialogs are one there) would bury the field the choice is for.
 import { clsx } from "clsx";
-import { Check, ChevronDown } from "lucide-react";
+import { CheckIcon, ChevronDownIcon } from "../../icons";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
 import { Popup } from "./Popup";
 
@@ -203,7 +203,7 @@ export function Select<V extends string = string>({
         <span className={clsx("min-w-0 flex-1 truncate", centered && "text-center")}>
           {current ? (current.text ?? current.label) : (placeholder ?? "")}
         </span>
-        <ChevronDown
+        <ChevronDownIcon
           size={14}
           aria-hidden="true"
           className={clsx(
@@ -242,7 +242,7 @@ export function Select<V extends string = string>({
                 onClick={() => choose(index)}
               >
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
-                {index === selected && <Check size={14} aria-hidden="true" className="kin-select-check shrink-0" />}
+                {index === selected && <CheckIcon size={14} aria-hidden="true" className="kin-select-check shrink-0" />}
               </div>
             ))}
           </div>

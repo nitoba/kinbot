@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
-import { Camera, ChevronRight, ImageIcon, Plus, TriangleAlert, X } from "lucide-react";
+import { CameraIcon, ChevronRightIcon, ImageIcon, PlusIcon, TriangleAlertIcon, XIcon } from "../icons";
 import type { AvatarDefinition } from "open-bot-avatar";
 import { Avatar } from "./Avatar";
 import { IconButton, Modal, Pill } from "./ui";
@@ -196,7 +196,7 @@ export function AvatarPicker({
                   aria-expanded={open}
                   onClick={() => (onOpenDraw ? onOpenDraw() : setOpen((value) => !value))}
                 >
-                  <Plus size={20} aria-hidden="true" />
+                  <PlusIcon size={20} aria-hidden="true" />
                 </button>
               ))}
           </div>
@@ -244,7 +244,7 @@ export function AvatarPicker({
           title="Custom colour"
           style={custom ? ({ "--custom-fill": color } as CSSProperties) : undefined}
         >
-          <span>{!custom && <Plus aria-hidden="true" />}</span>
+          <span>{!custom && <PlusIcon aria-hidden="true" />}</span>
         </button>
       </div>
       {picking && (
@@ -309,7 +309,7 @@ function OptionTile({
         aria-label={`${label}: couldn't draw it`}
         title={option.error}
       >
-        <TriangleAlert size={18} aria-hidden="true" />
+        <TriangleAlertIcon size={18} aria-hidden="true" />
       </span>
     );
   return (
@@ -439,7 +439,7 @@ function DrawPanel({
         {ready ? (
           <Avatar shape={objectShape(ready.id)} color={color} definition={ready} size={56} />
         ) : failure ? (
-          <TriangleAlert size={22} aria-hidden="true" />
+          <TriangleAlertIcon size={22} aria-hidden="true" />
         ) : (
           <Skeleton width={44} height={44} radius={14} />
         )}
@@ -868,12 +868,12 @@ export function AvatarEditor({
                   <button type="button" disabled={disabled || loading} onClick={() => input.current?.click()}>
                     <ImageIcon size={20} aria-hidden="true" />
                     <span>Choose from Photos</span>
-                    <ChevronRight size={18} aria-hidden="true" />
+                    <ChevronRightIcon size={18} aria-hidden="true" />
                   </button>
                   <button type="button" disabled={disabled || loading} onClick={() => camera.current?.click()}>
-                    <Camera size={20} aria-hidden="true" />
+                    <CameraIcon size={20} aria-hidden="true" />
                     <span>Take Photo</span>
-                    <ChevronRight size={18} aria-hidden="true" />
+                    <ChevronRightIcon size={18} aria-hidden="true" />
                   </button>
                 </div>
                 <p className="avatar-mobile avatar-upload-hint">Images up to 25 MB. You can crop it next.</p>
@@ -1027,7 +1027,7 @@ export function AvatarEditorDialog({
               <>
                 {done}
                 <IconButton className="avatar-editor-close" onClick={close} aria-label="Close">
-                  <X size={16} />
+                  <XIcon size={16} />
                 </IconButton>
               </>
             }

@@ -2,7 +2,7 @@
 // MCP servers. Each part loads on its own, so a slow Executor never holds the servers back. On a phone one bar at the
 // bottom, "Add a connector", opens the two things that can be added; on a wide screen each part has its own button.
 import { clsx } from "clsx";
-import { Plug, Plus, Terminal } from "lucide-react";
+import { PlugIcon, PlusIcon, TerminalIcon } from "../../icons";
 import { useState } from "react";
 import { Pill } from "../ui";
 import { ConnectorsApps } from "./ConnectorsApps";
@@ -34,7 +34,7 @@ function AddBar({ onAdd }: { onAdd: (kind: Kind) => void }) {
             onClick={() => pick("app")}
             className="flex min-h-12 w-full items-center gap-3 border-b border-line px-4 text-left text-[14.5px] active:bg-active"
           >
-            <Plug size={17} aria-hidden="true" className="text-text-subtle" /> Connect an app
+            <PlugIcon size={17} aria-hidden="true" className="text-text-subtle" /> Connect an app
           </button>
           <button
             type="button"
@@ -42,12 +42,12 @@ function AddBar({ onAdd }: { onAdd: (kind: Kind) => void }) {
             onClick={() => pick("mcp")}
             className="flex min-h-12 w-full items-center gap-3 px-4 text-left text-[14.5px] active:bg-active"
           >
-            <Terminal size={17} aria-hidden="true" className="text-text-subtle" /> Add MCP server
+            <TerminalIcon size={17} aria-hidden="true" className="text-text-subtle" /> Add MCP server
           </button>
         </div>
       )}
       <Pill aria-expanded={open} onClick={() => setOpen(!open)} className="h-12 w-full text-[15px]">
-        <Plus size={16} aria-hidden="true" className={clsx("transition-transform", open && "rotate-45")} /> Add a
+        <PlusIcon size={16} aria-hidden="true" className={clsx("transition-transform", open && "rotate-45")} /> Add a
         connector
       </Pill>
     </div>

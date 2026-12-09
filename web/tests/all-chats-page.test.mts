@@ -317,7 +317,7 @@ test("a search looks in archived chats too (State switches to All), lights up th
   assert.match(page().textContent, /3 results in 2 chats · archived included/);
   assert.match(page().textContent, /State\s*All/, "the State filter says All while searching");
   assert.ok(page().querySelector("[data-state='archived']"), "the archived result wears its chip");
-  assert.ok(page().querySelector("svg.lucide-message-square"), "each match line has the message icon");
+  assert.ok(page().querySelector("svg[data-icon=message-square]"), "each match line has the message icon");
   await chooseFilter("State", "Open");
   assert.deepEqual(shown(), ["Production server, Atlas"], "picking Open while searching keeps archived out");
   assert.match(page().textContent, /2 results in 1 chat · archived not searched/);
@@ -391,7 +391,7 @@ test("main conversations can't be archived from the bar, and archived chats are 
   const confirm = document.querySelector("[data-bot-modal]");
   assert.match(confirm.textContent, /Delete “Black Friday traffic prep” forever\?/);
   // Frame I6YFw: a red-tinted trash tile and the question in the body, no title row with a ×.
-  assert.ok(confirm.querySelector(".bg-danger-bg svg.lucide-trash-2"), "the red trash tile");
+  assert.ok(confirm.querySelector(".bg-danger-bg svg[data-icon=trash]"), "the red trash tile");
   assert.equal(confirm.querySelector("h2")?.textContent, "Delete “Black Friday traffic prep” forever?");
   assert.equal(
     dispatched.some((c) => c.type === "thread.delete"),
@@ -814,10 +814,10 @@ test("the chats are a plain list: no listbox holding buttons, the row the keys a
 test("the filters have their icons, Sort is a quiet control, and Select steps aside while a bar ends the selection", async () => {
   await renderWide();
   const filter = (name: string) => buttons(page()).find((el) => el.getAttribute("aria-label")?.startsWith(`${name}:`))!;
-  assert.ok(filter("State").querySelector("svg.lucide-circle-dot"), "State has its icon");
-  assert.ok(filter("Period").querySelector("svg.lucide-calendar-days"), "Period has its calendar");
+  assert.ok(filter("State").querySelector("svg[data-icon=circle-dot]"), "State has its icon");
+  assert.ok(filter("Period").querySelector("svg[data-icon=calendar-days]"), "Period has its calendar");
   assert.ok(filter("Sort").className.includes("border-transparent"), "Sort has no border");
-  assert.ok(filter("Sort").querySelector("svg.lucide-arrow-up-down"), "and ends in the arrows");
+  assert.ok(filter("Sort").querySelector("svg[data-icon=arrow-up-down]"), "and ends in the arrows");
   assert.ok(byText("Select", page()), "Select stays: a keyboard or touch user has no hover to find the checkbox");
   await click(rowOf("Production server").querySelector('[role="checkbox"]')!);
   assert.match(toolbar()!.textContent!, /1 selected/);

@@ -1,7 +1,7 @@
 // "“Choose a monitor” archived · Undo" ("Archived + Undo", frame hyeWA): the toast the phone sheet shows after a chat is
 // archived, with a ring that runs down the time left to undo it. It sits in a status region that is always on the sheet, so a
 // screen reader hears the message when it arrives. When the time is up, or the sheet closes, the archive stands.
-import { Archive } from "lucide-react";
+import { ArchiveIcon } from "../../icons";
 import { useEffect, useRef } from "react";
 
 /** How long Undo stays: long enough to read it and reach for it, short enough not to hang over the list. */
@@ -28,7 +28,7 @@ export function SheetUndo({
   }, [ms]);
   return (
     <div className="kin-sheet-toast pop-in" key={message}>
-      <Archive size={16} aria-hidden="true" className="shrink-0 text-muted" />
+      <ArchiveIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
       <span className="min-w-0 flex-1 truncate">{message}</span>
       <button type="button" onClick={onUndo} className="kin-sheet-toast-undo">
         Undo

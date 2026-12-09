@@ -3,17 +3,17 @@
 // that says T3 can't be reached, the bar of an archived chat, and what waits in line under your own bubble.
 // Each comes in with a short motion and goes with the state; reduced motion stops them (conversation.css).
 import {
-  Archive,
-  CalendarDays,
-  Clock,
-  ExternalLink,
-  GitBranch,
-  Repeat,
-  RotateCw,
-  Server,
-  UserRound,
-  WifiOff,
-} from "lucide-react";
+  ArchiveIcon,
+  CalendarDaysIcon,
+  ClockIcon,
+  ExternalLinkIcon,
+  GitBranchIcon,
+  RepeatIcon,
+  RotateCwIcon,
+  ServerIcon,
+  UserRoundIcon,
+  WifiOffIcon,
+} from "../../icons";
 import { useEffect, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { archiveChat, createChat } from "../../lib/kinbot/chatActions";
@@ -103,7 +103,7 @@ export function LoadFailedChat({
           }}
           className="kin-state-btn inline-flex h-9 items-center gap-2 rounded-lg bg-fill-2 px-4 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-60"
         >
-          {retrying ? <Spinner size={13} /> : <RotateCw size={14} aria-hidden="true" />} Try again
+          {retrying ? <Spinner size={13} /> : <RotateCwIcon size={14} aria-hidden="true" />} Try again
         </button>
         {local && (
           <a
@@ -112,7 +112,7 @@ export function LoadFailedChat({
             rel="noreferrer"
             className="kin-state-btn inline-flex h-9 items-center gap-2 rounded-lg border border-line px-4 text-[13px] font-medium text-fg hover:bg-hover"
           >
-            <ExternalLink size={14} aria-hidden="true" /> Open in T3 Code
+            <ExternalLinkIcon size={14} aria-hidden="true" /> Open in T3 Code
           </a>
         )}
       </div>
@@ -132,7 +132,7 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
       role="status"
       className="kin-offline-bar flex min-h-12 shrink-0 items-center gap-3 border-b border-warn bg-warn-bg px-4 py-2 text-[13px] text-warn-text"
     >
-      <WifiOff size={15} aria-hidden="true" className="shrink-0" />
+      <WifiOffIcon size={15} aria-hidden="true" className="shrink-0" />
       <p className="min-w-0 flex-1">
         <strong className="font-semibold">
           Can't reach T3 Code{since !== null ? ` since ${clockTime(new Date(since))}` : ""}
@@ -150,7 +150,7 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
         onClick={onRetry}
         className="kin-state-btn inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
       >
-        <RotateCw size={13} aria-hidden="true" /> Retry now
+        <RotateCwIcon size={13} aria-hidden="true" /> Retry now
       </button>
     </div>
   );
@@ -213,7 +213,7 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
             text={shownText}
             label={
               <>
-                <Clock size={12} aria-hidden="true" />
+                <ClockIcon size={12} aria-hidden="true" />
                 {from}In line · {bot.name} reads it after this step
               </>
             }
@@ -255,7 +255,7 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
         aria-label="This chat is archived"
         className="kin-state-in mx-auto flex w-full max-w-[820px] flex-wrap items-center gap-3 rounded-[22px] border border-line bg-elevated px-4 py-3"
       >
-        <Archive size={16} aria-hidden="true" className="shrink-0 text-muted" />
+        <ArchiveIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
         <div className="min-w-0 flex-1 basis-56">
           <p className="text-[14px] font-semibold text-fg">This chat is archived</p>
           <p className="text-[12.5px] text-muted">Reopen it to continue, or start a new chat that links back here.</p>
@@ -266,7 +266,7 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
           onClick={() => void run("fork")}
           className="kin-state-btn inline-flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-60"
         >
-          {busy === "fork" ? <Spinner size={13} /> : <GitBranch size={14} aria-hidden="true" />} New chat from here
+          {busy === "fork" ? <Spinner size={13} /> : <GitBranchIcon size={14} aria-hidden="true" />} New chat from here
         </button>
         <button
           type="button"
@@ -274,7 +274,7 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
           onClick={() => void run("reopen")}
           className="kin-state-btn inline-flex h-10 items-center gap-2 rounded-lg bg-bot px-4 text-[13px] font-semibold text-on-bot disabled:opacity-60"
         >
-          {busy === "reopen" ? <Spinner size={13} /> : <Archive size={14} aria-hidden="true" />} Reopen
+          {busy === "reopen" ? <Spinner size={13} /> : <ArchiveIcon size={14} aria-hidden="true" />} Reopen
         </button>
       </div>
     </div>
@@ -283,25 +283,25 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
 
 const STARTERS = [
   {
-    icon: CalendarDays,
+    icon: CalendarDaysIcon,
     title: "Plan my week",
     hint: "from my calendar and inbox",
     prompt: "Plan my week from my calendar and inbox.",
   },
   {
-    icon: Repeat,
+    icon: RepeatIcon,
     title: "Every morning at 7:30",
     hint: "send me a short brief",
     prompt: "Every morning at 7:30, send me a short brief.",
   },
   {
-    icon: Server,
+    icon: ServerIcon,
     title: "Check my server",
     hint: "and tell me what's slow",
     prompt: "Check my server and tell me what's slow.",
   },
   {
-    icon: UserRound,
+    icon: UserRoundIcon,
     title: "Learn about me",
     hint: "ask me 5 quick questions",
     prompt: "Learn about me: ask me 5 quick questions.",

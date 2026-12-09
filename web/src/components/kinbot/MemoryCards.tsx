@@ -2,19 +2,19 @@
 // and How <bot> remembers. The timeline is MemoryRecent.tsx, the sheet MemorySettingsSheet.tsx, the page that holds them MemoryView.tsx.
 import { clsx } from "clsx";
 import {
-  Check,
-  ChevronRight,
-  Globe,
-  Lock,
-  Mail,
-  FileText,
-  Link2,
-  Settings2,
-  ShieldCheck,
-  Sparkles,
-  X,
-  Zap,
-} from "lucide-react";
+  CheckIcon,
+  ChevronRightIcon,
+  FileTextIcon,
+  GlobeIcon,
+  Link2Icon,
+  LockIcon,
+  MailIcon,
+  Settings2Icon,
+  ShieldCheckIcon,
+  SparklesIcon,
+  XIcon,
+  ZapIcon,
+} from "../../icons";
 import { useEffect, useState } from "react";
 import {
   agoWords,
@@ -66,10 +66,10 @@ export function RollNumber({ value, className }: { value: number; className?: st
   );
 }
 
-const MODE_PILL: Record<MemoryMode, { label: string; tone: string; icon: typeof Zap }> = {
-  auto: { label: "Saves on its own", tone: "bg-success-bg text-success-text", icon: Sparkles },
-  "ask-all": { label: "Asks first", tone: "bg-warn-bg text-warn-text", icon: ShieldCheck },
-  off: { label: "Off", tone: "bg-fill-2 text-muted", icon: X },
+const MODE_PILL: Record<MemoryMode, { label: string; tone: string; icon: typeof ZapIcon }> = {
+  auto: { label: "Saves on its own", tone: "bg-success-bg text-success-text", icon: SparklesIcon },
+  "ask-all": { label: "Asks first", tone: "bg-warn-bg text-warn-text", icon: ShieldCheckIcon },
+  off: { label: "Off", tone: "bg-fill-2 text-muted", icon: XIcon },
 };
 
 /** Re-renders every half minute, so "2 min since the last one" stays true while the page is open. */
@@ -136,7 +136,12 @@ export function MemoryHero({
   );
 }
 
-const OUTSIDE_ICON: Record<OutsideKind, typeof Globe> = { web: Globe, email: Mail, file: FileText, other: Link2 };
+const OUTSIDE_ICON: Record<OutsideKind, typeof GlobeIcon> = {
+  web: GlobeIcon,
+  email: MailIcon,
+  file: FileTextIcon,
+  other: Link2Icon,
+};
 
 /** The disc a memory wears: where it came from, in a colour. Outside content is amber; what you wrote is plain with a pen. */
 export function SourceIcon({ source }: { source: MemoryEntry["source"] }) {
@@ -183,7 +188,7 @@ export function KeepCard({
       <div className="px-4 pt-3 pb-3.5">
         <p className="text-[15.5px] leading-6 font-medium [overflow-wrap:anywhere]">{entry.text}</p>
         <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-muted">
-          <Link2 size={12} aria-hidden="true" className="shrink-0" />
+          <Link2Icon size={12} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 truncate">
             {link}
             {entry.source.quote ? ` · ${entry.source.quote}` : ""}
@@ -200,7 +205,7 @@ export function KeepCard({
             Don’t keep
           </Pill>
           <KeepButton className="max-[640px]:order-1 max-[640px]:h-11" disabled={busy} onClick={onKeep}>
-            <Check size={15} aria-hidden="true" /> Keep
+            <CheckIcon size={15} aria-hidden="true" /> Keep
           </KeepButton>
         </div>
       </div>
@@ -230,7 +235,7 @@ export function WaitingList({
       </h3>
       <ul className="flex flex-col gap-2">
         {entries.map((entry) => {
-          const Icon = entry.source.kind === "outside" ? OUTSIDE_ICON[entry.source.outside ?? "other"] : Link2;
+          const Icon = entry.source.kind === "outside" ? OUTSIDE_ICON[entry.source.outside ?? "other"] : Link2Icon;
           return (
             <li
               key={entry.id}
@@ -259,7 +264,7 @@ export function WaitingList({
                   disabled={busy.has(entry.id)}
                   onClick={() => onKeep(entry)}
                 >
-                  <Check size={14} aria-hidden="true" /> Keep
+                  <CheckIcon size={14} aria-hidden="true" /> Keep
                 </KeepButton>
                 <Pill
                   variant="soft"
@@ -325,10 +330,10 @@ export function AboutYou({
           className="inline-flex min-h-8 items-center gap-1 text-success-text hover:underline"
         >
           {expanded ? "Show fewer" : `See all ${total}`}{" "}
-          <ChevronRight size={14} aria-hidden="true" className={expanded ? "-rotate-90" : undefined} />
+          <ChevronRightIcon size={14} aria-hidden="true" className={expanded ? "-rotate-90" : undefined} />
         </button>
         <span className="inline-flex items-center gap-1.5 text-muted">
-          <Lock size={12} aria-hidden="true" /> you wrote it, nothing changes it
+          <LockIcon size={12} aria-hidden="true" /> you wrote it, nothing changes it
         </span>
       </footer>
     </section>
@@ -347,9 +352,9 @@ function FactGroup({ title, items }: { title: string | null; items: MemoryEntry[
             {entry.label && <span className="w-[34%] shrink-0 text-muted">{entry.label}</span>}
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{factValue(entry)}</span>
             {entry.author === "owner" ? (
-              <Lock size={14} className="shrink-0 text-muted" aria-label="You wrote this; nothing changes it" />
+              <LockIcon size={14} className="shrink-0 text-muted" aria-label="You wrote this; nothing changes it" />
             ) : (
-              <Sparkles size={13} className="shrink-0 text-text-subtle" aria-label="Learned by itself" />
+              <SparklesIcon size={13} className="shrink-0 text-text-subtle" aria-label="Learned by itself" />
             )}
           </li>
         ))}
@@ -360,9 +365,9 @@ function FactGroup({ title, items }: { title: string | null; items: MemoryEntry[
 
 export function HowItWorks({ name, onSettings }: { name: string; onSettings: () => void }) {
   const rows = [
-    { icon: Zap, title: "Saves on its own", body: "From your chats and its routines." },
-    { icon: ShieldCheck, title: "Asks you first", body: "Anything from pages, emails or files." },
-    { icon: Lock, title: "Never touches your words", body: "Cleanup skips what you wrote." },
+    { icon: ZapIcon, title: "Saves on its own", body: "From your chats and its routines." },
+    { icon: ShieldCheckIcon, title: "Asks you first", body: "Anything from pages, emails or files." },
+    { icon: LockIcon, title: "Never touches your words", body: "Cleanup skips what you wrote." },
   ];
   return (
     <section aria-label={`How ${name} remembers`} className="rounded-2xl border border-line bg-card px-4 pt-3.5 pb-3.5">
@@ -385,9 +390,9 @@ export function HowItWorks({ name, onSettings }: { name: string; onSettings: () 
         onClick={onSettings}
         className="mt-3 flex min-h-10 w-full items-center gap-2 rounded-lg bg-fill-2 px-3 text-left text-[13.5px] hover:bg-hover"
       >
-        <Settings2 size={14} aria-hidden="true" className="text-muted" />
+        <Settings2Icon size={14} aria-hidden="true" className="text-muted" />
         <span className="flex-1">Memory settings</span>
-        <ChevronRight size={14} aria-hidden="true" className="text-muted" />
+        <ChevronRightIcon size={14} aria-hidden="true" className="text-muted" />
       </button>
     </section>
   );

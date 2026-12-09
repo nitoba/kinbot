@@ -1,6 +1,6 @@
 // Details › Memory (issue #66): the same view as the page, in the panel's width, with a way to open the page, and the files, topic
 // notes, search and cleanup this tab always had, one disclosure down.
-import { ChevronDown, Maximize2 } from "lucide-react";
+import { ChevronDownIcon, Maximize2Icon } from "../../icons";
 import { useState } from "react";
 import type { Bot } from "../../lib/types";
 import { openMemory, setDetailsOpen } from "../../store";
@@ -22,7 +22,7 @@ export function MemoryPane({ bot }: { bot: Bot }) {
             openMemory(bot.slug);
           }}
         >
-          <Maximize2 size={13} aria-hidden="true" /> Open full page
+          <Maximize2Icon size={13} aria-hidden="true" /> Open full page
         </Pill>
         <button
           type="button"
@@ -31,7 +31,7 @@ export function MemoryPane({ bot }: { bot: Bot }) {
           className="inline-flex min-h-10 items-center gap-1 px-2 text-[13px] text-muted hover:text-fg"
         >
           Files, notes and cleanup{" "}
-          <ChevronDown size={14} aria-hidden="true" className={files ? "rotate-180" : undefined} />
+          <ChevronDownIcon size={14} aria-hidden="true" className={files ? "rotate-180" : undefined} />
         </button>
       </div>
       {files && (

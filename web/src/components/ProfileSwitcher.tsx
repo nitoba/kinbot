@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Plus, Settings2, UserRound } from "lucide-react";
+import { CheckIcon, PlusIcon, Settings2Icon, UserRoundIcon } from "../icons";
 import { api, type ProfileConnection, type ProfileDirectory } from "../lib/api";
 import { useApp } from "../store";
 import { Menu, RoundButton } from "./ui";
@@ -136,7 +136,7 @@ export function ProfileSwitcher() {
                   detail: profile.id === current.id ? "Current" : offline ? "Offline" : undefined,
                   icon: (
                     <span className="relative inline-flex items-center justify-center">
-                      {profile.id === current.id ? <Check size={14} /> : <UserRound size={14} />}
+                      {profile.id === current.id ? <CheckIcon size={14} /> : <UserRoundIcon size={14} />}
                       {statusDot(connection)}
                     </span>
                   ),
@@ -145,8 +145,8 @@ export function ProfileSwitcher() {
                 };
               }),
             "divider",
-            { label: "Add profile", icon: <Plus size={14} />, onSelect: () => openManager("add") },
-            { label: "Manage profiles", icon: <Settings2 size={14} />, onSelect: () => openManager("manage") },
+            { label: "Add profile", icon: <PlusIcon size={14} />, onSelect: () => openManager("add") },
+            { label: "Manage profiles", icon: <Settings2Icon size={14} />, onSelect: () => openManager("manage") },
           ]}
         />
       )}

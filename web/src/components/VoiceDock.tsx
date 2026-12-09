@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Mic, MicOff, Settings, X } from "lucide-react";
+import { MicIcon, MicOffIcon, SettingsIcon, XIcon } from "../icons";
 import { ActivityAvatar, useReportLocalActivity } from "./ActivityAvatar";
 import type { LocalActivity } from "../lib/avatarActivity";
 import { recordVoiceCall, sendMessage, toast } from "../store";
@@ -158,7 +158,7 @@ export function VoiceDock({
           aria-expanded={panel}
           onClick={() => setPanel((open) => !open)}
         >
-          <Settings size={20} aria-hidden="true" />
+          <SettingsIcon size={20} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -167,10 +167,10 @@ export function VoiceDock({
           aria-pressed={state.muted}
           onClick={() => session.current?.toggleMute()}
         >
-          {state.muted ? <MicOff size={20} aria-hidden="true" /> : <Mic size={20} aria-hidden="true" />}
+          {state.muted ? <MicOffIcon size={20} aria-hidden="true" /> : <MicIcon size={20} aria-hidden="true" />}
         </button>
         <button type="button" className="voice-dock-hangup" aria-label="Hang up" onClick={onEnd}>
-          <X size={22} aria-hidden="true" />
+          <XIcon size={22} aria-hidden="true" />
         </button>
       </div>
       <span className="sr-only" role="status">

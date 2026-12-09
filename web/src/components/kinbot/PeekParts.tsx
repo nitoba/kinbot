@@ -1,7 +1,7 @@
 // The parts of the collapsed sidebar's hover card that say what a bot needs and has been doing (Guide · Sidebar):
 // the ask (with the answers the card can send itself), the activity list with its live work, and the counts. Each part
 // draws only what lib/kinbot/peek.ts found; nothing here is a placeholder.
-import { Brain, Check, Clock, Hand, MessageSquare, X } from "lucide-react";
+import { BrainIcon, CheckIcon, ClockIcon, HandIcon, MessageSquareIcon, XIcon } from "../../icons";
 import { useMemo, useSyncExternalStore } from "react";
 import { answerQuestion, toast, useApp } from "../../store";
 import { questionDraft } from "../../lib/questionDrafts";
@@ -43,7 +43,7 @@ function QuickAnswers({ ask, quick }: { ask: PeekAsk; quick: Quick }) {
         className="kin-peek-sent inline-flex h-7 items-center gap-1 text-[12.5px] font-medium text-fg"
         role="status"
       >
-        <Check size={13} aria-hidden="true" /> Sent
+        <CheckIcon size={13} aria-hidden="true" /> Sent
       </span>
     );
   return quick.options.map((option) => (
@@ -66,7 +66,7 @@ export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId:
   return (
     <div className="kin-peek-ask rounded-xl border border-warn bg-warn-bg px-3 py-2.5" data-kind={ask.kind}>
       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-warn-text">
-        <Hand size={13} aria-hidden="true" />
+        <HandIcon size={13} aria-hidden="true" />
         <span>{question ? "Waits on your answer" : "Wants your approval"}</span>
         {ask.count > 1 && <span className="tabular ml-auto font-normal">+{ask.count - 1} more</span>}
       </div>
@@ -90,7 +90,7 @@ function ActivityRow({ item, onOpen }: { item: PeekActivity; onOpen: (threadId: 
   const phrase = useWorkingPhrase(item.threadId, working);
   // The elapsed time of live work ticks each second, only while the card is open on a working bot.
   const now = useNow(working ? 1000 : 3_600_000);
-  const Icon = item.kind === "working" ? MessageSquare : item.kind === "failed" ? X : Check;
+  const Icon = item.kind === "working" ? MessageSquareIcon : item.kind === "failed" ? XIcon : CheckIcon;
   const text = working
     ? phrase
       ? `${phrase}…`
@@ -132,7 +132,7 @@ export function PeekActivityList({ items, onOpen }: { items: PeekActivity[]; onO
   );
 }
 
-const COUNT_ICON = { chats: MessageSquare, routines: Clock, memories: Brain } as const;
+const COUNT_ICON = { chats: MessageSquareIcon, routines: ClockIcon, memories: BrainIcon } as const;
 
 /** "4 chats · 1 routine · 12 memories": the routines a bot owns and what it remembers, read when the card opens. */
 export function PeekCounts({ bot, chats }: { bot: Bot; chats: number }) {

@@ -4,7 +4,7 @@
 // nothing saved changes. The grid is a roving-focus calendar: arrows move by day and week, Home/End to the week's ends,
 // PageUp/PageDown by month (with Shift, by year), Enter or Space chooses, Escape closes.
 import { clsx } from "clsx";
-import { CalendarDays, ChevronLeft, ChevronRight, Clock } from "lucide-react";
+import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon } from "../../icons";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   firstWeekday,
@@ -73,7 +73,7 @@ export function DatePicker({
         onClick={() => setOpen((now) => !now)}
         className={clsx("kin-select flex min-w-0 items-center gap-2 text-left", !chosen && "text-faint", className)}
       >
-        <CalendarDays size={14} aria-hidden="true" className="shrink-0 text-muted" />
+        <CalendarDaysIcon size={14} aria-hidden="true" className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">
           {chosen
             ? new Date(chosen.y, chosen.m - 1, chosen.d).toLocaleDateString(undefined, { dateStyle: "medium" })
@@ -168,7 +168,7 @@ function Calendar({
           className="kin-calendar-nav"
           onClick={() => go(shiftMonths(cursor, -1))}
         >
-          <ChevronLeft size={16} aria-hidden="true" />
+          <ChevronLeftIcon size={16} aria-hidden="true" />
         </button>
         <div id={titleId} aria-live="polite" className="kin-calendar-title">
           {new Date(cursor.y, cursor.m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
@@ -179,7 +179,7 @@ function Calendar({
           className="kin-calendar-nav"
           onClick={() => go(shiftMonths(cursor, 1))}
         >
-          <ChevronRight size={16} aria-hidden="true" />
+          <ChevronRightIcon size={16} aria-hidden="true" />
         </button>
       </div>
       <div ref={grid} role="grid" aria-labelledby={titleId} onKeyDown={keys}>
@@ -282,7 +282,7 @@ export function TimeField({
         onClick={() => setOpen((now) => !now)}
         className="kin-time-button"
       >
-        <Clock size={14} aria-hidden="true" />
+        <ClockIcon size={14} aria-hidden="true" />
       </button>
       <input
         id={id}

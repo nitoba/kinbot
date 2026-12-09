@@ -1,7 +1,7 @@
 // The Routines list ("Routine List" in docs/design): groups by how often a routine runs, and one row each with the
 // bot's face, the routine's name, when it runs, its state, when it runs next and a switch in the bot's colour.
 import { clsx } from "clsx";
-import { Clock, Repeat, Webhook, type LucideIcon } from "lucide-react";
+import { ClockIcon, RepeatIcon, WebhookIcon, type IconComponent } from "../../icons";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/kinbot/routines";
 import { ROW_COLUMNS, TITLE_MIN_PX, type RoutinesLayout } from "../../lib/kinbot/routinesLayout";
@@ -45,11 +45,11 @@ const NEXT_TONE: Partial<Record<RoutineStatus, string>> = {
 };
 
 /** What the schedule text is about: a repeat, a webhook, or a single run. */
-const WHEN_ICON: Record<string, { icon: LucideIcon; label: string }> = {
-  webhook: { icon: Webhook, label: "On an event" },
-  once: { icon: Clock, label: "One time" },
+const WHEN_ICON: Record<string, { icon: IconComponent; label: string }> = {
+  webhook: { icon: WebhookIcon, label: "On an event" },
+  once: { icon: ClockIcon, label: "One time" },
 };
-const REPEAT = { icon: Repeat, label: "Repeats" };
+const REPEAT = { icon: RepeatIcon, label: "Repeats" };
 
 const FACE = { running: "working", "needs-you": "waiting", failed: "failed", missed: "sleeping" } as const;
 

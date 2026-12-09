@@ -2,7 +2,7 @@
 // lives today (its thread in the app, or T3 Code when it only exists on another machine), like Kinbot's own Work list.
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRight, Hand, TriangleAlert } from "lucide-react";
+import { ArrowUpRightIcon, HandIcon, TriangleAlertIcon } from "../../icons";
 import { botReferenceKey, selectThread, useApp } from "../../store";
 import { workingPhrases } from "../../lib/transcript";
 import {
@@ -106,7 +106,7 @@ function Top({
 /** Every card ends in the same mark: it opens where the work lives (it nudges up and right under the pointer). */
 function OpenMark() {
   return (
-    <ArrowUpRight
+    <ArrowUpRightIcon
       size={14}
       aria-hidden="true"
       className="kin-open-mark shrink-0 text-muted group-hover:text-fg group-focus-visible:text-fg"
@@ -137,7 +137,7 @@ function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
       </a>
       <span className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <span key="failed" data-ask="failed" className={clsx(chip, "kin-tag bg-danger-bg text-danger-text")}>
-          <TriangleAlert size={12} aria-hidden="true" />
+          <TriangleAlertIcon size={12} aria-hidden="true" />
           {ASK_LABEL.failed}
         </span>
         <span className="flex-1" />
@@ -151,7 +151,7 @@ function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
         )}
         <a {...openProps(item)} className={clsx(button, "border-line-strong bg-fill-1 text-fg hover:bg-hover")}>
           Open
-          <ArrowUpRight size={12} aria-hidden="true" />
+          <ArrowUpRightIcon size={12} aria-hidden="true" />
         </a>
         {/* Dismissed, the run leaves Needs you and shows in Done with its red badge. */}
         <DismissFailure id={item.id} at={item.at} className="h-7 px-2 text-[12px]" />
@@ -167,7 +167,7 @@ export function NeedsCardView({ item, now }: { item: NeedsCard; now: number }) {
       <Top item={item} state="waiting" />
       <span className="mt-2.5 flex items-center gap-1.5">
         <span key={item.ask} data-ask={item.ask} className={clsx(chip, "kin-tag bg-warn-bg text-warn-text")}>
-          <Hand size={12} aria-hidden="true" />
+          <HandIcon size={12} aria-hidden="true" />
           {ASK_LABEL[item.ask]}
         </span>
         <span className="flex-1" />
@@ -276,7 +276,7 @@ export function DoneCardView({ item, now }: { item: DoneCard; now: number }) {
       <span className="mt-2.5 flex items-center gap-1.5">
         {failed && (
           <span className={clsx(chip, "bg-danger-bg text-danger-text")}>
-            <TriangleAlert size={12} aria-hidden="true" />
+            <TriangleAlertIcon size={12} aria-hidden="true" />
             Open to see why
           </span>
         )}

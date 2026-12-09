@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState } from "react";
-import { GitMerge, GitPullRequest, GitPullRequestClosed, GitPullRequestDraft } from "lucide-react";
+import { GitMergeIcon, GitPullRequestClosedIcon, GitPullRequestDraftIcon, GitPullRequestIcon } from "../icons";
 import clsx from "clsx";
 import { prDone, prStatus, readPR, type PRTone, type WorkPR, type WorkState } from "../lib/runtimeApi";
 
@@ -7,12 +7,12 @@ import { prDone, prStatus, readPR, type PRTone, type WorkPR, type WorkState } fr
 export const PR_DONE_LINGER_MS = 60 * 60 * 1000;
 const FOCUS_REFRESH_MS = 30_000;
 
-const ICONS: Record<PRTone, typeof GitPullRequest> = {
-  merged: GitMerge,
-  open: GitPullRequest,
-  draft: GitPullRequestDraft,
-  closed: GitPullRequestClosed,
-  unknown: GitPullRequest,
+const ICONS: Record<PRTone, typeof GitPullRequestIcon> = {
+  merged: GitMergeIcon,
+  open: GitPullRequestIcon,
+  draft: GitPullRequestDraftIcon,
+  closed: GitPullRequestClosedIcon,
+  unknown: GitPullRequestIcon,
 };
 const TONES: Record<PRTone, string> = {
   merged: "text-merged",

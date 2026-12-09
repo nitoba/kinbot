@@ -1,7 +1,7 @@
 // "New version · Reload" (docs/design/ROUND-APP.md, R4). Shown when the app has been updated underneath the open
 // window: a newer service worker took over (lib/kinbot/appUpdate.ts). One button reloads, the cross says later. It is a
 // `role="status"` that is `.pop-in.fixed`, so it arrives with the app's overlays and leaves through overlayExit's ghost.
-import { RefreshCw, X } from "lucide-react";
+import { RefreshCwIcon, XIcon } from "../../icons";
 import { useAppUpdate } from "../../lib/kinbot/appUpdate";
 import { Pill, RoundButton } from "../ui";
 
@@ -13,7 +13,7 @@ export function UpdateNotice() {
       role="status"
       className="kin-update-notice pop-in fixed z-[70] flex items-center gap-2.5 rounded-full border border-line bg-elevated py-1.5 pr-1.5 pl-3.5 text-fg shadow-[var(--shadow-pop)]"
     >
-      <RefreshCw
+      <RefreshCwIcon
         className="kin-update-icon text-muted"
         data-spinning={reloading || undefined}
         size={15}
@@ -35,7 +35,7 @@ export function UpdateNotice() {
         onClick={dismiss}
         disabled={reloading}
       >
-        <X size={14} aria-hidden="true" />
+        <XIcon size={14} aria-hidden="true" />
       </RoundButton>
     </div>
   );

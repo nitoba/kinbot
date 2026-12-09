@@ -1062,7 +1062,7 @@ test("a discussion's card ends in a chevron, and an approval waiting is a pill w
   });
   const plain = find('[data-discussion-card="d1"]');
   assert.ok(plain.querySelector(".kin-disc-chevron"), "the card says it opens");
-  assert.ok(plain.querySelector("svg.lucide-chevron-right"), "a right chevron");
+  assert.ok(plain.querySelector("svg[data-icon=chevron-right]"), "a right chevron");
   const waiting = find('[data-discussion-card="d2"]');
   assert.ok(waiting.querySelector(".kin-disc-hand"), "the approval pill carries the hand");
   assert.ok(waiting.querySelector(".kin-disc-chevron"), "and a chevron");

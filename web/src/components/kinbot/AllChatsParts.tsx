@@ -2,18 +2,18 @@
 // failed), the empty and loading states, and the files a search found.
 import { clsx } from "clsx";
 import {
-  Archive,
-  ArchiveRestore,
-  CircleAlert,
-  FileText,
-  MailOpen,
-  Pin,
-  PinOff,
-  SquarePen,
-  Trash2,
-  WifiOff,
-  X,
-} from "lucide-react";
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  CircleAlertIcon,
+  FileTextIcon,
+  MailOpenIcon,
+  PinIcon,
+  PinOffIcon,
+  SquarePenIcon,
+  TrashIcon,
+  WifiOffIcon,
+  XIcon,
+} from "../../icons";
 import type { ReactNode } from "react";
 import type { BulkPlan } from "../../lib/kinbot/allChats";
 import type { FileHit } from "../../lib/kinbot/chatSearch";
@@ -75,16 +75,16 @@ export function SelectionBar({
         {count} selected
       </span>
       <span className="h-[22px] w-px shrink-0 bg-line" aria-hidden="true" />
-      {button("Mark as read", <MailOpen size={14} aria-hidden="true" />, plan.read.length, onRead)}
+      {button("Mark as read", <MailOpenIcon size={14} aria-hidden="true" />, plan.read.length, onRead)}
       {button(
         plan.unpin ? "Unpin" : "Pin",
-        plan.unpin ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />,
+        plan.unpin ? <PinOffIcon size={14} aria-hidden="true" /> : <PinIcon size={14} aria-hidden="true" />,
         plan.pin.length,
         onPin,
       )}
-      {button("Archive", <Archive size={14} aria-hidden="true" />, plan.archive.length, onArchive)}
-      {button("Reopen", <ArchiveRestore size={14} aria-hidden="true" />, plan.reopen.length, onReopen)}
-      {button("Delete forever", <Trash2 size={14} aria-hidden="true" />, plan.remove.length, onDelete, true)}
+      {button("Archive", <ArchiveIcon size={14} aria-hidden="true" />, plan.archive.length, onArchive)}
+      {button("Reopen", <ArchiveRestoreIcon size={14} aria-hidden="true" />, plan.reopen.length, onReopen)}
+      {button("Delete forever", <TrashIcon size={14} aria-hidden="true" />, plan.remove.length, onDelete, true)}
       <button
         type="button"
         aria-label="Clear selection"
@@ -94,7 +94,7 @@ export function SelectionBar({
           narrow ? "size-11" : "size-[34px]",
         )}
       >
-        <X size={16} aria-hidden="true" />
+        <XIcon size={16} aria-hidden="true" />
       </button>
     </div>
   );
@@ -120,7 +120,7 @@ export function Notice({
         tone === "warn" ? "bg-warn-bg text-warn-text" : "bg-danger-bg text-danger-text",
       )}
     >
-      {icon ?? <CircleAlert size={14} aria-hidden="true" className="shrink-0" />}
+      {icon ?? <CircleAlertIcon size={14} aria-hidden="true" className="shrink-0" />}
       <span className="min-w-0 flex-1">{children}</span>
       {action && (
         <button
@@ -136,7 +136,7 @@ export function Notice({
 }
 
 export const OfflineNotice = ({ since }: { since: string }) => (
-  <Notice tone="warn" icon={<WifiOff size={14} aria-hidden="true" className="shrink-0" />}>
+  <Notice tone="warn" icon={<WifiOffIcon size={14} aria-hidden="true" className="shrink-0" />}>
     Offline · showing chats from {since}. Search works on what's cached; Archive, Delete and Reopen are off until T3 is
     back.
   </Notice>
@@ -159,7 +159,7 @@ export function FirstTime({ bots, onNewChat, busy }: { bots: number; onNewChat: 
         disabled={busy}
         className="mt-3 flex min-h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50 max-md:min-h-11"
       >
-        <SquarePen size={14} aria-hidden="true" /> New chat
+        <SquarePenIcon size={14} aria-hidden="true" /> New chat
       </button>
     </section>
   );
@@ -243,7 +243,7 @@ export function FilesGroup({
                 className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left hover:bg-hover max-md:min-h-14"
               >
                 <span className="grid size-7 shrink-0 place-items-center rounded-md bg-fill-1 text-muted">
-                  <FileText size={14} aria-hidden="true" />
+                  <FileTextIcon size={14} aria-hidden="true" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px]">

@@ -3,7 +3,7 @@
 // Details, the add/edit sheet and T3's sign-ins. Secrets are write-only: a stored one shows as "Stored"
 // with Replace, never its value.
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { Copy, ExternalLink, KeyRound, Lock, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { CopyIcon, ExternalLinkIcon, KeyRoundIcon, LockIcon, PlusIcon, RefreshCwIcon, TrashIcon } from "../icons";
 import { Group } from "./SettingsParts";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { loadMachines, toast, useApp } from "../store";
@@ -253,7 +253,7 @@ export function McpServersPane() {
       </Group>
       <div className="flex flex-wrap items-center gap-2">
         <Pill onClick={() => setEditing({ name: null })}>
-          <Plus size={14} /> Add server
+          <PlusIcon size={14} /> Add server
         </Pill>
         {!remote && directPeers.length > 0 && names.length > 0 && (
           <Pill
@@ -262,7 +262,7 @@ export function McpServersPane() {
             onClick={() => void syncFleet()}
             title="Push these MCP server definitions to all online paired machines via T3 settings"
           >
-            <RefreshCw size={13} />{" "}
+            <RefreshCwIcon size={13} />{" "}
             {syncing ? "Syncing…" : `Sync to ${directPeers.length} machine${directPeers.length === 1 ? "" : "s"}`}
           </Pill>
         )}
@@ -434,7 +434,7 @@ export function CopyFromMachine({
                           onClick={() => onCopy({ name, server: withoutSecrets(servers[name]) })}
                           aria-label={`Copy ${name}`}
                         >
-                          <Copy size={13} /> Copy
+                          <CopyIcon size={13} /> Copy
                         </Pill>
                       </div>
                     ))
@@ -579,7 +579,7 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
           aria-label={`Add an MCP server for ${bot.name}`}
           className="ml-auto flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"
         >
-          <Plus size={14} /> Add
+          <PlusIcon size={14} /> Add
         </button>
       </div>
       <SignInBanners notices={notices} />
@@ -953,7 +953,7 @@ export function ServerEditor({
                 }
                 className="flex h-9 items-center gap-1.5 self-start rounded-full px-2 text-[13px] text-muted hover:text-fg"
               >
-                <Plus size={14} /> Add {label.toLowerCase()}
+                <PlusIcon size={14} /> Add {label.toLowerCase()}
               </button>
             </div>
           </div>
@@ -995,7 +995,7 @@ export function ServerEditor({
                 onClick={() => setOauth(true)}
                 className="flex h-9 items-center gap-1.5 self-start rounded-full px-2 text-[13px] text-muted hover:text-fg"
               >
-                <KeyRound size={14} /> Use my own OAuth client
+                <KeyRoundIcon size={14} /> Use my own OAuth client
               </button>
             ))}
           <label className="flex items-center gap-3 text-[13.5px]">
@@ -1075,7 +1075,7 @@ export function ServerEditor({
               disabled={busy || checking}
               className="min-h-11 w-full justify-center text-danger sm:w-auto"
             >
-              <Trash2 size={14} /> {projectId ? `Remove from ${botName}` : "Remove"}
+              <TrashIcon size={14} /> {projectId ? `Remove from ${botName}` : "Remove"}
             </Pill>
           )}
           <div className="flex gap-2 sm:ml-auto">
@@ -1120,7 +1120,7 @@ export function ServerEditor({
           )}
         </div>
         <p className="text-[12px] leading-5 text-muted">
-          <Lock size={12} className="mr-1 inline align-[-1px]" />
+          <LockIcon size={12} className="mr-1 inline align-[-1px]" />
           Secrets go to T3 Code's secret store{machine ? ` on ${machine}` : ""}. Kinbot never shows them again.
         </p>
       </form>
@@ -1255,7 +1255,7 @@ function VariableRow({
           aria-label={`Remove ${v.name || label.toLowerCase()}`}
           className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
         >
-          <Trash2 size={14} />
+          <TrashIcon size={14} />
         </button>
       </div>
       {v.secret ? (
@@ -1288,7 +1288,7 @@ function SecretInput({
   if (v.stored)
     return (
       <div className="flex h-[34px] items-center gap-2 px-1 text-[13px]">
-        <Lock size={13} className="text-muted" />
+        <LockIcon size={13} className="text-muted" />
         <span className="flex-1 text-muted">Stored</span>
         <button
           type="button"
@@ -1324,7 +1324,7 @@ export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) 
     <div className="mb-4 flex flex-col gap-2">
       {notices.map((notice) => (
         <div key={notice.server} className="flex items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
-          <KeyRound size={16} className="shrink-0 text-attention" />
+          <KeyRoundIcon size={16} className="shrink-0 text-attention" />
           <span className="min-w-0 flex-1 truncate text-[13px]">
             <span className="font-medium">{notice.server}</span> needs sign-in
           </span>
@@ -1468,7 +1468,7 @@ function SignInDialog({
               onClick={() => setOpened(true)}
               className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-pill text-[13.5px] font-medium text-pill-fg"
             >
-              Open sign-in page <ExternalLink size={14} />
+              Open sign-in page <ExternalLinkIcon size={14} />
             </a>
             {opened && !paste && (
               <div role="status" className="flex items-center gap-2 text-[13px] text-muted">
@@ -1598,7 +1598,7 @@ export function McpSignInCard({ notice }: { notice: McpSignInNotice }) {
   useEffect(() => onMcpChange(() => setSignedIn(signedInSince(notice))), [notice]);
   return (
     <div className="my-2 flex w-full max-w-[560px] items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
-      <KeyRound size={16} className={`shrink-0 ${signedIn ? "text-muted" : "text-attention"}`} />
+      <KeyRoundIcon size={16} className={`shrink-0 ${signedIn ? "text-muted" : "text-attention"}`} />
       <span className="min-w-0 flex-1 text-[13px]">
         <span className="font-medium">{notice.server}</span>{" "}
         {signedIn ? "is signed in" : "needs a sign-in before the Bot can use it"}

@@ -1,6 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { CornerDownLeft, FileText, Grid2x2Plus, Clock, Search, Sparkles, X } from "lucide-react"; // CornerDownLeft
+import {
+  ClockIcon,
+  CornerDownLeftIcon,
+  FileTextIcon,
+  Grid2x2PlusIcon,
+  SearchIcon,
+  SparklesIcon,
+  XIcon,
+} from "../icons"; // CornerDownLeft
 import { Avatar, GroupAvatar } from "./Avatar";
 import { Modal } from "./ui";
 import {
@@ -314,7 +322,7 @@ export function SearchDialog() {
       {/* Blur and dim, so the palette is the focus */}
       <div className="search-field flex items-center gap-2.5 border-b border-line px-4">
         <span className="search-input flex min-w-0 flex-1 items-center gap-2.5">
-          <Search size={16} className="shrink-0 text-muted" />
+          <SearchIcon size={16} className="shrink-0 text-muted" />
           <input
             ref={input}
             autoFocus
@@ -365,7 +373,7 @@ export function SearchDialog() {
           aria-label="Close search"
           onClick={() => openDialog(null)}
         >
-          <X size={20} aria-hidden="true" />
+          <XIcon size={20} aria-hidden="true" />
         </button>
       </div>
       <div
@@ -434,15 +442,15 @@ export function SearchDialog() {
                 <GroupAvatar members={r.room.members} size={30} />
               ) : r.kind === "action" ? (
                 <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted">
-                  <Sparkles size={16} />
+                  <SparklesIcon size={16} />
                 </span>
               ) : r.kind === "app" || r.kind === "file" ? (
                 <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted">
-                  {r.kind === "file" ? <FileText size={16} /> : <Grid2x2Plus size={16} />}
+                  {r.kind === "file" ? <FileTextIcon size={16} /> : <Grid2x2PlusIcon size={16} />}
                 </span>
               ) : r.kind === "routine" ? (
                 <span className="grid size-[30px] shrink-0 place-items-center rounded-full bg-hover text-muted">
-                  <Clock size={16} />
+                  <ClockIcon size={16} />
                 </span>
               ) : (
                 <Avatar shape={r.bot.shape} color={r.bot.color} picture={r.bot.avatarImage} size={30} />
@@ -492,7 +500,7 @@ export function SearchDialog() {
                   aria-hidden="true"
                   className="kin-enter-hint kin-swap grid h-5 w-6 shrink-0 place-items-center rounded border border-line text-text-subtle"
                 >
-                  <CornerDownLeft size={11} />
+                  <CornerDownLeftIcon size={11} />
                 </kbd>
               )}
               {/* The key that opens the lit row */}

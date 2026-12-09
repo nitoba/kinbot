@@ -10,7 +10,7 @@ import {
   type CSSProperties,
 } from "react";
 import type { ExtraProps } from "react-markdown";
-import { Check, Copy } from "lucide-react";
+import { CheckIcon, CopyIcon } from "../icons";
 import { copyText } from "../lib/t3";
 import { highlightCode, type CodeToken } from "../lib/highlightCode";
 import "./MarkdownCodeBlock.css";
@@ -146,11 +146,11 @@ export function MarkdownCodeBlock({ children, node, ...props }: CodeBlockProps) 
           onClick={copy}
         >
           {state === "copied" ? (
-            <Check size={14} aria-hidden="true" />
+            <CheckIcon size={14} aria-hidden="true" />
           ) : state === "copying" ? (
             <Spinner size={14} />
           ) : (
-            <Copy size={14} aria-hidden="true" />
+            <CopyIcon size={14} aria-hidden="true" />
           )}
         </button>
       )}

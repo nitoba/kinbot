@@ -3,7 +3,7 @@
 // a file is picked, a chip with its name and size and a remove button. One FileButton stays mounted through every
 // state, so the picker (and the keyboard) works the same before and after a file is chosen.
 import { useEffect, useRef, useState, type DragEvent } from "react";
-import { FileArchive, Upload, X } from "lucide-react";
+import { FileArchiveIcon, UploadIcon, XIcon } from "../../icons";
 import { formatSize } from "../../lib/fileCards";
 import { FileButton } from "./FileButton";
 
@@ -88,7 +88,7 @@ export function ZipDrop({
       {file && (
         <div key={`${file.name}:${file.size}:${file.lastModified}`} className="kin-zip-chip">
           <span className="kin-zip-file" aria-hidden="true">
-            <FileArchive size={18} />
+            <FileArchiveIcon size={18} />
           </span>
           <span className="kin-zip-meta">
             <span className="kin-zip-name" title={file.name}>
@@ -103,7 +103,7 @@ export function ZipDrop({
             disabled={disabled}
             onClick={onRemove}
           >
-            <X size={14} aria-hidden="true" />
+            <XIcon size={14} aria-hidden="true" />
           </button>
         </div>
       )}
@@ -122,7 +122,7 @@ export function ZipDrop({
         ) : (
           <>
             <span className="kin-zip-icon" aria-hidden="true">
-              <Upload size={18} />
+              <UploadIcon size={18} />
             </span>
             <span className="kin-zip-prompt">{over ? "Drop to add this ZIP" : "Drop a .zip here, or choose one"}</span>
             <span className="kin-zip-hint">A Bot exported from Kinbot, up to 20 MB</span>

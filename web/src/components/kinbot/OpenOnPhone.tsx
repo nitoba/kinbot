@@ -4,7 +4,7 @@
 // serves, a Cloudflare link in its place, neither leaves the chooser. A route that is not on is set up in Remote access.
 import { useEffect, useState } from "react";
 import { clsx } from "clsx";
-import { Copy } from "lucide-react";
+import { CopyIcon } from "../../icons";
 import { api, type AccessState } from "../../lib/api";
 import { mobileLink, type MobileLink } from "../../lib/mobileLink";
 import { openDialog, toast, useApp } from "../../store";
@@ -133,7 +133,7 @@ function Address({ url }: { url: string }) {
         title="Copy link"
         className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[12px] font-medium hover:bg-hover"
       >
-        <Copy size={12} aria-hidden="true" /> Copy
+        <CopyIcon size={12} aria-hidden="true" /> Copy
       </button>
     </div>
   );

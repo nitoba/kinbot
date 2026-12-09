@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { Star, X } from "lucide-react";
+import { StarIcon, XIcon } from "../icons";
 import { saveSettings, useApp } from "../store";
 import { api } from "../lib/api";
 import {
@@ -70,7 +70,7 @@ export function StarReminder({ large = false }: { large?: boolean }) {
         title="Star Kinbot on GitHub"
         className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-pill-soft px-2.5 text-[12.5px] font-medium text-fg hover:bg-active"
       >
-        <Star size={13} aria-hidden="true" />
+        <StarIcon size={13} aria-hidden="true" />
         Star
       </a>
       <button
@@ -80,7 +80,7 @@ export function StarReminder({ large = false }: { large?: boolean }) {
         title="Don't show again"
         className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
       >
-        <X size={14} aria-hidden="true" />
+        <XIcon size={14} aria-hidden="true" />
       </button>
     </div>
   );

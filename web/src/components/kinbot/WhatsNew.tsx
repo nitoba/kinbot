@@ -2,7 +2,7 @@
 // crew's faces and the version, the release's highlights as rows (label, then its sentence), "Full changelog" on GitHub
 // and "Got it". The words come from lib/releaseNotes (plain text, never HTML); the toast after an automatic update opens it.
 import { useEffect, useMemo, useState } from "react";
-import { ExternalLink, Sparkles } from "lucide-react";
+import { ExternalLinkIcon, SparklesIcon } from "../../icons";
 import { api, type ReleaseInfo } from "../../lib/api";
 import { parseReleaseNotes } from "../../lib/releaseNotes";
 import { openDialog, useApp } from "../../store";
@@ -66,7 +66,7 @@ export function WhatsNewView({ release }: { release: ReleaseInfo }) {
               aria-hidden="true"
               className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-fill-1 text-bot-text"
             >
-              <Sparkles size={15} />
+              <SparklesIcon size={15} />
             </span>
             <span className="flex min-w-0 flex-col gap-0.5">
               <span className="text-[13.5px] font-semibold">{item.label ?? item.text}</span>
@@ -121,7 +121,7 @@ export function WhatsNew() {
               rel="noopener noreferrer"
               className="flex items-center gap-1 text-[12.5px] text-muted hover:text-fg hover:underline"
             >
-              Full changelog <ExternalLink size={12} aria-hidden="true" />
+              Full changelog <ExternalLinkIcon size={12} aria-hidden="true" />
             </a>
           ) : null}
           <span className="flex-1" />

@@ -4,7 +4,16 @@
 // the choices live on this device; the service is the gateway's, and its key never reaches this page: it shows the dots
 // and the last four characters.
 import { clsx } from "clsx";
-import { Check, Lock, Mic, Play, RotateCw, Square, TriangleAlert, Info } from "lucide-react";
+import {
+  CheckIcon,
+  InfoIcon,
+  LockIcon,
+  MicIcon,
+  PlayIcon,
+  RotateCwIcon,
+  SquareIcon,
+  TriangleAlertIcon,
+} from "../../icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DICTATION_LABELS, DICTATION_MODES, type DictationMode } from "../../../../shared/voice.mts";
 import { isPrivateAddress } from "../../../../shared/private-host.mts";
@@ -85,7 +94,7 @@ function TryIt() {
             dictation.listening ? "bg-danger text-white" : "bg-pill-soft text-fg",
           )}
         >
-          {dictation.transcribing ? <Spinner /> : <Mic size={15} aria-hidden="true" />}
+          {dictation.transcribing ? <Spinner /> : <MicIcon size={15} aria-hidden="true" />}
           {dictation.listening ? "Release to stop" : dictation.transcribing ? "Transcribing…" : "Hold to talk"}
         </button>
       </Setting>
@@ -97,7 +106,7 @@ function TryIt() {
       <div className="kin-voice-try" role="status" aria-label="What was heard" data-heard={shown ? "" : undefined}>
         {shown ? (
           <>
-            {!dictation.listening && <Check size={14} aria-hidden="true" className="mr-1.5 text-success-text" />}
+            {!dictation.listening && <CheckIcon size={14} aria-hidden="true" className="mr-1.5 text-success-text" />}
             <Chips segments={segments} />
           </>
         ) : (
@@ -126,7 +135,7 @@ function DictationCard() {
           data-voice-override
           className="flex items-center gap-2 border-b border-line px-4 py-3 text-[12.5px] text-text-subtle"
         >
-          <Info size={14} aria-hidden="true" className="shrink-0" />
+          <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
           General › Voice language is set to {label}, so the microphone listens in it. Set that to Browser default to
           use the choice above.
         </p>
@@ -224,9 +233,9 @@ function ReadingCard() {
       <Setting id="voice.preview">
         <Pill variant="soft" onClick={listenToSample} className="max-md:h-11">
           {playing ? (
-            <Square size={12} fill="currentColor" aria-hidden="true" />
+            <SquareIcon size={12} aria-hidden="true" className="kin-icon-solid" />
           ) : (
-            <Play size={13} aria-hidden="true" />
+            <PlayIcon size={13} aria-hidden="true" />
           )}
           {playing ? "Stop" : "Listen to a sample"}
         </Pill>
@@ -332,7 +341,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
         </label>
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] text-text-subtle">
-            <Lock size={13} aria-hidden="true" className="shrink-0" />
+            <LockIcon size={13} aria-hidden="true" className="shrink-0" />
             The key stays in Kinbot's key folder
           </span>
           <button
@@ -348,11 +357,11 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
               </>
             ) : state === "saved" ? (
               <>
-                <Check size={14} aria-hidden="true" className="kin-saved-check" /> Saved
+                <CheckIcon size={14} aria-hidden="true" className="kin-saved-check" /> Saved
               </>
             ) : (
               <>
-                <Check size={14} aria-hidden="true" /> Test &amp; save
+                <CheckIcon size={14} aria-hidden="true" /> Test &amp; save
               </>
             )}
           </button>
@@ -368,26 +377,26 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
           data-voice-problem
           className="kin-swap mt-3 flex items-center gap-3 rounded-[12px] bg-danger-bg px-3.5 py-2.5 text-[13px] text-danger-text"
         >
-          <TriangleAlert size={15} aria-hidden="true" className="shrink-0" />
+          <TriangleAlertIcon size={15} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 flex-1">{problem} Nothing was saved.</span>
           <button
             type="button"
             onClick={() => void testAndSave()}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg max-md:h-11"
           >
-            <RotateCw size={13} aria-hidden="true" /> Try again
+            <RotateCwIcon size={13} aria-hidden="true" /> Try again
           </button>
         </div>
       )}
       {(problem || !view.enabled) && (
         <p className="kin-swap mt-2.5 flex items-center gap-2 rounded-[10px] bg-fill-1 px-3.5 py-2.5 text-[12.5px] text-text-subtle">
-          <Info size={14} aria-hidden="true" className="shrink-0" />
+          <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
           Until it works, dictation keeps using this device.
         </p>
       )}
       {view.configured && view.enabled && !problem && (
         <p className="mt-2.5 flex items-center gap-2 px-1 text-[12.5px] text-text-subtle" data-voice-service-saved>
-          <Check size={14} aria-hidden="true" className="text-success-text" />
+          <CheckIcon size={14} aria-hidden="true" className="text-success-text" />
           Saved{view.lastTest ? ` · answered in ${view.lastTest.ms} ms` : ""}.{" "}
           <button
             type="button"

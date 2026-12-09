@@ -1,6 +1,6 @@
 // The editor's History tab: what the gateway has seen of the routine's runs (`GET /api/routine-history`), newest
 // first, each one a way into the conversation it ran in.
-import { BellOff, CalendarX, CircleCheck, Copy, SkipForward, TriangleAlert } from "lucide-react";
+import { BellOffIcon, CalendarXIcon, CircleCheckIcon, CopyIcon, SkipForwardIcon, TriangleAlertIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { STATE_LABEL, STATE_NOTE } from "../../lib/kinbot/routineHealth";
 import { pastText } from "../../lib/kinbot/routines";
@@ -33,13 +33,13 @@ function RunState({ row }: { row: RoutineHistoryRow }) {
           ? "text-success-text"
           : "text-muted";
   const Icon = {
-    ok: CircleCheck,
-    quiet: BellOff,
-    failed: TriangleAlert,
-    missed: CalendarX,
-    duplicated: Copy,
-    running: CircleCheck,
-    skipped: SkipForward,
+    ok: CircleCheckIcon,
+    quiet: BellOffIcon,
+    failed: TriangleAlertIcon,
+    missed: CalendarXIcon,
+    duplicated: CopyIcon,
+    running: CircleCheckIcon,
+    skipped: SkipForwardIcon,
   }[state];
   return (
     // A run that ended with "(pass)" is quiet: nothing to report, so no notice and no unread dot.

@@ -2,7 +2,7 @@
 // each one renews. T3 reports the limits. A provider that reports none is shown as "No data" with what it said last, so a
 // meter that stops reporting after an update is never mistaken for a provider that vanished.
 import { clsx } from "clsx";
-import { Info } from "lucide-react";
+import { InfoIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { QUOTA_WARN_PERCENT, quotaRows, type QuotaRing, type QuotaRow, type SeenQuota } from "../../lib/kinbot/quota";
 import { watchProviderData } from "../../lib/providerData";
@@ -157,7 +157,7 @@ function QuotaProvider({ row }: { row: QuotaRow }) {
       )}
       {row.note && (
         <p className="flex items-start gap-1.5 text-[12px] leading-4 text-muted">
-          <Info size={13} className="mt-px shrink-0" aria-hidden="true" />
+          <InfoIcon size={13} className="mt-px shrink-0" aria-hidden="true" />
           {row.note}
         </p>
       )}

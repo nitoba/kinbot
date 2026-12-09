@@ -502,7 +502,7 @@ test("a failed routine stays in Needs you with its own red state, first, and Try
   assert.ok(red.className.includes("border-danger"), "a red border, not the approvals' amber");
   assert.ok(!card("prod").className.includes("border-danger"));
   assert.equal(red.querySelector("[data-ask]")?.getAttribute("data-ask"), "failed");
-  assert.ok(red.querySelector("svg.lucide-triangle-alert"), "the failure icon");
+  assert.ok(red.querySelector("svg[data-icon=triangle-alert]"), "the failure icon");
   const open = [...red.querySelectorAll("a")].find((el) => el.textContent.trim() === "Open");
   assert.ok(open, "Open is on the card");
   assert.ok(byText("Try again", red), "Try again is on the card");
@@ -592,10 +592,10 @@ test("every card ends in the open mark, and the chips carry their icons", async 
   assert.equal(card("prod").querySelectorAll(".kin-open-mark").length, 1, "one mark per card");
   assert.equal(card("tests").querySelectorAll(".kin-open-mark").length, 1, "also with a machine chip: still one");
   const chipOf = (id: string, selector: string) => card(id).querySelector<HTMLElement>(selector);
-  assert.ok(chipOf("prod", "[data-ask]").querySelector("svg.lucide-hand"), "Approval: the hand");
-  assert.ok(chipOf("login", "[data-ask]").querySelector("svg.lucide-hand"), "Question: the hand");
+  assert.ok(chipOf("prod", "[data-ask]").querySelector("svg[data-icon=hand]"), "Approval: the hand");
+  assert.ok(chipOf("login", "[data-ask]").querySelector("svg[data-icon=hand]"), "Question: the hand");
   const failed = [...card("backup").querySelectorAll("span")].find((el) => el.textContent === "Open to see why");
-  assert.ok(failed.querySelector("svg.lucide-triangle-alert"), "Open to see why: the warning");
+  assert.ok(failed.querySelector("svg[data-icon=triangle-alert]"), "Open to see why: the warning");
   assert.match(chipOf("prod", "[data-ask]").textContent, /^Approval$/, "the words did not change");
 });
 

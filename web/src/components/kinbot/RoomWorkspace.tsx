@@ -2,7 +2,7 @@
 // is Kinbot's own RoomView; this wraps it. Opening a discussion's own link (`?room=<discussion>`, what a push notification
 // carries) lands on the channel with that discussion open.
 import { useEffect, useState } from "react";
-import { MessagesSquare } from "lucide-react";
+import { MessagesSquareIcon } from "../../icons";
 import { selectRoom, useApp } from "../../store";
 import {
   openDiscussionPanel,
@@ -73,7 +73,7 @@ export function RoomPanelToggle({ count }: { count: number }) {
       title="Members and discussions"
       onClick={() => setRoomPanelShown(!shown)}
     >
-      <MessagesSquare size={15} aria-hidden="true" />
+      <MessagesSquareIcon size={15} aria-hidden="true" />
       {count > 0 && (
         <span className="absolute -top-0.5 -right-0.5 size-2.5 rounded-full bg-[var(--warn)]" aria-hidden="true" />
       )}

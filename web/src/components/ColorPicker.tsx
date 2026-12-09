@@ -7,7 +7,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { Pipette } from "lucide-react";
+import { PipetteIcon } from "../icons";
 import { hexToHsv, hsvToHex, normalizeHex } from "../../../shared/avatar-color.mts";
 import { recentColors } from "../lib/recentColors";
 import "./color-picker.css";
@@ -323,7 +323,7 @@ export function ColorPicker({
               aria-label="Pick a colour from the screen"
               title="Pick from the screen"
             >
-              <Pipette size={16} aria-hidden="true" />
+              <PipetteIcon size={16} aria-hidden="true" />
             </button>
           )}
         </div>

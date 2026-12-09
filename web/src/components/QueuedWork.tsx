@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { Clock, Send } from "lucide-react";
+import { ClockIcon, SendIcon } from "../icons";
 import { queuedSender, queuedWork, useWorkCommand, type WorkState } from "../lib/runtimeApi";
 import { useApp } from "../store";
 import { useBotsByThread } from "./Cards";
@@ -46,9 +46,9 @@ export const QueuedWork = memo(function QueuedWork({ state }: { state: WorkState
               <details className="kin-disclosure">
                 <summary className="flex min-w-0 cursor-pointer list-none items-center gap-1.5">
                   {sender.kind === "routine" ? (
-                    <Clock size={13} aria-hidden="true" />
+                    <ClockIcon size={13} aria-hidden="true" />
                   ) : (
-                    <Send size={13} aria-hidden="true" />
+                    <SendIcon size={13} aria-hidden="true" />
                   )}
                   <span className="truncate">
                     {sender.kind === "routine" ? "Routine" : "From"} · {sender.label}

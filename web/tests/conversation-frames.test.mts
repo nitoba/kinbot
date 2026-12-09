@@ -605,9 +605,9 @@ test("the bot's message wears its name, the time and how long it worked, then th
   assert.ok(list[0]!.textContent!.includes("4 s"));
   assert.equal(list[3]!.getAttribute("data-state"), "failed");
   // A step shows what it did (the boards' neutral icon per kind); only a failure swaps it for the red cross.
-  assert.equal(document.querySelectorAll(".kin-step .lucide-check").length, 0, "no green check on a finished step");
+  assert.equal(document.querySelectorAll(".kin-step [data-icon=check]").length, 0, "no green check on a finished step");
   assert.ok(list[0]!.querySelector(".kin-step-node svg"), "a finished step still has its icon");
-  assert.ok(list[3]!.querySelector(".lucide-x"), "a failed one is crossed");
+  assert.ok(list[3]!.querySelector("[data-icon=x]"), "a failed one is crossed");
   const face = top.querySelector<HTMLElement>(".kin-face")!;
   assert.equal(face.style.width, "32px", "the head's face is 32 px");
   assert.ok(top.querySelector(".font-display")!.className.includes("text-[13px]"), "the name is 13 px");

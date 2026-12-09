@@ -1,7 +1,16 @@
 // Settings › Bots (board "07 · Settings · Bots"): the actions that make a bot on top, then the bots in their
 // sections. Drag a bot to another section, or use its "…"; a section's "…" moves or deletes it. Archived bots wait in a
 // row at the end, each with Restore. The sections and moves are the Bot map's (`lib/kinbot/botMapActions.ts`).
-import { Archive, ChevronRight, FolderGit2, FolderPlus, GripVertical, Plus, Sparkles, Upload } from "lucide-react";
+import {
+  ArchiveIcon,
+  ChevronRightIcon,
+  FolderGit2Icon,
+  FolderPlusIcon,
+  GripVerticalIcon,
+  PlusIcon,
+  SparklesIcon,
+  UploadIcon,
+} from "../../icons";
 import { clsx } from "clsx";
 import { useMemo, useRef, useState, type DragEvent } from "react";
 import { botRole } from "../../lib/botRoles";
@@ -123,7 +132,7 @@ function BotRow({
             </span>
           )}
           <MoreMenu label={`${bot.name} options`} items={items} />
-          <GripVertical size={16} aria-hidden="true" className="shrink-0 cursor-grab text-text-placeholder" />
+          <GripVerticalIcon size={16} aria-hidden="true" className="shrink-0 cursor-grab text-text-placeholder" />
         </>
       }
     />
@@ -204,30 +213,30 @@ export function BotsSection() {
         <Action
           id="bots.new"
           primary
-          icon={<Plus size={15} aria-hidden="true" />}
+          icon={<PlusIcon size={15} aria-hidden="true" />}
           onClick={() => openDialog("new-bot")}
         >
           New bot
         </Action>
         <Action
           id="bots.adopt"
-          icon={<FolderGit2 size={15} aria-hidden="true" />}
+          icon={<FolderGit2Icon size={15} aria-hidden="true" />}
           onClick={() => openDialog("adopt-project")}
         >
           From a project
         </Action>
-        <Action id="bots.section" icon={<FolderPlus size={15} aria-hidden="true" />} onClick={() => setNaming("")}>
+        <Action id="bots.section" icon={<FolderPlusIcon size={15} aria-hidden="true" />} onClick={() => setNaming("")}>
           New section
         </Action>
         <Action
           id="bots.import"
-          icon={<Upload size={15} aria-hidden="true" />}
+          icon={<UploadIcon size={15} aria-hidden="true" />}
           label="Import Bot from ZIP file"
           onClick={() => setImporting(true)}
         >
           Import Bot…
         </Action>
-        <Action id="bots.skills" icon={<Sparkles size={15} aria-hidden="true" />} onClick={() => setSkills(true)}>
+        <Action id="bots.skills" icon={<SparklesIcon size={15} aria-hidden="true" />} onClick={() => setSkills(true)}>
           Skills
         </Action>
         {naming !== null && (
@@ -362,9 +371,9 @@ export function BotsSection() {
               onClick={() => setArchivedOpen((value) => !value)}
               className="flex h-11 w-full items-center gap-2.5 rounded-[14px] border border-dashed border-line-strong px-3.5 text-left text-[13px] text-text-subtle hover:bg-hover"
             >
-              <Archive size={15} aria-hidden="true" />
+              <ArchiveIcon size={15} aria-hidden="true" />
               <span className="flex-1">Archived bots · {archived.length}</span>
-              <ChevronRight
+              <ChevronRightIcon
                 size={15}
                 aria-hidden="true"
                 className={clsx("transition-transform", archivedOpen && "rotate-90")}

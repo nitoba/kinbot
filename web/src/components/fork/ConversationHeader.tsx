@@ -27,6 +27,7 @@ import { MachineBadge } from "../MachineBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { ChatSwitcher } from "./ChatSwitcher";
 import { ChatContextMeter } from "./ContextMeter"; // #65
+import { DevServerChip } from "./DevServerChip"; // #89
 import { ShimmerText, Spinner } from "./Shimmer";
 
 /** A chip that arrives and leaves with the thread's facts; `children` change in place when its text does. */
@@ -133,6 +134,7 @@ export function ConversationHeader({
             {subagentLabel(shownSubagents)}
           </span>
         </Chip>
+        <DevServerChip bot={bot} />
         <ChatContextMeter bot={bot} threadId={threadId} />
         <button
           type="button"

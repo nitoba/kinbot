@@ -1,12 +1,14 @@
 // fork: the Routines page (delivery 7; "06 · Routines" in docs/design). Every scheduled routine of every bot in one
 // place, grouped by how often it runs, with its state at a glance, and the editor of the selected one beside it. On a
-// phone the list and the editor take turns. `lib/fork/routines.ts` is the data shape; this file draws it.
+// phone the list and the editor take turns; where the list and the editor don't both fit, the editor slides over the list
+// (`lib/fork/routinesLayout.ts`, #148). `lib/fork/routines.ts` is the data shape; this file draws it.
 import { ArrowLeft, Clock, Plus } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { clsx } from "clsx";
 import type { RoutineIdea } from "../../lib/fork/routineDraft";
 import { setPaused } from "../../lib/fork/routineActions";
 import { groupRoutines, summaryText, type RoutineView } from "../../lib/fork/routines";
+import { EDITOR_PX, routinesLayout, rowsFor } from "../../lib/fork/routinesLayout";
 import type { Bot } from "../../lib/types";
 import { toast, useApp } from "../../store";
 import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
@@ -17,7 +19,9 @@ import { ZoneHint } from "./ZoneHint";
 import { useRoutines } from "./useRoutines";
 
 type Selection =
-  { kind: "routine"; id: string } | { kind: "new"; serial: number; idea?: RoutineIdea["draft"]; bot?: string } | null;
+  | { kind: "routine"; id: string; auto?: boolean }
+  | { kind: "new"; serial: number; idea?: RoutineIdea["draft"]; bot?: string }
+  | null;
 
 export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const { views, unlinked, now, zone, zoneNote, loaded } = useRoutines();
@@ -42,10 +46,15 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const leave = (go: () => void) => (dirty ? setLeaving(() => go) : go());
   const groups = useMemo(() => groupRoutines(views), [views]);
+  const page = useRef<HTMLDivElement>(null);
+  const width = useWidth(page);
+  const overlay = !narrow && width !== null && routinesLayout(width).editor === "overlay";
 
   const creating: (NewRoutine & { serial: number }) | null =
     selection?.kind === "new" ? { serial: selection.serial, idea: selection.idea, bot: selection.bot } : null;
-  const live = selection?.kind === "routine" ? (views.find((view) => view.id === selection.id) ?? null) : null;
+  // The routine the page opened by itself doesn't count over the list, unless the person has changed it since.
+  const chosen = selection?.kind === "routine" && !(overlay && selection.auto && !dirty);
+  const live = chosen ? (views.find((view) => view.id === selection.id) ?? null) : null;
   // The open routine as last seen. Deleted elsewhere, it closes, unless the form holds changes: then it stays, to be
   // saved as a new routine or discarded.
   const [held, setHeld] = useState<RoutineView | null>(null);
@@ -55,11 +64,22 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   // The first routine is open on a wide screen until another is picked, and takes over when the open one closes.
   const picked = live ?? (dirty ? deleted : null);
   const first = groups[0]?.views[0] ?? null; // the top of the list, not the soonest of all
-  const view: RoutineView | null = creating ? null : (picked ?? (narrow ? null : first));
+  // Over the list nothing opens by itself, and the routine the page opened by itself closes: the list is what the person
+  // came to see.
+  const view: RoutineView | null = creating ? null : (picked ?? (narrow || overlay ? null : first));
   // Holding it as the selection keeps it open when its state changes the order of the list under it.
   if (view && selection?.kind !== "new" && !(selection?.kind === "routine" && selection.id === view.id) && !narrow)
-    setSelection({ kind: "routine", id: view.id });
+    setSelection({ kind: "routine", id: view.id, auto: true });
   const editing = creating !== null || view !== null;
+  const docked = editing && !narrow && !overlay && views.length > 0;
+  const rows = narrow ? "stacked" : width === null ? "columns" : rowsFor(docked ? width - EDITOR_PX : width);
+  const close = () => leave(() => setSelection(null));
+  useEffect(() => {
+    if (!overlay || !editing) return;
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && !event.defaultPrevented && close();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   const start = (idea?: RoutineIdea["draft"], bot?: string) =>
     leave(() => setSelection({ kind: "new", serial: Date.now(), idea, bot }));
@@ -82,16 +102,21 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   const empty = views.length === 0;
   const loading = empty && !loaded;
+  const sheet = overlay && !empty;
   const editor = editing && (
     <div
+      data-routine-editor={sheet ? "overlay" : narrow ? "page" : "docked"}
       className={clsx(
         "flex min-h-0 flex-col",
         narrow
           ? "min-w-0 flex-1"
           : empty
             ? "mx-auto w-full max-w-[560px] flex-1"
-            : "w-[440px] shrink-0 border-l border-line",
+            : sheet
+              ? "kin-routine-sheet absolute inset-y-0 right-0 z-20 max-w-[calc(100%-48px)] border-l border-line shadow-[var(--shadow-pop)]"
+              : "shrink-0 border-l border-line",
       )}
+      style={narrow || empty ? undefined : { width: EDITOR_PX }}
     >
       {leaving && (
         <div
@@ -132,8 +157,9 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         zone={zone}
         zoneNote={zoneNote}
         narrow={narrow}
+        overlay={sheet}
         offline={offline}
-        onBack={() => leave(() => setSelection(null))}
+        onBack={close}
         onClose={() => setSelection(null)}
         onSaved={(id) => setSelection({ kind: "routine", id })}
         onDeleted={() => setSelection(null)}
@@ -144,7 +170,11 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   );
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div
+      ref={page}
+      data-routines-layout={narrow ? "phone" : overlay ? "overlay" : "docked"}
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+    >
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5">
         {narrow ? (
           <button
@@ -198,7 +228,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           <Unlinked count={unlinked} />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1">
+        <div className="relative flex min-h-0 flex-1">
           {(!narrow || !editing) && !empty && (
             <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
               <RoutineList
@@ -206,7 +236,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                 now={now}
                 zone={zone}
                 selectedId={view?.id ?? null}
-                narrow={narrow}
+                rows={rows}
                 offline={offline}
                 pending={pending}
                 onSelect={(id) => id !== view?.id && leave(() => setSelection({ kind: "routine", id }))}
@@ -220,6 +250,15 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                 </p>
               )}
             </div>
+          )}
+          {sheet && editing && (
+            <button
+              type="button"
+              aria-label="Close the routine"
+              tabIndex={-1}
+              onClick={close}
+              className="kin-routine-scrim absolute inset-0 z-10 bg-[var(--overlay)]"
+            />
           )}
           {editor}
         </div>
@@ -237,4 +276,17 @@ function Unlinked({ count }: { count: number }) {
       Link {count === 1 ? "it" : "them"} from the bot's details.
     </p>
   );
+}
+
+/** An element's width, once measured. */
+function useWidth(ref: RefObject<HTMLElement | null>): number | null {
+  const [width, setWidth] = useState<number | null>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(([entry]) => entry && setWidth(Math.round(entry.contentRect.width)));
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [ref]);
+  return width;
 }

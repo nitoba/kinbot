@@ -143,6 +143,31 @@
     border-color var(--motion-fast) ease-out,
     background-color var(--motion-fast) ease-out;
 }
+/* Where the editor doesn't fit beside the list (#148) it slides in over it from the right, on a scrim that fades in.
+ * With reduced motion it only fades. */
+@keyframes kin-routine-sheet-in {
+  from {
+    translate: 32px 0;
+    opacity: 0;
+  }
+}
+@keyframes kin-routine-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.kin-routine-sheet {
+  animation: kin-routine-sheet-in var(--motion-panel-in) var(--ease-kin, ease-out);
+}
+.kin-routine-scrim {
+  animation: kin-routine-fade-in var(--motion-panel-in) ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-routine-sheet,
+  .kin-routine-scrim {
+    animation: kin-routine-fade-in 160ms ease-out;
+  }
+}
 .kin-day {
   transition:
     background-color var(--motion-fast) ease-out,

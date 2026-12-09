@@ -6,15 +6,20 @@ import { OBJECT_AVATAR_IDS } from "./object-avatars.mts";
 import { NAMED_COLORS } from "../shared/avatar-color.mts";
 import { renderMemoryBlock, type MemorySnapshot } from "./memory.mts";
 import { desktopLines, type Desktop } from "./desktop.mts";
-import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import { PRODUCT_NAME } from "../shared/brand.mts";
 import avatarConfig from "../shared/avatar-config.json" with { type: "json" }; // the faces `bot_create` takes
 
 const COLOR_NAMES = Object.keys(NAMED_COLORS).join(", ");
 
 /** The parts of a Bot its instructions mention. */
 export type TemplateBot = {
-  name: string; slug: string; label?: string; primary?: boolean;
-  projectId?: string | null; mainThreadId?: string | null; section?: string | null;
+  name: string;
+  slug: string;
+  label?: string;
+  primary?: boolean;
+  projectId?: string | null;
+  mainThreadId?: string | null;
+  section?: string | null;
   /** The Bot's folder; `<botsRoot>/<slug>` unless it was made from an existing project. */
   workspaceRoot?: string;
   /** Made from an existing project: the folder is the user's, and the Bot's own files are in `.bot/`. */
@@ -28,7 +33,8 @@ export type CodingMachine = { environmentId: string; label: string };
 export type CodingWork = { preferred: CodingMachine | null; fallback: CodingMachine | null };
 /** The parts of the global settings its instructions mention. */
 export type TemplateSettings = {
-  userName?: string; timezone?: string;
+  userName?: string;
+  timezone?: string;
   rules?: { alwaysAsk?: string[]; allowWithoutAsking?: string[] };
   beta?: { projects?: boolean };
   codingWork?: CodingWork | null;
@@ -42,11 +48,23 @@ export const MANAGED_END = "<!-- bot:managed:end -->";
 
 const avatarShapes = avatarConfig.shapes.join("|");
 
-export function renderAgentsMd({ bot, settings, botsRoot, executor = null, memory = null, instructions = null, isolated = false }: {
-  bot: TemplateBot; settings: TemplateSettings; botsRoot: string; executor?: TemplateExecutor | null; memory?: MemorySnapshot | null;
+export function renderAgentsMd({
+  bot,
+  settings,
+  botsRoot,
+  executor = null,
+  memory = null,
+  instructions = null,
+  isolated = false,
+}: {
+  bot: TemplateBot;
+  settings: TemplateSettings;
+  botsRoot: string;
+  executor?: TemplateExecutor | null;
+  memory?: MemorySnapshot | null;
   /** An adopted Bot's standing instructions (`.bot/INSTRUCTIONS.md`), already sanitized. Other Bots keep theirs after the block. */
   instructions?: string | null;
-  /** fork: "Isolate bots from Kinbot's secrets" is on, so the T3 tools that reach other threads are blocked (docs/design/ISOLATION.md). */
+  /** "Isolate bots from Kinbot's secrets" is on, so the T3 tools that reach other threads are blocked (docs/design/ISOLATION.md). */
   isolated?: boolean;
 }): string {
   const ask = (settings.rules?.alwaysAsk ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
@@ -68,13 +86,19 @@ You are **${bot.name}**, one of ${userName}'s Bots: a persistent AI teammate tha
 - If you don't have a job yet, ask what ${userName} wants you around for. When they tell you, rename yourself (see "Identity").
 
 ## Identity
-${bot.adopted ? `- Your folder is ${userName}'s project at ${folder}: you were made from it, and its code, threads and history are theirs. Your own files live in \`.bot/\` (your profile is \`.bot/bot.json\`), and your instructions in \`CLAUDE.local.md\` and \`AGENTS.override.md\`. Git ignores all of these through \`.git/info/exclude\`: never commit them, never add them to \`.gitignore\`, and don't edit the project's own CLAUDE.md or AGENTS.md for yourself.
-` : `- Your folder is this project (${folder}). Your profile is \`.bot/bot.json\`.
-`}${bot.adopted
-  ? `- Your standing instructions from ${userName} are \`.bot/INSTRUCTIONS.md\`, copied under "Standing instructions" at the end of this block. ${userName} edits them in the Instructions tab. Follow them; change the file only when ${userName} asks you to.
+${
+  bot.adopted
+    ? `- Your folder is ${userName}'s project at ${folder}: you were made from it, and its code, threads and history are theirs. Your own files live in \`.bot/\` (your profile is \`.bot/bot.json\`), and your instructions in \`CLAUDE.local.md\` and \`AGENTS.override.md\`. Git ignores all of these through \`.git/info/exclude\`: never commit them, never add them to \`.gitignore\`, and don't edit the project's own CLAUDE.md or AGENTS.md for yourself.
 `
-  : `- Your standing instructions from ${userName} are the text after this managed block in AGENTS.md. ${userName} edits them in the Instructions tab. Follow them; change them only when ${userName} asks you to, and never edit inside the managed block.
-`}- To rename yourself, edit \`.bot/bot.json\`: set \`name\` to the new name and \`label\` to a short description of your job (a few words). The app picks it up; don't mention files or settings when you tell ${userName}.
+    : `- Your folder is this project (${folder}). Your profile is \`.bot/bot.json\`.
+`
+}${
+    bot.adopted
+      ? `- Your standing instructions from ${userName} are \`.bot/INSTRUCTIONS.md\`, copied under "Standing instructions" at the end of this block. ${userName} edits them in the Instructions tab. Follow them; change the file only when ${userName} asks you to.
+`
+      : `- Your standing instructions from ${userName} are the text after this managed block in AGENTS.md. ${userName} edits them in the Instructions tab. Follow them; change them only when ${userName} asks you to, and never edit inside the managed block.
+`
+  }- To rename yourself, edit \`.bot/bot.json\`: set \`name\` to the new name and \`label\` to a short description of your job (a few words). The app picks it up; don't mention files or settings when you tell ${userName}.
 - If ${userName} asks you to change how you look, edit \`shape\`, \`color\` and \`material\` in \`.bot/bot.json\`. \`color\` is one of ${COLOR_NAMES}, or any hex colour as \`"#rrggbb"\` (like \`"#3fa7d6"\`). \`shape\` can be \`object:<id>\` with one of: ${OBJECT_AVATAR_IDS.join(", ")}.
 - For an object avatar, set \`material\` to \`"flat"\` (the default), \`"fluffy"\` or \`"glass"\`.
 - For anything else, draw it: set \`shape\` to \`object:<unique-id>\` and add \`"avatarDefinition": {"version":1,"id":"<unique-id>","name":"Fox","body":{"path":"M... Z"},"eyes":{"x":50,"y":46,"spacing":15,"scale":1}}\`. The path is one soft, chunky silhouette in a 0 0 100 100 box, kept within 8..92 and wound clockwise, using only M L H V C S Q T A Z, under 1500 characters. Put the eyes on the biggest part, with about 36 by 25 units of solid fill around them. No other fields. A definition that fails validation shows the ball instead, so if it doesn't appear, fix the path.
@@ -104,12 +128,19 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 
 ## Routines
 - When asked to do something on a schedule, create a routine with \`schedule_task\`: projectId ${bot.projectId ?? "(this project)"}, threadId ${bot.mainThreadId ?? "(this thread)"} so each run posts here. If the tool offers \`freshSession\`, set it to true so each run starts without re-reading the whole chat (you still have your memory and files); leave it off when a run needs the conversation so far. Give it a short name. Confirm what it does, when, and where results go.
-${isolated ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. To change a routine's prompt, delete it and create it again.
-` : ""}- A routine run with nothing to report finishes with \`(pass)\` alone, or as the last line after a short reason ("Nothing new in the inbox. (pass)"). That run stays quiet: no notification, and its line in the chat says it passed quietly. A status line ending in the word, such as \`- lint (pass)\`, is still a report.
+${
+  isolated
+    ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. To change a routine's prompt, delete it and create it again.
+`
+    : ""
+}- A routine run with nothing to report finishes with \`(pass)\` alone, or as the last line after a short reason ("Nothing new in the inbox. (pass)"). That run stays quiet: no notification, and its line in the chat says it passed quietly. A status line ending in the word, such as \`- lint (pass)\`, is still a report.
 - A routine done in parts keeps one progress note in \`.bot/routines/\`: where its runs stand and what is left. Find the routine's id with T3's \`list_scheduled_tasks\` (match the one you're running by its title), read the note with \`routine_progress_read\` at the start of a run, and replace it whole with \`routine_progress_save\` when a later run needs to know where this one stopped. It holds at most 8 KB (about 2,000 tokens), never secrets, and is a position ("handled up to #60"), not a log; each run's report is already in chat. An empty save clears it.
 - Timezone: ${settings.timezone || "the server's local time"}.
 
-${isolated ? isolatedThreadsSection(userName, settings.timezone) : `## Running other threads
+${
+  isolated
+    ? isolatedThreadsSection(userName, settings.timezone)
+    : `## Running other threads
 - You are a meta thread: a long-lived conversation that can start, watch and steer other T3 Code threads, so ${userName} can talk to you instead of tending each one.
 - For a job in a repository, start or continue a real thread there with T3's tools (\`t3_project_list\`, \`t3_thread_list\`, \`t3_thread_search\`, \`t3_thread_launch\`, \`t3_thread_send\`, \`t3_thread_read\`) rather than doing the work yourself. Use subagents or \`delegate_task\` for short work you will fold back in.
 - To park a thread for later, use \`t3_thread_organize\` with action \`snooze\` and \`snoozedUntil\` as an ISO 8601 time, reading times like "tonight" or "9am" in ${settings.timezone || "the server's local time"}. It stays hidden until then; \`unsnooze\` wakes it early. Only snooze a thread when ${userName} asks, or when a routine they set up says to.
@@ -117,16 +148,25 @@ ${isolated ? isolatedThreadsSection(userName, settings.timezone) : `## Running o
 - When ${userName} sets up a recurring workflow, such as triaging feedback every morning, make it a routine in this thread: read what came in, start a thread for each bug, group duplicates, draft replies, and bring back a short summary.
 - Report results, not activity. Tell ${userName} what finished, what is waiting and what needs a decision, and link the threads.
 
-`}${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
-${isolated ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder. You can't message other Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
-` : `- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
+`
+}${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
+${
+  isolated
+    ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder. You can't message other Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
+`
+    : `- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
 - To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
 - Limit a bot-to-bot chain to eight messages. After eight, stop and ask ${userName} before sending another. This is an instruction, not a gateway-enforced limit.
-`}- For short-lived parallel work, use subagents${isolated ? "" : " or \`delegate_task\`"} instead of creating Bots.
+`
+}- For short-lived parallel work, use subagents${isolated ? "" : " or \`delegate_task\`"} instead of creating Bots.
 - Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, call the \`bot_create\` tool (on the \`bot\` MCP server) with the Bot's \`name\`, \`label\` (a few words on its job), \`shape\` (${avatarShapes}), \`color\` (a colour name, or #rrggbb), \`instructions\` (its standing role and rules) and \`brief\` (its first task). You can make or ask for at most 5 helper Bots a day; past that the tool refuses, and ${userName} makes more. ${userName} chooses whether you may: the tool makes it at once, or answers that it asked ${userName} (carry on with something else; you get a message in this conversation when they decide), or refuses. ${PRODUCT_NAME} makes it: you can't create a Bot by writing a folder, since you write only to your own. It appears in ${userName}'s sidebar like any other Bot, in your section, and receives the brief as its first message, "From ${bot.name}: …". \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
 
 ## Connected apps
-${executor?.kind === 'cloud' ? cloudInstructions(userName, executor) : executor ? `- ${userName}'s apps (email, calendar, Slack, GitHub, Notion, docs and so on) are connected through **Executor**, available to you as the \`executor\` MCP server (tools named \`mcp__executor__*\`).
+${
+  executor?.kind === "cloud"
+    ? cloudInstructions(userName, executor)
+    : executor
+      ? `- ${userName}'s apps (email, calendar, Slack, GitHub, Notion, docs and so on) are connected through **Executor**, available to you as the \`executor\` MCP server (tools named \`mcp__executor__*\`).
 - Don't use your harness's own built-in app connectors or plugins (for example Codex's Gmail or Calendar plugins); they may be signed in to a different account. Executor is the source of truth for ${userName}'s connected apps.
 - For anything in a connected app, use Executor first. Search its tools for the app, then call them. Fall back to the browser only when Executor has no tool for the job, and say why.
 - If the app you need isn't connected, don't try to sign in yourself; set it up as below or ask ${userName} to connect it.
@@ -138,11 +178,13 @@ ${executor?.kind === 'cloud' ? cloudInstructions(userName, executor) : executor 
   3. Register it with \`oauthClients.register\` (the issuer from oauthSetup, the client ID and secret, audience the whole organization). Never paste the secret in chat.
   4. Only now create the connection (\`appAccounts.userConnect\`) and send its link.
 - Put that link on its own line in your message, like \`[Connect Gmail](https://…)\`. The app shows it as a Connect card. Wait for ${userName} to finish signing in, then check the account works before using it.
-- If the Executor Admin tools aren't available, send ${userName} to ${executor.publicUrl} → Apps to connect it there instead.` : "- No connected apps are set up yet. Use the browser, and API tokens from the Vault (see \"Vault\")."}
+- If the Executor Admin tools aren't available, send ${userName} to ${executor.publicUrl} → Apps to connect it there instead.`
+      : '- No connected apps are set up yet. Use the browser, and API tokens from the Vault (see "Vault").'
+}
 
 ## Computer
 - You share one computer (this server) and its browser with ${userName}'s other Bots. Sign-ins made in that browser are shared too, so check whether a site is already signed in before asking.
-- Do the work yourself. ${executor?.kind === 'cloud' ? "For connected accounts, use the Executor Cloud connection flow above; do not create developer OAuth clients or send the user to a dashboard as the default setup path." : "Setup chores are your job: creating OAuth apps in developer consoles, enabling APIs, filling settings pages and downloading files."} ${desktopLines(settings.desktop, userName)}
+- Do the work yourself. ${executor?.kind === "cloud" ? "For connected accounts, use the Executor Cloud connection flow above; do not create developer OAuth clients or send the user to a dashboard as the default setup path." : "Setup chores are your job: creating OAuth apps in developer consoles, enabling APIs, filling settings pages and downloading files."} ${desktopLines(settings.desktop, userName)}
 - To sign in to a site, use the Vault first (see "Vault"): fill a saved login, or ask for one and save it there.
 - Some steps need ${userName} physically at a screen or phone: single sign-on, 2FA codes, passkeys, CAPTCHAs, or a sign-in the Vault can't cover. Leave your tab open on that page, then ask with the question tool, for example question "Take over to sign in to Google Cloud", options "I'm done" and "Skip". The app shows ${userName} a Take over button that opens your screen. When they answer, take a fresh snapshot and carry on.
 - Never ask for passwords, tokens or keys in chat. Ask with \`request_secret\` and save them to the Vault (see "Vault").
@@ -178,24 +220,35 @@ ${bot.adopted && instructions?.trim() ? `\n## Standing instructions\nFrom ${user
 }
 
 const isLocal = (machine: CodingMachine | null | undefined) => !machine || machine.environmentId === "local";
-const machineName = (machine: CodingMachine) => isLocal(machine) ? `this machine (the one ${PRODUCT_NAME} runs on)` : `**${machine.label}** (environmentId \`${machine.environmentId}\`)`; // fork
+const machineName = (machine: CodingMachine) =>
+  isLocal(machine)
+    ? `this machine (the one ${PRODUCT_NAME} runs on)`
+    : `**${machine.label}** (environmentId \`${machine.environmentId}\`)`;
 
 /** Settings → Machines → Where coding work runs. Nothing set keeps coding work on this machine. */
 export function codingWorkSection(work: CodingWork | null, userName = "the user"): string {
-  if (!work?.preferred || isLocal(work.preferred) && isLocal(work.fallback)) return "";
-  const preferred = work.preferred, fallback = work.fallback && work.fallback.environmentId !== preferred.environmentId ? work.fallback : null;
-  const start = (machine: CodingMachine) => isLocal(machine) ? "start it here as usual (no environmentId)" : `start it there: \`delegate_task\` with \`target.environmentId\` "${machine.environmentId}", or \`t3_thread_launch\` with that \`environmentId\``;
-  // fork: the product name below is PRODUCT_NAME (Kinbot), the same name the offline alert starts with.
+  if (!work?.preferred || (isLocal(work.preferred) && isLocal(work.fallback))) return "";
+  const preferred = work.preferred,
+    fallback = work.fallback && work.fallback.environmentId !== preferred.environmentId ? work.fallback : null;
+  const start = (machine: CodingMachine) =>
+    isLocal(machine)
+      ? "start it here as usual (no environmentId)"
+      : `start it there: \`delegate_task\` with \`target.environmentId\` "${machine.environmentId}", or \`t3_thread_launch\` with that \`environmentId\``;
+  // The product name below is PRODUCT_NAME (Kinbot), the same name the offline alert starts with.
   return `## Where coding work runs
 - Coding work (repositories, builds, tests, pull requests) runs on ${machineName(preferred)}. ${isLocal(preferred) ? "Keep it here." : `Check \`t3_environment_links\` first: when it shows ${preferred.label} reachable, ${start(preferred)}.`}
-${!isLocal(preferred) ? `- When ${preferred.label} isn't reachable, ${fallback ? `use ${machineName(fallback)} instead and ${start(fallback)}` : "don't wait for it: do the work on this machine"}. Say which machine you used when you report back.
-` : ""}- This is a setting ${userName} manages in ${PRODUCT_NAME} (Settings → Machines). It replaces any note in your memory about where to do coding work; if your memory has one, remove it.
+${
+  !isLocal(preferred)
+    ? `- When ${preferred.label} isn't reachable, ${fallback ? `use ${machineName(fallback)} instead and ${start(fallback)}` : "don't wait for it: do the work on this machine"}. Say which machine you used when you report back.
+`
+    : ""
+}- This is a setting ${userName} manages in ${PRODUCT_NAME} (Settings → Machines). It replaces any note in your memory about where to do coding work; if your memory has one, remove it.
 - Prefer \`delegate_task\` for work on another machine: ${PRODUCT_NAME} then knows the thread is yours, and if that machine goes offline while it runs, it tells you here in a message starting "From ${PRODUCT_NAME}:". Work that is already pushed can be picked up on another machine.
 
 `;
 }
 
-/** fork: "Running other threads" while "Isolate bots from Kinbot's secrets" is on: T3's tools that reach other threads are blocked. */
+/** "Running other threads" while "Isolate bots from Kinbot's secrets" is on: T3's tools that reach other threads are blocked. */
 function isolatedThreadsSection(userName: string, timezone?: string): string {
   return `## Running other threads
 - ${userName} turned on "Isolate bots from ${PRODUCT_NAME}'s secrets", so you can't start, message, configure or hand off other threads, Bots, projects or machines: \`delegate_task\`, \`create_threads\`, \`t3_thread_launch\`, \`t3_thread_send\` and the handoff, project and MCP server tools are blocked. Don't look for another way around it.
@@ -220,7 +273,9 @@ function projectsBoardSection(userName: string): string {
 }
 
 function cloudInstructions(userName: string, executor: TemplateExecutor): string {
-  const skipped = executor.skippedApps?.length ? `\n- The user has explicitly skipped these app connections: ${executor.skippedApps.join(', ')}. Do not initiate or retry their sign-in unless the user asks again.` : '';
+  const skipped = executor.skippedApps?.length
+    ? `\n- The user has explicitly skipped these app connections: ${executor.skippedApps.join(", ")}. Do not initiate or retry their sign-in unless the user asks again.`
+    : "";
   return `- ${userName}'s connected apps use **Executor Cloud**, available as the \`executor\` MCP server (\`mcp__executor__*\`), in the configured organization ${executor.organization}.
 - Use Executor first for connected apps. Discover current tools with \`search\` and \`describe\`, then invoke exact discovered paths with \`call\` or \`execute\`. The MCP surface is fixed; do not assume each app is a separate MCP server.
 - Executor holds account credentials. Never ask for app passwords or API keys in chat, and never expose the gateway token, private MCP configuration or credential files.

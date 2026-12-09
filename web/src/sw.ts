@@ -28,8 +28,9 @@ const isShell = (key: string) => key.startsWith(CACHE_PREFIX) || key.startsWith(
 // One dropped connection must not cost a phone the whole update.
 async function retrying(entry: PrecacheEntry, attempts = 3): Promise<Response> {
   for (let attempt = 1; ; attempt++) {
-    try { return await verifiedResponse(entry); }
-    catch (error) {
+    try {
+      return await verifiedResponse(entry);
+    } catch (error) {
       if (attempt >= attempts) throw error;
       await new Promise((resolve) => setTimeout(resolve, attempt * 400));
     }
@@ -49,13 +50,17 @@ async function matches(entry: PrecacheEntry, response: Response): Promise<boolea
 
 async function verifiedResponse(entry: PrecacheEntry, cache: RequestCache = "reload"): Promise<Response> {
   const request = new Request(new URL(entry.url, self.location.origin), {
-    credentials: "same-origin", cache, redirect: "error", ...(cache === "only-if-cached" ? { mode: "same-origin" as const } : {}),
+    credentials: "same-origin",
+    cache,
+    redirect: "error",
+    ...(cache === "only-if-cached" ? { mode: "same-origin" as const } : {}),
   });
   const response = await fetch(request);
   if (!response.ok || response.redirected || response.type !== "basic" || response.url !== request.url) {
     throw new Error("PWA static asset unavailable.");
   }
-  if (!(await matches(entry, response))) throw new Error(entry.markers ? "PWA page is not this build." : "PWA static asset revision changed.");
+  if (!(await matches(entry, response)))
+    throw new Error(entry.markers ? "PWA page is not this build." : "PWA static asset revision changed.");
   return response;
 }
 
@@ -72,60 +77,68 @@ async function reused(entry: PrecacheEntry, url: URL, previous: readonly Cache[]
     if (!hit) continue;
     try {
       if (await matches(entry, hit)) return hit;
-    } catch { /* an unreadable copy is a miss */ }
+    } catch {
+      /* an unreadable copy is a miss */
+    }
   }
   return null;
 }
 
 self.addEventListener("install", (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(SHELL);
-    try {
-      // A file that kept its name kept its bytes, so an update costs what changed instead of the
-      // whole shell. The previous revision's cache is still readable: activate deletes it later.
-      const previous = await Promise.all((await caches.keys())
-        .filter((key) => key !== SHELL && isShell(key))
-        .map((key) => caches.open(key)));
-      // Install the core shell immediately; optional modules (diagrams, pdf, highlight)
-      // download on demand at runtime and are cached then.
-      let next = 0;
-      const results = await Promise.allSettled(Array.from({ length: Math.min(6, CORE.length) }, async () => {
-        while (next < CORE.length) {
-          const entry = CORE[next++];
-          const url = new URL(entry.url, self.location.origin);
-          const kept = await reused(entry, url, [cache, ...previous]);
-          await cache.put(url.href, kept ?? await retrying(entry));
-        }
-      }));
-      const failed = results.find((result) => result.status === "rejected");
-      if (failed) throw failed.reason;
-    } catch (error) {
-      await caches.delete(SHELL);
-      throw error;
-    }
-    // An installed PWA can stay open indefinitely, so a verified update applies now.
-    self.skipWaiting();
-  })());
+  event.waitUntil(
+    (async () => {
+      const cache = await caches.open(SHELL);
+      try {
+        // A file that kept its name kept its bytes, so an update costs what changed instead of the
+        // whole shell. The previous revision's cache is still readable: activate deletes it later.
+        const previous = await Promise.all(
+          (await caches.keys()).filter((key) => key !== SHELL && isShell(key)).map((key) => caches.open(key)),
+        );
+        // Install the core shell immediately; optional modules (diagrams, pdf, highlight)
+        // download on demand at runtime and are cached then.
+        let next = 0;
+        const results = await Promise.allSettled(
+          Array.from({ length: Math.min(6, CORE.length) }, async () => {
+            while (next < CORE.length) {
+              const entry = CORE[next++];
+              const url = new URL(entry.url, self.location.origin);
+              const kept = await reused(entry, url, [cache, ...previous]);
+              await cache.put(url.href, kept ?? (await retrying(entry)));
+            }
+          }),
+        );
+        const failed = results.find((result) => result.status === "rejected");
+        if (failed) throw failed.reason;
+      } catch (error) {
+        await caches.delete(SHELL);
+        throw error;
+      }
+      // An installed PWA can stay open indefinitely, so a verified update applies now.
+      self.skipWaiting();
+    })(),
+  );
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil((async () => {
-    const keys = await caches.keys();
-    const previous = keys.filter((key) => key !== SHELL && key.startsWith(CACHE_PREFIX));
-    const legacy = keys.filter((key) => key.startsWith(LEGACY_PREFIX));
-    // Reusing a shell on rollback keeps its original insertion order. Remember
-    // the last activated shell so a subsequent update retains the right one.
-    const state = await caches.open(SHELL_STATE);
-    const lastActive = await (await state.match(SCOPE.href))?.text();
-    const predecessor = lastActive && previous.includes(lastActive) ? lastActive : previous.at(-1);
-    await state.put(SCOPE.href, new Response(SHELL));
-    const obsolete = SCOPE.pathname === "/" ? keys.filter((key) => /^bot-shell-v\d+$/.test(key)) : [];
-    const replaced = previous.filter((key) => key !== predecessor);
-    await Promise.all([...replaced, ...legacy.slice(0, -1), ...obsolete].map((key) => caches.delete(key)));
-    await self.clients.claim();
-    // fork: no longer navigates the open windows. Taking over fires `controllerchange` in the page, which shows
-    // "New version · Reload" (lib/fork/appUpdate.ts) and lets the person pick the moment.
-  })());
+  event.waitUntil(
+    (async () => {
+      const keys = await caches.keys();
+      const previous = keys.filter((key) => key !== SHELL && key.startsWith(CACHE_PREFIX));
+      const legacy = keys.filter((key) => key.startsWith(LEGACY_PREFIX));
+      // Reusing a shell on rollback keeps its original insertion order. Remember
+      // the last activated shell so a subsequent update retains the right one.
+      const state = await caches.open(SHELL_STATE);
+      const lastActive = await (await state.match(SCOPE.href))?.text();
+      const predecessor = lastActive && previous.includes(lastActive) ? lastActive : previous.at(-1);
+      await state.put(SCOPE.href, new Response(SHELL));
+      const obsolete = SCOPE.pathname === "/" ? keys.filter((key) => /^bot-shell-v\d+$/.test(key)) : [];
+      const replaced = previous.filter((key) => key !== predecessor);
+      await Promise.all([...replaced, ...legacy.slice(0, -1), ...obsolete].map((key) => caches.delete(key)));
+      await self.clients.claim();
+      // No longer navigates the open windows. Taking over fires `controllerchange` in the page, which shows
+      // "New version · Reload" (lib/kinbot/appUpdate.ts) and lets the person pick the moment.
+    })(),
+  );
 });
 
 // ---------- Web Share Target ----------
@@ -142,16 +155,36 @@ const SHARE_MAX_BYTES = 100 * 1024 * 1024;
 const SHARE_MAX_TEXT = 40_000;
 const SHARE_IDS = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-type SharedFile = { name: string; mimeType: string; size: number; stored: boolean; reason?: "too-large" | "too-many" | "unreadable" };
-type SharedPayload = { v: 1; id: string; receivedAt: string; title: string; text: string; url: string; files: SharedFile[] };
+type SharedFile = {
+  name: string;
+  mimeType: string;
+  size: number;
+  stored: boolean;
+  reason?: "too-large" | "too-many" | "unreadable";
+};
+type SharedPayload = {
+  v: 1;
+  id: string;
+  receivedAt: string;
+  title: string;
+  text: string;
+  url: string;
+  files: SharedFile[];
+};
 type IncomingShare = { title: string; text: string; url: string; files: File[] };
 
-const shareKey = (id: string, fileIndex?: number) => `${SCOPE.href}${SHARE_KEY}${id}${fileIndex === undefined ? "" : `/${fileIndex}`}`;
-const shareText = (value: unknown) => typeof value === "string" ? value.slice(0, SHARE_MAX_TEXT).trim() : "";
+const shareKey = (id: string, fileIndex?: number) =>
+  `${SCOPE.href}${SHARE_KEY}${id}${fileIndex === undefined ? "" : `/${fileIndex}`}`;
+const shareText = (value: unknown) => (typeof value === "string" ? value.slice(0, SHARE_MAX_TEXT).trim() : "");
 
 function shareFile(value: unknown): value is File {
-  return typeof value === "object" && value !== null && "name" in value && "size" in value
-    && typeof (value as unknown as Blob).arrayBuffer === "function";
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "name" in value &&
+    "size" in value &&
+    typeof (value as unknown as Blob).arrayBuffer === "function"
+  );
 }
 
 function fromShareForm(form: FormData): IncomingShare | null {
@@ -200,20 +233,38 @@ async function storeSharedContent(id: string, share: IncomingShare): Promise<voi
       try {
         await cache.put(shareKey(id, index), new Response(file, { headers: { "content-type": meta.mimeType } }));
         meta.stored = true;
-      } catch { meta.reason = "unreadable"; }
+      } catch {
+        meta.reason = "unreadable";
+      }
     }
     files.push(meta);
   }
-  const payload: SharedPayload = { v: 1, id, receivedAt: new Date().toISOString(), title: share.title, text: share.text, url: share.url, files };
-  await cache.put(shareKey(id), new Response(JSON.stringify(payload), { headers: { "content-type": "application/json" } }));
+  const payload: SharedPayload = {
+    v: 1,
+    id,
+    receivedAt: new Date().toISOString(),
+    title: share.title,
+    text: share.text,
+    url: share.url,
+    files,
+  };
+  await cache.put(
+    shareKey(id),
+    new Response(JSON.stringify(payload), { headers: { "content-type": "application/json" } }),
+  );
 }
 
 /** Store the share, then open the app on it. A payload nothing could be read from opens the app as usual. */
 async function receiveSharedContent(request: Request): Promise<Response> {
   let incoming: IncomingShare | null = null;
   try {
-    incoming = request.method === "POST" ? fromShareForm(await request.formData()) : fromShareQuery(new URL(request.url).searchParams);
-  } catch { /* An unreadable body is no share. */ }
+    incoming =
+      request.method === "POST"
+        ? fromShareForm(await request.formData())
+        : fromShareQuery(new URL(request.url).searchParams);
+  } catch {
+    /* An unreadable body is no share. */
+  }
   if (!incoming) return Response.redirect(SCOPE.href, 303);
   const id = newShareId();
   if (!SHARE_IDS.test(id)) return Response.redirect(SCOPE.href, 303);
@@ -247,21 +298,26 @@ self.addEventListener("fetch", (event) => {
   const entry = STATIC.get(key);
   if (!entry) return;
   // An evicted or on-demand entry may be served from the network only if it belongs to this worker.
-  event.respondWith(caches.open(SHELL).then(async (cache) => {
-    const cached = await cache.match(key, MATCH);
-    if (cached) return cached;
-    const previous = await Promise.all((await caches.keys())
-      .filter((k) => k !== SHELL && isShell(k))
-      .map((k) => caches.open(k)));
-    // A chunk the page loaded before this worker controlled it may sit in the HTTP cache: offline,
-    // that copy (checked like any other) is the only one there is.
-    const response = await reused(entry, url, previous)
-      ?? await verifiedResponse(entry, "only-if-cached").catch(() => verifiedResponse(entry));
-    try {
-      await cache.put(key, response.clone());
-    } catch { /* Quota exceeded or cache write failure must not break the current view */ }
-    return response;
-  }));
+  event.respondWith(
+    caches.open(SHELL).then(async (cache) => {
+      const cached = await cache.match(key, MATCH);
+      if (cached) return cached;
+      const previous = await Promise.all(
+        (await caches.keys()).filter((k) => k !== SHELL && isShell(k)).map((k) => caches.open(k)),
+      );
+      // A chunk the page loaded before this worker controlled it may sit in the HTTP cache: offline,
+      // that copy (checked like any other) is the only one there is.
+      const response =
+        (await reused(entry, url, previous)) ??
+        (await verifiedResponse(entry, "only-if-cached").catch(() => verifiedResponse(entry)));
+      try {
+        await cache.put(key, response.clone());
+      } catch {
+        /* Quota exceeded or cache write failure must not break the current view */
+      }
+      return response;
+    }),
+  );
 });
 
 // A Bot's icon and badge, as the notification gets them: the full-size image from this cache, or
@@ -278,7 +334,9 @@ async function imageData(url: unknown, embedded: unknown): Promise<string | unde
     const cache = await caches.open(ICONS).catch(() => undefined);
     let response = await cache?.match(key).catch(() => undefined);
     if (!response) {
-      const fresh = await fetch(key, { credentials: "same-origin", signal: AbortSignal.timeout(4_000) }).catch(() => null);
+      const fresh = await fetch(key, { credentials: "same-origin", signal: AbortSignal.timeout(4_000) }).catch(
+        () => null,
+      );
       // A sign-in page answers with HTML: only an image is used.
       if (fresh?.ok && fresh.headers.get("content-type")?.startsWith("image/")) {
         // A drawn stand-in for a picture the gateway couldn't read is shown, not kept under the picture's URL.
@@ -286,8 +344,11 @@ async function imageData(url: unknown, embedded: unknown): Promise<string | unde
           try {
             await cache.put(key, fresh.clone());
             const path = new URL(key).pathname;
-            for (const old of await cache.keys()) if (old.url !== key && new URL(old.url).pathname === path) await cache.delete(old);
-          } catch { /* shown anyway; kept next time */ }
+            for (const old of await cache.keys())
+              if (old.url !== key && new URL(old.url).pathname === path) await cache.delete(old);
+          } catch {
+            /* shown anyway; kept next time */
+          }
         }
         response = fresh;
       }
@@ -295,7 +356,8 @@ async function imageData(url: unknown, embedded: unknown): Promise<string | unde
     if (!response) return fallback;
     const bytes = new Uint8Array(await response.arrayBuffer());
     let binary = "";
-    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    for (let index = 0; index < bytes.length; index += 0x8000)
+      binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
     return `data:${response.headers.get("content-type") ?? "image/png"};base64,${btoa(binary)}`;
   } catch {
     return fallback;
@@ -308,7 +370,11 @@ const noticeTurns = new Map<string, Promise<unknown>>();
 function inTurn(tag: string, operation: () => Promise<unknown>): Promise<unknown> {
   const run = (noticeTurns.get(tag) ?? Promise.resolve()).then(operation, operation);
   noticeTurns.set(tag, run);
-  void run.finally(() => { if (noticeTurns.get(tag) === run) noticeTurns.delete(tag); }).catch(() => {});
+  void run
+    .finally(() => {
+      if (noticeTurns.get(tag) === run) noticeTurns.delete(tag);
+    })
+    .catch(() => {});
   return run;
 }
 
@@ -319,17 +385,32 @@ self.addEventListener("push", (event) => {
   // the page's own notification uses, so the two replace each other instead of stacking. The worker
   // is a classic script with no imports, so the option guards are repeated from lib/notification.ts.
   let payload: {
-    title?: unknown; body?: unknown; tag?: unknown; url?: unknown;
-    icon?: unknown; badge?: unknown; timestamp?: unknown; kind?: unknown; show?: unknown;
-    iconData?: unknown; badgeData?: unknown;
+    title?: unknown;
+    body?: unknown;
+    tag?: unknown;
+    url?: unknown;
+    icon?: unknown;
+    badge?: unknown;
+    timestamp?: unknown;
+    kind?: unknown;
+    show?: unknown;
+    iconData?: unknown;
+    badgeData?: unknown;
   } = {};
-  try { payload = event.data?.json() ?? {}; } catch { /* A push without JSON still gets a generic notification. */ }
+  try {
+    payload = event.data?.json() ?? {};
+  } catch {
+    /* A push without JSON still gets a generic notification. */
+  }
   const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "kinbot";
-  const title = typeof payload.title === "string" && payload.title ? payload.title : "Kinbot"; // fork: keep equal to PRODUCT_NAME (shared/brand.mts); the worker has no imports.
+  const title = typeof payload.title === "string" && payload.title ? payload.title : "Kinbot"; // Keep equal to PRODUCT_NAME (shared/brand.mts); the worker has no imports.
   const data = { url: typeof payload.url === "string" ? payload.url : "./" };
   // The Bot's own images (a push from an older gateway has none: the app's icon, as before).
   const images = async () => {
-    const [icon, badge] = await Promise.all([imageData(payload.icon, payload.iconData), imageData(payload.badge, payload.badgeData)]);
+    const [icon, badge] = await Promise.all([
+      imageData(payload.icon, payload.iconData),
+      imageData(payload.badge, payload.badgeData),
+    ]);
     return { icon: icon ?? "/icon-192.png", ...(badge ? { badge } : {}) };
   };
   // A request answered here or elsewhere: close its notice (the gateway sends no Safari device this).
@@ -339,15 +420,25 @@ self.addEventListener("push", (event) => {
   if (payload.kind === "resolved") {
     // After this notice's own turn, resolutions also go one at a time, so two at once can't both
     // find an empty tray and each leave an "Answered".
-    event.waitUntil(inTurn(tag, () => inTurn("\u0000resolutions", async () => {
-      for (const notification of await self.registration.getNotifications({ tag })) notification.close();
-      if (payload.show !== true) {
-        if ((await self.registration.getNotifications()).length) return;
-        const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-        if (windows.some((client) => client.visibilityState === "visible")) return;
-      }
-      await self.registration.showNotification(title, { body: typeof payload.body === "string" ? payload.body : "Answered", tag, silent: true, data, ...await images() });
-    })));
+    event.waitUntil(
+      inTurn(tag, () =>
+        inTurn("\u0000resolutions", async () => {
+          for (const notification of await self.registration.getNotifications({ tag })) notification.close();
+          if (payload.show !== true) {
+            if ((await self.registration.getNotifications()).length) return;
+            const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+            if (windows.some((client) => client.visibilityState === "visible")) return;
+          }
+          await self.registration.showNotification(title, {
+            body: typeof payload.body === "string" ? payload.body : "Answered",
+            tag,
+            silent: true,
+            data,
+            ...(await images()),
+          });
+        }),
+      ),
+    );
     return;
   }
   // The worker's DOM lib predates `timestamp`; the browser supports it.
@@ -356,39 +447,45 @@ self.addEventListener("push", (event) => {
     tag,
     data,
   };
-  if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp)) options.timestamp = payload.timestamp;
-  event.waitUntil(inTurn(tag, async () => self.registration.showNotification(title, { ...options, ...await images() })));
+  if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp))
+    options.timestamp = payload.timestamp;
+  event.waitUntil(
+    inTurn(tag, async () => self.registration.showNotification(title, { ...options, ...(await images()) })),
+  );
 });
 
-
 self.addEventListener("pushsubscriptionchange", (event) => {
-  event.waitUntil((async () => {
-    const subscription = event.newSubscription;
-    // Only a renewal of a subscription the gateway knows: one turned off stays off (the gateway
-    // refuses it), and without the old one the page registers again on its next open.
-    const replaces = event.oldSubscription?.endpoint;
-    if (!subscription || !replaces) return;
-    await fetch("/api/push/subscribe", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ subscription: subscription.toJSON(), replaces }),
-    }).catch(() => {});
-  })());
+  event.waitUntil(
+    (async () => {
+      const subscription = event.newSubscription;
+      // Only a renewal of a subscription the gateway knows: one turned off stays off (the gateway
+      // refuses it), and without the old one the page registers again on its next open.
+      const replaces = event.oldSubscription?.endpoint;
+      if (!subscription || !replaces) return;
+      await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ subscription: subscription.toJSON(), replaces }),
+      }).catch(() => {});
+    })(),
+  );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  event.waitUntil((async () => {
-    const target = new URL(event.notification.data?.url ?? "./", SCOPE).href;
-    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    const open = windows.find((client) => client.url.startsWith(SCOPE.href));
-    if (!open) return self.clients.openWindow(target);
-    await open.focus();
-    try {
-      await open.navigate(target);
-    } catch {
-      // A window the worker no longer controls cannot be navigated; open a new one instead.
-      return self.clients.openWindow(target);
-    }
-  })());
+  event.waitUntil(
+    (async () => {
+      const target = new URL(event.notification.data?.url ?? "./", SCOPE).href;
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      const open = windows.find((client) => client.url.startsWith(SCOPE.href));
+      if (!open) return self.clients.openWindow(target);
+      await open.focus();
+      try {
+        await open.navigate(target);
+      } catch {
+        // A window the worker no longer controls cannot be navigated; open a new one instead.
+        return self.clients.openWindow(target);
+      }
+    })(),
+  );
 });

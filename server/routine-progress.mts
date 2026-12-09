@@ -26,7 +26,12 @@ export function safeRoutineId(value: unknown): string {
   if (typeof value !== "string" || !ROUTINE_ID.test(value)) {
     throw new Error("routineId must be a routine id from list_scheduled_tasks.");
   }
-  const slug = value.toLowerCase().replace(/[^a-z0-9_-]+/gu, "-").replace(/^-+|-+$/gu, "").slice(0, 48).replace(/-+$/u, "");
+  const slug = value
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, 48)
+    .replace(/-+$/u, "");
   return `${slug || "routine"}-${createHash("sha256").update(value).digest("hex").slice(0, HASH)}`;
 }
 
@@ -41,9 +46,15 @@ export function routineProgressFile(botDir: string, routineId: unknown): string 
 /** A link at `.bot`, `.bot/routines` or the note itself could point outside the Bot's folder: refuse it. */
 async function assertInsideBot(botDir: string, file: string): Promise<void> {
   const directory = path.dirname(file);
-  const [real, expected] = await Promise.all([fs.realpath(directory), fs.realpath(botDir).then((root) => path.join(root, ".bot", "routines"))]);
+  const [real, expected] = await Promise.all([
+    fs.realpath(directory),
+    fs.realpath(botDir).then((root) => path.join(root, ".bot", "routines")),
+  ]);
   if (real !== expected) throw new Error("The routine progress folder links outside the Bot's folder.");
-  const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => { if (error.code === "ENOENT") return null; throw error; });
+  const stat = await fs.lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
   if (stat && !stat.isFile()) throw new Error("The routine progress note isn't a regular file.");
 }
 
@@ -59,7 +70,11 @@ const SECRETS: { pattern: RegExp; label: string }[] = [
   { pattern: /\bxox[baprs]-[A-Za-z0-9-]{10,}/u, label: "a Slack token" },
   { pattern: /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/u, label: "a signed token" },
   { pattern: /\bBearer\s+[A-Za-z0-9._~+/=-]{20,}/iu, label: "a bearer token" },
-  { pattern: /\b(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*["']?[A-Za-z0-9_./+=~-]{12,}["']?/iu, label: "a password or key" },
+  {
+    pattern:
+      /\b(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret)\s*[:=]\s*["']?[A-Za-z0-9_./+=~-]{12,}["']?/iu,
+    label: "a password or key",
+  },
 ];
 
 export type RoutineProgress = {
@@ -82,41 +97,82 @@ async function readText(file: string): Promise<{ text: string; updatedAt: string
 }
 
 /** Read a routine's note. A file larger than the cap is refused, never loaded into a prompt. */
-export async function readRoutineProgress({ botDir, routineId }: { botDir: string; routineId: unknown }): Promise<RoutineProgress> {
+export async function readRoutineProgress({
+  botDir,
+  routineId,
+}: {
+  botDir: string;
+  routineId: unknown;
+}): Promise<RoutineProgress> {
   const file = routineProgressFile(botDir, routineId);
   const id = routineId as string;
-  try { await assertInsideBot(botDir, file); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES }; throw error; }
+  try {
+    await assertInsideBot(botDir, file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
+    throw error;
+  }
   const saved = await readText(file);
   if (!saved) return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
   const bytes = Buffer.byteLength(saved.text, "utf8");
   if (bytes > ROUTINE_PROGRESS_MAX_BYTES) {
-    throw new Error(`The progress note is ${bytes} bytes; the limit is ${ROUTINE_PROGRESS_MAX_BYTES} (about 2,000 tokens). Open the file, shorten it, and save it again in one call.`);
+    throw new Error(
+      `The progress note is ${bytes} bytes; the limit is ${ROUTINE_PROGRESS_MAX_BYTES} (about 2,000 tokens). Open the file, shorten it, and save it again in one call.`,
+    );
   }
-  return { routineId: id, progress: saved.text, updatedAt: saved.updatedAt, bytes, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
+  return {
+    routineId: id,
+    progress: saved.text,
+    updatedAt: saved.updatedAt,
+    bytes,
+    maxBytes: ROUTINE_PROGRESS_MAX_BYTES,
+  };
 }
 
 /**
  * Replace a routine's note whole. `content` is trimmed; an empty one clears the note. Longer
  * notes and secrets are refused (never cut), and the old note stays until a save is accepted.
  */
-export async function saveRoutineProgress({ botDir, routineId, content }: { botDir: string; routineId: unknown; content: unknown }): Promise<RoutineProgress> {
+export async function saveRoutineProgress({
+  botDir,
+  routineId,
+  content,
+}: {
+  botDir: string;
+  routineId: unknown;
+  content: unknown;
+}): Promise<RoutineProgress> {
   const file = routineProgressFile(botDir, routineId);
   const id = routineId as string;
-  if (typeof content !== "string") throw new Error("content is required: the whole note, or an empty string to clear it.");
+  if (typeof content !== "string")
+    throw new Error("content is required: the whole note, or an empty string to clear it.");
   const text = content.trim();
   if (!text) {
-    try { await assertInsideBot(botDir, file); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES }; throw error; }
+    try {
+      await assertInsideBot(botDir, file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
+      throw error;
+    }
     await fs.rm(file, { force: true });
     return { routineId: id, progress: null, updatedAt: null, bytes: 0, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
   }
-  if (CONTROL.test(text)) throw new Error("The note contains a control character. Save plain Markdown; hidden characters could carry instructions.");
+  if (CONTROL.test(text))
+    throw new Error(
+      "The note contains a control character. Save plain Markdown; hidden characters could carry instructions.",
+    );
   const secret = SECRETS.find(({ pattern }) => pattern.test(text));
-  if (secret) throw new Error(`The note looks like it contains ${secret.label}. Keep passwords, keys and tokens in the Vault, and save where things stand without them.`);
+  if (secret)
+    throw new Error(
+      `The note looks like it contains ${secret.label}. Keep passwords, keys and tokens in the Vault, and save where things stand without them.`,
+    );
   const bytes = Buffer.byteLength(text, "utf8");
   if (bytes > ROUTINE_PROGRESS_MAX_BYTES) {
-    throw new Error(`The note is ${bytes} bytes; the limit is ${ROUTINE_PROGRESS_MAX_BYTES} (about 2,000 tokens). Keep where things stand and what is left, as a position ("handled up to #60") rather than a list of everything done; shorten it and save again.`);
+    throw new Error(
+      `The note is ${bytes} bytes; the limit is ${ROUTINE_PROGRESS_MAX_BYTES} (about 2,000 tokens). Keep where things stand and what is left, as a position ("handled up to #60") rather than a list of everything done; shorten it and save again.`,
+    );
   }
   // Refuse a linked folder before creating anything through it.
   for (const part of [path.join(botDir, ".bot"), path.dirname(file)]) {
@@ -136,12 +192,19 @@ export async function saveRoutineProgress({ botDir, routineId, content }: { botD
         break;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code;
-        if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? "")) throw error;
+        if (process.platform !== "win32" || attempt >= 10 || !["EPERM", "EACCES", "EBUSY"].includes(code ?? ""))
+          throw error;
         await new Promise((resolve) => setTimeout(resolve, 20 * attempt));
       }
     }
   } finally {
     await fs.rm(temporary, { force: true }).catch(() => {});
   }
-  return { routineId: id, progress: text, updatedAt: new Date().toISOString(), bytes, maxBytes: ROUTINE_PROGRESS_MAX_BYTES };
+  return {
+    routineId: id,
+    progress: text,
+    updatedAt: new Date().toISOString(),
+    bytes,
+    maxBytes: ROUTINE_PROGRESS_MAX_BYTES,
+  };
 }

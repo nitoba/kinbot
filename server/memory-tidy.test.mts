@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { memoryTidyPrompt, MEMORY_TIDY_PROMPT, MEMORY_TIDY_TITLE, findMemoryTidy, listScheduledTasks, memoryTidySchedule, setMemoryTidy, type MemoryTidyTask } from "./memory-tidy.mts";
+import {
+  memoryTidyPrompt,
+  MEMORY_TIDY_PROMPT,
+  MEMORY_TIDY_TITLE,
+  findMemoryTidy,
+  listScheduledTasks,
+  memoryTidySchedule,
+  setMemoryTidy,
+  type MemoryTidyTask,
+} from "./memory-tidy.mts";
 
 function fakeClient(tasks: MemoryTidyTask[]) {
   const calls: { tag: string; payload: Record<string, unknown> }[] = [];
@@ -13,18 +22,42 @@ function fakeClient(tasks: MemoryTidyTask[]) {
     },
     async call(tag: string, payload: any) {
       calls.push({ tag, payload });
-      if (tag === "scheduledTasks.upsert") return { task: { ...payload, id: payload.id ?? "task-1", title: MEMORY_TIDY_TITLE, projectId: "project-1", threadId: payload.threadId ?? null } };
+      if (tag === "scheduledTasks.upsert")
+        return {
+          task: {
+            ...payload,
+            id: payload.id ?? "task-1",
+            title: MEMORY_TIDY_TITLE,
+            projectId: "project-1",
+            threadId: payload.threadId ?? null,
+          },
+        };
       if (tag === "scheduledTasks.setEnabled") return { task: { ...tasks[0], enabled: payload.enabled } };
       return {};
     },
   };
 }
 
-const bot = { slug: "alpha", name: "Alpha", projectId: "project-1", mainThreadId: "thread-1", dataDir: "/tmp", workspaceRoot: "/tmp" } as any;
+const bot = {
+  slug: "alpha",
+  name: "Alpha",
+  projectId: "project-1",
+  mainThreadId: "thread-1",
+  dataDir: "/tmp",
+  workspaceRoot: "/tmp",
+} as any;
 const modelSelection = { instanceId: "pi", model: "cheap" };
 const task: MemoryTidyTask = {
-  id: "task-1", title: MEMORY_TIDY_TITLE, enabled: true, threadId: "routine-thread", threadMode: "fresh_session",
-  schedule: { type: "fixed_time", timeOfDay: "03:30" }, projectId: "project-1", lastRunAt: null, lastRunStatus: null, lastRunError: null,
+  id: "task-1",
+  title: MEMORY_TIDY_TITLE,
+  enabled: true,
+  threadId: "routine-thread",
+  threadMode: "fresh_session",
+  schedule: { type: "fixed_time", timeOfDay: "03:30" },
+  projectId: "project-1",
+  lastRunAt: null,
+  lastRunStatus: null,
+  lastRunError: null,
 };
 
 test("the prompt uses the current memory model and its snapshot budget", () => {
@@ -75,13 +108,21 @@ test("off pauses the routine and keeps it", async () => {
   assert.equal(result.created, false);
   assert.equal((result.task as MemoryTidyTask).enabled, false);
   assert.ok(!client.calls.some((call) => call.tag === "scheduledTasks.upsert"));
-  assert.deepEqual(client.calls.find((call) => call.tag === "scheduledTasks.setEnabled")!.payload, { id: "task-1", enabled: false });
+  assert.deepEqual(client.calls.find((call) => call.tag === "scheduledTasks.setEnabled")!.payload, {
+    id: "task-1",
+    enabled: false,
+  });
 });
 
 test("off with no routine creates nothing", async () => {
   const client = fakeClient([]);
-  assert.deepEqual(await setMemoryTidy({ client, bot, frequency: "off", modelSelection }), { task: null, created: false });
-  assert.ok(!client.calls.some((call) => call.tag === "scheduledTasks.upsert" || call.tag === "scheduledTasks.setEnabled"));
+  assert.deepEqual(await setMemoryTidy({ client, bot, frequency: "off", modelSelection }), {
+    task: null,
+    created: false,
+  });
+  assert.ok(
+    !client.calls.some((call) => call.tag === "scheduledTasks.upsert" || call.tag === "scheduledTasks.setEnabled"),
+  );
 });
 
 test("a linked id wins over the title, and a legacy title still links", async () => {
@@ -95,7 +136,6 @@ test("the routine list waits for the first snapshot", async () => {
   const client = fakeClient([task]);
   assert.deepEqual(await listScheduledTasks(client), [task]);
 });
-
 
 test("adopted Bot tidy targets only its .bot/memory folder", async () => {
   const adopted = { ...bot, adopted: true };

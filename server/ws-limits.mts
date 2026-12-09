@@ -49,10 +49,18 @@ export function createPendingQueue<T>(cap: number) {
   return {
     push(data: T, size: number) {
       bytes += size + QUEUE_ENTRY_BYTES;
-      if (bytes > cap) { items = []; return false; }
+      if (bytes > cap) {
+        items = [];
+        return false;
+      }
       items.push(data);
       return true;
     },
-    drain() { const out = items; items = []; bytes = 0; return out; },
+    drain() {
+      const out = items;
+      items = [];
+      bytes = 0;
+      return out;
+    },
   };
 }

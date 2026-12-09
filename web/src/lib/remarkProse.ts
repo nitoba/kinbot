@@ -3,9 +3,10 @@ import type { Break, Nodes, PhrasingContent, Root, Text } from "mdast";
 import type { Code, Construct, Extension, State } from "micromark-util-types";
 import type { Processor } from "unified";
 
-const DOLLAR = 36, ASTERISK = 42;
+const DOLLAR = 36,
+  ASTERISK = 42;
 // Line endings, tabs and the end of the text have no character of their own here.
-const char = (code: Code) => code === null || code < 0 ? " " : String.fromCharCode(code);
+const char = (code: Code) => (code === null || code < 0 ? " " : String.fromCharCode(code));
 const isWord = (code: Code) => /[\p{L}\p{N}_]/u.test(char(code));
 
 const PRICE = /^\d[\d.,]*(?:[kmb]n?|%)?[\s;:!?)\]/–—*_~+'’"-]/i;
@@ -24,16 +25,24 @@ function isFormula(before: Code, body: string, after: Code) {
 const formulaAhead: Construct = {
   tokenize(effects, ok, nok) {
     const before = this.previous;
-    let body = "", run = 0;
+    let body = "",
+      run = 0;
     const scan: State = (code) => {
       if (code === null) return nok(code);
       effects.consume(code);
-      if (code === DOLLAR) { run = 1; return close; }
+      if (code === DOLLAR) {
+        run = 1;
+        return close;
+      }
       body += char(code);
       return scan;
     };
     const close: State = (code) => {
-      if (code === DOLLAR) { effects.consume(code); run++; return close; }
+      if (code === DOLLAR) {
+        effects.consume(code);
+        run++;
+        return close;
+      }
       if (run === 1) return isFormula(before, body, code) ? ok(code) : nok(code);
       body += "$".repeat(run);
       return scan(code);
@@ -41,7 +50,7 @@ const formulaAhead: Construct = {
     return (code) => {
       effects.enter("data");
       effects.consume(code);
-      return (next) => next === DOLLAR ? ok(next) : scan(next);
+      return (next) => (next === DOLLAR ? ok(next) : scan(next));
     };
   },
 };
@@ -65,11 +74,17 @@ const bold: Construct = {
   ...attention,
   tokenize(effects, ok, nok) {
     const before = this.previous;
-    return attention.tokenize.call(this, effects, (code) => {
-      const run = this.events[this.events.length - 1][1];
-      if (run.end.offset - run.start.offset === 2 && /[^\s\p{Ps}\p{Pi}]/u.test(char(before)) && isWord(code)) run._close = true;
-      return ok(code);
-    }, nok);
+    return attention.tokenize.call(
+      this,
+      effects,
+      (code) => {
+        const run = this.events[this.events.length - 1][1];
+        if (run.end.offset - run.start.offset === 2 && /[^\s\p{Ps}\p{Pi}]/u.test(char(before)) && isWord(code))
+          run._close = true;
+        return ok(code);
+      },
+      nok,
+    );
   },
 };
 
@@ -81,7 +96,11 @@ const OPEN_TAG = /^<([a-z][\w-]*)(?:[^<>]*[^/<>])?>$/i;
 const HOST_SUFFIX = /^((?:https?:\/\/|www\.)[^/?#'’]+)(['’]\p{L}+)$/u;
 
 function prose(siblings: PhrasingContent[]): PhrasingContent[] {
-  const closed = new Set(siblings.map((node) => node.type === "html" ? /^<\/([a-z][\w-]*)/i.exec(node.value)?.[1].toLowerCase() : undefined));
+  const closed = new Set(
+    siblings.map((node) =>
+      node.type === "html" ? /^<\/([a-z][\w-]*)/i.exec(node.value)?.[1].toLowerCase() : undefined,
+    ),
+  );
   return siblings.flatMap((node): PhrasingContent[] => {
     if (node.type === "html") {
       if (/^<br(?![\w-])/i.test(node.value)) return [{ type: "break" } satisfies Break];
@@ -92,7 +111,11 @@ function prose(siblings: PhrasingContent[]): PhrasingContent[] {
     if (node.type === "link" && node.children.length === 1 && node.children[0].type === "text") {
       const [, host, suffix] = HOST_SUFFIX.exec(node.children[0].value) ?? [];
       // Only a bare autolink, whose address is its text: not "[http://example.com's](https://en.wikipedia.org/wiki/Wendy's)".
-      if (suffix && (node.url === node.children[0].value || node.url === `http://${node.children[0].value}`)) return [{ ...node, url: node.url.slice(0, -suffix.length), children: [{ type: "text", value: host }] }, { type: "text", value: suffix }];
+      if (suffix && (node.url === node.children[0].value || node.url === `http://${node.children[0].value}`))
+        return [
+          { ...node, url: node.url.slice(0, -suffix.length), children: [{ type: "text", value: host }] },
+          { type: "text", value: suffix },
+        ];
     }
     return [node];
   });
@@ -104,10 +127,18 @@ export function remarkProse(this: Processor) {
   (data.micromarkExtensions ??= []).push(syntax);
   const visit = (node: Nodes) => {
     switch (node.type) {
-      case "paragraph": case "heading": case "emphasis": case "strong": case "delete": case "link": case "tableCell":
+      case "paragraph":
+      case "heading":
+      case "emphasis":
+      case "strong":
+      case "delete":
+      case "link":
+      case "tableCell":
         node.children = prose(node.children);
     }
     if ("children" in node) for (const child of node.children) visit(child);
   };
-  return (tree: Root) => { visit(tree); };
+  return (tree: Root) => {
+    visit(tree);
+  };
 }

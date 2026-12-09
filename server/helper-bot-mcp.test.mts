@@ -157,7 +157,13 @@ function withSetting(initial: "always" | "ask" | "never") {
     used: async () => made.length + state.pending,
     audit: (entry) => rows.push(entry),
   });
-  return { state, made, asked, rows, call: (args: Record<string, unknown>) => tool.call("bot_create", args, context("alpha")) as Promise<any> };
+  return {
+    state,
+    made,
+    asked,
+    rows,
+    call: (args: Record<string, unknown>) => tool.call("bot_create", args, context("alpha")) as Promise<any>,
+  };
 }
 
 test("Always: the bot is made at once", async () => {
@@ -195,7 +201,8 @@ test("Never: refused with a clear message, and the refusal is in the audit", asy
 
 test("the cap counts the requests waiting on the owner, so asking can't get round it", async () => {
   const w = withSetting("ask");
-  for (let n = 1; n <= HELPER_BOTS_PER_DAY; n += 1) assert.equal((await w.call({ name: `Ask ${n}` })).isError, undefined);
+  for (let n = 1; n <= HELPER_BOTS_PER_DAY; n += 1)
+    assert.equal((await w.call({ name: `Ask ${n}` })).isError, undefined);
   const sixth = await w.call({ name: "Ask 6" });
   assert.equal(sixth.isError, true);
   assert.match(text(sixth), /already made or asked for 5/);

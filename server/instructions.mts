@@ -6,7 +6,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { MANAGED_END, MANAGED_START, replaceCustom, splitManaged } from "./bot-template.mts";
 import { withFileLock } from "./file-lock.mts";
-import { writeInside } from "./fork-safe-write.mts"; // fork
+import { writeInside } from "./safe-write.mts";
 
 /** What the Instructions tab may write, and when it warns. */
 export const INSTRUCTION_LIMITS = Object.freeze({
@@ -89,16 +89,17 @@ function customText(existing: string): { managed: boolean; text: string } {
  *   own file content from before adoption, so this tab never writes there.
  */
 export type InstructionsTarget =
-  | { kind: "agents"; botDir: string }
-  | { kind: "adopted"; botDir: string; renderedFiles: string[] };
+  { kind: "agents"; botDir: string } | { kind: "adopted"; botDir: string; renderedFiles: string[] };
 
 export const ADOPTED_INSTRUCTIONS = "INSTRUCTIONS.md";
 
 /** Room for the "Standing instructions" heading and attribution the template puts around the text (with a long user name). */
 const ADOPTED_SECTION_OVERHEAD = 400;
-const adoptedSectionBytes = (text: string) => text.trim() ? Buffer.byteLength(text, "utf8") + ADOPTED_SECTION_OVERHEAD : 0;
+const adoptedSectionBytes = (text: string) =>
+  text.trim() ? Buffer.byteLength(text, "utf8") + ADOPTED_SECTION_OVERHEAD : 0;
 
-const targetFile = (target: InstructionsTarget) => path.join(target.botDir, target.kind === "agents" ? "AGENTS.md" : ADOPTED_INSTRUCTIONS);
+const targetFile = (target: InstructionsTarget) =>
+  path.join(target.botDir, target.kind === "agents" ? "AGENTS.md" : ADOPTED_INSTRUCTIONS);
 
 /** An adopted Bot's instructions, sanitized, for the managed block. Empty when there are none. */
 export async function readAdoptedInstructions(botDir: string): Promise<string> {
@@ -108,7 +109,9 @@ export async function readAdoptedInstructions(botDir: string): Promise<string> {
 /** The largest file the instructions end up in, so the tab can warn before a harness cuts it. */
 async function renderedBytes(target: InstructionsTarget, existing: string): Promise<number> {
   if (target.kind === "agents") return Buffer.byteLength(existing, "utf8");
-  const sizes = await Promise.all(target.renderedFiles.map(async (file) => Buffer.byteLength(await readTextIfExists(file), "utf8")));
+  const sizes = await Promise.all(
+    target.renderedFiles.map(async (file) => Buffer.byteLength(await readTextIfExists(file), "utf8")),
+  );
   return Math.max(0, ...sizes);
 }
 
@@ -139,9 +142,16 @@ export async function readInstructions(target: InstructionsTarget): Promise<Inst
  * the revision the tab loaded; otherwise the Bot (or another tab) changed it, and the caller
  * gets the current text. A managed block is read from disk at save time and left untouched.
  */
-export function saveInstructions(target: InstructionsTarget, { text, expectedRevision }: {
-  text: unknown; expectedRevision: unknown;
-}): Promise<InstructionSaveResult> {
+export function saveInstructions(
+  target: InstructionsTarget,
+  {
+    text,
+    expectedRevision,
+  }: {
+    text: unknown;
+    expectedRevision: unknown;
+  },
+): Promise<InstructionSaveResult> {
   if (typeof text !== "string" || typeof expectedRevision !== "string") {
     return Promise.resolve({ ok: false, code: "invalid", message: "text and expectedRevision are required" });
   }
@@ -150,20 +160,32 @@ export function saveInstructions(target: InstructionsTarget, { text, expectedRev
   const file = targetFile(target);
   return withFileLock(file, async () => {
     const { existing, managed, text: before } = await current(target);
-    if (!managed) return { ok: false, code: "invalid", message: "The Bot's instructions file is missing its managed block. Reload the tab." };
+    if (!managed)
+      return {
+        ok: false,
+        code: "invalid",
+        message: "The Bot's instructions file is missing its managed block. Reload the tab.",
+      };
     if (revisionOf(before) !== expectedRevision) {
-      return { ok: false, code: "conflict", message: "The instructions changed since you opened them.", revision: revisionOf(before), text: before };
+      return {
+        ok: false,
+        code: "conflict",
+        message: "The instructions changed since you opened them.",
+        revision: revisionOf(before),
+        text: before,
+      };
     }
     const next = sanitizeInstructions(text).trim();
     const content = target.kind === "agents" ? replaceCustom(existing, next) : next ? `${next}\n` : "";
     // An adopted Bot's text lands inside other files; estimate the largest one after the change.
-    const totalBytes = target.kind === "agents"
-      ? Buffer.byteLength(content, "utf8")
-      : await renderedBytes(target, existing) - adoptedSectionBytes(before) + adoptedSectionBytes(content);
+    const totalBytes =
+      target.kind === "agents"
+        ? Buffer.byteLength(content, "utf8")
+        : (await renderedBytes(target, existing)) - adoptedSectionBytes(before) + adoptedSectionBytes(content);
     const totalError = instructionTotalError(totalBytes);
     if (totalError) return { ok: false, code: "invalid", message: totalError };
     // Keep the temp-and-rename write, so a reader never sees half a file.
-    await writeInside(target.botDir, file, content); // fork: the Bot's folder may hold links
+    await writeInside(target.botDir, file, content); // The Bot's folder may hold links
     // Return what is actually on disk: the separator and trailing newline are added here, and a
     // revision that disagreed with the next read would turn the next save into a false 409.
     const saved = target.kind === "agents" ? customText(content).text : content;

@@ -1,5 +1,5 @@
 import { columnWidth, MOBILE_LAYOUT_QUERY, type Column } from "../lib/layout";
-import { sectionForPane } from "../lib/fork/settingsModel"; // fork
+import { sectionForPane } from "../lib/kinbot/settingsModel";
 import { chatOnScreen } from "../lib/notificationDots";
 import { threadClient, threadKey, threadTarget } from "../lib/t3";
 import { get, set, useApp, type Dialog, type ToastLink } from "./context";
@@ -7,19 +7,35 @@ import { stopRoomPoll } from "./roomsSlice";
 
 export function select(slug: string | null) {
   stopRoomPoll();
-  set({ selected: slug, selectedThreadId: null, exchangeBotSlug: null, page: null, projectItemId: null, selectedRoom: null, roomView: null, roomStale: false, roomMissing: false, roomGone: false, roomError: null });
+  set({
+    selected: slug,
+    selectedThreadId: null,
+    exchangeBotSlug: null,
+    page: null,
+    projectItemId: null,
+    selectedRoom: null,
+    roomView: null,
+    roomStale: false,
+    roomMissing: false,
+    roomGone: false,
+    roomError: null,
+  });
   if (slug) localStorage.setItem("bot.selected", slug);
   const state = get();
   const bot = slug ? state.bots[slug] : null;
   if (bot?.mainThreadId) {
     const env = bot.activeEnvironmentId ?? bot.environmentId;
-    const key = env && env !== "local" ? threadKey({ environmentId: env, threadId: bot.mainThreadId }) : bot.mainThreadId;
+    const key =
+      env && env !== "local" ? threadKey({ environmentId: env, threadId: bot.mainThreadId }) : bot.mainThreadId;
     // Selecting a Bot in a hidden tab or behind a modal is not reading its chat.
     const onScreen = chatOnScreen(state, bot, key, {
       visible: typeof document === "undefined" || document.visibilityState === "visible",
       narrow: typeof matchMedia === "function" && matchMedia(MOBILE_LAYOUT_QUERY).matches,
     });
-    if (onScreen) threadClient(key).dispatch({ type: "thread.visit", threadId: threadTarget(key).threadId, visitedAt: new Date().toISOString() }).catch(() => {});
+    if (onScreen)
+      threadClient(key)
+        .dispatch({ type: "thread.visit", threadId: threadTarget(key).threadId, visitedAt: new Date().toISOString() })
+        .catch(() => {});
   }
 }
 
@@ -38,7 +54,15 @@ export function setSidebarCompact(compact: boolean) {
   localStorage.setItem("bot.sidebar.compact", compact ? "1" : "0");
 }
 
-export function setColumnWidth({ column, width, persist = true }: { column: Column; width: number; persist?: boolean }) {
+export function setColumnWidth({
+  column,
+  width,
+  persist = true,
+}: {
+  column: Column;
+  width: number;
+  persist?: boolean;
+}) {
   const next = columnWidth(column, width);
   set(column === "sidebar" ? { sidebarWidth: next } : { detailsWidth: next });
   if (persist) localStorage.setItem(`bot.${column}.width`, String(next));
@@ -60,49 +84,76 @@ export function openWork() {
   set({ page: "work", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
-// fork: the Needs you page (delivery 4).
+// The Needs you page (delivery 4).
 export function openNeeds() {
   set({ page: "needs", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
-// fork: the Health page (issues #69 and #70).
+// The Health page (issues #69 and #70).
 export function openHealth() {
   set({ page: "health", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
-// fork: the All chats page (delivery 5).
+// The All chats page (delivery 5).
 export function openAllChats() {
   set({ page: "chats", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
-// fork: the Routines page (delivery 7), open on one routine when `taskId` names it.
+// The Routines page (delivery 7), open on one routine when `taskId` names it.
 export function openRoutines(taskId: string | null = null) {
-  set({ page: "routines", routineFocus: taskId, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+  set({
+    page: "routines",
+    routineFocus: taskId,
+    projectItemId: null,
+    exchangeBotSlug: null,
+    dialog: null,
+    detailsOpen: false,
+  });
 }
 
-// fork (#66): "What <bot> knows about you", the whole page, for the bot with this slug.
+// (#66) "What <bot> knows about you", the whole page, for the bot with this slug.
 export function openMemory(slug: string) {
-  set({ page: "memory", selected: slug, selectedThreadId: null, selectedRoom: null, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+  set({
+    page: "memory",
+    selected: slug,
+    selectedThreadId: null,
+    selectedRoom: null,
+    projectItemId: null,
+    exchangeBotSlug: null,
+    dialog: null,
+    detailsOpen: false,
+  });
 }
 
-// fork: the Home page (delivery 7).
+// The Home page (delivery 7).
 export function openHome() {
   set({ page: "home", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
-// fork: Settings is a page (delivery 8), open on one section (or a legacy pane id) or on none: General on a wide screen,
+// Settings is a page (delivery 8), open on one section (or a legacy pane id) or on none: General on a wide screen,
 // the list of sections on a phone.
 export function openSettings(section: string | null = null) {
-  set({ page: "settings", settingsSection: sectionForPane(section), settingsPane: "overview", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+  set({
+    page: "settings",
+    settingsSection: sectionForPane(section),
+    settingsPane: "overview",
+    projectItemId: null,
+    exchangeBotSlug: null,
+    dialog: null,
+    detailsOpen: false,
+  });
 }
 
 export function openDialog(dialog: Dialog) {
-  // fork: every place that used to open the Settings modal opens the page; `settingsPane` is the section it asked for.
+  // Every place that used to open the Settings modal opens the page; `settingsPane` is the section it asked for.
   if (dialog === "settings") return openSettings(get().settingsPane);
   set({ dialog });
 }
 
 export function toast(msg: string, link: ToastLink | null = null) {
   set({ toast: msg, toastLink: link });
-  window.setTimeout(() => get().toast === msg && set({ toast: null, toastLink: null }), msg.length > 80 || link ? 12_000 : 3500);
+  window.setTimeout(
+    () => get().toast === msg && set({ toast: null, toastLink: null }),
+    msg.length > 80 || link ? 12_000 : 3500,
+  );
 }

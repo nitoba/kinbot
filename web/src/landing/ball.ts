@@ -6,7 +6,20 @@
 import { COLORS, createCharacter, type AvatarState } from "../lib/character";
 
 // Only states where the whole ball stays on screen. The folded ones shrink it to a dot.
-const STATES = ["sleeping", "angry", "happy", "surprised", "laughing", "humming", "scared", "curious", "proud", "suspicious", "excited", "sad"];
+const STATES = [
+  "sleeping",
+  "angry",
+  "happy",
+  "surprised",
+  "laughing",
+  "humming",
+  "scared",
+  "curious",
+  "proud",
+  "suspicious",
+  "excited",
+  "sad",
+];
 type Face = { element: HTMLElement; character: ReturnType<typeof createCharacter>; visible: boolean };
 const faces: Face[] = [];
 // With reduced motion every face still appears, drawn once as a still frame.
@@ -27,10 +40,15 @@ function mount(element: HTMLElement) {
   svg.setAttribute("aria-hidden", "true");
   element.append(svg);
   const ball = element.hasAttribute("data-live-ball");
-  const shape = ball ? "t3" : element.dataset.shape ?? "ball";
+  const shape = ball ? "t3" : (element.dataset.shape ?? "ball");
   const color = element.dataset.color ?? "purple";
   const state = (element.dataset.state ?? "idle") as AvatarState;
-  const character = createCharacter(svg, { shape, state, fill: COLORS[color] ?? color, size: element.clientWidth || 24 });
+  const character = createCharacter(svg, {
+    shape,
+    state,
+    fill: COLORS[color] ?? color,
+    size: element.clientWidth || 24,
+  });
   if (still) character.holdFrame();
   element.classList.add("is-live");
   if (ball) {
@@ -39,13 +57,30 @@ function mount(element: HTMLElement) {
       const state = STATES[next++ % STATES.length];
       character.setState(state);
       if (still) character.holdFrame();
-      else element.animate([{ transform: "scale(1)" }, { transform: "scale(1.12, .9)" }, { transform: "scale(.96, 1.05)" }, { transform: "scale(1)" }], { duration: 420, easing: "ease-out" });
+      else
+        element.animate(
+          [
+            { transform: "scale(1)" },
+            { transform: "scale(1.12, .9)" },
+            { transform: "scale(.96, 1.05)" },
+            { transform: "scale(1)" },
+          ],
+          { duration: 420, easing: "ease-out" },
+        );
       const hint = element.parentElement?.querySelector<HTMLElement>("[data-ball-state]");
       if (hint) hint.textContent = state;
     });
   }
-  new MutationObserver(() => { character.setState(element.dataset.state ?? "idle"); if (still) character.holdFrame(); }).observe(element, { attributeFilter: ["data-state"] });
-  new ResizeObserver(() => { if (element.clientWidth) { character.setSize(element.clientWidth); if (still) character.holdFrame(); } }).observe(element);
+  new MutationObserver(() => {
+    character.setState(element.dataset.state ?? "idle");
+    if (still) character.holdFrame();
+  }).observe(element, { attributeFilter: ["data-state"] });
+  new ResizeObserver(() => {
+    if (element.clientWidth) {
+      character.setSize(element.clientWidth);
+      if (still) character.holdFrame();
+    }
+  }).observe(element);
   faces.push({ element, character, visible: true });
   seen.observe(element);
 }
@@ -58,10 +93,15 @@ function mountAll(root: ParentNode = document) {
 mountAll();
 
 if (!still) {
-  addEventListener("pointermove", (event) => {
-    if (event.pointerType === "touch") return;
-    for (const { character, visible } of faces) if (visible) character.setGazeTarget({ x: event.clientX, y: event.clientY });
-  }, { passive: true });
+  addEventListener(
+    "pointermove",
+    (event) => {
+      if (event.pointerType === "touch") return;
+      for (const { character, visible } of faces)
+        if (visible) character.setGazeTarget({ x: event.clientX, y: event.clientY });
+    },
+    { passive: true },
+  );
   let last = performance.now();
   const frame = (now: number) => {
     const seconds = Math.min((now - last) / 1000, 0.05);
@@ -69,7 +109,12 @@ if (!still) {
     for (let i = faces.length - 1; i >= 0; i--) {
       const face = faces[i];
       // Faces the page script removed (the hero story restarts) are let go.
-      if (!face.element.isConnected) { face.character.destroy(); seen.unobserve(face.element); faces.splice(i, 1); continue; }
+      if (!face.element.isConnected) {
+        face.character.destroy();
+        seen.unobserve(face.element);
+        faces.splice(i, 1);
+        continue;
+      }
       if (face.visible) face.character.step(seconds);
     }
     requestAnimationFrame(frame);

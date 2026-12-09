@@ -6,7 +6,11 @@ import { randomUUID } from "node:crypto";
 
 // RPC results and stream items are T3 Code's own JSON payloads; T3Adapter models the consumed shapes.
 type RpcValue = any;
-type Pending = { resolve: (value: RpcValue) => void; reject: (error: unknown) => void; onChunk?: (item: RpcValue) => void };
+type Pending = {
+  resolve: (value: RpcValue) => void;
+  reject: (error: unknown) => void;
+  onChunk?: (item: RpcValue) => void;
+};
 
 export function loadToken(path: string): string {
   if (process.env.T3_TOKEN) return process.env.T3_TOKEN.trim();
@@ -35,7 +39,19 @@ export class T3Client {
   declare ws: WebSocket;
   declare pingTimer: ReturnType<typeof setInterval>;
 
-  constructor({ baseUrl, token, clientLabel = "bot", beforeRequest, timeoutMs }: { baseUrl: string; token: string; clientLabel?: string; beforeRequest?: () => Promise<unknown>; timeoutMs?: number }) {
+  constructor({
+    baseUrl,
+    token,
+    clientLabel = "bot",
+    beforeRequest,
+    timeoutMs,
+  }: {
+    baseUrl: string;
+    token: string;
+    clientLabel?: string;
+    beforeRequest?: () => Promise<unknown>;
+    timeoutMs?: number;
+  }) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.token = token;
     this.clientLabel = clientLabel;
@@ -55,7 +71,11 @@ export class T3Client {
     });
     const text = await res.text();
     let body: RpcValue;
-    try { body = JSON.parse(text); } catch { body = text; }
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = text;
+    }
     if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} ${path}`), { body });
     return body;
   }
@@ -73,8 +93,14 @@ export class T3Client {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await new Promise((resolve, reject) => {
       this.ws.addEventListener("open", resolve, { once: true });
-      this.ws.addEventListener("error", (e) => reject((e as ErrorEvent).error ?? new Error("ws error")), { once: true });
-      if (this.timeoutMs) timer = setTimeout(() => { reject(new T3TimeoutError("T3 socket did not open in time")); this.ws.close(); }, this.timeoutMs);
+      this.ws.addEventListener("error", (e) => reject((e as ErrorEvent).error ?? new Error("ws error")), {
+        once: true,
+      });
+      if (this.timeoutMs)
+        timer = setTimeout(() => {
+          reject(new T3TimeoutError("T3 socket did not open in time"));
+          this.ws.close();
+        }, this.timeoutMs);
     }).finally(() => clearTimeout(timer));
     this.ws.addEventListener("message", (ev) => this.#onMessage(ev.data));
     this.ws.addEventListener("close", (ev) => {
@@ -87,18 +113,30 @@ export class T3Client {
 
   close() {
     clearInterval(this.pingTimer);
-    try { this.#send({ _tag: "Eof" }); } catch {}
+    try {
+      this.#send({ _tag: "Eof" });
+    } catch {}
     this.ws?.close();
   }
 
-  #send(msg: Record<string, unknown>) { this.ws.send(JSON.stringify(msg)); }
+  #send(msg: Record<string, unknown>) {
+    this.ws.send(JSON.stringify(msg));
+  }
 
   #onMessage(raw: string | ArrayBuffer) {
     const data = JSON.parse(typeof raw === "string" ? raw : Buffer.from(raw).toString("utf8"));
     for (const msg of Array.isArray(data) ? data : [data]) {
       if (msg._tag === "Pong") continue;
       // A defect can echo a request, secrets included, so only its kind is logged.
-      if (msg._tag === "Defect") { console.error("[rpc defect]", typeof msg.defect === "object" && msg.defect ? msg.defect._tag ?? msg.defect.name ?? "unknown" : typeof msg.defect); continue; }
+      if (msg._tag === "Defect") {
+        console.error(
+          "[rpc defect]",
+          typeof msg.defect === "object" && msg.defect
+            ? (msg.defect._tag ?? msg.defect.name ?? "unknown")
+            : typeof msg.defect,
+        );
+        continue;
+      }
       const p = this.pending.get(String(msg.requestId));
       if (!p) continue;
       if (msg._tag === "Chunk") {
@@ -114,17 +152,24 @@ export class T3Client {
     }
   }
 
-  /** Unary RPC. `timeoutMs` (fork) bounds this call alone; without it the client's own `timeoutMs` applies, if any. */
-  call(tag: string, payload: object = {}, options: { timeoutMs?: number } = {}): Promise<RpcValue> { // fork: per-call deadline
-    const limit = options.timeoutMs ?? this.timeoutMs; // fork
+  /** Unary RPC. `timeoutMs` bounds this call alone; without it the client's own `timeoutMs` applies, if any. */
+  call(tag: string, payload: object = {}, options: { timeoutMs?: number } = {}): Promise<RpcValue> {
+    // per-call deadline
+    const limit = options.timeoutMs ?? this.timeoutMs;
     // A closed socket drops what is sent without an error, so the answer would never come.
     if (this.ws?.readyState !== WebSocket.OPEN) return Promise.reject(new Error("socket not open"));
     const id = String(this.nextId++);
     return new Promise<RpcValue>((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const settle = <T,>(fn: (value: T) => void) => (value: T) => { clearTimeout(timer); fn(value); };
+      const settle =
+        <T,>(fn: (value: T) => void) =>
+        (value: T) => {
+          clearTimeout(timer);
+          fn(value);
+        };
       this.pending.set(id, { resolve: settle(resolve), reject: settle(reject) });
-      if (limit) { // fork: `limit` is the per-call deadline, else the client's
+      if (limit) {
+        // `limit` is the per-call deadline, else the client's
         timer = setTimeout(() => {
           // A late answer finds no pending entry and is dropped.
           this.pending.delete(id);
@@ -136,7 +181,11 @@ export class T3Client {
   }
 
   /** Streaming RPC. Returns { done: Promise, cancel() }. */
-  stream(tag: string, payload: unknown, onItem: (item: RpcValue) => void): { done: Promise<unknown>; cancel: () => void } {
+  stream(
+    tag: string,
+    payload: unknown,
+    onItem: (item: RpcValue) => void,
+  ): { done: Promise<unknown>; cancel: () => void } {
     const id = String(this.nextId++);
     let cancelled = false;
     // A cancelled stream resolves with no value.
@@ -152,11 +201,15 @@ export class T3Client {
     this.#send({ _tag: "Request", id, tag, payload, headers: [] });
     return {
       done,
-      cancel: () => { cancelled = true; this.#send({ _tag: "Interrupt", requestId: id }); },
+      cancel: () => {
+        cancelled = true;
+        this.#send({ _tag: "Interrupt", requestId: id });
+      },
     };
   }
 
-  dispatch(command: object, options?: { timeoutMs?: number }): Promise<RpcValue> { // fork: per-call deadline
+  dispatch(command: object, options?: { timeoutMs?: number }): Promise<RpcValue> {
+    // per-call deadline
     return this.call("orchestration.dispatchCommand", { commandId: randomUUID(), ...command }, options);
   }
 }

@@ -38,23 +38,28 @@ export type DelegatedRow = {
   late: boolean;
 };
 
-const tasksOf = (data: ThreadSlice, chain: DelegatedRow["chain"]): DelegatedTask[] => chain.children.map((child) => {
-  const agent = child.subagentId ? data.subagents?.[child.subagentId] : undefined;
-  return {
-    ...child,
-    title: agent?.title ?? child.title,
-    status: agent?.status ?? child.status,
-    // The harness and the model the task runs on, straight from T3's subagent record.
-    driver: agent?.driver ?? null,
-    model: agent?.model ?? null,
-  };
-});
+const tasksOf = (data: ThreadSlice, chain: DelegatedRow["chain"]): DelegatedTask[] =>
+  chain.children.map((child) => {
+    const agent = child.subagentId ? data.subagents?.[child.subagentId] : undefined;
+    return {
+      ...child,
+      title: agent?.title ?? child.title,
+      status: agent?.status ?? child.status,
+      // The harness and the model the task runs on, straight from T3's subagent record.
+      driver: agent?.driver ?? null,
+      model: agent?.model ?? null,
+    };
+  });
 
 /**
  * The room's lines, one per member per run the room recorded. A member whose delegated work is
  * still out has no line yet: its last message is a progress note, not the answer.
  */
-export function roomLines(members: MemberView[], turns: RoomTurn[], threadData: Record<string, ThreadSlice>): RoomLine[] {
+export function roomLines(
+  members: MemberView[],
+  turns: RoomTurn[],
+  threadData: Record<string, ThreadSlice>,
+): RoomLine[] {
   const out: RoomLine[] = [];
   for (const turn of turns) {
     for (const run of turn.runs ?? []) {
@@ -87,7 +92,11 @@ export function roomLines(members: MemberView[], turns: RoomTurn[], threadData: 
  * The delegated tasks behind a member's run, as a card after its line. Shown while the work is out
  * and after it lands, so the room keeps a record of what was delegated and where it ran.
  */
-export function delegatedRows(members: MemberView[], turns: RoomTurn[], threadData: Record<string, ThreadSlice>): DelegatedRow[] {
+export function delegatedRows(
+  members: MemberView[],
+  turns: RoomTurn[],
+  threadData: Record<string, ThreadSlice>,
+): DelegatedRow[] {
   const rows: DelegatedRow[] = [];
   for (const turn of turns) {
     for (const run of turn.runs ?? []) {

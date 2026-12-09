@@ -2,22 +2,37 @@
 // whatever the theme color. It's per device, and browsers only enter it on a tap or key.
 const KEY = "bot.fullscreen";
 
-export const fullscreenSupported = () => document.fullscreenEnabled === true && typeof document.documentElement.requestFullscreen === "function";
+export const fullscreenSupported = () =>
+  document.fullscreenEnabled === true && typeof document.documentElement.requestFullscreen === "function";
 
 export function fullscreenWanted(): boolean {
-  try { return localStorage.getItem(KEY) === "1"; } catch { return false; }
+  try {
+    return localStorage.getItem(KEY) === "1";
+  } catch {
+    return false;
+  }
 }
 
 let entering = false;
 function enter() {
   if (entering || document.fullscreenElement || !fullscreenSupported()) return;
   entering = true;
-  document.documentElement.requestFullscreen({ navigationUI: "hide" }).catch(() => {}).finally(() => { entering = false; });
+  document.documentElement
+    .requestFullscreen({ navigationUI: "hide" })
+    .catch(() => {})
+    .finally(() => {
+      entering = false;
+    });
 }
 
 /** Call from a click so the browser allows entering. */
 export function setFullscreen(on: boolean) {
-  try { if (on) localStorage.setItem(KEY, "1"); else localStorage.removeItem(KEY); } catch { /* Storage may be unavailable. */ }
+  try {
+    if (on) localStorage.setItem(KEY, "1");
+    else localStorage.removeItem(KEY);
+  } catch {
+    /* Storage may be unavailable. */
+  }
   if (on) enter();
   else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
@@ -30,11 +45,21 @@ export function keepFullscreen() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const onTap = (event: MouseEvent) => {
     if (event.isTrusted === false || timer !== undefined || !fullscreenWanted()) return;
-    timer = setTimeout(() => { timer = undefined; if (fullscreenWanted() && navigator.userActivation?.isActive !== false) enter(); });
+    timer = setTimeout(() => {
+      timer = undefined;
+      if (fullscreenWanted() && navigator.userActivation?.isActive !== false) enter();
+    });
   };
   // If entering lands after the switch went off, leave again.
-  const onChange = () => { if (document.fullscreenElement === document.documentElement && !fullscreenWanted()) document.exitFullscreen().catch(() => {}); };
+  const onChange = () => {
+    if (document.fullscreenElement === document.documentElement && !fullscreenWanted())
+      document.exitFullscreen().catch(() => {});
+  };
   window.addEventListener("click", onTap, true);
   document.addEventListener("fullscreenchange", onChange);
-  return () => { clearTimeout(timer); window.removeEventListener("click", onTap, true); document.removeEventListener("fullscreenchange", onChange); };
+  return () => {
+    clearTimeout(timer);
+    window.removeEventListener("click", onTap, true);
+    document.removeEventListener("fullscreenchange", onChange);
+  };
 }

@@ -19,7 +19,8 @@ try {
   for (const project of projects) {
     if (project.deletedAt !== null || !project.workspaceRoot.startsWith(botsRoot + "/")) continue;
     const bot = await readFile(path.join(project.workspaceRoot, ".bot/bot.json"), "utf8")
-      .then(JSON.parse).catch((error) => {
+      .then(JSON.parse)
+      .catch((error) => {
         if (error.code !== "ENOENT") throw error;
         return null;
       });

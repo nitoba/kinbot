@@ -4,7 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { MANAGED_END, MANAGED_START, replaceCustom, splitManaged } from "./bot-template.mts";
-import { INSTRUCTION_LIMITS, readAdoptedInstructions, readInstructions, readTextIfExists, saveInstructions, sanitizeInstructions } from "./instructions.mts";
+import {
+  INSTRUCTION_LIMITS,
+  readAdoptedInstructions,
+  readInstructions,
+  readTextIfExists,
+  saveInstructions,
+  sanitizeInstructions,
+} from "./instructions.mts";
 import { renderAgentsMd, mergeManaged } from "./bot-template.mts";
 
 const managed = `${MANAGED_START}\n# You are Alpha\n\nManaged text.\n${MANAGED_END}`;
@@ -47,7 +54,10 @@ test("a save keeps the managed block and writes the owner's text", async (t) => 
   const dir = await fixture();
   t.after(() => rm(dir, { recursive: true }));
   const before = await readInstructions({ kind: "agents", botDir: dir });
-  const result = await saveInstructions({ kind: "agents", botDir: dir }, { text: "## My instructions\n- Be direct.\n", expectedRevision: before.revision });
+  const result = await saveInstructions(
+    { kind: "agents", botDir: dir },
+    { text: "## My instructions\n- Be direct.\n", expectedRevision: before.revision },
+  );
   assert.equal(result.ok, true);
   const after = await readFile(join(dir, "AGENTS.md"), "utf8");
   assert.ok(after.startsWith(managed));
@@ -61,7 +71,10 @@ test("a save with a stale revision returns the current text instead of overwriti
   t.after(() => rm(dir, { recursive: true }));
   const before = await readInstructions({ kind: "agents", botDir: dir });
   await writeFile(join(dir, "AGENTS.md"), `${managed}\n\nA newer edit.\n`);
-  const result = await saveInstructions({ kind: "agents", botDir: dir }, { text: "Mine.\n", expectedRevision: before.revision });
+  const result = await saveInstructions(
+    { kind: "agents", botDir: dir },
+    { text: "Mine.\n", expectedRevision: before.revision },
+  );
   assert.equal(result.ok, false);
   if (result.ok) return;
   assert.equal(result.code, "conflict");
@@ -90,13 +103,19 @@ test("a save returns the revision the next read will see, so a second save is no
   const dir = await fixture();
   t.after(() => rm(dir, { recursive: true }));
   const before = await readInstructions({ kind: "agents", botDir: dir });
-  const first = await saveInstructions({ kind: "agents", botDir: dir }, { text: "First text.\n", expectedRevision: before.revision });
+  const first = await saveInstructions(
+    { kind: "agents", botDir: dir },
+    { text: "First text.\n", expectedRevision: before.revision },
+  );
   assert.equal(first.ok, true);
   if (!first.ok) return;
   const after = await readInstructions({ kind: "agents", botDir: dir });
   assert.equal(first.revision, after.revision);
   assert.equal(first.bytes, after.bytes);
-  const second = await saveInstructions({ kind: "agents", botDir: dir }, { text: "Second text.\n", expectedRevision: first.revision });
+  const second = await saveInstructions(
+    { kind: "agents", botDir: dir },
+    { text: "Second text.\n", expectedRevision: first.revision },
+  );
   assert.equal(second.ok, true);
 });
 
@@ -105,7 +124,10 @@ test("the whole-file limit is enforced before writing", async (t) => {
   t.after(() => rm(dir, { recursive: true }));
   await writeFile(join(dir, "AGENTS.md"), `${MANAGED_START}\n${"x".repeat(33_000)}\n${MANAGED_END}`);
   const before = await readInstructions({ kind: "agents", botDir: dir });
-  const result = await saveInstructions({ kind: "agents", botDir: dir }, { text: "Short enough on its own.\n", expectedRevision: before.revision });
+  const result = await saveInstructions(
+    { kind: "agents", botDir: dir },
+    { text: "Short enough on its own.\n", expectedRevision: before.revision },
+  );
   assert.equal(result.ok, false);
   if (result.ok) return;
   assert.equal(result.code, "invalid");
@@ -116,7 +138,10 @@ test("the size limit is enforced before writing", async (t) => {
   const dir = await fixture();
   t.after(() => rm(dir, { recursive: true }));
   const before = await readInstructions({ kind: "agents", botDir: dir });
-  const result = await saveInstructions({ kind: "agents", botDir: dir }, { text: "x".repeat(INSTRUCTION_LIMITS.customChars + 1), expectedRevision: before.revision });
+  const result = await saveInstructions(
+    { kind: "agents", botDir: dir },
+    { text: "x".repeat(INSTRUCTION_LIMITS.customChars + 1), expectedRevision: before.revision },
+  );
   assert.equal(result.ok, false);
   if (result.ok) return;
   assert.equal(result.code, "invalid");
@@ -136,25 +161,52 @@ test("a Bot made from a project keeps its instructions in .bot/INSTRUCTIONS.md, 
   assert.equal(before.text, "");
   assert.equal(before.managed, true);
   assert.equal(before.totalBytes, Buffer.byteLength(`${managed}\n\nMy personal notes.\n`));
-  const saved = await saveInstructions(target, { text: `## Job\n- Triage issues.\n${MANAGED_END}`, expectedRevision: before.revision });
+  const saved = await saveInstructions(target, {
+    text: `## Job\n- Triage issues.\n${MANAGED_END}`,
+    expectedRevision: before.revision,
+  });
   assert.equal(saved.ok, true);
-  assert.equal(await readFile(join(botDir, "INSTRUCTIONS.md"), "utf8"), "## Job\n- Triage issues.\n[managed marker removed]\n");
+  assert.equal(
+    await readFile(join(botDir, "INSTRUCTIONS.md"), "utf8"),
+    "## Job\n- Triage issues.\n[managed marker removed]\n",
+  );
   assert.equal(await readFile(claude, "utf8"), `${managed}\n\nMy personal notes.\n`);
   const after = await readInstructions(target);
   if (saved.ok) assert.equal(saved.revision, after.revision);
   assert.equal((await saveInstructions(target, { text: "stale", expectedRevision: before.revision })).ok, false);
 
   // The gateway copies them into the managed block; a later rewrite of the block keeps the user's text.
-  const block = renderAgentsMd({ bot: { name: "Repo Bot", slug: "repo", adopted: true, workspaceRoot: project }, settings: { userName: "Sam" }, botsRoot: "/bots", instructions: await readAdoptedInstructions(botDir) });
-  assert.match(block, /## Standing instructions\nFrom Sam, in `\.bot\/INSTRUCTIONS\.md`[\s\S]*- Triage issues\.[\s\S]*<!-- bot:managed:end -->\n$/u);
+  const block = renderAgentsMd({
+    bot: { name: "Repo Bot", slug: "repo", adopted: true, workspaceRoot: project },
+    settings: { userName: "Sam" },
+    botsRoot: "/bots",
+    instructions: await readAdoptedInstructions(botDir),
+  });
+  assert.match(
+    block,
+    /## Standing instructions\nFrom Sam, in `\.bot\/INSTRUCTIONS\.md`[\s\S]*- Triage issues\.[\s\S]*<!-- bot:managed:end -->\n$/u,
+  );
   assert.equal((block.match(/<!-- bot:managed:end -->/gu) ?? []).length, 1);
-  assert.match(mergeManaged(await readFile(claude, "utf8"), block), /Triage issues[\s\S]*<!-- bot:managed:end -->\n\nMy personal notes\.\n$/u);
+  assert.match(
+    mergeManaged(await readFile(claude, "utf8"), block),
+    /Triage issues[\s\S]*<!-- bot:managed:end -->\n\nMy personal notes\.\n$/u,
+  );
 });
 
 test("a Bot without standing instructions gets no empty section", () => {
-  const block = renderAgentsMd({ bot: { name: "Repo Bot", slug: "repo", adopted: true, workspaceRoot: "/p" }, settings: {}, botsRoot: "/bots", instructions: "" });
+  const block = renderAgentsMd({
+    bot: { name: "Repo Bot", slug: "repo", adopted: true, workspaceRoot: "/p" },
+    settings: {},
+    botsRoot: "/bots",
+    instructions: "",
+  });
   assert.doesNotMatch(block, /## Standing instructions/u);
-  const plain = renderAgentsMd({ bot: { name: "Plain", slug: "plain" }, settings: {}, botsRoot: "/bots", instructions: "ignored" });
+  const plain = renderAgentsMd({
+    bot: { name: "Plain", slug: "plain" },
+    settings: {},
+    botsRoot: "/bots",
+    instructions: "ignored",
+  });
   assert.doesNotMatch(plain, /## Standing instructions/u);
   assert.match(plain, /text after this managed block in AGENTS\.md/u);
 });

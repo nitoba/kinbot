@@ -1,4 +1,4 @@
-// fork: what a bot's work cost, as one model (issue #55). The gateway's ledger records tokens per turn; this file turns
+// What a bot's work cost, as one model (issue #55). The gateway's ledger records tokens per turn; this file turns
 // them into spend: per bot, per chat and per routine run, in tokens and estimated USD, over a time window. Server and
 // web import it, so no place prices a turn on its own.
 //

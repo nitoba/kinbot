@@ -19,9 +19,9 @@
     "fixture:named": "node scripts/fixture.mts --named",
     "check": "node scripts/check.mts",
     "check:bun": "node scripts/check.mts bun",
-    "lint": "bun tools/fork-quality.mts lint",
-    "fmt": "bun tools/fork-quality.mts fmt",
-    "fmt:check": "bun tools/fork-quality.mts fmt:check"
+    "lint": "bun tools/quality.mts lint",
+    "fmt": "bun tools/quality.mts fmt",
+    "fmt:check": "bun tools/quality.mts fmt:check"
   },
   "packageManager": "bun@1.4.4",
   "devDependencies": {

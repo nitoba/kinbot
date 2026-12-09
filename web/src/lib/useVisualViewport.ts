@@ -15,7 +15,10 @@ export function useVisualViewport(enabled = true): VisualViewportRect | null {
     update();
     visual.addEventListener("resize", update);
     visual.addEventListener("scroll", update);
-    return () => { visual.removeEventListener("resize", update); visual.removeEventListener("scroll", update); };
+    return () => {
+      visual.removeEventListener("resize", update);
+      visual.removeEventListener("scroll", update);
+    };
   }, [enabled]);
   return viewport;
 }

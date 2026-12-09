@@ -33,7 +33,7 @@ jobs:
   # The Windows installer and portable bundle, attached to the release the job above published. It
   # runs after that job, so a Windows failure never holds back the tarball and SHA256SUMS.
   release-windows:
-    # fork: each runtime the bundle can carry (docs/design/BUN.md, slice 7). The bun leg is the release job, with the
+    # Each runtime the bundle can carry (docs/design/BUN.md, slice 7). The bun leg is the release job, with the
     # name it always had, and uploads the assets the release names today; the node leg builds the same installer and
     # bundle with node.exe as a check, keeps them as a workflow artifact and never touches the release.
     name: ${{ matrix.runtime == 'bun' && 'release-windows' || format('release-windows ({0})', matrix.runtime) }}

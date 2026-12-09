@@ -1,0 +1,270 @@
+// What the onboarding page shows for the guide's state and what is true now (docs/design/ROUND-APP.md, R6). The state
+// (shared/onboarding.mts) says where the person is and what they settled; `Live` is what the app can see this moment:
+// whether T3 answers, which providers can run a bot, whether the app is installed, whether notifications are on. The rail, the
+// locks, the copy and the footer's rules are functions of the two, so the page draws and decides nothing.
+import { t } from "../i18n.ts";
+import { STEPS, stepIndex, stepsLeft, type OnboardingState, type StepId } from "../../../../shared/onboarding.mts";
+import type { CrewEvent } from "./crewReactions.ts";
+import { canRun, isActive, type ProviderInfo } from "./providersModel.ts";
+
+export type T3Link = "connecting" | "open" | "down";
+
+/** What is true now, derived and never stored. */
+export type Live = {
+  t3: T3Link;
+  /** The providers' list has been read once. */
+  providersKnown: boolean;
+  /** The names of the providers that can run a bot. */
+  connected: string[];
+  installed: boolean;
+  /** Notifications on this device are on. */
+  notifying: boolean;
+  /** The first bot's name, when it exists. */
+  botName: string | null;
+};
+
+export const noLive: Live = {
+  t3: "connecting",
+  providersKnown: false,
+  connected: [],
+  installed: false,
+  notifying: false,
+  botName: null,
+};
+
+export type StepCopy = { title: string; lede: string };
+
+/** A step's title and lede, in the current language (read when drawn: the language can change). */
+export const copyOf = (step: StepId): StepCopy => ({
+  title: t(`onboarding.step.${step}.title`),
+  lede: step === "ready" ? "" : t(`onboarding.step.${step}.lede` as "onboarding.step.t3.lede"),
+});
+
+/** The rail's short titles. */
+export const railTitle = (step: StepId): string => t(`onboarding.step.${step}.title`);
+
+export type RailStatus = "done" | "current" | "next" | "locked" | "skipped";
+export type RailItem = {
+  id: StepId;
+  number: number;
+  title: string;
+  status: RailStatus;
+  sub: string | null;
+  tone: "good" | "bad" | null;
+};
+
+/** Why a step can't be opened yet, in a few words for the rail, or null. Steps after T3 wait for T3; the bot waits for an AI account. */
+export function lockedBy(step: StepId, live: Live): string | null {
+  if (step === "t3") return null;
+  if (live.t3 !== "open") return step === "providers" ? t("onboarding.locked.t3") : "";
+  if (step === "bot" && live.providersKnown && live.connected.length === 0) return t("onboarding.locked.account");
+  return null;
+}
+
+const skippedLine = (step: StepId): string | null =>
+  step === "providers" || step === "bot"
+    ? t("onboarding.skipped.later")
+    : step === "connect"
+      ? t("onboarding.skipped.connect")
+      : step === "app"
+        ? t("onboarding.skipped.install")
+        : step === "notify"
+          ? t("onboarding.skipped.notify")
+          : null;
+
+function subOf(step: StepId, status: RailStatus, state: OnboardingState, live: Live): string | null {
+  if (status === "skipped") return skippedLine(step);
+  const lock = lockedBy(step, live);
+  if (status === "locked") return lock || null;
+  switch (step) {
+    case "t3":
+      if (status === "done") return t("onboarding.sub.connected");
+      return live.t3 === "open"
+        ? t("onboarding.sub.connected")
+        : live.t3 === "down"
+          ? t("onboarding.sub.notAnswering")
+          : t("onboarding.sub.checking");
+    case "providers":
+      if (status === "next") return null;
+      if (live.connected.length === 0) return status === "current" ? t("onboarding.sub.noneYet") : null;
+      return status === "done" && live.connected.length === 1
+        ? t("onboarding.sub.oneConnected", { name: live.connected[0]! })
+        : t("onboarding.sub.connectedCount", { count: live.connected.length });
+    case "bot":
+      if (status === "current" && lock) return lock;
+      return status === "done" && live.botName ? t("onboarding.sub.botReady", { name: live.botName }) : null;
+    case "connect":
+      return status === "done" ? t("onboarding.sub.toolsAdded") : null;
+    case "app":
+      return status === "done" || live.installed ? t("onboarding.sub.installed") : null;
+    case "notify":
+      return status === "done" && live.notifying ? t("onboarding.sub.turnedOn") : null;
+    case "ready":
+      return null;
+  }
+}
+
+/** "Skip setup for now" (the rail's link, the phone's "Skip") is for a guide still going: the last step is the end of it. */
+export const canPause = (step: StepId) => step !== "ready";
+
+/** What the T3 step's card says under "T3 Code is connected": the version when the gateway knows it. */
+export const t3Line = (version: string | null | undefined) =>
+  version ? t("onboarding.t3.version", { version }) : t("onboarding.t3.local");
+
+/** The six rows of the left rail (the top bar's progress on a phone reads `status` too). */
+export function railOf(state: OnboardingState, live: Live): RailItem[] {
+  return STEPS.map((id) => {
+    const outcome = state.outcomes[id];
+    const status: RailStatus =
+      outcome === "done"
+        ? "done"
+        : outcome === "skipped"
+          ? "skipped"
+          : id === state.at
+            ? "current"
+            : lockedBy(id, live) !== null
+              ? "locked"
+              : "next";
+    const sub = subOf(id, status, state, live);
+    const bad = id === "t3" && live.t3 === "down" && status !== "done";
+    return {
+      id,
+      number: stepIndex(id) + 1,
+      title: railTitle(id),
+      status,
+      sub,
+      tone: bad ? "bad" : status === "done" || (id === "t3" && live.t3 === "open") ? "good" : null,
+    };
+  });
+}
+
+/** Whether the person may walk to the step from the rail: a step already settled, the current one, or one nothing locks. */
+export const reachable = (item: RailItem) => item.status !== "locked";
+
+/** The mobile top bar's "2 of 6" and the segments before the current one. */
+export const progressOf = (state: OnboardingState) => ({
+  at: stepIndex(state.at) + 1,
+  total: STEPS.length,
+});
+
+/** What Home's card says. */
+export function nextLine(state: OnboardingState, live: Live): string {
+  const next = STEPS.find((step) => !state.outcomes[step]) ?? "ready";
+  switch (next) {
+    case "t3":
+      return t("onboarding.next.t3");
+    case "providers":
+      return live.connected.length > 0 ? t("onboarding.next.checkAccounts") : t("onboarding.next.connectAccount");
+    case "bot":
+      return live.connected.length > 0 ? t("onboarding.next.bot") : t("onboarding.next.connectAccount");
+    case "connect":
+      return t("onboarding.next.connect");
+    case "app":
+      return t("onboarding.next.app");
+    case "notify":
+      return t("onboarding.next.notify");
+    default:
+      return t("onboarding.next.last");
+  }
+}
+
+export const leftLabel = (state: OnboardingState) => {
+  return t("onboarding.stepsLeft", { count: stepsLeft(state) });
+};
+
+/** The words for a provider the crew cheers: "Claude's in. Nice!". */
+export const cheer = (name: string) => ({ title: t("crew.cheer.title", { name }), sub: t("crew.cheer.sub") });
+
+/** What the crew says when a provider's install or sign-in failed. */
+export const stumble = (name: string, kind: "install" | "sign-in") => ({
+  title: kind === "install" ? t("crew.stumble.install", { name }) : t("crew.stumble.signIn", { name }),
+  sub: t("crew.stumble.sub"),
+});
+
+// ---------- what the providers' list did ----------
+
+const running = (list: ProviderInfo[]) => list.find((provider) => isActive(provider.task));
+const failedTask = (provider: ProviderInfo) =>
+  provider.task?.phase === "failed" ? `${provider.id}@${provider.task.startedAt}` : null;
+
+/**
+ * What the crew should do about a change in the providers' list, or null: a provider that can run now is cheered, a task that
+ * failed is a stumble, one that was cancelled is a droop, a task that starts is work, and work that ended with nothing to say
+ * lets the faces rest. The first list the page sees (`before` null) is not news.
+ */
+export function providerEvent(before: ProviderInfo[] | null, now: ProviderInfo[] | null): CrewEvent | null {
+  if (!before || !now) return null;
+  const ready = new Set(before.filter(canRun).map((provider) => provider.id));
+  const arrived = now.find((provider) => canRun(provider) && !ready.has(provider.id));
+  if (arrived) return { type: "connected", bubble: cheer(arrived.name) };
+  const failedBefore = new Set(before.map(failedTask).filter(Boolean));
+  const failed = now.find((provider) => failedTask(provider) && !failedBefore.has(failedTask(provider)));
+  if (failed) return { type: "failed", bubble: stumble(failed.name, failed.task?.kind ?? "sign-in") };
+  const cancelled = now.find((provider) => {
+    const was = before.find((entry) => entry.id === provider.id)?.task;
+    return provider.task?.phase === "cancelled" && was !== undefined && was?.phase !== "cancelled";
+  });
+  if (cancelled) return { type: "skip" };
+  if (running(now) && !running(before)) return { type: "working" };
+  if (running(before) && !running(now)) return { type: "rest" };
+  return null;
+}
+
+// ---------- the last step's summary ----------
+
+export type SummaryRow = { id: StepId; name: string; text: string; status: "done" | "skipped" };
+
+/** What was set and what was skipped, one row each, for "You're ready". Steps the person never reached count as skipped. */
+export function summaryOf(
+  state: OnboardingState,
+  live: Live,
+  extra: { account: string | null; botRole: string | null; botModel: string | null },
+): SummaryRow[] {
+  const done = (id: StepId) => state.outcomes[id] === "done";
+  const rows: SummaryRow[] = [
+    {
+      id: "t3",
+      name: "T3 Code",
+      text: done("t3") || live.t3 === "open" ? t("onboarding.sum.t3Done") : t("onboarding.sum.t3None"),
+      status: done("t3") || live.t3 === "open" ? "done" : "skipped",
+    },
+    {
+      id: "providers",
+      name: live.connected[0] ?? t("onboarding.sum.account"),
+      text:
+        live.connected.length > 0
+          ? (extra.account ?? t("onboarding.sum.accountDone"))
+          : t("onboarding.sum.accountSkipped"),
+      status: live.connected.length > 0 ? "done" : "skipped",
+    },
+    {
+      id: "bot",
+      name: live.botName ?? t("onboarding.sum.bot"),
+      text: live.botName
+        ? [extra.botRole, extra.botModel ? t("onboarding.sum.botThinks", { model: extra.botModel }) : null]
+            .filter(Boolean)
+            .join(" · ") || t("onboarding.sum.botReady")
+        : t("onboarding.sum.botSkipped"),
+      status: live.botName ? "done" : "skipped",
+    },
+    {
+      id: "connect",
+      name: t("onboarding.sum.connectors"),
+      text: done("connect") ? t("onboarding.sum.connectorsDone") : t("onboarding.sum.connectorsSkipped"),
+      status: done("connect") ? "done" : "skipped",
+    },
+    {
+      id: "app",
+      name: t("onboarding.sum.app"),
+      text: live.installed || done("app") ? t("onboarding.sum.appDone") : t("onboarding.sum.appSkipped"),
+      status: live.installed || done("app") ? "done" : "skipped",
+    },
+    {
+      id: "notify",
+      name: t("onboarding.sum.notify"),
+      text: live.notifying ? t("onboarding.sum.notifyDone") : t("onboarding.sum.notifySkipped"),
+      status: live.notifying ? "done" : "skipped",
+    },
+  ];
+  return rows;
+}

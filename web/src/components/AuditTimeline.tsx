@@ -3,7 +3,7 @@ import { Download, KeyRound, ShieldCheck } from "lucide-react";
 import { api, type AuditEntry } from "../lib/api";
 import { exportBotBundle } from "../lib/botTemplates";
 import { toast } from "../store";
-import { MaskedText } from "./fork/SecretMark"; // fork (#67)
+import { MaskedText } from "./kinbot/SecretMark";
 import type { Bot } from "../lib/types";
 
 export function AuditTimeline({ bot }: { bot: Bot }) {
@@ -13,13 +13,16 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
 
   const load = () => {
     setLoading(true);
-    void api.audit(bot.slug, 20)
+    void api
+      .audit(bot.slug, 20)
       .then(setEntries)
       .catch(() => setEntries([]))
       .finally(() => setLoading(false));
   };
 
-  useEffect(() => { load(); }, [bot.slug]);
+  useEffect(() => {
+    load();
+  }, [bot.slug]);
 
   const rotateToken = async () => {
     setRotating(true);
@@ -51,11 +54,24 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
         <ShieldCheck size={13} />
         <span>Activity &amp; Security</span>
         <span className="ml-auto flex items-center gap-1.5">
-          <button type="button" onClick={exportBot} className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg" title="Export Bot template (no secrets)">
-            <Download size={12} className="inline mr-1" />Export
+          <button
+            type="button"
+            onClick={exportBot}
+            className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
+            title="Export Bot template (no secrets)"
+          >
+            <Download size={12} className="inline mr-1" />
+            Export
           </button>
-          <button type="button" onClick={() => void rotateToken()} disabled={rotating} className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50" title="Revoke and reissue this Bot's MCP token">
-            <KeyRound size={12} className="inline mr-1" />{rotating ? "Rotating…" : "Rotate token"}
+          <button
+            type="button"
+            onClick={() => void rotateToken()}
+            disabled={rotating}
+            className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50"
+            title="Revoke and reissue this Bot's MCP token"
+          >
+            <KeyRound size={12} className="inline mr-1" />
+            {rotating ? "Rotating…" : "Rotate token"}
           </button>
         </span>
       </div>
@@ -69,7 +85,14 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
             {entries.slice(0, 8).map((entry) => (
               <div key={entry.id} className="flex items-center gap-2 px-3.5 py-2 text-[12px]">
                 <span className="min-w-0 flex-1 truncate font-mono text-fg" title={entry.target ?? entry.action}>
-                  {entry.action}{entry.target ? <> · <MaskedText text={entry.target} /></> : null}{/* fork (#67): the audit holds a mark, never the secret */}
+                  {entry.action}
+                  {entry.target ? (
+                    <>
+                      {" "}
+                      · <MaskedText text={entry.target} />
+                    </>
+                  ) : null}
+                  {/* (#67) The audit holds a mark, never the secret */}
                 </span>
                 <span className="shrink-0 text-[11px] text-muted">
                   {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}

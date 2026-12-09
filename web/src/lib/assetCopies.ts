@@ -29,7 +29,9 @@ const SIGN_PATIENCE_MS = 5_000;
 export function promptly(sign: () => Promise<string>): Promise<string> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(new Error("Offline"));
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("Signing timed out")), SIGN_PATIENCE_MS); });
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Signing timed out")), SIGN_PATIENCE_MS);
+  });
   return Promise.race([sign(), late]).finally(() => clearTimeout(timer));
 }
 /** A workspace file can change under the same path; attachments and tool images never do. */
@@ -68,12 +70,19 @@ onRecordsDropped((ids) => revokeAssetHandles(ids));
 export function assetKey(resource: Record<string, unknown>, scope?: string): string | null {
   if (typeof resource._tag !== "string") return null;
   if (typeof resource.attachmentId === "string" && resource.attachmentId) return `attachment:${resource.attachmentId}`;
-  if (resource._tag === "tool-output-image" && typeof resource.itemId === "string") return `tool-image:${String(resource.threadId ?? scope ?? "")}:${resource.itemId}:${String(resource.index ?? 0)}`;
-  if (resource._tag === "workspace-file" && typeof resource.path === "string") return `workspace:${String(resource.threadId ?? scope ?? "")}:${resource.path}`;
+  if (resource._tag === "tool-output-image" && typeof resource.itemId === "string")
+    return `tool-image:${String(resource.threadId ?? scope ?? "")}:${resource.itemId}:${String(resource.index ?? 0)}`;
+  if (resource._tag === "workspace-file" && typeof resource.path === "string")
+    return `workspace:${String(resource.threadId ?? scope ?? "")}:${resource.path}`;
   return null;
 }
 
-const stored = (value: unknown): value is StoredAsset => !!value && typeof value === "object" && (value as StoredAsset).v === 1 && (value as StoredAsset).blob instanceof Blob && RASTER.test((value as StoredAsset).blob.type);
+const stored = (value: unknown): value is StoredAsset =>
+  !!value &&
+  typeof value === "object" &&
+  (value as StoredAsset).v === 1 &&
+  (value as StoredAsset).blob instanceof Blob &&
+  RASTER.test((value as StoredAsset).blob.type);
 
 /** A URL for a picture this device kept, or null when it has none. */
 export async function localAssetUrl(key: string): Promise<string | null> {
@@ -93,7 +102,12 @@ async function keepPicture(key: string, signed: string, owner: string | undefine
     const response = await fetch(signed, { credentials: "same-origin", signal: controller.signal });
     const type = (response.headers.get("content-type") ?? "").split(";", 1)[0].trim().toLowerCase();
     // Not keeping it: stop the transfer, the browser loads the signed URL itself.
-    if (!response.ok || !RASTER.test(type) || !response.body || Number(response.headers.get("content-length") ?? "0") > IMAGE_LIMIT) {
+    if (
+      !response.ok ||
+      !RASTER.test(type) ||
+      !response.body ||
+      Number(response.headers.get("content-length") ?? "0") > IMAGE_LIMIT
+    ) {
       controller.abort();
       return null;
     }
@@ -105,7 +119,10 @@ async function keepPicture(key: string, signed: string, owner: string | undefine
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > IMAGE_LIMIT) { controller.abort(); return null; }
+      if (size > IMAGE_LIMIT) {
+        controller.abort();
+        return null;
+      }
       chunks.push(value);
     }
     if (size === 0) return null;
@@ -136,7 +153,11 @@ export function revokeAssetHandles(ids: string[]) {
     epochs.set(key, epochOf(key) + 1);
     const handle = urls.get(key);
     if (!handle) continue;
-    try { URL.revokeObjectURL(handle.url); } catch { /* not every implementation revokes */ }
+    try {
+      URL.revokeObjectURL(handle.url);
+    } catch {
+      /* not every implementation revokes */
+    }
     urls.delete(key);
   }
 }
@@ -180,7 +201,11 @@ export async function assetSource(
 /** A fresh page, a sign-out (or a test) starts with no object URLs: the stored bytes stay, the handles do not. */
 export function resetAssetCopies() {
   for (const [key, handle] of urls) {
-    try { URL.revokeObjectURL(handle.url); } catch { /* not every implementation revokes */ }
+    try {
+      URL.revokeObjectURL(handle.url);
+    } catch {
+      /* not every implementation revokes */
+    }
     epochs.set(key, epochOf(key) + 1);
   }
   urls.clear();

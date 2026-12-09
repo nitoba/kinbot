@@ -17,12 +17,16 @@ export type SettleDeps = {
  * Turns auto-settle off for every owned thread that still has it on. A T3 without auto-settle sends
  * no `autoSettleDisabledAt` field, so its threads are left alone. Returns the threads switched.
  */
-export async function keepThreadsActive(owned: Iterable<string | null | undefined>, { threads, dispatch, log = console.error }: SettleDeps): Promise<string[]> {
+export async function keepThreadsActive(
+  owned: Iterable<string | null | undefined>,
+  { threads, dispatch, log = console.error }: SettleDeps,
+): Promise<string[]> {
   const ids = new Set([...owned].filter((id): id is string => typeof id === "string" && id.length > 0));
   if (!ids.size) return [];
   const switched: string[] = [];
   for (const thread of await threads()) {
-    if (!ids.has(thread.id) || thread.archivedAt || !("autoSettleDisabledAt" in thread) || thread.autoSettleDisabledAt) continue;
+    if (!ids.has(thread.id) || thread.archivedAt || !("autoSettleDisabledAt" in thread) || thread.autoSettleDisabledAt)
+      continue;
     try {
       await dispatch({ type: "thread.auto-settle.set", threadId: thread.id, enabled: false });
       switched.push(thread.id);
@@ -53,12 +57,17 @@ export type QuietThread = SettleThread & {
   lineage?: { rootThreadId?: string | null; parentThreadId?: string | null } | null;
 };
 /** Which threads are the Bots': their main, room and routine threads, everything in a Bot's own project, and what descends from a main thread. */
-export type BotOwnership = { threadIds: Iterable<string | null | undefined>; projectIds: Iterable<string | null | undefined>; rootIds: Iterable<string | null | undefined> };
+export type BotOwnership = {
+  threadIds: Iterable<string | null | undefined>;
+  projectIds: Iterable<string | null | undefined>;
+  rootIds: Iterable<string | null | undefined>;
+};
 
 /** A thread is quiet this long after its last change before it is settled, so a reply that just landed isn't settled under the user. */
 export const QUIET_MS = 2 * 60_000;
 const BUSY = new Set(["preparing", "queued", "starting", "running", "waiting"]);
-const set = (ids: Iterable<string | null | undefined>) => new Set([...ids].filter((id): id is string => typeof id === "string" && id.length > 0));
+const set = (ids: Iterable<string | null | undefined>) =>
+  new Set([...ids].filter((id): id is string => typeof id === "string" && id.length > 0));
 
 /**
  * Settings → Beta → "Settle Bot threads in T3 Code". Settles every quiet Bot thread T3 still lists as
@@ -67,17 +76,43 @@ const set = (ids: Iterable<string | null | undefined>) => new Set([...ids].filte
  * is busy, waiting on the user, pinned or snoozed, is left alone. A new message unsettles it as usual,
  * and the next sweep settles it again once it's quiet. Returns the threads settled.
  */
-export async function settleQuietThreads(owned: BotOwnership, { threads, dispatch, log = console.error, now = Date.now() }: Omit<SettleDeps, "threads"> & { threads: () => Promise<QuietThread[]>; now?: number }): Promise<string[]> {
-  const ids = set(owned.threadIds), projects = set(owned.projectIds), roots = set(owned.rootIds);
+export async function settleQuietThreads(
+  owned: BotOwnership,
+  {
+    threads,
+    dispatch,
+    log = console.error,
+    now = Date.now(),
+  }: Omit<SettleDeps, "threads"> & { threads: () => Promise<QuietThread[]>; now?: number },
+): Promise<string[]> {
+  const ids = set(owned.threadIds),
+    projects = set(owned.projectIds),
+    roots = set(owned.rootIds);
   if (!ids.size && !projects.size && !roots.size) return [];
   const later = (at: string | null | undefined, ms = 0) => !!at && Date.parse(at) + ms > now;
   const settled: string[] = [];
   for (const thread of await threads()) {
-    const mine = ids.has(thread.id) || projects.has(thread.projectId ?? "") || roots.has(thread.lineage?.rootThreadId ?? "") || roots.has(thread.lineage?.parentThreadId ?? "");
-    const isAlreadySettled = thread.settledOverride === "settled" || (thread.settledOverride !== "active" && Boolean(thread.settledAt));
+    const mine =
+      ids.has(thread.id) ||
+      projects.has(thread.projectId ?? "") ||
+      roots.has(thread.lineage?.rootThreadId ?? "") ||
+      roots.has(thread.lineage?.parentThreadId ?? "");
+    const isAlreadySettled =
+      thread.settledOverride === "settled" || (thread.settledOverride !== "active" && Boolean(thread.settledAt));
     if (!mine || thread.archivedAt || isAlreadySettled || thread.pinnedAt) continue;
-    if (thread.pendingRuntimeRequest || BUSY.has(thread.activityRunStatus ?? thread.status ?? "") || thread.pendingBackgroundTasks?.length) continue;
-    if (thread.waitingForMergeAt || thread.limitRecovery || later(thread.usageLimitResetAt) || later(thread.snoozedUntil)) continue;
+    if (
+      thread.pendingRuntimeRequest ||
+      BUSY.has(thread.activityRunStatus ?? thread.status ?? "") ||
+      thread.pendingBackgroundTasks?.length
+    )
+      continue;
+    if (
+      thread.waitingForMergeAt ||
+      thread.limitRecovery ||
+      later(thread.usageLimitResetAt) ||
+      later(thread.snoozedUntil)
+    )
+      continue;
     if (thread.pullRequests?.some((link) => link.watch)) continue;
     // Not updatedAt: visits and Kinbot's own auto-settle switch move it without anything happening.
     if (later(thread.latestRunCompletedAt, QUIET_MS) || later(thread.latestUserMessageAt, QUIET_MS)) continue;

@@ -1,5 +1,5 @@
 import { t } from "./i18n.ts";
-import { PRODUCT_NAME } from "../../../shared/brand.mts"; // fork
+import { PRODUCT_NAME } from "../../../shared/brand.mts";
 /**
  * The page's notifications. `web/src/sw.ts` builds the same options for a push but cannot import
  * this file: the worker is emitted as a classic script with no imports. Keep the two in sync; the
@@ -30,7 +30,8 @@ export function notificationContent(payload: NotificationPayload): NotificationC
     data: { url: typeof payload.url === "string" ? payload.url : "./" },
   };
   if (typeof payload.badge === "string" && payload.badge) options.badge = payload.badge;
-  if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp)) options.timestamp = payload.timestamp;
+  if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp))
+    options.timestamp = payload.timestamp;
   return { title: typeof payload.title === "string" && payload.title ? payload.title : PRODUCT_NAME, options };
 }
 
@@ -45,8 +46,13 @@ export function waitingThread(tag: string): string | null {
   return match ? match[1] : null;
 }
 
-/** `chat` (fork): the conversation is one of the bot's chats, so a completion has its own tag and opens that chat, the way the gateway's push does. */
-export function notificationTarget(slug: string, kind: "finished" | "waiting", threadId: string, chat = false): { tag: string; url: string } {
+/** `chat`: the conversation is one of the bot's chats, so a completion has its own tag and opens that chat, the way the gateway's push does. */
+export function notificationTarget(
+  slug: string,
+  kind: "finished" | "waiting",
+  threadId: string,
+  chat = false,
+): { tag: string; url: string } {
   const bot = encodeURIComponent(slug);
   const thread = `/?bot=${bot}&thread=${encodeURIComponent(threadId)}`;
   if (kind === "waiting") return { tag: waitingTag(slug, threadId), url: thread };
@@ -55,7 +61,9 @@ export function notificationTarget(slug: string, kind: "finished" | "waiting", t
 
 /** Android's status-bar badge: the Bot's white silhouette, or Kinbot's own for a photo (never Chrome's letter). */
 export function botBadge(bot: { slug: string; avatarImage?: string | null }): string {
-  return typeof bot.avatarImage === "string" && bot.avatarImage ? "/api/push/badge.png" : `/api/bots/${encodeURIComponent(bot.slug)}/badge.png`;
+  return typeof bot.avatarImage === "string" && bot.avatarImage
+    ? "/api/push/badge.png"
+    : `/api/bots/${encodeURIComponent(bot.slug)}/badge.png`;
 }
 
 /** The PWA icon badge counts only items that need the user (amber), never routine or unread noise. */
@@ -72,8 +80,15 @@ export type AppBadgeNavigator = Navigator & {
 };
 
 /** Show the count on the installed app's icon, or clear it when nothing needs the user. */
-export function syncAppBadge(count: number, target: AppBadgeNavigator | undefined = typeof navigator === "undefined" ? undefined : navigator as AppBadgeNavigator): void {
+export function syncAppBadge(
+  count: number,
+  target: AppBadgeNavigator | undefined = typeof navigator === "undefined"
+    ? undefined
+    : (navigator as AppBadgeNavigator),
+): void {
   if (!target) return;
   const work = count > 0 ? target.setAppBadge?.(Math.trunc(count)) : target.clearAppBadge?.();
-  work?.catch(() => { /* An unsupported or refused badge is not worth interrupting the page for. */ });
+  work?.catch(() => {
+    /* An unsupported or refused badge is not worth interrupting the page for. */
+  });
 }

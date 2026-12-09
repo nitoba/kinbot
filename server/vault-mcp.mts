@@ -13,19 +13,41 @@ import { CONTACT_FIELDS, repeatedValues, matchesSite, siteDomain, type Vault } f
 type ToolArgs = Record<string, any>;
 /** A JSON-RPC message from the wire, before validation. */
 type RpcMessage = any;
-export interface ToolResult { content: { type: "text"; text: string }[]; isError?: boolean }
-export interface RpcResponse { jsonrpc: "2.0"; id: unknown; result?: unknown; error?: { code: number; message: string } }
+export interface ToolResult {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+}
+export interface RpcResponse {
+  jsonrpc: "2.0";
+  id: unknown;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
 /** A server-browser tab of a Bot. */
-export interface BrowserTab { tabId: string; url: string; title?: string }
+export interface BrowserTab {
+  tabId: string;
+  url: string;
+  title?: string;
+}
 /** The parts of a Bot the tools use. */
-export interface BotRef { slug: string; workspaceRoot?: string }
+export interface BotRef {
+  slug: string;
+  workspaceRoot?: string;
+}
 /** The authenticated caller of the tool server: a Bot's own bearer, or the legacy shared bearer. */
-export interface McpAuth { botSlug: string | null; legacy: boolean }
+export interface McpAuth {
+  botSlug: string | null;
+  legacy: boolean;
+}
 /** More tools served alongside the Vault's (the Projects board and memory). */
 export interface ExtraTools {
   tools: ReadonlyArray<{ name: string }>;
   instructions?: string;
-  call(name: string, args: ToolArgs, context: { botFor: (threadId: unknown) => Promise<BotRef>; auth: McpAuth }): unknown;
+  call(
+    name: string,
+    args: ToolArgs,
+    context: { botFor: (threadId: unknown) => Promise<BotRef>; auth: McpAuth },
+  ): unknown;
 }
 export interface BotToolsDeps {
   vault: Vault;
@@ -43,7 +65,10 @@ const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 const SECRET_FILE_TTL_MS = 60 * 60 * 1000;
 const MAX_SECRET_BYTES = 16 * 1024;
 
-const threadIdProp = { type: "string", description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json)." };
+const threadIdProp = {
+  type: "string",
+  description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json).",
+};
 
 export const TOOLS = [
   {
@@ -51,7 +76,13 @@ export const TOOLS = [
     title: "List Vault items",
     description:
       "List the user's saved logins (id, title, website, username, hints; never passwords) and contact info (name, email, phone, address). Check this first whenever a site needs signing in or a form needs the user's details.",
-    inputSchema: { type: "object", properties: { type: { type: "string", enum: ["login", "contact"], description: "Only this kind of item." }, search: { type: "string", description: "Filter by site, title, username or name." } } },
+    inputSchema: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["login", "contact"], description: "Only this kind of item." },
+        search: { type: "string", description: "Filter by site, title, username or name." },
+      },
+    },
     annotations: { readOnlyHint: true },
   },
   {
@@ -61,14 +92,19 @@ export const TOOLS = [
       "Type a saved login's password into the focused field of your browser tab. First open the site's sign-in page and click into the password field with your browser tools. Only works when the tab is on the login's website or one of its subdomains. Returns only whether it was filled; you never see the password. Take a fresh snapshot afterwards.",
     inputSchema: {
       type: "object",
-      properties: { loginId: { type: "string", description: "The login's id from vault_list." }, threadId: threadIdProp, tabId: { type: "string", description: "Your browser tab id, if you have more than one open." } },
+      properties: {
+        loginId: { type: "string", description: "The login's id from vault_list." },
+        threadId: threadIdProp,
+        tabId: { type: "string", description: "Your browser tab id, if you have more than one open." },
+      },
       required: ["loginId", "threadId"],
     },
   },
   {
     name: "vault_fill_username",
     title: "Fill a Vault username",
-    description: "Type a saved login's username into the focused field of your browser tab (same rules as vault_fill_password). You can also type the username yourself; vault_list shows it.",
+    description:
+      "Type a saved login's username into the focused field of your browser tab (same rules as vault_fill_password). You can also type the username yourself; vault_list shows it.",
     inputSchema: {
       type: "object",
       properties: { loginId: { type: "string" }, threadId: threadIdProp, tabId: { type: "string" } },
@@ -79,16 +115,23 @@ export const TOOLS = [
     name: "vault_save_login",
     title: "Save a login to the Vault",
     description:
-      "Save a password, API token or key the user gave you to the Vault, so every Bot can use it later. First ask for the secret with T3's request_secret tool, delivery \"file\" (it shows the user a secure card); then pass the file it returns here, without reading it. The file is moved into the Vault and deleted. A login with the same site and username is updated. Returns {saved:true, loginId}.",
+      'Save a password, API token or key the user gave you to the Vault, so every Bot can use it later. First ask for the secret with T3\'s request_secret tool, delivery "file" (it shows the user a secure card); then pass the file it returns here, without reading it. The file is moved into the Vault and deleted. A login with the same site and username is updated. Returns {saved:true, loginId}.',
     inputSchema: {
       type: "object",
       properties: {
         website: { type: "string", description: "The site or service address, e.g. https://github.com" },
         secretFile: { type: "string", description: "The file request_secret returned." },
-        username: { type: "string", description: "The username or email, if the site has one (ask in chat; it isn't secret)." },
-        title: { type: "string", description: "A short name, e.g. \"Home Assistant token\". Defaults to the site." },
-        hints: { type: "string", description: "When to use it, e.g. \"Long-lived access token for the REST API\"." },
-        apiToken: { type: "boolean", description: "true for an API token or key you need to read to call an API (vault_secret_file). Leave false for website passwords: those are only ever filled into pages." },
+        username: {
+          type: "string",
+          description: "The username or email, if the site has one (ask in chat; it isn't secret).",
+        },
+        title: { type: "string", description: 'A short name, e.g. "Home Assistant token". Defaults to the site.' },
+        hints: { type: "string", description: 'When to use it, e.g. "Long-lived access token for the REST API".' },
+        apiToken: {
+          type: "boolean",
+          description:
+            "true for an API token or key you need to read to call an API (vault_secret_file). Leave false for website passwords: those are only ever filled into pages.",
+        },
         threadId: threadIdProp,
       },
       required: ["website", "secretFile", "threadId"],
@@ -98,26 +141,40 @@ export const TOOLS = [
     name: "vault_secret_file",
     title: "Use a Vault API token",
     description:
-      "Write a saved API token or key (a login saved with apiToken) to a private file for an API call, e.g. TOKEN=\"$(cat <file>)\" curl -H \"Authorization: Bearer $TOKEN\" …. Never print it. The file is deleted after an hour; call again whenever you need it. Website passwords can't be read; fill them with vault_fill_password.",
+      'Write a saved API token or key (a login saved with apiToken) to a private file for an API call, e.g. TOKEN="$(cat <file>)" curl -H "Authorization: Bearer $TOKEN" …. Never print it. The file is deleted after an hour; call again whenever you need it. Website passwords can\'t be read; fill them with vault_fill_password.',
     inputSchema: {
       type: "object",
-      properties: { loginId: { type: "string", description: "The login's id from vault_list." }, threadId: threadIdProp },
+      properties: {
+        loginId: { type: "string", description: "The login's id from vault_list." },
+        threadId: threadIdProp,
+      },
       required: ["loginId", "threadId"],
     },
   },
   {
     name: "vault_save_contact",
     title: "Save contact info to the Vault",
-    description: "Save the user's contact info (name, email, phone, address) to the Vault after they give it to you in chat, so every Bot can use it for forms. Check vault_list first so you don't save a duplicate.",
+    description:
+      "Save the user's contact info (name, email, phone, address) to the Vault after they give it to you in chat, so every Bot can use it for forms. Check vault_list first so you don't save a duplicate.",
     inputSchema: {
       type: "object",
       properties: {
-        label: { type: "string", description: "e.g. \"Home\" or \"Work\"" },
+        label: { type: "string", description: 'e.g. "Home" or "Work"' },
         name: { type: "string" },
         email: { type: "string" },
-        emails: { type: "array", maxItems: 20, items: { type: "string" }, description: "Saved email addresses, primary first." },
+        emails: {
+          type: "array",
+          maxItems: 20,
+          items: { type: "string" },
+          description: "Saved email addresses, primary first.",
+        },
         phone: { type: "string" },
-        phones: { type: "array", maxItems: 20, items: { type: "string" }, description: "Saved phone numbers, primary first." },
+        phones: {
+          type: "array",
+          maxItems: 20,
+          items: { type: "string" },
+          description: "Saved phone numbers, primary first.",
+        },
         street: { type: "string" },
         apt: { type: "string" },
         city: { type: "string" },
@@ -153,9 +210,24 @@ function toolJson(value: unknown): ToolResult {
  * `extra` adds more tools to the same server (the Projects board): { tools, call(name, args, { botFor }) },
  * or a function returning that or null, asked on every request, so a switched-off feature's tools are neither listed nor callable.
  */
-export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, secretsDir, tokenDir, log = () => {}, secretFileTtlMs = SECRET_FILE_TTL_MS, extra: extraTools = null }: BotToolsDeps) {
+export function createBotTools({
+  vault,
+  findBotByThread,
+  listTabs,
+  typeIntoTab,
+  secretsDir,
+  tokenDir,
+  log = () => {},
+  secretFileTtlMs = SECRET_FILE_TTL_MS,
+  extra: extraTools = null,
+}: BotToolsDeps) {
   // Files from an earlier run have no timer left to delete them.
-  const ready = tokenDir ? fs.rm(tokenDir, { recursive: true, force: true }).then(() => fs.mkdir(tokenDir, { recursive: true, mode: 0o700 })).catch(() => {}) : Promise.resolve();
+  const ready = tokenDir
+    ? fs
+        .rm(tokenDir, { recursive: true, force: true })
+        .then(() => fs.mkdir(tokenDir, { recursive: true, mode: 0o700 }))
+        .catch(() => {})
+    : Promise.resolve();
 
   /** The value of a file T3 wrote for request_secret; anything outside secretsDir is refused. */
   async function readT3Secret(file: unknown) {
@@ -164,7 +236,9 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
     try {
       [real, root] = await Promise.all([fs.realpath(String(file ?? "")), fs.realpath(secretsDir)]);
     } catch {
-      throw new Error("That secret file doesn't exist. It may have expired (T3 deletes them after 24 hours); ask the user again with request_secret, delivery \"file\".");
+      throw new Error(
+        'That secret file doesn\'t exist. It may have expired (T3 deletes them after 24 hours); ask the user again with request_secret, delivery "file".',
+      );
     }
     if (path.dirname(real) !== root) throw new Error("secretFile must be the file request_secret returned.");
     const st = await fs.stat(real);
@@ -175,10 +249,15 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
   }
 
   async function botFor(threadId: unknown, auth: McpAuth = { botSlug: null, legacy: true }): Promise<BotRef> {
-    if (typeof threadId !== "string" || !threadId) throw new Error("threadId is required: pass your main thread id from AGENTS.md.");
+    if (typeof threadId !== "string" || !threadId)
+      throw new Error("threadId is required: pass your main thread id from AGENTS.md.");
     const bot = await findBotByThread(threadId);
-    if (!bot) throw new Error("That threadId isn't a Bot's main conversation. Pass your main thread id from AGENTS.md (or mainThreadId in .bot/bot.json).");
-    if (auth.botSlug && bot.slug !== auth.botSlug) throw new Error("That threadId belongs to another Bot. Use your own main thread id from AGENTS.md.");
+    if (!bot)
+      throw new Error(
+        "That threadId isn't a Bot's main conversation. Pass your main thread id from AGENTS.md (or mainThreadId in .bot/bot.json).",
+      );
+    if (auth.botSlug && bot.slug !== auth.botSlug)
+      throw new Error("That threadId belongs to another Bot. Use your own main thread id from AGENTS.md.");
     return bot;
   }
 
@@ -190,24 +269,33 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
     if (!value) return toolError(`That login has no saved ${field}.`);
     const websites = repeatedValues(login, "website");
     const domain = websites.map(siteDomain).filter(Boolean).join(", ");
-    if (!domain) return toolError("That login has no website saved, so it can't be filled anywhere. Ask the user to add the website in Settings › Vault.");
+    if (!domain)
+      return toolError(
+        "That login has no website saved, so it can't be filled anywhere. Ask the user to add the website in Settings › Vault.",
+      );
 
     const tabs = await listTabs(args.threadId);
     let tab;
     if (args.tabId) {
       tab = tabs.find((t) => t.tabId === args.tabId);
-      if (!tab) return toolError("That tab isn't open in your browser. Open the sign-in page with your browser tools first.");
+      if (!tab)
+        return toolError("That tab isn't open in your browser. Open the sign-in page with your browser tools first.");
     } else if (tabs.length === 1) {
       tab = tabs[0];
     } else if (tabs.length === 0) {
       return toolError("You have no browser tab open. Open the site's sign-in page with your browser tools first.");
     } else {
-      const onSite = tabs.filter((t) => websites.some(site => matchesSite(t.url, site)));
-      if (onSite.length !== 1) return toolError(`You have several tabs open; pass tabId. Tabs: ${tabs.map((t) => `${t.tabId} (${hostOf(t.url)})`).join(", ")}`);
+      const onSite = tabs.filter((t) => websites.some((site) => matchesSite(t.url, site)));
+      if (onSite.length !== 1)
+        return toolError(
+          `You have several tabs open; pass tabId. Tabs: ${tabs.map((t) => `${t.tabId} (${hostOf(t.url)})`).join(", ")}`,
+        );
       tab = onSite[0];
     }
-    if (!websites.some(site => matchesSite(tab.url, site))) {
-      log(`vault: refused ${field} fill for login ${login.id} on ${hostOf(tab.url)} (saved for ${domain}), bot ${bot.slug}`);
+    if (!websites.some((site) => matchesSite(tab.url, site))) {
+      log(
+        `vault: refused ${field} fill for login ${login.id} on ${hostOf(tab.url)} (saved for ${domain}), bot ${bot.slug}`,
+      );
       return toolError(
         `Refused: your tab is on ${hostOf(tab.url) || "an unknown page"}, but this login is saved for ${domain} (and its subdomains). ` +
           `A lookalike site could take the password. If this really is the same service, ask the user (question tool) to confirm and add this site to the login in Settings › Vault, or to sign in themselves with Take over.`,
@@ -215,24 +303,56 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
     }
     await typeIntoTab({ threadId: args.threadId, tabId: tab.tabId, text: value });
     log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`);
-    return toolJson({ filled: true, field, site: siteDomain(websites.find(site => matchesSite(tab.url, site))), tabId: tab.tabId });
+    return toolJson({
+      filled: true,
+      field,
+      site: siteDomain(websites.find((site) => matchesSite(tab.url, site))),
+      tabId: tab.tabId,
+    });
   }
 
-  async function callTool(name: string, args: ToolArgs = {}, auth: McpAuth = { botSlug: null, legacy: true }): Promise<ToolResult> {
+  async function callTool(
+    name: string,
+    args: ToolArgs = {},
+    auth: McpAuth = { botSlug: null, legacy: true },
+  ): Promise<ToolResult> {
     try {
       switch (name) {
         case "vault_list": {
           const all = await vault.list();
-          const q = String(args.search ?? "").trim().toLowerCase();
+          const q = String(args.search ?? "")
+            .trim()
+            .toLowerCase();
           const items = all
             .filter((i) => !args.type || i.type === args.type)
             .filter((i) => !q || JSON.stringify(i).toLowerCase().includes(q))
             .map((i) =>
               i.type === "login"
-                ? { id: i.id, type: "login", title: i.title, website: i.website, websites: repeatedValues(i, "website"), fillsOn: repeatedValues(i, "website").map(siteDomain).filter(Boolean).map(domain => `${domain} and its subdomains`).join(", ") || null, username: i.username ?? "", hasPassword: i.hasPassword, apiToken: i.botCanRead === true, hints: i.hints ?? "" }
+                ? {
+                    id: i.id,
+                    type: "login",
+                    title: i.title,
+                    website: i.website,
+                    websites: repeatedValues(i, "website"),
+                    fillsOn:
+                      repeatedValues(i, "website")
+                        .map(siteDomain)
+                        .filter(Boolean)
+                        .map((domain) => `${domain} and its subdomains`)
+                        .join(", ") || null,
+                    username: i.username ?? "",
+                    hasPassword: i.hasPassword,
+                    apiToken: i.botCanRead === true,
+                    hints: i.hints ?? "",
+                  }
                 : (({ createdAt: _c, updatedAt: _u, ...c }) => c)(i),
             );
-          return toolJson({ items, note: items.length ? "Passwords are never shown. Fill them with vault_fill_password; read API tokens with vault_secret_file." : "Nothing saved. Ask the user with request_secret (delivery \"file\"), then vault_save_login." });
+          return toolJson({
+            items,
+            note: items.length
+              ? "Passwords are never shown. Fill them with vault_fill_password; read API tokens with vault_secret_file."
+              : 'Nothing saved. Ask the user with request_secret (delivery "file"), then vault_save_login.',
+          });
         }
         case "vault_fill_password":
           return await fill(args, "password", auth);
@@ -243,19 +363,43 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
           const website = String(args.website ?? "").trim();
           if (!siteDomain(website)) return toolError("website must be a site address like https://example.com");
           const secret = await readT3Secret(args.secretFile);
-          const input: { website: string; username: string; password: string; botCanRead: boolean; title?: string; hints?: string } = { website, username: String(args.username ?? "").trim(), password: secret.value, botCanRead: args.apiToken === true };
+          const input: {
+            website: string;
+            username: string;
+            password: string;
+            botCanRead: boolean;
+            title?: string;
+            hints?: string;
+          } = {
+            website,
+            username: String(args.username ?? "").trim(),
+            password: secret.value,
+            botCanRead: args.apiToken === true,
+          };
           if (args.title) input.title = String(args.title);
           if (args.hints) input.hints = String(args.hints);
           const { item, updated } = await vault.saveLogin(input);
           await fs.rm(secret.path, { force: true }).catch(() => {});
-          log(`vault: ${updated ? "updated" : "saved"} login ${item.id} for ${item.domain}${item.botCanRead ? " (api token)" : ""}, bot ${bot.slug}`);
-          return toolJson({ saved: true, updated, loginId: item.id, site: item.domain, title: item.title, apiToken: item.botCanRead === true });
+          log(
+            `vault: ${updated ? "updated" : "saved"} login ${item.id} for ${item.domain}${item.botCanRead ? " (api token)" : ""}, bot ${bot.slug}`,
+          );
+          return toolJson({
+            saved: true,
+            updated,
+            loginId: item.id,
+            site: item.domain,
+            title: item.title,
+            apiToken: item.botCanRead === true,
+          });
         }
         case "vault_secret_file": {
           const bot = await botFor(args.threadId, auth);
           const login = typeof args.loginId === "string" ? await vault.get(args.loginId, { reveal: true }) : null;
           if (!login || login.type !== "login") return toolError("No login with that id. Check vault_list.");
-          if (login.botCanRead !== true) return toolError("That's a website password, which Bots never read. Fill it into the sign-in page with vault_fill_password. If it's really an API token, ask the user to turn on \"Bots can read this\" for it in Settings › Vault.");
+          if (login.botCanRead !== true)
+            return toolError(
+              "That's a website password, which Bots never read. Fill it into the sign-in page with vault_fill_password. If it's really an API token, ask the user to turn on \"Bots can read this\" for it in Settings › Vault.",
+            );
           if (!login.password) return toolError("That login has no saved token.");
           if (!tokenDir) return toolError("Reading tokens isn't set up on this server.");
           await ready;
@@ -263,12 +407,30 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
           await fs.writeFile(file, login.password, { mode: 0o600, flag: "wx" });
           setTimeout(() => fs.rm(file, { force: true }).catch(() => {}), secretFileTtlMs).unref?.();
           log(`vault: wrote token file for login ${login.id}, bot ${bot.slug}`);
-          return toolJson({ file, site: siteDomain(login.website), expiresInMinutes: Math.round(secretFileTtlMs / 60000) });
+          return toolJson({
+            file,
+            site: siteDomain(login.website),
+            expiresInMinutes: Math.round(secretFileTtlMs / 60000),
+          });
         }
         case "vault_save_contact": {
           const bot = await botFor(args.threadId, auth);
-          const fields = Object.fromEntries(CONTACT_FIELDS.filter((f) => f !== "title" && ((typeof args[f] === "string" && args[f].trim()) || ((f === "emails" || f === "phones") && f in args))).map((f) => [f, args[f]]));
-          if (!fields.name && !fields.email && !fields.phone && !fields.emails?.length && !fields.phones?.length && !fields.street) return toolError("Give at least a name, email, phone or street.");
+          const fields = Object.fromEntries(
+            CONTACT_FIELDS.filter(
+              (f) =>
+                f !== "title" &&
+                ((typeof args[f] === "string" && args[f].trim()) || ((f === "emails" || f === "phones") && f in args)),
+            ).map((f) => [f, args[f]]),
+          );
+          if (
+            !fields.name &&
+            !fields.email &&
+            !fields.phone &&
+            !fields.emails?.length &&
+            !fields.phones?.length &&
+            !fields.street
+          )
+            return toolError("Give at least a name, email, phone or street.");
           const item = await vault.create({ ...fields, type: "contact" });
           log(`vault: saved contact ${item.id}, bot ${bot.slug}`);
           return toolJson({ saved: true, contactId: item.id, title: item.title });
@@ -283,12 +445,16 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
   }
 
   /** One JSON-RPC message → response object, or null for notifications. */
-  async function handleRpc(msg: RpcMessage, auth: McpAuth = { botSlug: null, legacy: true }): Promise<RpcResponse | null> {
+  async function handleRpc(
+    msg: RpcMessage,
+    auth: McpAuth = { botSlug: null, legacy: true },
+  ): Promise<RpcResponse | null> {
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
       return { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32600, message: "Invalid request" } };
     }
     const isNotification = !("id" in msg);
-    const reply = (result: unknown): RpcResponse | null => (isNotification ? null : { jsonrpc: "2.0", id: msg.id, result });
+    const reply = (result: unknown): RpcResponse | null =>
+      isNotification ? null : { jsonrpc: "2.0", id: msg.id, result };
     const extra = typeof extraTools === "function" ? await extraTools() : extraTools;
     switch (msg.method) {
       case "initialize": {
@@ -297,7 +463,9 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
           protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
           capabilities: { tools: { listChanged: false } },
           serverInfo: { name: "bot", title: "Bot", version: "0.1.0" },
-          instructions: "The user's Vault: saved logins, API tokens and contact info. You never see website passwords; fill them into your browser tab with vault_fill_password. To save a new one, ask with T3's request_secret (delivery \"file\"), then vault_save_login." + (extra?.instructions ? ` ${extra.instructions}` : ""),
+          instructions:
+            "The user's Vault: saved logins, API tokens and contact info. You never see website passwords; fill them into your browser tab with vault_fill_password. To save a new one, ask with T3's request_secret (delivery \"file\"), then vault_save_login." +
+            (extra?.instructions ? ` ${extra.instructions}` : ""),
         });
       }
       case "ping":
@@ -307,9 +475,14 @@ export function createBotTools({ vault, findBotByThread, listTabs, typeIntoTab, 
       case "tools/call": {
         const name = msg.params?.name;
         if (extra?.tools.some((t) => t.name === name)) {
-          return reply(await extra.call(name, msg.params?.arguments ?? {}, { botFor: (threadId) => botFor(threadId, auth), auth }));
+          return reply(
+            await extra.call(name, msg.params?.arguments ?? {}, { botFor: (threadId) => botFor(threadId, auth), auth }),
+          );
         }
-        if (!TOOLS.some((t) => t.name === name)) return isNotification ? null : { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown tool: ${name}` } };
+        if (!TOOLS.some((t) => t.name === name))
+          return isNotification
+            ? null
+            : { jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `Unknown tool: ${name}` } };
         return reply(await callTool(name, msg.params?.arguments ?? {}, auth));
       }
       default:
@@ -347,19 +520,34 @@ export function bearerMatches(header: unknown, expected: string | null | undefin
 export async function handleMcpHttp(
   req: IncomingMessage,
   res: ServerResponse,
-  { tools, resolveAuth, readBody, retired }: { tools: Pick<BotTools, "handleRpc">; resolveAuth: (token: string) => Promise<McpAuth | null>; readBody: (req: IncomingMessage, limit: number) => Promise<unknown>; /** the sentence for a key Kinbot replaced, else null. */ retired?: (token: string) => string | null },
+  {
+    tools,
+    resolveAuth,
+    readBody,
+    retired,
+  }: {
+    tools: Pick<BotTools, "handleRpc">;
+    resolveAuth: (token: string) => Promise<McpAuth | null>;
+    readBody: (req: IncomingMessage, limit: number) => Promise<unknown>;
+    /** the sentence for a key Kinbot replaced, else null. */ retired?: (token: string) => string | null;
+  },
 ) {
   const sendJson = (status: number, body: unknown, headers: Record<string, string> = {}) => {
     res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
     res.end(body === undefined ? "" : JSON.stringify(body));
   };
-  const viaTunnel = req.headers["cf-ray"] || req.headers["cf-connecting-ip"] || req.headers["x-forwarded-for"] || req.headers["cf-access-jwt-assertion"];
+  const viaTunnel =
+    req.headers["cf-ray"] ||
+    req.headers["cf-connecting-ip"] ||
+    req.headers["x-forwarded-for"] ||
+    req.headers["cf-access-jwt-assertion"];
   const remote = req.socket.remoteAddress ?? "";
   const local = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1";
   if (viaTunnel || !local) return sendJson(403, { error: "The Bot tool server only accepts local requests." });
   const raw = /^Bearer\s+(.+)$/iu.exec(String(req.headers.authorization ?? ""))?.[1]?.trim();
   const auth = raw ? await resolveAuth(raw).catch(() => null) : null;
-  if (!auth) return sendJson(401, { error: (raw && retired?.(raw)) || "unauthorized" }, { "www-authenticate": "Bearer" }); // a replaced key says so
+  if (!auth)
+    return sendJson(401, { error: (raw && retired?.(raw)) || "unauthorized" }, { "www-authenticate": "Bearer" }); // a replaced key says so
   if (req.method !== "POST") return sendJson(405, { error: "Method not allowed" }, { allow: "POST" });
 
   let body: RpcMessage;
@@ -369,7 +557,9 @@ export async function handleMcpHttp(
     return sendJson(400, { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
   }
   const batch = Array.isArray(body);
-  const responses = (await Promise.all((batch ? body : [body]).map((m: RpcMessage) => tools.handleRpc(m, auth)))).filter(Boolean);
+  const responses = (
+    await Promise.all((batch ? body : [body]).map((m: RpcMessage) => tools.handleRpc(m, auth)))
+  ).filter(Boolean);
   if (responses.length === 0) return sendJson(202, undefined);
   if (res.destroyed) return;
   return sendJson(200, batch ? responses : responses[0]);

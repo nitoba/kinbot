@@ -3,7 +3,17 @@ import { ChevronDown, ChevronRight, FolderGit2, Laptop, Pencil, Server } from "l
 import { Avatar } from "./Avatar";
 import { AvatarEditorDialog, AvatarPicker, type AvatarDraft } from "./AvatarEditor";
 import { Modal, Pill, Spinner } from "./ui";
-import { createBot, defaultModel, deleteBot, ensureBotSection, openDialog, releaseBot, toast, updateBot, useApp } from "../store";
+import {
+  createBot,
+  defaultModel,
+  deleteBot,
+  ensureBotSection,
+  openDialog,
+  releaseBot,
+  toast,
+  updateBot,
+  useApp,
+} from "../store";
 import { DEFAULT_AVATAR } from "../lib/character";
 import { sharedObjects } from "../lib/objectAvatars";
 import type { Bot, Machine } from "../lib/types";
@@ -12,8 +22,8 @@ import { composeBotInstructions, BOT_INSTRUCTIONS_MAX } from "../lib/botInstruct
 import { BOT_TEMPLATES, parseBotBundle, type BotTemplate } from "../lib/botTemplates";
 import { BotImportPreview } from "./BotArchive";
 import { availableSections } from "../lib/sections";
-import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
-import { FileButton } from "./fork/FileButton"; // fork: the app's file button, not the browser's file field
+import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
+import { FileButton } from "./kinbot/FileButton"; // The app's file button, not the browser's file field
 
 export { AvatarPicker } from "./AvatarEditor";
 
@@ -21,7 +31,9 @@ const SECTION_PREFIX = "section:";
 
 /** Other machines that can host a Bot: online and paired directly (a session there, not only T3's link). */
 export function botHostMachines(machines: Machine[] | null | undefined): Machine[] {
-  return (machines ?? []).filter((machine) => !machine.local && machine.route === "direct" && machine.status === "online");
+  return (machines ?? []).filter(
+    (machine) => !machine.local && machine.route === "direct" && machine.status === "online",
+  );
 }
 
 export function NewBotDialog() {
@@ -35,7 +47,11 @@ export function NewBotDialog() {
   const [hostChoice, setHostChoice] = useState("");
   // A machine that went offline or was unpaired since it was picked falls back to this one.
   const host = hosts.find((machine) => machine.environmentId === hostChoice) ?? null;
-  const moreSummary = host ? `On ${host.label} · section, role, instructions, look` : hosts.length ? "Machine, section, role, instructions, look" : "Section, role, instructions, look";
+  const moreSummary = host
+    ? `On ${host.label} · section, role, instructions, look`
+    : hosts.length
+      ? "Machine, section, role, instructions, look"
+      : "Section, role, instructions, look";
   const first = Object.keys(bots).length === 0;
   const [name, setName] = useState(first ? "Kinbot" : "");
   const [sectionChoice, setSectionChoice] = useState("");
@@ -85,9 +101,17 @@ export function NewBotDialog() {
     if (!canCreate) return;
     setBusy(true);
     try {
-      const section = newSection ? await ensureBotSection(sectionName) : sectionChoice.slice(SECTION_PREFIX.length) || null;
+      const section = newSection
+        ? await ensureBotSection(sectionName)
+        : sectionChoice.slice(SECTION_PREFIX.length) || null;
       await createBot({
-        name: name.trim(), label: label.trim(), section, instructions, ...avatar, model: defaultModel(), primary: first,
+        name: name.trim(),
+        label: label.trim(),
+        section,
+        instructions,
+        ...avatar,
+        model: defaultModel(),
+        primary: first,
         ...(host ? { environmentId: host.environmentId } : {}),
       });
       if (first) await updateBot(Object.values(useApp.getState().bots)[0].slug, { pinned: true });
@@ -101,9 +125,26 @@ export function NewBotDialog() {
   return (
     <Modal onClose={close} title="Create New Bot" className="new-bot-sheet w-[440px]">
       <div className="dialog-body">
-        <div className="px-5 pt-3"><button type="button" className="min-h-11 rounded-xl border border-line px-4 text-[13px]" onClick={() => setImporting(true)}>Import Bot…</button><span className="ml-2 text-[12px] text-muted">From a ZIP archive</span></div>
+        <div className="px-5 pt-3">
+          <button
+            type="button"
+            className="min-h-11 rounded-xl border border-line px-4 text-[13px]"
+            onClick={() => setImporting(true)}
+          >
+            Import Bot…
+          </button>
+          <span className="ml-2 text-[12px] text-muted">From a ZIP archive</span>
+        </div>
         <div className="new-bot-preview flex flex-col items-center px-5 pt-5">
-          <button type="button" aria-label="Edit Bot avatar" onClick={() => setPicker(true)}><Avatar {...avatar} picture={avatar.avatarImage} definition={avatar.avatarDefinition} size={184} state="idle" /></button>
+          <button type="button" aria-label="Edit Bot avatar" onClick={() => setPicker(true)}>
+            <Avatar
+              {...avatar}
+              picture={avatar.avatarImage}
+              definition={avatar.avatarDefinition}
+              size={184}
+              state="idle"
+            />
+          </button>
           <input
             aria-label="Name your Bot"
             value={name}
@@ -122,67 +163,200 @@ export function NewBotDialog() {
           />
         </div>
         <div className="new-bot-more mx-5 mt-2">
-          <button type="button" aria-expanded={more} aria-controls="new-bot-more-panel" onClick={() => setMore(!more)} className="new-bot-more-toggle flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-[13.5px] text-muted hover:bg-hover hover:text-fg">
-            <ChevronRight size={14} aria-hidden="true" className={more ? "shrink-0 rotate-90 transition-transform" : "shrink-0 transition-transform"} /> <span className="shrink-0 whitespace-nowrap">More options</span>
+          <button
+            type="button"
+            aria-expanded={more}
+            aria-controls="new-bot-more-panel"
+            onClick={() => setMore(!more)}
+            className="new-bot-more-toggle flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-[13.5px] text-muted hover:bg-hover hover:text-fg"
+          >
+            <ChevronRight
+              size={14}
+              aria-hidden="true"
+              className={more ? "shrink-0 rotate-90 transition-transform" : "shrink-0 transition-transform"}
+            />{" "}
+            <span className="shrink-0 whitespace-nowrap">More options</span>
             <span className="ml-auto min-w-0 truncate text-[12px] font-normal text-faint">{moreSummary}</span>
           </button>
-          {more && <div id="new-bot-more-panel" className="new-bot-more-panel space-y-3 px-1 pt-2 pb-1">
-            {hosts.length > 0 && <span className="relative block w-full">
-              {/* fork: the app's list, not the browser's <select> */}
-              <ListSelect aria-label="Host machine" value={host?.environmentId ?? ""} disabled={busy} onChange={setHostChoice} className="new-bot-host h-9 w-full rounded-xl border border-line px-9 text-[14px]"
-                options={[{ value: "", label: "This machine" }, ...hosts.map((machine) => ({ value: machine.environmentId, label: machine.label }))]} />
-              {host?.laptop ? <Laptop size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" /> : <Server size={15} aria-hidden="true" className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted" />}
-              <ChevronDown size={16} aria-hidden="true" className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted" />
-            </span>}
-            <span className="relative block w-full">
-              {/* fork: the app's list, not the browser's <select> */}
-              <ListSelect aria-label="Section" centered value={sectionChoice} disabled={busy} onChange={setSectionChoice} className="new-bot-section h-9 w-full rounded-xl border border-line px-9 text-[14px]"
-                options={[{ value: "", label: "Unassigned" }, ...(sections ?? []).map((section) => ({ value: SECTION_PREFIX + section, label: section })), { value: "new", label: "New section…" }]} />
-            </span>
-            {newSection && <input
-              aria-label="Section name"
-              placeholder="Section name"
-              value={sectionName}
-              disabled={busy}
-              onChange={(e) => setSectionName(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && create()}
-              className="h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
-            />}
-            <div className="new-bot-templates flex w-full flex-wrap items-center gap-1.5" aria-label="Start from a role" role="group">
-              {BOT_TEMPLATES.map((tpl) => (
-                <button key={tpl.id} type="button" onClick={() => applyTemplate(tpl)} disabled={busy} className="rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">
-                  {tpl.name}
-                </button>
-              ))}
-              {/* fork: a button that opens the picker, reachable with the keyboard */}
-              <FileButton inputLabel="Import a JSON template" accept=".json,.kinbot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
+          {more && (
+            <div id="new-bot-more-panel" className="new-bot-more-panel space-y-3 px-1 pt-2 pb-1">
+              {hosts.length > 0 && (
+                <span className="relative block w-full">
+                  {/* The app's list, not the browser's <select> */}
+                  <ListSelect
+                    aria-label="Host machine"
+                    value={host?.environmentId ?? ""}
+                    disabled={busy}
+                    onChange={setHostChoice}
+                    className="new-bot-host h-9 w-full rounded-xl border border-line px-9 text-[14px]"
+                    options={[
+                      { value: "", label: "This machine" },
+                      ...hosts.map((machine) => ({ value: machine.environmentId, label: machine.label })),
+                    ]}
+                  />
+                  {host?.laptop ? (
+                    <Laptop
+                      size={15}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+                    />
+                  ) : (
+                    <Server
+                      size={15}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
+                    />
+                  )}
+                  <ChevronDown
+                    size={16}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted"
+                  />
+                </span>
+              )}
+              <span className="relative block w-full">
+                {/* The app's list, not the browser's <select> */}
+                <ListSelect
+                  aria-label="Section"
+                  centered
+                  value={sectionChoice}
+                  disabled={busy}
+                  onChange={setSectionChoice}
+                  className="new-bot-section h-9 w-full rounded-xl border border-line px-9 text-[14px]"
+                  options={[
+                    { value: "", label: "Unassigned" },
+                    ...(sections ?? []).map((section) => ({ value: SECTION_PREFIX + section, label: section })),
+                    { value: "new", label: "New section…" },
+                  ]}
+                />
+              </span>
+              {newSection && (
+                <input
+                  aria-label="Section name"
+                  placeholder="Section name"
+                  value={sectionName}
+                  disabled={busy}
+                  onChange={(e) => setSectionName(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && create()}
+                  className="h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                />
+              )}
+              <div
+                className="new-bot-templates flex w-full flex-wrap items-center gap-1.5"
+                aria-label="Start from a role"
+                role="group"
+              >
+                {BOT_TEMPLATES.map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => applyTemplate(tpl)}
+                    disabled={busy}
+                    className="rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
+                  >
+                    {tpl.name}
+                  </button>
+                ))}
+                {/* a button that opens the picker, reachable with the keyboard */}
+                <FileButton
+                  inputLabel="Import a JSON template"
+                  accept=".json,.kinbot.json"
+                  onFiles={([file]) => void importBundle(file)}
+                  className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
+                >
+                  Import…
+                </FileButton>
+              </div>
+              <label className="block text-[12.5px] text-muted">
+                What should it do?
+                <textarea
+                  value={does}
+                  maxLength={BOT_INSTRUCTIONS_MAX}
+                  onChange={(e) => setDoes(e.target.value)}
+                  rows={2}
+                  placeholder="Review code changes and tell me what blocks a merge."
+                  className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                />
+              </label>
+              <label className="block text-[12.5px] text-muted">
+                What should it not do?
+                <textarea
+                  value={doesNot}
+                  maxLength={BOT_INSTRUCTIONS_MAX}
+                  onChange={(e) => setDoesNot(e.target.value)}
+                  rows={2}
+                  placeholder="Don't touch the billing settings."
+                  className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                />
+              </label>
+              <label className="block text-[12.5px] text-muted">
+                How should it talk to you?
+                <input
+                  value={style}
+                  maxLength={BOT_INSTRUCTIONS_MAX}
+                  onChange={(e) => setStyle(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && create()}
+                  placeholder="Spanish, direct, technical."
+                  className="mt-1 h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                />
+              </label>
+              {instructions.length > BOT_INSTRUCTIONS_MAX * 0.9 && (
+                <p className={tooLong ? "text-right text-[11.5px] text-danger" : "text-right text-[11.5px] text-muted"}>
+                  {instructions.length.toLocaleString()} / {BOT_INSTRUCTIONS_MAX.toLocaleString()}
+                </p>
+              )}
+              <AvatarPicker
+                shape={avatar.shape}
+                color={avatar.color}
+                disabled={busy}
+                onChange={(shape, color) =>
+                  setAvatar({
+                    ...avatar,
+                    shape,
+                    color,
+                    avatarImage: null,
+                    avatarDefinition: shape === avatar.shape ? avatar.avatarDefinition : null,
+                  })
+                }
+              />
             </div>
-            <label className="block text-[12.5px] text-muted">What should it do?
-              <textarea value={does} maxLength={BOT_INSTRUCTIONS_MAX} onChange={(e) => setDoes(e.target.value)} rows={2} placeholder="Review code changes and tell me what blocks a merge." className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />
-            </label>
-            <label className="block text-[12.5px] text-muted">What should it not do?
-              <textarea value={doesNot} maxLength={BOT_INSTRUCTIONS_MAX} onChange={(e) => setDoesNot(e.target.value)} rows={2} placeholder="Don't touch the billing settings." className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />
-            </label>
-            <label className="block text-[12.5px] text-muted">How should it talk to you?
-              <input value={style} maxLength={BOT_INSTRUCTIONS_MAX} onChange={(e) => setStyle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && create()} placeholder="Spanish, direct, technical." className="mt-1 h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />
-            </label>
-            {instructions.length > BOT_INSTRUCTIONS_MAX * 0.9 && <p className={tooLong ? "text-right text-[11.5px] text-danger" : "text-right text-[11.5px] text-muted"}>{instructions.length.toLocaleString()} / {BOT_INSTRUCTIONS_MAX.toLocaleString()}</p>}
-            <AvatarPicker shape={avatar.shape} color={avatar.color} disabled={busy} onChange={(shape, color) => setAvatar({ ...avatar, shape, color, avatarImage: null, avatarDefinition: shape === avatar.shape ? avatar.avatarDefinition : null })} />
-          </div>}
-          {tooLong && <p role="alert" className="mt-2 text-[12px] text-danger">The instructions in More options are too long. Shorten them to {BOT_INSTRUCTIONS_MAX.toLocaleString()} characters or fewer.</p>}
-          {!more && newSection && !sectionName.trim() && <p role="alert" className="mt-2 text-[12px] text-danger">Name the new section in More options.</p>}
+          )}
+          {tooLong && (
+            <p role="alert" className="mt-2 text-[12px] text-danger">
+              The instructions in More options are too long. Shorten them to {BOT_INSTRUCTIONS_MAX.toLocaleString()}{" "}
+              characters or fewer.
+            </p>
+          )}
+          {!more && newSection && !sectionName.trim() && (
+            <p role="alert" className="mt-2 text-[12px] text-danger">
+              Name the new section in More options.
+            </p>
+          )}
         </div>
       </div>
       <div className="dialog-footer flex items-center gap-2 border-t border-line px-3 py-3">
         <Pill onClick={create} disabled={!canCreate}>
           {busy && <Spinner />} Create
         </Pill>
-        <button type="button" disabled={busy} onClick={() => openDialog("adopt-project")} className="new-bot-from-project ml-auto flex h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover hover:text-fg">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => openDialog("adopt-project")}
+          className="new-bot-from-project ml-auto flex h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover hover:text-fg"
+        >
           <FolderGit2 size={14} aria-hidden="true" /> From an existing project
         </button>
       </div>
       {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={close} />}
-      {picker && <AvatarEditorDialog initial={avatar} onSave={async draft => { setAvatar(draft); }} onClose={() => setPicker(false)} />}
+      {picker && (
+        <AvatarEditorDialog
+          initial={avatar}
+          onSave={async (draft) => {
+            setAvatar(draft);
+          }}
+          onClose={() => setPicker(false)}
+        />
+      )}
     </Modal>
   );
 }
@@ -191,7 +365,13 @@ export function RenameBotDialog({ slug }: { slug: string }) {
   const bot = useApp((s) => s.bots[slug]);
   const [name, setName] = useState(bot?.name ?? "");
   const [busy, setBusy] = useState(false);
-  const [avatar, setAvatar] = useState<AvatarDraft>({ shape: bot?.shape ?? DEFAULT_AVATAR.shape, color: bot?.color ?? DEFAULT_AVATAR.color, material: bot?.material, avatarImage: bot?.avatarImage, avatarDefinition: bot?.avatarDefinition });
+  const [avatar, setAvatar] = useState<AvatarDraft>({
+    shape: bot?.shape ?? DEFAULT_AVATAR.shape,
+    color: bot?.color ?? DEFAULT_AVATAR.color,
+    material: bot?.material,
+    avatarImage: bot?.avatarImage,
+    avatarDefinition: bot?.avatarDefinition,
+  });
   const [picker, setPicker] = useState(false);
   const close = () => openDialog(null);
   if (!bot) return null;
@@ -207,22 +387,81 @@ export function RenameBotDialog({ slug }: { slug: string }) {
     }
   };
   return (
-    <Modal onClose={close} onBack={close} title="Edit Bot" className="edit-bot-sheet w-[380px]" headerActions={<Pill onClick={save} disabled={busy || !name.trim()}>Done</Pill>}>
+    <Modal
+      onClose={close}
+      onBack={close}
+      title="Edit Bot"
+      className="edit-bot-sheet w-[380px]"
+      headerActions={
+        <Pill onClick={save} disabled={busy || !name.trim()}>
+          Done
+        </Pill>
+      }
+    >
       <div className="edit-bot-body dialog-body p-4">
-        <button type="button" className="edit-bot-avatar relative mx-auto mb-5 block" aria-label="Edit Bot avatar" onClick={() => setPicker(true)}><Avatar {...avatar} picture={avatar.avatarImage} definition={avatar.avatarDefinition} size={88} /><span className="absolute -right-2 -bottom-2 grid size-10 place-items-center rounded-full border border-line bg-elevated"><Pencil size={20} /></span></button>
-        <label className="edit-bot-label block text-muted" htmlFor="edit-bot-name">Name</label>
-        <input id="edit-bot-name" value={name} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} autoComplete="off" className="edit-bot-name h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[14px] outline-none focus:border-line-strong" />
+        <button
+          type="button"
+          className="edit-bot-avatar relative mx-auto mb-5 block"
+          aria-label="Edit Bot avatar"
+          onClick={() => setPicker(true)}
+        >
+          <Avatar {...avatar} picture={avatar.avatarImage} definition={avatar.avatarDefinition} size={88} />
+          <span className="absolute -right-2 -bottom-2 grid size-10 place-items-center rounded-full border border-line bg-elevated">
+            <Pencil size={20} />
+          </span>
+        </button>
+        <label className="edit-bot-label block text-muted" htmlFor="edit-bot-name">
+          Name
+        </label>
+        <input
+          id="edit-bot-name"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && save()}
+          autoComplete="off"
+          className="edit-bot-name h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[14px] outline-none focus:border-line-strong"
+        />
         <p className="edit-bot-label text-muted">Appearance</p>
-        <button type="button" className="edit-bot-appearance flex w-full items-center justify-between rounded-2xl bg-card p-4 text-left" onClick={() => setPicker(true)}>Avatar<ChevronRight size={20} className="text-muted" /></button>
+        <button
+          type="button"
+          className="edit-bot-appearance flex w-full items-center justify-between rounded-2xl bg-card p-4 text-left"
+          onClick={() => setPicker(true)}
+        >
+          Avatar
+          <ChevronRight size={20} className="text-muted" />
+        </button>
       </div>
-      {picker && <BotAvatarEditor bot={bot} initial={avatar} onSave={async draft => { setAvatar(draft); }} onClose={() => setPicker(false)} />}
-      <div className="edit-bot-footer flex justify-end gap-2 p-3"><Pill variant="soft" onClick={close}>Cancel</Pill></div>
+      {picker && (
+        <BotAvatarEditor
+          bot={bot}
+          initial={avatar}
+          onSave={async (draft) => {
+            setAvatar(draft);
+          }}
+          onClose={() => setPicker(false)}
+        />
+      )}
+      <div className="edit-bot-footer flex justify-end gap-2 p-3">
+        <Pill variant="soft" onClick={close}>
+          Cancel
+        </Pill>
+      </div>
     </Modal>
   );
 }
 
 /** An existing Bot's avatar editor, as in its details: with the objects other Bots drew and "Draw a new object". */
-function BotAvatarEditor({ bot, initial, onSave, onClose }: { bot: Bot; initial: AvatarDraft; onSave: (draft: AvatarDraft) => Promise<void>; onClose: () => void }) {
+function BotAvatarEditor({
+  bot,
+  initial,
+  onSave,
+  onClose,
+}: {
+  bot: Bot;
+  initial: AvatarDraft;
+  onSave: (draft: AvatarDraft) => Promise<void>;
+  onClose: () => void;
+}) {
   const bots = useApp((s) => s.bots);
   const shared = useMemo(() => sharedObjects(Object.values(bots)), [bots]);
   const draw = useAvatarDrawing(bot);
@@ -239,10 +478,14 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
     <Modal onClose={close} className="w-[400px]">
       <div className="p-5">
         <div className="text-[15px] font-semibold">Delete {bot.name}?</div>
-        <p className="mt-2 text-[13.5px] text-muted">This erases its conversation, memory and routines. Its folder is moved to the trash on the server.</p>
+        <p className="mt-2 text-[13.5px] text-muted">
+          This erases its conversation, memory and routines. Its folder is moved to the trash on the server.
+        </p>
       </div>
       <div className="flex justify-end gap-2 border-t border-line p-3">
-        <Pill variant="soft" onClick={close}>Cancel</Pill>
+        <Pill variant="soft" onClick={close}>
+          Cancel
+        </Pill>
         <Pill
           variant="danger"
           disabled={busy}
@@ -274,11 +517,18 @@ export function ReleaseBotDialog({ slug }: { slug: string }) {
     <Modal onClose={close} className="release-bot-sheet w-[420px]">
       <div className="p-5">
         <div className="text-[15px] font-semibold">Turn {bot.name} back into a plain project?</div>
-        <p className="mt-2 text-[13.5px] text-muted">The project, its T3 threads and its git history stay exactly as they are. The Bot's instructions and settings files leave the folder, and its memory and library are archived on the server, not deleted.</p>
-        <p className="mt-2 truncate font-mono text-[12px] text-muted" title={bot.workspaceRoot}>{bot.workspaceRoot}</p>
+        <p className="mt-2 text-[13.5px] text-muted">
+          The project, its T3 threads and its git history stay exactly as they are. The Bot's instructions and settings
+          files leave the folder, and its memory and library are archived on the server, not deleted.
+        </p>
+        <p className="mt-2 truncate font-mono text-[12px] text-muted" title={bot.workspaceRoot}>
+          {bot.workspaceRoot}
+        </p>
       </div>
       <div className="flex justify-end gap-2 border-t border-line p-3">
-        <Pill variant="soft" onClick={close}>Cancel</Pill>
+        <Pill variant="soft" onClick={close}>
+          Cancel
+        </Pill>
         <Pill
           disabled={busy}
           onClick={async () => {

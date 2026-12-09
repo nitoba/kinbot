@@ -1,0 +1,95 @@
+/* (#125) The room router (`16 · Router` boards). The router is invisible in the conversation; what moves is its effect:
+ * the presence bar's faces glance at the message while it decides, the chosen bot perks up, and "thanks" gets a shrug. The
+ * menu's check slides and the header pill's icon swaps. Every motion is behind `no-preference`, colours are tokens. */
+
+/* The presence bar of a room on the router: the faces, then the usual words. */
+.kin-room-activity-router {
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+}
+.kin-room-activity-router > :not(.kin-router-faces) {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.kin-router-faces {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}
+.kin-router-face {
+  display: inline-grid;
+  transform-origin: 50% 70%;
+}
+
+/* The daily limit is one row on a phone too: the label, and the number at the right. */
+[data-setting="room-router.limit"] {
+  flex-wrap: nowrap;
+}
+[data-setting="room-router.limit"] > :first-child {
+  flex-basis: 0;
+}
+
+/* The menu's chosen row and the pill sit on the tokens the other menus use. */
+.kin-router-menu .kin-router-item[aria-checked="true"] {
+  background: var(--bg-active, var(--fill-2));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1 · Picking: for the split second it decides, the faces glance up and to the left, at the new message. */
+  @keyframes kin-router-glance {
+    from {
+      transform: none;
+    }
+    to {
+      transform: translate(-1.5px, -1.5px) rotate(-8deg);
+    }
+  }
+  .kin-room-activity[data-pick="picking"] .kin-router-face {
+    animation: kin-router-glance 300ms ease-out both;
+  }
+
+  /* 2 · The pick starts: the chosen face perks up (1 → 1.08 → 1, 180 ms); the others blink and rest. */
+  @keyframes kin-router-perk {
+    50% {
+      transform: scale(1.08);
+    }
+  }
+  @keyframes kin-router-rest {
+    50% {
+      opacity: 0.55;
+      transform: scaleY(0.82);
+    }
+  }
+  .kin-room-activity[data-pick="chosen"] .kin-router-face[data-chosen] {
+    animation: kin-router-perk 180ms ease-out;
+  }
+  .kin-room-activity[data-pick="chosen"] .kin-router-face:not([data-chosen]) {
+    animation: kin-router-rest 180ms ease-out;
+  }
+
+  /* 3 · Nobody: a thanks gets no reply. The faces give a small shrug (6°) and settle. */
+  @keyframes kin-router-shrug {
+    35% {
+      transform: rotate(6deg) translateY(1px);
+    }
+    70% {
+      transform: rotate(-3deg);
+    }
+  }
+  .kin-room-activity[data-pick="nobody"] .kin-router-face {
+    animation: kin-router-shrug 600ms ease-in-out;
+  }
+
+  /* 4 · Switch in the menu: the check slides in beside the new choice (160 ms). */
+  @keyframes kin-router-check {
+    from {
+      opacity: 0;
+      transform: translateX(-6px);
+    }
+  }
+  .kin-router-check {
+    animation: kin-router-check 160ms ease-out;
+  }
+}

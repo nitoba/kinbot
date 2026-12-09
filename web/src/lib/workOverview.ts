@@ -1,12 +1,16 @@
 import { routineOwner, type RoutineRecord } from "./routineAlerts.ts";
 import type { Bot, ScheduledTask, Subagent, ThreadShell } from "./types.ts";
-import type { RowFacts } from "./fork/workBoard.ts"; // fork
+import type { RowFacts } from "./kinbot/workBoard.ts";
 
 export const WORK_DAY = 24 * 60 * 60 * 1_000;
 
 const active = new Set(["pending", "preparing", "queued", "starting", "running", "waiting"]);
 const terminal: Record<string, "Completed" | "Failed" | "Cancelled" | undefined> = {
-  completed: "Completed", failed: "Failed", cancelled: "Cancelled", interrupted: "Cancelled", rolled_back: "Cancelled",
+  completed: "Completed",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  interrupted: "Cancelled",
+  rolled_back: "Cancelled",
 };
 
 export type RoutineOrigin = { taskId: string; runId: string };
@@ -35,7 +39,11 @@ export type WorkAncestry = {
 };
 
 /** Follow the nearest owner across local families and explicit machine links. */
-function findWorkAncestor<T>(id: string, { threads, environmentKey, delegates }: WorkAncestry, find: (id: string) => T | undefined): T | undefined {
+function findWorkAncestor<T>(
+  id: string,
+  { threads, environmentKey, delegates }: WorkAncestry,
+  find: (id: string) => T | undefined,
+): T | undefined {
   const seen = new Set<string>();
   let next: string | undefined = id;
   while (next && !seen.has(next)) {
@@ -69,36 +77,51 @@ export type WorkState =
   | { group: "done"; status: "Completed" | "Failed" | "Cancelled"; at: string };
 
 export type WorkRow = { id: string; title: string; bot: Bot; inApp: boolean } & WorkState & {
-  /** fork: what the shell that produced the row said, so Needs you needn't look the thread up (a remote one isn't in the store). */
-  requestKind?: "approval" | "question"; archived?: boolean; /** fork (#63): a helper's question its own bot answers: not waiting on you. */ waitsOnBot?: boolean;
-  /** fork: what the row is (subagent, worktree, delegate, routine, room reply) and what it said about itself; the Work board reads it. */
-  facts?: RowFacts;
-};
+    /** What the shell that produced the row said, so Needs you needn't look the thread up (a remote one isn't in the store). */
+    requestKind?: "approval" | "question";
+    archived?: boolean;
+    /** (#63) a helper's question its own bot answers: not waiting on you. */ waitsOnBot?: boolean;
+    /** What the row is (subagent, worktree, delegate, routine, room reply) and what it said about itself; the Work board reads it. */
+    facts?: RowFacts;
+  };
 
 export function workState(thread: ThreadShell | undefined, agent?: Subagent): WorkState | undefined {
   const request = thread?.pendingRuntimeRequest;
-  if (request && !thread.archivedAt) return { group: "needs", status: "Needs you", request: { kind: "inline", id: request.id }, at: thread.updatedAt };
+  if (request && !thread.archivedAt)
+    return { group: "needs", status: "Needs you", request: { kind: "inline", id: request.id }, at: thread.updatedAt };
 
   // Native subagents can have a chat shell without a run. Their parent records the outcome.
   const shellStatus = thread?.activityRunStatus ?? thread?.status;
-  const shellAt = shellStatus && active.has(shellStatus) ? thread?.activityRunStartedAt ?? thread?.latestRunStartedAt ?? thread?.latestRunRequestedAt
-    : thread?.latestRunCompletedAt ?? thread?.latestRunStartedAt ?? thread?.latestRunRequestedAt;
+  const shellAt =
+    shellStatus && active.has(shellStatus)
+      ? (thread?.activityRunStartedAt ?? thread?.latestRunStartedAt ?? thread?.latestRunRequestedAt)
+      : (thread?.latestRunCompletedAt ?? thread?.latestRunStartedAt ?? thread?.latestRunRequestedAt);
   const newerAgent = agent && !agent.remoteChild && thread && agent.updatedAt > (shellAt ?? thread.updatedAt);
-  const ownRun = thread && !newerAgent && (thread.latestRunId || thread.activeRunId || (thread.activityRunStatus ?? thread.status) !== "idle");
+  const ownRun =
+    thread &&
+    !newerAgent &&
+    (thread.latestRunId || thread.activeRunId || (thread.activityRunStatus ?? thread.status) !== "idle");
   const status = ownRun ? shellStatus : agent?.status;
   if (!status || (!ownRun && agent?.remoteChild?.stoppedThere && active.has(status))) return;
   if (!thread?.archivedAt && (active.has(status) || (ownRun && thread.activeRunId))) {
     const at = ownRun
-      ? thread.activityRunStartedAt ?? thread.latestRunStartedAt ?? thread.latestRunRequestedAt ?? thread.latestUserMessageAt
+      ? (thread.activityRunStartedAt ??
+        thread.latestRunStartedAt ??
+        thread.latestRunRequestedAt ??
+        thread.latestUserMessageAt)
       : agent?.startedAt;
     return { group: "working", status: "Working", at: at ?? null };
   }
 
   const at = ownRun
     ? thread.latestRunCompletedAt === undefined
-      ? status === "idle" ? thread.latestVisibleMessage?.role === "assistant" ? thread.latestVisibleMessage.updatedAt : null : thread.updatedAt
+      ? status === "idle"
+        ? thread.latestVisibleMessage?.role === "assistant"
+          ? thread.latestVisibleMessage.updatedAt
+          : null
+        : thread.updatedAt
       : thread.latestRunCompletedAt
-    : agent?.completedAt ?? agent?.updatedAt;
+    : (agent?.completedAt ?? agent?.updatedAt);
   const outcome = terminal[status] ?? (status === "idle" && ownRun ? "Completed" : undefined);
   if (outcome && at && Number.isFinite(Date.parse(at))) return { group: "done", status: outcome, at };
 }
@@ -109,13 +132,27 @@ export function recentWork(thread: ThreadShell, now: number) {
 }
 
 /** A routine may have finished before its children, including delegates on another machine. */
-export function routineWorkRoots(ancestry: WorkAncestry, roster: ReturnType<typeof workRoots>, now: number, activeDelegates: string[], findLinkedWork: boolean) {
+export function routineWorkRoots(
+  ancestry: WorkAncestry,
+  roster: ReturnType<typeof workRoots>,
+  now: number,
+  activeDelegates: string[],
+  findLinkedWork: boolean,
+) {
   const roots = new Map<string, { thread: ThreadShell; recent: boolean }>();
   const routineRoot = (id: string) => {
     const thread = ancestry.threads[id];
-    if (thread?.latestRunId && !thread.environmentId && !thread.lineage?.parentThreadId && roster.routineProjects.has(thread.projectId)) return thread;
+    if (
+      thread?.latestRunId &&
+      !thread.environmentId &&
+      !thread.lineage?.parentThreadId &&
+      roster.routineProjects.has(thread.projectId)
+    )
+      return thread;
   };
-  const recent = Object.values(ancestry.threads).filter((thread) => recentWork(thread, now)).map((thread) => thread.id);
+  const recent = Object.values(ancestry.threads)
+    .filter((thread) => recentWork(thread, now))
+    .map((thread) => thread.id);
   for (const id of [...recent, ...activeDelegates]) {
     if (workOwner(id, ancestry, roster.roots)) continue;
     const root = findWorkAncestor(id, ancestry, routineRoot);

@@ -26,7 +26,7 @@ import {
   syncClaudeHardening,
   writeBotWorktrees,
   type IsolationPaths,
-} from "./fork-isolation.mts";
+} from "./isolation.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -289,25 +289,29 @@ test(
 
 // The sandbox puts /dev/null over kinbot.db, in a bot's session and in a session in a project a bot was made from (which is also the owner's).
 // What the updater, rollback and doctor run there must say so, not copy an empty database as if it were whole.
-test("the updater's check sees the hidden database for what it is, in a bot's session and in a project's", needsBwrap, async (t) => {
-  const l = install(t);
-  const project = path.join(l.root, "project");
-  mkdirSync(project);
-  const plan = isolationPlan({ ...l.paths, adoptedProjects: [project] });
-  const db = path.join(l.botsRoot, ".botapp", "kinbot.db");
-  rmSync(db);
-  writeFileSync(db, ""); // the host's file; what the session sees is /dev/null over it
-  const check = `r check "$(P_MOD=${JSON.stringify(path.join(import.meta.dirname, "fork-update-backup.mts"))} P_DB=${JSON.stringify(db)} ${JSON.stringify(process.execPath)} -e 'import(process.env.P_MOD).then((m) => console.log(m.databaseProblem(process.env.P_DB) ?? "none"))' 2>&1 | tail -1)"`;
-  for (const cwd of [l.alpha, project]) {
-    const seen = session(l, cwd, check, plan);
-    assert.match(seen.check!, /inside a bot sandbox.*Run it from a normal terminal/, cwd);
-  }
-  // The owner's session elsewhere sees the (empty, here) host file as it is: no character device, and no sandbox to blame.
-  const owner = path.join(l.root, "my-project");
-  mkdirSync(owner);
-  const real = session(l, owner, check, plan);
-  assert.match(real.check!, /inside a bot sandbox/, "an empty database is refused wherever it is seen");
-});
+test(
+  "the updater's check sees the hidden database for what it is, in a bot's session and in a project's",
+  needsBwrap,
+  async (t) => {
+    const l = install(t);
+    const project = path.join(l.root, "project");
+    mkdirSync(project);
+    const plan = isolationPlan({ ...l.paths, adoptedProjects: [project] });
+    const db = path.join(l.botsRoot, ".botapp", "kinbot.db");
+    rmSync(db);
+    writeFileSync(db, ""); // the host's file; what the session sees is /dev/null over it
+    const check = `r check "$(P_MOD=${JSON.stringify(path.join(import.meta.dirname, "update-backup.mts"))} P_DB=${JSON.stringify(db)} ${JSON.stringify(process.execPath)} -e 'import(process.env.P_MOD).then((m) => console.log(m.databaseProblem(process.env.P_DB) ?? "none"))' 2>&1 | tail -1)"`;
+    for (const cwd of [l.alpha, project]) {
+      const seen = session(l, cwd, check, plan);
+      assert.match(seen.check!, /inside a bot sandbox.*Run it from a normal terminal/, cwd);
+    }
+    // The owner's session elsewhere sees the (empty, here) host file as it is: no character device, and no sandbox to blame.
+    const owner = path.join(l.root, "my-project");
+    mkdirSync(owner);
+    const real = session(l, owner, check, plan);
+    assert.match(real.check!, /inside a bot sandbox/, "an empty database is refused wherever it is seen");
+  },
+);
 
 // The gateway writes `.botapp` from outside the sandbox while sessions run (it replaces files by rename): a running session must read the new
 // file, though it can't write there itself.

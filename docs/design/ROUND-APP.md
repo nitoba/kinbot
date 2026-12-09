@@ -29,12 +29,12 @@ Ainda não provado: Web Push com o app fechado no Chromium do Linux; o comportam
 
 | PR | O que entrega | Depende de | Arquivos que pode tocar |
 |---|---|---|---|
-| **R1** | Instalador que instala tudo + `kinbot uninstall` | — | `install.sh`, `server/cli.mts`, `server/service.mts`, `server/fork-installers.test.mts`, `README.md`, `docs/self-hosting.md` |
-| **R2** | API de provedores no gateway (estado, instalar, entrar) | — | `server/fork-providers*.mts` (novo), `server/gateway.mts` (rota, `// fork:`), testes em `server/` |
-| **R3** | Provedores sem login visíveis + "Entrar" nas Configurações e no seletor | R2 | `web/src/lib/fork/providers*.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts`, `web/src/components/fork/SettingsBots.tsx`, `ModelSheet.tsx`, testes `web/tests/` |
-| **R4** | PWA: botão Instalar, atualização automática ligada, aviso de nova versão | — | `web/src/lib/fork/install*.ts` (novo), `web/src/main.tsx`, `web/src/sw.ts` (`// fork:`), `server/auto-update.mts`, componentes fork, testes |
-| **R5** | Notificações do sistema confiáveis (pedido, teste, eventos) | — | `web/src/lib/push.ts`, `web/src/lib/notification.ts`, `server/push.mts`, `server/fork-*` (eventos), componentes fork, testes |
-| **R6** | Onboarding guiado (desenho no Pencil primeiro) | R2, R3, R4, R5 | `web/src/components/fork/Onboarding*.tsx` (novo), `web/src/App.tsx` (`// fork:`), `web/src/lib/fork/onboarding.ts` (novo), `docs/design/kinbot-redesign.pen`, testes |
+| **R1** | Instalador que instala tudo + `kinbot uninstall` | — | `install.sh`, `server/cli.mts`, `server/service.mts`, `server/installers.test.mts`, `README.md`, `docs/self-hosting.md` |
+| **R2** | API de provedores no gateway (estado, instalar, entrar) | — | `server/providers*.mts` (novo), `server/gateway.mts` (rota, `// fork:`), testes em `server/` |
+| **R3** | Provedores sem login visíveis + "Entrar" nas Configurações e no seletor | R2 | `web/src/lib/kinbot/providers*.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts`, `web/src/components/kinbot/SettingsBots.tsx`, `ModelSheet.tsx`, testes `web/tests/` |
+| **R4** | PWA: botão Instalar, atualização automática ligada, aviso de nova versão | — | `web/src/lib/kinbot/install*.ts` (novo), `web/src/main.tsx`, `web/src/sw.ts` (`// fork:`), `server/auto-update.mts`, componentes fork, testes |
+| **R5** | Notificações do sistema confiáveis (pedido, teste, eventos) | — | `web/src/lib/push.ts`, `web/src/lib/notification.ts`, `server/push.mts`, `server/*` (eventos), componentes fork, testes |
+| **R6** | Onboarding guiado (desenho no Pencil primeiro) | R2, R3, R4, R5 | `web/src/components/kinbot/Onboarding*.tsx` (novo), `web/src/App.tsx` (`// fork:`), `web/src/lib/kinbot/onboarding.ts` (novo), `docs/design/kinbot-redesign.pen`, testes |
 | **R7** | Documentação para o usuário final | R1, R6 | `README.md`, `docs/install.md` (novo), `docs/self-hosting.md` |
 
 Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R2, R3, R4 e R5. R7 fecha. **Passam pela revisão do dono antes do merge** (mudam interação): R3, R4, R5 e R6.
@@ -44,7 +44,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R1 · Instalador que instala tudo
 
 - [ ] Depende de: nada.
-- [ ] Arquivos: `install.sh`, `server/cli.mts`, `server/service.mts`, `server/fork-installers.test.mts`, `README.md`, `docs/self-hosting.md`.
+- [ ] Arquivos: `install.sh`, `server/cli.mts`, `server/service.mts`, `server/installers.test.mts`, `README.md`, `docs/self-hosting.md`.
 - [ ] A mudança:
   - Sem Bun ≥ 1.4.4 → instala pelo script oficial do Bun em `~/.bun` (sem sudo) e usa esse caminho fixo no launcher.
   - Sem `t3` → instala pelo `https://t3.codes/install.sh` (canal stable).
@@ -55,7 +55,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
   - Corrige no README os links de release que ainda apontam para `swk-tools/threebot`.
 - [ ] O que se vê: num Linux sem nada, um comando e o navegador abre no Kinbot, com o T3 rodando como serviço.
 - [ ] Verificação:
-  - [ ] **Unit:** `server/fork-installers.test.mts` cobre: Bun ausente → chama o instalador do Bun; `t3` ausente → chama o do T3; T3 já respondendo → não instala serviço; segunda execução não refaz nada.
+  - [ ] **Unit:** `server/installers.test.mts` cobre: Bun ausente → chama o instalador do Bun; `t3` ausente → chama o do T3; T3 já respondendo → não instala serviço; segunda execução não refaz nada.
   - [ ] **Live:** container Fedora com systemd (`podman run --systemd=always`), usuário comum, sem Bun e sem T3. Passa se: um `install.sh` com o espelho local (`KINBOT_RELEASE_BASE_URL=file://…`) termina com código 0; `systemctl --user is-active kinbot.service` e o serviço do T3 respondem `active`; `curl 127.0.0.1:3780/api/health` diz `ok`; rodar de novo termina em menos de 10 s sem baixar nada.
   - [ ] **Live (máquina real):** rodar o instalador na sua máquina não toca no T3 desktop que já roda e só atualiza o Kinbot (mesmo caminho do upgrade de hoje).
   - [ ] **Perf:** tempo total no container. Linha de base: a instalação manual de hoje (medir antes). Falha se passar de 3 min numa conexão comum, sem contar o download do T3.
@@ -63,7 +63,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R2 · API de provedores no gateway
 
 - [x] Depende de: nada.
-- [x] Arquivos: `server/fork-providers.mts` (novo), `server/fork-providers.test.mts`, `server/gateway.mts` (rotas, `// fork:`).
+- [x] Arquivos: `server/providers.mts` (novo), `server/providers.test.mts`, `server/gateway.mts` (rotas, `// fork:`).
 - [x] A mudança: um modelo único de provedor para o app, montado a partir do T3:
   `{ id, name, installed, enabled, signedIn, account, canInstall, signIn: "t3" | "cli" | "none" }`.
   - Estado: `server.getConfig` + `provider.install.subscribe` + `provider.auth.subscribe`.
@@ -71,7 +71,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
   - Entrar: `provider.auth.*` quando o T3 sabe (cursor, antigravity, ACP); `claude auth login` e `codex login` rodados pelo gateway quando não sabe, lendo o link da saída e aceitando o código colado no stdin. No fim chama `server.refreshProviders`.
   - Rotas: `GET /api/providers`, `POST /api/providers/:id/install`, `POST /api/providers/:id/sign-in`, `POST /api/providers/:id/sign-in/code`, `DELETE /api/providers/:id/sign-in`, e progresso por SSE em `/api/providers/events`.
   - Um processo de login por provedor por vez; um login pendente expira em 10 min e é encerrado.
-  - Os programas (`claude`, `codex`, `bash`, `curl`) são achados por `findBinary` (`server/fork-binaries.mts`): com os bots isolados, só uma cópia que nenhum bot muda (`~/.local/bin` e `~/.bun/bin` entram na busca, mas um `claude` plantado ali é ignorado); sem nenhuma, `409 not-installed`. O `PATH` do filho, isolado, só tem pastas assim.
+  - Os programas (`claude`, `codex`, `bash`, `curl`) são achados por `findBinary` (`server/binaries.mts`): com os bots isolados, só uma cópia que nenhum bot muda (`~/.local/bin` e `~/.bun/bin` entram na busca, mas um `claude` plantado ali é ignorado); sem nenhuma, `409 not-installed`. O `PATH` do filho, isolado, só tem pastas assim.
   - Pedido que não vem desta máquina (peer fora do loopback, cabeçalho de proxy, `Host` que não é do loopback, ou o listener do Tailscale): o login do Codex usa `--device-auth` (o callback do `codex login` é o `localhost:1455` do servidor, que o celular não alcança, e o processo seguraria a porta por 10 min). Um código colado e recusado (o CLI pede de novo) devolve a tarefa a `waiting`, com o mesmo link e a mensagem de que o código não foi aceito.
   - Os grupos de processo dos logins/instalações ficam em `<KINBOT_HOME>/provider-flows.json`; um gateway que morreu sem encerrá-los (SIGKILL, queda) tem o resto morto na subida seguinte (só onde o `/proc` confirma que o pid ainda é o líder daquele programa).
 - [x] O que se vê: nada na tela ainda; `curl /api/providers` lista os provedores com quem está logado.
@@ -83,7 +83,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R3 · Provedores sem login visíveis
 
 - [x] Depende de: R2.
-- [x] Arquivos: `web/src/lib/fork/providers.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts` (`// fork:`), `web/src/components/fork/SettingsBots.tsx`, `web/src/components/fork/ModelSheet.tsx`, testes.
+- [x] Arquivos: `web/src/lib/kinbot/providers.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts` (`// fork:`), `web/src/components/kinbot/SettingsBots.tsx`, `web/src/components/kinbot/ModelSheet.tsx`, testes.
 - [x] A mudança: Configurações › Modelos lista todos os provedores, com estado ("Conectado · e-mail", "Precisa entrar", "Não instalado") e o botão que resolve ("Entrar", "Instalar"). O seletor de modelo mostra os sem login apagados, com "Entrar para usar". O modelo padrão de um bot novo nunca aponta para um provedor sem login (hoje cai em `claudeAgent/claude-opus-5-5` fixo).
 - [x] O que se vê: um provedor deslogado aparece com "Entrar"; clicar abre o fluxo de login (link, código do dispositivo ou colar código) e, ao terminar, vira "Conectado".
 - [ ] Verificação:
@@ -95,7 +95,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R4 · PWA instalável e sempre atualizado
 
 - [ ] Depende de: nada.
-- [ ] Arquivos: `web/src/lib/fork/install.ts` (novo), `web/src/main.tsx` e `web/src/sw.ts` (`// fork:`), `server/auto-update.mts`, componente fork do botão e do aviso, testes.
+- [ ] Arquivos: `web/src/lib/kinbot/install.ts` (novo), `web/src/main.tsx` e `web/src/sw.ts` (`// fork:`), `server/auto-update.mts`, componente fork do botão e do aviso, testes.
 - [ ] A mudança:
   - Captura `beforeinstallprompt` e mostra "Instalar app" (sidebar e onboarding); some quando já está instalado (`display-mode: standalone`). Firefox, que não instala PWA no Linux, vê um texto curto com a alternativa.
   - Atualização automática ligada por padrão para instalações novas, aplicada só quando nenhum bot está trabalhando (regra que já existe).
@@ -110,7 +110,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R5 · Notificações do sistema
 
 - [ ] Depende de: nada.
-- [ ] Arquivos: `web/src/lib/push.ts`, `web/src/lib/notification.ts`, `server/push.mts`, eventos em `server/fork-*`, componente fork do pedido, testes.
+- [ ] Arquivos: `web/src/lib/push.ts`, `web/src/lib/notification.ts`, `server/push.mts`, eventos em `server/*`, componente fork do pedido, testes.
 - [ ] A mudança: o pedido de permissão sai do primeiro envio de mensagem e vai para um passo claro ("Avisar quando um bot precisar de você") com botão "Testar". Notifica: pedido de aprovação/pergunta, trabalho concluído com o app em segundo plano, rotina que falhou, gateway que caiu e voltou. Clicar abre a conversa certa. Respeita "não notificar enquanto estou olhando" (presença, que já existe).
 - [ ] O que se vê: com o app fechado e o navegador aberto, uma notificação do sistema "Notas Fiscais IBS quer rodar um comando"; clicar abre a conversa.
 - [ ] Verificação:
@@ -122,7 +122,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R6 · Onboarding guiado
 
 - [ ] Depende de: R2, R3, R4, R5.
-- [ ] Arquivos: desenho no `docs/design/kinbot-redesign.pen` (craft, com estados) antes do código; `web/src/components/fork/Onboarding*.tsx`, `web/src/lib/fork/onboarding.ts` (novos), `web/src/App.tsx` (`// fork:`), testes.
+- [ ] Arquivos: desenho no `docs/design/kinbot-redesign.pen` (craft, com estados) antes do código; `web/src/components/kinbot/Onboarding*.tsx`, `web/src/lib/kinbot/onboarding.ts` (novos), `web/src/App.tsx` (`// fork:`), testes.
 - [ ] A mudança: na primeira abertura (e por "Configurar de novo" nas Configurações), uma sequência que mostra só o próximo passo:
   1. **Conectado ao T3** (ou o que fazer se não estiver).
   2. **Seus provedores:** o que já está pronto e "Instalar"/"Entrar" para o resto (usa R3).

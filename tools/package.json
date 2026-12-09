@@ -1,7 +1,7 @@
 {
   "name": "kinbot-tools",
   "private": true,
-  "description": "fork: Kinbot's own dev tools (lint), kept apart from web/ and server/ so upstream lockfiles never change.",
+  "description": "Kinbot's own dev tools (lint), kept apart from web/ and server/ so upstream lockfiles never change.",
   "devDependencies": {
     "oxlint": "1.96.0",
     "@types/bun": "1.4.5"

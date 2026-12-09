@@ -27,9 +27,14 @@ function getHighlighter() {
     import("shiki/engine/javascript"),
     import("shiki/themes/github-light.mjs"),
     import("shiki/themes/github-dark.mjs"),
-  ]).then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark]) =>
-    createHighlighterCore({ engine: createJavaScriptRegexEngine(), themes: [light, dark], langs: [] }),
-  ).catch((error: unknown) => { highlighter = undefined; throw error; });
+  ])
+    .then(([{ createHighlighterCore }, { createJavaScriptRegexEngine }, light, dark]) =>
+      createHighlighterCore({ engine: createJavaScriptRegexEngine(), themes: [light, dark], langs: [] }),
+    )
+    .catch((error: unknown) => {
+      highlighter = undefined;
+      throw error;
+    });
   return highlighter;
 }
 
@@ -58,14 +63,17 @@ export async function tokenizeCode(source: string, tag: string): Promise<CodeTok
     });
     const result: CodeToken[] = [];
     let offset = 0;
-    for (const line of lines) for (const token of line) {
-      // Retain separators from the original source, including CRLF and terminal
-      // blank lines. Never rebuild source by joining Shiki's normalized lines.
-      if (token.offset < offset || source.slice(token.offset, token.offset + token.content.length) !== token.content) return null;
-      if (token.offset > offset) result.push({ text: source.slice(offset, token.offset) });
-      if (token.content) result.push({ text: token.content, light: token.variants.light?.color, dark: token.variants.dark?.color });
-      offset = token.offset + token.content.length;
-    }
+    for (const line of lines)
+      for (const token of line) {
+        // Retain separators from the original source, including CRLF and terminal
+        // blank lines. Never rebuild source by joining Shiki's normalized lines.
+        if (token.offset < offset || source.slice(token.offset, token.offset + token.content.length) !== token.content)
+          return null;
+        if (token.offset > offset) result.push({ text: source.slice(offset, token.offset) });
+        if (token.content)
+          result.push({ text: token.content, light: token.variants.light?.color, dark: token.variants.dark?.color });
+        offset = token.offset + token.content.length;
+      }
     if (offset < source.length) result.push({ text: source.slice(offset) });
     return result.length <= 5_000 ? result : null;
   } catch {

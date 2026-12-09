@@ -1,5 +1,5 @@
-// fork: caps on spend, in money (issue #56). The types here are the one model of a cap that the gateway enforces and the
-// app shows; the state machine that moves a cap between states is `server/fork-spend-cap.mts`.
+// Caps on spend, in money (issue #56). The types here are the one model of a cap that the gateway enforces and the
+// app shows; the state machine that moves a cap between states is `server/spend-cap.mts`.
 //
 // A cap belongs to one scope and counts one period, and the pairing is fixed by the scope, so a bot with a "per run"
 // cap or a routine with a monthly one cannot be written down:

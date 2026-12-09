@@ -14,12 +14,30 @@ export const STATUSES: Record<Kind, string[]> = {
   note: [],
   link: [],
 };
-export const KIND_LABEL: Record<Kind, string> = { project: "Project", task: "To-do", machine: "Machine", service: "Service", repo: "Repo", note: "Note", link: "Link" };
+export const KIND_LABEL: Record<Kind, string> = {
+  project: "Project",
+  task: "To-do",
+  machine: "Machine",
+  service: "Service",
+  repo: "Repo",
+  note: "Note",
+  link: "Link",
+};
 export const STATUS_LABEL: Record<string, string> = {
-  active: "Active", paused: "Paused", idea: "Idea", done: "Done",
-  todo: "To do", doing: "Doing", waiting: "Waiting",
-  online: "Online", offline: "Offline", unknown: "Unknown",
-  running: "Running", stopped: "Stopped", failing: "Failing", archived: "Archived",
+  active: "Active",
+  paused: "Paused",
+  idea: "Idea",
+  done: "Done",
+  todo: "To do",
+  doing: "Doing",
+  waiting: "Waiting",
+  online: "Online",
+  offline: "Offline",
+  unknown: "Unknown",
+  running: "Running",
+  stopped: "Stopped",
+  failing: "Failing",
+  archived: "Archived",
 };
 export const PRIORITIES = ["high", "normal", "low"] as const;
 
@@ -30,7 +48,17 @@ export type BoardLink =
   | { type: "item"; id: string; label?: string }
   | { type: "url"; url: string; label?: string }
   | { type: "t3project"; projectId: string; environmentId?: string; label?: string };
-export type ItemFields = { url?: string; path?: string; host?: string; port?: number; branch?: string; due?: string; priority?: (typeof PRIORITIES)[number]; owner?: string; tags?: string[] };
+export type ItemFields = {
+  url?: string;
+  path?: string;
+  host?: string;
+  port?: number;
+  branch?: string;
+  due?: string;
+  priority?: (typeof PRIORITIES)[number];
+  owner?: string;
+  tags?: string[];
+};
 export type BoardItem = {
   id: string;
   kind: Kind;
@@ -51,9 +79,20 @@ export type BoardItem = {
   createdBy: Actor;
   updatedBy: Actor;
 };
-export type Activity = { seq: number; at: string; actor: Actor; itemId: string; kind: Kind; title: string; action: "created" | "updated" | "completed" | "archived" | "restored" | "deleted"; changed: string[] };
+export type Activity = {
+  seq: number;
+  at: string;
+  actor: Actor;
+  itemId: string;
+  kind: Kind;
+  title: string;
+  action: "created" | "updated" | "completed" | "archived" | "restored" | "deleted";
+  changed: string[];
+};
 /** What a save sends: any subset of an item. null clears a property. */
-export type ItemInput = Partial<Omit<BoardItem, "fields" | "parentId" | "machineId" | "order" | "area" | "body" | "status">> & {
+export type ItemInput = Partial<
+  Omit<BoardItem, "fields" | "parentId" | "machineId" | "order" | "area" | "body" | "status">
+> & {
   ref?: string;
   area?: string | null;
   body?: string | null;
@@ -80,12 +119,24 @@ type BoardState = {
   flashes: Record<string, Flash>;
 };
 
-export const useBoard = create<BoardState>(() => ({ status: "idle", error: null, version: 0, items: {}, activity: [], live: false, flashes: {} }));
+export const useBoard = create<BoardState>(() => ({
+  status: "idle",
+  error: null,
+  version: 0,
+  items: {},
+  activity: [],
+  live: false,
+  flashes: {},
+}));
 const set = useBoard.setState;
 const get = useBoard.getState;
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { ...init, headers: init.body ? { "content-type": "application/json" } : undefined, cache: "no-store" });
+  const res = await fetch(path, {
+    ...init,
+    headers: init.body ? { "content-type": "application/json" } : undefined,
+    cache: "no-store",
+  });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof body?.error === "string" ? body.error : `HTTP ${res.status}`);
   return body as T;
@@ -93,31 +144,53 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const boardApi = {
   snapshot: () => request<{ version: number; items: BoardItem[]; activity: Activity[] }>("/api/projects"),
-  save: (items: ItemInput[]) => request<{ version: number; items: BoardItem[] }>("/api/projects/items", { method: "POST", body: JSON.stringify({ items }) }),
-  remove: (ids: string[]) => request<{ version: number; removed: string[] }>("/api/projects/delete", { method: "POST", body: JSON.stringify({ ids }) }),
+  save: (items: ItemInput[]) =>
+    request<{ version: number; items: BoardItem[] }>("/api/projects/items", {
+      method: "POST",
+      body: JSON.stringify({ items }),
+    }),
+  remove: (ids: string[]) =>
+    request<{ version: number; removed: string[] }>("/api/projects/delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
 };
 
-export const actorName = (actor: Actor | undefined) => (!actor || actor.type === "user" ? "You" : actor.name || actor.slug || "A Bot");
+export const actorName = (actor: Actor | undefined) =>
+  !actor || actor.type === "user" ? "You" : actor.name || actor.slug || "A Bot";
 
 const FLASH_MS = 2600;
 function flash(ids: string[], who: string) {
   if (!ids.length) return;
   const at = Date.now();
   set((s) => ({ flashes: { ...s.flashes, ...Object.fromEntries(ids.map((id) => [id, { who, at }])) } }));
-  setTimeout(() => set((s) => ({ flashes: Object.fromEntries(Object.entries(s.flashes).filter(([, f]) => Date.now() - f.at < FLASH_MS)) })), FLASH_MS + 50);
+  setTimeout(
+    () =>
+      set((s) => ({
+        flashes: Object.fromEntries(Object.entries(s.flashes).filter(([, f]) => Date.now() - f.at < FLASH_MS)),
+      })),
+    FLASH_MS + 50,
+  );
 }
 
 /** Apply one change from the stream. A gap in versions means something was missed: reload. */
 export function applyChange(event: ChangeEvent) {
   const s = get();
   if (event.version <= s.version) return;
-  if (s.status === "ready" && event.version !== s.version + 1) { void reload(); return; }
+  if (s.status === "ready" && event.version !== s.version + 1) {
+    void reload();
+    return;
+  }
   const items = { ...s.items };
   for (const item of event.items) items[item.id] = item;
   for (const id of event.removed) delete items[id];
   set({ items, version: event.version, activity: [...s.activity, ...event.activity].slice(-200) });
   const byBots = event.activity.filter((entry) => entry.actor.type === "bot");
-  if (byBots.length) flash(byBots.map((entry) => entry.itemId), actorName(byBots[0].actor));
+  if (byBots.length)
+    flash(
+      byBots.map((entry) => entry.itemId),
+      actorName(byBots[0].actor),
+    );
 }
 
 let loading: Promise<void> | null = null;
@@ -130,11 +203,20 @@ async function reload() {
       let snap = await boardApi.snapshot();
       // A server whose version went back (a restart, a restored file) still wins after a few tries.
       for (let tries = 1; snap.version < get().version && tries < 3; tries++) snap = await boardApi.snapshot();
-      set({ status: "ready", error: null, version: snap.version, items: Object.fromEntries(snap.items.map((item) => [item.id, item])), activity: snap.activity });
+      set({
+        status: "ready",
+        error: null,
+        version: snap.version,
+        items: Object.fromEntries(snap.items.map((item) => [item.id, item])),
+        activity: snap.activity,
+      });
     } catch (error) {
-      if (get().status !== "ready") set({ status: "error", error: error instanceof Error ? error.message : "Couldn't load the board" });
+      if (get().status !== "ready")
+        set({ status: "error", error: error instanceof Error ? error.message : "Couldn't load the board" });
     }
-  })().finally(() => { loading = null; });
+  })().finally(() => {
+    loading = null;
+  });
   return loading;
 }
 
@@ -150,16 +232,29 @@ export function followBoard() {
     // The stream says which version it follows; anything else means changes were missed while away.
     source.addEventListener("hello", (event) => {
       set({ live: true });
-      try { if (JSON.parse((event as MessageEvent).data).version !== get().version) void reload(); } catch { void reload(); }
+      try {
+        if (JSON.parse((event as MessageEvent).data).version !== get().version) void reload();
+      } catch {
+        void reload();
+      }
     });
     source.addEventListener("change", (event) => {
-      try { applyChange(JSON.parse((event as MessageEvent).data)); } catch { void reload(); }
+      try {
+        applyChange(JSON.parse((event as MessageEvent).data));
+      } catch {
+        void reload();
+      }
     });
   }
   if (get().status === "idle" || get().status === "error") void reload();
   return () => {
     users -= 1;
-    if (users <= 0 && source) { source.close(); source = null; users = 0; set({ live: false }); }
+    if (users <= 0 && source) {
+      source.close();
+      source = null;
+      users = 0;
+      set({ live: false });
+    }
   };
 }
 
@@ -172,7 +267,11 @@ export function ensureBoard() {
 export async function saveItems(inputs: ItemInput[]) {
   const result = await boardApi.save(inputs);
   // The stream may already have brought this version or a newer one; then the reply is stale.
-  set((s) => result.version <= s.version ? {} : { items: { ...s.items, ...Object.fromEntries(result.items.map((item) => [item.id, item])) } });
+  set((s) =>
+    result.version <= s.version
+      ? {}
+      : { items: { ...s.items, ...Object.fromEntries(result.items.map((item) => [item.id, item])) } },
+  );
   return result.items;
 }
 
@@ -187,16 +286,19 @@ export async function deleteItems(ids: string[]) {
 
 // ---------- reading the board ----------
 
-const byOrder = (a: BoardItem, b: BoardItem) => (a.order ?? Infinity) - (b.order ?? Infinity) || a.createdAt.localeCompare(b.createdAt);
+const byOrder = (a: BoardItem, b: BoardItem) =>
+  (a.order ?? Infinity) - (b.order ?? Infinity) || a.createdAt.localeCompare(b.createdAt);
 const priorityRank = (item: BoardItem) => PRIORITIES.indexOf(item.fields.priority ?? "normal");
 const TASK_STATUS_RANK: Record<string, number> = { doing: 0, todo: 1, waiting: 2, done: 3 };
 
 export function sortTasks(tasks: BoardItem[]) {
-  return [...tasks].sort((a, b) =>
-    (TASK_STATUS_RANK[a.status ?? "todo"] ?? 1) - (TASK_STATUS_RANK[b.status ?? "todo"] ?? 1)
-    || priorityRank(a) - priorityRank(b)
-    || (a.fields.due ?? "9999").localeCompare(b.fields.due ?? "9999")
-    || byOrder(a, b));
+  return [...tasks].sort(
+    (a, b) =>
+      (TASK_STATUS_RANK[a.status ?? "todo"] ?? 1) - (TASK_STATUS_RANK[b.status ?? "todo"] ?? 1) ||
+      priorityRank(a) - priorityRank(b) ||
+      (a.fields.due ?? "9999").localeCompare(b.fields.due ?? "9999") ||
+      byOrder(a, b),
+  );
 }
 
 export function sortItems(items: BoardItem[]) {
@@ -206,7 +308,11 @@ export function sortItems(items: BoardItem[]) {
 export function inArea(item: BoardItem, area: string | null, items: Record<string, BoardItem>) {
   if (!area) return true;
   // An item without its own area takes its project's.
-  for (let at: BoardItem | undefined = item, steps = 0; at && steps < 20; at = at.parentId ? items[at.parentId] : undefined, steps++) {
+  for (
+    let at: BoardItem | undefined = item, steps = 0;
+    at && steps < 20;
+    at = at.parentId ? items[at.parentId] : undefined, steps++
+  ) {
     if (at.area) return at.area === area;
   }
   return false;
@@ -215,7 +321,21 @@ export function inArea(item: BoardItem, area: string | null, items: Record<strin
 export function matchesSearch(item: BoardItem, query: string) {
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const hay = [item.title, item.body, item.area, item.status, KIND_LABEL[item.kind], ...(item.fields.tags ?? []), item.fields.url, item.fields.path, item.fields.host, item.fields.branch].filter(Boolean).join(" ").toLowerCase();
+  const hay = [
+    item.title,
+    item.body,
+    item.area,
+    item.status,
+    KIND_LABEL[item.kind],
+    ...(item.fields.tags ?? []),
+    item.fields.url,
+    item.fields.path,
+    item.fields.host,
+    item.fields.branch,
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .toLowerCase();
   return words.every((word) => hay.includes(word));
 }
 
@@ -243,7 +363,18 @@ export function dueLabel(due: string | undefined, now = new Date()) {
   const t = today(now);
   const days = Math.round((Date.parse(`${due}T00:00:00`) - Date.parse(`${t}T00:00:00`)) / 86_400_000);
   const tone = days < 0 ? "late" : days <= 1 ? "soon" : "later";
-  const text = days === 0 ? "Today" : days === 1 ? "Tomorrow" : days === -1 ? "Yesterday" : days < 0 ? `${-days} days late` : days < 7 ? new Date(`${due}T00:00:00`).toLocaleDateString([], { weekday: "long" }) : new Date(`${due}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+  const text =
+    days === 0
+      ? "Today"
+      : days === 1
+        ? "Tomorrow"
+        : days === -1
+          ? "Yesterday"
+          : days < 0
+            ? `${-days} days late`
+            : days < 7
+              ? new Date(`${due}T00:00:00`).toLocaleDateString([], { weekday: "long" })
+              : new Date(`${due}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
   return { text, tone } as const;
 }
 
@@ -260,7 +391,14 @@ export function timeAgo(iso: string, now = Date.now()) {
 }
 
 export function activityText(entry: Activity) {
-  const verb = { created: "added", updated: "changed", completed: "finished", archived: "archived", restored: "restored", deleted: "deleted" }[entry.action];
+  const verb = {
+    created: "added",
+    updated: "changed",
+    completed: "finished",
+    archived: "archived",
+    restored: "restored",
+    deleted: "deleted",
+  }[entry.action];
   return `${actorName(entry.actor)} ${verb} ${entry.kind === "task" ? "to-do" : KIND_LABEL[entry.kind].toLowerCase()} “${entry.title}”`;
 }
 
@@ -269,14 +407,24 @@ export function activityText(entry: Activity) {
 const ITEM_ID = /^[a-z0-9]{4,24}$/;
 
 /** The link that opens an item in this app, for chat and for Bots. */
-export function itemUrl(id: string, base = typeof location === "undefined" ? "" : `${location.origin}${location.pathname}`) {
+export function itemUrl(
+  id: string,
+  base = typeof location === "undefined" ? "" : `${location.origin}${location.pathname}`,
+) {
   return `${base}?item=${encodeURIComponent(id)}`;
 }
 
 /** A board item link (absolute on this app, or relative), or null. */
-export function parseItemLink(href: string, origin = typeof location === "undefined" ? "" : location.origin): string | null {
+export function parseItemLink(
+  href: string,
+  origin = typeof location === "undefined" ? "" : location.origin,
+): string | null {
   let url: URL;
-  try { url = new URL(href, origin || "http://local.invalid"); } catch { return null; }
+  try {
+    url = new URL(href, origin || "http://local.invalid");
+  } catch {
+    return null;
+  }
   if (origin && url.origin !== origin && !/^\/?\?/.test(href)) return null;
   const id = url.searchParams.get("item");
   return id && ITEM_ID.test(id) ? id : null;

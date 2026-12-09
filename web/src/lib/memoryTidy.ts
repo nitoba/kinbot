@@ -9,8 +9,10 @@ export type TidyState = TidyFrequency | "custom";
 /** The linked routine, or one made before the id was stored. */
 export function findTidyTask(bot: Bot, tasks: ScheduledTask[]): ScheduledTask | undefined {
   const linked = typeof bot.memoryTidyRoutineId === "string" ? bot.memoryTidyRoutineId : null;
-  return tasks.find((task) => task.id === linked)
-    ?? tasks.find((task) => task.title === MEMORY_TIDY_TITLE && task.projectId === bot.projectId);
+  return (
+    tasks.find((task) => task.id === linked) ??
+    tasks.find((task) => task.title === MEMORY_TIDY_TITLE && task.projectId === bot.projectId)
+  );
 }
 
 /** Off when paused; weekly and nightly are the two presets; anything else is shown as custom. */

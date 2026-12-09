@@ -25,7 +25,9 @@ export function installWorkers() {
       this.messages = [];
       const behavior = behaviors.shift();
       if (behavior === "unavailable") throw new Error("Workers unavailable");
-      this.node = new NodeWorker(new URL(`data:text/javascript,${encodeURIComponent(`
+      this.node = new NodeWorker(
+        new URL(
+          `data:text/javascript,${encodeURIComponent(`
         import { parentPort, workerData } from "node:worker_threads";
         globalThis.self = globalThis;
         globalThis.postMessage = (data) => parentPort.postMessage(data);
@@ -33,17 +35,27 @@ export function installWorkers() {
         if (workerData.behavior === "crash") throw new Error("Worker failed to load");
         await import(workerData.url);
         parentPort.on("message", (data) => self.onmessage({ data }));
-      `)}`), { workerData: { url: url.href, behavior } });
+      `)}`,
+        ),
+        { workerData: { url: url.href, behavior } },
+      );
       this.node.on("message", (data) => this.onmessage?.({ data }));
       this.node.on("error", (error: Error) => this.onerror?.({ error, preventDefault() {} }));
       workers.push(this);
     }
-    postMessage(data: HighlightRequest) { this.messages.push(data); this.node.postMessage(data); }
-    terminate() { this.terminated = true; return this.node.terminate(); }
+    postMessage(data: HighlightRequest) {
+      this.messages.push(data);
+      this.node.postMessage(data);
+    }
+    terminate() {
+      this.terminated = true;
+      return this.node.terminate();
+    }
   }
   globalThis.Worker = FakeWorker as unknown as typeof Worker;
   return {
-    workers, behaviors,
+    workers,
+    behaviors,
     async close() {
       await Promise.all(workers.map((worker) => worker.terminate()));
       if (original === undefined) delete globalThis.Worker;
@@ -57,18 +69,26 @@ export async function loadWorkerHighlighter() {
   const workerModules = new Set();
   // A library build may return one output per format, so this one doesn't use buildOnce.
   const result = await build({
-    configFile: false, logLevel: "silent", base: "./",
-    worker: { plugins: () => [{
-      name: "inspect-highlight-worker",
-      generateBundle(_options, bundle) {
-        for (const chunk of Object.values(bundle)) if (chunk.type === "chunk") {
-          for (const id of chunk.moduleIds) workerModules.add(id);
-        }
-      },
-    }] },
+    configFile: false,
+    logLevel: "silent",
+    base: "./",
+    worker: {
+      plugins: () => [
+        {
+          name: "inspect-highlight-worker",
+          generateBundle(_options, bundle) {
+            for (const chunk of Object.values(bundle))
+              if (chunk.type === "chunk") {
+                for (const id of chunk.moduleIds) workerModules.add(id);
+              }
+          },
+        },
+      ],
+    },
     build: {
       lib: { entry: fileURLToPath(new URL("../src/lib/highlightCode.ts", import.meta.url)), formats: ["es"] },
-      write: false, rolldownOptions: { output: { entryFileNames: "entry.mjs", chunkFileNames: "[name]-[hash].mjs" } },
+      write: false,
+      rolldownOptions: { output: { entryFileNames: "entry.mjs", chunkFileNames: "[name]-[hash].mjs" } },
     },
   });
   if (!Array.isArray(result) && !("output" in result)) throw new Error("Vite started a watcher instead of building");
@@ -79,5 +99,11 @@ export async function loadWorkerHighlighter() {
     await writeFile(filename, item.type === "chunk" ? item.code : item.source);
   }
   const client = await import(pathToFileURL(join(directory, "entry.mjs")).href);
-  return { ...client, fresh: (id) => import(pathToFileURL(join(directory, "entry.mjs")).href + `?client=${id}`), output, workerModules: [...workerModules], close: () => rm(directory, { recursive: true }) };
+  return {
+    ...client,
+    fresh: (id) => import(pathToFileURL(join(directory, "entry.mjs")).href + `?client=${id}`),
+    output,
+    workerModules: [...workerModules],
+    close: () => rm(directory, { recursive: true }),
+  };
 }

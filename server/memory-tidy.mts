@@ -61,7 +61,10 @@ export async function listScheduledTasks(client: RoutineClient, timeoutMs = 5_00
     };
     stream = client.stream("scheduledTasks.subscribe", {}, (event: { tasks?: RpcTask[] }) => {
       if (!Array.isArray(event?.tasks)) return;
-      finish(null, event.tasks.filter((task): task is MemoryTidyTask => typeof task?.id === "string"));
+      finish(
+        null,
+        event.tasks.filter((task): task is MemoryTidyTask => typeof task?.id === "string"),
+      );
     });
     timer = setTimeout(() => finish(new Error("T3 did not send the routine list in time.")), timeoutMs);
     stream.done.catch((error) => finish(error instanceof Error ? error : new Error(String(error))));
@@ -72,12 +75,18 @@ export async function listScheduledTasks(client: RoutineClient, timeoutMs = 5_00
 export async function findMemoryTidy(client: RoutineClient, bot: Bot): Promise<MemoryTidyTask | null> {
   const tasks = await listScheduledTasks(client);
   const linked = typeof bot.memoryTidyRoutineId === "string" ? bot.memoryTidyRoutineId : null;
-  return tasks.find((task) => task.id === linked)
-    ?? tasks.find((task) => task.title === MEMORY_TIDY_TITLE && task.projectId === bot.projectId)
-    ?? null;
+  return (
+    tasks.find((task) => task.id === linked) ??
+    tasks.find((task) => task.title === MEMORY_TIDY_TITLE && task.projectId === bot.projectId) ??
+    null
+  );
 }
 
-export function memoryTidySchedule(frequency: Exclude<MemoryTidyFrequency, "off">): { type: "fixed_time"; timeOfDay: string; weekdays?: number[] } {
+export function memoryTidySchedule(frequency: Exclude<MemoryTidyFrequency, "off">): {
+  type: "fixed_time";
+  timeOfDay: string;
+  weekdays?: number[];
+} {
   return { type: "fixed_time", timeOfDay: "03:30", ...(frequency === "weekly" ? { weekdays: [1] } : {}) };
 }
 
@@ -85,7 +94,12 @@ export function memoryTidySchedule(frequency: Exclude<MemoryTidyFrequency, "off"
  * Off pauses the routine and keeps it, so the chosen time survives. Weekly and nightly create it
  * once and then edit that same task; a bound routine keeps its conversation across edits.
  */
-export async function setMemoryTidy({ client, bot, frequency, modelSelection }: {
+export async function setMemoryTidy({
+  client,
+  bot,
+  frequency,
+  modelSelection,
+}: {
   client: RoutineClient;
   bot: Bot;
   frequency: MemoryTidyFrequency;

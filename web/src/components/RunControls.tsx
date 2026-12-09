@@ -21,7 +21,13 @@ export function asksForApproval(thread: ThreadShell) {
 /** Direct children (subagents and delegated threads) waiting on an approval. Side chats have their own sheet. */
 export function childrenAwaitingApproval(threads: Record<string, ThreadShell>, parentThreadId: string) {
   return Object.values(threads)
-    .filter((t) => t.lineage?.parentThreadId === parentThreadId && t.lineage.sideChat !== true && !t.archivedAt && asksForApproval(t))
+    .filter(
+      (t) =>
+        t.lineage?.parentThreadId === parentThreadId &&
+        t.lineage.sideChat !== true &&
+        !t.archivedAt &&
+        asksForApproval(t),
+    )
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -30,7 +36,13 @@ export function ChildApprovals({ bot, threadId }: { bot: Bot; threadId: string }
   const threads = useApp((s) => s.threads);
   const children = useMemo(() => childrenAwaitingApproval(threads, threadId), [threads, threadId]);
   if (!children.length) return null;
-  return <>{children.map((child) => <ChildApproval key={child.id} bot={bot} child={child} />)}</>;
+  return (
+    <>
+      {children.map((child) => (
+        <ChildApproval key={child.id} bot={bot} child={child} />
+      ))}
+    </>
+  );
 }
 
 function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
@@ -40,15 +52,25 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
     const items = Object.values(data?.items ?? {}).filter((item: TurnItem) => item.type === "approval_request");
     const requests = data?.requests ?? {};
     return buildEntries(items, { bot, botsByThread: new Map(), tasks: [], requests }).filter(
-      (entry): entry is Extract<Entry, { kind: "approval" }> => entry.kind === "approval" && requestStatus(entry.item, entry.request) === "pending",
+      (entry): entry is Extract<Entry, { kind: "approval" }> =>
+        entry.kind === "approval" && requestStatus(entry.item, entry.request) === "pending",
     );
   }, [data?.items, data?.requests, bot]);
   if (!approvals.length) return null;
   const name = child.title || t("run.subagent");
-  return <div aria-label={t("run.approvalFrom", { name })} className="my-1">
-    <button onClick={() => selectThread(bot, child.id)} className="px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline">{t("run.from", { name })}</button>
-    {approvals.map((entry) => <ApprovalCard key={entry.id} entry={entry} threadId={child.id} />)}
-  </div>;
+  return (
+    <div aria-label={t("run.approvalFrom", { name })} className="my-1">
+      <button
+        onClick={() => selectThread(bot, child.id)}
+        className="px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline"
+      >
+        {t("run.from", { name })}
+      </button>
+      {approvals.map((entry) => (
+        <ApprovalCard key={entry.id} entry={entry} threadId={child.id} />
+      ))}
+    </div>
+  );
 }
 
 export function PendingThreadCards({ bot, threadId, requestId }: { bot: Bot; threadId: string; requestId: string }) {
@@ -56,19 +78,38 @@ export function PendingThreadCards({ bot, threadId, requestId }: { bot: Bot; thr
   const data = useApp((s) => s.threadData[threadId]);
   const cards = useMemo(() => {
     if (!data?.loaded || data.stale) return [];
-    return buildEntries(Object.values(data.items), { bot, botsByThread: new Map(), tasks: [], requests: data.requests }).flatMap((entry) => {
+    return buildEntries(Object.values(data.items), {
+      bot,
+      botsByThread: new Map(),
+      tasks: [],
+      requests: data.requests,
+    }).flatMap((entry) => {
       if (entry.kind === "secret" && entry.item.id === requestId && secretStatus(entry.item) === "pending") {
         return [<SecretCard key={entry.id} entry={entry} threadId={threadId} />];
       }
-      if ((entry.kind !== "approval" && entry.kind !== "question") || (entry.request?.id ?? entry.item.requestId) !== requestId) return [];
-      // fork (#63): an approval T3 can't take an answer for is still drawn, with its Dismiss: hiding it left Needs you with a row and nothing to do.
+      if (
+        (entry.kind !== "approval" && entry.kind !== "question") ||
+        (entry.request?.id ?? entry.item.requestId) !== requestId
+      )
+        return [];
+      // (#63) An approval T3 can't take an answer for is still drawn, with its Dismiss: hiding it left Needs you with a row and nothing to do.
       const status = requestStatus(entry.item, entry.request);
       if (status !== "pending" && !(entry.kind === "approval" && status === "unavailable")) return [];
-      return [entry.kind === "approval" ? <ApprovalCard key={entry.id} entry={entry} threadId={threadId} /> : <QuestionCard key={entry.id} entry={entry} threadId={threadId} />];
+      return [
+        entry.kind === "approval" ? (
+          <ApprovalCard key={entry.id} entry={entry} threadId={threadId} />
+        ) : (
+          <QuestionCard key={entry.id} entry={entry} threadId={threadId} />
+        ),
+      ];
     });
   }, [bot, data, requestId, threadId]);
   if (cards.length) return <div className="min-w-0 px-2 pb-1 [overflow-wrap:anywhere]">{cards}</div>;
-  return <p className="px-3 pb-3 text-[13px] text-muted">{data?.loaded && !data.stale ? t("run.openThread") : t("run.loading")}</p>;
+  return (
+    <p className="px-3 pb-3 text-[13px] text-muted">
+      {data?.loaded && !data.stale ? t("run.openThread") : t("run.loading")}
+    </p>
+  );
 }
 
 /** The latest Stop the agent didn't confirm, while its run is still going. */
@@ -85,19 +126,41 @@ export function ForceStop({ threadId, items, readOnly }: { threadId: string; ite
   const stop = useMemo(() => unresponsiveStop(items, runs ?? {}), [items, runs]);
   const [state, setState] = useState<"idle" | "sending" | "error">("idle");
   const [error, setError] = useState("");
-  useEffect(() => { setState("idle"); setError(""); }, [stop?.runId]);
+  useEffect(() => {
+    setState("idle");
+    setError("");
+  }, [stop?.runId]);
   if (!stop || readOnly) return null;
   const send = async () => {
     if (state === "sending") return;
-    setState("sending"); setError("");
-    try { await forceStopThread(threadId, stop.runId); setState("idle"); }
-    catch (cause) { setState("error"); setError(cause instanceof Error ? cause.message : t("run.forceFail")); }
+    setState("sending");
+    setError("");
+    try {
+      await forceStopThread(threadId, stop.runId);
+      setState("idle");
+    } catch (cause) {
+      setState("error");
+      setError(cause instanceof Error ? cause.message : t("run.forceFail"));
+    }
   };
-  return <div role="status" className="my-2 flex flex-wrap items-center gap-2 rounded-[14px] bg-card px-3.5 py-2.5 text-[13px]">
-    <span className="min-w-0 flex-1">{supported ? t("run.notResponding") : t("run.forceInT3")}</span>
-    {supported && <Pill variant="soft" disabled={state === "sending"} onClick={() => void send()}>{state === "sending" ? t("run.stopping") : t("run.forceStop")}</Pill>}
-    {error && <p role="alert" className="w-full break-words text-[12px] text-danger">{error}</p>}
-  </div>;
+  return (
+    <div
+      role="status"
+      className="my-2 flex flex-wrap items-center gap-2 rounded-[14px] bg-card px-3.5 py-2.5 text-[13px]"
+    >
+      <span className="min-w-0 flex-1">{supported ? t("run.notResponding") : t("run.forceInT3")}</span>
+      {supported && (
+        <Pill variant="soft" disabled={state === "sending"} onClick={() => void send()}>
+          {state === "sending" ? t("run.stopping") : t("run.forceStop")}
+        </Pill>
+      )}
+      {error && (
+        <p role="alert" className="w-full break-words text-[12px] text-danger">
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** Both the Stop button and double-Esc dispatch this exact command and share its errors. */
@@ -109,7 +172,17 @@ function useThreadWork(threadId: string, working: boolean) {
   const state = useRuntimeWork(threadId);
   const shell = useApp((s) => s.threads[threadId]);
   const status = shell?.activityRunStatus ?? shell?.status;
-  return { state, shell, running: working || !!shell?.activeRunId || !!shell?.pendingRuntimeRequest || !!activeWork(state) || state.background || ["preparing", "starting", "running", "waiting"].includes(status ?? "") };
+  return {
+    state,
+    shell,
+    running:
+      working ||
+      !!shell?.activeRunId ||
+      !!shell?.pendingRuntimeRequest ||
+      !!activeWork(state) ||
+      state.background ||
+      ["preparing", "starting", "running", "waiting"].includes(status ?? ""),
+  };
 }
 
 /** The composer shows Stop, not voice chat, while any of this thread's work is going on. */
@@ -120,12 +193,37 @@ export function useThreadRunning(threadId: string, working: boolean) {
 /** The composer's Stop button, its error feedback, and Esc twice, all through one command. */
 export function StopAllButton({ threadId, working }: { threadId: string; working: boolean }) {
   const { state, shell, running } = useThreadWork(threadId, working);
-  const action = useWorkCommand(`${threadId}:${shell?.activeRunId}:${shell?.pendingRuntimeRequest?.id}:${state.runs.filter((run) => ["preparing", "running", "starting", "waiting"].includes(run.status)).map((run) => `${run.id}:${run.status}`).join(",")}:${state.background}`);
-  const stop = () => { if (!action.disabled) void action.send(stopThreadCommand(threadId)); };
+  const action = useWorkCommand(
+    `${threadId}:${shell?.activeRunId}:${shell?.pendingRuntimeRequest?.id}:${state.runs
+      .filter((run) => ["preparing", "running", "starting", "waiting"].includes(run.status))
+      .map((run) => `${run.id}:${run.status}`)
+      .join(",")}:${state.background}`,
+  );
+  const stop = () => {
+    if (!action.disabled) void action.send(stopThreadCommand(threadId));
+  };
   const armed = useDoubleEsc({ threadId, running, blocked: action.disabled, onStop: stop });
-  return <div className="composer-stop relative">
-    {armed && <p role="status" aria-live="polite" className="composer-stop-hint">{t("run.escAgain")}</p>}
-    <IconButton disabled={action.disabled} onClick={stop} className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90" title={t("run.stop")} aria-label={t("run.stop")}><Square size={13} fill="currentColor" /></IconButton>
-    {action.state === "error" && <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg"><WorkFeedback action={action} /></div>}
-  </div>;
+  return (
+    <div className="composer-stop relative">
+      {armed && (
+        <p role="status" aria-live="polite" className="composer-stop-hint">
+          {t("run.escAgain")}
+        </p>
+      )}
+      <IconButton
+        disabled={action.disabled}
+        onClick={stop}
+        className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
+        title={t("run.stop")}
+        aria-label={t("run.stop")}
+      >
+        <Square size={13} fill="currentColor" />
+      </IconButton>
+      {action.state === "error" && (
+        <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg">
+          <WorkFeedback action={action} />
+        </div>
+      )}
+    </div>
+  );
 }

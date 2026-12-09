@@ -29,7 +29,7 @@ export type AuditInput = {
   details?: Record<string, unknown> | null;
 };
 
-/** fork (#67): what the audit keeps out of its rows: a secret a bot's action printed (`createMasker`). */
+/** (#67) What the audit keeps out of its rows: a secret a bot's action printed (`createMasker`). */
 export type AuditMask = { mask: (text: string) => string; maskValue: <T>(value: T) => T };
 
 export function createDatabase(dbPath: string, { auditMask }: { auditMask?: AuditMask } = {}) {
@@ -101,8 +101,12 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
     CREATE INDEX IF NOT EXISTS idx_audit_log_at ON audit_log (at DESC);
   `);
 
-  // fork: a routine's run may carry a few numbers (when it was dispatched, how many slots a missed row passed over). An older table gets the column.
-  if (!(db.prepare("PRAGMA table_info(routine_history)").all() as Array<{ name: string }>).some((column) => column.name === "meta")) {
+  // a routine's run may carry a few numbers (when it was dispatched, how many slots a missed row passed over). An older table gets the column.
+  if (
+    !(db.prepare("PRAGMA table_info(routine_history)").all() as Array<{ name: string }>).some(
+      (column) => column.name === "meta",
+    )
+  ) {
     db.exec("ALTER TABLE routine_history ADD COLUMN meta TEXT");
   }
 
@@ -113,7 +117,11 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
       db.exec("COMMIT");
       return result;
     } catch (error) {
-      try { db.exec("ROLLBACK"); } catch { /* already rolled back */ }
+      try {
+        db.exec("ROLLBACK");
+      } catch {
+        /* already rolled back */
+      }
       throw error;
     }
   }
@@ -124,7 +132,9 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
   }
 
   function setMeta(key: string, value: string) {
-    db.prepare("INSERT INTO kv_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
+    db.prepare(
+      "INSERT INTO kv_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    ).run(key, value);
   }
 
   // Written in the same transaction as the rows. A later manifest can recover the JSON after a restart.
@@ -138,16 +148,18 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
   function recordAudit(input: AuditInput): AuditEntry {
     const at = input.at ?? new Date().toISOString();
     const botSlug = input.botSlug ?? null;
-    // fork (#67): a secret never reaches the table; the row keeps its mark (`shared/fork-secret-mark.mts`).
+    // (#67) a secret never reaches the table; the row keeps its mark (`shared/secret-mark.mts`).
     const target = input.target == null ? null : auditMask ? auditMask.mask(input.target) : input.target;
     const status = input.status ?? "ok";
     const runId = input.runId ?? null;
     const threadId = input.threadId ?? null;
     const details = input.details == null ? null : auditMask ? auditMask.maskValue(input.details) : input.details;
     const action = auditMask ? auditMask.mask(input.action) : input.action;
-    const result = db.prepare(
-      "INSERT INTO audit_log (at, bot_slug, action, target, status, run_id, thread_id, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-    ).run(at, botSlug, action, target, status, runId, threadId, details ? JSON.stringify(details) : null);
+    const result = db
+      .prepare(
+        "INSERT INTO audit_log (at, bot_slug, action, target, status, run_id, thread_id, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(at, botSlug, action, target, status, runId, threadId, details ? JSON.stringify(details) : null);
     return {
       id: Number(result.lastInsertRowid),
       at,
@@ -161,7 +173,11 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
     };
   }
 
-  function listAudit({ botSlug, limit = 100, beforeId }: { botSlug?: string; limit?: number; beforeId?: number } = {}): AuditEntry[] {
+  function listAudit({
+    botSlug,
+    limit = 100,
+    beforeId,
+  }: { botSlug?: string; limit?: number; beforeId?: number } = {}): AuditEntry[] {
     const capped = Math.max(1, Math.min(500, Number(limit) || 100));
     const clauses: string[] = [];
     const params: Array<string | number> = [];
@@ -175,11 +191,22 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
     }
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
     params.push(capped);
-    const rows = db.prepare(`SELECT id, at, bot_slug, action, target, status, run_id, thread_id, details FROM audit_log ${where} ORDER BY id DESC LIMIT ?`).all(...params) as Array<{
-      id: number; at: string; bot_slug: string | null; action: string; target: string | null;
-      status: "ok" | "error" | "denied"; run_id: string | null; thread_id: string | null; details: string | null;
+    const rows = db
+      .prepare(
+        `SELECT id, at, bot_slug, action, target, status, run_id, thread_id, details FROM audit_log ${where} ORDER BY id DESC LIMIT ?`,
+      )
+      .all(...params) as Array<{
+      id: number;
+      at: string;
+      bot_slug: string | null;
+      action: string;
+      target: string | null;
+      status: "ok" | "error" | "denied";
+      run_id: string | null;
+      thread_id: string | null;
+      details: string | null;
     }>;
-    // fork (#67): rows written before the mask existed (or while a secret was not known yet) are masked on the way out too.
+    // (#67) Rows written before the mask existed (or while a secret was not known yet) are masked on the way out too.
     const keep = auditMask ?? { mask: (text: string) => text, maskValue: <T,>(value: T) => value };
     return rows.map((row) => ({
       id: row.id,
@@ -195,8 +222,20 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
   }
 
   /** how many rows of `action` by `botSlug` with `status` since an ISO time (the cap on helper bots reads it). */
-  function countAudit({ botSlug, action, status = "ok", since }: { botSlug: string; action: string; status?: string; since: string }): number {
-    const row = db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE bot_slug = ? AND action = ? AND status = ? AND at >= ?").get(botSlug, action, status, since) as { n: number };
+  function countAudit({
+    botSlug,
+    action,
+    status = "ok",
+    since,
+  }: {
+    botSlug: string;
+    action: string;
+    status?: string;
+    since: string;
+  }): number {
+    const row = db
+      .prepare("SELECT COUNT(*) AS n FROM audit_log WHERE bot_slug = ? AND action = ? AND status = ? AND at >= ?")
+      .get(botSlug, action, status, since) as { n: number };
     return Number(row.n);
   }
 
@@ -209,7 +248,19 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
       const raw = JSON.parse(readFileSync(projectsFile, "utf8")) as {
         version?: number;
         seq?: number;
-        items?: Record<string, { id: string; kind: string; title: string; status?: string; area?: string; archived?: boolean; pinned?: boolean; updatedAt?: string }>;
+        items?: Record<
+          string,
+          {
+            id: string;
+            kind: string;
+            title: string;
+            status?: string;
+            area?: string;
+            archived?: boolean;
+            pinned?: boolean;
+            updatedAt?: string;
+          }
+        >;
         activity?: Array<{ seq: number; at: string; itemId: string }>;
       };
       transaction(() => {
@@ -220,9 +271,21 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
         );
         for (const item of Object.values(raw.items ?? {})) {
           if (!item || typeof item.id !== "string") continue;
-          insertItem.run(item.id, item.kind ?? "task", item.title ?? "", item.status ?? null, item.area ?? null, item.archived ? 1 : 0, item.pinned ? 1 : 0, item.updatedAt ?? "", JSON.stringify(item));
+          insertItem.run(
+            item.id,
+            item.kind ?? "task",
+            item.title ?? "",
+            item.status ?? null,
+            item.area ?? null,
+            item.archived ? 1 : 0,
+            item.pinned ? 1 : 0,
+            item.updatedAt ?? "",
+            JSON.stringify(item),
+          );
         }
-        const insertAct = db.prepare("INSERT OR REPLACE INTO projects_activity (seq, at, item_id, data) VALUES (?, ?, ?, ?)");
+        const insertAct = db.prepare(
+          "INSERT OR REPLACE INTO projects_activity (seq, at, item_id, data) VALUES (?, ?, ?, ?)",
+        );
         for (const entry of raw.activity ?? []) {
           if (!entry || typeof entry.seq !== "number") continue;
           insertAct.run(entry.seq, entry.at ?? "", entry.itemId ?? "", JSON.stringify(entry));
@@ -252,7 +315,16 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
     if (existsSync(historyFile) && !getMeta("migrated:routine-history")) {
       const raw = JSON.parse(readFileSync(historyFile, "utf8")) as {
         observingSince?: string;
-        rows?: Array<{ id: string; taskId: string; at: string; status: string; trigger: string; threadId?: string | null; runId?: string | null; source: string }>;
+        rows?: Array<{
+          id: string;
+          taskId: string;
+          at: string;
+          status: string;
+          trigger: string;
+          threadId?: string | null;
+          runId?: string | null;
+          source: string;
+        }>;
       };
       transaction(() => {
         if (raw.observingSince) setMeta("routine_history:observing_since", raw.observingSince);
@@ -261,7 +333,16 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
         );
         for (const row of raw.rows ?? []) {
           if (!row || typeof row.id !== "string") continue;
-          insertRow.run(row.id, row.taskId, row.at, row.status, row.trigger, row.threadId ?? null, row.runId ?? null, row.source);
+          insertRow.run(
+            row.id,
+            row.taskId,
+            row.at,
+            row.status,
+            row.trigger,
+            row.threadId ?? null,
+            row.runId ?? null,
+            row.source,
+          );
         }
         setMeta("migrated:routine-history", new Date().toISOString());
       });

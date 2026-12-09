@@ -1,0 +1,278 @@
+// The top of the conversation on a wide screen (frame 01 · Conversation): "Atlas › Production server ▾" with the
+// title opening the chat switcher, then the chips (the thread's model and effort, the subagents running now), Open
+// computer and the details toggle. The details panel is closed until this toggle (or the bot's ⋯ menu) opens it.
+import { clsx } from "clsx";
+import {
+  Archive,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Cpu,
+  GitBranch,
+  Monitor,
+  PanelRight,
+  SquarePen,
+} from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
+import { openDialog, setDetailsOpen, toast, useApp } from "../../store";
+import { botTextColor } from "../../lib/character";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { createChat } from "../../lib/kinbot/chatActions";
+import { chatLive, modelChip, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
+import { NEW_CHAT_TITLE } from "../../lib/kinbot/chats";
+import { usePresence } from "../../lib/kinbot/presence";
+import { threadTarget } from "../../lib/t3";
+import type { Bot } from "../../lib/types";
+import { MachineBadge } from "../MachineBadge";
+import { ActivityAvatar } from "../ActivityAvatar";
+import { ChatSwitcher } from "./ChatSwitcher";
+import { ChatContextMeter } from "./ContextMeter"; // #65
+import { DevServerChip } from "./DevServerChip"; // #89
+import { ShimmerText, Spinner } from "./Shimmer";
+
+/** A chip that arrives and leaves with the thread's facts; `children` change in place when its text does. */
+function Chip({
+  show,
+  tone,
+  title,
+  children,
+}: {
+  show: boolean;
+  tone: "quiet" | "live" | "warn";
+  title?: string;
+  children: ReactNode;
+}) {
+  const { mounted, leaving } = usePresence(show);
+  if (!mounted) return null;
+  return (
+    <span
+      title={title}
+      data-leaving={leaving ? "" : undefined}
+      data-tone={tone}
+      className={clsx(
+        "kin-chip inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] leading-none whitespace-nowrap",
+        tone === "live"
+          ? "bg-success-bg text-success-text"
+          : tone === "warn"
+            ? "bg-fill-1 text-muted"
+            : "bg-fill-1 text-muted",
+      )}
+    >
+      {children}
+    </span>
+  );
+}
+
+export function ConversationHeader({
+  bot,
+  threadId,
+  working,
+  statusText,
+}: {
+  bot: Bot;
+  threadId: string | null | undefined;
+  /** A run is going on right now: the title carries the live "Working…". */
+  working: boolean;
+  /** Offline or a saved copy, when the page is not live. */
+  statusText: string;
+}) {
+  const detailsOpen = useApp((state) => state.detailsOpen);
+  const shell = useApp((state) => (threadId ? state.threads[threadId] : undefined));
+  const threads = useApp((state) => state.threads);
+  const providers = useApp((state) => state.providers);
+  const [switching, setSwitching] = useState(false);
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const main = !!threadId && threadId === bot.mainThreadId;
+  const title = main ? "Main" : shell?.title || NEW_CHAT_TITLE;
+  const model = modelChip(shell?.modelSelection, providers);
+  const subagents = runningSubagents(threads, threadId);
+  // While the chip leaves, it keeps the last count it showed.
+  const [shownSubagents, setShownSubagents] = useState(subagents);
+  if (subagents > 0 && subagents !== shownSubagents) setShownSubagents(subagents);
+  const live = working && !statusText;
+  const environmentId = threadId ? threadTarget(threadId).environmentId : undefined;
+  return (
+    <header className="kin-conv-head flex h-[54px] shrink-0 items-center gap-3 border-b border-line bg-chat px-5">
+      <nav aria-label="Conversation" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
+        <span className="shrink-0 text-muted">{bot.name}</span>
+        <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
+        <button
+          ref={titleButton}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={switching}
+          onClick={() => setSwitching(true)}
+          title="Switch chat"
+          className="kin-crumb flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 font-semibold text-fg hover:bg-hover"
+        >
+          <span className="truncate">{title}</span>
+          <ChevronDown size={14} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
+          <span className="sr-only">, switch chat</span>
+        </button>
+        {environmentId && <MachineBadge environmentId={environmentId} />}
+        {(live || statusText) && (
+          <span
+            key={live ? "live" : statusText}
+            className="kin-swap kin-conv-status truncate pl-1 text-[12px] text-muted"
+          >
+            {live ? <ShimmerText className="kin-chat-live">Working…</ShimmerText> : statusText}
+          </span>
+        )}
+      </nav>
+      <div className="flex shrink-0 items-center gap-2">
+        {shell?.archivedAt && (
+          <Chip show tone="warn">
+            <Archive size={12} aria-hidden="true" /> Archived
+          </Chip>
+        )}
+        <Chip show={!!model} tone="quiet" title="Model and reasoning effort for this chat">
+          <Cpu size={12} aria-hidden="true" /> {model}
+        </Chip>
+        <Chip show={subagents > 0} tone="live">
+          <GitBranch size={12} aria-hidden="true" />
+          <span key={shownSubagents} className="kin-count">
+            {subagentLabel(shownSubagents)}
+          </span>
+        </Chip>
+        <DevServerChip bot={bot} />
+        <ChatContextMeter bot={bot} threadId={threadId} />
+        <button
+          type="button"
+          title="Open computer"
+          aria-label="Open computer"
+          onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
+          className="kin-conv-computer grid size-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
+        >
+          <Monitor size={16} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-pressed={detailsOpen}
+          aria-label={detailsOpen ? "Hide details" : "Show details"}
+          title={detailsOpen ? "Hide details" : "Show details"}
+          onClick={() => setDetailsOpen(!detailsOpen)}
+          className={clsx(
+            "kin-details-toggle grid h-8 w-11 place-items-center rounded-lg border border-line hover:bg-hover hover:text-fg",
+            detailsOpen ? "bg-active text-fg" : "text-muted",
+          )}
+        >
+          <PanelRight size={16} aria-hidden="true" />
+        </button>
+      </div>
+      {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
+    </header>
+  );
+}
+
+/**
+ * The top of the conversation on a phone (frame 02): back, the bot's face wearing its status, the chat's own title
+ * ("Production server ▾", a tap opens the switcher) over "Atlas · waits for you", and New chat in the bot's colour.
+ * The face opens the bot's details, where Open computer is.
+ */
+export function PhoneHeader({
+  bot,
+  identity,
+  threadId,
+  status,
+  statusText,
+  onBack,
+}: {
+  bot: Bot;
+  identity: Pick<Bot, "shape" | "color" | "avatarImage" | "name">;
+  threadId: string | null | undefined;
+  /** The bot's status for the face (the same one every surface reads). */
+  status: string;
+  /** Offline or a saved copy, when the page is not live. */
+  statusText: string;
+  onBack?: () => void;
+}) {
+  const shell = useApp((state) => (threadId ? state.threads[threadId] : undefined));
+  const [switching, setSwitching] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const main = !!threadId && threadId === bot.mainThreadId;
+  const title = main ? "Main" : shell?.title || NEW_CHAT_TITLE;
+  const line = statusText || phoneLine(chatLive(shell));
+  const startChat = async () => {
+    if (creating) return;
+    setCreating(true);
+    try {
+      await createChat(bot);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Couldn't start a new chat.");
+    } finally {
+      setCreating(false);
+    }
+  };
+  return (
+    <header
+      className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 border-b border-line bg-chat px-2"
+      style={botTokens(bot.color)}
+    >
+      {onBack && (
+        <button
+          type="button"
+          aria-label="Back"
+          onClick={onBack}
+          className="grid size-11 shrink-0 place-items-center rounded-full text-fg hover:bg-hover"
+        >
+          <ChevronLeft size={24} aria-hidden="true" />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={`Details for ${bot.name}`}
+        onClick={() => setDetailsOpen(true)}
+        className="grid size-11 shrink-0 place-items-center rounded-full"
+      >
+        <ActivityAvatar
+          threadId={threadId}
+          status={status}
+          shape={identity.shape}
+          color={identity.color}
+          picture={identity.avatarImage}
+          size={36}
+          badge
+          badgeSilent
+        />
+      </button>
+      <button
+        ref={titleButton}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={switching}
+        onClick={() => setSwitching(true)}
+        className="kin-crumb flex min-h-11 min-w-0 flex-1 flex-col justify-center rounded-lg px-1.5 text-left hover:bg-hover"
+      >
+        <span className="flex min-w-0 items-center gap-1 text-[15px] leading-5 font-semibold text-fg">
+          <span className="truncate">{title}</span>
+          <ChevronDown size={15} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
+          <span className="sr-only">, switch chat</span>
+        </span>
+        <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-muted">
+          <span className="truncate font-semibold" style={{ color: botTextColor(bot.color) }}>
+            {bot.name}
+          </span>
+          {line && (
+            <span key={line} className="kin-swap kin-conv-status truncate">
+              · {line}
+            </span>
+          )}
+        </span>
+      </button>
+      <ChatContextMeter bot={bot} threadId={threadId} />
+      <button
+        type="button"
+        aria-label="New chat"
+        title="New chat"
+        disabled={creating || !bot.projectId}
+        aria-busy={creating}
+        onClick={() => void startChat()}
+        className="kin-phone-new grid size-11 shrink-0 place-items-center rounded-xl bg-bot-bg text-bot-text disabled:opacity-60"
+      >
+        {creating ? <Spinner size={14} /> : <SquarePen size={18} aria-hidden="true" />}
+      </button>
+      {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
+    </header>
+  );
+}

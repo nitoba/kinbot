@@ -21,13 +21,24 @@ export type RoutineReport = {
 type Threads = Record<string, ThreadShell | undefined>;
 /** A message of T3's thread projection; `scheduledTaskId` is set on the ones a routine sent. */
 type ProjectionMessage = { id: string; runId?: string | null; scheduledTaskId?: string | null };
-type ProjectionRun = { id: string; userMessageId?: string | null; status?: string | null; requestedAt?: string | null; startedAt?: string | null; completedAt?: string | null };
+type ProjectionRun = {
+  id: string;
+  userMessageId?: string | null;
+  status?: string | null;
+  requestedAt?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+};
 type Projection = { messages?: ProjectionMessage[]; turnItems?: TurnItem[]; runs?: ProjectionRun[] };
 
 const ACTIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
 const firstParagraph = (text: string) => {
-  const first = text.trim().split(/\n{2,}/u)[0].replace(/\s+/gu, " ").trim();
+  const first = text
+    .trim()
+    .split(/\n{2,}/u)[0]
+    .replace(/\s+/gu, " ")
+    .trim();
   if (first.length <= 180) return first;
   // Cut at a word: a summary ending mid-word reads as a truncated error, not a report.
   const cut = first.slice(0, 179);
@@ -41,7 +52,14 @@ const firstParagraph = (text: string) => {
  * A shared project alone is not ownership, so an ambiguous routine appears in nobody's chat.
  * Newest first; the chat shows only the latest few.
  */
-export function ownConversationRoutines(bot: Bot, tasks: ScheduledTask[], threads: Threads, bots: Bot[] = [bot], records: Record<string, RoutineRecord> = {}, limit = 5): ScheduledTask[] {
+export function ownConversationRoutines(
+  bot: Bot,
+  tasks: ScheduledTask[],
+  threads: Threads,
+  bots: Bot[] = [bot],
+  records: Record<string, RoutineRecord> = {},
+  limit = 5,
+): ScheduledTask[] {
   if (!bot.projectId) return [];
   return tasks
     .filter((task) => {
@@ -62,8 +80,22 @@ export function ownConversationRoutines(bot: Bot, tasks: ScheduledTask[], thread
 }
 
 /** What a report depends on: the task, its conversation's run state, and a new-thread run's target. */
-export function reportKey(task: ScheduledTask, thread: ThreadShell | undefined, threadId: string | null = task.threadId ?? null) {
-  return [task.id, threadId ?? "", task.lastRunAt, task.runCount ?? 0, task.lastRunStatus, thread?.latestRunId ?? "", thread?.activityRunStatus ?? thread?.status ?? "", thread?.latestRunCompletedAt ?? "", thread?.pendingRuntimeRequest?.id ?? ""].join(":");
+export function reportKey(
+  task: ScheduledTask,
+  thread: ThreadShell | undefined,
+  threadId: string | null = task.threadId ?? null,
+) {
+  return [
+    task.id,
+    threadId ?? "",
+    task.lastRunAt,
+    task.runCount ?? 0,
+    task.lastRunStatus,
+    thread?.latestRunId ?? "",
+    thread?.activityRunStatus ?? thread?.status ?? "",
+    thread?.latestRunCompletedAt ?? "",
+    thread?.pendingRuntimeRequest?.id ?? "",
+  ].join(":");
 }
 // Keyed by the run that produced it: a new run or its reply gets a new key, so the cache never serves a stale line.
 const reports = new Map<string, RoutineReport | null>();
@@ -112,7 +144,11 @@ async function newThreadRun(task: ScheduledTask): Promise<{ threadId: string; ru
 }
 
 /** The report of one routine. Text is attributable or absent; it is never another run's reply. */
-export async function readRoutineReport(task: ScheduledTask, thread?: ThreadShell, resolved?: { threadId: string; runId: string; status: string } | null): Promise<RoutineReport | null> {
+export async function readRoutineReport(
+  task: ScheduledTask,
+  thread?: ThreadShell,
+  resolved?: { threadId: string; runId: string; status: string } | null,
+): Promise<RoutineReport | null> {
   const historyRun = task.threadId || resolved ? null : await newThreadRun(task);
   const target = task.threadId ?? resolved?.threadId ?? historyRun?.threadId ?? null;
   const key = reportKey(task, thread, target);
@@ -124,12 +160,34 @@ export async function readRoutineReport(task: ScheduledTask, thread?: ThreadShel
     // A dispatch failure never opened a conversation; saying where it ran would be invented.
     if (task.lastRunStatus === "failed") {
       const reason = task.lastRunError?.trim();
-      return remember(key, { ...base, at, threadId: null, state: "failed", summary: reason ? `The run failed: ${firstParagraph(reason)}` : "The run failed before it reached a conversation." });
+      return remember(key, {
+        ...base,
+        at,
+        threadId: null,
+        state: "failed",
+        summary: reason
+          ? `The run failed: ${firstParagraph(reason)}`
+          : "The run failed before it reached a conversation.",
+      });
     }
-    if (task.lastRunStatus === "running") return remember(key, { ...base, at, threadId: null, state: "running", summary: "Running in a new conversation." });
+    if (task.lastRunStatus === "running")
+      return remember(key, {
+        ...base,
+        at,
+        threadId: null,
+        state: "running",
+        summary: "Running in a new conversation.",
+      });
     // A new-thread run whose conversation the bounded history could not find still leaves an
     // honest line: silence would claim nothing ran, and a guessed thread would open the wrong one.
-    if (threadMode(task) === "new_thread") return remember(key, { ...base, at, threadId: null, state: "unavailable", summary: "A run was dispatched, but its conversation could not be found." });
+    if (threadMode(task) === "new_thread")
+      return remember(key, {
+        ...base,
+        at,
+        threadId: null,
+        state: "unavailable",
+        summary: "A run was dispatched, but its conversation could not be found.",
+      });
     return null;
   }
   let projection: Projection | null = null;
@@ -138,63 +196,152 @@ export async function readRoutineReport(task: ScheduledTask, thread?: ThreadShel
   } catch {
     // Not cached: a failed read gets another chance on the next chat load. Say that the result
     // could not be read instead of borrowing a state from the thread, which may be a manual turn.
-    return { ...base, at, threadId: target, state: "unavailable", summary: "Result unavailable. Open the conversation for details." };
+    return {
+      ...base,
+      at,
+      threadId: target,
+      state: "unavailable",
+      summary: "Result unavailable. Open the conversation for details.",
+    };
   }
   const runRows = projection?.runs ?? [];
-  const requestedAt = (runId: string | null | undefined) => runRows.find((entry) => entry.id === runId)?.requestedAt ?? "";
-  const newestRun = [...runRows].filter((entry) => typeof entry.id === "string" && entry.id)
-    .sort((left, right) => String(left.requestedAt ?? "").localeCompare(String(right.requestedAt ?? ""))).at(-1);
+  const requestedAt = (runId: string | null | undefined) =>
+    runRows.find((entry) => entry.id === runId)?.requestedAt ?? "";
+  const newestRun = [...runRows]
+    .filter((entry) => typeof entry.id === "string" && entry.id)
+    .sort((left, right) => String(left.requestedAt ?? "").localeCompare(String(right.requestedAt ?? "")))
+    .at(-1);
   // The run the thread is showing now. The user can chat in a routine's own thread, so a current
   // run without this task's message is a manual turn, not the routine running or waiting.
   const currentRunId = thread?.latestRunId ?? newestRun?.id ?? resolved?.runId ?? null;
-  const routineMessages = (projection?.messages ?? [])
-    .filter((item) => item.scheduledTaskId === task.id && typeof item.runId === "string" && item.runId);
+  const routineMessages = (projection?.messages ?? []).filter(
+    (item) => item.scheduledTaskId === task.id && typeof item.runId === "string" && item.runId,
+  );
   const currentMessage = currentRunId ? routineMessages.find((item) => item.runId === currentRunId) : undefined;
   const currentRun = currentRunId ? runRows.find((entry) => entry.id === currentRunId) : undefined;
   const currentAt = currentRun?.startedAt ?? currentRun?.requestedAt ?? task.lastRunAt ?? at;
   if (thread?.pendingRuntimeRequest) {
     if (!currentMessage) return null;
-    return remember(key, { ...base, at: currentAt, threadId: target, state: "waiting", summary: "Waiting for you in its conversation." });
+    return remember(key, {
+      ...base,
+      at: currentAt,
+      threadId: target,
+      state: "waiting",
+      summary: "Waiting for you in its conversation.",
+    });
   }
   if (ACTIVE.has(thread?.activityRunStatus ?? thread?.status ?? "")) {
     if (!currentMessage) return null;
-    return remember(key, { ...base, at: currentAt, threadId: target, state: "running", summary: "Running now, in its conversation." });
+    return remember(key, {
+      ...base,
+      at: currentAt,
+      threadId: target,
+      state: "running",
+      summary: "Running now, in its conversation.",
+    });
   }
   // A terminal manual run does not erase the routine's last own result; without run rows there is
   // no honest way to order several routine messages, so the result stays unavailable.
-  const message = currentMessage ?? (routineMessages.length === 1 ? routineMessages[0] : runRows.length ? [...routineMessages].sort((left, right) => requestedAt(right.runId).localeCompare(requestedAt(left.runId)))[0] : undefined);
+  const message =
+    currentMessage ??
+    (routineMessages.length === 1
+      ? routineMessages[0]
+      : runRows.length
+        ? [...routineMessages].sort((left, right) => requestedAt(right.runId).localeCompare(requestedAt(left.runId)))[0]
+        : undefined);
   const runId = message?.runId ?? resolved?.runId ?? null;
   if (!runId) {
     // A persisted new-thread execution is evidence that the routine ran there, even when this
     // projection cannot be read. An own-thread projection with no routine message may be a manual
     // conversation, so it leaves no line at all.
-    if (resolved || historyRun) return remember(key, { ...base, at, threadId: target, state: "unavailable", summary: "Result unavailable. Open the conversation for details." });
+    if (resolved || historyRun)
+      return remember(key, {
+        ...base,
+        at,
+        threadId: target,
+        state: "unavailable",
+        summary: "Result unavailable. Open the conversation for details.",
+      });
     return null;
   }
   const run = runRows.find((entry) => entry.id === runId);
-  const status = run?.status ?? (currentMessage ? thread?.status === "completed" ? "completed" : thread?.status ?? resolved?.status ?? "" : resolved?.status ?? "");
+  const status =
+    run?.status ??
+    (currentMessage
+      ? thread?.status === "completed"
+        ? "completed"
+        : (thread?.status ?? resolved?.status ?? "")
+      : (resolved?.status ?? ""));
   const runAt = run?.completedAt ?? run?.startedAt ?? run?.requestedAt ?? task.lastRunAt ?? at;
   if (status === "failed") {
-    return remember(key, { ...base, at: runAt, threadId: target, state: "failed", summary: "The run failed. Open the conversation for details." });
+    return remember(key, {
+      ...base,
+      at: runAt,
+      threadId: target,
+      state: "failed",
+      summary: "The run failed. Open the conversation for details.",
+    });
   }
   if (status === "cancelled" || status === "interrupted" || status === "rolled_back") {
-    return remember(key, { ...base, at: runAt, threadId: target, state: "stopped", summary: "The run was stopped before it could report." });
+    return remember(key, {
+      ...base,
+      at: runAt,
+      threadId: target,
+      state: "stopped",
+      summary: "The run was stopped before it could report.",
+    });
   }
-  if (ACTIVE.has(status)) return remember(key, { ...base, at: runAt, threadId: target, state: "running", summary: "Running now, in its conversation." });
+  if (ACTIVE.has(status))
+    return remember(key, {
+      ...base,
+      at: runAt,
+      threadId: target,
+      state: "running",
+      summary: "Running now, in its conversation.",
+    });
   // History can already carry the pass when this projection cannot show the reply; the line is
   // still an honest quiet pass, not a missing result.
-  if (status === "passed") return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
-  const reply = [...(projection?.turnItems ?? [])].reverse().find((item) => item.type === "assistant_message" && item.runId === runId && typeof item.text === "string" && item.text.trim());
+  if (status === "passed")
+    return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
+  const reply = [...(projection?.turnItems ?? [])]
+    .reverse()
+    .find(
+      (item) =>
+        item.type === "assistant_message" && item.runId === runId && typeof item.text === "string" && item.text.trim(),
+    );
   const text = typeof reply?.text === "string" ? reply.text.trim() : "";
-  if (!text) return remember(key, { ...base, at: runAt, threadId: target, state: "finished", summary: "The run finished without a written report." });
-  if (isSilentRoutinePass(text)) return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
-  return remember(key, { ...base, at: runAt, threadId: target, state: status === "completed" || !status ? "finished" : "unavailable", summary: text ? firstParagraph(text) : "Result unavailable. Open the conversation for details." });
+  if (!text)
+    return remember(key, {
+      ...base,
+      at: runAt,
+      threadId: target,
+      state: "finished",
+      summary: "The run finished without a written report.",
+    });
+  if (isSilentRoutinePass(text))
+    return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
+  return remember(key, {
+    ...base,
+    at: runAt,
+    threadId: target,
+    state: status === "completed" || !status ? "finished" : "unavailable",
+    summary: text ? firstParagraph(text) : "Result unavailable. Open the conversation for details.",
+  });
 }
 
-export async function readRoutineReports(bot: Bot, tasks: ScheduledTask[], threads: Threads, bots: Bot[] = [bot], records: Record<string, RoutineRecord> = {}, limit = 5): Promise<RoutineReport[]> {
-  const settled = await Promise.allSettled(ownConversationRoutines(bot, tasks, threads, bots, records, limit).map(async (task) => {
-    const report = await readRoutineReport(task, task.threadId ? threads[task.threadId] : undefined);
-    return report ? { ...report, bot: bot.slug } : null;
-  }));
+export async function readRoutineReports(
+  bot: Bot,
+  tasks: ScheduledTask[],
+  threads: Threads,
+  bots: Bot[] = [bot],
+  records: Record<string, RoutineRecord> = {},
+  limit = 5,
+): Promise<RoutineReport[]> {
+  const settled = await Promise.allSettled(
+    ownConversationRoutines(bot, tasks, threads, bots, records, limit).map(async (task) => {
+      const report = await readRoutineReport(task, task.threadId ? threads[task.threadId] : undefined);
+      return report ? { ...report, bot: bot.slug } : null;
+    }),
+  );
   return settled.flatMap((result) => (result.status === "fulfilled" && result.value ? [result.value] : []));
 }

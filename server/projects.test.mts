@@ -13,7 +13,10 @@ const bot = { type: "bot", name: "Ops", slug: "ops" };
 async function board() {
   const dir = await mkdtemp(path.join(tmpdir(), "projects-"));
   let tick = 0;
-  const store = createProjects({ file: path.join(dir, "projects.json"), now: () => new Date(Date.UTC(2026, 10, 3, 9, 0, tick++)).toISOString() });
+  const store = createProjects({
+    file: path.join(dir, "projects.json"),
+    now: () => new Date(Date.UTC(2026, 10, 3, 9, 0, tick++)).toISOString(),
+  });
   return { store, dir, file: path.join(dir, "projects.json"), done: () => rm(dir, { recursive: true, force: true }) };
 }
 
@@ -21,12 +24,30 @@ test("a project and its to-dos are created in one batch with refs, defaults and 
   const { store, file, done } = await board();
   const events: ProjectsEvent[] = [];
   store.subscribe((event) => events.push(event));
-  const { items } = await store.save([
-    { ref: "nas", kind: "machine", title: "NAS" },
-    { ref: "tb", kind: "project", title: "Kinbot", area: "Personal" },
-    { kind: "task", title: "Ship the projects page", parentId: "ref:tb", fields: { priority: "high", due: "2026-11-05" } },
-    { kind: "service", title: "bot-gateway", machineId: "ref:nas", parentId: "ref:tb", fields: { port: "3780" }, addLinks: [{ type: "thread", threadId: "t-1" }, { type: "thread", threadId: "t-1" }] },
-  ], bot);
+  const { items } = await store.save(
+    [
+      { ref: "nas", kind: "machine", title: "NAS" },
+      { ref: "tb", kind: "project", title: "Kinbot", area: "Personal" },
+      {
+        kind: "task",
+        title: "Ship the projects page",
+        parentId: "ref:tb",
+        fields: { priority: "high", due: "2026-11-05" },
+      },
+      {
+        kind: "service",
+        title: "bot-gateway",
+        machineId: "ref:nas",
+        parentId: "ref:tb",
+        fields: { port: "3780" },
+        addLinks: [
+          { type: "thread", threadId: "t-1" },
+          { type: "thread", threadId: "t-1" },
+        ],
+      },
+    ],
+    bot,
+  );
   const [nas, tb, task, svc] = items;
   assert.equal(nas.status, "unknown");
   assert.equal(tb.status, "active");
@@ -49,9 +70,16 @@ test("a project and its to-dos are created in one batch with refs, defaults and 
 
 test("patches only change what they name, null clears, and done to-dos record when", async () => {
   const { store, done } = await board();
-  const [task] = (await store.save([{ kind: "task", title: "Renew domain", body: "Before the 9th", fields: { tags: ["Admin", "admin", "web"] } }], { type: "user" })).items;
+  const [task] = (
+    await store.save(
+      [{ kind: "task", title: "Renew domain", body: "Before the 9th", fields: { tags: ["Admin", "admin", "web"] } }],
+      { type: "user" },
+    )
+  ).items;
   assert.deepEqual(task.fields.tags, ["admin", "web"]);
-  const [after] = (await store.save([{ id: task.id, status: "done", fields: { tags: null, url: "https://example.com/renew" } }], bot)).items;
+  const [after] = (
+    await store.save([{ id: task.id, status: "done", fields: { tags: null, url: "https://example.com/renew" } }], bot)
+  ).items;
   assert.equal(after.title, "Renew domain");
   assert.equal(after.body, "Before the 9th");
   assert.equal(after.fields.tags, undefined);
@@ -70,7 +98,11 @@ test("patches only change what they name, null clears, and done to-dos record wh
 test("bad input is refused with a plain reason and leaves the board as it was", async () => {
   const { store, done } = await board();
   const [project] = (await store.save([{ kind: "project", title: "Home" }], { type: "user" })).items;
-  const rejects = async (items: unknown[], pattern: RegExp) => assert.rejects(store.save(items, bot), (error: ProjectsError) => error.status === 400 && pattern.test(error.message));
+  const rejects = async (items: unknown[], pattern: RegExp) =>
+    assert.rejects(
+      store.save(items, bot),
+      (error: ProjectsError) => error.status === 400 && pattern.test(error.message),
+    );
   await rejects([{ kind: "task" }], /needs a title/);
   await rejects([{ kind: "spaceship", title: "x" }], /kind must be/);
   await rejects([{ kind: "task", title: "x", status: "active" }], /status is one of todo/);
@@ -82,7 +114,8 @@ test("bad input is refused with a plain reason and leaves the board as it was", 
   await rejects([{ id: "missing1", title: "x" }], /no item "missing1"/);
   await rejects([{ kind: "task", title: "ok" }, { kind: "task" }], /needs a title/);
   await rejects([{ id: project.id, parentId: project.id }], /its own parent/);
-  const [child] = (await store.save([{ kind: "project", title: "Garden", parentId: project.id }], { type: "user" })).items;
+  const [child] = (await store.save([{ kind: "project", title: "Garden", parentId: project.id }], { type: "user" }))
+    .items;
   await rejects([{ id: project.id, parentId: child.id }], /inside itself/);
   const items = await store.list();
   assert.equal(items.length, 2, "the half-valid batch saved nothing");
@@ -92,13 +125,16 @@ test("bad input is refused with a plain reason and leaves the board as it was", 
 
 test("deleting moves children up and drops links to the deleted item", async () => {
   const { store, done } = await board();
-  const { items } = await store.save([
-    { ref: "a", kind: "project", title: "Work" },
-    { ref: "b", kind: "project", title: "Launch", parentId: "ref:a" },
-    { ref: "m", kind: "machine", title: "Air" },
-    { kind: "task", title: "Write post", parentId: "ref:b", addLinks: [{ type: "item", id: "ref:m" }] },
-    { kind: "repo", title: "kinbot", machineId: "ref:m" },
-  ], { type: "user" });
+  const { items } = await store.save(
+    [
+      { ref: "a", kind: "project", title: "Work" },
+      { ref: "b", kind: "project", title: "Launch", parentId: "ref:a" },
+      { ref: "m", kind: "machine", title: "Air" },
+      { kind: "task", title: "Write post", parentId: "ref:b", addLinks: [{ type: "item", id: "ref:m" }] },
+      { kind: "repo", title: "kinbot", machineId: "ref:m" },
+    ],
+    { type: "user" },
+  );
   const events: ProjectsEvent[] = [];
   store.subscribe((event) => events.push(event));
   await store.remove([items[1].id, items[2].id], bot);
@@ -108,13 +144,20 @@ test("deleting moves children up and drops links to the deleted item", async () 
   assert.deepEqual(task.links, []);
   assert.equal(left.find((item) => item.title === "kinbot")!.machineId, undefined);
   assert.deepEqual(events[0].removed.sort(), [items[1].id, items[2].id].sort());
-  assert.equal(events[0].activity.every((entry) => entry.action === "deleted"), true);
+  assert.equal(
+    events[0].activity.every((entry) => entry.action === "deleted"),
+    true,
+  );
   await done();
 });
 
 test("concurrent saves from two Bots both land", async () => {
   const { store, done } = await board();
-  await Promise.all(Array.from({ length: 20 }, (_, i) => store.save([{ kind: "task", title: `Task ${i}` }], i % 2 ? bot : { type: "user" })));
+  await Promise.all(
+    Array.from({ length: 20 }, (_, i) =>
+      store.save([{ kind: "task", title: `Task ${i}` }], i % 2 ? bot : { type: "user" }),
+    ),
+  );
   assert.equal((await store.list()).length, 20);
   assert.equal((await store.snapshot()).version, 20);
   await done();
@@ -130,28 +173,55 @@ test("a fresh store reads what an earlier one wrote", async () => {
 
 test("the overview, find and detail views give agents ids, links and placement", async () => {
   const { store, done } = await board();
-  const { items } = await store.save([
-    { ref: "p", kind: "project", title: "Kinbot", area: "personal" },
-    { ref: "m", kind: "machine", title: "NAS", status: "online" },
-    { kind: "task", title: "Low thing", parentId: "ref:p", fields: { priority: "low" } },
-    { kind: "task", title: "Urgent thing", parentId: "ref:p", fields: { priority: "high" } },
-    { kind: "task", title: "Finished", parentId: "ref:p", status: "done" },
-    { kind: "service", title: "bot-gateway", machineId: "ref:m", addLinks: [{ type: "thread", threadId: "thread-9" }] },
-    { kind: "repo", title: "kinbot-source", machineId: "ref:m", fields: { path: "/mnt/apps/t3/projects/kinbot-source" } },
-  ], bot);
+  const { items } = await store.save(
+    [
+      { ref: "p", kind: "project", title: "Kinbot", area: "personal" },
+      { ref: "m", kind: "machine", title: "NAS", status: "online" },
+      { kind: "task", title: "Low thing", parentId: "ref:p", fields: { priority: "low" } },
+      { kind: "task", title: "Urgent thing", parentId: "ref:p", fields: { priority: "high" } },
+      { kind: "task", title: "Finished", parentId: "ref:p", status: "done" },
+      {
+        kind: "service",
+        title: "bot-gateway",
+        machineId: "ref:m",
+        addLinks: [{ type: "thread", threadId: "thread-9" }],
+      },
+      {
+        kind: "repo",
+        title: "kinbot-source",
+        machineId: "ref:m",
+        fields: { path: "/mnt/apps/t3/projects/kinbot-source" },
+      },
+    ],
+    bot,
+  );
   const all = await store.list();
   const view = overview(all, await store.activity(), { appUrl: "https://bot.example" });
   assert.equal(view.projects[0].openTasks, 2);
-  assert.deepEqual(view.openTasks.map((t) => t.title), ["Urgent thing", "Low thing"]);
+  assert.deepEqual(
+    view.openTasks.map((t) => t.title),
+    ["Urgent thing", "Low thing"],
+  );
   assert.equal(view.openTasks[0].project, "Kinbot");
   assert.equal(view.machines[0].services[0].title, "bot-gateway");
   assert.equal(view.machines[0].repos[0].title, "kinbot-source");
   assert.equal(view.page, "https://bot.example/?page=projects");
   assert.equal(view.recent[0].who, "Ops");
   assert.match(view.openTasks[0].link, /^https:\/\/bot\.example\/\?item=[a-z0-9]{8}$/);
-  assert.deepEqual(find(all, { search: "source mnt" }).items.map((i) => i.title), ["kinbot-source"]);
-  assert.deepEqual(find(all, { kind: "task", open: true }).items.map((i) => i.title).sort(), ["Low thing", "Urgent thing"]);
-  assert.deepEqual(find(all, { threadId: "thread-9" }).items.map((i) => i.title), ["bot-gateway"]);
+  assert.deepEqual(
+    find(all, { search: "source mnt" }).items.map((i) => i.title),
+    ["kinbot-source"],
+  );
+  assert.deepEqual(
+    find(all, { kind: "task", open: true })
+      .items.map((i) => i.title)
+      .sort(),
+    ["Low thing", "Urgent thing"],
+  );
+  assert.deepEqual(
+    find(all, { threadId: "thread-9" }).items.map((i) => i.title),
+    ["bot-gateway"],
+  );
   const machine = detail(all, items[1].id);
   assert.deepEqual(machine!.onThisMachine!.map((i) => i.title).sort(), ["bot-gateway", "kinbot-source"]);
   assert.equal(detail(all, items[0].id)!.children.length, 3);
@@ -160,21 +230,52 @@ test("the overview, find and detail views give agents ids, links and placement",
 
 test("Bots reach the board through the bot MCP server, and their saves carry their name", async () => {
   const { store, done } = await board();
-  const findBotByThread = async (threadId: string) => (threadId === "main-ops" ? { slug: "ops", name: "Ops", mainThreadId: "main-ops" } : null);
-  const tools = createBotTools({ vault: {} as Parameters<typeof createBotTools>[0]["vault"], findBotByThread, listTabs: async () => [], typeIntoTab: async () => {}, extra: { tools: PROJECT_TOOLS, call: createProjectTools({ projects: store, appUrl: "https://bot.example" }), instructions: "Projects too." } });
+  const findBotByThread = async (threadId: string) =>
+    threadId === "main-ops" ? { slug: "ops", name: "Ops", mainThreadId: "main-ops" } : null;
+  const tools = createBotTools({
+    vault: {} as Parameters<typeof createBotTools>[0]["vault"],
+    findBotByThread,
+    listTabs: async () => [],
+    typeIntoTab: async () => {},
+    extra: {
+      tools: PROJECT_TOOLS,
+      call: createProjectTools({ projects: store, appUrl: "https://bot.example" }),
+      instructions: "Projects too.",
+    },
+  });
   const list = await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  for (const name of ["projects_overview", "projects_find", "projects_get", "projects_save", "projects_delete", "vault_list"]) assert.ok((list!.result as { tools: { name: string }[] }).tools.some((tool) => tool.name === name), name);
+  for (const name of [
+    "projects_overview",
+    "projects_find",
+    "projects_get",
+    "projects_save",
+    "projects_delete",
+    "vault_list",
+  ])
+    assert.ok(
+      (list!.result as { tools: { name: string }[] }).tools.some((tool) => tool.name === name),
+      name,
+    );
   const init = await tools.handleRpc({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} });
   assert.match((init!.result as { instructions: string }).instructions, /Projects too\./);
-  const call = (name: string, args: Record<string, unknown>) => tools.handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }).then((r) => r!.result as ToolResult);
+  const call = (name: string, args: Record<string, unknown>) =>
+    tools
+      .handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } })
+      .then((r) => r!.result as ToolResult);
   const refused = await call("projects_save", { items: [{ kind: "task", title: "x" }], threadId: "someone-else" });
   assert.equal(refused.isError, true);
-  const saved = await call("projects_save", { items: [{ kind: "task", title: "Book dentist", area: "personal" }], threadId: "main-ops" });
+  const saved = await call("projects_save", {
+    items: [{ kind: "task", title: "Book dentist", area: "personal" }],
+    threadId: "main-ops",
+  });
   const out = JSON.parse(saved.content[0].text);
   assert.equal(out.saved[0].title, "Book dentist");
   assert.match(out.saved[0].link, /^https:\/\/bot\.example\/\?item=/);
   assert.deepEqual((await store.list())[0].createdBy, { type: "bot", name: "Ops", slug: "ops" });
-  const bad = await call("projects_save", { items: [{ kind: "task", title: "y", status: "nope" }], threadId: "main-ops" });
+  const bad = await call("projects_save", {
+    items: [{ kind: "task", title: "y", status: "nope" }],
+    threadId: "main-ops",
+  });
   assert.equal(bad.isError, true);
   assert.match(bad.content[0].text, /status is one of/);
   const got = JSON.parse((await call("projects_get", { id: out.saved[0].id })).content[0].text);
@@ -195,25 +296,63 @@ type FakeResponse = {
   end(body?: unknown): void;
   on(event: string, fn: () => void): void;
 };
-type FakeRequest = { method: string; headers: IncomingHttpHeaders; body: unknown; on(event: string, fn: () => void): void; close(): void };
+type FakeRequest = {
+  method: string;
+  headers: IncomingHttpHeaders;
+  body: unknown;
+  on(event: string, fn: () => void): void;
+  close(): void;
+};
 function fakeResponse() {
   // The methods are added just below.
   const res = { status: 0, headers: {}, chunks: [] as string[], ended: false, listeners: {} } as FakeResponse;
-  res.writeHead = (status, headers) => { res.status = status; res.headers = headers; };
-  res.write = (chunk) => { res.chunks.push(String(chunk)); return true; };
-  res.end = (body) => { if (body !== undefined) res.chunks.push(String(body)); res.ended = true; };
-  res.on = (event, fn) => { res.listeners[event] = fn; };
+  res.writeHead = (status, headers) => {
+    res.status = status;
+    res.headers = headers;
+  };
+  res.write = (chunk) => {
+    res.chunks.push(String(chunk));
+    return true;
+  };
+  res.end = (body) => {
+    if (body !== undefined) res.chunks.push(String(body));
+    res.ended = true;
+  };
+  res.on = (event, fn) => {
+    res.listeners[event] = fn;
+  };
   return res;
 }
-const send = (res: FakeResponse, status: number, body: unknown, headers: Record<string, string> = {}) => { res.writeHead(status, headers); res.end(typeof body === "string" ? body : JSON.stringify(body)); };
-function fakeRequest({ method = "GET", headers = {}, body }: { method?: string; headers?: IncomingHttpHeaders; body?: unknown } = {}): FakeRequest {
+const send = (res: FakeResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+  res.writeHead(status, headers);
+  res.end(typeof body === "string" ? body : JSON.stringify(body));
+};
+function fakeRequest({
+  method = "GET",
+  headers = {},
+  body,
+}: { method?: string; headers?: IncomingHttpHeaders; body?: unknown } = {}): FakeRequest {
   const listeners: Record<string, () => void> = {};
-  return { method, headers: { host: "bot.example", ...headers }, body, on: (event, fn) => { listeners[event] = fn; }, close: () => listeners.close?.() };
+  return {
+    method,
+    headers: { host: "bot.example", ...headers },
+    body,
+    on: (event, fn) => {
+      listeners[event] = fn;
+    },
+    close: () => listeners.close?.(),
+  };
 }
 
 test("the page's routes save as the user, refuse other websites and stream every change live", async () => {
   const { store, done } = await board();
-  const routes = createProjectRoutes({ projects: store, send, readBody: async (req: FakeRequest) => req.body, requireJson: () => {}, heartbeatMs: 60_000 });
+  const routes = createProjectRoutes({
+    projects: store,
+    send,
+    readBody: async (req: FakeRequest) => req.body,
+    requireJson: () => {},
+    heartbeatMs: 60_000,
+  });
   const url = (p: string) => new URL(`http://x${p}`);
   const stream = fakeResponse();
   const streamReq = fakeRequest();
@@ -222,11 +361,27 @@ test("the page's routes save as the user, refuse other websites and stream every
   assert.equal(routes.streamCount(), 1);
 
   const foreign = fakeResponse();
-  await routes.handle(fakeRequest({ method: "POST", headers: { origin: "https://evil.example" }, body: { items: [{ kind: "task", title: "x" }] } }), foreign, url("/api/projects/items"));
+  await routes.handle(
+    fakeRequest({
+      method: "POST",
+      headers: { origin: "https://evil.example" },
+      body: { items: [{ kind: "task", title: "x" }] },
+    }),
+    foreign,
+    url("/api/projects/items"),
+  );
   assert.equal(foreign.status, 403);
 
   const ok = fakeResponse();
-  await routes.handle(fakeRequest({ method: "POST", headers: { origin: "https://bot.example" }, body: { items: [{ kind: "task", title: "From the page" }] } }), ok, url("/api/projects/items"));
+  await routes.handle(
+    fakeRequest({
+      method: "POST",
+      headers: { origin: "https://bot.example" },
+      body: { items: [{ kind: "task", title: "From the page" }] },
+    }),
+    ok,
+    url("/api/projects/items"),
+  );
   assert.equal(ok.status, 200);
   const change = stream.chunks.find((chunk) => chunk.startsWith("event: change"));
   assert.ok(change, "the open stream got the change");
@@ -237,7 +392,11 @@ test("the page's routes save as the user, refuse other websites and stream every
   assert.equal(JSON.parse(fromBot!.split("data: ")[1]).activity[0].actor.name, "Ops");
 
   const invalid = fakeResponse();
-  await routes.handle(fakeRequest({ method: "POST", headers: { origin: "https://bot.example" }, body: { items: [{ kind: "task" }] } }), invalid, url("/api/projects/items"));
+  await routes.handle(
+    fakeRequest({ method: "POST", headers: { origin: "https://bot.example" }, body: { items: [{ kind: "task" }] } }),
+    invalid,
+    url("/api/projects/items"),
+  );
   assert.equal(invalid.status, 400);
   assert.match(JSON.parse(invalid.chunks.join("")).error, /needs a title/);
 
@@ -251,18 +410,26 @@ test("the page's routes save as the user, refuse other websites and stream every
   await done();
 });
 
-// fork (#145): the live stream's hello reads the board while a save runs. The read that began first, and ended last, put
+// (#145) The live stream's hello reads the board while a save runs. The read that began first, and ended last, put
 // back the empty board it had read over the first save, so the next save left one item where there were two.
 test("a read of the board that began before a save never puts back what it read over the save", async () => {
   const { store, file, done } = await board();
   const { promises } = await import("node:fs");
   const realRead = promises.readFile;
   let release!: () => void;
-  const held = new Promise<void>((resolve) => { release = resolve; });
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
   let first = true;
   promises.readFile = (async (...args: Parameters<typeof realRead>) => {
-    const read = realRead.apply(promises, args).then((value) => ({ value }), (error: unknown) => ({ error }));
-    if (first && args[0] === file) { first = false; await held; }
+    const read = realRead.apply(promises, args).then(
+      (value) => ({ value }),
+      (error: unknown) => ({ error }),
+    );
+    if (first && args[0] === file) {
+      first = false;
+      await held;
+    }
     const result = await read;
     if ("error" in result) throw result.error;
     return result.value;
@@ -283,7 +450,16 @@ test("a read of the board that began before a save never puts back what it read 
 
 test("same-origin checks accept the app behind a proxy and refuse cross-site writes", () => {
   assert.equal(sameOrigin({ headers: { host: "bot.example", origin: "https://bot.example" } }), true);
-  assert.equal(sameOrigin({ headers: { host: "127.0.0.1:3781", "x-forwarded-host": "nas.tailnet.ts.net:8443", origin: "https://nas.tailnet.ts.net:8443" } }), true);
+  assert.equal(
+    sameOrigin({
+      headers: {
+        host: "127.0.0.1:3781",
+        "x-forwarded-host": "nas.tailnet.ts.net:8443",
+        origin: "https://nas.tailnet.ts.net:8443",
+      },
+    }),
+    true,
+  );
   assert.equal(sameOrigin({ headers: { host: "bot.example", origin: "https://bot.example.evil.test" } }), false);
   assert.equal(sameOrigin({ headers: { host: "bot.example", origin: "null" } }), false);
   assert.equal(sameOrigin({ headers: { host: "bot.example", "sec-fetch-site": "cross-site" } }), false);
@@ -291,6 +467,18 @@ test("same-origin checks accept the app behind a proxy and refuse cross-site wri
 
 test("the Bot tool server still only answers local callers", async () => {
   const res = fakeResponse();
-  await handleMcpHttp({ headers: { "cf-ray": "1" }, socket: { remoteAddress: "127.0.0.1" }, method: "POST" } as unknown as IncomingMessage, res as unknown as ServerResponse, { tools: {} as Parameters<typeof handleMcpHttp>[2]["tools"], resolveAuth: async () => ({ botSlug: null, legacy: true }), readBody: async () => ({}) });
+  await handleMcpHttp(
+    {
+      headers: { "cf-ray": "1" },
+      socket: { remoteAddress: "127.0.0.1" },
+      method: "POST",
+    } as unknown as IncomingMessage,
+    res as unknown as ServerResponse,
+    {
+      tools: {} as Parameters<typeof handleMcpHttp>[2]["tools"],
+      resolveAuth: async () => ({ botSlug: null, legacy: true }),
+      readBody: async () => ({}),
+    },
+  );
   assert.equal(res.status, 403);
 });

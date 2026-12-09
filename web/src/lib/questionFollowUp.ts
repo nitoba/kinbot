@@ -1,12 +1,20 @@
 import { withReply } from "./reply";
-import { questionAnswers, requestQuestions, requestStatus, type Question, type QuestionAnswers } from "./runtimeRequests";
+import {
+  questionAnswers,
+  requestQuestions,
+  requestStatus,
+  type Question,
+  type QuestionAnswers,
+} from "./runtimeRequests";
 import type { RuntimeRequest, TurnItem } from "./types";
 
 /** An expired question whose options can still become a new message in the same conversation. */
 export function canFollowUpExpired(item: TurnItem, request?: RuntimeRequest) {
-  return requestStatus(item, request) === "expired"
-    && Object.keys(questionAnswers(item, request)).length === 0
-    && requestQuestions(item.questions).some((question) => question.options.length > 0);
+  return (
+    requestStatus(item, request) === "expired" &&
+    Object.keys(questionAnswers(item, request)).length === 0 &&
+    requestQuestions(item.questions).some((question) => question.options.length > 0)
+  );
 }
 
 function label(question: Question, value: string) {

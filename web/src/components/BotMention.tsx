@@ -8,11 +8,40 @@ import type { Bot } from "../lib/types";
 /** Every mention and relationship chip shares one focus ring, visible on both light and dark themes. */
 export const MENTION_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 
-export function BotMention({ bot, exchange = false, muted = false, plain = false }: { bot: Bot; exchange?: boolean; muted?: boolean; plain?: boolean /* fork: "@Name" as text, a room's */ }) {
-  if (plain) return <button type="button" className={`bot-mention kin-mention rounded-sm hover:underline ${MENTION_FOCUS}`} onClick={() => select(botReferenceKey(bot))} aria-label={`Open ${bot.name}'s chat`}>@{bot.name}</button>; // fork
-  return <button type="button" className={`bot-mention inline-flex max-w-full items-baseline gap-1 whitespace-nowrap rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}`} style={muted ? undefined : { color: botTextColor(bot.color) }} onClick={() => exchange ? openExchange(botReferenceKey(bot)) : select(botReferenceKey(bot))} aria-label={exchange ? `Open exchange with ${bot.name}` : `Open ${bot.name}'s chat`}>
-    <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} className="self-center" /><span className="truncate">{bot.name}</span>
-  </button>;
+export function BotMention({
+  bot,
+  exchange = false,
+  muted = false,
+  plain = false,
+}: {
+  bot: Bot;
+  exchange?: boolean;
+  muted?: boolean;
+  plain?: boolean; /* "@Name" as text, a room's */
+}) {
+  if (plain)
+    return (
+      <button
+        type="button"
+        className={`bot-mention kin-mention rounded-sm hover:underline ${MENTION_FOCUS}`}
+        onClick={() => select(botReferenceKey(bot))}
+        aria-label={`Open ${bot.name}'s chat`}
+      >
+        @{bot.name}
+      </button>
+    );
+  return (
+    <button
+      type="button"
+      className={`bot-mention inline-flex max-w-full items-baseline gap-1 whitespace-nowrap rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}`}
+      style={muted ? undefined : { color: botTextColor(bot.color) }}
+      onClick={() => (exchange ? openExchange(botReferenceKey(bot)) : select(botReferenceKey(bot)))}
+      aria-label={exchange ? `Open exchange with ${bot.name}` : `Open ${bot.name}'s chat`}
+    >
+      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} className="self-center" />
+      <span className="truncate">{bot.name}</span>
+    </button>
+  );
 }
 
 /**
@@ -20,12 +49,22 @@ export function BotMention({ bot, exchange = false, muted = false, plain = false
  * its `a` component so the link draws as the mention chip (avatar + name) instead of a bare anchor;
  * a room reply used to render `@Max` as plain text for exactly that reason.
  */
-export function BotLink({ href, children, node, plain = false, ...rest }: ComponentPropsWithoutRef<"a"> & { node?: unknown; plain?: boolean /* fork */ }) {
+export function BotLink({
+  href,
+  children,
+  node,
+  plain = false,
+  ...rest
+}: ComponentPropsWithoutRef<"a"> & { node?: unknown; plain?: boolean }) {
   const bots = useApp((state) => state.bots);
   const slug = href?.startsWith("bot:") ? href.slice(4) : null;
   const bot = slug ? Object.values(bots).find((candidate) => candidate.slug === slug) : null;
   if (bot) return <BotMention bot={bot} plain={plain} />;
-  return <a {...rest} href={href}>{children}</a>;
+  return (
+    <a {...rest} href={href}>
+      {children}
+    </a>
+  );
 }
 
 /**
@@ -37,15 +76,32 @@ export function BotEvent({ bots, count }: { bots: Bot[]; count: number }) {
   if (!first) return null;
   const messages = `${count} ${count === 1 ? "message" : "messages"}`;
   if (bots.length === 1) {
-    return <div className="flex justify-center py-2"><button type="button" onClick={() => openExchange(botReferenceKey(first))} aria-label={`Open ${messages} with ${first.name}`} className={`flex min-h-11 items-center gap-2 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover ${MENTION_FOCUS}`}>
-      <Avatar shape={first.shape} color={first.color} picture={first.avatarImage} size={20} /><span>{messages} with {first.name}</span><ChevronRight size={15} aria-hidden="true" />
-    </button></div>;
+    return (
+      <div className="flex justify-center py-2">
+        <button
+          type="button"
+          onClick={() => openExchange(botReferenceKey(first))}
+          aria-label={`Open ${messages} with ${first.name}`}
+          className={`flex min-h-11 items-center gap-2 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover ${MENTION_FOCUS}`}
+        >
+          <Avatar shape={first.shape} color={first.color} picture={first.avatarImage} size={20} />
+          <span>
+            {messages} with {first.name}
+          </span>
+          <ChevronRight size={15} aria-hidden="true" />
+        </button>
+      </div>
+    );
   }
-  return <div className="bot-event fade-up flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-2 py-2 text-center text-[12.5px] text-muted">
-    <span>{messages} with</span>
-    {bots.map((bot, index) => <span key={bot.slug} className="inline-flex items-center gap-1.5">
-      {index > 0 && <span>{index === bots.length - 1 ? "and" : ","}</span>}
-      <BotMention bot={bot} exchange muted />
-    </span>)}
-  </div>;
+  return (
+    <div className="bot-event fade-up flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-2 py-2 text-center text-[12.5px] text-muted">
+      <span>{messages} with</span>
+      {bots.map((bot, index) => (
+        <span key={bot.slug} className="inline-flex items-center gap-1.5">
+          {index > 0 && <span>{index === bots.length - 1 ? "and" : ","}</span>}
+          <BotMention bot={bot} exchange muted />
+        </span>
+      ))}
+    </div>
+  );
 }

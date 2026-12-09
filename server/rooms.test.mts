@@ -4,17 +4,38 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import {
-  createRooms, DEFAULT_SETTINGS, MAX_ATTACHMENTS, MAX_ATTACHMENTS_BYTES, MAX_TURNS, RoomsError, normalizeSettings, validateAttachments, validateMembers, type RoomTurn,
+  createRooms,
+  DEFAULT_SETTINGS,
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENTS_BYTES,
+  MAX_TURNS,
+  RoomsError,
+  normalizeSettings,
+  validateAttachments,
+  validateMembers,
+  type RoomTurn,
 } from "./rooms.mts";
 
-const bots = [{ slug: "alpha", name: "Alpha" }, { slug: "beta", name: "Beta" }, { slug: "gamma", name: "Gamma" }];
+const bots = [
+  { slug: "alpha", name: "Alpha" },
+  { slug: "beta", name: "Beta" },
+  { slug: "gamma", name: "Gamma" },
+];
 
 async function dir() {
   const d = await mkdtemp(path.join(tmpdir(), "rooms-"));
   return { file: path.join(d, "rooms.json"), done: () => rm(d, { recursive: true, force: true }) };
 }
 
-const turn = (id: string): RoomTurn => ({ id, at: new Date().toISOString(), text: `m${id}`, mentions: [], replyTo: null, status: "done", runs: [] });
+const turn = (id: string): RoomTurn => ({
+  id,
+  at: new Date().toISOString(),
+  text: `m${id}`,
+  mentions: [],
+  replyTo: null,
+  status: "done",
+  runs: [],
+});
 
 test("a new room stores the defaults and starts every member pending", async () => {
   const { file, done } = await dir();
@@ -23,10 +44,17 @@ test("a new room stores the defaults and starts every member pending", async () 
   assert.equal(room.settings.mode, DEFAULT_SETTINGS.mode);
   assert.equal(room.settings.lead, "alpha", "the first member is the lead by default");
   assert.equal(room.settings.maxWaves, 3);
-  assert.deepEqual(room.members.map((member) => [member.slug, member.status, member.threadId]), [
-    ["alpha", "pending", null], ["beta", "pending", null],
-  ]);
-  assert.deepEqual((await rooms.list()).map((entry) => entry.name), ["Design"]);
+  assert.deepEqual(
+    room.members.map((member) => [member.slug, member.status, member.threadId]),
+    [
+      ["alpha", "pending", null],
+      ["beta", "pending", null],
+    ],
+  );
+  assert.deepEqual(
+    (await rooms.list()).map((entry) => entry.name),
+    ["Design"],
+  );
   await done();
 });
 
@@ -41,12 +69,19 @@ test("settings are validated at their boundaries", () => {
   assert.throws(() => normalizeSettings({ mode: "party" }, ["a"]), RoomsError);
   assert.throws(() => normalizeSettings({ defaultResponder: "nobody" }, ["a"]), RoomsError);
   assert.throws(() => normalizeSettings({ mentionPolicy: "sometimes" }, ["a"]), RoomsError);
-  assert.equal(normalizeSettings({ lead: "ghost" }, ["a", "b"]).lead, "a", "a removed lead falls back to the first member");
+  assert.equal(
+    normalizeSettings({ lead: "ghost" }, ["a", "b"]).lead,
+    "a",
+    "a removed lead falls back to the first member",
+  );
   assert.equal(normalizeSettings({}, ["a", "b"]).lead, "a");
 });
 
 test("members are 2 to 8, known, and unique by name", () => {
-  assert.deepEqual(validateMembers(["alpha", "beta"], bots).map((bot) => bot.slug), ["alpha", "beta"]);
+  assert.deepEqual(
+    validateMembers(["alpha", "beta"], bots).map((bot) => bot.slug),
+    ["alpha", "beta"],
+  );
   assert.throws(() => validateMembers(["alpha"], bots), /at least 2/);
   assert.throws(() => validateMembers([], bots), /at least 2/);
   assert.throws(() => validateMembers(["alpha", "beta", "gamma", "d", "e", "f", "g", "h", "i"], bots), /at most 8/);
@@ -59,8 +94,15 @@ test("members are 2 to 8, known, and unique by name", () => {
 test("CRUD keeps the file consistent and refuses duplicate names", async () => {
   const { file, done } = await dir();
   const rooms = createRooms({ file });
-  const room = await rooms.create({ name: "Design", members: validateMembers(["alpha", "beta"], bots), description: "d" });
-  await assert.rejects(rooms.create({ name: "design", members: validateMembers(["alpha", "beta"], bots) }), /already exists/);
+  const room = await rooms.create({
+    name: "Design",
+    members: validateMembers(["alpha", "beta"], bots),
+    description: "d",
+  });
+  await assert.rejects(
+    rooms.create({ name: "design", members: validateMembers(["alpha", "beta"], bots) }),
+    /already exists/,
+  );
 
   const updated = await rooms.update(room.id, { name: "Studio", settings: { mode: "roundtable", maxWaves: 2 } });
   assert.equal(updated.name, "Studio");
@@ -71,7 +113,7 @@ test("CRUD keeps the file consistent and refuses duplicate names", async () => {
 
   await rooms.remove(room.id);
   assert.equal(await rooms.get(room.id), null);
-  assert.deepEqual((await rooms.list()), []);
+  assert.deepEqual(await rooms.list(), []);
   await assert.rejects(rooms.remove(room.id), /no such room/);
   const saved = JSON.parse(await readFile(file, "utf8"));
   assert.deepEqual(saved.rooms, [], "the file follows the deletion");
@@ -114,7 +156,10 @@ test("a running turn is interrupted on startup", async () => {
   const interrupted = await rooms.interruptRunning();
   assert.deepEqual(interrupted, [`${room.id}/open`]);
   const stored = (await rooms.get(room.id))!;
-  assert.deepEqual(stored.turns.map((entry) => entry.status), ["interrupted", "done"]);
+  assert.deepEqual(
+    stored.turns.map((entry) => entry.status),
+    ["interrupted", "done"],
+  );
   assert.deepEqual(await rooms.interruptRunning(), [], "a second pass has nothing to do");
   await done();
 });
@@ -124,10 +169,17 @@ test("a fresh start forgets the room's messages and every member's clock", async
   const rooms = createRooms({ file });
   const room = await rooms.create({ name: "Reset", members: validateMembers(["alpha", "beta"], bots) });
   await rooms.appendTurn(room.id, turn("one"));
-  await rooms.setMember(room.id, "alpha", { threadId: "thread-alpha", status: "ready", lastTurnAt: "2026-01-01T00:00:05.000Z" });
+  await rooms.setMember(room.id, "alpha", {
+    threadId: "thread-alpha",
+    status: "ready",
+    lastTurnAt: "2026-01-01T00:00:05.000Z",
+  });
   const cleared = await rooms.clearTurns(room.id);
   assert.deepEqual(cleared.turns, []);
-  assert.deepEqual(cleared.members.map((member) => member.lastTurnAt), [null, null]);
+  assert.deepEqual(
+    cleared.members.map((member) => member.lastTurnAt),
+    [null, null],
+  );
   assert.equal(cleared.members[0].threadId, "thread-alpha", "clearTurns does not touch the threads");
   assert.equal(cleared.settings.mode, room.settings.mode);
   const reloaded = (await createRooms({ file }).get(room.id))!;
@@ -141,11 +193,19 @@ test("changing members keeps existing threads and leaves the new one pending", a
   const room = await rooms.create({ name: "Growing", members: validateMembers(["alpha", "beta"], bots) });
   await rooms.setMember(room.id, "alpha", { threadId: "thread-alpha", status: "ready" });
   const grown = await rooms.update(room.id, { members: ["alpha", "beta", "gamma"] });
-  assert.deepEqual(grown.members.map((member) => [member.slug, member.threadId]), [
-    ["alpha", "thread-alpha"], ["beta", null], ["gamma", null],
-  ]);
+  assert.deepEqual(
+    grown.members.map((member) => [member.slug, member.threadId]),
+    [
+      ["alpha", "thread-alpha"],
+      ["beta", null],
+      ["gamma", null],
+    ],
+  );
   const shrunk = await rooms.update(room.id, { members: ["alpha", "gamma"] });
-  assert.deepEqual(shrunk.members.map((member) => member.slug), ["alpha", "gamma"]);
+  assert.deepEqual(
+    shrunk.members.map((member) => member.slug),
+    ["alpha", "gamma"],
+  );
   assert.equal(shrunk.members[0].threadId, "thread-alpha");
   await done();
 });
@@ -155,23 +215,48 @@ test("a rejected update leaves the room as it was", async () => {
   const rooms = createRooms({ file });
   const room = await rooms.create({ name: "Design", members: validateMembers(["alpha", "beta", "gamma"], bots) });
   // An invalid setting is refused after the name and members were applied: nothing of it may stick.
-  await assert.rejects(rooms.update(room.id, { name: "Renamed", members: ["beta", "gamma"], settings: { mode: "party" } }), RoomsError);
+  await assert.rejects(
+    rooms.update(room.id, { name: "Renamed", members: ["beta", "gamma"], settings: { mode: "party" } }),
+    RoomsError,
+  );
   await rooms.update(room.id, { pinned: true });
   const stored = (await rooms.get(room.id))!;
   assert.equal(stored.name, "Design");
-  assert.deepEqual(stored.members.map((member) => member.slug), ["alpha", "beta", "gamma"]);
+  assert.deepEqual(
+    stored.members.map((member) => member.slug),
+    ["alpha", "beta", "gamma"],
+  );
   assert.equal(stored.pinned, true);
   await done();
 });
 
-const fileAttachment = { type: "file" as const, id: "pending-abc", name: "informe.pdf", mimeType: "application/pdf", sizeBytes: 2_048 };
+const fileAttachment = {
+  type: "file" as const,
+  id: "pending-abc",
+  name: "informe.pdf",
+  mimeType: "application/pdf",
+  sizeBytes: 2_048,
+};
 
 test("attachments are checked at the room's boundary", () => {
   assert.deepEqual(validateAttachments(undefined), []);
   assert.deepEqual(validateAttachments([fileAttachment]), [fileAttachment]);
-  const image = { type: "image" as const, id: "pending-img", name: "shot.png", mimeType: "image/png", sizeBytes: 1_024 };
-  assert.deepEqual(validateAttachments([image, fileAttachment]).map((attachment) => attachment.type), ["image", "file"]);
-  const rejects = (value: unknown, why: RegExp) => assert.throws(() => validateAttachments(value), (error: unknown) => error instanceof RoomsError && why.test(error.message));
+  const image = {
+    type: "image" as const,
+    id: "pending-img",
+    name: "shot.png",
+    mimeType: "image/png",
+    sizeBytes: 1_024,
+  };
+  assert.deepEqual(
+    validateAttachments([image, fileAttachment]).map((attachment) => attachment.type),
+    ["image", "file"],
+  );
+  const rejects = (value: unknown, why: RegExp) =>
+    assert.throws(
+      () => validateAttachments(value),
+      (error: unknown) => error instanceof RoomsError && why.test(error.message),
+    );
   rejects({}, /list/);
   rejects([{ ...fileAttachment, type: "audio" }], /neither an image nor a file/);
   rejects([{ ...fileAttachment, id: "" }], /needs an id/);
@@ -179,7 +264,10 @@ test("attachments are checked at the room's boundary", () => {
   rejects([{ ...fileAttachment, mimeType: "" }], /needs a mime type/);
   rejects([{ ...fileAttachment, sizeBytes: 1.5 }], /size/);
   rejects([{ ...image, mimeType: "application/pdf" }], /image mime type/);
-  rejects(Array.from({ length: MAX_ATTACHMENTS + 1 }, (_, index) => ({ ...fileAttachment, id: `pending-${index}` })), /at most/);
+  rejects(
+    Array.from({ length: MAX_ATTACHMENTS + 1 }, (_, index) => ({ ...fileAttachment, id: `pending-${index}` })),
+    /at most/,
+  );
   rejects([{ ...fileAttachment, sizeBytes: MAX_ATTACHMENTS_BYTES + 1 }], /larger/);
 });
 
@@ -188,7 +276,13 @@ test("a turn keeps the files it was sent with", async () => {
   const rooms = createRooms({ file });
   const room = await rooms.create({ name: "Files", members: validateMembers(["alpha", "beta"], bots) });
   const turn: RoomTurn = {
-    id: "turn-files", at: "2026-01-01T00:00:00.000Z", text: "", mentions: ["alpha"], replyTo: null, status: "queued", runs: [],
+    id: "turn-files",
+    at: "2026-01-01T00:00:00.000Z",
+    text: "",
+    mentions: ["alpha"],
+    replyTo: null,
+    status: "queued",
+    runs: [],
     attachments: [fileAttachment],
   };
   await rooms.appendTurn(room.id, turn);

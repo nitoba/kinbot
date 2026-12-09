@@ -24,7 +24,7 @@ export function isNameContinuation(rest: string): boolean {
 export function mentionQueryAt(
   text: string,
   cursor: number,
-  names?: readonly string[]
+  names?: readonly string[],
 ): { start: number; query: string } | null {
   if (cursor < 0 || cursor > text.length) return null;
 
@@ -62,8 +62,11 @@ export type MentionSegment = { text: string; bot?: string };
  */
 export function mentionSegments(text: string, names: readonly string[]): MentionSegment[] {
   const masked = stripCode(text);
-  const candidates = Array.from(new Set(names.filter((name) => name.trim() !== ""))).sort((a, b) => b.length - a.length);
-  const canonical = (matched: string): string => names.find((n) => n.toLowerCase() === matched.toLowerCase()) ?? matched;
+  const candidates = Array.from(new Set(names.filter((name) => name.trim() !== ""))).sort(
+    (a, b) => b.length - a.length,
+  );
+  const canonical = (matched: string): string =>
+    names.find((n) => n.toLowerCase() === matched.toLowerCase()) ?? matched;
   const segments: MentionSegment[] = [];
   let plain = "";
   const flush = () => {
@@ -77,7 +80,13 @@ export function mentionSegments(text: string, names: readonly string[]): Mention
   while (i < masked.length) {
     if (masked[i] === "@" && isMentionBoundary(masked, i)) {
       const hit = candidates.find((candidate) => {
-        if (!masked.slice(i + 1).toLowerCase().startsWith(candidate.toLowerCase())) return false;
+        if (
+          !masked
+            .slice(i + 1)
+            .toLowerCase()
+            .startsWith(candidate.toLowerCase())
+        )
+          return false;
         return !isNameContinuation(masked.slice(i + 1 + candidate.length));
       });
       if (hit !== undefined) {
@@ -98,11 +107,7 @@ export function mentionSegments(text: string, names: readonly string[]): Mention
  * Extracts mentions from text matching any of `names` (and `@all`).
  * Ignores fenced and inline code, matches longest names first, and respects the policy.
  */
-export function mentionsInText(
-  text: string,
-  names: readonly string[],
-  policy: "anywhere" | "leading"
-): string[] {
+export function mentionsInText(text: string, names: readonly string[], policy: "anywhere" | "leading"): string[] {
   const stripped = stripCode(text);
   const candidateNames = Array.from(new Set([...names, "all"])).sort((a, b) => b.length - a.length);
 
@@ -121,7 +126,12 @@ export function mentionsInText(
       if (stripped[idx] !== "@" || !isMentionBoundary(stripped, idx)) break;
       let matched = false;
       for (const c of candidateNames) {
-        if (stripped.slice(idx + 1).toLowerCase().startsWith(c.toLowerCase())) {
+        if (
+          stripped
+            .slice(idx + 1)
+            .toLowerCase()
+            .startsWith(c.toLowerCase())
+        ) {
           const rest = stripped.slice(idx + 1 + c.length);
           if (!isNameContinuation(rest)) {
             results.push(resolveCanonical(c));
@@ -147,7 +157,9 @@ export function mentionsInText(
   }
 
   // policy === "anywhere"
-  return Array.from(new Set(
-    mentionSegments(text, [...names, "all"]).flatMap((segment) => (segment.bot === undefined ? [] : [segment.bot]))
-  ));
+  return Array.from(
+    new Set(
+      mentionSegments(text, [...names, "all"]).flatMap((segment) => (segment.bot === undefined ? [] : [segment.bot])),
+    ),
+  );
 }

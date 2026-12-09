@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { keepTasksOf, mergeTasks, tagTask } from "../src/lib/remoteTasks.ts";
 import type { ScheduledTask } from "../src/lib/types.ts";
 
-const task = (id: string, environmentId?: string, title = id) => ({ id, title, ...(environmentId ? { environmentId } : {}) }) as ScheduledTask;
+const task = (id: string, environmentId?: string, title = id) =>
+  ({ id, title, ...(environmentId ? { environmentId } : {}) }) as ScheduledTask;
 const ids = (tasks: ScheduledTask[]) => tasks.map((entry) => `${entry.environmentId ?? "local"}:${entry.id}`);
 
 test("each machine's push replaces only its own routines, and remote ones carry their machine", () => {
@@ -22,7 +23,11 @@ test("each machine's push replaces only its own routines, and remote ones carry 
 });
 
 test("an id two machines share names one routine: this machine's first, then the paired machines in their fixed order", () => {
-  const tasks = mergeTasks(mergeTasks([task("same", undefined, "here")], "nas", [task("same", undefined, "there"), task("n1")]), "mac", [task("n1")]);
+  const tasks = mergeTasks(
+    mergeTasks([task("same", undefined, "here")], "nas", [task("same", undefined, "there"), task("n1")]),
+    "mac",
+    [task("n1")],
+  );
   assert.deepEqual(ids(tasks), ["local:same", "mac:n1"]);
   assert.equal(tasks[0].title, "here");
 });

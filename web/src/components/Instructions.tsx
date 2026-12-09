@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Pencil, RefreshCw } from "lucide-react";
 import { Pill, Spinner } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
-import { KnowledgeDialog } from "./fork/Knowledge"; // fork: the editor is Kinbot's "What <bot> knows" dialog (delivery 8)
+import { KnowledgeDialog } from "./kinbot/Knowledge"; // The editor is Kinbot's "What <bot> knows" dialog (delivery 8)
 import { openDialog, toast, useApp } from "../store";
 import { registerBackGuard } from "../lib/backGuard";
 import { INSTRUCTIONS_EXAMPLE, instructionsApi, type InstructionFile } from "../lib/instructions";
@@ -11,7 +11,7 @@ import type { Bot } from "../lib/types";
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
 const REFRESH_MS = 5_000;
 
-const formatBytes = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+const formatBytes = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 
 const words = (text: string) => {
   const trimmed = text.trim();
@@ -39,22 +39,26 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const requestCloseRef = useRef<() => void>(() => {});
 
-  const load = useCallback(async (quiet = false) => {
-    const slug = bot.slug;
-    const id = ++loadId.current;
-    try {
-      const next = await instructionsApi.get(slug);
-      if (shownSlug.current !== slug || id !== loadId.current) return;
-      setFile(next);
-      setError("");
-      if (!editingRef.current) {
-        setDraft(next.text);
-        setBase(next.revision);
+  const load = useCallback(
+    async (quiet = false) => {
+      const slug = bot.slug;
+      const id = ++loadId.current;
+      try {
+        const next = await instructionsApi.get(slug);
+        if (shownSlug.current !== slug || id !== loadId.current) return;
+        setFile(next);
+        setError("");
+        if (!editingRef.current) {
+          setDraft(next.text);
+          setBase(next.revision);
+        }
+      } catch (cause) {
+        if (!quiet && shownSlug.current === slug)
+          setError(cause instanceof Error ? cause.message : "Couldn't load instructions");
       }
-    } catch (cause) {
-      if (!quiet && shownSlug.current === slug) setError(cause instanceof Error ? cause.message : "Couldn't load instructions");
-    }
-  }, [bot.slug]);
+    },
+    [bot.slug],
+  );
 
   useEffect(() => {
     requestId.current++;
@@ -67,7 +71,9 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
     setSaving(false);
     setConfirmDiscard(false);
     void load();
-    const timer = setInterval(() => { if (!editingRef.current && document.visibilityState === "visible") void load(true); }, REFRESH_MS);
+    const timer = setInterval(() => {
+      if (!editingRef.current && document.visibilityState === "visible") void load(true);
+    }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [load]);
 
@@ -133,7 +139,8 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
       }
       toast(result.message);
     } catch (cause) {
-      if (shownSlug.current === slug && id === requestId.current) toast(cause instanceof Error ? cause.message : "Couldn't save instructions");
+      if (shownSlug.current === slug && id === requestId.current)
+        toast(cause instanceof Error ? cause.message : "Couldn't save instructions");
     } finally {
       if (id === requestId.current) setSaving(false);
     }
@@ -147,8 +154,21 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
     setConfirmDiscard(false);
   };
 
-  if (!file && !error) return <div className="grid h-32 place-items-center text-muted"><Spinner /></div>;
-  if (!file) return <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't load instructions: {error} <button className="ml-2 underline" onClick={() => void load()}>Retry</button></div>;
+  if (!file && !error)
+    return (
+      <div className="grid h-32 place-items-center text-muted">
+        <Spinner />
+      </div>
+    );
+  if (!file)
+    return (
+      <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">
+        Couldn't load instructions: {error}{" "}
+        <button className="ml-2 underline" onClick={() => void load()}>
+          Retry
+        </button>
+      </div>
+    );
 
   const bytes = new TextEncoder().encode(draft).length;
   const totalBytes = Math.max(0, file.totalBytes - file.bytes + bytes);
@@ -172,54 +192,98 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
           <Pill variant="soft" className="instructions-edit-button ml-auto" onClick={start}>
             <Pencil size={13} /> {hasInstructions ? "Edit" : "Write"}
           </Pill>
-          <Pill variant="soft" className="instructions-refresh h-8" onClick={() => void load()} aria-label="Refresh instructions" title="Refresh"><RefreshCw size={13} /></Pill>
+          <Pill
+            variant="soft"
+            className="instructions-refresh h-8"
+            onClick={() => void load()}
+            aria-label="Refresh instructions"
+            title="Refresh"
+          >
+            <RefreshCw size={13} />
+          </Pill>
         </div>
-        <p className="instructions-intro mb-4 text-[12.5px] leading-relaxed text-muted">How {bot.name} should work, in your words. Every new session reads this.</p>
+        <p className="instructions-intro mb-4 text-[12.5px] leading-relaxed text-muted">
+          How {bot.name} should work, in your words. Every new session reads this.
+        </p>
 
         <section className="instructions-section" aria-label="Standing instructions">
-
-          {error && <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">Couldn't refresh instructions: {error} <button className="ml-2 underline" onClick={() => void load()}>Retry</button></div>}
-
-          {hasInstructions ? (
-            <div className="instructions-preview memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words"><RichMarkdown>{file.text}</RichMarkdown></div>
-          ) : (
-            <div className="instructions-empty rounded-xl border border-dashed border-line px-4 py-4 text-[13px] leading-relaxed text-muted">
-              <p className="text-fg">No instructions yet.</p>
-              <p className="mt-1 mb-3">Say what {bot.name} is for, what it shouldn't do, and how it talks. For example:</p>
-              <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">{INSTRUCTIONS_EXAMPLE}</pre>
+          {error && (
+            <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">
+              Couldn't refresh instructions: {error}{" "}
+              <button className="ml-2 underline" onClick={() => void load()}>
+                Retry
+              </button>
             </div>
           )}
 
-          <p className="instructions-section-meta mt-2">{file.path} · {words(file.text).toLocaleString()} words</p>
-          {saved && <p role="status" className="instructions-saved mt-2 text-[12px] text-muted">Saved. The next session will read it.</p>}
+          {hasInstructions ? (
+            <div className="instructions-preview memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words">
+              <RichMarkdown>{file.text}</RichMarkdown>
+            </div>
+          ) : (
+            <div className="instructions-empty rounded-xl border border-dashed border-line px-4 py-4 text-[13px] leading-relaxed text-muted">
+              <p className="text-fg">No instructions yet.</p>
+              <p className="mt-1 mb-3">
+                Say what {bot.name} is for, what it shouldn't do, and how it talks. For example:
+              </p>
+              <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">
+                {INSTRUCTIONS_EXAMPLE}
+              </pre>
+            </div>
+          )}
+
+          <p className="instructions-section-meta mt-2">
+            {file.path} · {words(file.text).toLocaleString()} words
+          </p>
+          {saved && (
+            <p role="status" className="instructions-saved mt-2 text-[12px] text-muted">
+              Saved. The next session will read it.
+            </p>
+          )}
         </section>
 
         <p className="instructions-how text-[12px] leading-relaxed text-muted">
-          This adds to what Kinbot already tells every Bot. It can't turn off the Vault or the rules in <button type="button" className="text-fg underline underline-offset-2" onClick={() => { useApp.setState({ settingsPane: "permissions" }); openDialog("settings"); }}>Settings › Permissions</button>. To apply a change in the current chat, send <span className="font-mono">/clear</span>. No passwords or keys here; use the Vault.
+          This adds to what Kinbot already tells every Bot. It can't turn off the Vault or the rules in{" "}
+          <button
+            type="button"
+            className="text-fg underline underline-offset-2"
+            onClick={() => {
+              useApp.setState({ settingsPane: "permissions" });
+              openDialog("settings");
+            }}
+          >
+            Settings › Permissions
+          </button>
+          . To apply a change in the current chat, send <span className="font-mono">/clear</span>. No passwords or keys
+          here; use the Vault.
         </p>
       </div>
 
-      {editing && <KnowledgeDialog
-        bot={bot}
-        file={file}
-        draft={draft}
-        onDraft={setDraft}
-        totalBytes={totalBytes}
-        tooLong={tooLong}
-        overWarn={overWarn}
-        lengthError={lengthError}
-        unchanged={unchanged}
-        saving={saving}
-        conflict={conflict}
-        error={error}
-        confirmDiscard={confirmDiscard}
-        onSave={() => void save()}
-        onOverwrite={() => { if (conflict) void save(conflict.revision); }}
-        onUseTheirs={useTheirs}
-        onRequestClose={requestClose}
-        onCancel={cancel}
-        onKeepEditing={() => setConfirmDiscard(false)}
-      />}
+      {editing && (
+        <KnowledgeDialog
+          bot={bot}
+          file={file}
+          draft={draft}
+          onDraft={setDraft}
+          totalBytes={totalBytes}
+          tooLong={tooLong}
+          overWarn={overWarn}
+          lengthError={lengthError}
+          unchanged={unchanged}
+          saving={saving}
+          conflict={conflict}
+          error={error}
+          confirmDiscard={confirmDiscard}
+          onSave={() => void save()}
+          onOverwrite={() => {
+            if (conflict) void save(conflict.revision);
+          }}
+          onUseTheirs={useTheirs}
+          onRequestClose={requestClose}
+          onCancel={cancel}
+          onKeepEditing={() => setConfirmDiscard(false)}
+        />
+      )}
     </>
   );
 }

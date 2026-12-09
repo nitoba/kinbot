@@ -1,6 +1,6 @@
-# Plano de implementação do Kinbot (fork do ThreeBot)
+# Plano de implementação do Kinbot (nascido do ThreeBot)
 
-Base: ThreeBot 0.1.29 (`swk-tools/threebot`, commit `dcbb702`), MIT. Design: `docs/design/kinbot-redesign.pen` (página *Kinbot · Redesign*) e `docs/design/DESIGN.md`. Como manter o fork: `FORK.md` na raiz.
+Base: ThreeBot 0.1.29 (`swk-tools/threebot`, commit `dcbb702`), MIT. Design: `docs/design/kinbot-redesign.pen` (página *Kinbot · Redesign*) e `docs/design/DESIGN.md`.
 
 ## O que o código atual impõe
 
@@ -23,11 +23,11 @@ Base: ThreeBot 0.1.29 (`swk-tools/threebot`, commit `dcbb702`), MIT. Design: `do
 1. **Repositório:** fork no GitHub com `upstream` apontando para `swk-tools/threebot`. A branch `main` é a do fork, e ninguém faz commit direto nela.
 2. **Branches:** `feat/<entrega>` para cada entrega, com PR para `main`. A branch `sync/upstream-vX.Y.Z` traz uma release do original, com PR próprio.
 3. **Sincronização com o upstream:** a cada release do original (cerca de uma por semana), faço merge da **tag** do original numa branch `sync/…`. Rodo o `check` e abro PR. Não faço rebase, para preservar o histórico e não reescrever a `main`. Ligo o `git rerere` para lembrar resoluções de conflitos repetidos.
-4. **Regras para reduzir conflitos** (vão no `FORK.md`):
-   - Componentes novos ficam em arquivos novos (`web/src/components/fork/…`, `web/src/lib/fork/…`).
-   - Tokens e estilos novos ficam em `web/src/fork.css`, importado depois do `index.css`. Os seletores originais não são editados.
+4. **Regras para reduzir conflitos** (vão no `CONTRIBUTING.md`):
+   - Componentes novos ficam em arquivos novos (`web/src/components/kinbot/…`, `web/src/lib/kinbot/…`).
+   - Tokens e estilos novos ficam em `web/src/foundations.css`, importado depois do `index.css`. Os seletores originais não são editados.
    - Em arquivos originais, a mudança é a menor possível (um import, uma linha de roteamento) e marcada com `// fork:`.
-   - O servidor ganha módulos novos (`server/fork-*.mts`) em vez de mudanças grandes em `gateway.mts`.
+   - O servidor ganha módulos novos (`server/*.mts`) em vez de mudanças grandes em `gateway.mts`.
 5. **Versão própria:** o fork sobe para **0.2.0** e segue semver próprio (0.2.x a cada entrega). O original continua em 0.1.x, e a versão dele não é usada. A versão do upstream incorporada fica registrada no arquivo `UPSTREAM` (por exemplo, `v0.1.31 @ <sha>`) e nas notas de cada release. No merge de sync, o conflito do `version` no `package.json` sempre fica com o valor do fork.
 6. **Pontos que mudam para o fork,** cada um no seu commit:
    - `REPO` em `server/release.mts`, `install.sh` e `install.ps1`, para o atualizador e o instalador buscarem as releases do fork.
@@ -41,8 +41,8 @@ Base: ThreeBot 0.1.29 (`swk-tools/threebot`, commit `dcbb702`), MIT. Design: `do
 
 | # | Entrega | Principais mudanças | Depende de |
 |---|---|---|---|
-| **0** | **Fork pronto** (0.2.0-dev, sem mudança visual) | Fork, `upstream`, `FORK.md`, `UPSTREAM`, `REPO`, telemetria, README e NOTICE. CI verde. Release de teste numa tag `v0.2.0-rc.1`, que é *prerelease* e não afeta ninguém | — |
-| **1** | **Fundações visuais** | `fork.css` com tokens por papel (neutros em 12 passos, cores de status, `bot-*` por bot) sobre as 8 paletas. Fontes Geist, Geist Mono e Bricolage servidas localmente, para o PWA funcionar offline. `tw-shimmer` no lugar dos spinners. Personagem com brilho, sombra interna e selo de estado | 0 |
+| **0** | **Fork pronto** (0.2.0-dev, sem mudança visual) | Fork, `upstream`, `CONTRIBUTING.md`, `UPSTREAM`, `REPO`, telemetria, README e NOTICE. CI verde. Release de teste numa tag `v0.2.0-rc.1`, que é *prerelease* e não afeta ninguém | — |
+| **1** | **Fundações visuais** | `foundations.css` com tokens por papel (neutros em 12 passos, cores de status, `bot-*` por bot) sobre as 8 paletas. Fontes Geist, Geist Mono e Bricolage servidas localmente, para o PWA funcionar offline. `tw-shimmer` no lugar dos spinners. Personagem com brilho, sombra interna e selo de estado | 0 |
 | **2** | **Várias conversas por bot** (primeira entrega funcional) | Listar as threads do projeto do bot, excluindo side chats, rotinas, desenhos e subagentes. Botão "New chat" (`thread.create` com o `runtimeMode` do bot). Renomear, fixar e arquivar ou reabrir (`thread.archive` já existe). Excluir de vez só quando arquivada (`thread.delete`). Painel do bot com grupos Pinned, Today e This week. Painel de troca no celular. Chip `@conversa` que referencia outra thread | 1 |
 | **3** | **Barra lateral recolhível** | Variantes de 72 e 264 px com a animação de 240 ms. Popover com hover quando recolhida. Grupo de salas com rostos. Aproveita `sidebarCompact` | 1 |
 | **4** | **Precisa de você + acesso por bot** | Página Needs you com atalhos J, K, ↵ e Esc. Nível de acesso por bot guardado pelo gateway em `.botapp/access-levels.json` (nunca no `bot.json`, que o próprio bot edita), mapeado para o `runtimeMode` do T3: Ask first → `approval-required`, Auto-review → `auto`, Full access → `full-access`. O app muda o nível por `PUT /api/bots/:slug/access` e o gateway o aplica a todas as threads do bot (principal, chats e salas), uma mudança por vez por bot. As regras Always Ask continuam globais, mas são instruções que o bot segue, não algo que o T3 impõe. Menu "Always for <bot>" no cartão de aprovação | 2 |

@@ -33,44 +33,44 @@ set -eu
 
 REPO="nitoba/kinbot"
 HOME_DIR="${KINBOT_HOME:-$HOME/.kinbot}"
-HAD_KINBOT=""; [ ! -e "$HOME_DIR/runtime/current" ] || HAD_KINBOT=1 # fork: a Kinbot was installed here before this run
+HAD_KINBOT=""; [ ! -e "$HOME_DIR/runtime/current" ] || HAD_KINBOT=1 # a Kinbot was installed here before this run
 BIN_DIR="${KINBOT_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 BASE_URL="${KINBOT_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
-BUN_HOME="${BUN_INSTALL:-$HOME/.bun}" # fork: where Bun's own installer puts it, and the fixed path the launcher uses
-BUN_INSTALL_URL="${KINBOT_BUN_INSTALL_URL:-https://bun.sh/install}" # fork
-T3_INSTALL_URL="${KINBOT_T3_INSTALL_URL:-https://t3.codes/install.sh}" # fork
-T3_HOME="${T3CODE_HOME:-$HOME/.t3}" # fork
-T3_BIN_DIR="${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}" # fork
+BUN_HOME="${BUN_INSTALL:-$HOME/.bun}" # Where Bun's own installer puts it, and the fixed path the launcher uses
+BUN_INSTALL_URL="${KINBOT_BUN_INSTALL_URL:-https://bun.sh/install}"
+T3_INSTALL_URL="${KINBOT_T3_INSTALL_URL:-https://t3.codes/install.sh}"
+T3_HOME="${T3CODE_HOME:-$HOME/.t3}"
+T3_BIN_DIR="${T3CODE_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'kinbot install: %s\n' "$*" >&2; exit 1; } # fork
+die() { printf 'kinbot install: %s\n' "$*" >&2; exit 1; }
 
 fetch() { # fetch <url> <file>
   if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"
   elif command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"
   else die "preciso do curl ou do wget"; fi
 }
-# fork: the answer of a short request, empty when nothing answers; `probe` only asks whether something does.
+# The answer of a short request, empty when nothing answers; `probe` only asks whether something does.
 get() { # get <url>
   if command -v curl >/dev/null 2>&1; then curl -fsS --max-time 3 "$1" 2>/dev/null
   elif command -v wget >/dev/null 2>&1; then wget -q -T 3 -O - "$1" 2>/dev/null
   else return 1; fi
 }
-probe() { get "$1" >/dev/null; } # fork
-# fork: a setting from KINBOT_HOME/.env (what `kinbot up` saves there), the way the app reads it: quotes and a comment dropped.
+probe() { get "$1" >/dev/null; }
+# a setting from KINBOT_HOME/.env (what `kinbot up` saves there), the way the app reads it: quotes and a comment dropped.
 env_value() { # env_value <NAME>
   sed -n "s/^[[:space:]]*$1=[\"']\{0,1\}\([^\"'#[:space:]]*\).*/\1/p" "$HOME_DIR/.env" 2>/dev/null | head -n 1 || true
 }
-T3_URL="${KINBOT_T3_URL:-$(env_value T3_URL)}"; T3_URL="${T3_URL:-http://127.0.0.1:3773}" # fork
+T3_URL="${KINBOT_T3_URL:-$(env_value T3_URL)}"; T3_URL="${T3_URL:-http://127.0.0.1:3773}"
 sha256() {
   if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
   elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
   else die "preciso do sha256sum ou do shasum"; fi
 }
 
-# fork: Node 22.18 or newer; what the launcher may run.
+# Node 22.18 or newer; what the launcher may run.
 node_ok() { [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' >/dev/null 2>&1; }
-# fork: a path that only means something in one shell or follows a version manager (fnm's per-shell folder is wiped at
+# a path that only means something in one shell or follows a version manager (fnm's per-shell folder is wiped at
 # reboot; nvm's current, Volta, asdf, mise and nodenv shims point wherever the project or version says; vite-plus's `bin/bun`
 # links to its `vp`, which picks a Bun by folder and HOME and runs it from a folder named after that version). Never persisted.
 shim_path() {
@@ -79,9 +79,9 @@ shim_path() {
   esac
   vite_plus_path "$1"
 }
-# fork (#84): a file in vite-plus's home (~/.vite-plus, VITE_PLUS_HOME, or an XDG share/vite-plus), by its layout: its `bin`, the
+# (#84) a file in vite-plus's home (~/.vite-plus, VITE_PLUS_HOME, or an XDG share/vite-plus), by its layout: its `bin`, the
 # runtimes it downloads, its versions. A project folder that is merely named vite-plus doesn't count; a home moved anywhere
-# else still does, by vite-plus's own `vp` next to the file. Same rule as isVitePlusPath in server/fork-runtime.mts.
+# else still does, by vite-plus's own `vp` next to the file. Same rule as isVitePlusPath in server/runtime.mts.
 vite_plus_path() {
   vite_plus_layout "$1" && return 0
   case "$1" in */*) ;; *) return 1 ;; esac
@@ -94,7 +94,7 @@ vite_plus_path() {
   vp_target="$(readlink -f "$1" 2>/dev/null || readlink "$1" 2>/dev/null || true)"
   [ -n "$vp_target" ] && vite_plus_layout "$vp_target"
 }
-# fork (#84): vite-plus's own `vp`, or a file inside its home's layout.
+# (#84) vite-plus's own `vp`, or a file inside its home's layout.
 vite_plus_layout() {
   case "${1##*/}" in vp) return 0 ;; esac
   for entry in bin package_manager js_runtime current '[0-9]*'; do
@@ -105,7 +105,7 @@ vite_plus_layout() {
   done
   return 1
 }
-# fork: the Node a launcher gets. One an earlier launcher names stays when it is stable, still there and new enough.
+# The Node a launcher gets. One an earlier launcher names stays when it is stable, still there and new enough.
 # Otherwise the `node` on PATH, unless that is a per-shell path: then the real binary behind it.
 stable_node() {
   kept="$(sed -n 's/^.*exec "\([^"]*\)" "[^"]*cli\.mjs".*$/\1/p' "$BIN_DIR/kinbot" 2>/dev/null | head -n 1 || true)"
@@ -116,7 +116,7 @@ stable_node() {
   if shim_path "$found"; then
     real="$(readlink -f "$found" 2>/dev/null || true)"
     if [ -z "$real" ] || shim_path "$real"; then
-      # fork (#84): vite-plus's `node` is never run: it downloads a Node for every new HOME and answers with a versioned folder
+      # (#84) vite-plus's `node` is never run: it downloads a Node for every new HOME and answers with a versioned folder
       # that goes away when it switches. A stable `node` further down PATH is used instead, as stableRuntime does.
       if vite_plus_path "$found" || vite_plus_path "$real"; then
         real="$(path_node)"
@@ -127,7 +127,7 @@ stable_node() {
   fi
   printf '%s' "$found"
 }
-# fork (#84): the first `node` on PATH that is neither a shim nor vite-plus's, and new enough; nothing when there is none.
+# (#84) The first `node` on PATH that is neither a shim nor vite-plus's, and new enough; nothing when there is none.
 path_node() {
   pn_rest="$PATH"
   while [ -n "$pn_rest" ]; do
@@ -140,10 +140,10 @@ path_node() {
   return 0
 }
 
-# fork: everything below runs from `main`, called on the last line, so a download cut short runs nothing at all.
+# Everything below runs from `main`, called on the last line, so a download cut short runs nothing at all.
 main() {
 
-# fork: the runtime that runs Kinbot: --runtime, then KINBOT_RUNTIME, then the one an earlier install chose on purpose
+# The runtime that runs Kinbot: --runtime, then KINBOT_RUNTIME, then the one an earlier install chose on purpose
 # (KINBOT_HOME/runtime-choice, so running this again keeps it), else bun (docs/design/BUN.md, slices 5 and 7).
 trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
 RUNTIME=""; RUNTIME_SOURCE=""
@@ -152,7 +152,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --runtime=*) RUNTIME="${1#--runtime=}"; RUNTIME_SOURCE="--runtime"; shift ;;
     --runtime) [ $# -ge 2 ] || die "--runtime precisa de um valor: node ou bun"; RUNTIME="$2"; RUNTIME_SOURCE="--runtime"; shift 2 ;;
-    --no-address) KINBOT_ADDRESS=off; shift ;; # fork
+    --no-address) KINBOT_ADDRESS=off; shift ;;
     *) die "Argumento desconhecido \"$1\"" ;;
   esac
 done
@@ -162,12 +162,12 @@ if [ -n "$RUNTIME_SOURCE" ]; then
 elif [ -f "$HOME_DIR/runtime-choice" ] && [ "$(tr -d '[:space:]' < "$HOME_DIR/runtime-choice" | tr 'A-Z' 'a-z')" = node ]; then RUNTIME_NAME=node
 else RUNTIME_NAME=bun; fi
 
-# fork: the system this runs on, asked once (Darwin is macOS).
+# The system this runs on, asked once (Darwin is macOS).
 OS="$(uname -s)"
 
 command -v tar >/dev/null 2>&1 || die "preciso do tar"
 [ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Precisa do Node.js 22.18 ou mais novo: https://nodejs.org"
-# fork (#84): vite-plus's `node` isn't run to ask its version (stable_node looks past it, or says why it can't).
+# (#84) vite-plus's `node` isn't run to ask its version (stable_node looks past it, or says why it can't).
 [ "$RUNTIME_NAME" = bun ] || vite_plus_path "$(command -v node)" || node_ok "$(command -v node)" \
   || die "Precisa do Node.js 22.18 ou mais novo; aqui tem o $(node --version)"
 
@@ -175,11 +175,11 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 # ---- 1. Bun ----
-# fork: Kinbot runs on Bun, which also installs its dependencies, whatever the runtime. It has to be one Kinbot was
+# Kinbot runs on Bun, which also installs its dependencies, whatever the runtime. It has to be one Kinbot was
 # measured on (1.4.4+; a prerelease of 1.4.4 counts as older). One that is missing or too old is replaced by Bun's own
 # installer, into ~/.bun with no sudo, and that fixed path is what the launcher runs.
 bun_ok() { [ -x "$1" ] && "$1" -e 'const [a,b,c]=process.versions.bun.split(".").map(Number); process.exit(a>1||(a===1&&(b>4||(b===4&&c>=4)))?0:1)' >/dev/null 2>&1; }
-# fork (#84): a version manager's `bun` is never run nor written: its Bun moves when the manager switches (vite-plus also downloads
+# (#84) a version manager's `bun` is never run nor written: its Bun moves when the manager switches (vite-plus also downloads
 # one for every new HOME). Bun's own install in ~/.bun is used instead, installed when it is missing or too old.
 find_bun() {
   for candidate in "$(command -v bun 2>/dev/null || true)" "$BUN_HOME/bin/bun"; do
@@ -190,7 +190,7 @@ find_bun() {
 }
 # The tail of what a helper installer printed, so a failure says why.
 explain() { sed 's/^/  /' "$1" | tail -n 6 >&2; }
-# fork: what to do when Bun's installer fails: macOS ships unzip, so the way out there is Homebrew's Bun.
+# What to do when Bun's installer fails: macOS ships unzip, so the way out there is Homebrew's Bun.
 bun_failed() {
   if [ "$OS" = Darwin ]; then die "o instalador do Bun falhou. Instale o Bun pelo Homebrew (brew install oven-sh/bun/bun) e rode este comando de novo."; fi
   die "o instalador do Bun falhou. Se faltar o programa unzip, instale-o (sudo dnf install unzip, ou sudo apt install unzip) e rode este comando de novo."
@@ -212,7 +212,7 @@ fi
 say "Bun $("$BUN" --version) pronto."
 
 # ---- 2 and 3. T3 Code ----
-# fork: a T3 Code that answers (the desktop app, or a service already running) is used as it is. The `t3` command is only
+# a T3 Code that answers (the desktop app, or a service already running) is used as it is. The `t3` command is only
 # needed to start T3 Code as a service, or to ask a running one for the token `kinbot up` saves.
 find_t3() {
   for candidate in "$(command -v t3 2>/dev/null || true)" "$T3_BIN_DIR/t3" "${T3CODE_HOME:-$HOME/.t3}/bin/t3"; do
@@ -221,20 +221,20 @@ find_t3() {
   candidate="$(server_t3)"
   [ -n "$candidate" ] && [ -x "$candidate" ] && printf '%s' "$candidate"
 }
-# fork: the `t3` of the T3 Code that answers, in the version folder it runs from. A T3 Code started over SSH by T3 Code
+# The `t3` of the T3 Code that answers, in the version folder it runs from. A T3 Code started over SSH by T3 Code
 # on another machine has only that one: no `t3` on PATH. Installing T3's stable `t3` next to it would write a second
 # version into T3's home and ask a token from a CLI older than the server.
 server_t3() {
   server_version="$(get "$T3_URL/.well-known/t3/environment" | sed -n 's/.*"serverVersion" *: *"\([0-9][0-9A-Za-z.+_-]*\)".*/\1/p' | head -n 1 || true)"
   [ -z "$server_version" ] || printf '%s' "$T3_HOME/runtime/versions/$server_version/t3"
 }
-# fork: the token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then KINBOT_HOME/.env, as the app
+# The token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then KINBOT_HOME/.env, as the app
 # reads it), else KINBOT_HOME/t3-token; or T3_TOKEN itself, in the environment or in .env.
 have_token() {
   token_file="${T3_TOKEN_FILE:-$(env_value T3_TOKEN_FILE)}"
   [ -n "${T3_TOKEN:-}" ] || [ -s "${token_file:-$HOME_DIR/t3-token}" ] || { [ -f "$HOME_DIR/.env" ] && grep -Eq '^[[:space:]]*T3_TOKEN=.+' "$HOME_DIR/.env"; }
 }
-# fork: signs that T3 Code's desktop app is on this machine (it may just be closed): its data folder, a token saved for
+# Signs that T3 Code's desktop app is on this machine (it may just be closed): its data folder, a token saved for
 # it, or the `t3` command it writes, which runs its AppImage.
 t3_seen() {
   [ -d "$T3_HOME/userdata" ] || have_token || grep -qs -e 'desktop app' -e 'AppImage' "$T3_HOME/bin/t3"
@@ -243,7 +243,7 @@ say "Conferindo o T3 Code..."
 T3_RUNNING=""
 if probe "$T3_URL/.well-known/t3/environment"; then T3_RUNNING=1; fi
 T3_CLOSED=""
-# fork: nothing answers but T3 Code is there (the desktop app, closed): a service now would be a second T3 Code fighting
+# Nothing answers but T3 Code is there (the desktop app, closed): a service now would be a second T3 Code fighting
 # the first one. Ask for the app to be opened, wait a little, and only go on without it when the token is already saved.
 if [ -z "$T3_RUNNING" ] && t3_seen; then
   say "O T3 Code está instalado, mas fechado. Abra o T3 Code; vou esperar um pouco..."
@@ -263,7 +263,7 @@ T3="$(find_t3 || true)"
 if [ -n "$T3_RUNNING" ]; then
   say "O T3 Code já está rodando em $T3_URL. Vou usar ele, sem mexer."
 fi
-# fork: T3 Code's installer has no `t3` command for Intel Macs ("there is no t3 CLI for Intel Macs"), so there the desktop
+# T3 Code's installer has no `t3` command for Intel Macs ("there is no t3 CLI for Intel Macs"), so there the desktop
 # app is the only way. A shell running under Rosetta on an Apple Silicon Mac says x86_64 too: its installer is run as arm64.
 rosetta() { [ "$OS" = Darwin ] && [ "$(uname -m)" = x86_64 ] && [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; }
 run_t3_installer() { # run_t3_installer <file>
@@ -280,9 +280,9 @@ if [ -z "$T3" ] && [ -z "$T3_CLOSED" ] && { [ -z "$T3_RUNNING" ] || ! have_token
   T3="$(find_t3 || true)"
   [ -n "$T3" ] || die "o T3 Code foi instalado, mas não achei o comando t3 em $T3_BIN_DIR."
 fi
-# fork: where to look when T3 Code's service does not come up: systemd's unit on Linux, T3's own command on macOS.
+# Where to look when T3 Code's service does not come up: systemd's unit on Linux, T3's own command on macOS.
 t3_status_hint() { if [ "$OS" = Darwin ]; then printf '%s service status' "$T3"; else printf 'systemctl --user status t3code'; fi; }
-# fork: services (T3 Code's and Kinbot's) keep running after the session ends, where the system allows it (Linux, systemd).
+# Services (T3 Code's and Kinbot's) keep running after the session ends, where the system allows it (Linux, systemd).
 enable_linger() {
   [ "$OS" = Linux ] || return 0
   command -v loginctl >/dev/null 2>&1 || return 0
@@ -333,7 +333,7 @@ ARCHIVE="kinbot-$VERSION.tar.gz"
 
 VERSIONS="$HOME_DIR/runtime/versions"
 TARGET="$VERSIONS/$VERSION"
-# fork: a version that is already installed is not downloaded again.
+# a version that is already installed is not downloaded again.
 if [ -f "$TARGET/.install-complete" ]; then
   say "O Kinbot $VERSION já está baixado."
 else
@@ -380,21 +380,21 @@ fi
 ln -sfn "$TARGET" "$RUNTIME/current"
 
 mkdir -p "$BIN_DIR"
-# fork: a runtime asked for on purpose is written down where the service reads it, so the move to Bun never undoes it
+# a runtime asked for on purpose is written down where the service reads it, so the move to Bun never undoes it
 # (Bun is only written over an earlier choice or when --runtime says it).
 if [ -n "$RUNTIME_SOURCE" ] && { [ "$RUNTIME_NAME" = node ] || [ "$RUNTIME_SOURCE" = "--runtime" ] || [ -f "$HOME_DIR/runtime-choice" ]; }; then
   printf '%s\n' "$RUNTIME_NAME" > "$HOME_DIR/runtime-choice"
 fi
-# fork: an install that ran on Node before gets Bun now: say so, and how to stay.
+# An install that ran on Node before gets Bun now: say so, and how to stay.
 if [ "$RUNTIME_NAME" = bun ] && [ -f "$BIN_DIR/kinbot" ] && ! grep -qF -e '--no-env-file' "$BIN_DIR/kinbot"; then
   MOVED_TO_BUN=1
 fi
-# fork: the runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
+# The runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
 if [ "$RUNTIME_NAME" = bun ]; then BUN_RUN="$BUN"; else NODE="$(stable_node)"; fi
-# fork: `kinbot` is the command.
+# `kinbot` is the command.
 CMD=kinbot
 if [ "$RUNTIME_NAME" = bun ]; then
-# fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
+# Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
 # No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
 cat > "$BIN_DIR/$CMD" <<EOF
 #!/bin/sh
@@ -411,7 +411,7 @@ fi
 chmod 755 "$BIN_DIR/$CMD"
 
 # ---- 4b. Memory search (issue #112) ----
-# fork: the bots search their memory through ai-memory, a release pinned in the app with its SHA-256. `kinbot memory install`
+# The bots search their memory through ai-memory, a release pinned in the app with its SHA-256. `kinbot memory install`
 # downloads and checks it into KINBOT_HOME/runtime; without it the bots keep reading their memory files, so a failure
 # here never stops the install (the app tries again when it starts, and Health says if it still isn't there).
 if [ "${KINBOT_MEMORY:-}" != off ] && [ "${KINBOT_MEMORY_INSTALL:-}" != off ]; then
@@ -420,14 +420,14 @@ if [ "${KINBOT_MEMORY:-}" != off ] && [ "${KINBOT_MEMORY_INSTALL:-}" != off ]; t
 fi
 
 # ---- 5. `kinbot up` ----
-# fork: the port the app listens on: PORT in KINBOT_HOME/.env, else 3780. A gateway that already runs this version is
+# The port the app listens on: PORT in KINBOT_HOME/.env, else 3780. A gateway that already runs this version is
 # left alone; one on an older version is restarted onto the new one (what an update does).
 PORT="$(env_value PORT)"
 case "$PORT" in ""|*[!0-9]*) PORT=3780 ;; esac
 APP_URL="http://127.0.0.1:$PORT"
 running_version() { get "$APP_URL/api/health" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
 RUNNING="$(running_version || true)"
-# fork: a program that is not Kinbot (a Threebot, say) answering on the port is not "Kinbot already running": nothing is started to fight it for the
+# a program that is not Kinbot (a Threebot, say) answering on the port is not "Kinbot already running": nothing is started to fight it for the
 # port. An earlier Kinbot answers with no `product` yet, so that is only said when no Kinbot was installed here before.
 running_product() { get "$APP_URL/api/health" | sed -n 's/.*"product" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
 # Anything else that takes a connection on the port is a stranger too: a raw TCP listener, or an HTTP server with no JSON health
@@ -440,7 +440,7 @@ listening() {
 if [ -z "$HAD_KINBOT" ] && { { [ -n "$RUNNING" ] && [ "$(running_product || true)" != kinbot ]; } || { [ -z "$RUNNING" ] && listening; }; }; then
   die "a porta $PORT já está em uso por outro programa (um Threebot, talvez), e o Kinbot não vai disputar com ele. Escolha outra porta: PORT=$((PORT + 10)) em $HOME_DIR/.env, e rode o instalador de novo."
 fi
-# fork: a runtime asked for on purpose (--runtime, KINBOT_RUNTIME) that the running gateway is not on moves the service
+# a runtime asked for on purpose (--runtime, KINBOT_RUNTIME) that the running gateway is not on moves the service
 # too, even on the same version: otherwise only the `kinbot` command changes.
 running_runtime() { get "$APP_URL/api/health" | sed -n 's/.*"runtime" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
 SWITCH=""
@@ -457,7 +457,7 @@ else
     if [ -n "$SWITCH" ]; then say "Passando o Kinbot $VERSION para o $RUNTIME_NAME..."; else say "Trocando o Kinbot $RUNNING pelo $VERSION..."; fi
     PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" service restart </dev/null || die "não consegui reiniciar o Kinbot. Veja o registro em $HOME_DIR/logs/gateway.log"
     WAIT=0
-    # fork: on a runtime switch the version was already the same before the restart: the gateway that answers must also be on the new runtime.
+    # On a runtime switch the version was already the same before the restart: the gateway that answers must also be on the new runtime.
     until [ "$(running_version || true)" = "$VERSION" ] && { [ -z "$SWITCH" ] || [ "$(running_runtime || true)" = "$RUNTIME_NAME" ]; }; do
       WAIT=$((WAIT + 1))
       if [ "$WAIT" -ge 90 ] && [ -n "$SWITCH" ]; then die "o Kinbot $VERSION não voltou no $RUNTIME_NAME: quem responde ainda é o $(running_runtime || true). Registro em $HOME_DIR/logs/gateway.log"; fi
@@ -468,7 +468,7 @@ else
 fi
 
 # ---- 6. The name ----
-# fork: https://kinbot.localhost, through a portless proxy (issue #88). It asks first: nothing is written and no password is asked
+# https://kinbot.localhost, through a portless proxy (issue #88). It asks first: nothing is written and no password is asked
 # unless the person says yes. Enter means yes, "n" keeps http://127.0.0.1:3780. Without a terminal there is nobody to ask, so it is
 # skipped, unless KINBOT_ADDRESS=on (then the password prompt may fail, and that falls back too). `kinbot address setup` does the
 # work (it is tested there); this only frames it. Exit 3: not set up (what was started is undone). Exit 4: set up, but it could
@@ -523,7 +523,7 @@ else
   [ -z "$NAME_NOTE" ] || say "$NAME_NOTE"
 fi
 [ -z "${MOVED_TO_BUN:-}" ] || say "Ele rodava no Node.js e agora roda no Bun. Para continuar no Node.js: install.sh --runtime node."
-# fork: on a Mac the zsh login shell does not have ~/.local/bin: the line to add is printed ready (the file is not edited).
+# On a Mac the zsh login shell does not have ~/.local/bin: the line to add is printed ready (the file is not edited).
 path_hint() {
   if [ "$OS" != Darwin ]; then say "Para usar o comando kinbot no terminal, ponha $BIN_DIR no seu PATH (ou rode $BIN_DIR/kinbot)."; return 0; fi
   shown="$BIN_DIR"
@@ -536,9 +536,9 @@ path_hint() {
   say "  echo 'export PATH=\"$shown:\$PATH\"' >> $rc"
 }
 case ":$PATH:" in *":$BIN_DIR:"*) ;; *) path_hint ;; esac
-# fork: macOS has no linger: a LaunchAgent runs while the user is logged in (and `claude` keeps its login in the Keychain).
+# macOS has no linger: a LaunchAgent runs while the user is logged in (and `claude` keeps its login in the Keychain).
 [ "$OS" != Darwin ] || say "No Mac, o Kinbot roda enquanto você estiver logado. Para uso contínuo, deixe a sessão aberta e o Mac sem dormir (Ajustes › Bateria/Energia)."
-# fork: only when Kinbot was not running yet (a first install, or one that stopped halfway), and only where a screen exists.
+# Only when Kinbot was not running yet (a first install, or one that stopped halfway), and only where a screen exists.
 if [ -z "$RUNNING" ]; then
   OPEN=""
   if [ "$OS" = Darwin ]; then OPEN="$(command -v open 2>/dev/null || true)"

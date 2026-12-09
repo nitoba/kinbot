@@ -1,4 +1,4 @@
-// fork: the phone composer's camera and its two warnings (issue #73, boards `21 · Share`): the camera button
+// The phone composer's camera and its two warnings (issue #73, boards `21 · Share`): the camera button
 // beside "+", the notice when the camera is not allowed, and the one when the model can't see the picture.
 import { useRef, useState } from "react";
 import { Camera, CameraOff, CircleHelp, EyeOff, Send, Sparkles } from "lucide-react";
@@ -12,7 +12,9 @@ export async function cameraBlocked(): Promise<boolean> {
   try {
     const status = await navigator.permissions?.query({ name: "camera" as PermissionName });
     return status?.state === "denied";
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -27,12 +29,25 @@ export function CameraButton({ onFiles, onBlocked }: { onFiles: (files: File[]) 
     if (await cameraBlocked()) return onBlocked();
     input.current?.click();
   };
-  return <>
-    <IconButton onClick={() => void open()} className="composer-camera size-9 bg-hover" aria-label="Take a photo">
-      <Camera size={18} />
-    </IconButton>
-    <input ref={input} aria-label="Camera" type="file" accept="image/*" capture="environment" hidden onChange={(event) => { const files = takeAttachmentFiles(event.currentTarget); if (files.length) owner.current(files); }} />
-  </>;
+  return (
+    <>
+      <IconButton onClick={() => void open()} className="composer-camera size-9 bg-hover" aria-label="Take a photo">
+        <Camera size={18} />
+      </IconButton>
+      <input
+        ref={input}
+        aria-label="Camera"
+        type="file"
+        accept="image/*"
+        capture="environment"
+        hidden
+        onChange={(event) => {
+          const files = takeAttachmentFiles(event.currentTarget);
+          if (files.length) owner.current(files);
+        }}
+      />
+    </>
+  );
 }
 
 /** The camera is off for this app: where to turn it on, in a phone's own words. */
@@ -41,11 +56,27 @@ export function CameraBlockedNotice({ onDismiss }: { onDismiss: () => void }) {
   return (
     <div role="alert" className="composer-note is-muted">
       <CameraOff size={16} aria-hidden="true" />
-      <span className="min-w-0 flex-1">Kinbot can't use the camera. Allow it in your phone's settings for this app.
-        {steps && <span className="mt-1 block text-[12px]">Open your phone's Settings, then Apps, Kinbot, Permissions, Camera, and choose Allow. Come back here and tap the camera again.</span>}
+      <span className="min-w-0 flex-1">
+        Kinbot can't use the camera. Allow it in your phone's settings for this app.
+        {steps && (
+          <span className="mt-1 block text-[12px]">
+            Open your phone's Settings, then Apps, Kinbot, Permissions, Camera, and choose Allow. Come back here and tap
+            the camera again.
+          </span>
+        )}
       </span>
-      <Pill variant="soft" className="composer-note-action" onClick={() => setSteps((value) => !value)} aria-expanded={steps}><CircleHelp size={14} aria-hidden="true" />How to allow</Pill>
-      <button type="button" className="composer-note-close" onClick={onDismiss} aria-label="Dismiss">×</button>
+      <Pill
+        variant="soft"
+        className="composer-note-action"
+        onClick={() => setSteps((value) => !value)}
+        aria-expanded={steps}
+      >
+        <CircleHelp size={14} aria-hidden="true" />
+        How to allow
+      </Pill>
+      <button type="button" className="composer-note-close" onClick={onDismiss} aria-label="Dismiss">
+        ×
+      </button>
     </div>
   );
 }
@@ -54,21 +85,48 @@ export function CameraBlockedNotice({ onDismiss }: { onDismiss: () => void }) {
  * A picture is waiting and the model can't look at it. It says so, offers a model that can, and keeps the send behind a
  * second tap (`asked`): nothing goes out silently.
  */
-export function BlindModelNotice({ botName, vision, asked, onSendAnyway }: { botName: string; vision: BotVision & { switchModel: () => Promise<void> }; asked: boolean; onSendAnyway: () => void }) {
+export function BlindModelNotice({
+  botName,
+  vision,
+  asked,
+  onSendAnyway,
+}: {
+  botName: string;
+  vision: BotVision & { switchModel: () => Promise<void> };
+  asked: boolean;
+  onSendAnyway: () => void;
+}) {
   const [switching, setSwitching] = useState(false);
   const [failed, setFailed] = useState(false);
   const change = async () => {
-    setSwitching(true); setFailed(false);
-    try { await vision.switchModel(); } catch { setFailed(true); } finally { setSwitching(false); }
+    setSwitching(true);
+    setFailed(false);
+    try {
+      await vision.switchModel();
+    } catch {
+      setFailed(true);
+    } finally {
+      setSwitching(false);
+    }
   };
   return (
     <div role="status" className="composer-note is-warn" data-asked={asked || undefined}>
       <EyeOff size={16} aria-hidden="true" />
-      <span className="min-w-0 flex-1">{botName}'s model{vision.modelName ? ` (${vision.modelName})` : ""} can't see images. It would only get the file names.{failed && " Couldn't switch the model. Try again."}</span>
-      {vision.offer && <Pill variant="soft" className="composer-note-action" onClick={() => void change()} disabled={switching}>
-        {switching ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}Use {vision.offer.name} for this chat
-      </Pill>}
-      {asked && <Pill variant="soft" className="composer-note-action" onClick={onSendAnyway}><Send size={14} aria-hidden="true" />Send anyway</Pill>}
+      <span className="min-w-0 flex-1">
+        {botName}'s model{vision.modelName ? ` (${vision.modelName})` : ""} can't see images. It would only get the file
+        names.{failed && " Couldn't switch the model. Try again."}
+      </span>
+      {vision.offer && (
+        <Pill variant="soft" className="composer-note-action" onClick={() => void change()} disabled={switching}>
+          {switching ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}Use {vision.offer.name} for this chat
+        </Pill>
+      )}
+      {asked && (
+        <Pill variant="soft" className="composer-note-action" onClick={onSendAnyway}>
+          <Send size={14} aria-hidden="true" />
+          Send anyway
+        </Pill>
+      )}
     </div>
   );
 }

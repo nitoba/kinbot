@@ -22,7 +22,11 @@ const EVERYONE = "everyone";
  * The members a user message addresses.
  * `mentions` wins when the composer resolved it; otherwise the text is parsed with the shared rules.
  */
-export function addressedMembers(text: string, members: RoomMemberName[], policy: "anywhere" | "leading"): { slugs: string[]; all: boolean } {
+export function addressedMembers(
+  text: string,
+  members: RoomMemberName[],
+  policy: "anywhere" | "leading",
+): { slugs: string[]; all: boolean } {
   const names = members.map((member) => member.name).concat([EVERYONE]);
   const matched = mentionsInText(text, names, policy);
   const all = matched.some((name) => name.toLowerCase() === "all" || name.toLowerCase() === EVERYONE);
@@ -78,25 +82,36 @@ export type ReplyItem = {
  * The reply of a run: the last completed assistant message that belongs to it.
  * Tool rows, questions and reasoning are not replies.
  */
-export function pickReply(items: ReplyItem[], runId: string | null | undefined): { id: string; text: string; at: string | null } | null {
+export function pickReply(
+  items: ReplyItem[],
+  runId: string | null | undefined,
+): { id: string; text: string; at: string | null } | null {
   if (!runId) return null;
-  const assistant = items.filter((item) =>
-    item.runId === runId
-    && (item.type === "assistant_message" || item.type === "assistant")
-    && item.status === "completed"
-    && typeof item.text === "string"
-    && item.text.trim() !== ""
-  ).sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
+  const assistant = items
+    .filter(
+      (item) =>
+        item.runId === runId &&
+        (item.type === "assistant_message" || item.type === "assistant") &&
+        item.status === "completed" &&
+        typeof item.text === "string" &&
+        item.text.trim() !== "",
+    )
+    .sort((a, b) => (a.ordinal ?? 0) - (b.ordinal ?? 0));
   const last = assistant.at(-1);
   if (!last) return null;
   return { id: String(last.id ?? ""), text: String(last.text), at: last.completedAt ?? last.updatedAt ?? null };
 }
 
-
 export const ROOM_RUN_OVER = new Set(["completed", "failed", "cancelled", "interrupted", "rolled_back"]);
 const DELEGATION_GRACE_MS = 15_000;
 
-export type ChainRun = { id: string; status?: string | null; completedAt?: string | null; ordinal?: number; userMessageId?: string };
+export type ChainRun = {
+  id: string;
+  status?: string | null;
+  completedAt?: string | null;
+  ordinal?: number;
+  userMessageId?: string;
+};
 export type ChainTask = {
   id: string;
   status: string;
@@ -120,7 +135,13 @@ type ChainState = {
 };
 
 /** Follow only wake-up runs attributed to children of this dispatch. The set bounds the walk. */
-export function chainReply(items: ReplyItem[], runs: ChainRun[], root: string, now = Date.now(), tasks: ChainTask[] = []) {
+export function chainReply(
+  items: ReplyItem[],
+  runs: ChainRun[],
+  root: string,
+  now = Date.now(),
+  tasks: ChainTask[] = [],
+) {
   const runsById = new Map(runs.map((run) => [run.id, run]));
   const tasksById = new Map(tasks.map((task) => [task.id, task]));
   const wakesByChild = new Map<string, ReplyItem[]>();
@@ -160,7 +181,13 @@ export function chainReply(items: ReplyItem[], runs: ChainRun[], root: string, n
       const task = item.subagentId ? tasksById.get(item.subagentId) : undefined;
       const status = task?.status ?? item.status ?? "running";
       const childCompletedAt = task?.completedAt ?? item.completedAt ?? null;
-      children.push({ childThreadId, subagentId: item.subagentId ?? null, title: item.title ?? null, status, completedAt: childCompletedAt });
+      children.push({
+        childThreadId,
+        subagentId: item.subagentId ?? null,
+        title: item.title ?? null,
+        status,
+        completedAt: childCompletedAt,
+      });
       const childEnd = Date.parse(childCompletedAt ?? "");
       const delivery = task?.completionDelivery;
       const awaitingDelivery = delivery?.state === "pending" || delivery?.state === "claimed";
@@ -168,8 +195,10 @@ export function chainReply(items: ReplyItem[], runs: ChainRun[], root: string, n
         ? (delivery.state === "delivered" || delivery.state === "acknowledged") && delivery.observedByRunId === runId
         : childEnd <= parentEnd;
       completedAt = Math.max(completedAt, childEnd || 0);
-      const notifications = (item.subagentId && wakesByChild.get(`task:${item.subagentId}`))
-        || wakesByChild.get(`thread:${childThreadId}`) || [];
+      const notifications =
+        (item.subagentId && wakesByChild.get(`task:${item.subagentId}`)) ||
+        wakesByChild.get(`thread:${childThreadId}`) ||
+        [];
       let delivered = false;
       for (const notification of notifications) {
         const wakeId = notification.runId;
@@ -185,11 +214,20 @@ export function chainReply(items: ReplyItem[], runs: ChainRun[], root: string, n
         }
         // T3 can steer into another run. A standalone wake must have started its run.
         const messageId = runsById.get(wakeId)?.userMessageId;
-        if (messageId && notification.id !== `turn-item:message:${encodeURIComponent(messageId)}` && notification.messageId !== messageId) continue;
+        if (
+          messageId &&
+          notification.id !== `turn-item:message:${encodeURIComponent(messageId)}` &&
+          notification.messageId !== messageId
+        )
+          continue;
         seen.add(wakeId);
         if (notification.outcome === "updated") continue;
         const wakeStatus = runsById.get(wakeId)?.status;
-        if (awaitingDelivery && (wakeStatus === "cancelled" || wakeStatus === "interrupted" || wakeStatus === "rolled_back")) continue;
+        if (
+          awaitingDelivery &&
+          (wakeStatus === "cancelled" || wakeStatus === "interrupted" || wakeStatus === "rolled_back")
+        )
+          continue;
         if (ROOM_RUN_OVER.has(status)) {
           completionRuns.add(wakeId);
           delivered = true;
@@ -203,7 +241,12 @@ export function chainReply(items: ReplyItem[], runs: ChainRun[], root: string, n
       } else if (!deliveredInline) {
         dispatchedAsync.add(runId);
         missingWake = true;
-        lastUndelivered = Math.max(lastUndelivered, parentEnd || 0, childEnd || 0, Date.parse(task?.updatedAt ?? item.updatedAt ?? "") || 0);
+        lastUndelivered = Math.max(
+          lastUndelivered,
+          parentEnd || 0,
+          childEnd || 0,
+          Date.parse(task?.updatedAt ?? item.updatedAt ?? "") || 0,
+        );
       }
     }
   }
@@ -211,27 +254,44 @@ export function chainReply(items: ReplyItem[], runs: ChainRun[], root: string, n
   const runIds = [...seen];
   const wakeOver = runIds.slice(1).every((id) => ROOM_RUN_OVER.has(runsById.get(id)?.status ?? ""));
   const settled = !pending && !missingWake && wakeOver;
-  const stalled = !pending && missingWake && wakeOver && lastUndelivered > 0 && now - lastUndelivered >= DELEGATION_GRACE_MS;
+  const stalled =
+    !pending && missingWake && wakeOver && lastUndelivered > 0 && now - lastUndelivered >= DELEGATION_GRACE_MS;
   const chain: ChainState = { runIds, children, settled, stalled };
   // A run that sent out background work may have ended with an acknowledgement.
   // Use the last wake-up after the chain settles, including a deliberate pass.
-  const answerRun = [...completionRuns].sort((a, b) =>
-    (runsById.get(a)?.ordinal ?? 0) - (runsById.get(b)?.ordinal ?? 0)
-    || (Date.parse(runsById.get(a)?.completedAt ?? "") || 0) - (Date.parse(runsById.get(b)?.completedAt ?? "") || 0)
-  ).at(-1) ?? root;
+  const answerRun =
+    [...completionRuns]
+      .sort(
+        (a, b) =>
+          (runsById.get(a)?.ordinal ?? 0) - (runsById.get(b)?.ordinal ?? 0) ||
+          (Date.parse(runsById.get(a)?.completedAt ?? "") || 0) - (Date.parse(runsById.get(b)?.completedAt ?? "") || 0),
+      )
+      .at(-1) ?? root;
   const answerStatus = runsById.get(answerRun)?.status;
   const inlineOrdinal = inlineNoticeOrdinals.get(answerRun);
   const answerItems = inlineOrdinal === undefined ? items : items.filter((item) => (item.ordinal ?? 0) > inlineOrdinal);
-  const reply = settled && !dispatchedAsync.has(answerRun) && (answerStatus === "completed" || (!answerStatus && children.length === 0))
-    ? pickReply(answerItems, answerRun) : null;
+  const reply =
+    settled &&
+    !dispatchedAsync.has(answerRun) &&
+    (answerStatus === "completed" || (!answerStatus && children.length === 0))
+      ? pickReply(answerItems, answerRun)
+      : null;
   return { chain, answerStatus, completedAt, reply: reply ? { ...reply, runId: answerRun } : null };
 }
 
 /** Read the answer the room published, or a settled answer that arrived after its deadline. */
 export function recordedRoomReply(
-  items: ReplyItem[], runs: ChainRun[],
-  part: { runId: string | null; replyRunId?: string; replyItemId?: string; status?: string; delegationTimedOut?: boolean },
-  turnStatus: string, tasks?: ChainTask[],
+  items: ReplyItem[],
+  runs: ChainRun[],
+  part: {
+    runId: string | null;
+    replyRunId?: string;
+    replyItemId?: string;
+    status?: string;
+    delegationTimedOut?: boolean;
+  },
+  turnStatus: string,
+  tasks?: ChainTask[],
 ) {
   if (!part.runId) return null;
   if (part.status === "replied" || part.status === "passed") {

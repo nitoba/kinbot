@@ -19,8 +19,8 @@
 import { createHash, randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { parseEnv } from "./fork-env.mts";
-import { writeUserFile } from "./fork-safe-write.mts";
+import { parseEnv } from "./env.mts";
+import { writeUserFile } from "./safe-write.mts";
 import { decrypt, encrypt, type VaultEnvelope } from "./vault.mts";
 
 /**

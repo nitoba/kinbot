@@ -1,0 +1,320 @@
+/* The Conversation screen (frames 01 and 02 of the audit): the chat column's rows and header, the conversation
+ * header's chips, the details panel's slide, the composer's status line, the step timeline. Imported by foundations.css after
+ * motion.css, on the same tokens (--motion-*, --ease-kin), so reduced motion (every duration 0 s) stops all of it.
+ * Rules of motion (DESIGN.md "Interface viva"): 120-200 ms on elements, up to 320 ms on panels, opening slower than
+ * closing, ease-out, `transform` and `opacity` only. A leave is the same keyframes reversed, on `data-leaving`. */
+
+/* ---- A word or a line that changes: it cross-fades in place (a status line, a count, a model name). ---- */
+@keyframes kin-swap-in {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+  }
+}
+/* ---- A chip arrives with a small rise and leaves with a quick shrink. ---- */
+@keyframes kin-chip-in {
+  from {
+    opacity: 0;
+    scale: 0.88;
+  }
+}
+@keyframes kin-chip-out {
+  to {
+    opacity: 0;
+    scale: 0.88;
+  }
+}
+/* ---- The details panel slides in from its edge (240 ms) and leaves faster (180 ms). ---- */
+@keyframes kin-details-in {
+  from {
+    opacity: 0;
+    translate: 28px 0;
+  }
+}
+@keyframes kin-details-out {
+  to {
+    opacity: 0;
+    translate: 28px 0;
+  }
+}
+
+@keyframes kin-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes kin-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* ---- A request that waits on you: its card arrives with one soft amber ring that fades out. The ring is a
+ * pseudo-element inside the card's edge, so only its opacity moves. ---- */
+@keyframes kin-ask-ring {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.kin-approval {
+  position: relative;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-approval[data-state="pending"] {
+    animation: fade-up var(--motion-in) ease-out;
+  }
+  .kin-approval[data-state="pending"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 3px color-mix(in srgb, var(--warn) 55%, transparent);
+    opacity: 0;
+    pointer-events: none;
+    animation: kin-ask-ring 320ms ease-out 120ms;
+  }
+  .kin-composer-status {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-composer-status[data-leaving] {
+    animation: kin-chip-out var(--motion-out) ease-in forwards;
+  }
+  .kin-swap {
+    animation: kin-swap-in var(--motion-fast) ease-out;
+  }
+  .kin-chip {
+    animation: kin-chip-in var(--motion-fast) var(--ease-kin);
+  }
+  .kin-chip[data-leaving] {
+    animation: kin-chip-out var(--motion-out) ease-in forwards;
+  }
+  .kin-details-wrap > .bot-details {
+    animation: kin-details-in var(--motion-panel-in) var(--ease-kin);
+  }
+  /* On a phone the panel sits on a dimmed overlay: the dim fades in and out with it. */
+  .kin-details-wrap.fixed {
+    animation: kin-fade var(--motion-panel-in) ease-out;
+  }
+  .kin-details-wrap.fixed[data-leaving] {
+    animation: kin-fade-out var(--motion-panel-out) ease-in forwards;
+  }
+  .kin-details-wrap[data-leaving] {
+    pointer-events: none;
+  }
+  .kin-details-wrap[data-leaving] > .bot-details {
+    animation: kin-details-out var(--motion-panel-out) ease-in forwards;
+  }
+  /* The breadcrumb's caret tips when the switcher is open. */
+  .kin-crumb-caret {
+    transition: rotate var(--motion-fast) ease-out;
+  }
+  .kin-crumb[aria-expanded="true"] .kin-crumb-caret {
+    rotate: 180deg;
+  }
+}
+
+/* The dev server chip's dot breathes while the server runs; reduced motion keeps it still. */
+@keyframes kin-dev-dot {
+  50% {
+    opacity: 0.4;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-dev-chip .kin-dev-dot {
+    animation: kin-dev-dot 1.8s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kin-swap,
+  .kin-chip,
+  .kin-composer-status,
+  .kin-approval,
+  .kin-approval::after,
+  .kin-details-wrap,
+  .kin-details-wrap > .bot-details {
+    animation: none;
+  }
+}
+
+/* ---- The chat column's head ---- */
+.kin-list-head .kin-dot {
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-chat-foot {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+/* Live work in green. Doubled so it outranks .kin-shimmer-text, which foundations.css declares after this file's import. */
+.kin-shimmer-text.kin-chat-live {
+  color: var(--success-text);
+}
+
+/* ---- The approval's buttons: the amber one brightens, the others tint (the press is motion's). ---- */
+.kin-approval-btn {
+  transition:
+    filter var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.kin-approval-btn[data-role="yes"]:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+.kin-approval-btn:not(:disabled):active {
+  scale: 0.97;
+}
+
+/* ---- The step timeline (the rows of a bot's work) is tools.css. ---- */
+
+/* ---- The phone's folded work log: one row; its steps drop in under it (opacity and a small rise) and leave faster. ---- */
+@keyframes kin-fold-in {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-fold {
+    animation: kin-fold-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-fold[data-leaving] {
+    animation: kin-chip-out var(--motion-out) ease-in forwards;
+  }
+}
+.kin-steps-caret {
+  transition: rotate var(--motion-fast) ease-out;
+}
+.kin-steps-fold[aria-expanded="true"] .kin-steps-caret {
+  rotate: 90deg;
+}
+
+/* ---- States of the conversation: a state arrives with a short rise; a starter card in turn; the face of a new chat breathes. ---- */
+@keyframes kin-state-in {
+  from {
+    opacity: 0;
+    translate: 0 8px;
+  }
+}
+@keyframes kin-welcome-face {
+  50% {
+    translate: 0 -4px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-state-in {
+    animation: kin-state-in var(--motion-panel-in) var(--ease-kin);
+  }
+  .kin-offline-bar {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-starter {
+    animation: kin-step-in var(--motion-in) ease-out backwards;
+    animation-delay: calc(var(--kin-step-i, 0) * 60ms + 120ms);
+  }
+  .kin-welcome-face {
+    animation: kin-welcome-face 3200ms ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-state-in,
+  .kin-offline-bar,
+  .kin-starter,
+  .kin-welcome-face {
+    animation: none;
+  }
+}
+.kin-state-btn {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+
+/* ---- The wide composer: the input on its own row, then + @ / and the mic, the send at the end. ---- */
+.kin-composer-wide {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 2px;
+}
+.kin-composer-wide > textarea {
+  order: -1;
+  flex: 1 0 100%;
+  padding-inline: 10px;
+}
+.kin-composer-wide > .composer-dictate + * {
+  margin-left: auto;
+}
+.kin-composer-tool {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+
+/* ---- The messages of a bot's chat (frames 01 and 02): the person writes on a neutral surface, the bot answers in plain
+ * text under its head, in line with the step timeline. Kinbot paints the person's bubble inline in the bot's colour
+ * when Appearance › Accent is "Bot color"; the frames don't, so on this screen the neutral surface wins (hence the
+ * !important over the inline style). Side chats keep Kinbot's bubbles. ---- */
+.kin-conv .bubble[data-message-body="plain"],
+.kin-user-bubble {
+  background: var(--fill-2) !important;
+  color: var(--fg) !important;
+}
+/* The bot's reply is text, not a box: Kinbot's ring (kinbot.css), its 560 px cap (index.css) and its 15 px type are
+ * cleared too, so it runs the width of the 720 px column in the boards' 14 px / 22 px. The cap becomes the column
+ * (100 %), not none: the reply sits in an items-start column, so without it one unbroken link widens the reply, and
+ * its code blocks and tables, past the screen (#188). A room's messages (.kin-room-msg,
+ * the person's and the bots') read the same. Four classes outrank kinbot.css's `.chat-view .md.bubble` whatever the
+ * load order. */
+.kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
+.chat-view .md.bubble.kin-room-msg,
+.chat-view [data-message-body="plain"].bubble.kin-room-msg {
+  background: transparent;
+  border-radius: 0;
+  box-shadow: none;
+  max-width: 100%;
+  padding-inline: 0;
+  font-size: 14px;
+  line-height: 22px;
+}
+/* One 720 px column, as on the boards: messages, approval card and composer. Kinbot's own rule (index.css, wide
+ * screens) lets them grow to 992 / 960 px; two classes outrank it. */
+.chat-view .chat-messages {
+  max-width: 752px;
+}
+.chat-view .composer-content {
+  max-width: 720px;
+}
+/* The approval card lines up with the reply's text, under the head's 32 px face and its gap (46 px), as on the boards. */
+@media (min-width: 761px) {
+  .kin-conv .kin-approval {
+    width: calc(100% - 46px);
+    margin-left: 46px;
+  }
+}
+/* The person's bubble in a bot's chat: the boards' 460 px, 14 px / 22 px. */
+.kin-conv .bubble[data-message-body="plain"] {
+  max-width: 460px;
+  padding: 11px 15px;
+  font-size: 14px;
+  line-height: 22px;
+}
+/* A room message sits right under its author line: no block padding of its own either. */
+.chat-view .md.bubble.kin-room-msg,
+.chat-view [data-message-body="plain"].bubble.kin-room-msg {
+  padding: 0;
+}
+/* A mention is the name in the text, "@Atlas": the body's colour and weight, underlined on hover. */
+.kin-mention {
+  color: inherit;
+  font-weight: inherit;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
+  .kin-conv .bubble[data-message-body="plain"] {
+    font-size: 15px;
+  }
+}

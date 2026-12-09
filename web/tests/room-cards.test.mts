@@ -14,11 +14,13 @@ const source = fileURLToPath(new URL("../src/lib/roomCards.ts", import.meta.url)
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
-  plugins: [{
-    name: "room-cards-test",
-    resolveId: (id) => id.endsWith("virtual:room-cards-tests") ? "\0room-cards-tests" : undefined,
-    load: (id) => id === "\0room-cards-tests" ? `export { roomCards } from ${JSON.stringify(source)};` : undefined,
-  }],
+  plugins: [
+    {
+      name: "room-cards-test",
+      resolveId: (id) => (id.endsWith("virtual:room-cards-tests") ? "\0room-cards-tests" : undefined),
+      load: (id) => (id === "\0room-cards-tests" ? `export { roomCards } from ${JSON.stringify(source)};` : undefined),
+    },
+  ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:room-cards-tests", write: false },
 });
@@ -28,25 +30,52 @@ const filename = join(directory, "room-cards.mjs");
 await writeFile(filename, entry.code);
 // Typed loosely, like the other bundle-driven tests: roomCards.ts reaches the app's API client, which
 // this type check (erasableSyntaxOnly) doesn't cover.
-const { roomCards } = await import(pathToFileURL(filename).href) as { roomCards: (...args: any[]) => any[] };
+const { roomCards } = (await import(pathToFileURL(filename).href)) as { roomCards: (...args: any[]) => any[] };
 after(() => rm(directory, { recursive: true, force: true }));
 
 const bot = (slug: string, name: string): Bot => ({
-  slug, workspaceRoot: `/tmp/${slug}`, name, label: "", shape: "sphere", color: "blue",
-  section: null, pinned: false, hidden: false, primary: false, notifications: true,
-  projectId: `project-${slug}`, mainThreadId: `main-${slug}`, createdAt: "2026-01-01T00:00:00.000Z",
+  slug,
+  workspaceRoot: `/tmp/${slug}`,
+  name,
+  label: "",
+  shape: "sphere",
+  color: "blue",
+  section: null,
+  pinned: false,
+  hidden: false,
+  primary: false,
+  notifications: true,
+  projectId: `project-${slug}`,
+  mainThreadId: `main-${slug}`,
+  createdAt: "2026-01-01T00:00:00.000Z",
 });
 
 // A member as the room view gets it (MemberView in src/lib/rooms.ts).
 const member = (slug: string, threadId: string | null) => ({
-  slug, name: slug[0].toUpperCase() + slug.slice(1), label: "", color: "blue", shape: "sphere",
-  avatarImage: null, threadId, status: "ready" as const, model: null, runtimeMode: "inherit", lastTurnAt: null,
+  slug,
+  name: slug[0].toUpperCase() + slug.slice(1),
+  label: "",
+  color: "blue",
+  shape: "sphere",
+  avatarImage: null,
+  threadId,
+  status: "ready" as const,
+  model: null,
+  runtimeMode: "inherit",
+  lastTurnAt: null,
 });
 
 const item = (overrides: Partial<TurnItem> & Pick<TurnItem, "id" | "type">): TurnItem => ({
-  threadId: "thread-beta", runId: "run-1", ordinal: 1, status: "waiting", title: null,
-  startedAt: "2026-01-01T00:00:01.000Z", completedAt: null,
-  updatedAt: "2026-01-01T00:00:02.000Z", parentItemId: null, ...overrides,
+  threadId: "thread-beta",
+  runId: "run-1",
+  ordinal: 1,
+  status: "waiting",
+  title: null,
+  startedAt: "2026-01-01T00:00:01.000Z",
+  completedAt: null,
+  updatedAt: "2026-01-01T00:00:02.000Z",
+  parentItemId: null,
+  ...overrides,
 });
 
 const request = (id: string, status: RuntimeRequest["status"]): RuntimeRequest => ({ id, kind: "approval", status });

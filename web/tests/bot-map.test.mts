@@ -10,7 +10,10 @@ import { buildOnce, domWindow, entryChunk } from "./support.mts";
 
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
-  constructor() { super(); channels.push(this); }
+  constructor() {
+    super();
+    channels.push(this);
+  }
 };
 const window = domWindow(new Window({ url: "http://bot-map.test" }));
 for (const key of ["window", "document", "navigator", "localStorage", "HTMLElement", "Event", "ResizeObserver"]) {
@@ -21,24 +24,43 @@ globalThis.fetch = async () => new Response("{}", { status: 404 });
 
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{
-    name: "bot-map-test",
-    resolveId: (id) => id.endsWith("virtual:bot-map") ? "\0bot-map" : undefined,
-    load: (id) => id === "\0bot-map" ? `
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "bot-map-test",
+      resolveId: (id) => (id.endsWith("virtual:bot-map") ? "\0bot-map" : undefined),
+      load: (id) =>
+        id === "\0bot-map"
+          ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { Sidebar } from ${JSON.stringify(join(src, "components/Sidebar.tsx"))};
-      export { openBotMap, useApp, watchedView } from ${JSON.stringify(join(src, "store.ts"))};` : undefined,
-  }],
-  ssr: { noExternal: true }, build: { ssr: "virtual:bot-map", write: false },
+      export { openBotMap, useApp, watchedView } from ${JSON.stringify(join(src, "store.ts"))};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:bot-map", write: false },
 });
 const directory = await mkdtemp(join(tmpdir(), "bot-map-test-"));
 const file = join(directory, "sidebar.mjs");
 await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, Sidebar, openBotMap, useApp, watchedView } = await import(pathToFileURL(file).href);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  Sidebar,
+  openBotMap,
+  useApp,
+  watchedView,
+} = await import(pathToFileURL(file).href);
 after(async () => {
-  for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
   await window.happyDOM.close();
   await rm(directory, { recursive: true });
 });
@@ -51,7 +73,7 @@ test("sidebar opens Map with Projects off or on", async () => {
         useApp.setState({ settings: { sections: [], beta: { projects } }, page: null });
         root.render(h(Sidebar));
       });
-      // fork: the desktop sidebar's navigation is one list (docs/design Guide · Sidebar): "Bot map" is its last item, a
+      // The desktop sidebar's navigation is one list (docs/design Guide · Sidebar): "Bot map" is its last item, a
       // single line, and Projects (when on) is a Kinbot row after Home.
       const map = document.querySelector<HTMLButtonElement>('.kin-nav-row[aria-label="Bot map"]');
       assert.ok(map, `Map entry with Projects ${projects ? "on" : "off"}`);

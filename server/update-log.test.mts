@@ -18,9 +18,20 @@ test("the automatic update's own steps go to update.log, each with the time", as
   const log = updateLogger(home, { print: null });
   const before = createAutoUpdater({ store, version: "0.1.0", isBusy: async () => [], install: async () => {}, log });
   await before.setAuto(true);
-  await before.consider({ updateAvailable: true, error: null, checkedAt: new Date().toISOString(), latest: { version: "0.2.0", url: "https://example.test/v0.2.0" } });
+  await before.consider({
+    updateAvailable: true,
+    error: null,
+    checkedAt: new Date().toISOString(),
+    latest: { version: "0.2.0", url: "https://example.test/v0.2.0" },
+  });
   // The gateway restarts on the new version and settles what its predecessor began.
-  await createAutoUpdater({ store: createAutoUpdateStore(path.join(home, "app", "auto-update.json")), version: "0.2.0", isBusy: async () => [], install: async () => {}, log }).settle();
+  await createAutoUpdater({
+    store: createAutoUpdateStore(path.join(home, "app", "auto-update.json")),
+    version: "0.2.0",
+    isBusy: async () => [],
+    install: async () => {},
+    log,
+  }).settle();
   const got = lines(home);
   assert.match(got[0], /^\d{4}-\d\d-\d\dT[\d:.]+Z auto-update: nothing is busy, updating 0\.1\.0 → 0\.2\.0$/);
   assert.match(got[1], /Z auto-update: now running 0\.2\.0 \(was 0\.1\.0\)$/);
@@ -29,8 +40,15 @@ test("the automatic update's own steps go to update.log, each with the time", as
 /** Run the updater the way the gateway does: detached, its output going nowhere (as under systemd-run). */
 async function runUpdater(installed: string, home: string, port: number) {
   const child = startUpdater("0.2.0", {
-    cli: path.join(installed, "server", "cli.mjs"), platform: "darwin",
-    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home, KINBOT_RELEASES_URL: `http://127.0.0.1:${port}/releases`, KINBOT_RELEASE_BASE_URL: `http://127.0.0.1:${port}/dl` },
+    cli: path.join(installed, "server", "cli.mjs"),
+    platform: "darwin",
+    env: {
+      PATH: process.env.PATH,
+      HOME: home,
+      KINBOT_HOME: home,
+      KINBOT_RELEASES_URL: `http://127.0.0.1:${port}/releases`,
+      KINBOT_RELEASE_BASE_URL: `http://127.0.0.1:${port}/dl`,
+    },
   });
   return new Promise((resolve) => child.on("exit", resolve));
 }
@@ -41,19 +59,26 @@ test("the updater the automatic update starts writes its steps and its failure t
   const home = mkdtempSync(path.join(tmpdir(), "tb-log-"));
   const installed = path.join(home, "runtime", "versions", "0.1.0");
   mkdirSync(path.join(installed, "server"), { recursive: true });
-  for (const name of readdirSync(here)) if (/\.mjs$|\.mts$/.test(name) && !name.endsWith(".test.mts")) cpSync(path.join(here, name), path.join(installed, "server", name));
+  for (const name of readdirSync(here))
+    if (/\.mjs$|\.mts$/.test(name) && !name.endsWith(".test.mts"))
+      cpSync(path.join(here, name), path.join(installed, "server", name));
   writeFileSync(path.join(installed, "package.json"), JSON.stringify({ version: "0.1.0" }));
-  // fork: a release also carries shared/ (pack-release copies it); the CLI reads the product name there.
+  // a release also carries shared/ (pack-release copies it); the CLI reads the product name there.
   cpSync(path.join(here, "..", "shared"), path.join(installed, "shared"), { recursive: true });
 
   // A release 0.2.0 whose download doesn't match its SHA256SUMS.
   let stopServing = false;
   const server = createServer((req, res) => {
-    if (stopServing) { res.statusCode = 503; return void res.end(); }
-    if (req.url === "/releases") return void res.end(JSON.stringify([{ tag_name: "v0.2.0", draft: false, prerelease: false, assets: [] }]));
+    if (stopServing) {
+      res.statusCode = 503;
+      return void res.end();
+    }
+    if (req.url === "/releases")
+      return void res.end(JSON.stringify([{ tag_name: "v0.2.0", draft: false, prerelease: false, assets: [] }]));
     if (req.url === "/dl/v0.2.0/kinbot-0.2.0.tar.gz") return void res.end("not the release");
     if (req.url === "/dl/v0.2.0/SHA256SUMS") return void res.end(`${"0".repeat(64)}  kinbot-0.2.0.tar.gz\n`);
-    res.statusCode = 404; res.end();
+    res.statusCode = 404;
+    res.end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => server.close());

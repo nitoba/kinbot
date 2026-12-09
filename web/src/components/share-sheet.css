@@ -383,23 +383,45 @@
   }
 }
 @keyframes share-tile-in {
-  from { opacity: 0; transform: translateX(-14px); }
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
 }
 @keyframes share-check-pop {
-  from { opacity: 0; transform: scale(0.4); }
-  70% { transform: scale(1.15); }
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  70% {
+    transform: scale(1.15);
+  }
 }
 @keyframes share-shake {
-  20% { transform: translateX(-4px); }
-  40% { transform: translateX(4px); }
-  60% { transform: translateX(-3px); }
-  80% { transform: translateX(2px); }
+  20% {
+    transform: translateX(-4px);
+  }
+  40% {
+    transform: translateX(4px);
+  }
+  60% {
+    transform: translateX(-3px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
 }
 @keyframes share-row-in {
-  from { opacity: 0; transform: translateY(4px); }
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
 }
 @keyframes share-sheet-out {
-  to { opacity: 0.4; transform: translateY(40px); }
+  to {
+    opacity: 0.4;
+    transform: translateY(40px);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .bot-modal-backdrop > .share-sheet {

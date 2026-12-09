@@ -1,0 +1,588 @@
+/* "What I did" (issue #64; boards `18 · What I did · …`, storyboard row 18). The block under a turn that did something: a
+ * header row (icon, title, the count in words, a badge), and when it is open the groups of rows (Files, Commands, Tools and
+ * apps, Pages and messages), a footer with when it was checked and "This isn't right". On a phone it is a full-width row that
+ * opens a bottom sheet with 44 px rows.
+ * Motion is the storyboard's, every move under 400 ms, ease-out in and ease-in out, a plain fade or nothing under reduced
+ * motion: 1 the block fades up after the answer's last line (200 ms, it never pushes text that is already there); 2 it opens
+ * by height (240 ms) and its rows come in one after another, 30 ms apart; 3 each tick draws its stroke (180 ms), left to
+ * right; 4 a missing file's row tints in and the badge counts up (220 ms); 5 the Redo form unfolds (260 ms). Only opacity,
+ * transform, background and the fold's grid rows move. */
+
+.kin-did {
+  margin-top: 8px;
+  animation: kin-did-in 200ms ease-out both;
+}
+.kin-did-indent {
+  margin-left: 46px;
+}
+.kin-did-card {
+  overflow: hidden;
+  border: 1px solid var(--border, var(--line));
+  border-radius: 14px;
+  background: var(--fill-1);
+}
+.kin-did[data-tone="stopped"] .kin-did-card {
+  border-color: color-mix(in srgb, var(--danger-text) 60%, transparent);
+}
+
+/* ---- The header ---- */
+.kin-did-head {
+  display: flex;
+  width: 100%;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  text-align: left;
+  font-size: 13px;
+  color: var(--fg);
+}
+button.kin-did-head {
+  cursor: pointer;
+}
+button.kin-did-head:hover {
+  background: var(--bg-hover);
+}
+button.kin-did-head:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-did-head-icon {
+  flex: none;
+  color: var(--bot-text, var(--success-text));
+}
+.kin-did-title {
+  flex: none;
+  font-weight: 600;
+}
+.kin-did-summary {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-subtle);
+}
+.kin-did-caret {
+  flex: none;
+  color: var(--fg-faint);
+  transition: rotate 180ms ease-in;
+}
+.kin-did[data-open] .kin-did-caret {
+  rotate: 180deg;
+  transition: rotate 240ms ease-out;
+}
+.kin-did-checking {
+  color: var(--text-subtle);
+  cursor: default;
+}
+.kin-did-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--fill-2);
+  color: var(--text-subtle);
+}
+.kin-did-badge[data-tone="checked"] {
+  background: color-mix(in srgb, var(--success-text) 14%, transparent);
+  color: var(--success-text);
+}
+.kin-did-badge[data-tone="look"],
+.kin-did-badge[data-tone="unchecked"],
+.kin-did-badge[data-tone="offline"],
+.kin-did-badge[data-tone="error"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-did-badge[data-tone="stopped"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+/* ---- The fold: height animates to fit ---- */
+.kin-did-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 180ms ease-in;
+}
+.kin-did-fold[data-open] {
+  grid-template-rows: 1fr;
+  transition: grid-template-rows 240ms ease-out;
+}
+.kin-did-fold-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* ---- The body ---- */
+.kin-did-body {
+  border-top: 1px solid var(--border, var(--line));
+}
+.kin-did-group {
+  padding: 8px 8px 4px;
+}
+.kin-did-group + .kin-did-group {
+  border-top: 1px solid var(--border, var(--line));
+}
+.kin-did-group-title {
+  margin: 0;
+  padding: 4px 8px 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+.kin-did-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-did-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  margin-bottom: 2px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 13.5px;
+}
+.kin-did-row-big {
+  min-height: 44px;
+  padding: 6px 12px;
+}
+.kin-did-icon {
+  display: grid;
+  flex: none;
+  width: 18px;
+  place-items: center;
+  color: var(--text-subtle);
+}
+.kin-did-main {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+}
+.kin-did-line {
+  display: flex;
+  min-width: 0;
+  align-items: baseline;
+  gap: 10px;
+}
+.kin-did-label,
+.kin-did-link {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  color: var(--fg);
+}
+.kin-did-row[data-kind="command"] .kin-did-label {
+  font-size: 13px;
+}
+.kin-did-link {
+  cursor: pointer;
+  border-radius: 4px;
+  text-underline-offset: 3px;
+}
+.kin-did-link:hover {
+  text-decoration: underline;
+}
+.kin-did-link:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-did-detail {
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.kin-did-sub,
+.kin-did-note {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-subtle);
+}
+.kin-did-meta {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-subtle);
+}
+.kin-did-mark {
+  display: grid;
+  flex: none;
+  width: 18px;
+  place-items: center;
+}
+.kin-did-tick {
+  color: var(--success-text);
+}
+.kin-did-cross {
+  color: var(--danger-text);
+}
+.kin-did-pending {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--fg-faint);
+  animation: kin-did-pulse 1.2s ease-in-out infinite;
+}
+.kin-did-row[data-status="unchecked"] .kin-did-meta,
+.kin-did-row[data-status="quiet"] .kin-did-meta {
+  color: var(--text-subtle);
+}
+.kin-did-row[data-status="fail"] {
+  background: var(--danger-bg);
+}
+.kin-did-row[data-status="fail"] .kin-did-label,
+.kin-did-row[data-status="fail"] .kin-did-detail {
+  color: var(--danger-text);
+}
+
+/* A file that is missing: the row is amber, says why, and offers Ask and Redo. */
+.kin-did-row[data-status="warn"] {
+  background: var(--warn-bg);
+  animation: kin-did-tint 220ms ease-out both;
+}
+.kin-did-row[data-status="warn"] .kin-did-icon,
+.kin-did-row[data-status="warn"] .kin-did-label,
+.kin-did-row[data-status="warn"] .kin-did-meta {
+  color: var(--warn-text);
+}
+.kin-did-row[data-status="warn"] .kin-did-note {
+  color: var(--warn-text);
+}
+.kin-did-actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+.kin-did-row-big .kin-did-actions {
+  width: 100%;
+  padding-left: 28px;
+}
+.kin-did-action {
+  display: inline-flex;
+  height: 30px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.kin-did-action:hover {
+  background: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
+}
+.kin-did-row-big .kin-did-action {
+  height: 44px;
+  flex: 1;
+  justify-content: center;
+}
+
+.kin-did-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 8px 12px;
+  font-size: 13px;
+  color: var(--success-text);
+}
+.kin-did-more:hover {
+  text-decoration: underline;
+}
+
+/* ---- The footer ---- */
+.kin-did-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--border, var(--line));
+}
+.kin-did-checked {
+  min-width: 0;
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.kin-did-secondary,
+.kin-did-primary {
+  display: inline-flex;
+  height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  border: 1px solid var(--border, var(--line));
+  color: var(--fg);
+}
+.kin-did-secondary:hover {
+  background: var(--bg-hover);
+}
+.kin-did-primary {
+  border-color: transparent;
+  background: var(--bot, var(--success-text));
+  color: var(--bot-on, #04170d);
+  font-weight: 600;
+}
+.kin-did-primary:disabled,
+.kin-did-secondary:disabled {
+  opacity: 0.5;
+}
+.kin-did-redone,
+.kin-did-backlink {
+  font-size: 12.5px;
+  color: var(--success-text);
+  text-underline-offset: 3px;
+}
+.kin-did-redone:hover,
+.kin-did-backlink:hover {
+  text-decoration: underline;
+}
+.kin-did-backlink {
+  font-size: inherit;
+}
+.kin-did-quote {
+  color: var(--text-subtle);
+}
+
+/* ---- Redo's note ---- */
+.kin-did-form {
+  margin: 0 8px 8px;
+  padding: 12px;
+  border: 1.5px solid var(--bot, var(--success-text));
+  border-radius: 12px;
+  background: var(--bg-chat);
+  animation: kin-did-unfold 260ms ease-out both;
+}
+.kin-did-form-label {
+  display: block;
+  margin-bottom: 8px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.kin-did-field {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 64px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 0;
+  background: var(--fill-1);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--fg);
+}
+.kin-did-form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.kin-did-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+.kin-did-error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 12.5px;
+  color: var(--danger-text);
+}
+
+/* ---- Redo while the bot works: queued ---- */
+.kin-did-queued {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border, var(--line));
+  border-radius: 12px;
+  background: var(--fill-1);
+  font-size: 13px;
+  color: var(--text-subtle);
+  animation: kin-did-in 200ms ease-out both;
+}
+
+/* ---- What the person's redo leaves in the transcript ---- */
+.kin-did-mark-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  font-size: 13px;
+  color: var(--text-subtle);
+  animation: kin-did-in 200ms ease-out both;
+}
+.kin-did-mark-text {
+  min-width: 0;
+  flex: 1;
+}
+.kin-did-mark-row .kin-did-redone {
+  flex: none;
+}
+
+/* ---- The phone's sheet ---- */
+.kin-did-sheet-body {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.kin-did-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px 8px;
+}
+.kin-did-sheet-title {
+  flex: 1;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+.kin-did-sheet-body .kin-did-body {
+  border-top: 0;
+}
+.kin-did-sheet-body .kin-did-foot {
+  border-top: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+.kin-did-sheet-body .kin-did-checked {
+  grid-column: 1 / -1;
+}
+.kin-did-wide {
+  height: 48px;
+  font-size: 14px;
+  border-radius: 12px;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-did {
+    margin-top: 10px;
+  }
+  .kin-did-head {
+    min-height: 44px;
+  }
+}
+
+/* ---- Motion ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .kin-did-fold[data-open] .kin-did-row,
+  .kin-did-sheet-body .kin-did-row {
+    animation: kin-did-row-in 200ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 30ms);
+  }
+  .kin-did-fold[data-open] .kin-did-row[data-status="warn"],
+  .kin-did-sheet-body .kin-did-row[data-status="warn"] {
+    animation:
+      kin-did-row-in 200ms ease-out both,
+      kin-did-tint 220ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 30ms), calc(var(--i, 0) * 30ms);
+  }
+  .kin-did-fold[data-open] .kin-did-tick path,
+  .kin-did-sheet-body .kin-did-tick path {
+    stroke-dasharray: 1;
+    animation: kin-did-draw 180ms ease-out both;
+    animation-delay: calc(var(--i, 0) * 30ms + 120ms);
+  }
+  .kin-did-badge[data-tone="look"] {
+    animation: kin-did-badge 220ms ease-out both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-did,
+  .kin-did-form,
+  .kin-did-queued,
+  .kin-did-mark-row {
+    animation: kin-did-fade 120ms linear both;
+  }
+  .kin-did-fold,
+  .kin-did-fold[data-open],
+  .kin-did-caret {
+    transition: none;
+  }
+  .kin-did-pending {
+    animation: none;
+  }
+}
+@keyframes kin-did-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes kin-did-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes kin-did-row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes kin-did-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes kin-did-tint {
+  from {
+    background-color: transparent;
+  }
+}
+@keyframes kin-did-badge {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes kin-did-unfold {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes kin-did-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}

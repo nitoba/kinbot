@@ -1,8 +1,13 @@
-// fork: fetch can't report how much of a request body has gone out, XMLHttpRequest can. Only an upload
+// Fetch can't report how much of a request body has gone out, XMLHttpRequest can. Only an upload
 // somebody is watching (a camera photo, a shared file) pays for it; every other upload stays a fetch.
 
 /** POST `body` and report the fraction sent (0..1). Rejects with the status the way the fetch path does. */
-export function postWithProgress(url: string, body: Blob, headers: Record<string, string>, onProgress: (fraction: number) => void): Promise<void> {
+export function postWithProgress(
+  url: string,
+  body: Blob,
+  headers: Record<string, string>,
+  onProgress: (fraction: number) => void,
+): Promise<void> {
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", url);
@@ -11,7 +16,10 @@ export function postWithProgress(url: string, body: Blob, headers: Record<string
       if (event.lengthComputable && event.total > 0) onProgress(Math.min(1, event.loaded / event.total));
     };
     request.onload = () => {
-      if (request.status >= 200 && request.status < 300) { onProgress(1); resolve(); } else reject(new Error(`upload failed (${request.status})`));
+      if (request.status >= 200 && request.status < 300) {
+        onProgress(1);
+        resolve();
+      } else reject(new Error(`upload failed (${request.status})`));
     };
     request.onerror = () => reject(new Error("upload failed"));
     request.onabort = () => reject(new Error("upload failed"));

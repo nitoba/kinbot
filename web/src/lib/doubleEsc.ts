@@ -12,7 +12,9 @@ export type EscapeLike = {
 
 /** An Esc that may mean Stop: not a held key, not an IME composition, and not already used. */
 export function isStopEscape(event: EscapeLike) {
-  return event.key === "Escape" && event.repeat !== true && event.isComposing !== true && event.defaultPrevented !== true;
+  return (
+    event.key === "Escape" && event.repeat !== true && event.isComposing !== true && event.defaultPrevented !== true
+  );
 }
 
 // Anything that owns Escape itself: dialogs and modals, menus and the mention list, popovers.
@@ -28,7 +30,9 @@ const OVERLAY_SELECTOR = [
 ].join(",");
 
 /** True while something above the chat owns Escape, so Esc must close that first. */
-export function hasOpenOverlay(root: ParentNode | null | undefined = typeof document === "undefined" ? null : document) {
+export function hasOpenOverlay(
+  root: ParentNode | null | undefined = typeof document === "undefined" ? null : document,
+) {
   return !!root && typeof root.querySelector === "function" && root.querySelector(OVERLAY_SELECTOR) !== null;
 }
 
@@ -66,7 +70,13 @@ const owners = new Map<number, true>();
  * Resets on a thread switch, when the run finishes or Stop is unavailable, blur, outside presses,
  * and an overlay or another handler taking Escape.
  */
-export function useDoubleEsc({ threadId, running, blocked = false, onStop, windowMs = DOUBLE_ESC_WINDOW_MS }: {
+export function useDoubleEsc({
+  threadId,
+  running,
+  blocked = false,
+  onStop,
+  windowMs = DOUBLE_ESC_WINDOW_MS,
+}: {
   threadId: string | null;
   running: boolean;
   blocked?: boolean;
@@ -116,7 +126,9 @@ export function useDoubleEsc({ threadId, running, blocked = false, onStop, windo
       setArmed(true);
     };
     const onBlur = () => disarm();
-    const onVisibility = () => { if (document.visibilityState === "hidden") disarm(); };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") disarm();
+    };
     window.addEventListener("keydown", onKey);
     window.addEventListener("blur", onBlur);
     document.addEventListener("visibilitychange", onVisibility);

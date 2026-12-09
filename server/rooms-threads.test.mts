@@ -18,9 +18,15 @@ const bot = (slug: string, mainThreadId: string | null = `main-${slug}`): RoomBo
   mainThreadId,
 });
 
-const settings = (patch: Partial<RoomSettings> = {}): RoomSettings => ({ ...DEFAULT_SETTINGS, lead: "alpha", ...patch });
+const settings = (patch: Partial<RoomSettings> = {}): RoomSettings => ({
+  ...DEFAULT_SETTINGS,
+  lead: "alpha",
+  ...patch,
+});
 
-function fakeRpc(projection: unknown = { thread: { runtimeMode: "auto", modelSelection: { instanceId: "pi", model: "model-1" } } }) {
+function fakeRpc(
+  projection: unknown = { thread: { runtimeMode: "auto", modelSelection: { instanceId: "pi", model: "model-1" } } },
+) {
   const calls: { tag: string; payload: any }[] = [];
   const rpc: RoomRpc = {
     async call(tag, payload) {
@@ -36,8 +42,13 @@ function fakeRpc(projection: unknown = { thread: { runtimeMode: "auto", modelSel
 
 test("inherit reads the Bot's main thread once, for its model", async () => {
   const { rpc, calls } = fakeRpc();
-  // fork: the mode is the global default (or the bot's level), not the main thread's current mode.
-  const resolved = await resolveMemberLaunch({ rpc, bot: bot("alpha"), settings: settings(), defaults: { runtimeMode: "full-access" } });
+  // The mode is the global default (or the bot's level), not the main thread's current mode.
+  const resolved = await resolveMemberLaunch({
+    rpc,
+    bot: bot("alpha"),
+    settings: settings(),
+    defaults: { runtimeMode: "full-access" },
+  });
   assert.equal(resolved.runtimeMode, "full-access");
   assert.deepEqual(resolved.modelSelection, { instanceId: "pi", model: "model-1" });
   assert.deepEqual(calls, [{ tag: "orchestration.getThreadProjection", payload: { threadId: "main-alpha" } }]);
@@ -58,7 +69,12 @@ test("a pinned room model wins, but the Bot keeps its own runtime mode", async (
 
 test("a Bot without a main thread falls back to the app defaults", async () => {
   const { rpc, calls } = fakeRpc();
-  const resolved = await resolveMemberLaunch({ rpc, bot: bot("alpha", null), settings: settings(), defaults: { runtimeMode: "auto", model: "default-model" } });
+  const resolved = await resolveMemberLaunch({
+    rpc,
+    bot: bot("alpha", null),
+    settings: settings(),
+    defaults: { runtimeMode: "auto", model: "default-model" },
+  });
   assert.equal(resolved.runtimeMode, "auto");
   assert.equal(resolved.modelSelection, "default-model");
   assert.deepEqual(calls, [], "there is no main thread to read");
@@ -67,10 +83,21 @@ test("a Bot without a main thread falls back to the app defaults", async () => {
 test("launchRoomThread launches an idle room thread in the Bot's project", async () => {
   const dir = await mkdtemp(path.join(tmpdir(), "room-threads-"));
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
-  const room = await rooms.create({ name: "Design", members: validateMembers(["alpha", "beta"], roster), settings: { runtimeMode: "auto", model: { instanceId: "pi", model: "model-1" } } });
+  const room = await rooms.create({
+    name: "Design",
+    members: validateMembers(["alpha", "beta"], roster),
+    settings: { runtimeMode: "auto", model: { instanceId: "pi", model: "model-1" } },
+  });
   const { rpc, calls } = fakeRpc();
 
-  const launched = await launchRoomThread({ rpc, room, slug: "alpha", bot: bot("alpha"), settings: room.settings, defaults: {} });
+  const launched = await launchRoomThread({
+    rpc,
+    room,
+    slug: "alpha",
+    bot: bot("alpha"),
+    settings: room.settings,
+    defaults: {},
+  });
   const launch = calls.find((call) => call.tag === "orchestration.launchThread")!;
   assert.equal(launch.payload.projectId, "project-alpha");
   assert.equal(launch.payload.title, "#Design");
@@ -80,10 +107,22 @@ test("launchRoomThread launches an idle room thread in the Bot's project", async
   assert.ok(launched.threadId);
   assert.equal(launch.payload.threadId, launched.threadId);
 
-  await rooms.setMember(room.id, "alpha", { threadId: launched.threadId, status: "ready", runtimeMode: launched.runtimeMode, model: launched.modelSelection });
+  await rooms.setMember(room.id, "alpha", {
+    threadId: launched.threadId,
+    status: "ready",
+    runtimeMode: launched.runtimeMode,
+    model: launched.modelSelection,
+  });
   const stored = (await rooms.get(room.id))!;
   calls.length = 0;
-  const again = await launchRoomThread({ rpc, room: stored, slug: "alpha", bot: bot("alpha"), settings: stored.settings, defaults: {} });
+  const again = await launchRoomThread({
+    rpc,
+    room: stored,
+    slug: "alpha",
+    bot: bot("alpha"),
+    settings: stored.settings,
+    defaults: {},
+  });
   assert.equal(again.threadId, launched.threadId);
   assert.deepEqual(calls, [], "an existing thread is reused, not launched twice");
   await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });

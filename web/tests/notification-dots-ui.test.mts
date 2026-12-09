@@ -11,59 +11,137 @@ import { fileURLToPath } from "node:url";
 
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel {
-  constructor() { super(); channels.push(this); }
+  constructor() {
+    super();
+    channels.push(this);
+  }
 };
-const window = domWindow(new Window({ url: "http://notification-dots.test", width: 1024, height: 768, settings: { device: { prefersReducedMotion: "reduce" } } }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "PointerEvent", "localStorage", "history", "location", "requestAnimationFrame", "cancelAnimationFrame", "MutationObserver", "IntersectionObserver", "ResizeObserver"]) {
+const window = domWindow(
+  new Window({
+    url: "http://notification-dots.test",
+    width: 1024,
+    height: 768,
+    settings: { device: { prefersReducedMotion: "reduce" } },
+  }),
+);
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "PointerEvent",
+  "localStorage",
+  "history",
+  "location",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+  "MutationObserver",
+  "IntersectionObserver",
+  "ResizeObserver",
+]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
-window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) { return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList; };
+window.HTMLElement.prototype.getClientRects = function (this: HTMLElement) {
+  return (this.hidden ? [] : [{ width: 32, height: 32 }]) as unknown as DOMRectList;
+};
 
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{
-    name: "notification-dots-test-entry",
-    resolveId: (id) => id.endsWith("virtual:notification-dots") ? "\0notification-dots" : undefined,
-    load: (id) => id === "\0notification-dots" ? `
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "notification-dots-test-entry",
+      resolveId: (id) => (id.endsWith("virtual:notification-dots") ? "\0notification-dots" : undefined),
+      load: (id) =>
+        id === "\0notification-dots"
+          ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
       export { useApp, markVisibleThreadRead, select } from ${JSON.stringify(`${src}store.ts`)};
-      export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};` : undefined,
-  }],
-  ssr: { noExternal: true }, build: { ssr: "virtual:notification-dots", write: false },
+      export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:notification-dots", write: false },
 });
 const entry = entryChunk(bundle);
 const directory = await mkdtemp(join(tmpdir(), "notification-dots-test-"));
 await writeFile(join(directory, "entry.mjs"), entry.code);
-const { createElement: h, act, createRoot, Sidebar, useApp, markVisibleThreadRead, select, t3 } = await import(pathToFileURL(join(directory, "entry.mjs")).href);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  Sidebar,
+  useApp,
+  markVisibleThreadRead,
+  select,
+  t3,
+} = await import(pathToFileURL(join(directory, "entry.mjs")).href);
 
 const at = (hour: number) => `2026-12-01T${String(hour).padStart(2, "0")}:00:00.000Z`;
 const request = { id: "request-1", kind: "approval", blocking: true };
-const bot = (patch: Record<string, unknown> = {}) => ({
-  slug: "alpha", name: "Alpha", shape: "blob", color: "blue", section: null, pinned: false, hidden: false,
-  primary: false, notifications: true, projectId: "project", mainThreadId: "main", createdAt: at(9),
-  ...patch,
-} as any);
-const baseThread = (patch: Record<string, unknown> = {}) => ({
-  id: "main", projectId: "project", title: "Conversation", status: "completed", activityRunStatus: "completed",
-  pendingRuntimeRequest: null, latestRunCompletedAt: at(11),
-  latestVisibleMessage: { id: "message", role: "assistant", text: "Done", updatedAt: at(11) },
-  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "main" },
-  archivedAt: null, lastVisitedAt: at(10), updatedAt: at(11), ...patch,
-} as any);
+const bot = (patch: Record<string, unknown> = {}) =>
+  ({
+    slug: "alpha",
+    name: "Alpha",
+    shape: "blob",
+    color: "blue",
+    section: null,
+    pinned: false,
+    hidden: false,
+    primary: false,
+    notifications: true,
+    projectId: "project",
+    mainThreadId: "main",
+    createdAt: at(9),
+    ...patch,
+  }) as any;
+const baseThread = (patch: Record<string, unknown> = {}) =>
+  ({
+    id: "main",
+    projectId: "project",
+    title: "Conversation",
+    status: "completed",
+    activityRunStatus: "completed",
+    pendingRuntimeRequest: null,
+    latestRunCompletedAt: at(11),
+    latestVisibleMessage: { id: "message", role: "assistant", text: "Done", updatedAt: at(11) },
+    lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "main" },
+    archivedAt: null,
+    lastVisitedAt: at(10),
+    updatedAt: at(11),
+    ...patch,
+  }) as any;
 
 let root, host, thread, commands;
 beforeEach(() => {
   thread = baseThread();
   commands = [];
   useApp.setState({
-    bots: { alpha: bot() }, historicalBots: {}, threads: { main: thread }, archivedThreads: {}, previews: {}, tasks: [],
-    selected: null, selectedThreadId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false, page: null,
-    settings: { sections: [] }, sidebarCompact: false,
+    bots: { alpha: bot() },
+    historicalBots: {},
+    threads: { main: thread },
+    archivedThreads: {},
+    previews: {},
+    tasks: [],
+    selected: null,
+    selectedThreadId: null,
+    exchangeBotSlug: null,
+    dialog: null,
+    detailsOpen: false,
+    page: null,
+    settings: { sections: [] },
+    sidebarCompact: false,
   });
   t3.dispatch = async (command) => {
     commands.push(command);
@@ -75,15 +153,26 @@ beforeEach(() => {
   document.body.append(host);
   root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
-after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true, force: true }); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(directory, { recursive: true, force: true });
+});
 
 const render = async () => act(async () => root.render(h(Sidebar, { wide: false })));
 
-// fork: the desktop sidebar draws the fork's rows (one status per bot, in `lib/fork/sidebar.ts`'s order: waiting, failed,
+// The desktop sidebar draws Kinbot's rows (one status per bot, in `lib/kinbot/sidebar.ts`'s order: waiting, failed,
 // working, unread), not Kinbot's row with a spinner and a dot side by side. These keep what the dots were for: the
 // state is in the row's name, a routine's quiet pass is no news, and a failure is named as one.
-const spokenRow = (name: string) => host.querySelector(`.kin-bot-row [aria-label^="Chat with ${name}"]`)?.getAttribute("aria-label");
+const spokenRow = (name: string) =>
+  host.querySelector(`.kin-bot-row [aria-label^="Chat with ${name}"]`)?.getAttribute("aria-label");
 
 test("a Bot waiting on you says so first, even while it works", async () => {
   thread = baseThread({ status: "waiting", activityRunStatus: "running", pendingRuntimeRequest: request });
@@ -109,21 +198,37 @@ test("an unread reply is named unread, and a routine's quiet pass is not", async
   await act(async () => useApp.setState({ quietRuns: { main: "run-quiet" } }));
   try {
     assert.equal(spokenRow("Alpha"), "Chat with Alpha", "the quiet pass names no unread state");
-    assert.ok(!host.querySelector(".kin-bot-row .kin-face-badge[data-kind=\"unread\"]"), "and the face wears no badge for it");
-  } finally { useApp.setState({ quietRuns: {} }); }
+    assert.ok(
+      !host.querySelector('.kin-bot-row .kin-face-badge[data-kind="unread"]'),
+      "and the face wears no badge for it",
+    );
+  } finally {
+    useApp.setState({ quietRuns: {} });
+  }
 });
 
 test("a routine's quiet pass, known only from the gateway's preview after a reload, is no news either", async () => {
   thread = baseThread({ latestRunId: "run-quiet" });
-  const preview = { role: "assistant", kind: "text", text: "Nothing new. (pass)", at: at(11), pass: true, routine: { taskId: "task", runId: "run-quiet" } };
+  const preview = {
+    role: "assistant",
+    kind: "text",
+    text: "Nothing new. (pass)",
+    at: at(11),
+    pass: true,
+    routine: { taskId: "task", runId: "run-quiet" },
+  };
   useApp.setState({ threads: { main: thread }, quietRuns: {}, previews: { main: preview } });
   await render();
   try {
     assert.equal(spokenRow("Alpha"), "Chat with Alpha");
     // A report that only ends in the word is news.
-    await act(async () => useApp.setState({ previews: { main: { ...preview, text: "- lint (pass)", pass: undefined } } }));
+    await act(async () =>
+      useApp.setState({ previews: { main: { ...preview, text: "- lint (pass)", pass: undefined } } }),
+    );
     assert.equal(spokenRow("Alpha"), "Chat with Alpha, unread");
-  } finally { useApp.setState({ previews: {} }); }
+  } finally {
+    useApp.setState({ previews: {} });
+  }
 });
 
 test("the rail and the phone's pinned cards name the state too", async () => {
@@ -144,7 +249,12 @@ test("the rail and the phone's pinned cards name the state too", async () => {
 });
 
 test("a failed run is named as one", async () => {
-  thread = baseThread({ status: "failed", activityRunStatus: "failed", latestRunCompletedAt: at(11), lastVisitedAt: at(12) });
+  thread = baseThread({
+    status: "failed",
+    activityRunStatus: "failed",
+    latestRunCompletedAt: at(11),
+    lastVisitedAt: at(12),
+  });
   useApp.setState({ threads: { main: thread } });
   await render();
   assert.equal(spokenRow("Alpha"), "Chat with Alpha, something went wrong");
@@ -156,8 +266,21 @@ test("a read receipt waits for visibility and no modal or narrow drawer covers t
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
   let narrow = false;
   const nativeMatchMedia = globalThis.matchMedia;
-  globalThis.matchMedia = ((query: string) => ({ matches: narrow, media: query, addEventListener() {}, removeEventListener() {} })) as any;
-  useApp.setState({ selected: "alpha", selectedThreadId: null, dialog: null, detailsOpen: false, page: null, exchangeBotSlug: null, threads: { main: thread } });
+  globalThis.matchMedia = ((query: string) => ({
+    matches: narrow,
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as any;
+  useApp.setState({
+    selected: "alpha",
+    selectedThreadId: null,
+    dialog: null,
+    detailsOpen: false,
+    page: null,
+    exchangeBotSlug: null,
+    threads: { main: thread },
+  });
   try {
     assert.equal(await markVisibleThreadRead(), false);
     assert.equal(commands.length, 0, "a hidden tab acknowledges nothing");

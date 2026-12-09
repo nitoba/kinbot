@@ -586,7 +586,7 @@ export function renderWrapper({
         `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- ${rw ? "--bind" : "--ro-bind"} "$p" "$p" "$@";`,
     ),
     ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
-    `p=$(readlink -f -- ${quote(c.botTranscripts)}) && [ -d "$p" ] && { e=$(printf %s "$w" | tr -c 'A-Za-z0-9' '-'); if [ \${#e} -le 200 ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
+    `p=$(readlink -f -- ${quote(c.botTranscripts)}) && [ -d "$p" ] && { e=$(printf %s "$w" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9]/-/g'); if [ \${#e} -le 200 ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
   ].join(" ");
   const inBot = [
     `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,

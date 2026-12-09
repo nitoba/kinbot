@@ -53,14 +53,15 @@ export {
 } from "./fork-import-model.mts";
 import { makeSteps, type Step } from "./fork-import-steps.mts";
 
+const fail = (text: string): never => {
+  throw new Refused(text);
+};
+
 export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
   const { say } = d;
   const now = d.now ?? (() => new Date());
   const oldHome = path.join(d.osHome, ".threebot");
   const newHome = path.join(d.osHome, ".kinbot");
-  const fail = (text: string): never => {
-    throw new Refused(text);
-  };
   const run = async (): Promise<ImportResult> => {
     if (d.platform !== "linux")
       fail(`${CLI_NAME} import-threebot works on Linux with systemd only. Nothing was changed.`);
@@ -283,7 +284,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
     const ran: Step[] = [];
     if (d.rollbackOnly) {
       for (const step of steps) if (done(step.name)) ran.push(step);
-      return await rollback(new Error("rolled back on request"), marker, ran, steps, say, save);
+      return await rollback(new Error("rolled back on request"), marker, ran, steps, save);
     }
     try {
       for (const step of steps) {
@@ -303,7 +304,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
         say(error.message);
         return { code: 2, manual: marker.manual };
       }
-      return await rollback(error, marker, ran, steps, say, save);
+      return await rollback(error, marker, ran, steps, save);
     }
     marker.status = "done";
     marker.finishedAt = now().toISOString();
@@ -323,7 +324,6 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
     marker: Marker,
     ran: { name: string; undo?: () => Promise<void> }[],
     steps: { name: string; undo?: () => Promise<void> }[],
-    say: (line: string) => void,
     save: () => void,
   ): Promise<ImportResult> {
     const why = error instanceof Refused ? error.message : message(error);
@@ -333,7 +333,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
     const problems: string[] = [];
     // Every step that started is undone, the one that failed included (it may have done part of its work).
     const failedStep = steps.find((step) => !marker.steps.includes(step.name) && !ran.includes(step));
-    const undo = [...(failedStep ? [failedStep] : []), ...[...ran].reverse()];
+    const undo = [...(failedStep ? [failedStep] : []), ...ran.toReversed()];
     for (const step of undo) {
       if (!step.undo) continue;
       try {
@@ -352,7 +352,7 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
       }
       say(`ERROR: couldn't put everything back. ${problems.join(" | ")}`);
       say(
-        `Your data is safe: ${marker.backupDir} has a tar of ${oldHomeOf(marker)}, the database and your units. See README.txt there.`,
+        `Your data is safe: ${marker.backupDir} has a tar of ${marker.oldHome}, the database and your units. See README.txt there.`,
       );
       return { code: 1, manual: marker.manual };
     }
@@ -368,8 +368,6 @@ export async function importThreebot(d: ImportDeps): Promise<ImportResult> {
     );
     return { code: 1, manual: marker.manual };
   }
-
-  const oldHomeOf = (marker: Marker) => marker.oldHome;
 
   try {
     return await run();

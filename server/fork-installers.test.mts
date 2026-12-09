@@ -1690,6 +1690,16 @@ test("the README sends people to Kinbot's own releases and installer, not Kinbot
 
 // ---- Kinbot and Threebot on one machine: Kinbot never touches Threebot's folder, service, launcher or settings ----
 
+/** Every file and folder under `dir`, with what the files hold: two trees are the same when these are equal. */
+const treeOf = (dir: string): string[] =>
+  readdirSync(dir, { recursive: true, withFileTypes: false })
+    .map((name) => String(name))
+    .toSorted()
+    .map(
+      (name) =>
+        `${name} ${lstatSync(path.join(dir, name)).isFile() ? readFileSync(path.join(dir, name), "utf8") : "dir"}`,
+    );
+
 test(
   "with a real Threebot installed, the installer leaves its folder, service, launcher and settings alone and installs beside it",
   posix,
@@ -1710,15 +1720,7 @@ test(
     );
     mkdirSync(m.bin, { recursive: true });
     writeFileSync(path.join(m.bin, "threebot"), "#!/bin/sh\n# Written by the Threebot installer\n", { mode: 0o755 });
-    const tree = (dir: string): string[] =>
-      readdirSync(dir, { recursive: true, withFileTypes: false })
-        .map((name) => String(name))
-        .sort()
-        .map(
-          (name) =>
-            `${name} ${lstatSync(path.join(dir, name)).isFile() ? readFileSync(path.join(dir, name), "utf8") : "dir"}`,
-        );
-    const before = [tree(threebot), tree(units), readFileSync(path.join(m.bin, "threebot"), "utf8")];
+    const before = [treeOf(threebot), treeOf(units), readFileSync(path.join(m.bin, "threebot"), "utf8")];
     // Its settings are not Kinbot's: they are not read, whatever they say.
     const result = m.run([], {
       THREEBOT_HOME: path.join(m.root, "elsewhere"),
@@ -1727,7 +1729,7 @@ test(
       THREEBOT_RELEASE_BASE_URL: "https://threebot.invalid/dl",
     });
     assert.equal(result.status, 0, result.stderr);
-    assert.deepEqual([tree(threebot), tree(units), readFileSync(path.join(m.bin, "threebot"), "utf8")], before);
+    assert.deepEqual([treeOf(threebot), treeOf(units), readFileSync(path.join(m.bin, "threebot"), "utf8")], before);
     assert.equal(existsSync(path.join(m.home, ".kinbot", "runtime", "current")), true, "Kinbot is in its own folder");
     assert.match(m.wrapper(), /KINBOT_HOME=/);
     assert.doesNotMatch(m.wrapper(), /threebot/i);

@@ -196,7 +196,7 @@ function world(options: Options = {}) {
     if (verb === "start") {
       if (!unitExists(unit)) return Promise.reject(new Error(`Unit ${unit} not found.`));
       systemd.active.add(unit);
-      if (unit === "kinbot.service") world.onGatewayStart();
+      if (unit === "kinbot.service") fakeWorld.onGatewayStart();
       return "";
     }
     if (verb === "enable") {
@@ -229,9 +229,9 @@ function world(options: Options = {}) {
   const t3: T3Port = {
     projects: async () => t3State.projects.map((p) => ({ ...p })),
     threads: async () => t3State.threads.map((t) => ({ ...t })),
-    setProjectRoot: async (id, root) => {
+    setProjectRoot: async (id, newRoot) => {
       t3State.calls.push(`project ${id}`);
-      if (t3State.accepts) t3State.projects.find((p) => p.id === id)!.workspaceRoot = root;
+      if (t3State.accepts) t3State.projects.find((p) => p.id === id)!.workspaceRoot = newRoot;
     },
     setWorktreePath: async (id, p) => {
       t3State.calls.push(`thread ${id}`);
@@ -247,7 +247,7 @@ function world(options: Options = {}) {
 
   const said: string[] = [];
   let mode = options.gateway ?? "ok";
-  const world = {
+  const fakeWorld = {
     root,
     osHome,
     oldHome,
@@ -311,7 +311,7 @@ function world(options: Options = {}) {
       };
     },
   };
-  return world;
+  return fakeWorld;
 }
 type World = ReturnType<typeof world>;
 
@@ -340,6 +340,18 @@ const everything = (w: World) => ({
   claude: snapshot(w.claudeDir),
   bin: snapshot(w.binDir),
   t3: JSON.stringify(w.t3State.projects) + JSON.stringify(w.t3State.threads) + JSON.stringify(w.t3State.claude),
+});
+
+/** What a finished import leaves, with the temp HOME taken out, so two runs can be compared. */
+const outcome = (target: World) => ({
+  kinbot: Object.keys(snapshot(target.newHome))
+    .filter((file) => !/import|kinbot-import|MARKER/.test(file))
+    .toSorted(),
+  units: readdirSync(target.unitDir).toSorted(),
+  t3: JSON.stringify(target.t3State.projects.map((p) => p.workspaceRoot!.replace(target.osHome, ""))),
+  launcher: readFileSync(path.join(target.binDir, "kinbot"), "utf8").split(target.osHome).join(""),
+  unit: readFileSync(path.join(target.unitDir, "kinbot.service"), "utf8").split(target.osHome).join(""),
+  active: [...target.systemd.active].toSorted(),
 });
 
 // ---------- what an old install is ----------
@@ -456,13 +468,13 @@ test("an old Kinbot is imported end to end: folder, database, keys, transcripts,
   assert.equal(existsSync(keysBefore), false);
   assert.equal(readFileSync(path.join(appKeysDir(w.osHome, w.newHome), "session-secret"), "utf8"), "secret\n");
   // Claude's transcript folders follow the folder.
-  const projects = readdirSync(path.join(w.claudeDir, "projects")).sort();
+  const projects = readdirSync(path.join(w.claudeDir, "projects")).toSorted();
   assert.deepEqual(
     projects,
     [
       claudeFolderName(path.join(w.osHome, ".kinbot")),
       claudeFolderName(path.join(w.osHome, ".kinbot", "bots", "alpha")),
-    ].sort(),
+    ].toSorted(),
   );
   // Kinbot's own stored paths name the new folder; the old settings have their new names.
   const env = readFileSync(path.join(w.newHome, ".env"), "utf8");
@@ -642,17 +654,7 @@ for (const step of STEPS) {
     w.said.length = 0;
     const result = await importThreebot(w.deps());
     assert.equal(result.code, 0, w.said.join("\n"));
-    const relative = (world: World) => ({
-      kinbot: Object.keys(snapshot(world.newHome))
-        .filter((file) => !/import|kinbot-import|MARKER/.test(file))
-        .sort(),
-      units: readdirSync(world.unitDir).sort(),
-      t3: JSON.stringify(world.t3State.projects.map((p) => p.workspaceRoot!.replace(world.osHome, ""))),
-      launcher: readFileSync(path.join(world.binDir, "kinbot"), "utf8").split(world.osHome).join(""),
-      unit: readFileSync(path.join(world.unitDir, "kinbot.service"), "utf8").split(world.osHome).join(""),
-      active: [...world.systemd.active].sort(),
-    });
-    assert.deepEqual(relative(w), relative(clean));
+    assert.deepEqual(outcome(w), outcome(clean));
   });
 }
 
@@ -699,7 +701,7 @@ test("when the new gateway fails its checks everything is put back from the back
     if (part === "config") continue; // compared below, without the backup folder and the unit's reload-only differences
     assert.deepEqual(now[part], original[part], part);
   }
-  assert.deepEqual(Object.keys(now.config).sort(), Object.keys(original.config).sort());
+  assert.deepEqual(Object.keys(now.config).toSorted(), Object.keys(original.config).toSorted());
   const restored = { ...now.home };
   delete restored[MARKER];
   const wanted = { ...original.home };
@@ -886,7 +888,7 @@ test("only the reference to the old unit changes in the owner's units", () => {
   assert.deepEqual(
     findDependents(w.unitDir)
       .map((item) => item.unit)
-      .sort(),
+      .toSorted(),
     ["backup.timer", "tunnel.service"],
   );
 });
@@ -909,7 +911,7 @@ test("paths in text change as whole paths only, and settings get their new names
   writeFileSync(path.join(root, "threebot.db"), "1");
   writeFileSync(path.join(root, "threebot.db-wal"), "2");
   assert.equal(renameDatabase(root, "threebot.db", "kinbot.db"), "renamed");
-  assert.deepEqual(readdirSync(root).sort(), ["kinbot.db", "kinbot.db-wal"]);
+  assert.deepEqual(readdirSync(root).toSorted(), ["kinbot.db", "kinbot.db-wal"]);
   writeFileSync(path.join(root, "threebot.db"), "x");
   assert.equal(
     renameDatabase(root, "threebot.db", "kinbot.db"),
@@ -934,7 +936,7 @@ test("T3's projects are repointed through the real client and read back (the fix
   const port = t3PortFromClient(client);
   const before = (await port.projects()).map((project) => project.workspaceRoot);
   assert.equal(
-    before.every((root) => root?.startsWith(oldHome)),
+    before.every((where) => where?.startsWith(oldHome)),
     true,
   );
   const result = await repointT3(port, oldHome, newHome);
@@ -944,7 +946,7 @@ test("T3's projects are repointed through the real client and read back (the fix
   );
   assert.deepEqual(
     (await port.projects()).map((project) => project.workspaceRoot),
-    before.map((root) => root!.replace(oldHome, newHome)),
+    before.map((where) => where!.replace(oldHome, newHome)),
   );
   client.close();
 });

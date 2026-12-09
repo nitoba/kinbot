@@ -467,7 +467,7 @@ export function makeSteps(c: StepContext): Step[] {
         const failed = await undoRepointT3(t3, marker.undo.t3 ?? []);
         if (failed.length)
           throw new Error(
-            `T3 Code wouldn't take ${failed.length} path(s) back (${failed.map((c) => `${c.kind} ${c.id}`).join(", ")}).`,
+            `T3 Code wouldn't take ${failed.length} path(s) back (${failed.map((change) => `${change.kind} ${change.id}`).join(", ")}).`,
           );
       },
     },

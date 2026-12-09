@@ -8,7 +8,8 @@ import { typedFile } from "./pendingAttachments";
 import { customQuestionAnswer, findRequest, requestQuestions, requestStatus } from "./runtimeRequests";
 import type { Bot } from "./types";
 
-type DraftAttachment = { state: "uploading" | "ready"; attachment: Attachment };
+/** `progress`: the fraction of the file uploaded so far (0..1), while it is uploading. */
+type DraftAttachment = { state: "uploading" | "ready"; attachment: Attachment; progress?: number };
 type UnsentMessage = { id: string; text: string; attachments: Attachment[]; fresh?: boolean };
 /** `fresh`: the next message starts a fresh session in this thread. */
 type DraftSnapshot = { text: string; attachments: DraftAttachment[]; sending: boolean; failed: UnsentMessage[]; replyTo: ReplyQuote | null; fresh: boolean; refs: ChatRef[] }; // fork: refs = conversations the message points at
@@ -120,6 +121,13 @@ class ChatDraft {
     release(item.attachment);
   };
 
+  /** The bar of a photo that is going up; a change under 1% isn't worth a render. */
+  private setProgress(id: string, progress: number) {
+    const item = this.snapshot.attachments.find((candidate) => candidate.attachment.id === id);
+    if (!item || item.state !== "uploading" || Math.abs((item.progress ?? 0) - progress) < 0.01) return;
+    this.update({ attachments: this.snapshot.attachments.map((candidate) => candidate.attachment.id === id ? { ...candidate, progress } : candidate) });
+  }
+
   addFiles = async (files: FileList | File[]) => {
     this.retryMessageId = null;
     const selected = Array.from(files, typedFile).map((file) => ({ file, attachment: {
@@ -133,7 +141,7 @@ class ChatDraft {
     for (const { file, attachment } of selected) {
       if (!this.snapshot.attachments.some((item) => item.attachment.id === attachment.id)) continue;
       try {
-        const uploaded = await uploadAttachment(file);
+        const uploaded = await uploadAttachment(file, undefined, (progress) => this.setProgress(attachment.id, progress));
         if (!this.snapshot.attachments.some((item) => item.attachment.id === attachment.id)) {
           release(uploaded);
           continue;

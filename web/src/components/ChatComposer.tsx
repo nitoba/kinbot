@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExtern
 import clsx from "clsx";
 import { ArrowUp, AudioLines, Eraser, MessageCircle, Mic, X } from "lucide-react";
 import { PendingAttachments } from "./ChatAttachments";
+import { BlindModelNotice, CameraBlockedNotice, CameraButton } from "./ComposerPhotos"; // fork: #73
+import { useBotVision } from "../lib/useBotVision"; // fork: #73
 import { ComposerActions, type ComposerAction } from "./ComposerActions";
 import { useVoiceSettings } from "./VoiceDock";
 import { requestMicrophone, readVoiceSettings, voiceLang } from "../lib/voiceChat";
@@ -68,9 +70,17 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
     setText("");
     startFresh();
   };
+  // fork: a picture for a model that can't see it is never sent silently (#73): the first send says so, the second goes.
+  const vision = useBotVision(bot, threadId);
+  const pictureCount = atts.filter((item) => item.attachment.type === "image").length;
+  const blind = pictureCount > 0 && !vision.sees;
+  const [blindAsked, setBlindAsked] = useState(false);
+  const [cameraBlocked, setCameraBlocked] = useState(false);
+  useEffect(() => { setBlindAsked(false); }, [pictureCount, vision.sees, threadId]);
   const submit = () => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
     if (offline) return;
+    if (blind && !blindAsked && !atts.some((item) => item.state === "uploading")) return setBlindAsked(true);
     return !atts.length && isClearCommand(text) ? clearCommand() : side ? void submitSide(side.prompt) : /^\/goal(?:\s|$)/.test(text.trim()) && !atts.length && !refs.length ? void submitGoal() : draft.submit();
   };
   const [listening, setListening] = useState(false);
@@ -372,7 +382,9 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
             </div>
           ))}
           <ComposerChatRefs bot={bot} refs={refs} onRemove={removeRef} />{/* fork */}
-          <PendingAttachments items={atts} onRemove={draft.removeAttachment} />
+          {cameraBlocked && <CameraBlockedNotice onDismiss={() => setCameraBlocked(false)} />}{/* fork: #73 */}
+          <PendingAttachments items={atts} onRemove={draft.removeAttachment} vision={{ botName: bot.name, sees: vision.sees, modelName: vision.modelName }} />
+          {blind && <BlindModelNotice botName={bot.name} vision={vision} asked={blindAsked} onSendAnyway={() => { setBlindAsked(false); draft.submit(); }} />}{/* fork: #73 */}
           {fresh && freshOn && <div className="composer-reply composer-fresh" role="status"><span>Your next message starts a fresh session. {bot.name} won't see earlier messages, only its memory and files.</span><button type="button" aria-label="Keep the current session" title="Keep the current session" onClick={() => setFresh(false)}><X size={16} aria-hidden="true" /></button></div>}
           {replyTo && <div className="composer-reply"><span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span><button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}><X size={16} aria-hidden="true" /></button></div>}
           {offline && (
@@ -380,6 +392,7 @@ export function ChatComposer({ bot, threadId, citeTo, working, embedded, offline
           )}
           <div className={clsx("composer-controls flex items-end gap-1.5 p-1.5", wideComposer && "kin-composer-wide" /* fork */)} data-expanded={replying}>
             <ComposerActions mobile={mobile} onFiles={addFiles} actions={composerActions} resetKey={`${bot.slug}:${threadId ?? ""}`} />
+            {mobile && !archived && <CameraButton onFiles={addFiles} onBlocked={() => setCameraBlocked(true)} />}{/* fork: #73 */}
             {wideComposer && <ComposerTools onAt={insertAt} sideChat={sideChatsOn} onFresh={freshOn && !fresh ? startFresh : null} onPrefix={(prefix) => { setText(prefix + text); ta.current?.focus({ preventScroll: true }); }} />}{/* fork */}
             <textarea
               ref={ta}

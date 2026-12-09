@@ -2,10 +2,12 @@
 // T3 Code's native `ThreadHandoff` requires a Git repo with >=1 commit to move a thread (and its
 // conversation + edits) to another machine; turning every Bot folder into a Git repo unlocks
 // native T3 handoffs and gives Bot memory/persona clean history for free.
-import { existsSync } from "node:fs";
-import { appendFile, lstat, readFile, writeFile } from "node:fs/promises"; // fork: lstat
+import { constants } from "node:fs";
+import { open } from "node:fs/promises"; // fork: read without following a link
 import path from "node:path";
+import { botGitSandboxed, runInGitSandbox } from "./fork-git-sandbox.mts"; // fork (#116 review, round 3)
 import { commitAll, commitOnly, initRepository, plainRepository, safeGit } from "./fork-safe-git.mts"; // fork: git can't run what the repository names
+import { writeInside } from "./fork-safe-write.mts"; // fork: never write through a link or into a file with another name
 
 const GIT_IGNORE_ENTRIES = [
   ".bot/tmp/",
@@ -14,7 +16,14 @@ const GIT_IGNORE_ENTRIES = [
   ".DS_Store",
 ];
 
+/**
+ * fork (#116 review, round 3): with bots isolated, each function below runs whole inside the bot's git sandbox
+ * (`server/fork-git-sandbox.mts`), where nothing of the owner's is; otherwise (and inside the sandbox) in this process.
+ */
+const sandboxed = <T,>(op: string, dir: string, ...args: unknown[]) => runInGitSandbox<T>({ op, dir, args });
+
 export async function isGitRepo(dir: string): Promise<boolean> {
+  if (botGitSandboxed()) return sandboxed<boolean>("isGitRepo", dir).catch(() => false); // fork
   try {
     // fork: only a plain `.git` folder, never a link or a `gitdir:` file a bot pointed elsewhere
     return (await plainRepository(dir)) && (await safeGit(dir, ["rev-parse", "--git-dir"]).then(() => true));
@@ -24,6 +33,7 @@ export async function isGitRepo(dir: string): Promise<boolean> {
 }
 
 export async function hasCommits(dir: string): Promise<boolean> {
+  if (botGitSandboxed()) return sandboxed<boolean>("hasCommits", dir).catch(() => false); // fork
   try {
     await safeGit(dir, ["rev-parse", "--verify", "HEAD^{commit}"]); // fork
     return true;
@@ -33,15 +43,31 @@ export async function hasCommits(dir: string): Promise<boolean> {
 }
 
 async function ensureGitIgnore(dir: string) {
+  // fork: read without following a link, and written whole by a rename (`writeInside`), never appended to: a hard link a bot put
+  // at `.gitignore` names one of the owner's files, and an append would write into it.
   const ignoreFile = path.join(dir, ".gitignore");
-  if ((await lstat(ignoreFile).catch(() => null))?.isSymbolicLink()) return; // fork: never append through a link a bot planted
-  const existing = existsSync(ignoreFile) ? await readFile(ignoreFile, "utf8").catch(() => "") : "";
+  const handle = await open(ignoreFile, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return null;
+      if (error.code === "ELOOP") return "link" as const; // never written through a link a bot planted
+      throw error;
+    },
+  );
+  if (handle === "link") return;
+  let existing = "";
+  if (handle)
+    try {
+      const stat = await handle.stat();
+      if (!stat.isFile() || stat.size > 1 << 20) return;
+      existing = await handle.readFile("utf8");
+    } finally {
+      await handle.close();
+    }
   const lines = new Set(existing.split(/\r?\n/).map((line) => line.trim()));
   const missing = GIT_IGNORE_ENTRIES.filter((entry) => !lines.has(entry));
   if (!missing.length) return;
   const prefix = existing && !existing.endsWith("\n") ? "\n" : "";
-  if (existing) await appendFile(ignoreFile, prefix + missing.join("\n") + "\n");
-  else await writeFile(ignoreFile, missing.join("\n") + "\n");
+  await writeInside(dir, ignoreFile, existing + prefix + missing.join("\n") + "\n");
 }
 
 /**
@@ -49,6 +75,7 @@ async function ensureGitIgnore(dir: string) {
  * threads in it. Safe to call repeatedly; never touches adopted user repos.
  */
 export async function ensureBotGitRepo(dir: string): Promise<{ initialized: boolean; committed: boolean }> {
+  if (botGitSandboxed()) return sandboxed("ensureBotGitRepo", dir); // fork
   let initialized = false;
   if (!(await isGitRepo(dir))) {
     await initRepository(dir); // fork: throws for a `.git` that isn't a plain folder
@@ -67,6 +94,7 @@ export async function ensureBotGitRepo(dir: string): Promise<{ initialized: bool
  * cross-machine handoff so T3 Code's `ThreadHandoff` moves a clean state.
  */
 export async function commitBotState(dir: string, message = "Sync Bot state"): Promise<boolean> {
+  if (botGitSandboxed()) return sandboxed("commitBotState", dir, message); // fork
   await ensureBotGitRepo(dir);
   return commitAll(dir, message); // fork: plumbing, no hooks or filters
 }
@@ -79,5 +107,6 @@ export async function commitBotState(dir: string, message = "Sync Bot state"): P
  * to commit, no repository or commit yet (the first commit takes the files with the rest), or git refused (the index is locked).
  */
 export async function commitFiles(dir: string, files: string[], message: string): Promise<boolean> {
+  if (botGitSandboxed()) return sandboxed<boolean>("commitFiles", dir, files, message).catch(() => false); // fork
   return commitOnly(dir, files, message).catch(() => false);
 }

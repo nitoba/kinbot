@@ -9,15 +9,16 @@
 //     config and anything it includes (`NEUTRAL_CONFIG`): hooks, fsmonitor, signing, ssh, auto gc;
 //   - plumbing only, never `add`, `status`, `commit` or `diff`: those run clean filters (`filter.<x>.clean` in the config, turned
 //     on by any attributes file, `.git/info/attributes` included), which no command-line setting can switch off by name. Blobs are
-//     written with `hash-object --no-filters` from bytes this process read itself, the index with `update-index --index-info`, and
-//     a commit with `write-tree`, `commit-tree` and `update-ref`;
+//     written with `hash-object --no-filters` from bytes this process read itself, the index with `update-index --index-info`, a
+//     commit with `write-tree` and `commit-tree`, and the ref moved by a rename (`moveHead`);
 //   - files are read without following a link (a link is committed as a link, as git does), and never through a folder that is
 //     a link, so a bot can't have the gateway copy one of the owner's files into the repository, where the bot reads it back.
 // A repository whose `.git` is not a plain folder (a link, or a `gitdir:` file pointing anywhere) is refused, and so is one whose
 // `.git` reaches out of itself (#116 review, round 2): a `commondir`, `gitdir` or `objects/info/alternates` file, or a link or
 // anything but a file or folder anywhere in it. A `commondir` naming the owner's repository had `update-ref` move their branch, and
 // a link at `logs/HEAD` had the reflog append to any of their files. Git is also told outright where the shared folder and the
-// objects are (`GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`), and writes no reflog the gateway can help (`core.logAllRefUpdates`).
+// objects are (`GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`). Checks lose a race to a bot swapping links in a loop, so with bots
+// isolated all of this runs in a sandbox where only the bot's folder is (`server/fork-git-sandbox.mts`).
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
@@ -111,13 +112,22 @@ export function safeGit(dir: string, args: string[], options: RunOptions = {}): 
   });
 }
 
+/** The most entries `plainRepository` walks in a `.git` (#116 review, round 3): a bigger one is refused, not walked for minutes. */
+export const MAX_GIT_ENTRIES = 100_000;
+
+/** The most of `.git/config` read to look for `[include]`: a bigger one is refused. */
+const MAX_CONFIG_BYTES = 1 << 20;
+
 /**
  * `dir/.git` is a plain folder that stays inside itself: true. Absent: false. Anything else throws `UnsafeRepository`: a link or a
- * `gitdir:` file, a file that sends git elsewhere (`REDIRECTS`), or a link (or anything but a file or folder) anywhere in it, walked
- * without following one. A bot can still swap something in after this check; git then reads `GIT_COMMON_DIR` and
- * `GIT_OBJECT_DIRECTORY` from the gateway, not from the folder, and writes no reflog that isn't there already.
+ * `gitdir:` file, a file that sends git elsewhere (`REDIRECTS`), a link (or anything but a file or folder) anywhere in it, walked
+ * without following one, a file with a second name (a hard link can name one of the owner's files), more than `MAX_GIT_ENTRIES`
+ * entries, or a config that includes another file (`[include]`, `[includeIf]`: a FIFO there stalled every git call until its
+ * timeout, and `/dev/zero` would never end). A bot can still swap something in after this check: with bots isolated the gateway's
+ * git runs where nothing of the owner's is (`server/fork-git-sandbox.mts`), and git reads `GIT_COMMON_DIR` and
+ * `GIT_OBJECT_DIRECTORY` from the gateway, not from the folder.
  */
-export async function plainRepository(dir: string): Promise<boolean> {
+export async function plainRepository(dir: string, maxEntries = MAX_GIT_ENTRIES): Promise<boolean> {
   const gitDir = path.join(dir, ".git");
   const stat = await fs.lstat(gitDir).catch(() => null);
   if (!stat) return false;
@@ -125,14 +135,24 @@ export async function plainRepository(dir: string): Promise<boolean> {
   for (const redirect of REDIRECTS)
     if (await fs.lstat(path.join(gitDir, redirect)).catch(() => null))
       throw new UnsafeRepository(`${gitDir} has ${redirect}, which sends git to another folder`);
+  let seen = 0;
   const walk = async (folder: string): Promise<void> => {
-    for (const entry of await fs.readdir(folder, { withFileTypes: true })) {
+    for await (const entry of await fs.opendir(folder)) {
+      if (++seen > maxEntries)
+        throw new UnsafeRepository(`${gitDir} holds more than ${maxEntries} entries (\`git gc\` packs them)`);
       const at = path.join(folder, entry.name);
       if (entry.isDirectory()) await walk(at);
       else if (!entry.isFile()) throw new UnsafeRepository(`${at} isn't a plain file or folder`);
+      else if ((await fs.lstat(at)).nlink > 1) throw new UnsafeRepository(`${at} has another name (a hard link)`);
     }
   };
   await walk(gitDir);
+  // Anywhere, not just at a line's start: git reads `[core][include]` as two headers. A false match only refuses.
+  const config = await readInside(gitDir, "config");
+  if (config && (config.kind !== "file" || config.bytes.length > MAX_CONFIG_BYTES))
+    throw new UnsafeRepository(`${gitDir}/config isn't a small plain file`);
+  if (config && /\[[ \t]*include(if)?\b/i.test(config.bytes.toString("utf8")))
+    throw new UnsafeRepository(`${gitDir}/config includes another file`);
   return true;
 }
 
@@ -309,10 +329,52 @@ async function commitIndex(
   const commit = (
     await safeGit(dir, ["commit-tree", "--no-gpg-sign", tree, ...(head ? ["-p", head] : []), "-m", message])
   ).trim();
-  const format = await objectFormat(dir);
-  // No `-m`: no reflog entry asked for (one is still appended to a log that is there, which `plainRepository` checked is no link).
-  await safeGit(dir, ["update-ref", "HEAD", commit, head ?? ZERO(format === "sha256" ? 64 : 40)]);
+  await moveHead(dir, commit, head);
   return true;
+}
+
+/**
+ * Points HEAD's branch (or a detached HEAD) at `commit` when it still is at `head`, the way git does it: `<ref>.lock` made
+ * exclusively, the value checked under it, then renamed over the ref. Not `update-ref` (#116 review, round 3): git appends a reflog
+ * entry to a `logs/` file that is there, `core.logAllRefUpdates=false` or not, and a hard link a bot put there after
+ * `plainRepository` looked is one of the owner's files, in a sandbox too. A rename replaces the bot's name; it writes into no file.
+ * A repository whose refs aren't files (`reftable`, written by renames only) still goes through `update-ref`.
+ */
+async function moveHead(dir: string, commit: string, head: string | null) {
+  const refFormat = (await safeGit(dir, ["rev-parse", "--show-ref-format"]).catch(() => "files")).trim();
+  if (refFormat !== "files") {
+    const zero = ZERO((await objectFormat(dir)) === "sha256" ? 64 : 40);
+    await safeGit(dir, ["update-ref", "HEAD", commit, head ?? zero]);
+    return;
+  }
+  const branch = (await safeGit(dir, ["symbolic-ref", "-q", "HEAD"]).catch(() => "")).trim();
+  const ref = branch || "HEAD";
+  if (
+    branch &&
+    (!/^refs\/heads\/[^\0]+$/.test(branch) || branch.split("/").some((part) => part === ".." || part === ""))
+  )
+    throw new UnsafeRepository(`HEAD names ${JSON.stringify(branch)}, which isn't a branch`);
+  if (branch) await safeGit(dir, ["check-ref-format", branch]);
+  const gitDir = path.join(dir, ".git");
+  const file = path.join(gitDir, ...ref.split("/"));
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const lock = `${file}.lock`;
+  const handle = await fs.open(
+    lock,
+    constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
+    0o644,
+  );
+  try {
+    await handle.writeFile(`${commit}\n`);
+    await handle.close();
+    const now = (await safeGit(dir, ["rev-parse", "-q", "--verify", `${ref}^{commit}`]).catch(() => "")).trim() || null;
+    if (now !== head) throw new Error(`${ref} moved while the commit was made`);
+    await fs.rename(lock, file);
+  } catch (error) {
+    await handle.close().catch(() => {});
+    await fs.rm(lock, { force: true });
+    throw error;
+  }
 }
 
 const emptyTree = async (dir: string) =>
@@ -380,32 +442,4 @@ export async function commitOnly(dir: string, files: string[], message: string):
 export async function initRepository(dir: string): Promise<void> {
   if (await plainRepository(dir)) return;
   await safeGit(dir, ["init", "-q", "-b", "main"]).catch(() => safeGit(dir, ["init", "-q"]));
-}
-
-/**
- * The worktrees git lists for `dir`'s repository, its own folder left out. Git reads them from `.git/worktrees/<name>/gitdir`, which the
- * bot writes, so one counts only when the worktree's own `.git` file (a plain file, in a folder the bot's repository doesn't hold)
- * points back into `dir/.git/worktrees`: a bot can't name a folder of the owner's, which has no such file. Still a hint: the
- * gateway takes only the ones `botWorktreeAllowed` (fork-isolation.mts) takes.
- */
-export async function worktreesOf(dir: string): Promise<string[]> {
-  if (!(await plainRepository(dir).catch(() => false))) return [];
-  const own = path.resolve(dir);
-  const records = await fs.realpath(path.join(dir, ".git", "worktrees")).catch(() => null);
-  if (!records) return [];
-  const listed = split0(await safeGit(dir, ["worktree", "list", "--porcelain", "-z"]).catch(() => ""))
-    .filter((line) => line.startsWith("worktree "))
-    .map((line) => line.slice("worktree ".length))
-    .filter((worktree) => path.isAbsolute(worktree) && path.resolve(worktree) !== own);
-  const pointsBack = async (worktree: string) => {
-    const file = path.join(worktree, ".git");
-    if (!(await fs.lstat(file).catch(() => null))?.isFile()) return false;
-    const line = (await fs.readFile(file, "utf8").catch(() => "")).split("\n")[0] ?? "";
-    if (!line.startsWith("gitdir: ")) return false;
-    const target = await fs.realpath(path.resolve(worktree, line.slice("gitdir: ".length))).catch(() => null);
-    return target !== null && path.dirname(target) === records;
-  };
-  const kept: string[] = [];
-  for (const worktree of listed) if (await pointsBack(worktree)) kept.push(worktree);
-  return kept;
 }

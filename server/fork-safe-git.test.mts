@@ -8,8 +8,8 @@ import {
   chmodSync,
   closeSync,
   existsSync,
+  linkSync,
   ftruncateSync,
-  lstatSync,
   openSync,
   mkdirSync,
   mkdtempSync,
@@ -22,7 +22,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { commitBotState, commitFiles, ensureBotGitRepo, isGitRepo } from "./bot-git.mts";
-import { MAX_FILE_BYTES, UnsafeRepository, worktreesOf } from "./fork-safe-git.mts";
+import { MAX_FILE_BYTES, plainRepository, UnsafeRepository } from "./fork-safe-git.mts";
 
 function plainGit(cwd: string, ...args: string[]) {
   const result = spawnSync(
@@ -87,8 +87,6 @@ function hostileRepo(t: TestContext) {
   writeFileSync(path.join(hooksPath, "post-commit"), `#!/bin/sh\ntouch ${path.join(marks, "hooksPath")}\n`, {
     mode: 0o755,
   });
-  const included = path.join(root, "included.gitconfig");
-  writeFileSync(included, `[filter "inc"]\n\tclean = ${script("include-filter")}\n`);
   writeFileSync(
     path.join(bot, ".git", "config"),
     readFileSync(path.join(bot, ".git", "config"), "utf8") +
@@ -96,7 +94,8 @@ function hostileRepo(t: TestContext) {
         `[core]\n\tfsmonitor = ${script("fsmonitor")}\n\thooksPath = ${hooksPath}\n\tworktree = ${owner}\n`,
         `[filter "evil"]\n\tclean = ${script("clean-filter")}\n\tprocess = ${script("process-filter")}\n\trequired = true\n`,
         `[commit]\n\tgpgSign = true\n[gpg]\n\tprogram = ${script("gpg")}\n`,
-        `[gc]\n\tauto = 1\n[include]\n\tpath = ${included}\n`,
+        // An `[include]` is refused outright (round 3): the filter `.git/info/attributes` turns on is in the config itself.
+        `[gc]\n\tauto = 1\n[filter "inc"]\n\tclean = ${script("include-filter")}\n`,
       ].join(""),
   );
   writeFileSync(path.join(bot, ".gitattributes"), "* filter=evil\n");
@@ -163,20 +162,6 @@ test("commitFiles commits a file the bot's .gitignore names, and skips a missing
   assert.equal(await commitFiles(bot, ["opencode.json", "missing.json"], "tools"), true);
   assert.equal(plainGit(bot, "show", "HEAD:opencode.json"), "{}");
   assert.ok(!existsSync(path.join(bot, "missing.json")));
-});
-
-test("worktreesOf lists a bot repository's other worktrees", async (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), "fork-safe-git-wt-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const bot = path.join(root, "bot");
-  mkdirSync(bot);
-  writeFileSync(path.join(bot, "AGENTS.md"), "# bot\n");
-  plainGit(bot, "init", "-q", "-b", "main");
-  plainGit(bot, "add", "-A");
-  plainGit(bot, "commit", "-q", "-m", "first");
-  const worktree = path.join(root, "wt");
-  plainGit(bot, "worktree", "add", "-q", worktree);
-  assert.deepEqual(await worktreesOf(bot), [worktree]);
 });
 
 /** A plain repository with one commit at `root/name`: the owner's, which a bot aims the gateway's git at. */
@@ -281,22 +266,54 @@ test("a file over the cap is not read: left as the index has it, the rest commit
   assert.equal(await commitFiles(bot, ["new.bin"], "big"), false);
 });
 
-// fork (#116 review, round 2): git lists a worktree from `.git/worktrees/<name>/gitdir`, which the bot writes; naming the owner's home
-// there put it on the wrapper's list (probe `wt`).
-test("worktreesOf leaves out a worktree the bot only wrote a record for", async (t) => {
+// fork (#116 review, round 3): a hard link passes `lstat` as a plain file, and git appends to `logs/HEAD` in place, so one there wrote
+// into the owner's file it names (probe `hardlink`).
+test("a hard link in .git is refused, and the gateway moves HEAD without writing into a log", async (t) => {
   const { root, bot } = hostileRepo(t);
-  const home = path.join(root, "home");
-  mkdirSync(path.join(home, ".git"), { recursive: true });
-  const record = path.join(bot, ".git", "worktrees", "x");
-  mkdirSync(record, { recursive: true });
-  writeFileSync(path.join(record, "gitdir"), `${path.join(home, ".git")}\n`);
-  writeFileSync(path.join(record, "HEAD"), "ref: refs/heads/main\n");
-  writeFileSync(path.join(record, "commondir"), "../..\n");
-  assert.deepEqual(await worktreesOf(bot), []);
-  // Even with a `.git` file in the named folder, it has to point back at this repository's records.
-  writeFileSync(path.join(record, "gitdir"), `${path.join(home, "sub", ".git")}\n`);
-  mkdirSync(path.join(home, "sub"));
-  writeFileSync(path.join(home, "sub", ".git"), `gitdir: ${path.join(root, "owner", ".git")}\n`);
-  assert.deepEqual(await worktreesOf(bot), []);
-  assert.ok(lstatSync(path.join(home, ".git")).isDirectory());
+  const outside = path.join(root, "owner-file.txt");
+  writeFileSync(outside, "ORIGINAL\n");
+  mkdirSync(path.join(bot, ".git", "logs"), { recursive: true });
+  rmSync(path.join(bot, ".git", "logs", "HEAD"), { force: true });
+  linkSync(outside, path.join(bot, ".git", "logs", "HEAD"));
+  writeFileSync(path.join(bot, "b"), "x");
+  await assert.rejects(commitBotState(bot, "m"), /hard link/);
+  assert.equal(readFileSync(outside, "utf8"), "ORIGINAL\n");
+  // A log the gateway didn't check (one put there after it looked) is never written: the ref moves by a rename.
+  rmSync(path.join(bot, ".git", "logs", "HEAD"));
+  writeFileSync(path.join(bot, ".git", "logs", "HEAD"), "");
+  const before = plainGit(bot, "rev-parse", "HEAD");
+  assert.equal(await commitBotState(bot, "m"), true);
+  assert.notEqual(plainGit(bot, "rev-parse", "HEAD"), before);
+  assert.equal(readFileSync(path.join(bot, ".git", "logs", "HEAD"), "utf8"), "", "no reflog entry appended");
+});
+
+// fork (#116 review, round 3): the walk had no bound, so a `.git` of millions of entries held the gateway for minutes on every commit.
+test("a .git with more entries than the cap is refused, not walked", async (t) => {
+  const { bot } = hostileRepo(t);
+  const many = path.join(bot, ".git", "many");
+  mkdirSync(many);
+  for (let i = 0; i < 60; i++) writeFileSync(path.join(many, String(i)), "");
+  const entries = Number(
+    spawnSync("sh", ["-c", `find "${path.join(bot, ".git")}" -mindepth 1 | wc -l`], { encoding: "utf8" }).stdout,
+  );
+  assert.equal(await plainRepository(bot, entries), true);
+  await assert.rejects(plainRepository(bot, entries - 1), /more than/);
+});
+
+// fork (#116 review, round 3): `[include] path = <FIFO>` stalled every git call for its 15 s timeout (and `/dev/zero` never ends).
+test("a config that includes another file is refused before git reads it", async (t) => {
+  const { root, bot } = hostileRepo(t);
+  const fifo = path.join(root, "fifo");
+  assert.equal(spawnSync("mkfifo", [fifo]).status, 0);
+  const config = readFileSync(path.join(bot, ".git", "config"), "utf8");
+  for (const include of [
+    `[include]\n\tpath = ${fifo}\n`,
+    `[includeIf "gitdir:/"]\n\tpath = ${fifo}\n`,
+    `[core][ Include ]\n\tpath = /dev/zero\n`,
+  ]) {
+    writeFileSync(path.join(bot, ".git", "config"), config + include);
+    const started = Date.now();
+    await assert.rejects(commitBotState(bot, "m"), /includes another file/, include);
+    assert.ok(Date.now() - started < 5000, "refused at once, not after git's timeout");
+  }
 });

@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { ArrowUp, Download, ZoomIn, ZoomOut } from "lucide-react";
+import { ArrowUpIcon, DownloadIcon, ZoomInIcon, ZoomOutIcon } from "../icons";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, assetSource, dropAsset, isAssetSource } from "../lib/assetCopies";
 import { workspaceFileKind, workspaceLinkPath, type LibraryResource } from "../lib/workspaceLinks";
@@ -255,7 +255,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
             disabled={zoomPercent <= PDF_ZOOM_PERCENT.min}
             onClick={() => setZoomPercent((value) => Math.max(PDF_ZOOM_PERCENT.min, value - PDF_ZOOM_PERCENT.step))}
           >
-            <ZoomOut size={15} />
+            <ZoomOutIcon size={15} />
           </IconButton>
           <span aria-live="polite">{zoomPercent}%</span>
           <IconButton
@@ -264,7 +264,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
             disabled={zoomPercent >= PDF_ZOOM_PERCENT.max}
             onClick={() => setZoomPercent((value) => Math.min(PDF_ZOOM_PERCENT.max, value + PDF_ZOOM_PERCENT.step))}
           >
-            <ZoomIn size={15} />
+            <ZoomInIcon size={15} />
           </IconButton>
         </div>
       )}
@@ -278,7 +278,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
           title="Download original file"
           className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"
         >
-          <Download size={16} />
+          <DownloadIcon size={16} />
         </a>
       )}
     </div>
@@ -465,7 +465,7 @@ export function ResourceComposer({
           onClick={() => void send()}
           className="size-11 shrink-0 rounded-full bg-active text-fg hover:opacity-90 disabled:opacity-40"
         >
-          <ArrowUp size={16} aria-hidden="true" />
+          <ArrowUpIcon size={16} aria-hidden="true" />
         </IconButton>
       </div>
       <div className="resource-composer-status">

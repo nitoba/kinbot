@@ -1,7 +1,7 @@
 // Settings › Notifications (board "07 · Settings · Notifications"): a banner when the browser can't notify, this
 // device's switch, and the devices that get the push with "Send a test". The state of the device and the calls behind it
 // are `useNotifySetup` (the same the Home card and the onboarding use), so there is one place that knows how push works.
-import { BellOff, Laptop, Send, Smartphone, Trash2 } from "lucide-react";
+import { BellOffIcon, LaptopIcon, SendIcon, SmartphoneIcon, TrashIcon } from "../../icons";
 import { clsx } from "clsx";
 import { Pill, Switch } from "../ui";
 import { useNotifySetup } from "./NotificationsStep";
@@ -39,12 +39,12 @@ export function NotificationsSection() {
   if (!state) return <RowsSkeleton rows={2} label="Checking notifications" />;
   const stage = state.stage;
   const wall = stage === "blocked" || stage === "insecure" || stage === "unsupported" ? WALL[stage] : null;
-  const Device = looksLikePhone() ? Smartphone : Laptop;
+  const Device = looksLikePhone() ? SmartphoneIcon : LaptopIcon;
   const others = Math.max(0, (state.devices ?? 0) - (stage === "on" ? 1 : 0));
   return (
     <>
       {wall && (
-        <Notice icon={<BellOff size={16} />} title={wall.title}>
+        <Notice icon={<BellOffIcon size={16} />} title={wall.title}>
           {wall.text}
           {stage === "blocked" && (
             <div className="mt-2">
@@ -81,7 +81,7 @@ export function NotificationsSection() {
               disabled={busy !== null}
               onClick={() => void setup.sendTest()}
             >
-              <Send size={14} aria-hidden="true" /> Send a test
+              <SendIcon size={14} aria-hidden="true" /> Send a test
             </Pill>
           )
         }
@@ -122,7 +122,7 @@ export function NotificationsSection() {
                     onClick={() => void setup.turnOff()}
                     className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-50"
                   >
-                    <Trash2 size={15} aria-hidden="true" />
+                    <TrashIcon size={15} aria-hidden="true" />
                   </button>
                 </>
               ) : stage === "blocked" ? (
@@ -135,7 +135,7 @@ export function NotificationsSection() {
               data-device="others"
               lead={
                 <IconTile>
-                  <Smartphone size={17} />
+                  <SmartphoneIcon size={17} />
                 </IconTile>
               }
               title={`${others} other ${others === 1 ? "device" : "devices"}`}

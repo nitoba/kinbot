@@ -4,7 +4,7 @@
 // sections" adds, reorders and deletes sections.
 import { useLayoutEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { clsx } from "clsx";
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, PlusIcon, TrashIcon } from "../../icons";
 import type { BotMapModel, Team } from "../../lib/kinbot/botMap";
 import { chipPoints, linePath, type MapLine, type Spot } from "../../lib/kinbot/botMapLayout";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -212,7 +212,7 @@ export function BotMapChart({
                 onClick={() => edit.move(name, -1)}
                 className="grid size-5 place-items-center rounded text-muted hover:bg-hover disabled:opacity-30"
               >
-                <ArrowLeft size={12} aria-hidden="true" />
+                <ArrowLeftIcon size={12} aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -220,7 +220,7 @@ export function BotMapChart({
                 onClick={() => edit.move(name, 1)}
                 className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
               >
-                <ArrowRight size={12} aria-hidden="true" />
+                <ArrowRightIcon size={12} aria-hidden="true" />
               </button>
               <button
                 type="button"
@@ -228,7 +228,7 @@ export function BotMapChart({
                 onClick={() => edit.remove(name)}
                 className="grid size-5 place-items-center rounded text-danger-text hover:bg-hover"
               >
-                <Trash2 size={12} aria-hidden="true" />
+                <TrashIcon size={12} aria-hidden="true" />
               </button>
             </span>
           )}
@@ -373,7 +373,7 @@ function AddSection({ onAdd }: { onAdd: (name: string) => void }) {
         aria-label="Add section"
         className="grid size-7 place-items-center rounded-lg bg-fill-2 hover:bg-hover"
       >
-        <Plus size={14} aria-hidden="true" />
+        <PlusIcon size={14} aria-hidden="true" />
       </button>
     </form>
   );

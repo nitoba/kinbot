@@ -1,7 +1,7 @@
 // one Needs you card for each helper bot a bot asked for ("Bots can make helper bots" is "Ask me first"). It shows who asked (the bot's
 // name as it wrote it, and its slug, which it can't choose), the name it wants and what it wrote: its first task and its standing role. Those are
 // the bot's words, drawn as plain text in a quote block with a caption, never as markup. Approve makes the bot; Decline says no. Either tells the bot.
-import { Bot as BotIcon, Check, X } from "lucide-react";
+import { BotIcon, CheckIcon, XIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { HELPER_BOTS_COPY, type HelperBotsRequestSummary } from "../../../../shared/helper-bots.mts";
 import { answerHelperRequest, loadHelperRequests, useHelperRequests } from "../../lib/kinbot/helperBots";
@@ -108,7 +108,7 @@ function HelperBotCard({ request, leaving }: { request: HelperBotsRequestSummary
         )}
         <div className="kin-hb-actions">
           <Pill loading={busy === "approve"} disabled={leaving || busy !== null} onClick={() => answer("approve")}>
-            <Check size={14} aria-hidden="true" /> {busy === "approve" ? copy.approving : copy.approve}
+            <CheckIcon size={14} aria-hidden="true" /> {busy === "approve" ? copy.approving : copy.approve}
           </Pill>
           <Pill
             variant="ghost"
@@ -116,7 +116,7 @@ function HelperBotCard({ request, leaving }: { request: HelperBotsRequestSummary
             disabled={leaving || busy !== null}
             onClick={() => answer("decline")}
           >
-            <X size={14} aria-hidden="true" /> {busy === "decline" ? copy.declining : copy.decline}
+            <XIcon size={14} aria-hidden="true" /> {busy === "decline" ? copy.declining : copy.decline}
           </Pill>
         </div>
       </div>

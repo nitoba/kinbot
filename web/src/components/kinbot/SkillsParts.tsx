@@ -1,6 +1,6 @@
 // (#120) The small pieces the skills screens share: the search field, the footer note, and a note box.
 import { clsx } from "clsx";
-import { Search } from "lucide-react";
+import { SearchIcon } from "../../icons";
 import type { ReactNode } from "react";
 
 export function SearchField({
@@ -16,7 +16,7 @@ export function SearchField({
 }) {
   return (
     <label className="kin-skill-search">
-      <Search size={15} aria-hidden="true" />
+      <SearchIcon size={15} aria-hidden="true" />
       <input
         aria-label={label}
         placeholder={placeholder}

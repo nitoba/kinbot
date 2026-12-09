@@ -1,7 +1,7 @@
 // a skill the AI provider reports for this bot (delivery 8, frame "07 · Modal · Skills"): its mark, its name in mono, its
 // provider, what it does, and Copy, or a label when it can't be copied. The dialog around it is SkillsShell (#120).
 import { clsx } from "clsx";
-import { Sparkles } from "lucide-react";
+import { SparklesIcon } from "../../icons";
 import type { ProviderSkill } from "../../lib/skillsApi";
 import { copyText } from "../../lib/t3";
 import { toast } from "../../store";
@@ -25,7 +25,7 @@ export function SkillRow({ skill }: { skill: ProviderSkill }) {
       title={`${skill.scope}${skill.cwd ? " · This Bot" : " · Global"}`}
     >
       <span className="kin-skill-icon" aria-hidden="true">
-        <Sparkles size={15} />
+        <SparklesIcon size={15} />
       </span>
       <div className="kin-skill-text">
         <div className="kin-skill-head">

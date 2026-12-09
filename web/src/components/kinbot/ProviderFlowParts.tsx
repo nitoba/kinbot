@@ -4,7 +4,7 @@
 // settings input); every state change cross-fades (`kin-swap`) and the ✓ pops (`kin-count`), all off under reduced motion.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { AlertCircle, Check, Copy, ExternalLink } from "lucide-react";
+import { CheckIcon, CircleAlertIcon, CopyIcon, ExternalLinkIcon } from "../../icons";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { safeUrl } from "../../lib/kinbot/providersModel";
 import { Pill } from "../ui";
@@ -48,7 +48,7 @@ export function CopyButton({
   };
   return (
     <Pill variant="soft" className={clsx(BUTTON, className)} onClick={() => void copy()}>
-      {copied ? <Check size={14} className="kin-count" /> : <Copy size={14} />}
+      {copied ? <CheckIcon size={14} className="kin-count" /> : <CopyIcon size={14} />}
       <span key={copied ? "copied" : "copy"} className="kin-swap">
         {copied ? t("provider.flow.copied") : label}
       </span>
@@ -72,7 +72,7 @@ export function OpenLink({ url, children }: { url: string; children: ReactNode }
       )}
     >
       {children}
-      <ExternalLink size={14} aria-hidden="true" />
+      <ExternalLinkIcon size={14} aria-hidden="true" />
     </a>
   );
 }
@@ -93,7 +93,7 @@ export function Problem({ children }: { children: ReactNode }) {
       role="alert"
       className="kin-swap flex items-start gap-2 rounded-xl bg-danger-bg px-3 py-2.5 text-[13px] break-words text-danger-text"
     >
-      <AlertCircle size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+      <CircleAlertIcon size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
       <span className="min-w-0">{children}</span>
     </p>
   );
@@ -312,7 +312,7 @@ export function Success({ title, detail }: { title: string; detail?: string | nu
   return (
     <div className="flex items-center gap-3">
       <span className="kin-count grid size-10 shrink-0 place-items-center rounded-full bg-success-bg text-success-text">
-        <Check size={20} aria-hidden="true" />
+        <CheckIcon size={20} aria-hidden="true" />
       </span>
       <div role="status" className="min-w-0">
         <div className="text-[14px] font-medium">{title}</div>

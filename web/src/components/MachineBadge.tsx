@@ -1,6 +1,6 @@
 // The small machine name shown next to a thread that runs on another machine, with its status dot.
 import clsx from "clsx";
-import { Laptop, Server } from "lucide-react";
+import { LaptopIcon, ServerIcon } from "../icons";
 import { useApp } from "../store";
 import type { Machine } from "../lib/types";
 
@@ -32,7 +32,7 @@ export function MachineBadge({
 }) {
   const machine = useApp((s) => s.machines?.find((candidate) => candidate.environmentId === environmentId));
   const label = machine?.label ?? fallback ?? "Another machine";
-  const Icon = machine?.laptop ? Laptop : Server;
+  const Icon = machine?.laptop ? LaptopIcon : ServerIcon;
   return (
     <span
       data-machine-badge={environmentId}

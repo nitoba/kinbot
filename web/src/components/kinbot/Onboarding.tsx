@@ -4,7 +4,7 @@
 // what is true now (T3, providers, the app, notifications) is read live and never kept; the faces are the crew reducer's.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { Check, Lock, Minus, WifiOff } from "lucide-react";
+import { CheckIcon, LockIcon, MinusIcon, WifiOffIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { STEPS, stepIndex, type StepId } from "../../../../shared/onboarding.mts";
 import { restOf, TIMING } from "../../lib/kinbot/crewReactions";
@@ -164,7 +164,7 @@ function Guide({
           {narrow && <TopBar state={state} onSkip={canPause(state.at) ? pause : undefined} />}
           {!online && (
             <div className="kin-ob-offline" role="status">
-              <WifiOff size={15} aria-hidden="true" />
+              <WifiOffIcon size={15} aria-hidden="true" />
               <div>
                 <b>{t("onboarding.offline.title")}</b>
                 <span>{t("onboarding.offline.text")}</span>
@@ -223,7 +223,7 @@ function Elsewhere() {
   );
 }
 
-const ICON = { done: Check, skipped: Minus, locked: Lock } as const;
+const ICON = { done: CheckIcon, skipped: MinusIcon, locked: LockIcon } as const;
 
 function Rail({
   items,

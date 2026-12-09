@@ -6,16 +6,16 @@
 // new turn in this chat, linked both ways (lib/kinbot/redo.ts).
 import { clsx } from "clsx";
 import {
-  ChevronDown,
-  CircleAlert,
-  CircleCheck,
-  ClockAlert,
-  Hourglass,
-  ListChecks,
-  OctagonX,
-  ThumbsDown,
-  WifiOff,
-} from "lucide-react";
+  ChevronDownIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  HourglassIcon,
+  ListChecksIcon,
+  OctagonXIcon,
+  ThumbsDownIcon,
+  WifiOffIcon,
+} from "../../icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { checkFiles, lastChecks, unreachable, type FileChecks } from "../../lib/kinbot/evidenceApi";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -39,13 +39,13 @@ const CAP = 3;
 /** More things than this and the open block shows the first rows and "Show all N". */
 const MANY = 12;
 
-const BADGE_ICON: Record<Exclude<Tone, "checking">, typeof CircleCheck> = {
-  checked: CircleCheck,
-  look: CircleAlert,
-  unchecked: ClockAlert,
-  stopped: OctagonX,
-  offline: WifiOff,
-  error: ClockAlert,
+const BADGE_ICON: Record<Exclude<Tone, "checking">, typeof CircleCheckIcon> = {
+  checked: CircleCheckIcon,
+  look: CircleAlertIcon,
+  unchecked: ClockIcon,
+  stopped: OctagonXIcon,
+  offline: WifiOffIcon,
+  error: ClockIcon,
 };
 
 /** The block after the entry `entryId`, when that is where a turn's block goes. */
@@ -361,14 +361,14 @@ function Header({
   if (block.tone === "checking")
     return (
       <div className="kin-did-head kin-did-checking" role="status">
-        <ListChecks size={16} aria-hidden="true" className="kin-did-head-icon" />
+        <ListChecksIcon size={16} aria-hidden="true" className="kin-did-head-icon" />
         <ShimmerText>Checking what changed…</ShimmerText>
       </div>
     );
   const Icon = BADGE_ICON[block.tone];
   return (
     <button type="button" className="kin-did-head" aria-expanded={open} onClick={onToggle}>
-      <ListChecks size={16} aria-hidden="true" className="kin-did-head-icon" />
+      <ListChecksIcon size={16} aria-hidden="true" className="kin-did-head-icon" />
       <span className="kin-did-title">
         {room ? `${room} did ${block.total === 1 ? "1 thing" : `${block.total} things`}` : "What I did"}
       </span>
@@ -376,16 +376,16 @@ function Header({
       <span className="kin-did-badge" data-tone={block.tone} key={block.badge}>
         <Icon size={13} aria-hidden="true" /> {block.badge}
       </span>
-      <ChevronDown size={16} aria-hidden="true" className="kin-did-caret" />
+      <ChevronDownIcon size={16} aria-hidden="true" className="kin-did-caret" />
     </button>
   );
 }
 
 function SheetHead({ block }: { block: WhatIDidBlock }) {
-  const Icon = block.tone === "checking" ? CircleCheck : BADGE_ICON[block.tone];
+  const Icon = block.tone === "checking" ? CircleCheckIcon : BADGE_ICON[block.tone];
   return (
     <div className="kin-did-sheet-head">
-      <ListChecks size={18} aria-hidden="true" className="kin-did-head-icon" />
+      <ListChecksIcon size={18} aria-hidden="true" className="kin-did-head-icon" />
       <h2 className="kin-did-sheet-title">What I did</h2>
       {block.badge && (
         <span className="kin-did-badge" data-tone={block.tone}>
@@ -480,7 +480,7 @@ function BlockBody({
       {many && (
         <button type="button" className="kin-did-more" onClick={() => setAll((value) => !value)}>
           {all ? "Show fewer" : `Show all ${block.total}`}{" "}
-          <ChevronDown size={13} aria-hidden="true" className={clsx(all && "rotate-180")} />
+          <ChevronDownIcon size={13} aria-hidden="true" className={clsx(all && "rotate-180")} />
         </button>
       )}
       {form && (
@@ -523,7 +523,7 @@ function BlockBody({
             className={clsx("kin-did-secondary", big && "kin-did-wide")}
             onClick={() => onForm(true)}
           >
-            <ThumbsDown size={14} aria-hidden="true" /> This isn't right
+            <ThumbsDownIcon size={14} aria-hidden="true" /> This isn't right
           </button>
         )}
       </div>
@@ -567,7 +567,7 @@ function QueuedRedo({ bot, name, threadId, runId }: { bot: Bot; name: string; th
   };
   return (
     <div className="kin-did-queued kin-did-indent" role="status">
-      <Hourglass size={14} aria-hidden="true" />
+      <HourglassIcon size={14} aria-hidden="true" />
       <span className="min-w-0 flex-1">
         Redo is queued. It runs after {name} finishes {busy?.title ? `“${busy.title}”` : "this step"}.
       </span>

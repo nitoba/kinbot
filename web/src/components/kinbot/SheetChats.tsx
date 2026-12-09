@@ -1,7 +1,14 @@
 // The chats of one bot on the phone's bottom sheet (the part under the bot faces): the search and "New", the groups of
 // chats, the Archived row pinned to the sheet's bottom, the Undo toast after an archive and the lifted long-press menu. The
 // sheet remounts this per bot (`key`), so every bot starts with its own search, its own archived part and its own menu.
-import { Archive, ChevronDown, ChevronRight, MessagesSquare, Search, SquarePen } from "lucide-react";
+import {
+  ArchiveIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  MessagesSquareIcon,
+  SearchIcon,
+  SquarePenIcon,
+} from "../../icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "../../store";
 import { archiveChat } from "../../lib/kinbot/chatActions";
@@ -114,7 +121,7 @@ export function SheetChats({
       disabled={chats.creating || !chats.canCreate}
       className={`${className} flex items-center justify-center gap-1.5 rounded-xl bg-bot px-4 text-on-bot disabled:opacity-50`}
     >
-      {chats.creating ? <Spinner size={14} /> : <SquarePen size={15} aria-hidden="true" />}
+      {chats.creating ? <Spinner size={14} /> : <SquarePenIcon size={15} aria-hidden="true" />}
       {wide ? (
         "New chat"
       ) : (
@@ -153,7 +160,7 @@ export function SheetChats({
     <>
       <div className="kin-sheet-find flex items-center gap-2.5 px-4 pb-3">
         <label className="kin-sheet-search flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-line bg-fill-1 px-3 text-muted focus-within:border-bot">
-          <Search size={16} aria-hidden="true" className="shrink-0" />
+          <SearchIcon size={16} aria-hidden="true" className="shrink-0" />
           <input
             type="search"
             value={query}
@@ -193,7 +200,7 @@ export function SheetChats({
         {chats.open.length === 0 && !searching && (
           <div className="kin-sheet-invite">
             <span className="kin-sheet-invite-icon" aria-hidden="true">
-              <MessagesSquare size={20} />
+              <MessagesSquareIcon size={20} />
             </span>
             <h3 className="text-[15px] font-semibold text-fg">Keep topics apart</h3>
             <p className="text-[13px] leading-5 text-muted">
@@ -220,13 +227,13 @@ export function SheetChats({
           onClick={chats.toggleArchived}
           className="kin-sheet-archived"
         >
-          <Archive size={16} aria-hidden="true" />
+          <ArchiveIcon size={16} aria-hidden="true" />
           <span className="flex-1 text-left">Archived</span>
           <span className="tabular text-text-subtle">{chats.archived.length}</span>
           {chats.showArchived ? (
-            <ChevronDown size={16} aria-hidden="true" />
+            <ChevronDownIcon size={16} aria-hidden="true" />
           ) : (
-            <ChevronRight size={16} aria-hidden="true" />
+            <ChevronRightIcon size={16} aria-hidden="true" />
           )}
         </button>
       )}

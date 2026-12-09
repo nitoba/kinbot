@@ -3,19 +3,19 @@
 // ("Redone below ↓" and "redo of 10:43"). The block that holds them is WhatIDid.tsx; what a row says is lib/kinbot/whatIDid.ts.
 import { clsx } from "clsx";
 import {
-  CircleAlert,
-  FilePen,
-  FilePlus,
-  FileText,
-  FileX,
-  Globe,
-  MessageSquareQuote,
-  RotateCcw,
-  Send,
-  Terminal,
-  Wrench,
-  X,
-} from "lucide-react";
+  CircleAlertIcon,
+  FileTextIcon,
+  FileUpIcon,
+  FileXIcon,
+  GlobeIcon,
+  MessageSquareTextIcon,
+  RotateCcwIcon,
+  SendIcon,
+  SquarePenIcon,
+  TerminalIcon,
+  WrenchIcon,
+  XIcon,
+} from "../../icons";
 import { useContext, useEffect, useRef, useState, type CSSProperties } from "react";
 import type { EvidenceRow } from "../../lib/kinbot/whatIDid";
 import { reducedMotion } from "../../lib/kinbot/faceMotion";
@@ -61,23 +61,23 @@ export function Tick() {
   );
 }
 
-const ICONS = { command: Terminal, page: Globe, message: Send, tool: Wrench } as const;
+const ICONS = { command: TerminalIcon, page: GlobeIcon, message: SendIcon, tool: WrenchIcon } as const;
 
 function RowIcon({ row }: { row: EvidenceRow }) {
   if (row.kind !== "file") {
     const Kind = ICONS[row.kind];
     return <Kind size={16} />;
   }
-  if (row.status === "warn") return <FileX size={16} />;
-  if (row.fileKind === "created") return <FilePlus size={16} />;
-  if (row.fileKind === "edited") return <FilePen size={16} />;
-  return <FileText size={16} />;
+  if (row.status === "warn") return <FileXIcon size={16} />;
+  if (row.fileKind === "created") return <FileUpIcon size={16} />;
+  if (row.fileKind === "edited") return <SquarePenIcon size={16} />;
+  return <FileTextIcon size={16} />;
 }
 
 /** What the right edge of a row shows: the tick of a row that checked out, a cross for one that failed, nothing for the rest. */
 function Mark({ row }: { row: EvidenceRow }) {
   if (row.status === "ok") return <Tick />;
-  if (row.status === "fail") return <X size={15} aria-label="Failed" className="kin-did-cross" />;
+  if (row.status === "fail") return <XIcon size={15} aria-label="Failed" className="kin-did-cross" />;
   if (row.status === "pending") return <span className="kin-did-pending" aria-hidden="true" />;
   return <span className="kin-did-mark-gap" aria-hidden="true" />;
 }
@@ -144,10 +144,10 @@ export function EvidenceRowView({
       {warn && onAsk && onRedo && (
         <span className="kin-did-actions">
           <button type="button" className="kin-did-action" onClick={() => onAsk(row)}>
-            <MessageSquareQuote size={14} aria-hidden="true" /> Ask {botName}
+            <MessageSquareTextIcon size={14} aria-hidden="true" /> Ask {botName}
           </button>
           <button type="button" className="kin-did-action" onClick={onRedo}>
-            <RotateCcw size={14} aria-hidden="true" /> Redo
+            <RotateCcwIcon size={14} aria-hidden="true" /> Redo
           </button>
         </span>
       )}
@@ -205,12 +205,12 @@ export function RedoForm({
       />
       {error && (
         <p role="alert" className="kin-did-error">
-          <CircleAlert size={13} aria-hidden="true" /> {error}
+          <CircleAlertIcon size={13} aria-hidden="true" /> {error}
         </p>
       )}
       <div className="kin-did-form-foot">
         <button type="submit" className="kin-did-primary" disabled={!ready}>
-          <RotateCcw size={14} aria-hidden="true" /> {busy ? "Sending…" : "Redo"}
+          <RotateCcwIcon size={14} aria-hidden="true" /> {busy ? "Sending…" : "Redo"}
         </button>
         <button type="button" className="kin-did-secondary" onClick={onCancel}>
           Cancel

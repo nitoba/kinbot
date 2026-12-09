@@ -1,7 +1,7 @@
 // The time zone's note as a hint (Home's Today's routines, the Routines page): an info mark whose note opens in a
 // small tooltip on hover, focus or a tap, so the page's body keeps its room for the routines themselves. The note is
 // also the mark's accessible name.
-import { Info } from "lucide-react";
+import { InfoIcon } from "../../icons";
 import { useEffect, useId, useRef, useState } from "react";
 
 export function ZoneHint({ note }: { note: string }) {
@@ -37,7 +37,7 @@ export function ZoneHint({ note }: { note: string }) {
         }}
         className="grid size-6 place-items-center rounded-md text-text-subtle hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus max-sm:size-11"
       >
-        <Info size={14} aria-hidden="true" />
+        <InfoIcon size={14} aria-hidden="true" />
       </button>
       {open && (
         <span

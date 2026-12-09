@@ -1,6 +1,6 @@
 // The Routines page before there is one ("06 · Routines · First time" in docs/design): what a routine is, four
 // ideas to start from, each with the face of a bot it would go to, and the way to a blank one.
-import { Plus } from "lucide-react";
+import { PlusIcon } from "../../icons";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { ROUTINE_IDEAS, type RoutineIdea } from "../../lib/kinbot/routineDraft";
 import type { Bot } from "../../lib/types";
@@ -68,7 +68,7 @@ export function RoutinesFirstTime({
             onClick={onNew}
             className="mt-6 flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-on-bot"
           >
-            <Plus size={14} aria-hidden="true" />
+            <PlusIcon size={14} aria-hidden="true" />
             New routine
           </button>
         </>

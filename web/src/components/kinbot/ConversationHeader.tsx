@@ -3,16 +3,16 @@
 // computer and the details toggle. The details panel is closed until this toggle (or the bot's ⋯ menu) opens it.
 import { clsx } from "clsx";
 import {
-  Archive,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Cpu,
-  GitBranch,
-  Monitor,
-  PanelRight,
-  SquarePen,
-} from "lucide-react";
+  ArchiveIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  CpuIcon,
+  GitBranchIcon,
+  MonitorIcon,
+  PanelRightIcon,
+  SquarePenIcon,
+} from "../../icons";
 import { useRef, useState, type ReactNode } from "react";
 import { openDialog, setDetailsOpen, toast, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
@@ -95,7 +95,7 @@ export function ConversationHeader({
     <header className="kin-conv-head flex h-[54px] shrink-0 items-center gap-3 border-b border-line bg-chat px-5">
       <nav aria-label="Conversation" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
         <span className="shrink-0 text-muted">{bot.name}</span>
-        <ChevronRight size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
+        <ChevronRightIcon size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
         <button
           ref={titleButton}
           type="button"
@@ -106,7 +106,7 @@ export function ConversationHeader({
           className="kin-crumb flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 font-semibold text-fg hover:bg-hover"
         >
           <span className="truncate">{title}</span>
-          <ChevronDown size={14} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
+          <ChevronDownIcon size={14} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
           <span className="sr-only">, switch chat</span>
         </button>
         {environmentId && <MachineBadge environmentId={environmentId} />}
@@ -122,14 +122,14 @@ export function ConversationHeader({
       <div className="flex shrink-0 items-center gap-2">
         {shell?.archivedAt && (
           <Chip show tone="warn">
-            <Archive size={12} aria-hidden="true" /> Archived
+            <ArchiveIcon size={12} aria-hidden="true" /> Archived
           </Chip>
         )}
         <Chip show={!!model} tone="quiet" title="Model and reasoning effort for this chat">
-          <Cpu size={12} aria-hidden="true" /> {model}
+          <CpuIcon size={12} aria-hidden="true" /> {model}
         </Chip>
         <Chip show={subagents > 0} tone="live">
-          <GitBranch size={12} aria-hidden="true" />
+          <GitBranchIcon size={12} aria-hidden="true" />
           <span key={shownSubagents} className="kin-count">
             {subagentLabel(shownSubagents)}
           </span>
@@ -143,7 +143,7 @@ export function ConversationHeader({
           onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
           className="kin-conv-computer grid size-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
         >
-          <Monitor size={16} aria-hidden="true" />
+          <MonitorIcon size={16} aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -156,7 +156,7 @@ export function ConversationHeader({
             detailsOpen ? "bg-active text-fg" : "text-muted",
           )}
         >
-          <PanelRight size={16} aria-hidden="true" />
+          <PanelRightIcon size={16} aria-hidden="true" />
         </button>
       </div>
       {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
@@ -216,7 +216,7 @@ export function PhoneHeader({
           onClick={onBack}
           className="grid size-11 shrink-0 place-items-center rounded-full text-fg hover:bg-hover"
         >
-          <ChevronLeft size={24} aria-hidden="true" />
+          <ChevronLeftIcon size={24} aria-hidden="true" />
         </button>
       )}
       <button
@@ -246,7 +246,7 @@ export function PhoneHeader({
       >
         <span className="flex min-w-0 items-center gap-1 text-[15px] leading-5 font-semibold text-fg">
           <span className="truncate">{title}</span>
-          <ChevronDown size={15} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
+          <ChevronDownIcon size={15} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
           <span className="sr-only">, switch chat</span>
         </span>
         <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-muted">
@@ -270,7 +270,7 @@ export function PhoneHeader({
         onClick={() => void startChat()}
         className="kin-phone-new grid size-11 shrink-0 place-items-center rounded-xl bg-bot-bg text-bot-text disabled:opacity-60"
       >
-        {creating ? <Spinner size={14} /> : <SquarePen size={18} aria-hidden="true" />}
+        {creating ? <Spinner size={14} /> : <SquarePenIcon size={18} aria-hidden="true" />}
       </button>
       {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
     </header>

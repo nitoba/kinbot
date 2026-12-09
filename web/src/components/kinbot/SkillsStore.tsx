@@ -3,7 +3,7 @@
 // internet it shows what the store saw last; with skills.sh down it offers "Add from a GitHub link". Results reflow with a
 // soft cross-fade, and a new answer never empties the grid first.
 import { clsx } from "clsx";
-import { CloudOff, Link2, SearchX, ShieldCheck, WifiOff } from "lucide-react";
+import { CloudOffIcon, Link2Icon, SearchXIcon, ShieldCheckIcon, WifiOffIcon } from "../../icons";
 import { useState } from "react";
 import { clockOf, type Hit } from "../../lib/kinbot/skillsStore";
 import { useSkillsSearch } from "../../lib/kinbot/useSkillsSearch";
@@ -81,13 +81,13 @@ export function SkillsStore({
 
       {offline && (
         <p className="kin-skill-banner" role="status">
-          <WifiOff size={14} aria-hidden="true" />
+          <WifiOffIcon size={14} aria-hidden="true" />
           Offline · showing the store from {clockOf(search.stale!.at)}. Adding needs a connection.
         </p>
       )}
       {down && (
         <div className="kin-skill-banner is-warn" role="alert">
-          <CloudOff size={14} aria-hidden="true" />
+          <CloudOffIcon size={14} aria-hidden="true" />
           <span>skills.sh isn't answering. Try again, or add from a GitHub link.</span>
           <span className="kin-skill-banner-actions">
             <Pill variant="soft" onClick={search.retry}>
@@ -99,7 +99,7 @@ export function SkillsStore({
       )}
       {search.status === "failed" && search.failure === "offline" && (
         <p className="kin-skill-banner" role="status">
-          <WifiOff size={14} aria-hidden="true" />
+          <WifiOffIcon size={14} aria-hidden="true" />
           Offline, and the store has nothing saved yet. Installed skills keep working.
         </p>
       )}
@@ -128,7 +128,7 @@ export function SkillsStore({
       )}
       {search.status === "ready" && search.hits.length === 0 && (
         <div className="kin-skill-none" role="status">
-          <SearchX size={20} aria-hidden="true" />
+          <SearchXIcon size={20} aria-hidden="true" />
           <strong>{query.trim() ? `No skills for “${query.trim()}”` : "No skills here yet"}</strong>
           <span>Try fewer words, or add one from a GitHub link.</span>
           <Pill variant="soft" onClick={onLink}>
@@ -139,11 +139,11 @@ export function SkillsStore({
 
       <div className="kin-skill-foot">
         <span className="kin-skill-foot-note">
-          <ShieldCheck size={13} aria-hidden="true" />
+          <ShieldCheckIcon size={13} aria-hidden="true" />
           From skills.sh, pinned to a commit. Nothing runs when you add a skill.
         </span>
         <button type="button" className="kin-skill-link" onClick={onLink}>
-          <Link2 size={13} aria-hidden="true" />
+          <Link2Icon size={13} aria-hidden="true" />
           Add from a GitHub link
         </button>
       </div>

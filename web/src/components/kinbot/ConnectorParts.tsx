@@ -2,7 +2,7 @@
 // message box in the state sheet's words, and the loading rows. Each one moves when its state changes (lively UI rule,
 // docs/design/DESIGN.md): a pill that changes is a new element and swaps in, a face works while its bot does.
 import { clsx } from "clsx";
-import { AlertTriangle, Check, X } from "lucide-react";
+import { CheckIcon, TriangleAlertIcon, XIcon } from "../../icons";
 import type { ReactNode } from "react";
 import { botRole } from "../../lib/botRoles";
 import type { Bot } from "../../lib/types";
@@ -106,7 +106,7 @@ export function Notice({
   children?: ReactNode;
   busy?: boolean;
 }) {
-  const Icon = tone === "good" ? Check : tone === "warn" ? AlertTriangle : X;
+  const Icon = tone === "good" ? CheckIcon : tone === "warn" ? TriangleAlertIcon : XIcon;
   return (
     <div
       role={tone === "bad" || tone === "warn" ? "alert" : "status"}
@@ -122,7 +122,7 @@ export function Notice({
       <div className="flex items-start gap-2.5">
         {tone !== "busy" && !busy && (
           <span aria-hidden="true" className={clsx("mt-px shrink-0", tone === "good" && "kin-count")}>
-            <Icon size={15} strokeWidth={2.4} />
+            <Icon size={15} />
           </span>
         )}
         <div className="min-w-0">

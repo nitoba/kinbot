@@ -2,7 +2,7 @@
 // shows exactly what will be sent, tests with two fixed sample messages, and saves only what passed. The key is typed here
 // and never read back: editing leaves it blank to keep the one that is saved.
 import { clsx } from "clsx";
-import { Info, ShieldAlert } from "lucide-react";
+import { InfoIcon, ShieldAlertIcon } from "../../icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   PROTOCOL_LABELS,
@@ -347,7 +347,7 @@ export function RouterForm({
       {form.tab === "local" && (
         <>
           <p className="flex items-center gap-2.5 rounded-xl bg-fill-1 px-3.5 py-2.5 text-[12.5px] text-text-subtle">
-            <Info size={14} aria-hidden="true" className="shrink-0" />
+            <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
             LM Studio speaks Jev's language. Ollama and others work through “Any chat model (JSON)”.
           </p>
           <div>
@@ -399,8 +399,8 @@ export function RouterForm({
       </pre>
       {form.tab === "custom" && form.where === "query" && (
         <p className="flex items-center gap-2 text-[12px] text-text-subtle">
-          <ShieldAlert size={13} aria-hidden="true" className="shrink-0" />A key in the address can end up in logs. Use
-          a header if the service allows it.
+          <ShieldAlertIcon size={13} aria-hidden="true" className="shrink-0" />A key in the address can end up in logs.
+          Use a header if the service allows it.
         </p>
       )}
       <div aria-live="polite">

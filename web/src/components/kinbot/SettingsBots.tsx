@@ -7,7 +7,7 @@ import {
   globalRuntimeMode,
   parseAccessLevel,
 } from "../../../../shared/access-level.mts";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon } from "../../icons";
 import { fastDrawingModel } from "../../lib/avatarDrawing";
 import { useProviders } from "../../lib/kinbot/providers";
 import { pickable } from "../../lib/kinbot/providersModel";
@@ -103,7 +103,7 @@ function PermissionsPhoneList({ settings }: { settings: Settings }) {
           onClick={() => setSlug(null)}
           className="mb-3 -ml-1 flex h-11 items-center gap-1 px-1 text-[15px] text-bot-text"
         >
-          <ChevronLeft size={18} aria-hidden="true" /> Permissions
+          <ChevronLeftIcon size={18} aria-hidden="true" /> Permissions
         </button>
         <div className="mb-4 flex items-center gap-3">
           <Avatar shape={picked.shape} color={picked.color} picture={picked.avatarImage} size={40} />
@@ -135,7 +135,7 @@ function PermissionsPhoneList({ settings }: { settings: Settings }) {
                 >
                   {ACCESS_LABEL[level]}
                 </span>
-                <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
+                <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
               </button>
             );
           })}

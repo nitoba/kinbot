@@ -3,19 +3,19 @@
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import {
-  ArrowLeft,
-  ArrowUpRight,
-  ChevronDown,
-  ChevronLeft,
-  ChevronUp,
-  CircleHelp,
-  CalendarX,
-  Hand,
-  Hourglass,
-  MessageSquare,
-  Shield,
-  TriangleAlert,
-} from "lucide-react";
+  ArrowLeftIcon,
+  ArrowUpRightIcon,
+  CalendarXIcon,
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  ChevronUpIcon,
+  CircleHelpIcon,
+  HandIcon,
+  HourglassIcon,
+  MessageSquareIcon,
+  ShieldIcon,
+  TriangleAlertIcon,
+} from "../../icons";
 import { type RefObject, useState } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { replyDeclines, replyInstead, requestWaiting } from "../../lib/kinbot/needsDetail";
@@ -61,11 +61,11 @@ export const DEFAULT_TITLE: Record<"approval" | "question" | "failed" | "stuck" 
   },
 };
 const KIND_ICON = {
-  approval: Shield,
-  question: CircleHelp,
-  failed: TriangleAlert,
-  stuck: Hourglass,
-  missed: CalendarX,
+  approval: ShieldIcon,
+  question: CircleHelpIcon,
+  failed: TriangleAlertIcon,
+  stuck: HourglassIcon,
+  missed: CalendarXIcon,
 } as const;
 
 export const domId = (id: string) => `needs-${id}`;
@@ -78,7 +78,7 @@ export function HandTile({ size = 40 }: { size?: number }) {
       style={{ width: size, height: size }}
       className="kin-hand-tile grid shrink-0 place-items-center rounded-xl bg-warn-bg text-warn-text"
     >
-      <Hand size={Math.round(size * 0.5)} />
+      <HandIcon size={Math.round(size * 0.5)} />
     </span>
   );
 }
@@ -93,7 +93,7 @@ export function PageHeader({ narrow, onBack, total }: { narrow: boolean; onBack:
             aria-label={t("needs.back")}
             onClick={onBack}
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         )}
         <HandTile />
@@ -119,7 +119,7 @@ export function KindBadge({ kind, size = 16 }: { kind: NeedsKind; size?: number 
       style={{ width: size, height: size }}
       className="kin-kind-badge kin-tag absolute -right-1 -bottom-1 grid place-items-center rounded-full"
     >
-      <Icon size={Math.round(size * 0.62)} strokeWidth={2.4} />
+      <Icon size={Math.round(size * 0.62)} />
     </span>
   );
 }
@@ -265,7 +265,7 @@ export function DetailBar({
         disabled={position <= 1}
         onClick={() => onStep("previous")}
       >
-        <ChevronUp size={16} aria-hidden="true" />
+        <ChevronUpIcon size={16} aria-hidden="true" />
       </button>
       <button
         type="button"
@@ -274,7 +274,7 @@ export function DetailBar({
         disabled={position >= total}
         onClick={() => onStep("next")}
       >
-        <ChevronDown size={16} aria-hidden="true" />
+        <ChevronDownIcon size={16} aria-hidden="true" />
       </button>
     </>
   );
@@ -286,7 +286,7 @@ export function DetailBar({
           aria-label={t("needs.backToList")}
           onClick={onBack}
         >
-          <ChevronLeft size={22} aria-hidden="true" />
+          <ChevronLeftIcon size={22} aria-hidden="true" />
         </button>
         <HandTile size={32} />
         <div className="min-w-0 flex-1 leading-tight">
@@ -307,7 +307,7 @@ export function DetailBar({
         onClick={onOpen}
         className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-hover"
       >
-        <ArrowUpRight size={14} aria-hidden="true" /> {openLabel}
+        <ArrowUpRightIcon size={14} aria-hidden="true" /> {openLabel}
       </button>
     </header>
   );
@@ -340,7 +340,7 @@ export function ContextBar({
         {timeAgo(item.at, now)}
       </span>
       {earlierHidden && <span className="kin-swap shrink-0 text-text-subtle">{t("needs.earlierHidden")}</span>}
-      {onOpen && <ArrowUpRight size={14} aria-hidden="true" className="shrink-0" />}
+      {onOpen && <ArrowUpRightIcon size={14} aria-hidden="true" className="shrink-0" />}
     </>
   );
   const className = "flex min-h-9 w-full items-center gap-2 rounded-lg bg-fill-1 px-3 text-[12.5px] text-muted";
@@ -461,7 +461,7 @@ export function ReplyBox({
     <div className="kin-reply shrink-0 px-3 pb-3 sm:px-5 sm:pb-4">
       <div className="mx-auto max-w-[720px]">
         <div className="kin-reply-box flex items-center gap-2.5 rounded-xl border border-line bg-fill-1 px-3.5">
-          <MessageSquare size={16} aria-hidden="true" className="shrink-0 text-muted" />
+          <MessageSquareIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
           <textarea
             ref={inputRef}
             rows={1}

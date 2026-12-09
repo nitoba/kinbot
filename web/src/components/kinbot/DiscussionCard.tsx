@@ -1,7 +1,7 @@
 // a discussion in the channel: a card under the reply it hangs from ("Server update · 12 replies · last 4 min ago").
 // A discussion that waits for the user shows as an amber card that opens it; a muted one says so.
 import { clsx } from "clsx";
-import { BellOff, ChevronRight, Hand } from "lucide-react";
+import { BellOffIcon, ChevronRightIcon, HandIcon } from "../../icons";
 import { useApp } from "../../store";
 import { openDiscussionPanel, useOpenDiscussion } from "../../lib/kinbot/discussionPanel";
 import { cardMeta, pendingRequest, type DiscussionSummary } from "../../lib/kinbot/roomDiscussions";
@@ -27,12 +27,12 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
         onClick={() => openDiscussionPanel(roomId, discussion.id)}
         className="kin-disc-card kin-disc-card-needs"
       >
-        <Hand size={14} aria-hidden="true" className="kin-disc-hand shrink-0 text-[var(--warn-text)]" />
+        <HandIcon size={14} aria-hidden="true" className="kin-disc-hand shrink-0 text-[var(--warn-text)]" />
         <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--warn-text)]">
           {what} waiting in “{discussion.title}”
         </span>
         <span className="text-[12.5px] font-semibold text-fg">Review</span>
-        <ChevronRight size={14} aria-hidden="true" className="kin-disc-chevron shrink-0 text-[var(--warn-text)]" />
+        <ChevronRightIcon size={14} aria-hidden="true" className="kin-disc-chevron shrink-0 text-[var(--warn-text)]" />
       </button>
     );
   }
@@ -49,10 +49,10 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
       <Faces slugs={faces} size={18} />
       <span className="min-w-0 truncate text-[12.5px] font-semibold">{discussion.title}</span>
       <span className="flex shrink-0 items-center gap-1 text-[12px] text-muted">
-        {discussion.follow === "muted" && <BellOff size={12} aria-hidden="true" />}
+        {discussion.follow === "muted" && <BellOffIcon size={12} aria-hidden="true" />}
         {cardMeta(discussion, now)}
       </span>
-      <ChevronRight size={14} aria-hidden="true" className="kin-disc-chevron shrink-0 text-muted" />
+      <ChevronRightIcon size={14} aria-hidden="true" className="kin-disc-chevron shrink-0 text-muted" />
     </button>
   );
 }

@@ -2,7 +2,7 @@
 // place of the notifications nudge. Continue setup goes back into the guide where it stopped; the X says "not interested" and
 // ends the guide for good (it can still be started from Settings › General › Set up again).
 import { t } from "../../lib/i18n";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRightIcon, XIcon } from "../../icons";
 import { STEPS } from "../../../../shared/onboarding.mts";
 import { onboard, useOnboardingStore } from "../../lib/kinbot/onboarding";
 import { leftLabel, nextLine } from "../../lib/kinbot/onboardingModel";
@@ -34,7 +34,7 @@ export function FinishSetup() {
         <p>{nextLine(state, live)}</p>
       </div>
       <Pill className="kin-finish-go" onClick={() => void onboard({ op: "resume" })}>
-        {t("onboarding.finish.continue")} <ArrowRight size={14} aria-hidden="true" />
+        {t("onboarding.finish.continue")} <ArrowRightIcon size={14} aria-hidden="true" />
       </Pill>
       <button
         type="button"
@@ -42,7 +42,7 @@ export function FinishSetup() {
         aria-label={t("onboarding.finish.dismiss")}
         onClick={() => void onboard({ op: "dismiss" })}
       >
-        <X size={15} aria-hidden="true" />
+        <XIcon size={15} aria-hidden="true" />
       </button>
     </section>
   );

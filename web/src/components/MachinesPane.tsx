@@ -2,7 +2,7 @@
 // via T3's peerLinks.pairClient, where Bots do coding work, and Kinbot peer-node sync/failover.
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { Laptop, RefreshCw, Server, Sparkles } from "lucide-react";
+import { LaptopIcon, RefreshCwIcon, ServerIcon, SparklesIcon } from "../icons";
 import { api } from "../lib/api";
 import type { CodingMachine, CodingWork, Machine } from "../lib/types";
 import { Group, Row, Select } from "./SettingsParts";
@@ -211,7 +211,7 @@ export function PairRow({ machine }: { machine: Machine }) {
           onClick={() => void autoPair()}
           title="Connect directly using T3's peer link (no code needed)"
         >
-          <Sparkles size={13} /> {busy ? "Connecting…" : "Connect"}
+          <SparklesIcon size={13} /> {busy ? "Connecting…" : "Connect"}
         </Pill>
       </div>
     );
@@ -233,7 +233,7 @@ export function PairRow({ machine }: { machine: Machine }) {
 }
 
 function MachineRow({ machine }: { machine: Machine }) {
-  const Icon = machine.laptop ? Laptop : Server;
+  const Icon = machine.laptop ? LaptopIcon : ServerIcon;
   const details = [
     machine.local
       ? "This machine"
@@ -416,7 +416,7 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
         </Pill>
         {cluster.peers.length > 0 && (
           <Pill variant="ghost" disabled={busy} onClick={() => void syncNow()}>
-            <RefreshCw size={13} /> Sync now
+            <RefreshCwIcon size={13} /> Sync now
           </Pill>
         )}
       </div>

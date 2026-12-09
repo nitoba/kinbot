@@ -8,7 +8,7 @@
 // (`provider.mcpSignIn.*` takes a thread and its provider session), so the box says so, adds the server, and leaves the sign-in to the
 // first chat that uses it. Nothing here can turn the Gateway on: T3 has no setting for it that Kinbot may write.
 import { clsx } from "clsx";
-import { Check, KeyRound, ShieldCheck, TriangleAlert } from "lucide-react";
+import { CheckIcon, KeyRoundIcon, ShieldCheckIcon, TriangleAlertIcon } from "../../icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyBots, signInHost, type BotsChoice, type Target } from "../../lib/kinbot/connectorsAdd";
 import { gatewaySignIn, mcpApi, notifyMcpChange, type McpServerInput } from "../../lib/mcp";
@@ -103,7 +103,7 @@ export function OAuthConnect({
   if (probe.status === "open")
     return (
       <p data-oauth="open" className="flex items-center gap-2 text-[12.5px] text-text-subtle">
-        <Check size={14} aria-hidden="true" /> {CONNECT_WORDS.open}
+        <CheckIcon size={14} aria-hidden="true" /> {CONNECT_WORDS.open}
       </p>
     );
   if (probe.status === "credentials" || probe.status === "unreachable")
@@ -112,7 +112,7 @@ export function OAuthConnect({
         data-oauth={probe.status}
         className="flex flex-wrap items-start gap-2.5 rounded-xl border border-line px-3.5 py-3 text-[12.5px] text-warn-text"
       >
-        <TriangleAlert size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
+        <TriangleAlertIcon size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
         <span className="min-w-0 flex-1">
           {probe.status === "unreachable" ? `Couldn't reach this address. ${probe.reason}` : probe.reason}
         </span>
@@ -188,7 +188,7 @@ export function OAuthConnect({
           aria-hidden="true"
           className={clsx("mt-0.5", phase.kind === "connected" ? "text-success-text" : "text-text-subtle")}
         >
-          {phase.kind === "connected" ? <Check size={17} strokeWidth={2.6} /> : <ShieldCheck size={17} />}
+          {phase.kind === "connected" ? <CheckIcon size={17} /> : <ShieldCheckIcon size={17} />}
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] font-semibold">
@@ -228,7 +228,7 @@ export function OAuthConnect({
       {manual && phase.kind !== "connected" && phase.kind !== "later" && !failedAfterSaving && (
         <div data-oauth-client className="flex flex-col gap-2">
           <p className="flex items-start gap-1.5 text-[12.5px] leading-[18px] text-text-subtle">
-            <KeyRound size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <KeyRoundIcon size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
             {host} doesn't let apps register themselves. Create an OAuth client on their platform and paste its Client
             ID (and Client secret, if it has one).
           </p>

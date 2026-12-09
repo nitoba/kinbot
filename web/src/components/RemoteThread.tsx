@@ -3,7 +3,7 @@
 // falling back to bounded polling (`t3_thread_read`). Offers 1-click direct pairing (`peerLinks.pairClient`)
 // to upgrade to a full live chat with workspace files and images.
 import { useEffect, useRef, useState } from "react";
-import { ChevronLeft, Send, Sparkles } from "lucide-react";
+import { ChevronLeftIcon, SendIcon, SparklesIcon } from "../icons";
 import clsx from "clsx";
 import { api, type RemoteItem, type RemoteRead } from "../lib/api";
 import { threadTarget } from "../lib/t3";
@@ -198,7 +198,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
     >
       <header className="chat-header flex h-[52px] shrink-0 items-center justify-center gap-2 px-12">
         <IconButton onClick={back} className="chat-back absolute left-2" aria-label="Back">
-          <ChevronLeft size={24} />
+          <ChevronLeftIcon size={24} />
         </IconButton>
         <span className="min-w-0 truncate text-[13.5px] font-medium">{thread?.title ?? "Thread"}</span>
         <MachineBadge environmentId={environmentId} />
@@ -222,7 +222,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
             </span>
             {machine?.canAutoPair && (
               <Pill variant="soft" disabled={pairing} onClick={() => void autoConnect()}>
-                <Sparkles size={13} /> {pairing ? "Connecting…" : "Connect directly"}
+                <SparklesIcon size={13} /> {pairing ? "Connecting…" : "Connect directly"}
               </Pill>
             )}
           </div>
@@ -293,7 +293,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
           disabled={!draft.trim() || sending}
           className={clsx("size-10", sending && "opacity-50")}
         >
-          <Send size={16} />
+          <SendIcon size={16} />
         </IconButton>
       </form>
     </section>

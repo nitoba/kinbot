@@ -4,7 +4,7 @@
 // (`lib/kinbot/botTalk.ts`). Replaces Kinbot's `components/BotMap.tsx`, which stays untouched and unused.
 import { useMemo, useState } from "react";
 import { clsx } from "clsx";
-import { ArrowLeft, Network, Plus } from "lucide-react";
+import { ArrowLeftIcon, NetworkIcon, PlusIcon } from "../../icons";
 import { buildBotMapModel, modelBots, reportLines } from "../../lib/kinbot/botMap";
 import { addSection, deleteSection, moveBot, moveSection } from "../../lib/kinbot/botMapActions";
 import { mapLines } from "../../lib/kinbot/botMapLayout";
@@ -85,14 +85,14 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
             onClick={onBack}
             className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         ) : (
           <span
             aria-hidden="true"
             className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
           >
-            <Network size={18} />
+            <NetworkIcon size={18} />
           </span>
         )}
         <div className="min-w-0 flex-1">
@@ -236,7 +236,7 @@ function TooFew({ bots }: { bots: Bot[] }) {
           style={botTokens(bots[0]?.color)}
           className="mt-1 flex h-8 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot max-md:h-11"
         >
-          <Plus size={14} aria-hidden="true" />
+          <PlusIcon size={14} aria-hidden="true" />
           Add a bot
         </button>
       </div>

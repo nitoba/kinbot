@@ -2,7 +2,16 @@
 // Simple, Advanced and Shape and type tabs and the Dark/Light switch, and a live preview of a piece of the app on the right.
 // It never opens over the chat. Save is explicit (picking colours is trial and error) and stays off while any colour cannot be
 // read; the preview follows the picker every frame. On a phone the preview is a strip at the top and the panel fills the rest.
-import { AlertTriangle, ArrowLeft, Check, ChevronRight, Download, Pencil, RotateCcw, X } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  PencilIcon,
+  RotateCcwIcon,
+  TriangleAlertIcon,
+  XIcon,
+} from "../../icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { deriveRoles, checkRoles } from "../../../../shared/theme-derive.mts";
 import type { FaceMode } from "../../../../shared/theme-presets.mts";
@@ -112,14 +121,14 @@ function Simple({
       )}
       {count.count === 0 ? (
         <div className="kin-ok" role="status">
-          <Check size={14} aria-hidden="true" />
+          <CheckIcon size={14} aria-hidden="true" />
           {otherProblems.length
             ? `All text is easy to read in ${mode}.`
             : `All text is easy to read in ${otherHas.length > 1 ? "dark and light" : mode}.`}
         </div>
       ) : (
         <div className="kin-ok" data-level={count.blocked ? "block" : "warn"} role="status">
-          <AlertTriangle size={14} aria-hidden="true" />
+          <TriangleAlertIcon size={14} aria-hidden="true" />
           <span className="flex-1">
             {count.count} {count.count === 1 ? "colour is" : "colours are"} hard to read.
           </span>
@@ -211,7 +220,7 @@ export function ThemeEditor({
         aria-label="Theme name"
         onChange={(event) => setDraft((t) => ({ ...t, name: event.target.value }))}
       />
-      <Pencil size={13} aria-hidden="true" />
+      <PencilIcon size={13} aria-hidden="true" />
     </label>
   );
   const saveButton = (
@@ -223,7 +232,7 @@ export function ThemeEditor({
     >
       {state === "saved" ? (
         <>
-          <Check size={14} aria-hidden="true" /> Saved
+          <CheckIcon size={14} aria-hidden="true" /> Saved
         </>
       ) : state === "saving" ? (
         "Saving…"
@@ -242,13 +251,13 @@ export function ThemeEditor({
           onClick={leave}
           aria-label={narrow ? "Back to Appearance" : undefined}
         >
-          <ArrowLeft size={14} aria-hidden="true" /> {!narrow && "Appearance"}
+          <ArrowLeftIcon size={14} aria-hidden="true" /> {!narrow && "Appearance"}
         </button>
         {narrow ? (
           nameField
         ) : (
           <>
-            <ChevronRight size={13} aria-hidden="true" />
+            <ChevronRightIcon size={13} aria-hidden="true" />
             <b>Edit theme</b>
             <span className="flex-1" />
           </>
@@ -261,7 +270,7 @@ export function ThemeEditor({
             <div className="kin-editor-name">
               {nameField}
               <button type="button" className="kin-x" aria-label="Close the editor" onClick={leave}>
-                <X size={16} aria-hidden="true" />
+                <XIcon size={16} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -318,10 +327,10 @@ export function ThemeEditor({
               disabled={!faceOf(draft, mode).roles || Object.keys(faceOf(draft, mode).roles).length === 0}
               onClick={() => setDraft((t) => resetFace(t, mode))}
             >
-              <RotateCcw size={14} aria-hidden="true" /> <span className="kin-foot-label">Reset</span>
+              <RotateCcwIcon size={14} aria-hidden="true" /> <span className="kin-foot-label">Reset</span>
             </button>
             <button type="button" className="kin-gbtn" aria-label="Export" onClick={() => onExport(named(draft))}>
-              <Download size={14} aria-hidden="true" /> <span className="kin-foot-label">Export</span>
+              <DownloadIcon size={14} aria-hidden="true" /> <span className="kin-foot-label">Export</span>
             </button>
             <span className="flex-1" />
             {label && (

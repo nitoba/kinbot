@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Download, ExternalLink, FileImage, X } from "lucide-react"; // FileImage names the file in the dialog head
+import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, ExternalLinkIcon, FileImageIcon, XIcon } from "../icons"; // FileImage names the file in the dialog head
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, localAssetUrl, promptly } from "../lib/assetCopies";
 import type { LibraryResource } from "../lib/workspaceLinks";
@@ -451,7 +451,7 @@ export function ImageViewer({
       <div className="image-viewer-bar">
         <span className="image-viewer-file">
           <span className="image-viewer-file-icon">
-            <FileImage size={16} aria-hidden="true" />
+            <FileImageIcon size={16} aria-hidden="true" />
           </span>
           <span className="image-viewer-name" title={label}>
             {image.name ?? label}
@@ -467,7 +467,7 @@ export function ImageViewer({
           aria-label="Open original"
           title="Open original"
         >
-          <ExternalLink size={18} aria-hidden="true" />
+          <ExternalLinkIcon size={18} aria-hidden="true" />
         </button>
         {image.resource && (
           <button
@@ -477,7 +477,7 @@ export function ImageViewer({
             aria-label="Download"
             title="Download"
           >
-            <Download size={18} aria-hidden="true" />
+            <DownloadIcon size={18} aria-hidden="true" />
           </button>
         )}
         <button
@@ -488,7 +488,7 @@ export function ImageViewer({
           aria-label="Close"
           title="Close"
         >
-          <X size={20} aria-hidden="true" />
+          <XIcon size={20} aria-hidden="true" />
         </button>
       </div>
       <div
@@ -562,7 +562,7 @@ export function ImageViewer({
               aria-label="Previous image"
               title="Previous image"
             >
-              <ChevronLeft size={22} aria-hidden="true" />
+              <ChevronLeftIcon size={22} aria-hidden="true" />
             </button>
             <button
               type="button"
@@ -572,7 +572,7 @@ export function ImageViewer({
               aria-label="Next image"
               title="Next image"
             >
-              <ChevronRight size={22} aria-hidden="true" />
+              <ChevronRightIcon size={22} aria-hidden="true" />
             </button>
           </>
         )}

@@ -4,6 +4,7 @@ import "./index.css";
 import App from "./App";
 import "./kinbot.css";
 import "./foundations.css"; // Kinbot's foundations, after Kinbot's styles
+import "./icons.css"; // The icon tones (src/icons)
 import { LocaleBoundary } from "./components/LocaleBoundary";
 import { applyCorners } from "./lib/corners";
 import { watchAppUpdate } from "./lib/kinbot/appUpdate"; // "New version · Reload"

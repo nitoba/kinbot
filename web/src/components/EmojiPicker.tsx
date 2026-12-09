@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, Search } from "lucide-react";
+import { ChevronLeftIcon, SearchIcon } from "../icons";
 
 type EmojiGroup = { name: string; emojis: { emoji: string; name: string; slug: string }[] };
 
@@ -42,10 +42,10 @@ export function EmojiPicker({ onBack, onPick }: { onBack: () => void; onPick: (e
     <div className="emoji-picker" data-popover>
       <div className="emoji-picker-search">
         <button type="button" aria-label="Back to actions" onClick={onBack}>
-          <ChevronLeft size={26} aria-hidden="true" />
+          <ChevronLeftIcon size={26} aria-hidden="true" />
         </button>
         <label>
-          <Search size={18} aria-hidden="true" />
+          <SearchIcon size={18} aria-hidden="true" />
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}

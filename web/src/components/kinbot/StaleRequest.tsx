@@ -2,7 +2,7 @@
 // Needs you on every device (the gateway keeps it, like a dismissed failure); the card stays in the chat, and new activity in the
 // thread brings it back to the list.
 import { t } from "../../lib/i18n";
-import { Clock } from "lucide-react";
+import { ClockIcon } from "../../icons";
 import { dismissFailure } from "../../lib/kinbot/needsDismissedSync";
 import { staleWords, type StaleKind } from "../../lib/kinbot/staleRequests";
 import { toast } from "../../store";
@@ -26,7 +26,7 @@ export function StaleRequest({
       data-stale={kind}
       className="kin-stale flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line bg-fill-1 px-3.5 py-2 text-[12.5px] text-muted"
     >
-      <Clock size={14} aria-hidden="true" className="shrink-0" />
+      <ClockIcon size={14} aria-hidden="true" className="shrink-0" />
       <span className="min-w-0 flex-1 basis-56">{staleWords(kind, botName, waitedMs)}</span>
       {at && (
         <button

@@ -902,13 +902,13 @@ test("inline card shows the app logo, falls back through its site icon to the pl
   await render(card());
   assert.ok(labeled("Sample: Sign-in pending"));
   assert.equal(logo().getAttribute("src"), "data:image/svg+xml;base64,PHN2Zy8+");
-  assert.equal(document.querySelector('button[aria-label^="Sample:"] .lucide-plug'), null);
-  assert.equal(document.querySelector('button[aria-label^="Sample:"] .lucide-check'), null);
+  assert.equal(document.querySelector('button[aria-label^="Sample:"] [data-icon=plug]'), null);
+  assert.equal(document.querySelector('button[aria-label^="Sample:"] [data-icon=check]'), null);
   await fail();
   assert.equal(logo().getAttribute("src"), "/api/site-icon?domain=sample.example");
   await fail();
   assert.equal(logo(), null);
-  assert.ok(document.querySelector('button[aria-label^="Sample:"] .lucide-plug'));
+  assert.ok(document.querySelector('button[aria-label^="Sample:"] [data-icon=plug]'));
   connection.status = "completed";
   setConnected();
   app = { ...app, domain: "sample.example" };
@@ -921,7 +921,7 @@ test("inline card shows the app logo, falls back through its site icon to the pl
   assert.ok(labeled("Sample: Account connected"));
   assert.equal(logo().getAttribute("src"), "/api/site-icon?domain=sample.example");
   assert.ok(
-    document.querySelector('button[aria-label^="Sample:"] .lucide-check'),
+    document.querySelector('button[aria-label^="Sample:"] [data-icon=check]'),
     "confirmed state is a badge beside the logo",
   );
 });

@@ -1,5 +1,5 @@
 // a room with no messages yet: what it is for and three ways to start (the "New room, first time" frame).
-import { Hash } from "lucide-react";
+import { HashIcon } from "../../icons";
 import { openDialog, useApp } from "../../store";
 import { fillRoomComposer } from "../../lib/kinbot/composerFill";
 import { outsideBots } from "../../lib/kinbot/roomDiscussions";
@@ -47,7 +47,7 @@ export function RoomWelcome({ room }: { room: Pick<RoomView, "id" | "name" | "de
         className="grid size-[72px] place-items-center rounded-[22px] bg-[var(--fill-2)] text-muted"
         aria-hidden="true"
       >
-        <Hash size={32} />
+        <HashIcon size={32} />
       </span>
       <h2 className="font-display text-[24px] leading-8 font-semibold">Welcome to #{room.name}</h2>
       <p className="max-w-[460px] text-[13.5px] leading-[20px] text-muted">

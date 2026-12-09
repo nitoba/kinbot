@@ -2,7 +2,7 @@
 // reach for, each asking only for what it needs: nothing, a folder, a key, or a sign-in the tool asks for itself. The presets are
 // `shared/mcp-presets.mts`; the check, the save and the bots are the same as every other way of adding (`useAdder`).
 import { clsx } from "clsx";
-import { Search } from "lucide-react";
+import { SearchIcon } from "../../icons";
 import { useState } from "react";
 import { PRESETS, needLine, presetInput, searchPresets, type Preset } from "../../../../shared/mcp-presets.mts";
 import { freeName } from "../../../../shared/mcp-import.mts";
@@ -62,7 +62,7 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
   return (
     <div data-panel="popular" className="flex min-h-0 flex-col gap-3">
       <label className="flex h-9 items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5">
-        <Search size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+        <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
         <input
           type="search"
           aria-label="Search tools"

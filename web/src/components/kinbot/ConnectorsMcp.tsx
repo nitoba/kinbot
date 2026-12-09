@@ -9,7 +9,16 @@
 // popular and pasted-JSON chooser replaces it), and `statusOf` is the one place a row's status is worked out (the
 // per-bot choice and a verify-before-save result join it).
 import { clsx } from "clsx";
-import { ChevronRight, Database, Folder, Globe, Plus, RefreshCw, Search, Terminal } from "lucide-react";
+import {
+  ChevronRightIcon,
+  DatabaseIcon,
+  FolderIcon,
+  GlobeIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  SearchIcon,
+  TerminalIcon,
+} from "../../icons";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   botsLabel,
@@ -47,10 +56,10 @@ const errorText = (error: unknown, fallback: string) =>
 
 /** A glyph that hints at what the server is: files, a database, search, a web address or a command. */
 function glyphOf(name: string, server: McpServer): ReactNode {
-  if (/file|folder|fs\b/i.test(name)) return <Folder size={17} />;
-  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <Database size={17} />;
-  if (/search|brave|exa|fetch/i.test(name)) return <Search size={17} />;
-  return server.command !== undefined ? <Terminal size={17} /> : <Globe size={17} />;
+  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={17} />;
+  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={17} />;
+  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={17} />;
+  return server.command !== undefined ? <TerminalIcon size={17} /> : <GlobeIcon size={17} />;
 }
 
 /** The part that changes with a server: its status, from the list and the sign-ins the app already holds. */
@@ -321,7 +330,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
             busy={busy === name}
             disabled={busy === name}
           />
-          <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-text-subtle md:hidden" />
+          <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle md:hidden" />
         </div>
       );
     });
@@ -336,7 +345,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
           names.length > 0 && (
             <>
               <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5 max-md:hidden">
-                <Search size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+                <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
                 <input
                   type="search"
                   aria-label="Search MCP servers"
@@ -347,7 +356,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
                 />
               </label>
               <Pill onClick={onAdd} className="max-md:hidden">
-                <Plus size={14} aria-hidden="true" /> Add MCP server
+                <PlusIcon size={14} aria-hidden="true" /> Add MCP server
               </Pill>
             </>
           )
@@ -368,7 +377,7 @@ export function ConnectorsMcp({ addAsk = 0 }: { addAsk?: number } = {}) {
             onClick={() => void syncFleet()}
             title="Push these MCP server definitions to all online paired machines via T3 settings"
           >
-            <RefreshCw size={13} aria-hidden="true" />{" "}
+            <RefreshCwIcon size={13} aria-hidden="true" />{" "}
             {syncing ? "Syncing…" : `Sync to ${directPeers.length} machine${directPeers.length === 1 ? "" : "s"}`}
           </Pill>
         </div>

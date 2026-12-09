@@ -6,7 +6,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { LINT_EXCLUDE } from "./lint-exclude.mts";
-import { guard, lintTargets, targets } from "./quality.mts";
+import { guard, iconProblem, lintTargets, targets } from "./quality.mts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const git = (args: string[]) =>
@@ -29,6 +29,17 @@ test("lint and format cover each folder of Kinbot's code", () => {
 });
 
 test("no file name or comment carries the old marker", () => {
+  expect(guard()).toEqual([]);
+});
+
+test("the old icon library is not imported or listed again", () => {
+  const name = ["lucide", "react"].join("-");
+  expect(iconProblem("web/src/App.tsx", `import { Check } from "${name}";`)).toContain("web/src/App.tsx:1");
+  expect(iconProblem("web/src/App.tsx", `import Check from '${name}/dist/esm/icons/check';`)).not.toBeNull();
+  expect(iconProblem("web/tests/a.test.mts", `const x = await import("${name}");`)).not.toBeNull();
+  expect(iconProblem("web/package.json", `  "dependencies": {\n    "${name}": "^1.0.0"\n  }`)).toContain(":2");
+  expect(iconProblem("web/src/App.tsx", `import { CheckIcon } from "./icons";`)).toBeNull();
+  expect(iconProblem("landing/src/OSS.astro", `import { Check } from '${name}';`)).toBeNull(); // The landing site is its own package
   expect(guard()).toEqual([]);
 });
 

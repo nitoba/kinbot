@@ -4,7 +4,7 @@
 // marks the step done on "on").
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { Bell, BellOff, BellRing } from "lucide-react";
+import { BellIcon, BellOffIcon, BellRingIcon } from "../../icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   loadNotifyState,
@@ -73,7 +73,13 @@ export function useNotifySetup(onStage?: (stage: NotifyStage) => void) {
   };
 }
 
-const ICON = { on: BellRing, blocked: BellOff, insecure: BellOff, unsupported: BellOff, off: Bell } as const;
+const ICON = {
+  on: BellRingIcon,
+  blocked: BellOffIcon,
+  insecure: BellOffIcon,
+  unsupported: BellOffIcon,
+  off: BellIcon,
+} as const;
 
 export function NotificationsStep({
   onStage,

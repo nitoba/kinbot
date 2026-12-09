@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { MessageCircle, Trash2, X } from "lucide-react";
+import { MessageCircleIcon, TrashIcon, XIcon } from "../icons";
 import { IconButton } from "./ui";
 import { bringBackSideChat, closeSideChat, deleteSideChat, openSideChat, toast, useApp } from "../store";
 import { bringBackRun, sideChatSignal, sideChatsOf, threadBusy } from "../lib/sideChats";
@@ -86,11 +86,11 @@ export function SideChatSheet({
           </button>
         ) : (
           <IconButton title="Delete side chat" aria-label="Delete side chat" onClick={() => setConfirming(true)}>
-            <Trash2 size={15} />
+            <TrashIcon size={15} />
           </IconButton>
         )}
         <IconButton title="Close side chat" aria-label="Close side chat" onClick={closeSideChat}>
-          <X size={17} />
+          <XIcon size={17} />
         </IconButton>
       </header>
       <div className="side-chat-body">{children}</div>
@@ -111,7 +111,7 @@ export function SideChatPill({ parentThreadId }: { parentThreadId: string }) {
   return (
     <div className="side-chat-pill-row">
       <button type="button" className="side-chat-pill" onClick={() => openSideChat(parentThreadId, signal.thread.id)}>
-        <MessageCircle size={13} aria-hidden="true" />
+        <MessageCircleIcon size={13} aria-hidden="true" />
         <span className="truncate">{signal.thread.title}</span>
         <span className="side-chat-pill-state">{signal.text}</span>
       </button>
@@ -134,7 +134,7 @@ export function SideChatList({ parentThreadId }: { parentThreadId: string }) {
             className="side-chat-row"
             onClick={() => openSideChat(parentThreadId, chat.id)}
           >
-            <MessageCircle size={14} aria-hidden="true" />
+            <MessageCircleIcon size={14} aria-hidden="true" />
             <span className="truncate">{chat.title}</span>
             {sideChatSignal(chat) && <span className="side-chat-pill-state">{sideChatSignal(chat)}</span>}
           </button>

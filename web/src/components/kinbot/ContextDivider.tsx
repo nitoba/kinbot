@@ -1,7 +1,7 @@
 // What summarizing leaves in the chat (#65): "Summarized here · 168k → 12k" on a line, with "See summary" when T3 kept
 // the summary's text, and the two rows that link chats ("Continued from …" at the top of the new chat, "Continued in …"
 // under the last message of the old one). All history stays above the divider; the divider folds open when it arrives.
-import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, SparklesIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { loadChatLinks, useChatLinks } from "../../lib/kinbot/chatLinks";
 import { tokensLabel } from "../../lib/kinbot/contextUsage";
@@ -28,7 +28,7 @@ export function ContextDivider({
     <div className="kin-ctx-divider" role="separator" aria-label={`Summarized here${counts}`}>
       <div className="kin-ctx-divider-line">
         <span className="kin-ctx-divider-pill">
-          <Sparkles size={12} aria-hidden="true" />
+          <SparklesIcon size={12} aria-hidden="true" />
           <span>Summarized here{counts}</span>
           {summary && (
             <button
@@ -60,7 +60,7 @@ export function ContinuedFromRow({ bot, threadId, title }: { bot: Bot; threadId:
   const live = useApp((state) => state.threads[threadId]?.title);
   return (
     <p className="kin-ctx-link-row">
-      <ArrowLeft size={14} aria-hidden="true" />
+      <ArrowLeftIcon size={14} aria-hidden="true" />
       <span>Continued from</span>
       <ChatLink bot={bot} threadId={threadId} title={live || title} />
       <span className="kin-ctx-link-note">· {bot.name} got a short summary</span>
@@ -78,7 +78,7 @@ export function ContinuedInRow({ bot, threadId }: { bot: Bot; threadId: string }
   if (!to) return null;
   return (
     <p className="kin-ctx-link-row">
-      <ArrowRight size={14} aria-hidden="true" />
+      <ArrowRightIcon size={14} aria-hidden="true" />
       <span>Continued in</span>
       <ChatLink bot={bot} threadId={to} title={title || "the new chat"} />
     </p>

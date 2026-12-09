@@ -1,7 +1,7 @@
 // The line under a bot's answer when a turn saved or wants to save a memory (issue #66, board `17 · Memory · In the chat`):
 // "Remembered 1 thing · See" and, amber, "Wants to keep 1 thing from a web page · Review". Under the answer, never inside it. The
 // first can be turned off in Memory settings; the second always shows, because something waits for you.
-import { ChevronRight, Globe, Brain } from "lucide-react";
+import { BrainIcon, ChevronRightIcon, GlobeIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { outsideWords, type MemoryTurnSummary, type OutsideKind } from "../../../../shared/memory-review.mts";
 import { memoryReviewApi, onMemoryEvent } from "../../lib/kinbot/memoryReview";
@@ -58,9 +58,9 @@ export function MemoryChips({ bot, threadId, runId }: { bot: Bot; threadId: stri
           onClick={() => openMemory(bot.slug)}
           className="kin-mr-chip inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-[12.5px] text-muted hover:bg-hover"
         >
-          <Brain size={13} aria-hidden="true" className="kin-mr-brain text-success-text" />
+          <BrainIcon size={13} aria-hidden="true" className="kin-mr-brain text-success-text" />
           Remembered {things(saved.length)} <span className="font-medium text-success-text">See</span>
-          <ChevronRight size={12} aria-hidden="true" />
+          <ChevronRightIcon size={12} aria-hidden="true" />
         </button>
       )}
       {turn.pending.length > 0 && (
@@ -69,10 +69,10 @@ export function MemoryChips({ bot, threadId, runId }: { bot: Bot; threadId: stri
           onClick={() => openMemory(bot.slug)}
           className="kin-mr-chip inline-flex min-h-8 items-center gap-1.5 rounded-full border border-warn bg-warn-bg px-3 text-[12.5px] text-warn-text"
         >
-          <Globe size={13} aria-hidden="true" />
+          <GlobeIcon size={13} aria-hidden="true" />
           Wants to keep {things(turn.pending.length)} from {fromWords(turn.pending)}{" "}
           <span className="font-semibold">Review</span>
-          <ChevronRight size={12} aria-hidden="true" />
+          <ChevronRightIcon size={12} aria-hidden="true" />
         </button>
       )}
     </div>

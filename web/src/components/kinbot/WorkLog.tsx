@@ -3,7 +3,7 @@
 // before the answer. Chat.tsx wraps its transcript in WorkLogProvider once, with the items and runs it already holds, so
 // no message subscribes to the thread on its own. The data is lib/kinbot/workLog.ts's; this draws it.
 import { clsx } from "clsx";
-import { ChevronRight, CircleCheck } from "lucide-react";
+import { ChevronRightIcon, CircleCheckIcon } from "../../icons";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -288,9 +288,9 @@ function RunHead({
             onClick={() => setOpen((value) => !value)}
             className="kin-steps-fold flex min-h-11 w-full items-center gap-2 rounded-xl bg-fill-1 px-3 text-left text-[13px] text-muted hover:bg-hover"
           >
-            <CircleCheck size={15} aria-hidden="true" className="shrink-0 text-success-text" />
+            <CircleCheckIcon size={15} aria-hidden="true" className="shrink-0 text-success-text" />
             <span className="tabular min-w-0 flex-1 truncate">{stepsSummary(steps, runElapsed(run, now))}</span>
-            <ChevronRight size={15} aria-hidden="true" className="kin-steps-caret shrink-0" />
+            <ChevronRightIcon size={15} aria-hidden="true" className="kin-steps-caret shrink-0" />
           </button>
           {drawer.mounted && (
             <div

@@ -10,7 +10,7 @@ import {
   type Ref,
 } from "react";
 import clsx from "clsx";
-import { Monitor } from "lucide-react";
+import { MonitorIcon } from "../icons";
 import { Spinner } from "./ui";
 import { openDialog, useApp } from "../store";
 import { browserStreamUrl, watchBrowser, type BrowserState } from "../lib/previewApi";
@@ -727,7 +727,7 @@ export function DesktopCard({ bot }: { bot: Bot }) {
       aria-label={`Open ${bot.name}’s remote desktop`}
     >
       <div>
-        <Monitor size={22} className="mx-auto mb-2 opacity-60" />
+        <MonitorIcon size={22} className="mx-auto mb-2 opacity-60" />
         Remote desktop
       </div>
     </button>
@@ -761,7 +761,7 @@ function BrowserThumbnail({ bot }: { bot: Bot }) {
       ) : (
         <div className="grid aspect-[16/10] place-items-center p-4 text-center text-[13px] text-muted">
           <div>
-            <Monitor size={22} className="mx-auto mb-2 opacity-60" />
+            <MonitorIcon size={22} className="mx-auto mb-2 opacity-60" />
             {state.kind === "loading"
               ? "Checking browser…"
               : state.kind === "error"

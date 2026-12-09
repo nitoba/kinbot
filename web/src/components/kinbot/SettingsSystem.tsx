@@ -1,6 +1,6 @@
 // The "System" sections of the Settings page: Usage stats and Beta (Updates has its own file, SettingsUpdates). Usage
 // stats (board "07 · Settings · Usage stats") is the switch, the exact JSON of the next ping, and the install it belongs to.
-import { ExternalLink } from "lucide-react";
+import { ExternalLinkIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { api, type TelemetryStatus } from "../../lib/api";
 import type { Settings } from "../../lib/types";
@@ -41,7 +41,7 @@ function PingPreview() {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-[12.5px] text-text-subtle hover:text-fg"
             >
-              PRIVACY.md <ExternalLink size={12} aria-hidden="true" />
+              PRIVACY.md <ExternalLinkIcon size={12} aria-hidden="true" />
             </a>
           </div>
           {state.kind === "loading" && (

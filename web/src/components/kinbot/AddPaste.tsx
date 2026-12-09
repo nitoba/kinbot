@@ -3,7 +3,7 @@
 // understood, what it left out and why, and what is still missing (a README's "YOUR_API_KEY_HERE" is a blank to fill, never a value).
 // A key that was pasted goes to T3's secret store with the server: pasting it is the person saying so.
 import { clsx } from "clsx";
-import { Check, KeyRound } from "lucide-react";
+import { CheckIcon, KeyRoundIcon } from "../../icons";
 import { useMemo, useState } from "react";
 import {
   freeName,
@@ -107,7 +107,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
               >
                 <div className="flex items-center gap-2.5">
                   <span aria-hidden="true" className="text-success-text">
-                    <Check size={15} strokeWidth={2.6} />
+                    <CheckIcon size={15} />
                   </span>
                   <input
                     aria-label={`Name for ${server.original}`}
@@ -159,7 +159,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                         )}
                         {variable.secret && !variable.missing && (
                           <span className="ml-auto inline-flex items-center gap-1 text-text-subtle">
-                            <KeyRound size={11} aria-hidden="true" /> goes to T3's secret store
+                            <KeyRoundIcon size={11} aria-hidden="true" /> goes to T3's secret store
                           </span>
                         )}
                         {variable.reference && (

@@ -5,21 +5,21 @@
 // opens itself. Consecutive calls of one kind are one row that holds them. The data is lib/kinbot/workLog.ts's.
 import { clsx } from "clsx";
 import {
-  AppWindow,
-  Check,
-  ChevronRight,
-  Database,
-  FilePen,
-  FileText,
-  GitBranch,
-  Globe,
-  Hand,
-  Search,
-  Square,
-  Terminal,
-  Wrench,
-  X,
-} from "lucide-react";
+  CheckIcon,
+  ChevronRightIcon,
+  DatabaseIcon,
+  FileTextIcon,
+  GitBranchIcon,
+  GlobeIcon,
+  HandIcon,
+  PanelsTopLeftIcon,
+  SearchIcon,
+  SquareIcon,
+  SquarePenIcon,
+  TerminalIcon,
+  WrenchIcon,
+  XIcon,
+} from "../../icons";
 import { createContext, createElement, useContext, useId, useState, type CSSProperties, type ReactNode } from "react";
 import { usePhone } from "../../lib/kinbot/usePhone";
 import { usePresence } from "../../lib/kinbot/presence";
@@ -32,23 +32,30 @@ import { CallBody, hasBody } from "./ToolBodies";
 import { ShimmerText } from "./Shimmer";
 import { MaskedText } from "./SecretMark";
 
-const ICON: Record<StepKind, typeof Terminal> = {
-  command: Terminal,
-  edit: FilePen,
-  read: FileText,
-  search: Search,
-  web: Globe,
-  fetch: Globe,
-  tool: Wrench,
-  app: AppWindow,
-  agent: GitBranch,
+const ICON: Record<StepKind, typeof TerminalIcon> = {
+  command: TerminalIcon,
+  edit: SquarePenIcon,
+  read: FileTextIcon,
+  search: SearchIcon,
+  web: GlobeIcon,
+  fetch: GlobeIcon,
+  tool: WrenchIcon,
+  app: PanelsTopLeftIcon,
+  agent: GitBranchIcon,
 };
 
 /** The ids of the approval cards on screen, from the conversation (WorkLogProvider): a call waiting on one of them stays closed. */
 export const ApprovalCards = createContext<ReadonlySet<string>>(new Set());
 
 const DATABASE = /postgres|mysql|sqlite|sql|database|\bdb\b|mongo|redis/i;
-const MARKS = { failed: X, waiting: Hand, stopped: Square, check: Check, database: Database, ...ICON };
+const MARKS = {
+  failed: XIcon,
+  waiting: HandIcon,
+  stopped: SquareIcon,
+  check: CheckIcon,
+  database: DatabaseIcon,
+  ...ICON,
+};
 
 /** Which icon a call wears: the state's when it failed, waits or was stopped, else its kind's (a database's for a database tool). */
 function iconKey(step: WorkStep, state: StepState, nested: boolean): keyof typeof MARKS {
@@ -59,7 +66,7 @@ function iconKey(step: WorkStep, state: StepState, nested: boolean): keyof typeo
 
 /** The node: the call's kind in a small circle; a call that failed, waits or was stopped shows that instead. */
 function Node({ step, state, nested }: { step: WorkStep; state: StepState; nested: boolean }) {
-  const icon = createElement(MARKS[iconKey(step, state, nested)], { size: 11, strokeWidth: 2, "aria-hidden": true });
+  const icon = createElement(MARKS[iconKey(step, state, nested)], { size: 13, "aria-hidden": true });
   return (
     <span className="kin-step-node relative z-[1] grid size-5 shrink-0 place-items-center rounded-full bg-fill-1 text-muted">
       {icon}
@@ -171,7 +178,7 @@ function Row({ state, expandable, open, onToggle, controls, children }: RowProps
       className={className}
     >
       {children}
-      <ChevronRight size={14} aria-hidden="true" className="kin-call-caret" />
+      <ChevronRightIcon size={14} aria-hidden="true" className="kin-call-caret" />
     </button>
   );
 }

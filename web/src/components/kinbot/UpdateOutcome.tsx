@@ -1,14 +1,14 @@
 // Settings → Updates keeps saying what happened to the last update when it didn't stay, until the next one changes
 // it: "Update undone: <why>. Kinbot is on v…" (rolled back), "v… is waiting" (held back until T3 Code changes or answers) or
 // "v… wasn't installed" (stopped for good: download, backup, interrupted). The toast says it once; this is where the person finds it again.
-import { Clock, TriangleAlert, Undo2 } from "lucide-react";
+import { ClockIcon, TriangleAlertIcon, Undo2Icon } from "../../icons";
 import type { LastUpdate } from "../../lib/api";
 import { updateOutcome } from "../../lib/kinbot/updateOutcome";
 
 export function UpdateOutcome({ last, running }: { last: LastUpdate | null | undefined; running: string }) {
   const outcome = updateOutcome(last, running);
   if (!outcome) return null;
-  const Icon = outcome.kind === "undone" ? Undo2 : outcome.kind === "failed" ? TriangleAlert : Clock;
+  const Icon = outcome.kind === "undone" ? Undo2Icon : outcome.kind === "failed" ? TriangleAlertIcon : ClockIcon;
   return (
     <div
       role="status"

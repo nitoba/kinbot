@@ -3,16 +3,16 @@
 // its CSS was removed. Errors say what is wrong in plain words and offer another file. A theme with the id of one of yours
 // asks: Replace, or Keep both. The file never runs code: it is read as text through the shared validator.
 import {
-  AlertTriangle,
-  ClipboardPaste,
-  Code2,
-  FileSearch,
-  FolderOpen,
-  Palette,
-  ShieldCheck,
-  Upload,
-  Wand2,
-} from "lucide-react";
+  ClipboardIcon,
+  CodeIcon,
+  FileTextIcon,
+  FolderOpenIcon,
+  PaletteIcon,
+  ShieldCheckIcon,
+  TriangleAlertIcon,
+  UploadIcon,
+  WandSparklesIcon,
+} from "../../icons";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
   MAX_FILE_BYTES,
@@ -44,20 +44,20 @@ const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
 function summary(report: ImportReport) {
   const faces = report.faces.length === 2 ? "dark and light" : (report.faces[0] ?? "dark");
   const lines: { icon: React.ReactNode; text: string; tone?: "warn" }[] = [
-    { icon: <Palette size={13} />, text: `${report.mapped + report.kept} colours, ${faces}` },
+    { icon: <PaletteIcon size={13} />, text: `${report.mapped + report.kept} colours, ${faces}` },
   ];
   if (report.fixed.length)
     lines.push({
-      icon: <Wand2 size={13} />,
+      icon: <WandSparklesIcon size={13} />,
       text: `${report.fixed.length} made readable: ${report.fixed.join(", ")}`,
       tone: "warn",
     });
   if (report.cssKept || report.cssRemoved.length)
     lines.push({
-      icon: <Code2 size={13} />,
+      icon: <CodeIcon size={13} />,
       text: `${report.cssKept ? "CSS kept" : "CSS not kept"}${report.cssRemoved.length ? `, with ${report.cssRemoved.length} ${report.cssRemoved.length === 1 ? "part" : "parts"} removed (${report.cssRemoved.join(", ")})` : ""}`,
     });
-  lines.push({ icon: <ShieldCheck size={13} />, text: "Nothing that loads from the internet" });
+  lines.push({ icon: <ShieldCheckIcon size={13} />, text: "Nothing that loads from the internet" });
   return lines;
 }
 
@@ -129,7 +129,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
 
   const another = (
     <button type="button" className="kin-gbtn" onClick={() => input.current?.click()}>
-      <FolderOpen size={14} aria-hidden="true" /> {step.kind === "error" ? "Choose another file" : "Choose file"}
+      <FolderOpenIcon size={14} aria-hidden="true" /> {step.kind === "error" ? "Choose another file" : "Choose file"}
     </button>
   );
   const zoneState = dragging ? "drag" : step.kind === "reading" ? "reading" : "empty";
@@ -154,11 +154,11 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
               {zoneState === "reading" && <i className="kin-drop-fill" aria-hidden="true" />}
               <span className="kin-drop-icon" aria-hidden="true">
                 {zoneState === "drag" ? (
-                  <Upload size={18} />
+                  <UploadIcon size={18} />
                 ) : zoneState === "reading" ? (
-                  <FileSearch size={18} />
+                  <FileTextIcon size={18} />
                 ) : (
-                  <Upload size={18} />
+                  <UploadIcon size={18} />
                 )}
               </span>
               <b>
@@ -179,7 +179,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
             <div className="kin-import-actions">
               {another}
               <button type="button" className="kin-gbtn" onClick={() => setStep({ kind: "paste" })}>
-                <ClipboardPaste size={14} aria-hidden="true" /> Paste JSON
+                <ClipboardIcon size={14} aria-hidden="true" /> Paste JSON
               </button>
               <span className="flex-1" />
               <button type="button" className="kin-gbtn" onClick={onClose}>
@@ -219,7 +219,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
           <>
             <div className="kin-import-errors">
               <div className="kin-err" role="alert">
-                <AlertTriangle size={15} aria-hidden="true" />
+                <TriangleAlertIcon size={15} aria-hidden="true" />
                 <span>
                   <b>{step.error.title}</b>
                   <span>{step.error.detail}</span>
@@ -229,7 +229,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
             <div className="kin-import-actions">
               {another}
               <button type="button" className="kin-gbtn" onClick={() => setStep({ kind: "paste" })}>
-                <ClipboardPaste size={14} aria-hidden="true" /> Paste JSON
+                <ClipboardIcon size={14} aria-hidden="true" /> Paste JSON
               </button>
               <span className="flex-1" />
               <button type="button" className="kin-gbtn" onClick={onClose}>

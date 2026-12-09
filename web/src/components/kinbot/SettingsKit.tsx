@@ -2,7 +2,7 @@
 // control, an icon tile, a status pill, a list row, and the skeleton a section shows while it waits for the gateway.
 // `SettingRows.tsx` has the rows that read their words from `lib/kinbot/settingsModel.ts`; these are the layouts around them.
 import { clsx } from "clsx";
-import { MoreHorizontal } from "lucide-react";
+import { EllipsisIcon } from "../../icons";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popup } from "./Popup";
 import { Skeleton } from "./Shimmer";
@@ -356,7 +356,7 @@ export function MoreMenu({
         onClick={() => setOpen((value) => !value)}
         className="grid size-8 shrink-0 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-50"
       >
-        <MoreHorizontal size={16} aria-hidden="true" />
+        <EllipsisIcon size={16} aria-hidden="true" />
       </button>
       {open && <MenuPopup anchor={anchor} label={label} items={items} onClose={() => setOpen(false)} />}
     </>

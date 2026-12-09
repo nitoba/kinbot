@@ -1,7 +1,7 @@
 // One chat of the All chats list: the bot's face (a checkbox while selecting), the title, the bot's name and the
 // last words, what the chat is doing, and when. A search shows the lines it found under the title.
 import { clsx } from "clsx";
-import { Archive, Check, CircleHelp, Hand, MessageSquare, TriangleAlert } from "lucide-react";
+import { ArchiveIcon, CheckIcon, CircleHelpIcon, HandIcon, MessageSquareIcon, TriangleAlertIcon } from "../../icons";
 import type { CSSProperties, ReactNode } from "react";
 import { rowTime, type AllChatRow, type ChatState } from "../../lib/kinbot/allChats";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -19,10 +19,10 @@ const PILL: Record<ChatState | "archived", { label: string; className: string; i
     className: "bg-success-bg text-success-text",
     icon: <span className="kin-live-dot size-1.5 rounded-full bg-current" />,
   },
-  approval: { label: "Approval", className: "bg-warn-bg text-warn-text", icon: <Hand size={12} /> },
-  question: { label: "Question", className: "bg-warn-bg text-warn-text", icon: <CircleHelp size={12} /> },
-  failed: { label: "Failed", className: "bg-danger-bg text-danger-text", icon: <TriangleAlert size={12} /> },
-  archived: { label: "Archived", className: "bg-fill-1 text-muted", icon: <Archive size={12} /> },
+  approval: { label: "Approval", className: "bg-warn-bg text-warn-text", icon: <HandIcon size={12} /> },
+  question: { label: "Question", className: "bg-warn-bg text-warn-text", icon: <CircleHelpIcon size={12} /> },
+  failed: { label: "Failed", className: "bg-danger-bg text-danger-text", icon: <TriangleAlertIcon size={12} /> },
+  archived: { label: "Archived", className: "bg-fill-1 text-muted", icon: <ArchiveIcon size={12} /> },
 };
 
 const matches = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
@@ -114,7 +114,7 @@ export function AllChatRowItem(props: RowProps) {
           checked ? "border-focus bg-focus text-white" : "border-line-strong",
         )}
       >
-        {checked && <Check size={11} strokeWidth={3} aria-hidden="true" />}
+        {checked && <CheckIcon size={11} aria-hidden="true" />}
       </span>
     </button>
   );
@@ -276,7 +276,7 @@ export function FoundLines({ query, snippets }: { query: string; snippets: reado
     <ul className="mb-1 flex flex-col gap-1 pl-[46px] pr-3 text-[12.5px] leading-5 text-muted max-md:pl-[54px]">
       {snippets.slice(0, 2).map((snippet, index) => (
         <li key={index} className="flex items-start gap-2">
-          <MessageSquare size={12} aria-hidden="true" className="mt-[5px] shrink-0 text-text-subtle" />
+          <MessageSquareIcon size={12} aria-hidden="true" className="mt-[5px] shrink-0 text-text-subtle" />
           <span className="line-clamp-2 min-w-0">
             <Highlight text={excerpt(snippet, query)} query={query} />
           </span>

@@ -2,7 +2,7 @@
 // empties over that time and pauses while the pointer or the keyboard is on it. Undo forgets the memory and the toast becomes "Forgotten ·
 // Redo". If it can't be forgotten the toast says so, and offers to try again. It shows for what the bot you are looking at saves.
 import { clsx } from "clsx";
-import { Brain, Redo2, RotateCcw, Undo2 } from "lucide-react";
+import { BrainIcon, Redo2Icon, RotateCcwIcon, Undo2Icon } from "../../icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MEMORY_UNDO_MS } from "../../../../shared/memory-review.mts";
 import {
@@ -144,11 +144,11 @@ export function MemoryToaster() {
           )}
         >
           {failed ? (
-            <RotateCcw size={15} aria-hidden="true" />
+            <RotateCcwIcon size={15} aria-hidden="true" />
           ) : undone ? (
-            <Undo2 size={15} aria-hidden="true" />
+            <Undo2Icon size={15} aria-hidden="true" />
           ) : (
-            <Brain size={15} aria-hidden="true" />
+            <BrainIcon size={15} aria-hidden="true" />
           )}
         </span>
         <div className="min-w-0 flex-1">
@@ -166,7 +166,7 @@ export function MemoryToaster() {
             onClick={() => void undo()}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            <RotateCcw size={13} aria-hidden="true" /> Try again
+            <RotateCcwIcon size={13} aria-hidden="true" /> Try again
           </button>
         ) : undone ? (
           <button
@@ -175,7 +175,7 @@ export function MemoryToaster() {
             onClick={() => void redo()}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            <Redo2 size={13} aria-hidden="true" /> Redo
+            <Redo2Icon size={13} aria-hidden="true" /> Redo
           </button>
         ) : (
           <button
@@ -184,7 +184,7 @@ export function MemoryToaster() {
             onClick={() => void undo()}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            <Undo2 size={13} aria-hidden="true" /> Undo{" "}
+            <Undo2Icon size={13} aria-hidden="true" /> Undo{" "}
             <kbd className="text-[11px] text-text-subtle max-[640px]:hidden">⌘Z</kbd>
           </button>
         )}

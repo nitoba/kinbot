@@ -2,7 +2,7 @@
 // is kept, a name to type before the red button works, and "Archive instead" (hide the bot, keep everything) beside it.
 // An adopted bot is never deleted: it goes back to being a plain project (ReleaseBotDialog, unchanged).
 import { useState, type FormEvent } from "react";
-import { Trash2 } from "lucide-react";
+import { TrashIcon } from "../../icons";
 import { Avatar } from "../Avatar";
 import { ReleaseBotDialog } from "../NewBotDialog";
 import { Modal, Pill, Spinner } from "../ui";
@@ -84,7 +84,7 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
               aria-hidden="true"
               className="absolute -right-1 -bottom-1 grid size-6 place-items-center rounded-full border-[3px] border-[var(--surface-raised)] bg-danger text-white"
             >
-              <Trash2 size={12} />
+              <TrashIcon size={12} />
             </span>
           </span>
           <h2 className="kin-modal-title">Delete {bot.name}?</h2>
@@ -121,7 +121,7 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
             Archive instead
           </Pill>
           <Pill variant="danger" type="submit" disabled={!ready || busy}>
-            {busy ? <Spinner /> : <Trash2 size={14} aria-hidden="true" />} Delete
+            {busy ? <Spinner /> : <TrashIcon size={14} aria-hidden="true" />} Delete
           </Pill>
         </ModalFooter>
       </form>

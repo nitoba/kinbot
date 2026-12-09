@@ -1,7 +1,19 @@
 // (#67) Details › Access (boards "24 · Access · Details panel", "State sheet" and the 24 row of the motion storyboard). What the bot
 // can reach, read from the gateway (which reads `isolationPlan`): isolation on or off, the folders it reads and writes, what is hidden,
 // the network, apps and secrets, and the level with its Always and Never rules. A bot on another computer shows only where to look.
-import { Ban, Check, Eye, FolderOpen, Gauge, Globe, KeyRound, Mail, Blocks, Server, Folder } from "lucide-react";
+import {
+  BanIcon,
+  BlocksIcon,
+  CheckIcon,
+  EyeIcon,
+  FolderIcon,
+  FolderOpenIcon,
+  GaugeIcon,
+  GlobeIcon,
+  KeyRoundIcon,
+  MailIcon,
+  ServerIcon,
+} from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import {
   ACCESS_LABEL,
@@ -128,7 +140,13 @@ function AccessBody({ bot }: { bot: Bot }) {
         {view.folders.map((folder) => (
           <AccessRow
             key={folder.path}
-            icon={folder.kind === "bot" || folder.kind === "project" ? <FolderOpen size={15} /> : <Folder size={15} />}
+            icon={
+              folder.kind === "bot" || folder.kind === "project" ? (
+                <FolderOpenIcon size={15} />
+              ) : (
+                <FolderIcon size={15} />
+              )
+            }
             mono
             fresh={fresh[folder.path] !== undefined}
             title={folder.path}
@@ -138,12 +156,12 @@ function AccessBody({ bot }: { bot: Bot }) {
           </AccessRow>
         ))}
         {view.reach === "as-you" && (
-          <AccessRow icon={<Folder size={15} />} tag="read & write">
+          <AccessRow icon={<FolderIcon size={15} />} tag="read & write">
             Everything you can open
           </AccessRow>
         )}
         {view.reach === "own-folders" && (
-          <AccessRow icon={<Eye size={15} />} tag="read only">
+          <AccessRow icon={<EyeIcon size={15} />} tag="read only">
             {`Reads: the rest of your files, except what's ${pending ? "to be " : ""}hidden`}
           </AccessRow>
         )}
@@ -151,27 +169,27 @@ function AccessBody({ bot }: { bot: Bot }) {
         <HiddenRows view={view} pending={pending} />
       </AccessSection>
       <AccessSection title="Network" index={2}>
-        <AccessRow icon={<Globe size={15} />} tag="on">
+        <AccessRow icon={<GlobeIcon size={15} />} tag="on">
           Any website
         </AccessRow>
       </AccessSection>
       <AccessSection title="Apps and secrets" index={3}>
         {view.executor && executorUrl && (
-          <AccessRow icon={<Blocks size={15} />} tag="app">
+          <AccessRow icon={<BlocksIcon size={15} />} tag="app">
             Connected apps · through Kinbot
           </AccessRow>
         )}
         {servers.map((name) => (
           <AccessRow
             key={name}
-            icon={name.toLowerCase().includes("mail") ? <Mail size={15} /> : <Server size={15} />}
+            icon={name.toLowerCase().includes("mail") ? <MailIcon size={15} /> : <ServerIcon size={15} />}
             tag="app"
             title={`MCP server ${name}`}
           >
             {name} · MCP server
           </AccessRow>
         ))}
-        <AccessRow icon={<KeyRound size={15} />} tag="vault">
+        <AccessRow icon={<KeyRoundIcon size={15} />} tag="vault">
           {view.vault.logins
             ? `Vault · ${view.vault.logins} login${view.vault.logins === 1 ? "" : "s"} it can fill`
             : "Vault · nothing saved yet"}
@@ -180,7 +198,7 @@ function AccessBody({ bot }: { bot: Bot }) {
       </AccessSection>
       <AccessSection title="What it does on its own" index={4}>
         <AccessRow
-          icon={<Gauge size={15} />}
+          icon={<GaugeIcon size={15} />}
           tag="level"
           onClick={() => useApp.setState({ detailsTab: "details" })}
           title="Change the level in Details"
@@ -188,12 +206,12 @@ function AccessBody({ bot }: { bot: Bot }) {
           {ACCESS_LABEL[level]}: {LEVEL_SHORT[level]}
         </AccessRow>
         {never.map((rule) => (
-          <AccessRow key={rule.id} icon={<Ban size={15} />} tone="never">
+          <AccessRow key={rule.id} icon={<BanIcon size={15} />} tone="never">
             Never: {shortScope(rule.scope)}
           </AccessRow>
         ))}
         {allow.map((rule) => (
-          <AccessRow key={rule.id} icon={<Check size={15} />} tone="always">
+          <AccessRow key={rule.id} icon={<CheckIcon size={15} />} tone="always">
             Always: {shortScope(rule.scope)}
           </AccessRow>
         ))}

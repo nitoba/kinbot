@@ -4,7 +4,7 @@
 // state (InstructionsTab owns the draft, revisions and conflicts); the two memory files are loaded and saved here the
 // way the Memory tab does, with the same revision guard.
 import { clsx } from "clsx";
-import { ShieldCheck, TriangleAlert } from "lucide-react";
+import { ShieldCheckIcon, TriangleAlertIcon } from "../../icons";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import {
   KNOWLEDGE_TABS,
@@ -452,7 +452,7 @@ export function KnowledgeDialog({
         empty="Nothing yet. The preview appears as you write."
         hint={
           <>
-            <ShieldCheck size={12} aria-hidden="true" /> No passwords, keys or tokens here; use the Vault.
+            <ShieldCheckIcon size={12} aria-hidden="true" /> No passwords, keys or tokens here; use the Vault.
           </>
         }
         alerts={
@@ -469,7 +469,7 @@ export function KnowledgeDialog({
             )}
             {overWarn && !tooLong && (
               <p className="instructions-editor-alert text-warn-text">
-                <TriangleAlert size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
+                <TriangleAlertIcon size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
                 Some models may cut a file this long. Consider tightening it.
               </p>
             )}

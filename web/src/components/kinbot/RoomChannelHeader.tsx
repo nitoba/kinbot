@@ -2,7 +2,7 @@
 // search button on the right, instead of a centred pill ("infra · Panel · 3 Bots"). The faces open the member list
 // (Kinbot's `RoomMembers`, still the way to a member's thread); the panel toggle is for screens too narrow for the
 // room panel beside the channel. The mode (Panel or Roundtable) is in the faces' tooltip.
-import { ChevronLeft, Hash, Search } from "lucide-react";
+import { ChevronLeftIcon, HashIcon, SearchIcon } from "../../icons";
 import { botTextColor } from "../../lib/character";
 import type { RoomView } from "../../lib/rooms";
 import { openDialog } from "../../store";
@@ -37,11 +37,11 @@ export function RoomChannelHeader({
     >
       {onBack && (
         <IconButton onClick={onBack} className="chat-back pointer-events-auto -ml-2" aria-label="Back">
-          <ChevronLeft size={24} />
+          <ChevronLeftIcon size={24} />
         </IconButton>
       )}
       <h1 className="pointer-events-auto flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5">
-        <Hash size={15} aria-hidden="true" className="shrink-0 self-center text-muted" />
+        <HashIcon size={15} aria-hidden="true" className="shrink-0 self-center text-muted" />
         <span className="truncate font-display font-semibold">{room.name}</span>
         <span className="shrink-0 text-[13px] text-muted">· channel</span>
         {note && <span className="shrink-0 text-[12px] text-text-subtle">· {note}</span>}
@@ -83,7 +83,7 @@ export function RoomChannelHeader({
           onClick={() => openDialog("search")}
           className="grid size-8 place-items-center rounded-full border border-line bg-chat/80 text-muted backdrop-blur hover:bg-hover hover:text-fg"
         >
-          <Search size={15} aria-hidden="true" />
+          <SearchIcon size={15} aria-hidden="true" />
         </button>
       </div>
     </header>

@@ -3,18 +3,18 @@
 // by the same T3 search ⌘K uses (lib/kinbot/chatSearch). Rows are the bot chat list's chats and its actions, nothing more.
 import { clsx } from "clsx";
 import {
-  Archive,
-  ArchiveRestore,
-  ArrowLeft,
-  ExternalLink,
-  MessagesSquare,
-  Pencil,
-  Pin,
-  PinOff,
-  Search,
-  Trash2,
-  X,
-} from "lucide-react";
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  ArrowLeftIcon,
+  ExternalLinkIcon,
+  MessagesSquareIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  SearchIcon,
+  TrashIcon,
+  XIcon,
+} from "../../icons";
 import { useEffect, useMemo, useRef, useState, type Ref } from "react";
 import {
   applyFilters,
@@ -248,16 +248,23 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   });
 
   const rowMenu = (row: AllChatRow): MenuItem[] => {
-    const items: MenuItem[] = [{ label: "Open chat", icon: <ExternalLink size={14} />, onSelect: () => openRow(row) }];
+    const items: MenuItem[] = [
+      { label: "Open chat", icon: <ExternalLinkIcon size={14} />, onSelect: () => openRow(row) },
+    ];
     if (row.main) return items;
     if (row.archived)
       return [
         ...items,
-        { label: "Reopen", icon: <ArchiveRestore size={14} />, disabled: offline, onSelect: () => void reopen([row]) },
+        {
+          label: "Reopen",
+          icon: <ArchiveRestoreIcon size={14} />,
+          disabled: offline,
+          onSelect: () => void reopen([row]),
+        },
         "divider",
         {
           label: "Delete…",
-          icon: <Trash2 size={14} />,
+          icon: <TrashIcon size={14} />,
           danger: true,
           disabled: offline,
           onSelect: () => setDeleting([row]),
@@ -265,15 +272,15 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       ];
     return [
       ...items,
-      { label: "Rename", icon: <Pencil size={14} />, disabled: offline, onSelect: () => setRenaming(row.threadId) },
+      { label: "Rename", icon: <PencilIcon size={14} />, disabled: offline, onSelect: () => setRenaming(row.threadId) },
       {
         label: row.pinned ? "Unpin" : "Pin to top",
-        icon: row.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+        icon: row.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
         disabled: offline,
         onSelect: () => void pin([row], !row.pinned),
       },
       "divider",
-      { label: "Archive", icon: <Archive size={14} />, disabled: offline, onSelect: () => void archive([row]) },
+      { label: "Archive", icon: <ArchiveIcon size={14} />, disabled: offline, onSelect: () => void archive([row]) },
     ];
   };
 
@@ -285,14 +292,14 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         {
           id: "reopen",
           label: "Reopen",
-          icon: <ArchiveRestore size={14} aria-hidden="true" />,
+          icon: <ArchiveRestoreIcon size={14} aria-hidden="true" />,
           disabled: offline,
           run: () => void reopen([row]),
         },
         {
           id: "delete",
           label: "Delete…",
-          icon: <Trash2 size={14} aria-hidden="true" />,
+          icon: <TrashIcon size={14} aria-hidden="true" />,
           danger: true,
           disabled: offline,
           run: () => setDeleting([row]),
@@ -302,21 +309,21 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       {
         id: "rename",
         label: "Rename",
-        icon: <Pencil size={14} aria-hidden="true" />,
+        icon: <PencilIcon size={14} aria-hidden="true" />,
         disabled: offline,
         run: () => setRenaming(row.threadId),
       },
       {
         id: "pin",
         label: row.pinned ? "Unpin" : "Pin to top",
-        icon: row.pinned ? <PinOff size={14} aria-hidden="true" /> : <Pin size={14} aria-hidden="true" />,
+        icon: row.pinned ? <PinOffIcon size={14} aria-hidden="true" /> : <PinIcon size={14} aria-hidden="true" />,
         disabled: offline,
         run: () => void pin([row], !row.pinned),
       },
       {
         id: "archive",
         label: "Archive",
-        icon: <Archive size={14} aria-hidden="true" />,
+        icon: <ArchiveIcon size={14} aria-hidden="true" />,
         disabled: offline,
         run: () => void archive([row]),
       },
@@ -350,11 +357,11 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             onClick={onBack}
             className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         ) : (
           <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted">
-            <MessagesSquare size={18} aria-hidden="true" />
+            <MessagesSquareIcon size={18} aria-hidden="true" />
           </span>
         )}
         <div className="min-w-0 flex-1">
@@ -626,7 +633,7 @@ function SearchBox({
         narrow ? "h-11 w-full" : "h-9 w-[380px] max-w-[40vw]",
       )}
     >
-      <Search size={14} aria-hidden="true" className="shrink-0 text-muted" />
+      <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-muted" />
       <input
         ref={ref}
         type="text"
@@ -653,7 +660,7 @@ function SearchBox({
           onClick={() => onChange("")}
           className="grid size-6 place-items-center rounded text-muted hover:bg-hover"
         >
-          <X size={14} aria-hidden="true" />
+          <XIcon size={14} aria-hidden="true" />
         </button>
       ) : (
         !narrow && <kbd className="rounded border border-line px-1.5 font-mono text-[10.5px] text-text-subtle">/</kbd>

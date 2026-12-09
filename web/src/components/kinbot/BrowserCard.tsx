@@ -1,7 +1,7 @@
 // The Browser view in the conversation (#119): one card per run that used T3's browser, at its first call. In the chat it
 // is the live view; when the person moved it (beside, floating, a window) it is a row that says where the picture went, with
 // a way to bring it back; a run that is over is a row too, because only the latest run has a browser still on screen.
-import { Eye, Globe } from "lucide-react";
+import { EyeIcon, GlobeIcon } from "../../icons";
 import { useEffect } from "react";
 import { placeFor } from "../../lib/kinbot/browserPlace";
 import { choosePlace, openSurface, sameTarget, useSurface } from "../../lib/kinbot/browserSurface";
@@ -51,7 +51,7 @@ export function BrowserCard({ bot, threadId, runId }: { bot: Bot; threadId: stri
   if (live && !phone && place !== "chat") {
     return (
       <div className="kin-bv-row" data-place={place}>
-        <Globe size={15} aria-hidden="true" />
+        <GlobeIcon size={15} aria-hidden="true" />
         <span>Using the browser</span>
         <button
           type="button"
@@ -65,7 +65,7 @@ export function BrowserCard({ bot, threadId, runId }: { bot: Bot; threadId: stri
   }
   return (
     <div className="kin-bv-row" data-place="done">
-      <Eye size={15} aria-hidden="true" />
+      <EyeIcon size={15} aria-hidden="true" />
       <span>Used the browser{work.run?.domain ? ` · ${work.run.domain}` : ""}</span>
       <button type="button" onClick={() => openFull(target)}>
         See what it did

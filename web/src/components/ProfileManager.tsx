@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import {
-  Archive,
-  ArrowUpRight,
-  BookOpen,
-  BriefcaseBusiness,
-  Check,
-  Code,
-  Pencil,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Star,
-  Trash2,
-  UserRound,
-} from "lucide-react";
+  ArchiveIcon,
+  ArrowUpRightIcon,
+  BookOpenIcon,
+  BriefcaseBusinessIcon,
+  CheckIcon,
+  CodeIcon,
+  PencilIcon,
+  PlusIcon,
+  RefreshCwIcon,
+  RotateCcwIcon,
+  StarIcon,
+  TrashIcon,
+  UserRoundIcon,
+} from "../icons";
 import {
   api,
   type EditProfilePatch,
@@ -35,7 +35,13 @@ const palette: Record<ProfileColor, string> = {
   rose: "#be185d",
   amber: "#a16207",
 };
-const avatarIcons = { person: UserRound, work: BriefcaseBusiness, book: BookOpen, code: Code, star: Star };
+const avatarIcons = {
+  person: UserRoundIcon,
+  work: BriefcaseBusinessIcon,
+  book: BookOpenIcon,
+  code: CodeIcon,
+  star: StarIcon,
+};
 const avatarChoices: [ProfileAvatar, string][] = [
   ["initials", "Initials"],
   ["person", "Person"],
@@ -238,7 +244,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                   disabled={checking}
                   onClick={() => setCheckCount((count) => count + 1)}
                 >
-                  <RefreshCw size={13} /> {checking ? "Checking…" : "Check connections"}
+                  <RefreshCwIcon size={13} /> {checking ? "Checking…" : "Check connections"}
                 </Pill>
               </div>
             )}
@@ -271,11 +277,11 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                               disabled={busy}
                               onClick={() => void update(() => api.editProfile(profile.id, { archived: false }))}
                             >
-                              <RotateCcw size={13} /> Restore
+                              <RotateCcwIcon size={13} /> Restore
                             </Pill>
                             {pane === "manage" && profile.id !== "personal" && (
                               <Pill variant="danger" disabled={busy} onClick={() => openPane({ delete: profile })}>
-                                <Trash2 size={13} /> Delete
+                                <TrashIcon size={13} /> Delete
                               </Pill>
                             )}
                           </>
@@ -299,7 +305,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 target="_blank"
                                 rel="noopener noreferrer"
                               >
-                                <ArrowUpRight size={13} /> Open T3 Code
+                                <ArrowUpRightIcon size={13} /> Open T3 Code
                               </a>
                             )}
                             {connection?.gateway !== "unavailable" && (
@@ -309,7 +315,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 target="_blank"
                                 rel="noopener"
                               >
-                                <ArrowUpRight size={13} /> New tab
+                                <ArrowUpRightIcon size={13} /> New tab
                               </a>
                             )}
                             {pane === "manage" && profile.id !== "personal" && (
@@ -318,7 +324,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 disabled={busy}
                                 onClick={() => void update(() => api.restartProfile(profile.id))}
                               >
-                                <RefreshCw size={13} /> Restart
+                                <RefreshCwIcon size={13} /> Restart
                               </Pill>
                             )}
                             {pane === "manage" && (
@@ -328,7 +334,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 aria-label={`Edit ${profile.name}`}
                                 onClick={() => openPane({ edit: profile })}
                               >
-                                <Pencil size={14} />
+                                <PencilIcon size={14} />
                               </button>
                             )}
                             {pane === "manage" && profile.id !== "personal" && (
@@ -338,7 +344,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 aria-label={`Archive ${profile.name}`}
                                 onClick={() => openPane({ archive: profile })}
                               >
-                                <Archive size={14} />
+                                <ArchiveIcon size={14} />
                               </button>
                             )}
                             {pane === "manage" &&
@@ -360,7 +366,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                 <Checkbox checked={startup} onChange={(event) => setStartup(event.target.checked)} /> Show on startup
               </label>
               <Pill variant="soft" onClick={() => openPane("add")}>
-                <Plus size={15} /> Add profile
+                <PlusIcon size={15} /> Add profile
               </Pill>
             </div>
           </>
@@ -531,7 +537,7 @@ function ProfileForm({
                 className="grid size-8 cursor-pointer place-items-center rounded-full text-white peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-accent"
                 style={{ backgroundColor: palette[color] }}
               >
-                {form.color === color && <Check size={15} aria-hidden="true" />}
+                {form.color === color && <CheckIcon size={15} aria-hidden="true" />}
               </span>
             </label>
           ))}

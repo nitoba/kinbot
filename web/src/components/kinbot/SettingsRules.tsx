@@ -1,7 +1,7 @@
 // a list of rules as the boards draw it ("07 · Settings · Permissions" and its phone detail): one row per rule with
 // edit and delete, and a last row, "+ Add a rule", that opens the editor in place. Always Ask and Allow without asking are
 // both this. A rule is up to 1000 characters and a list holds twenty; `save` is the caller's and throws when it fails.
-import { Pencil, Plus, Trash2 } from "lucide-react";
+import { PencilIcon, PlusIcon, TrashIcon } from "../../icons";
 import { clsx } from "clsx";
 import { useId, useRef, useState } from "react";
 import { Pill } from "../ui";
@@ -123,7 +123,7 @@ export function RuleRows({
                     onClick={() => open(index)}
                     className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40"
                   >
-                    <Pencil size={14} aria-hidden="true" />
+                    <PencilIcon size={14} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -138,7 +138,7 @@ export function RuleRows({
                     }
                     className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40"
                   >
-                    <Trash2 size={14} aria-hidden="true" />
+                    <TrashIcon size={14} aria-hidden="true" />
                   </button>
                 </div>
                 {editor === index && form("Save")}
@@ -158,7 +158,7 @@ export function RuleRows({
                   phone ? "text-bot-text" : "text-text-subtle",
                 )}
               >
-                <Plus size={14} aria-hidden="true" className="shrink-0" />
+                <PlusIcon size={14} aria-hidden="true" className="shrink-0" />
                 <span className="min-w-0 truncate">{phone ? "Add a rule" : `Add a rule, e.g. “${example}”`}</span>
               </button>
             )}

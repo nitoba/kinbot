@@ -4,7 +4,7 @@
 // Step 2 is the same face and name step New bot has. The gateway call (`adoptProject`) and the rule that the first
 // bot is the main one are Kinbot's.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, Folder, FolderGit2, FolderLock, Sparkles } from "lucide-react";
+import { ArrowRightIcon, FolderGit2Icon, FolderIcon, FolderLockIcon, SparklesIcon } from "../../icons";
 import { AvatarEditorDialog } from "../AvatarEditor";
 import { Modal, Pill, Spinner } from "../ui";
 import { adoptProject, openDialog, toast, updateBot, useApp } from "../../store";
@@ -45,7 +45,7 @@ function ProjectRow({
   return (
     <button type="button" role="radio" aria-checked={picked} className="kin-adopt-project" onClick={onPick}>
       <span className="kin-adopt-tile" aria-hidden="true">
-        {project.git ? <FolderGit2 size={16} /> : <Folder size={16} />}
+        {project.git ? <FolderGit2Icon size={16} /> : <FolderIcon size={16} />}
       </span>
       <span className="kin-adopt-text">
         <span className="kin-adopt-name">
@@ -66,7 +66,7 @@ function BlockedRow({ project }: { project: AdoptableProject }) {
   return (
     <div className="kin-adopt-project" data-blocked="" aria-disabled="true">
       <span className="kin-adopt-tile" aria-hidden="true">
-        <FolderLock size={16} />
+        <FolderLockIcon size={16} />
       </span>
       <span className="kin-adopt-text">
         <span className="kin-adopt-name">{project.title}</span>
@@ -268,7 +268,7 @@ export function AdoptProjectDialog() {
           onClick={() => setFace(true)}
         >
           Next: give it a face
-          <ArrowRight size={14} aria-hidden="true" />
+          <ArrowRightIcon size={14} aria-hidden="true" />
         </button>
       </ModalFooter>
     </Modal>
@@ -363,7 +363,7 @@ function FaceDialog({
             Back
           </Pill>
           <button type="button" className={primary} disabled={busy} onClick={() => void create()}>
-            {busy ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}
+            {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
             Make {name || "bot"}
           </button>
         </ModalFooter>

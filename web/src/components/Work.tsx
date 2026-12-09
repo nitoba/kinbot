@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeftIcon, ChevronRightIcon } from "../icons";
 import { botReferenceKey, selectThread } from "../store";
 import { timeAgo } from "../lib/projects";
 import { threadTarget } from "../lib/t3";
@@ -70,7 +70,7 @@ function WorkItem({ row, now }: { row: WorkRow; now: number }) {
             </time>
           )}
         </span>
-        <ChevronRight size={15} aria-hidden="true" className="shrink-0 text-muted" />
+        <ChevronRightIcon size={15} aria-hidden="true" className="shrink-0 text-muted" />
       </a>
       {row.group === "needs" &&
         (row.request.kind === "inline" ? (
@@ -106,7 +106,7 @@ export function WorkPage({ onBack }: { onBack?: () => void }) {
             aria-label="Back"
             onClick={onBack}
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         )}
         <h1 className="text-[20px] font-medium">Work</h1>

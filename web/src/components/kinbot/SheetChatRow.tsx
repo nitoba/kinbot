@@ -4,24 +4,24 @@
 // actions, the menu key opens the menu, and a screen reader finds an "Actions" button after each row.
 import { clsx } from "clsx";
 import {
-  Archive,
-  Cake,
-  Cloud,
-  Gift,
-  GitPullRequest,
-  Hammer,
-  House,
-  KeyRound,
-  MessageSquare,
-  Monitor,
-  Package,
-  Pencil,
-  Pin,
-  PinOff,
-  Server,
-  FileText,
-  type LucideIcon,
-} from "lucide-react";
+  ArchiveIcon,
+  CakeIcon,
+  CloudIcon,
+  FileTextIcon,
+  GiftIcon,
+  GitPullRequestIcon,
+  HammerIcon,
+  HomeIcon,
+  KeyRoundIcon,
+  MessageSquareIcon,
+  MonitorIcon,
+  PackageIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  ServerIcon,
+  type IconComponent,
+} from "../../icons";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { chatIconKey, sheetTime, type ChatIconKey } from "../../lib/kinbot/chatSheet";
 import { ACTIONS_WIDTH } from "../../lib/kinbot/chatSwipe";
@@ -32,21 +32,21 @@ import { HoldButton, type MenuPoint } from "../ui";
 import { ChatSub } from "./ChatItems";
 import { useRowSwipe } from "./useRowSwipe";
 
-const ICONS: Record<ChatIconKey, LucideIcon> = {
-  server: Server,
-  monitor: Monitor,
-  cloud: Cloud,
-  hammer: Hammer,
-  gift: Gift,
-  key: KeyRound,
-  git: GitPullRequest,
-  package: Package,
-  file: FileText,
-  cake: Cake,
-  home: House,
-  pin: Pin,
-  archive: Archive,
-  chat: MessageSquare,
+const ICONS: Record<ChatIconKey, IconComponent> = {
+  server: ServerIcon,
+  monitor: MonitorIcon,
+  cloud: CloudIcon,
+  hammer: HammerIcon,
+  gift: GiftIcon,
+  key: KeyRoundIcon,
+  git: GitPullRequestIcon,
+  package: PackageIcon,
+  file: FileTextIcon,
+  cake: CakeIcon,
+  home: HomeIcon,
+  pin: PinIcon,
+  archive: ArchiveIcon,
+  chat: MessageSquareIcon,
 };
 
 /** The inside of a row, drawn the same for the list and for the row a menu lifts. `title` replaces the name while renaming. */
@@ -223,15 +223,15 @@ export function SheetChatRow({
             onClick={act(onPin)}
             aria-label={`${chat.pinned ? "Unpin" : "Pin"} ${chat.title}`}
           >
-            {chat.pinned ? <PinOff size={18} aria-hidden="true" /> : <Pin size={18} aria-hidden="true" />}
+            {chat.pinned ? <PinOffIcon size={18} aria-hidden="true" /> : <PinIcon size={18} aria-hidden="true" />}
             <span>{chat.pinned ? "Unpin" : "Pin"}</span>
           </button>
           <button type="button" data-action="rename" onClick={act(onStartRename)} aria-label={`Rename ${chat.title}`}>
-            <Pencil size={18} aria-hidden="true" />
+            <PencilIcon size={18} aria-hidden="true" />
             <span>Rename</span>
           </button>
           <button type="button" data-action="archive" onClick={act(onArchive)} aria-label={`Archive ${chat.title}`}>
-            <Archive size={18} aria-hidden="true" />
+            <ArchiveIcon size={18} aria-hidden="true" />
             <span>Archive</span>
           </button>
         </div>

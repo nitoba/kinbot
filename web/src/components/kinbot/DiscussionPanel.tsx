@@ -2,7 +2,7 @@
 // replies, and a composer to reply in it. A resolved discussion says by whom and its composer becomes Reopen.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { clsx } from "clsx";
-import { ArrowUp, Bell, BellOff, Check, ChevronDown, Square, X } from "lucide-react";
+import { ArrowUpIcon, BellIcon, BellOffIcon, CheckIcon, ChevronDownIcon, SquareIcon, XIcon } from "../../icons";
 import { Avatar } from "../Avatar";
 import { ApprovalCard, MessageTime, QuestionCard, SecretCard } from "../Cards";
 import { BotLink } from "../BotMention";
@@ -126,11 +126,11 @@ export function DiscussionPanel({
             aria-label="Mark as resolved"
             className="size-7"
           >
-            <Check size={15} />
+            <CheckIcon size={15} />
           </IconButton>
         )}
         <IconButton onClick={closeDiscussionPanel} title="Close" aria-label="Close the discussion" className="size-7">
-          <X size={15} />
+          <XIcon size={15} />
         </IconButton>
       </header>
 
@@ -328,7 +328,7 @@ function FollowMenu({
       document.removeEventListener("keydown", escape);
     };
   }, [open]);
-  const Icon = follow === "muted" ? BellOff : Bell;
+  const Icon = follow === "muted" ? BellOffIcon : BellIcon;
   return (
     <div ref={host} className="relative shrink-0">
       <button
@@ -341,7 +341,7 @@ function FollowMenu({
       >
         <Icon size={12} aria-hidden="true" />
         {FOLLOW_COPY[follow].label}
-        <ChevronDown size={12} aria-hidden="true" />
+        <ChevronDownIcon size={12} aria-hidden="true" />
       </button>
       {open && (
         <div
@@ -368,7 +368,7 @@ function FollowMenu({
                 <span className="text-[13px] font-medium">{FOLLOW_COPY[level].label}</span>
                 <span className="text-[11.5px] text-muted">{FOLLOW_COPY[level].detail}</span>
               </span>
-              {level === follow && <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
+              {level === follow && <CheckIcon size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
             </button>
           ))}
           <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted">
@@ -462,7 +462,7 @@ function Reply({
             title="Stop"
             aria-label="Stop the discussion"
           >
-            {stopping ? <Spinner /> : <Square size={12} fill="currentColor" />}
+            {stopping ? <Spinner /> : <SquareIcon size={12} className="kin-icon-solid" />}
           </IconButton>
         )}
         <IconButton
@@ -472,7 +472,7 @@ function Reply({
           title="Send"
           aria-label="Send reply"
         >
-          {sending ? <Spinner /> : <ArrowUp size={16} />}
+          {sending ? <Spinner /> : <ArrowUpIcon size={16} />}
         </IconButton>
       </div>
     </div>

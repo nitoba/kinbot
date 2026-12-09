@@ -1,5 +1,5 @@
 import { memo, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
-import { Pause, Play } from "lucide-react";
+import { PauseIcon, PlayIcon } from "../icons";
 import { FileCard as DocumentCard, FileGlyph, useFileSize, useWorkspaceAssetUrl } from "./FileCard";
 import { useOpenImage, type ViewerImage } from "./ImageViewer";
 import { WorkspaceFileContext } from "./WorkspaceResource";
@@ -74,9 +74,9 @@ function AudioFileCard({ link }: { link: MessageFileLink }) {
             className="grid h-full w-[34px] place-items-center"
           >
             {playing ? (
-              <Pause size={17} fill="currentColor" />
+              <PauseIcon size={17} className="kin-icon-solid" />
             ) : (
-              <Play size={17} fill="currentColor" className="ml-0.5" />
+              <PlayIcon size={17} className="kin-icon-solid ml-0.5" />
             )}
           </button>
           <button
@@ -167,7 +167,7 @@ function MediaTile({
             />
             <span className="absolute inset-0 grid place-items-center">
               <span className="grid size-12 place-items-center rounded-full bg-black/55 text-white">
-                <Play size={20} fill="currentColor" className="ml-0.5" />
+                <PlayIcon size={20} className="kin-icon-solid ml-0.5" />
               </span>
             </span>
             {duration !== null && (

@@ -1,6 +1,6 @@
 // (#67) The card under the isolation switch: "When it turns on by default" (board "24 · Access · State sheet"). Each criterion of
 // docs/design/ISOLATION-DEFAULT.md is a row with a check (met) or a dash (waiting) and what the gateway read on this computer.
-import { Check, Minus } from "lucide-react";
+import { CheckIcon, MinusIcon } from "../../icons";
 import type { CSSProperties } from "react";
 import { useEffect, useState } from "react";
 import { getIsolationCriteria, type CriteriaAnswer } from "../../lib/kinbot/isolationCriteria";
@@ -48,11 +48,7 @@ export function IsolationCriteria() {
                 style={{ ["--i" as string]: index } as CSSProperties}
               >
                 <span className="kin-crit-mark" aria-hidden="true">
-                  {criterion.state === "met" ? (
-                    <Check size={12} strokeWidth={3} />
-                  ) : (
-                    <Minus size={12} strokeWidth={3} />
-                  )}
+                  {criterion.state === "met" ? <CheckIcon size={12} /> : <MinusIcon size={12} />}
                 </span>
                 <span className="min-w-0">
                   <span className="kin-crit-label">

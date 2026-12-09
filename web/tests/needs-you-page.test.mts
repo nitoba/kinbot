@@ -645,7 +645,7 @@ test("on a phone the approval's decisions sit in a bar at the bottom, Approve fi
   const bar = pane.lastElementChild!;
   const approve = env.buttonNamed(/^Approve and run/, bar);
   assert.ok(approve, "in the bar");
-  assert.ok(approve!.querySelector("svg.lucide-check"), "with the check");
+  assert.ok(approve!.querySelector("svg[data-icon=check]"), "with the check");
   assert.ok(
     env.buttonNamed(/^Decline/, bar) && env.buttonNamed(/^Always for Atlas/, bar),
     "Decline and Always beside each other",

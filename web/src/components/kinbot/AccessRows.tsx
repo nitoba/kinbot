@@ -1,7 +1,15 @@
 // (#67) The rows and cards Details › Access is made of (board "24 · Access · Details panel" and "State sheet"). Drawing only: what
 // they say comes from `GET /api/bots/:slug/access` (see `lib/kinbot/accessView.ts`).
 import { clsx } from "clsx";
-import { ChevronRight, EyeOff, Laptop, Server, ShieldCheck, ShieldOff, Lock } from "lucide-react";
+import {
+  ChevronRightIcon,
+  EyeOffIcon,
+  LaptopIcon,
+  LockIcon,
+  ServerIcon,
+  ShieldCheckIcon,
+  ShieldOffIcon,
+} from "../../icons";
 import { useId, useState, type CSSProperties, type ReactNode } from "react";
 import type { AccessView } from "../../lib/kinbot/accessView";
 import { hiddenSummary } from "../../lib/kinbot/accessView";
@@ -93,7 +101,7 @@ export function Expandable({
         </span>
         <span className="kin-acc-text">{label}</span>
         {tag && <span className="kin-acc-tag">{tag}</span>}
-        <ChevronRight size={14} aria-hidden="true" className="kin-acc-chevron" />
+        <ChevronRightIcon size={14} aria-hidden="true" className="kin-acc-chevron" />
       </button>
       <div id={panel} className="kin-acc-foldbody" role="region" aria-label={label} inert={!open}>
         <ul className="kin-acc-folditems">
@@ -125,7 +133,7 @@ export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: st
     return (
       <Card
         tone="warn"
-        icon={<Laptop size={16} />}
+        icon={<LaptopIcon size={16} />}
         title={mac ? "Isolation isn't available on macOS yet" : "Isolation isn't available here"}
       >
         {mac
@@ -138,11 +146,11 @@ export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: st
     return (
       <Card
         tone="warn"
-        icon={<ShieldOff size={16} />}
+        icon={<ShieldOffIcon size={16} />}
         title={`${name} runs as you`}
         action={
           <button type="button" className="kin-acc-action" onClick={onTurnOn}>
-            <ShieldCheck size={14} aria-hidden="true" /> Turn on isolation
+            <ShieldCheckIcon size={14} aria-hidden="true" /> Turn on isolation
           </button>
         }
       >
@@ -152,13 +160,13 @@ export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: st
   }
   if (isolation.active === false) {
     return (
-      <Card tone="warn" icon={<ShieldOff size={16} />} title="Isolation is on, but T3 isn't using it yet">
+      <Card tone="warn" icon={<ShieldOffIcon size={16} />} title="Isolation is on, but T3 isn't using it yet">
         {`${name}'s next session starts in the sandbox once T3 Code launches it. Turn isolation off and on again in Settings to apply it.`}
       </Card>
     );
   }
   return (
-    <Card tone="ok" icon={<ShieldCheck size={16} />} title={`${name} runs in its own sandbox`}>
+    <Card tone="ok" icon={<ShieldCheckIcon size={16} />} title={`${name} runs in its own sandbox`}>
       {`Its commands write only where listed here and can't read what's hidden. It can still read the rest of your files.${
         isolation.active === null ? " T3 Code isn't answering, so Kinbot can't confirm it." : ""
       }`}
@@ -198,7 +206,7 @@ export function RemoteCard({ machine, name }: { machine: string; name: string })
   return (
     <div className="kin-acc-card kin-acc-remote" data-tone="plain" role="status">
       <span className="kin-acc-draw" aria-hidden="true">
-        <Server size={16} />
+        <ServerIcon size={16} />
       </span>
       <div className="min-w-0">
         <p className="kin-acc-card-title">{`Access is set on ${machine}`}</p>
@@ -212,14 +220,14 @@ export function RemoteCard({ machine, name }: { machine: string; name: string })
 export function HiddenRows({ view, pending }: { view: AccessView; pending: boolean }) {
   if (!view.hidden.length) {
     return (
-      <AccessRow icon={<EyeOff size={15} />} tone={undefined}>
+      <AccessRow icon={<EyeOffIcon size={15} />} tone={undefined}>
         {view.isolation.state === "on" ? "Nothing is hidden" : "Nothing is hidden while isolation is off"}
       </AccessRow>
     );
   }
   return (
     <Expandable
-      icon={<EyeOff size={15} />}
+      icon={<EyeOffIcon size={15} />}
       pending={pending}
       label={
         pending
@@ -228,7 +236,7 @@ export function HiddenRows({ view, pending }: { view: AccessView; pending: boole
       }
       items={view.hidden.map((group) => ({
         key: group.id,
-        icon: <EyeOff size={14} />,
+        icon: <EyeOffIcon size={14} />,
         text: group.label,
         title: group.paths.join("\n"),
         count: group.count,
@@ -241,10 +249,10 @@ export function LockedRows({ view, pending }: { view: AccessView; pending: boole
   if (!view.locked.count) return null;
   return (
     <Expandable
-      icon={<Lock size={15} />}
+      icon={<LockIcon size={15} />}
       pending={pending}
       label={`${pending ? "Read-only once T3 uses the sandbox" : "Read-only"}: your settings, shell start-up and ${view.locked.count - 2 > 0 ? `${view.locked.count - 2} more places` : "tools"}`}
-      items={view.locked.paths.map((file) => ({ key: file, icon: <Lock size={13} />, text: file }))}
+      items={view.locked.paths.map((file) => ({ key: file, icon: <LockIcon size={13} />, text: file }))}
     />
   );
 }

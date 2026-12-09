@@ -2,7 +2,7 @@
 // `.env`, and the apps it exposes: which are connected, which need signing in again, and which bots have them. Adding
 // an app and signing in to one are Executor's own flows (the Connect apps dialog); this page opens them where they belong.
 import { clsx } from "clsx";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRightIcon, PlusIcon } from "../../icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { executorApi, type ExecutorStatus } from "../../lib/executor";
 import {
@@ -316,7 +316,7 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
           <Pill variant="soft" aria-expanded={managing} onClick={toggleManage} className="max-md:hidden">
             Manage
           </Pill>
-          <ChevronRight
+          <ChevronRightIcon
             size={17}
             aria-hidden="true"
             className={clsx("shrink-0 text-text-subtle transition-transform md:hidden", managing && "rotate-90")}
@@ -388,7 +388,7 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
                   {row.action}
                 </Pill>
               )}
-              <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-text-subtle md:hidden" />
+              <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle md:hidden" />
             </div>
           ))
         )}
@@ -399,7 +399,7 @@ export function ConnectorsApps({ addAsk = 0 }: { addAsk?: number } = {}) {
         )}
         <div className="flex flex-wrap items-center gap-3 px-4 py-3">
           <Pill variant="soft" onClick={() => setDialog({})} className="max-md:h-11">
-            <Plus size={14} aria-hidden="true" /> Connect an app
+            <PlusIcon size={14} aria-hidden="true" /> Connect an app
           </Pill>
           <span className="text-[12.5px] text-text-subtle">Gmail, Calendar, Drive, Slack, Linear and more</span>
         </div>

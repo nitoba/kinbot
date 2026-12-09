@@ -2,49 +2,49 @@
 // the list of sections (a phone). Both lists are the same groups of `lib/kinbot/settingsModel.ts`, narrowed by the search.
 import { clsx } from "clsx";
 import {
-  Activity,
-  AudioLines,
-  Bell,
-  Bot as BotIcon,
-  ChevronRight,
-  Cpu,
-  Download,
-  FlaskConical,
-  Globe,
-  Monitor,
-  Network,
-  Palette,
-  Plug,
-  Search,
-  Settings as Gear,
-  Shield,
-  Split,
-  Vault,
-  X,
-  type LucideIcon,
-} from "lucide-react";
+  ActivityIcon,
+  AudioLinesIcon,
+  BellIcon,
+  BotIcon,
+  ChevronRightIcon,
+  CpuIcon,
+  DownloadIcon,
+  FlaskConicalIcon,
+  GlobeIcon,
+  MonitorIcon,
+  NetworkIcon,
+  PaletteIcon,
+  PlugIcon,
+  SearchIcon,
+  SettingsIcon as Gear,
+  ShieldIcon,
+  SplitIcon,
+  VaultIcon,
+  XIcon,
+  type IconComponent,
+} from "../../icons";
 import { useEffect, useRef, type Ref } from "react";
 import { GROUPS, type SectionId, type SettingsSection } from "../../lib/kinbot/settingsModel";
 import { SETTINGS_SEARCH_EVENT } from "../../lib/kinbot/settingsShortcut";
 import { useUpdateNotice } from "../RemoteAccess";
 
-export const SECTION_ICON: Record<SectionId, LucideIcon> = {
+export const SECTION_ICON: Record<SectionId, IconComponent> = {
   general: Gear,
-  appearance: Palette,
-  notifications: Bell,
-  voice: AudioLines,
+  appearance: PaletteIcon,
+  notifications: BellIcon,
+  voice: AudioLinesIcon,
   bots: BotIcon,
-  permissions: Shield,
-  models: Cpu,
-  "room-router": Split,
-  connectors: Plug,
-  vault: Vault,
-  machines: Network,
-  "remote-access": Globe,
-  computer: Monitor,
-  updates: Download,
-  "usage-stats": Activity,
-  beta: FlaskConical,
+  permissions: ShieldIcon,
+  models: CpuIcon,
+  "room-router": SplitIcon,
+  connectors: PlugIcon,
+  vault: VaultIcon,
+  machines: NetworkIcon,
+  "remote-access": GlobeIcon,
+  computer: MonitorIcon,
+  updates: DownloadIcon,
+  "usage-stats": ActivityIcon,
+  beta: FlaskConicalIcon,
 };
 
 /** "New" beside Updates while a newer version waits. Only Updates mounts it: it asks the gateway on a timer. */
@@ -87,7 +87,7 @@ export function SearchBox({
         wide ? "h-[34px]" : "h-[42px] rounded-xl border-transparent px-3",
       )}
     >
-      <Search size={wide ? 14 : 16} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+      <SearchIcon size={wide ? 14 : 16} aria-hidden="true" className="shrink-0 text-text-placeholder" />
       <input
         ref={input}
         type="search"
@@ -114,7 +114,7 @@ export function SearchBox({
           onClick={() => onChange("")}
           className="grid size-5 shrink-0 place-items-center rounded text-text-subtle hover:bg-hover"
         >
-          <X size={13} aria-hidden="true" />
+          <XIcon size={13} aria-hidden="true" />
         </button>
       ) : (
         wide && (
@@ -226,7 +226,7 @@ export function SectionList({
                       {shown.text}
                     </span>
                   )}
-                  <ChevronRight size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
+                  <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
                 </button>
               );
             })}

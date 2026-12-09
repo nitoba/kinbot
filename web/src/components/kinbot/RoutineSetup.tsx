@@ -2,7 +2,7 @@
 // here is a field a routine has: its name, prompt, trigger, model and the "when it finishes" alert. What a routine
 // doesn't have (a month day, a time zone of its own, an access level) is not drawn.
 import { clsx } from "clsx";
-import { Coins, TriangleAlert } from "lucide-react";
+import { CoinsIcon, TriangleAlertIcon } from "../../icons";
 import { useId, type ReactNode } from "react";
 import {
   DAY_TOGGLES,
@@ -329,7 +329,7 @@ export function RoutineSetup({
         )}
         {model.own && model.cheaper && (
           <div className="kin-model-tip flex items-center gap-2 rounded-lg bg-fill-1 px-3 py-2 text-[12.5px] text-muted">
-            <Coins size={14} aria-hidden="true" className="kin-model-coin shrink-0" />
+            <CoinsIcon size={14} aria-hidden="true" className="kin-model-coin shrink-0" />
             <span className="min-w-0 flex-1">
               <span className="inline-flex items-center gap-1 align-middle text-fg">
                 <ModelLabel value={model.cheaper} />
@@ -351,7 +351,7 @@ export function RoutineSetup({
             role="status"
             className="kin-model-tip flex items-start gap-2 rounded-lg bg-warn-bg px-3 py-2 text-[12.5px] text-warn-text"
           >
-            <TriangleAlert size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <TriangleAlertIcon size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
             <span>{model.check}</span>
           </p>
         )}

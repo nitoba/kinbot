@@ -3,7 +3,7 @@
 // Cards.tsx still owns the request, the response lifecycle and what each button sends (respondRequest).
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { Check, ShieldAlert } from "lucide-react";
+import { CheckIcon, ShieldAlertIcon } from "../../icons";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { expiryState } from "../../../../shared/approval-expiry.mts";
@@ -119,7 +119,7 @@ export function ApprovalFrame({
             role === "other" && "bg-fill-1 font-medium text-muted hover:text-fg",
           )}
         >
-          {slot && role === "yes" && <Check size={17} aria-hidden="true" />}
+          {slot && role === "yes" && <CheckIcon size={17} aria-hidden="true" />}
           {optionLabel(option, options.indexOf(option), requestKind)}
           {((keys && pending && noDecision) || (enterHint && !disabled)) && role === "yes" && (
             <kbd aria-hidden="true" className="kin-approval-key ml-2 max-sm:hidden">
@@ -161,7 +161,7 @@ export function ApprovalFrame({
         {bot ? (
           <StatusFace bot={bot} status={pending ? "waiting" : "idle"} size={28} badge={false} />
         ) : (
-          <ShieldAlert size={18} className="text-warn" aria-hidden="true" />
+          <ShieldAlertIcon size={18} className="text-warn" aria-hidden="true" />
         )}
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-[14px] font-semibold text-fg">{headline}</h3>

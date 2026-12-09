@@ -1,7 +1,7 @@
 // (#125) The small pieces of Settings › Room router: what a test says in words, the provider's card with its state,
 // and the sentence that says what is stored. The words come from `lib/kinbot/router.ts`; this only draws them.
 import { clsx } from "clsx";
-import { Check, Lock, Split } from "lucide-react";
+import { CheckIcon, LockIcon, SplitIcon } from "../../icons";
 import type { ReactNode } from "react";
 import { cardLine, cardState, cardTitle, type RouterView, type TestResult } from "../../lib/kinbot/router";
 import { Pill } from "../ui";
@@ -65,7 +65,7 @@ export function ProviderCard({
         aria-hidden="true"
         className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-fill-2 text-text-subtle"
       >
-        <Split size={16} />
+        <SplitIcon size={16} />
       </span>
       <div className="min-w-0 flex-1 basis-[240px]">
         <div className="truncate text-[14px] font-semibold">{cardTitle(provider)}</div>
@@ -99,7 +99,7 @@ export function ProviderCard({
           state.tone === "quiet" && "bg-fill-2 text-text-subtle",
         )}
       >
-        {state.tone === "good" && <Check size={12} strokeWidth={2.6} aria-hidden="true" className="kin-count" />}
+        {state.tone === "good" && <CheckIcon size={12} aria-hidden="true" className="kin-count" />}
         {state.pill}
       </span>
       {state.note && (
@@ -139,7 +139,7 @@ export function KeptNote() {
       data-router-note
       className="flex items-start gap-2.5 rounded-xl bg-fill-1 px-3.5 py-2.5 text-[12px] leading-[18px] text-text-subtle"
     >
-      <Lock size={13} aria-hidden="true" className="mt-[3px] shrink-0" />
+      <LockIcon size={13} aria-hidden="true" className="mt-[3px] shrink-0" />
       The key is kept with Kinbot's secrets. Bots never see it. It reads the room's last few messages (text only).
     </p>
   );

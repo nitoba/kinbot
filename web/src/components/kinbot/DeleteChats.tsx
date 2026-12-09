@@ -1,6 +1,6 @@
 // The "Delete forever" confirmation ("05 · All chats · Delete forever" in docs/design). One chat from a menu or
 // several from the All chats page. Deleting is only for archived chats; the caller says which.
-import { Trash2 } from "lucide-react";
+import { TrashIcon } from "../../icons";
 import { useState } from "react";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
@@ -41,7 +41,7 @@ export function DeleteChatsDialog({
           aria-hidden="true"
           className="mb-3.5 grid size-10 place-items-center rounded-[11px] bg-danger-bg text-danger-text"
         >
-          <Trash2 size={18} />
+          <TrashIcon size={18} />
         </span>
         <h2 className="font-display text-[15px] leading-5 font-semibold break-words">{heading}</h2>
         <p className="mt-2 text-[13.5px] leading-6 text-muted">
@@ -69,7 +69,7 @@ export function DeleteChatsDialog({
           Cancel
         </Pill>
         <Pill variant="danger" onClick={() => void confirm()} disabled={busy}>
-          {busy ? <Spinner /> : <Trash2 size={14} aria-hidden="true" />} Delete forever
+          {busy ? <Spinner /> : <TrashIcon size={14} aria-hidden="true" />} Delete forever
         </Pill>
       </ModalFooter>
     </Modal>

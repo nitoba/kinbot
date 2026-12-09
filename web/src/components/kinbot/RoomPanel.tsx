@@ -2,7 +2,7 @@
 // grouped Needs you / Active / Resolved, and "New discussion". The channel's own list is the sidebar; this is the room.
 import { useMemo, useState } from "react";
 import { clsx } from "clsx";
-import { BellOff, Ellipsis, Hash, MessageSquare, Plus } from "lucide-react";
+import { BellOffIcon, EllipsisIcon, HashIcon, MessageSquareIcon, PlusIcon } from "../../icons";
 import { StatusFace } from "./StatusFace";
 import { openDialog, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
@@ -47,7 +47,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
             className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--fill-2)] text-muted"
             aria-hidden="true"
           >
-            <Hash size={20} />
+            <HashIcon size={20} />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h2 className="truncate font-display text-[20px] leading-6 font-semibold">{room.name}</h2>
@@ -74,7 +74,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
               }}
               className="grid size-8 shrink-0 place-items-center self-start rounded-lg text-muted hover:bg-hover hover:text-fg"
             >
-              <Ellipsis size={16} aria-hidden="true" />
+              <EllipsisIcon size={16} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -128,7 +128,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
               className="grid size-10 place-items-center rounded-xl bg-[var(--fill-2)] text-muted"
               aria-hidden="true"
             >
-              <MessageSquare size={18} />
+              <MessageSquareIcon size={18} />
             </span>
             <p className="text-[13.5px] font-semibold">No discussions yet</p>
             <p className="text-[12.5px] leading-[18px] text-muted">
@@ -169,7 +169,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
           onClick={() => setCreating(true)}
           className="flex h-[34px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--fill-2)] text-[13px] font-medium hover:bg-active focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
         >
-          <Plus size={14} aria-hidden="true" /> New discussion
+          <PlusIcon size={14} aria-hidden="true" /> New discussion
         </button>
       </div>
       {creating && <NewDiscussion room={room} onClose={() => setCreating(false)} />}
@@ -214,12 +214,14 @@ function DiscussionRowItem({
         className="mt-px grid size-6 shrink-0 place-items-center rounded-[7px] bg-[var(--fill-2)] text-muted"
         aria-hidden="true"
       >
-        <MessageSquare size={13} />
+        <MessageSquareIcon size={13} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-1.5">
           <span className={clsx("min-w-0 flex-1 truncate text-[13.5px] font-medium")}>{discussion.title}</span>
-          {discussion.follow === "muted" && <BellOff size={11} className="shrink-0 text-faint" aria-label="Muted" />}
+          {discussion.follow === "muted" && (
+            <BellOffIcon size={11} className="shrink-0 text-faint" aria-label="Muted" />
+          )}
           <span className="shrink-0 text-[11px] text-muted">{rowStamp(rowTime(discussion), now)}</span>
         </span>
         <span className="flex min-w-0 items-center gap-1.5">

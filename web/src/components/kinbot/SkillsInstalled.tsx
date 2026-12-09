@@ -3,7 +3,7 @@
 // folder to open) and from the AI provider (what T3 reports, with Copy). Remove slides the row out and leaves Undo in its
 // place for five seconds; only when they are up is the skill really taken out.
 import { clsx } from "clsx";
-import { Hand, Link2, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
+import { HandIcon, Link2Icon, RefreshCwIcon, ShieldAlertIcon, ShieldCheckIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { removeInstalled, type InstalledSkill, type SkillUpdate } from "../../lib/kinbot/skillsStore";
 import type { ProviderSkill } from "../../lib/skillsApi";
@@ -129,7 +129,7 @@ export function SkillsInstalled({
       >
         {skill.origin === "hand" ? (
           <span className="kin-skill-mark" aria-hidden="true">
-            <Hand size={17} />
+            <HandIcon size={17} />
           </span>
         ) : (
           <SkillIcon name={skill.name} />
@@ -164,7 +164,7 @@ export function SkillsInstalled({
                 className="kin-skill-badge is-warn is-never"
                 title={`It pre-approves ${skill.allowedTools}, which goes around this bot's "Never" rule. Remove it to keep the rule whole.`}
               >
-                <ShieldAlert size={12} aria-hidden="true" />
+                <ShieldAlertIcon size={12} aria-hidden="true" />
                 Goes around a Never rule
               </span>
             )}
@@ -202,12 +202,12 @@ export function SkillsInstalled({
       </div>
       <div className="kin-skill-strip">
         <span className="kin-skill-foot-note">
-          <ShieldCheck size={13} aria-hidden="true" />
+          <ShieldCheckIcon size={13} aria-hidden="true" />
           From skills.sh, pinned to a commit. Nothing runs when you add a skill.
         </span>
         {!remote && (
           <button type="button" className="kin-skill-link" onClick={onLink}>
-            <Link2 size={13} aria-hidden="true" />
+            <Link2Icon size={13} aria-hidden="true" />
             Add from a GitHub link
           </button>
         )}
@@ -254,7 +254,7 @@ export function SkillsInstalled({
             aria-busy={refreshing || undefined}
             onClick={onRefresh}
           >
-            <RefreshCw size={13} aria-hidden="true" />
+            <RefreshCwIcon size={13} aria-hidden="true" />
             {refreshing ? "Refreshing workspace skills…" : "Refresh workspace skills"}
           </Pill>
         </div>

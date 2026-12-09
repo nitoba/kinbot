@@ -2,7 +2,7 @@
 // rule and the same create call (useNewBotForm.ts), drawn on one page with the face, the name and what it helps with. With no AI
 // account connected the step is locked and says what to do; with bots already there (Set up again) it offers to keep them.
 import { t } from "../../lib/i18n";
-import { Lock } from "lucide-react";
+import { LockIcon } from "../../icons";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { FullAccessConfirm } from "./AccessLevel";
 import { ModelPicker, modelDisplayName } from "../ModelPicker";
@@ -66,7 +66,7 @@ function LockedBot() {
     >
       <Card tone="warn" className="kin-ob-locked">
         <p className="kin-ob-card-title">
-          <Lock size={14} aria-hidden="true" /> {t("onboarding.bot.needsAccount")}
+          <LockIcon size={14} aria-hidden="true" /> {t("onboarding.bot.needsAccount")}
         </p>
         <Pill className="kin-ob-light" onClick={() => step.go("providers")}>
           {t("onboarding.bot.connectAccount")}

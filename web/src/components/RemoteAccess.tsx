@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Copy, ExternalLink, RefreshCw, X } from "lucide-react";
+import { CopyIcon, ExternalLinkIcon, RefreshCwIcon, XIcon } from "../icons";
 import { api, type AccessState, type ReleaseInfo, type SystemInfo, type UpdateNotice } from "../lib/api";
 import { timeAgo } from "../lib/projects";
 import { openDialog, toast, useApp } from "../store";
@@ -32,7 +32,7 @@ function Link({ href, children }: { href: string; children: React.ReactNode }) {
       className="inline-flex shrink-0 items-center gap-1 rounded-full bg-hover px-3 py-1.5 text-[13px] hover:bg-active"
     >
       {children}
-      <ExternalLink size={13} aria-hidden="true" />
+      <ExternalLinkIcon size={13} aria-hidden="true" />
     </a>
   );
 }
@@ -55,7 +55,7 @@ export function Address({ url }: { url: string }) {
         title="Copy link"
         className="size-7 shrink-0"
       >
-        <Copy size={14} />
+        <CopyIcon size={14} />
       </IconButton>
     </span>
   );
@@ -300,7 +300,7 @@ export function RemoteAccessPane() {
               title="Check again"
               className="size-8"
             >
-              <RefreshCw size={14} />
+              <RefreshCwIcon size={14} />
             </IconButton>
           )}
         </Row>
@@ -571,7 +571,7 @@ export function UpdatePopover({
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
         <span className="min-w-0 flex-1 text-[14px] font-medium">Update available</span>
         <IconButton onClick={onClose} aria-label="Close" className="-me-1.5 size-7">
-          <X size={15} />
+          <XIcon size={15} />
         </IconButton>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-3">

@@ -1,7 +1,7 @@
 // (#120) The sheet that adds a skill (boards "Skills store · states": Add · choose bots, Adding, Added, Couldn't add, Remote bot,
 // Codex bot). One tick per bot, the bot it came from already ticked; a note when it brings scripts; a stronger one when a bot is
 // Codex (it runs outside Kinbot's sandbox). Then the five steps, and where it landed. The same sheet updates a skill to a newer commit.
-import { AlertTriangle, ShieldAlert, Terminal, XCircle } from "lucide-react";
+import { CircleXIcon, ShieldAlertIcon, TerminalIcon, TriangleAlertIcon } from "../../icons";
 import { useEffect, useMemo, useState } from "react";
 import {
   getWhere,
@@ -196,35 +196,35 @@ export function SkillAdd({
             </p>
           )}
           {codex.map((row) => (
-            <Note key={row.slug} tone="danger" icon={<AlertTriangle size={14} />}>
+            <Note key={row.slug} tone="danger" icon={<TriangleAlertIcon size={14} />}>
               {bots[row.slug].name} uses Codex, which isn't sandboxed by Kinbot. This skill's scripts would run with
               your user's access.
             </Note>
           ))}
           {risk && (
-            <Note tone="danger" icon={<ShieldAlert size={14} />}>
+            <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
               The security checks on skills.sh call this skill {risk === "high" ? "high" : "medium"} risk. Read its page
               before you add it.
             </Note>
           )}
           {power.length > 0 && (
-            <Note tone="danger" icon={<ShieldAlert size={14} />}>
+            <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
               It declares {power.join(" and ")}, which go around the bot's own rules about what it asks first. Read its
               page before you add it.
             </Note>
           )}
           {scripts > 0 && !strong && (
-            <Note tone="warn" icon={<Terminal size={14} />}>
+            <Note tone="warn" icon={<TerminalIcon size={14} />}>
               It brings {scripts} script{scripts === 1 ? "" : "s"}. They run only when the bot uses the skill.
             </Note>
           )}
           {extra.length > 0 && (
-            <Note tone="danger" icon={<ShieldAlert size={14} />}>
+            <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
               Kinbot wants a yes first: press “Add anyway”.
             </Note>
           )}
           {install.problem && (
-            <Note tone="danger" icon={<XCircle size={14} />}>
+            <Note tone="danger" icon={<CircleXIcon size={14} />}>
               {install.problem}
             </Note>
           )}
@@ -271,7 +271,7 @@ function Failed({
       <h3 className="kin-skill-sheet-title">
         Couldn't add “{skill}”{bot ? ` to ${bot}` : ""}
       </h3>
-      <Note tone="danger" icon={<XCircle size={14} />}>
+      <Note tone="danger" icon={<CircleXIcon size={14} />}>
         {reason}
       </Note>
       <div className="kin-skill-sheet-actions">

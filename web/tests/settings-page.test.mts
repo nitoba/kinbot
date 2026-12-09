@@ -1106,5 +1106,5 @@ test("the offline banner carries its icon", async () => {
   await render();
   const banner = $("[role=status]:not([data-search-summary])")!;
   assert.match(banner.textContent!, /Offline \u00b7 settings are read-only/);
-  assert.ok(banner.querySelector("svg.lucide-wifi-off"), "a struck-through wifi mark");
+  assert.ok(banner.querySelector("svg[data-icon=wifi-off]"), "a struck-through wifi mark");
 });

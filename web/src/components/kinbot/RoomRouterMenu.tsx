@@ -3,7 +3,15 @@
 // model is set up (Settings › Room router); while it is paused the room keeps its choice and says the lead answers for now.
 // Nothing else about the router shows in the room. On a phone the same list opens as a sheet from the bottom.
 import { clsx } from "clsx";
-import { BellOff, Check, ChevronDown, Crown, Split, Users, type LucideIcon } from "lucide-react";
+import {
+  BellOffIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CrownIcon,
+  SplitIcon,
+  UsersIcon,
+  type IconComponent,
+} from "../../icons";
 import { useRef, useState } from "react";
 import { PILL_WORDS, responderOptions, type Responder } from "../../lib/kinbot/router";
 import { useRouterView } from "../../lib/kinbot/routerStore";
@@ -13,7 +21,12 @@ import { saveRoom, toast } from "../../store";
 import { Modal } from "../ui";
 import { Popup } from "./Popup";
 
-const ICON: Record<Responder, LucideIcon> = { lead: Crown, router: Split, everyone: Users, mentions: BellOff };
+const ICON: Record<Responder, IconComponent> = {
+  lead: CrownIcon,
+  router: SplitIcon,
+  everyone: UsersIcon,
+  mentions: BellOffIcon,
+};
 
 function Options({
   room,
@@ -59,7 +72,12 @@ function Options({
               )}
             </span>
             {chosen === option.id && (
-              <Check key="check" size={14} aria-hidden="true" className="kin-router-check shrink-0 text-success-text" />
+              <CheckIcon
+                key="check"
+                size={14}
+                aria-hidden="true"
+                className="kin-router-check shrink-0 text-success-text"
+              />
             )}
           </button>
         );
@@ -120,7 +138,7 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
         <span key={chosen} className="kin-swap max-sm:hidden">
           {PILL_WORDS[chosen]}
         </span>
-        <ChevronDown size={13} aria-hidden="true" className="text-text-subtle" />
+        <ChevronDownIcon size={13} aria-hidden="true" className="text-text-subtle" />
       </button>
       {open &&
         (narrow ? (

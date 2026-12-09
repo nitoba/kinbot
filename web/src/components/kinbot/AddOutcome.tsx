@@ -1,6 +1,6 @@
 // The part of the add dialog that says how the servers came out (issue #82, part 2; "MCP · verifying before save" and "MCP · failed
 // or needs sign-in" in the state sheet): the line that shimmers while each one is started, then one row per server with what it said.
-import { Check, KeyRound, X } from "lucide-react";
+import { CheckIcon, KeyRoundIcon, XIcon } from "../../icons";
 import type { ReactNode } from "react";
 import { ShimmerText } from "./Shimmer";
 import { Notice, StatusPill, type Tone } from "./ConnectorParts";
@@ -22,10 +22,10 @@ const LABEL: Record<Outcome["status"], string> = {
 };
 
 function Icon({ status }: { status: Outcome["status"] }) {
-  const Glyph = status === "works" || status === "saved" ? Check : status === "sign-in" ? KeyRound : X;
+  const Glyph = status === "works" || status === "saved" ? CheckIcon : status === "sign-in" ? KeyRoundIcon : XIcon;
   return (
     <span aria-hidden="true" className={status === "works" ? "kin-count" : undefined}>
-      <Glyph size={15} strokeWidth={2.4} />
+      <Glyph size={15} />
     </span>
   );
 }

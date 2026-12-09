@@ -2,7 +2,7 @@
 // in a line or two, how many people added it, whether it runs scripts, and Add (or Added). Cards rise in with a 30 ms
 // stagger and lift 2 px on hover (skills.css); the index sets the stagger.
 import { clsx } from "clsx";
-import { BadgeCheck, Check, Download, Plus, Terminal } from "lucide-react";
+import { BadgeCheckIcon, CheckIcon, DownloadIcon, PlusIcon, TerminalIcon } from "../../icons";
 import { compactInstalls, type Hit } from "../../lib/kinbot/skillsStore";
 import { SkillIcon } from "./SkillIcon";
 
@@ -42,7 +42,7 @@ export function SkillCard({
           </span>
           {hit.official && (
             <span className="kin-skill-official">
-              <BadgeCheck size={12} aria-hidden="true" />
+              <BadgeCheckIcon size={12} aria-hidden="true" />
               Official
             </span>
           )}
@@ -51,18 +51,18 @@ export function SkillCard({
       </button>
       <span className="kin-skill-card-foot">
         <span className="kin-skill-meta">
-          <Download size={12} aria-hidden="true" />
+          <DownloadIcon size={12} aria-hidden="true" />
           {compactInstalls(hit.installs)} installs
         </span>
         {hit.scripts !== null && hit.scripts > 0 && (
           <span className="kin-skill-runs">
-            <Terminal size={12} aria-hidden="true" />
+            <TerminalIcon size={12} aria-hidden="true" />
             Runs scripts
           </span>
         )}
         {added ? (
           <span className="kin-skill-added" role="status">
-            <Check size={13} aria-hidden="true" />
+            <CheckIcon size={13} aria-hidden="true" />
             Added
           </span>
         ) : (
@@ -73,7 +73,7 @@ export function SkillCard({
             onClick={onAdd}
             aria-label={`Add ${hit.skill}`}
           >
-            <Plus size={13} aria-hidden="true" />
+            <PlusIcon size={13} aria-hidden="true" />
             Add
           </button>
         )}

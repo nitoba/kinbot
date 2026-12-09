@@ -1,6 +1,6 @@
 import { t } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
-import { Square } from "lucide-react";
+import { SquareIcon } from "../icons";
 import { forceStopThread, selectThread, useApp, watchThread } from "../store";
 import { ApprovalCard, QuestionCard, SecretCard } from "./Cards";
 import { IconButton, Pill } from "./ui";
@@ -217,7 +217,7 @@ export function StopAllButton({ threadId, working }: { threadId: string; working
         title={t("run.stop")}
         aria-label={t("run.stop")}
       >
-        <Square size={13} fill="currentColor" />
+        <SquareIcon size={13} className="kin-icon-solid" />
       </IconButton>
       {action.state === "error" && (
         <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg">

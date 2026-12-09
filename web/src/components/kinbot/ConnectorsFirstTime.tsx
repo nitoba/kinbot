@@ -1,20 +1,20 @@
 // Settings › Connectors › MCP servers with none yet (issue #82, part 2; `11 · Connectors · First time`): "We found 7 MCP servers you
 // already use" when the other AI apps hold some, and the three ways in that need no command: Popular, a README's JSON, by hand.
-import { Clipboard, LayoutGrid, Sparkles, Terminal } from "lucide-react";
+import { ClipboardIcon, LayoutGridIcon, SparklesIcon, TerminalIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { importApi, importable } from "../../lib/kinbot/connectorsAdd";
 import { Pill } from "../ui";
 import type { AddTab } from "./AddMcpDialog";
 
-const WAYS: { tab: AddTab; title: string; text: string; icon: typeof Terminal }[] = [
+const WAYS: { tab: AddTab; title: string; text: string; icon: typeof TerminalIcon }[] = [
   {
     tab: "popular",
     title: "Pick from popular tools",
     text: "GitHub, Playwright, Filesystem, Context7…",
-    icon: LayoutGrid,
+    icon: LayoutGridIcon,
   },
-  { tab: "paste", title: "Paste from a README", text: 'The "mcpServers" JSON most tools show', icon: Clipboard },
-  { tab: "hand", title: "Set it up by hand", text: "A command or a URL, with its keys", icon: Terminal },
+  { tab: "paste", title: "Paste from a README", text: 'The "mcpServers" JSON most tools show', icon: ClipboardIcon },
+  { tab: "hand", title: "Set it up by hand", text: "A command or a URL, with its keys", icon: TerminalIcon },
 ];
 
 export function McpFirstTime({ remote, onOpen }: { remote?: string; onOpen: (tab: AddTab) => void }) {
@@ -56,7 +56,7 @@ export function McpFirstTime({ remote, onOpen }: { remote?: string; onOpen: (tab
             className="kin-swap flex flex-wrap items-center gap-3 rounded-xl border border-line bg-fill-1 px-3.5 py-3"
           >
             <span aria-hidden="true" className="text-success-text">
-              <Sparkles size={18} />
+              <SparklesIcon size={18} />
             </span>
             <div className="min-w-0 flex-1 basis-[220px]">
               <div className="text-[13.5px] font-semibold">

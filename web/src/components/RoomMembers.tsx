@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ExternalLink } from "lucide-react";
+import { ExternalLinkIcon } from "../icons";
 import { Avatar } from "./Avatar";
 import { Modal, Pill } from "./ui";
 import { openDialog, selectThread, useApp } from "../store";
@@ -75,7 +75,7 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
           aria-label={`Open ${member.name}'s thread`}
           className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
         >
-          <ExternalLink size={14} />
+          <ExternalLinkIcon size={14} />
         </button>
       ) : null}
     </div>

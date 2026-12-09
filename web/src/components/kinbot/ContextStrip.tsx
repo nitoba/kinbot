@@ -2,7 +2,7 @@
 // 6 px and fades in over 200 ms. One slot, four voices by priority: the summary failed (Try again), the summary is being
 // written (the next message waits), the chat is past 80 % (Summarize / New chat / Dismiss), and past 90 % again after a
 // Dismiss. Dismiss is remembered on this device and hides the strip until 90 %.
-import { AlertCircle, Hourglass, Gauge, RotateCw, X } from "lucide-react";
+import { CircleAlertIcon, GaugeIcon, HourglassIcon, RotateCwIcon, XIcon } from "../../icons";
 import { useEffect } from "react";
 import {
   dismissStrip,
@@ -38,7 +38,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
     key = "failed";
     body = (
       <>
-        <AlertCircle size={14} aria-hidden="true" />
+        <CircleAlertIcon size={14} aria-hidden="true" />
         <span className="kin-ctx-strip-text">Couldn't summarize. Nothing was lost; the chat is as it was.</span>
         <button
           type="button"
@@ -46,7 +46,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
           disabled={busy || offline || asking}
           onClick={() => void summarizeChat(threadId)}
         >
-          <RotateCw size={13} aria-hidden="true" /> Try again
+          <RotateCwIcon size={13} aria-hidden="true" /> Try again
         </button>
       </>
     );
@@ -55,7 +55,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
     tone = "quiet";
     body = (
       <>
-        <Hourglass size={14} aria-hidden="true" />
+        <HourglassIcon size={14} aria-hidden="true" />
         <span className="kin-ctx-strip-text">
           {summarizing.automatic
             ? "Tidying up this chat's memory. Your next message waits a moment."
@@ -67,7 +67,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
     key = strip;
     body = (
       <>
-        <Gauge size={14} aria-hidden="true" />
+        <GaugeIcon size={14} aria-hidden="true" />
         <span className="kin-ctx-strip-text">
           {strip === "ninety"
             ? `${pct}% full now. Summarize to keep going.`
@@ -99,7 +99,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
           title="Dismiss until 90% full"
           onClick={() => pct !== null && dismissStrip(threadId, pct)}
         >
-          <X size={14} aria-hidden="true" />
+          <XIcon size={14} aria-hidden="true" />
         </button>
       </>
     );

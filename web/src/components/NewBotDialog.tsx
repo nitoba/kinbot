@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, FolderGit2, Laptop, Pencil, Server } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, LaptopIcon, PencilIcon, ServerIcon } from "../icons";
 import { Avatar } from "./Avatar";
 import { AvatarEditorDialog, AvatarPicker, type AvatarDraft } from "./AvatarEditor";
 import { Modal, Pill, Spinner } from "./ui";
@@ -170,7 +170,7 @@ export function NewBotDialog() {
             onClick={() => setMore(!more)}
             className="new-bot-more-toggle flex min-h-11 w-full items-center gap-2 rounded-xl px-3 text-left text-[13.5px] text-muted hover:bg-hover hover:text-fg"
           >
-            <ChevronRight
+            <ChevronRightIcon
               size={14}
               aria-hidden="true"
               className={more ? "shrink-0 rotate-90 transition-transform" : "shrink-0 transition-transform"}
@@ -195,19 +195,19 @@ export function NewBotDialog() {
                     ]}
                   />
                   {host?.laptop ? (
-                    <Laptop
+                    <LaptopIcon
                       size={15}
                       aria-hidden="true"
                       className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
                     />
                   ) : (
-                    <Server
+                    <ServerIcon
                       size={15}
                       aria-hidden="true"
                       className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-muted"
                     />
                   )}
-                  <ChevronDown
+                  <ChevronDownIcon
                     size={16}
                     aria-hidden="true"
                     className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-muted"
@@ -344,7 +344,7 @@ export function NewBotDialog() {
           onClick={() => openDialog("adopt-project")}
           className="new-bot-from-project ml-auto flex h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover hover:text-fg"
         >
-          <FolderGit2 size={14} aria-hidden="true" /> From an existing project
+          <FolderGit2Icon size={14} aria-hidden="true" /> From an existing project
         </button>
       </div>
       {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={close} />}
@@ -407,7 +407,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
         >
           <Avatar {...avatar} picture={avatar.avatarImage} definition={avatar.avatarDefinition} size={88} />
           <span className="absolute -right-2 -bottom-2 grid size-10 place-items-center rounded-full border border-line bg-elevated">
-            <Pencil size={20} />
+            <PencilIcon size={20} />
           </span>
         </button>
         <label className="edit-bot-label block text-muted" htmlFor="edit-bot-name">
@@ -428,7 +428,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
           onClick={() => setPicker(true)}
         >
           Avatar
-          <ChevronRight size={20} className="text-muted" />
+          <ChevronRightIcon size={20} className="text-muted" />
         </button>
       </div>
       {picker && (

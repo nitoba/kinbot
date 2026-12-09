@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from "react";
 import { createPortal, flushSync } from "react-dom";
 import {
-  Check,
-  Copy,
-  MessageSquareDot,
-  MoreHorizontal,
-  Reply,
-  SmilePlus,
-  TextCursor,
-  TextQuote,
-  X,
-} from "lucide-react";
+  CheckIcon,
+  CopyIcon,
+  EllipsisIcon,
+  MessageSquareDotIcon,
+  ReplyIcon,
+  SmilePlusIcon,
+  TextCursorIcon,
+  TextQuoteIcon,
+  XIcon,
+} from "../icons";
 import { copyText } from "../lib/t3";
 import { markThreadUnread, toggleReaction, toast, useApp } from "../store";
 import { MOBILE_CHAT_QUERY } from "../lib/chatBehavior";
@@ -661,7 +661,7 @@ export function ChatMessageActions({
           setPosition(position ? null : { x: rect?.left ?? 8, y: rect?.bottom ?? 8 });
         }}
       >
-        <MoreHorizontal size={16} aria-hidden="true" />
+        <EllipsisIcon size={16} aria-hidden="true" />
       </button>
       <span
         role="status"
@@ -690,7 +690,7 @@ export function ChatMessageActions({
                   onMouseDown={keepSelection}
                   onClick={replyToSelection}
                 >
-                  <Reply size={16} aria-hidden="true" />
+                  <ReplyIcon size={16} aria-hidden="true" />
                   Reply to selection
                 </button>
               )}
@@ -702,7 +702,7 @@ export function ChatMessageActions({
                   onMouseDown={keepSelection}
                   onClick={cite}
                 >
-                  <TextQuote size={16} aria-hidden="true" />
+                  <TextQuoteIcon size={16} aria-hidden="true" />
                   Cite
                 </button>
               )}
@@ -715,7 +715,7 @@ export function ChatMessageActions({
                   onMouseDown={keepSelection}
                   onClick={clearSelection}
                 >
-                  <X size={18} aria-hidden="true" />
+                  <XIcon size={18} aria-hidden="true" />
                 </button>
               )}
             </div>
@@ -772,7 +772,7 @@ export function ChatMessageActions({
                         onMouseDown={keepSelection}
                         onClick={cite}
                       >
-                        <TextQuote size={20} aria-hidden="true" />
+                        <TextQuoteIcon size={20} aria-hidden="true" />
                         {window.getSelection()?.toString() === position.quote ? "Cite sentence" : "Cite selection"}
                       </button>
                       {onReply && (
@@ -783,7 +783,7 @@ export function ChatMessageActions({
                           onMouseDown={keepSelection}
                           onClick={replyToSelection}
                         >
-                          <Reply size={20} aria-hidden="true" />
+                          <ReplyIcon size={20} aria-hidden="true" />
                           Reply to selection
                         </button>
                       )}
@@ -803,7 +803,7 @@ export function ChatMessageActions({
                         </button>
                       ))}
                       <button type="button" aria-label="More emoji" onClick={() => setPicking(true)}>
-                        <SmilePlus size={21} aria-hidden="true" />
+                        <SmilePlusIcon size={21} aria-hidden="true" />
                       </button>
                     </div>
                   )}
@@ -812,11 +812,11 @@ export function ChatMessageActions({
                       {onReply && (
                         <>
                           <button type="button" role="menuitem" disabled={pending} onClick={reply}>
-                            <Reply size={20} aria-hidden="true" />
+                            <ReplyIcon size={20} aria-hidden="true" />
                             Reply
                           </button>
                           <button type="button" role="menuitem" disabled={pending} onClick={openQuoteSheet}>
-                            <TextQuote size={20} aria-hidden="true" />
+                            <TextQuoteIcon size={20} aria-hidden="true" />
                             Quote part
                           </button>
                         </>
@@ -832,7 +832,7 @@ export function ChatMessageActions({
                         disabled={pending}
                         onClick={markUnread}
                       >
-                        <MessageSquareDot size={20} aria-hidden="true" />
+                        <MessageSquareDotIcon size={20} aria-hidden="true" />
                         {state === "marking-unread"
                           ? "Marking as unread…"
                           : state === "unread-error"
@@ -851,19 +851,19 @@ export function ChatMessageActions({
                       onClick={copy}
                     >
                       {state === "copied" ? (
-                        <Check size={20} aria-hidden="true" />
+                        <CheckIcon size={20} aria-hidden="true" />
                       ) : (
-                        <Copy size={20} aria-hidden="true" />
+                        <CopyIcon size={20} aria-hidden="true" />
                       )}
                       {state === "copying" ? "Copying…" : "Copy"}
                     </button>
                     <button type="button" role="menuitem" disabled={pending} onClick={selectText}>
-                      <TextCursor size={20} aria-hidden="true" />
+                      <TextCursorIcon size={20} aria-hidden="true" />
                       Select Text
                     </button>
                     {runId && (
                       <button type="button" role="menuitem" disabled={pending} onClick={copyRequestId}>
-                        <Copy size={20} aria-hidden="true" />
+                        <CopyIcon size={20} aria-hidden="true" />
                         Copy Request ID
                       </button>
                     )}

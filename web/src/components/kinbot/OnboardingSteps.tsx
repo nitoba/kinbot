@@ -2,7 +2,16 @@
 // what the step needs from what is true now (`useStep().live`) and puts its footer under it. Nothing here keeps a fact of its
 // own: connected, installed and notifying are read live, and a click goes through the page's `next`, `skip` and `send`.
 import { t } from "../../lib/i18n";
-import { Check, Download, Info, MessageCircle, Minus, Server, ServerOff, Smartphone } from "lucide-react";
+import {
+  CheckIcon,
+  DownloadIcon,
+  InfoIcon,
+  MessageCircleIcon,
+  MinusIcon,
+  ServerIcon,
+  ServerOffIcon,
+  SmartphoneIcon,
+} from "../../icons";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { useInstall } from "../../lib/kinbot/install";
 import { summaryOf, t3Line } from "../../lib/kinbot/onboardingModel";
@@ -72,7 +81,7 @@ export function T3Step() {
       {t3 === "connecting" && (
         <Card tone="busy" aria-busy="true" data-t3="connecting">
           <span className="kin-ob-icon">
-            <Server size={18} aria-hidden="true" />
+            <ServerIcon size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">{t("onboarding.t3.connecting")}</p>
@@ -87,7 +96,7 @@ export function T3Step() {
       {t3 === "open" && (
         <Card tone="good" data-t3="open">
           <span className="kin-ob-icon">
-            <Check size={18} aria-hidden="true" />
+            <CheckIcon size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">{t("onboarding.t3.connected")}</p>
@@ -102,7 +111,7 @@ export function T3Step() {
         <>
           <Card tone="bad" role="alert" data-t3="down">
             <span className="kin-ob-icon">
-              <ServerOff size={18} aria-hidden="true" />
+              <ServerOffIcon size={18} aria-hidden="true" />
             </span>
             <div className="kin-ob-card-main">
               <p className="kin-ob-card-title">{t("onboarding.t3.down")}</p>
@@ -171,7 +180,7 @@ export function ProvidersStep() {
         <ProvidersList guide />
       </div>
       <p className="kin-ob-hint">
-        <Info size={14} aria-hidden="true" /> {t("onboarding.providers.hint")}
+        <InfoIcon size={14} aria-hidden="true" /> {t("onboarding.providers.hint")}
       </p>
     </StepFrame>
   );
@@ -224,7 +233,7 @@ export function AppStep() {
       {settled && (
         <Card tone="good" data-app="installed">
           <span className="kin-ob-icon">
-            <Check size={18} aria-hidden="true" />
+            <CheckIcon size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">{t("onboarding.app.installed")}</p>
@@ -245,7 +254,7 @@ export function AppStep() {
             <ul className="kin-ob-bullets">
               {bullets().map((line) => (
                 <li key={line}>
-                  <Check size={13} aria-hidden="true" /> {line}
+                  <CheckIcon size={13} aria-hidden="true" /> {line}
                 </li>
               ))}
             </ul>
@@ -256,7 +265,7 @@ export function AppStep() {
             loading={progress !== "idle"}
             onClick={() => void press()}
           >
-            <Download size={14} aria-hidden="true" />
+            <DownloadIcon size={14} aria-hidden="true" />
             {progress === "asking"
               ? t("onboarding.app.waiting")
               : progress === "accepted"
@@ -276,7 +285,7 @@ export function AppStep() {
       {!settled && phone && (
         <Card data-app="phone">
           <span className="kin-ob-icon">
-            <Smartphone size={18} aria-hidden="true" />
+            <SmartphoneIcon size={18} aria-hidden="true" />
           </span>
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">{t("onboarding.app.phone")}</p>
@@ -398,7 +407,7 @@ export function ReadyStep() {
         primary: {
           label: name && !chatless ? t("onboarding.ready.hi", { name }) : t("onboarding.ready.home"),
           onClick: finish,
-          icon: name && !chatless ? <MessageCircle size={15} aria-hidden="true" /> : undefined,
+          icon: name && !chatless ? <MessageCircleIcon size={15} aria-hidden="true" /> : undefined,
           arrow: !name || chatless,
         },
       }}
@@ -412,7 +421,11 @@ export function ReadyStep() {
       <Card className="kin-ob-summary" aria-label={t("onboarding.ready.summary")}>
         {rows.map((row) => (
           <div key={row.id} className="kin-ob-sumrow" data-status={row.status}>
-            {row.status === "done" ? <Check size={14} aria-hidden="true" /> : <Minus size={14} aria-hidden="true" />}
+            {row.status === "done" ? (
+              <CheckIcon size={14} aria-hidden="true" />
+            ) : (
+              <MinusIcon size={14} aria-hidden="true" />
+            )}
             <b>{row.name}</b>
             <span>{row.text}</span>
           </div>

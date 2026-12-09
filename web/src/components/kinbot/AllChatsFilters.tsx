@@ -1,7 +1,14 @@
 // The filter bar of the All chats page: Bot, State, Period and Sort, each a small menu, and the button that
 // turns on selecting several. On a phone the bar scrolls sideways and every control is 44 px tall.
 import { clsx } from "clsx";
-import { ArrowUpDown, CalendarDays, Check, ChevronDown, CircleDot, ListChecks } from "lucide-react";
+import {
+  ArrowUpDownIcon,
+  CalendarDaysIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CircleDotIcon,
+  ListChecksIcon,
+} from "../../icons";
 import { useState, type ReactNode } from "react";
 import {
   PERIOD_OPTIONS,
@@ -63,7 +70,7 @@ function FilterButton({
         {faces}
         <span className="text-muted">{name}</span>
         <span className="font-medium text-fg">{value}</span>
-        {trailing ?? <ChevronDown size={12} aria-hidden="true" className="kin-chevron text-text-subtle" />}
+        {trailing ?? <ChevronDownIcon size={12} aria-hidden="true" className="kin-chevron text-text-subtle" />}
       </button>
       {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
     </>
@@ -73,7 +80,7 @@ function FilterButton({
 const labelOf = <T extends string>(options: readonly Option<T>[], id: T) =>
   options.find((option) => option.id === id)!.label;
 
-const check = (on: boolean) => <Check size={14} className={on ? "" : "opacity-0"} aria-hidden="true" />;
+const check = (on: boolean) => <CheckIcon size={14} className={on ? "" : "opacity-0"} aria-hidden="true" />;
 
 function choices<T extends string>(options: readonly Option<T>[], current: T, pick: (id: T) => void): MenuItem[] {
   return options.map((option) => ({
@@ -138,7 +145,7 @@ export function AllChatsFilters({
       <FilterButton
         narrow={narrow}
         name="State"
-        faces={<CircleDot size={13} aria-hidden="true" className="text-text-subtle" />}
+        faces={<CircleDotIcon size={13} aria-hidden="true" className="text-text-subtle" />}
         value={labelOf(STATE_OPTIONS, filters.state)}
         active={filters.state !== "open"}
         items={choices<StateFilter>(STATE_OPTIONS, filters.state, (state) => onChange({ ...filters, state }))}
@@ -146,7 +153,7 @@ export function AllChatsFilters({
       <FilterButton
         narrow={narrow}
         name="Period"
-        faces={<CalendarDays size={13} aria-hidden="true" className="text-text-subtle" />}
+        faces={<CalendarDaysIcon size={13} aria-hidden="true" className="text-text-subtle" />}
         value={labelOf(PERIOD_OPTIONS, filters.period)}
         active={filters.period !== "any"}
         items={choices<PeriodFilter>(PERIOD_OPTIONS, filters.period, (period) => onChange({ ...filters, period }))}
@@ -158,7 +165,7 @@ export function AllChatsFilters({
         value={labelOf(SORT_OPTIONS, filters.sort)}
         active={false}
         quiet
-        trailing={<ArrowUpDown size={12} aria-hidden="true" className="text-text-subtle" />}
+        trailing={<ArrowUpDownIcon size={12} aria-hidden="true" className="text-text-subtle" />}
         items={choices<SortKey>(SORT_OPTIONS, filters.sort, (sort) => onChange({ ...filters, sort }))}
       />
       {chosen === 0 && (
@@ -172,7 +179,7 @@ export function AllChatsFilters({
             selecting && "bg-active text-fg",
           )}
         >
-          <ListChecks size={14} aria-hidden="true" /> Select
+          <ListChecksIcon size={14} aria-hidden="true" /> Select
         </button>
       )}
     </div>

@@ -2,7 +2,17 @@
 // About you and How it remembers. It draws one column and, when it has the room (a container query, so it follows the page or the
 // Details panel it sits in), two. The cards are MemoryCards.tsx, the timeline MemoryRecent.tsx, the sheet MemorySettingsSheet.tsx.
 import { clsx } from "clsx";
-import { Brain, Plus, Search, SearchX, Settings2, WifiOff, X, Check, Activity } from "lucide-react";
+import {
+  ActivityIcon,
+  BrainIcon,
+  CheckIcon,
+  PlusIcon,
+  SearchIcon,
+  SearchXIcon,
+  Settings2Icon,
+  WifiOffIcon,
+  XIcon,
+} from "../../icons";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { matchesQuery, MEMORY_UNDO_MS, type MemoryEntry } from "../../../../shared/memory-review.mts";
 import {
@@ -49,7 +59,7 @@ function Empty({
   body,
   children,
 }: {
-  icon: typeof Brain;
+  icon: typeof BrainIcon;
   title: string;
   body: string;
   children?: React.ReactNode;
@@ -331,17 +341,17 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
 
   const recentEmpty = searching ? (
     <Empty
-      icon={SearchX}
+      icon={SearchXIcon}
       title={`Nothing about “${query.trim()}”`}
       body={`Try another word, or tell ${bot.name} yourself.`}
     >
       <Pill variant="soft" className="h-8 gap-1.5 px-3 text-[12.5px]" onClick={() => setQuery("")}>
-        <X size={13} aria-hidden="true" /> Clear search
+        <XIcon size={13} aria-hidden="true" /> Clear search
       </Pill>
     </Empty>
   ) : mode === "off" ? (
     <Empty
-      icon={Settings2}
+      icon={Settings2Icon}
       title={`${bot.name} isn’t remembering new things`}
       body={
         active.length
@@ -350,17 +360,17 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
       }
     >
       <Pill variant="soft" className="h-8 gap-1.5 px-3 text-[12.5px]" onClick={() => setSheet(true)}>
-        <Settings2 size={13} aria-hidden="true" /> Memory settings
+        <Settings2Icon size={13} aria-hidden="true" /> Memory settings
       </Pill>
     </Empty>
   ) : (
     <Empty
-      icon={Brain}
+      icon={BrainIcon}
       title={`${bot.name} hasn’t learned anything yet`}
       body="As you chat, it keeps the useful bits here. You can also tell it something yourself."
     >
       <Pill variant="soft" className="h-8 gap-1.5 px-3 text-[12.5px]" onClick={() => setAdding(true)}>
-        <Plus size={13} aria-hidden="true" /> Add a memory
+        <PlusIcon size={13} aria-hidden="true" /> Add a memory
       </Pill>
     </Empty>
   );
@@ -370,7 +380,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
       <div className="kin-mr-toolbar mb-3 flex flex-wrap items-center gap-2">
         {toolbarStart && <div className="mr-auto min-w-0 max-[640px]:basis-full">{toolbarStart}</div>}
         <label className="kin-mr-field flex h-10 min-w-0 flex-1 basis-[220px] items-center gap-2 rounded-xl border border-line bg-card px-3 focus-within:border-line-strong max-w-[360px]">
-          <Search size={15} aria-hidden="true" className="kin-mr-glass shrink-0 text-muted" />
+          <SearchIcon size={15} aria-hidden="true" className="kin-mr-glass shrink-0 text-muted" />
           <input
             ref={search}
             type="search"
@@ -388,7 +398,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
               onClick={() => setQuery("")}
               className="kin-mr-clear grid size-6 place-items-center rounded-full text-muted hover:bg-hover"
             >
-              <X size={13} />
+              <XIcon size={13} />
             </button>
           ) : (
             <kbd aria-hidden="true" className="rounded border border-line px-1.5 text-[11px] text-text-subtle">
@@ -403,7 +413,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
           aria-expanded={adding}
           aria-label="Add a memory"
         >
-          <Plus size={15} aria-hidden="true" /> <span className="max-[640px]:hidden">Add a memory</span>
+          <PlusIcon size={15} aria-hidden="true" /> <span className="max-[640px]:hidden">Add a memory</span>
         </Pill>
       </div>
 
@@ -445,7 +455,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
               Cancel
             </Pill>
             <KeepButton type="submit" className="h-8 px-3.5 text-[12.5px]" disabled={!draft.trim()}>
-              <Check size={14} aria-hidden="true" /> Save
+              <CheckIcon size={14} aria-hidden="true" /> Save
             </KeepButton>
           </div>
         </form>
@@ -473,7 +483,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 role="status"
                 className="flex items-center gap-2 rounded-xl bg-warn-bg px-3 py-2 text-[12.5px] text-warn-text"
               >
-                <WifiOff size={14} aria-hidden="true" /> Can’t reach Kinbot right now. This may be out of date.
+                <WifiOffIcon size={14} aria-hidden="true" /> Can’t reach Kinbot right now. This may be out of date.
                 <button type="button" className="ml-auto underline" onClick={() => void refresh()}>
                   Retry
                 </button>
@@ -484,7 +494,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 role="status"
                 className="flex items-center gap-2 rounded-xl bg-warn-bg px-3 py-2.5 text-[12.5px] leading-5 text-warn-text"
               >
-                <Activity size={14} aria-hidden="true" className="shrink-0" />
+                <ActivityIcon size={14} aria-hidden="true" className="shrink-0" />
                 <span className="min-w-0 flex-1">
                   Memory search isn’t answering. {bot.name} keeps working; what it learns is kept in its notes and is
                   searchable again when it’s back.
@@ -496,8 +506,8 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
             )}
             {mode === "off" && active.length > 0 && !searching && (
               <div className="flex items-center gap-2 rounded-xl bg-fill-2 px-3 py-2.5 text-[12.5px] text-muted">
-                <Settings2 size={14} aria-hidden="true" /> {bot.name} isn’t remembering new things. It still uses the{" "}
-                {active.length} it knows.
+                <Settings2Icon size={14} aria-hidden="true" /> {bot.name} isn’t remembering new things. It still uses
+                the {active.length} it knows.
                 <button
                   type="button"
                   className="ml-auto font-medium text-success-text hover:underline"

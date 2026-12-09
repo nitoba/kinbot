@@ -1,7 +1,7 @@
 // Kinbot's own model selector. It lists T3's providers and models and writes a T3 model selection,
 // so a choice here is the same choice in T3 Code.
 import clsx from "clsx";
-import { ChevronRight } from "lucide-react";
+import { ChevronRightIcon } from "../icons";
 import { useState, type ReactNode, type Ref } from "react";
 import { buildTraitsTriggerDisplay, getSelectedTraits, getTriggerDisplayModelName } from "../lib/modelTraits";
 import type { ModelSelection, Provider } from "../lib/types";
@@ -112,7 +112,7 @@ export function ModelPicker({
           onClick={openSheet}
         >
           <ModelLabel value={value} />
-          <ChevronRight size={15} className="go" />
+          <ChevronRightIcon size={15} className="go" />
         </button>
       )}
       {open && (

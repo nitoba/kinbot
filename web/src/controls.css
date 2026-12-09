@@ -62,8 +62,8 @@ input[type="password"]::-ms-clear {
     box-shadow var(--motion-fast) var(--ease-kin);
 }
 .kin-check-box svg {
-  stroke-dasharray: 18;
-  stroke-dashoffset: 18;
+  stroke-dasharray: 24; /* the check's path is 19.5 long: the dash must outlast it, or its tail stays undrawn */
+  stroke-dashoffset: 24;
   opacity: 0;
   transition:
     stroke-dashoffset var(--motion-in) var(--ease-kin),

@@ -3,7 +3,7 @@
 // parts (the Settings card, the Pill, the modal) and keeps to itself: Settings is being rebuilt, and this page must not
 // depend on it. Rows arrive as the gateway answers, and each is bounded to five seconds there, so a slow one never holds
 // the rest. The rows are `HealthRows.tsx`; the numbers and limits are `shared/health.mts`.
-import { ArrowLeft, HeartPulse, RefreshCw, WifiOff } from "lucide-react";
+import { ArrowLeftIcon, HeartPulseIcon, RefreshCwIcon, WifiOffIcon } from "../../icons";
 import { useMemo } from "react";
 import { GROUPS, summaryLine, worstState, type HealthCheck, type HealthState } from "../../../../shared/health.mts";
 import { formatBytes } from "../../../../shared/health.mts";
@@ -60,7 +60,7 @@ function Header({
             aria-label="Back"
             onClick={onBack}
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         )}
         <span
@@ -68,7 +68,7 @@ function Header({
           aria-hidden="true"
           className={`kin-count grid size-10 shrink-0 place-items-center rounded-xl ${TILE[state]}`}
         >
-          <HeartPulse size={20} />
+          <HeartPulseIcon size={20} />
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="font-display text-[20px] leading-6 font-semibold">Health</h1>
@@ -83,7 +83,7 @@ function Header({
           className="max-md:size-11 max-md:px-0"
           aria-label={checking ? "Checking" : "Check again"}
         >
-          <RefreshCw size={13} aria-hidden="true" />
+          <RefreshCwIcon size={13} aria-hidden="true" />
           <span className="max-md:sr-only">{checking ? <ShimmerText>Checking…</ShimmerText> : "Check again"}</span>
         </Pill>
       </div>
@@ -137,7 +137,7 @@ export function HealthPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
               role="status"
               className="kin-swap mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
             >
-              <WifiOff size={14} aria-hidden="true" className="shrink-0" />
+              <WifiOffIcon size={14} aria-hidden="true" className="shrink-0" />
               Kinbot can't be reached right now. What you see may be out of date.
             </div>
           )}

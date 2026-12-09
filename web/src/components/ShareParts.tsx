@@ -2,7 +2,7 @@
 // the thumbnails, the rows that say why a file stays behind, and the link card.
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { FileText, Globe, Paperclip, TriangleAlert } from "lucide-react";
+import { FileTextIcon, GlobeIcon, PaperclipIcon, TriangleAlertIcon } from "../icons";
 import { Pill } from "./ui";
 import { shareProblemText, type ShareFileState } from "../lib/shareFiles";
 import { safeShareLink, type SharePayload } from "../lib/shareTarget";
@@ -58,7 +58,7 @@ function Tile({
         <img src={url} alt={state.meta.name} />
       ) : (
         <>
-          <FileText size={18} aria-hidden="true" className="share-tile-icon" />
+          <FileTextIcon size={18} aria-hidden="true" className="share-tile-icon" />
           <span className="share-tile-name">{state.meta.name}</span>
         </>
       )}
@@ -140,13 +140,17 @@ export function ShareProblems({
             role={unsupported ? "group" : "alert"}
             className={clsx("share-problem", unsupported ? "is-warn" : "is-error", sendAnyway && "is-chosen")}
           >
-            {unsupported ? <FileText size={16} aria-hidden="true" /> : <TriangleAlert size={16} aria-hidden="true" />}
+            {unsupported ? (
+              <FileTextIcon size={16} aria-hidden="true" />
+            ) : (
+              <TriangleAlertIcon size={16} aria-hidden="true" />
+            )}
             <span className="min-w-0 flex-1">
               {sendAnyway ? `${state.meta.name} will be sent as a plain file.` : shareProblemText(state, bot)}
             </span>
             {unsupported && (
               <Pill variant="soft" className="share-problem-action" onClick={() => onToggle(state.index)}>
-                <Paperclip size={14} aria-hidden="true" />
+                <PaperclipIcon size={14} aria-hidden="true" />
                 {sendAnyway ? "Don't send" : "Send anyway"}
               </Pill>
             )}
@@ -165,7 +169,7 @@ export function ShareLinkCard({ payload }: { payload: SharePayload }) {
   return (
     <div className="share-link-card">
       <span className="share-link-tile" aria-hidden="true">
-        <Globe size={18} />
+        <GlobeIcon size={18} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block break-words text-[14px] leading-5 font-medium text-fg">

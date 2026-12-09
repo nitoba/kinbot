@@ -2,28 +2,28 @@ import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, u
 import { DEFAULT_PALETTE, PALETTES, paletteLabel } from "../lib/themes";
 import clsx from "clsx";
 import {
-  Activity,
-  Bell,
-  Blocks,
-  Bot as BotIcon,
-  Sun,
-  Moon,
-  ChevronRight,
-  Download,
-  FlaskConical,
-  FolderGit2,
-  Globe,
-  Monitor,
-  Network,
-  Pencil,
-  Plug,
-  Settings as Gear,
-  Shield,
-  Trash2,
-  Upload,
-  Vault,
-  Palette,
-} from "lucide-react";
+  ActivityIcon,
+  BellIcon,
+  BlocksIcon,
+  BotIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  FlaskConicalIcon,
+  FolderGit2Icon,
+  GlobeIcon,
+  MonitorIcon,
+  MoonIcon,
+  NetworkIcon,
+  PaletteIcon,
+  PencilIcon,
+  PlugIcon,
+  SettingsIcon as Gear,
+  ShieldIcon,
+  SunIcon,
+  TrashIcon,
+  UploadIcon,
+  VaultIcon,
+} from "../icons";
 import { Avatar } from "./Avatar";
 import { UsagePanel, useUsagePeak } from "./UsagePanel";
 import { SkillsDialog } from "./SkillsDialog";
@@ -65,17 +65,17 @@ import { useVoiceSettings, voiceLanguageOptions } from "./VoiceDock";
 const PANES = [
   { id: "general", label: "General", icon: <Gear size={16} /> },
   { id: "bots", label: "Bots", icon: <BotIcon size={16} /> },
-  { id: "appearance", label: "Appearance", icon: <Palette size={16} /> },
-  { id: "computer", label: "Computer", icon: <Monitor size={16} /> },
-  { id: "machines", label: "Machines", icon: <Network size={16} /> },
-  { id: "mcp", label: "MCP servers", icon: <Blocks size={16} /> },
-  { id: "permissions", label: "Permissions", icon: <Shield size={16} /> },
-  { id: "notifications", label: "Notifications", icon: <Bell size={16} /> },
-  { id: "vault", label: "Vault", icon: <Vault size={16} /> },
-  { id: "access", label: "Remote access", icon: <Globe size={16} /> },
-  { id: "updates", label: "Updates", icon: <Download size={16} /> },
-  { id: "beta", label: "Beta", icon: <FlaskConical size={16} /> },
-  { id: "usage-stats", label: "Usage stats", icon: <Activity size={16} /> },
+  { id: "appearance", label: "Appearance", icon: <PaletteIcon size={16} /> },
+  { id: "computer", label: "Computer", icon: <MonitorIcon size={16} /> },
+  { id: "machines", label: "Machines", icon: <NetworkIcon size={16} /> },
+  { id: "mcp", label: "MCP servers", icon: <BlocksIcon size={16} /> },
+  { id: "permissions", label: "Permissions", icon: <ShieldIcon size={16} /> },
+  { id: "notifications", label: "Notifications", icon: <BellIcon size={16} /> },
+  { id: "vault", label: "Vault", icon: <VaultIcon size={16} /> },
+  { id: "access", label: "Remote access", icon: <GlobeIcon size={16} /> },
+  { id: "updates", label: "Updates", icon: <DownloadIcon size={16} /> },
+  { id: "beta", label: "Beta", icon: <FlaskConicalIcon size={16} /> },
+  { id: "usage-stats", label: "Usage stats", icon: <ActivityIcon size={16} /> },
 ];
 
 type SaveSettings = (patch: Partial<Settings>) => Promise<boolean>;
@@ -164,7 +164,7 @@ export function SettingsDialog() {
               onClick={() => setApps(true)}
               className="flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] hover:bg-hover sm:w-full"
             >
-              <Plug size={16} className="text-muted" />
+              <PlugIcon size={16} className="text-muted" />
               Connect apps
             </button>
           </nav>
@@ -276,7 +276,7 @@ function SettingsHome({
             <span className="block text-[14.5px]">{s.userName || "You"}</span>
             <span className="mt-0.5 block text-[13px] text-muted">Account</span>
           </span>
-          <ChevronRight size={20} className="shrink-0 text-muted" />
+          <ChevronRightIcon size={20} className="shrink-0 text-muted" />
         </button>
         <SettingsHomeLink
           title="Usage"
@@ -409,7 +409,7 @@ function SettingsHomeLink({
         {description && <span className="mt-0.5 block text-[13px] leading-5 text-muted">{description}</span>}
       </span>
       {detail && <span className="min-w-0 truncate text-[14px] text-muted">{detail}</span>}
-      <ChevronRight size={18} className="shrink-0 text-muted" />
+      <ChevronRightIcon size={18} className="shrink-0 text-muted" />
     </button>
   );
 }
@@ -710,8 +710,8 @@ function Appearance({ s }: { s: Settings }) {
         <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" />
       </svg>,
     ],
-    ["light", "Light", <Sun size={28} />],
-    ["dark", "Dark", <Moon size={28} fill="currentColor" />],
+    ["light", "Light", <SunIcon size={28} />],
+    ["dark", "Dark", <MoonIcon size={28} className="kin-icon-solid" />],
   ] satisfies [Settings["theme"], string, React.ReactNode][];
   const accents = [
     ["black", "Black"],
@@ -865,7 +865,7 @@ export function RuleList({
                 onClick={(event) => open(event.currentTarget, index)}
                 aria-label="Edit rule"
               >
-                <Pencil size={14} />
+                <PencilIcon size={14} />
               </IconButton>
               <IconButton
                 className="settings-rule-actions"
@@ -873,7 +873,7 @@ export function RuleList({
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}
                 aria-label="Delete rule"
               >
-                <Trash2 size={14} />
+                <TrashIcon size={14} />
               </IconButton>
             </div>
             {editor === index && ruleEditor("Save")}
@@ -1380,7 +1380,7 @@ function BotsPane() {
           className="settings-adopt flex w-full items-center gap-3 px-5 py-3.5 text-left hover:bg-hover"
         >
           <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-active">
-            <FolderGit2 size={17} />
+            <FolderGit2Icon size={17} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14.5px]">Make a Bot from a project</span>
@@ -1388,7 +1388,7 @@ function BotsPane() {
               Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.
             </span>
           </span>
-          <ChevronRight size={18} className="shrink-0 text-muted" />
+          <ChevronRightIcon size={18} className="shrink-0 text-muted" />
         </button>
         {/* Same ZIP flow as New Bot's Import Bot…, so both entry points share the dialog. */}
         <button
@@ -1403,7 +1403,7 @@ function BotsPane() {
           className="settings-import flex min-h-11 w-full items-center gap-3 border-t border-line px-5 py-3.5 text-left hover:bg-hover"
         >
           <span aria-hidden="true" className="grid size-9 shrink-0 place-items-center rounded-xl bg-active">
-            <Upload size={17} />
+            <UploadIcon size={17} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[14.5px]">Import Bot…</span>
@@ -1412,7 +1412,7 @@ function BotsPane() {
               before anything is written.
             </span>
           </span>
-          <ChevronRight size={18} aria-hidden="true" className="shrink-0 text-muted" />
+          <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-muted" />
         </button>
       </Group>
       <Group title="Your Bots">

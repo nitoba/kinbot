@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Pencil, RefreshCw, Sparkles } from "lucide-react";
+import { PencilIcon, RefreshCwIcon, SparklesIcon } from "../icons";
 import { Pill, Spinner } from "./ui";
 import { MemorySearch } from "./kinbot/MemorySearch"; // (#112) Search over what the bot remembers
 import { RichMarkdown } from "./RichMarkdown";
@@ -159,7 +159,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
           aria-label="Refresh memory"
           title="Refresh"
         >
-          <RefreshCw size={13} />
+          <RefreshCwIcon size={13} />
         </Pill>
       </div>
       <p className="mb-4 text-[12.5px] leading-relaxed text-muted">
@@ -229,7 +229,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
             <div className="text-[12px] text-muted">Ask {bot.name} to clean up the files above.</div>
           </div>
           <Pill variant="soft" onClick={tidy}>
-            <Sparkles size={13} aria-hidden="true" /> Ask {bot.name} to tidy
+            <SparklesIcon size={13} aria-hidden="true" /> Ask {bot.name} to tidy
           </Pill>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
@@ -423,7 +423,7 @@ function MemoryFileCard({
             title={locked ? "Save or cancel the other file first" : undefined}
             onClick={start}
           >
-            <Pencil size={12} /> Edit
+            <PencilIcon size={12} /> Edit
           </Pill>
         )}
       </div>

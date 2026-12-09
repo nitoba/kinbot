@@ -3,7 +3,7 @@
 // Never rule runs where T3 asks about every action, so "Never" holds at every level, Full access included. The "Always ask" and
 // "Allow without asking" lists below are different: they are instructions in a bot's prompt, and the page says so.
 import { clsx } from "clsx";
-import { Ban, Plus, ShieldCheck, X } from "lucide-react";
+import { BanIcon, PlusIcon, ShieldCheckIcon, XIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { effectiveAccessLevel, globalRuntimeMode } from "../../../../shared/access-level.mts";
 import { APPROVAL_KINDS, hasNever, hasNeverOnCommands, type ApprovalKind } from "../../../../shared/approval-rules.mts";
@@ -151,7 +151,11 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
           rule.effect === "never" ? "bg-danger-bg text-danger-text" : "bg-success-bg text-success-text",
         )}
       >
-        {rule.effect === "never" ? <Ban size={13} aria-hidden="true" /> : <ShieldCheck size={13} aria-hidden="true" />}
+        {rule.effect === "never" ? (
+          <BanIcon size={13} aria-hidden="true" />
+        ) : (
+          <ShieldCheckIcon size={13} aria-hidden="true" />
+        )}
         {rule.effect === "never" ? "Never" : "Always allow"}
       </button>
       {rule.scope.type === "kind" ? (
@@ -179,7 +183,7 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
         onClick={() => void run(removeApprovalRule(bot.slug, rule.id))}
         className="kin-state-btn grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-sm:size-11"
       >
-        <X size={14} aria-hidden="true" />
+        <XIcon size={14} aria-hidden="true" />
       </button>
       {error && (
         <p role="alert" className="basis-full text-[12.5px] text-danger-text">
@@ -216,7 +220,7 @@ function AddRule({ bot }: { bot: Bot }) {
         onClick={() => setOpen(true)}
         className="kin-state-btn mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg max-sm:min-h-11"
       >
-        <Plus size={13} aria-hidden="true" /> Add a rule for {bot.name}
+        <PlusIcon size={13} aria-hidden="true" /> Add a rule for {bot.name}
       </button>
     );
   const submit = async () => {

@@ -1,7 +1,7 @@
 // The Home composer ("Ask anyone, or start a chat with one bot…"). A bot picker, @ to name a bot at the start of the
 // message, attachments, and send: the message goes to a new chat with that bot, which opens with the message sent.
 import { clsx } from "clsx";
-import { ArrowUp, AtSign, ChevronDown, Paperclip, X } from "lucide-react";
+import { ArrowUpIcon, AtSignIcon, ChevronDownIcon, PaperclipIcon, XIcon } from "../../icons";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { askBot } from "../../lib/kinbot/homeActions";
@@ -129,7 +129,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
                   onClick={() => setHomeFiles(chips.filter((other) => other.key !== chip.key))}
                   className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
                 >
-                  <X size={12} aria-hidden="true" />
+                  <XIcon size={12} aria-hidden="true" />
                 </button>
               </li>
             ))}
@@ -147,7 +147,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
           >
             {bot && <Face bot={bot} size={22} badge={false} />}
             <span className="font-display text-[12.5px] font-semibold text-bot-text">{bot?.name ?? "No bot"}</span>
-            <ChevronDown size={12} aria-hidden="true" className="text-muted" />
+            <ChevronDownIcon size={12} aria-hidden="true" className="text-muted" />
           </button>
           <button
             type="button"
@@ -160,7 +160,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             }}
             className="grid size-[30px] place-items-center rounded-lg text-muted hover:bg-hover disabled:opacity-50 max-md:size-11"
           >
-            <AtSign size={16} aria-hidden="true" />
+            <AtSignIcon size={16} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -170,7 +170,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             onClick={() => files.current?.click()}
             className="grid size-[30px] place-items-center rounded-lg text-muted hover:bg-hover disabled:opacity-50 max-md:size-11"
           >
-            <Paperclip size={16} aria-hidden="true" />
+            <PaperclipIcon size={16} aria-hidden="true" />
           </button>
           <input ref={files} type="file" multiple hidden onChange={(event) => attach(event.target.files)} />
           <span className="flex-1" />
@@ -184,7 +184,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
               canSend ? "bg-pill text-pill-fg hover:opacity-90" : "bg-fill-2 text-muted",
             )}
           >
-            {busy ? <Spinner size={14} /> : <ArrowUp size={16} aria-hidden="true" />}
+            {busy ? <Spinner size={14} /> : <ArrowUpIcon size={16} aria-hidden="true" />}
           </button>
         </div>
       </form>

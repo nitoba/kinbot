@@ -2,7 +2,7 @@
 // right, its save state beside the control), a text field that saves on blur or Enter, a select and a switch that save
 // on change. The label and helper of a row come from `lib/kinbot/settingsModel.ts`, so the page says what search reads.
 import { clsx } from "clsx";
-import { ChevronRight } from "lucide-react";
+import { ChevronRightIcon } from "../../icons";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { SECTIONS, type SettingRow } from "../../lib/kinbot/settingsModel";
 import type { FieldState } from "../../lib/kinbot/fieldSave";
@@ -242,7 +242,7 @@ export function ActionRow({
           <Highlight text={entry.helper} query={hit ? query : null} />
         </span>
       </span>
-      <ChevronRight size={18} className="shrink-0 text-text-subtle" />
+      <ChevronRightIcon size={18} className="shrink-0 text-text-subtle" />
     </button>
   );
 }

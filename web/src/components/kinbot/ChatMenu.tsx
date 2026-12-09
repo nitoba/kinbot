@@ -4,7 +4,16 @@
 // `overlays`, drawn wherever the caller puts them. The phone's menu (frame J41DrP) adds Copy link, Mark as read and Delete…
 // for an open chat, and lifts the row it belongs to (SheetMenu), so it asks for `sheet`; the column's menu is unchanged.
 import { useState, type ReactNode } from "react";
-import { Archive, ArchiveRestore, CheckCheck, Link, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  CheckCheckIcon,
+  LinkIcon,
+  PencilIcon,
+  PinIcon,
+  PinOffIcon,
+  TrashIcon,
+} from "../../icons";
 import { markThreadRead, toast } from "../../store";
 import { archiveChat, deleteChat, deleteOpenChat, pinChat, renameChat } from "../../lib/kinbot/chatActions";
 import { chatLink } from "../../lib/kinbot/chatRefs";
@@ -40,25 +49,25 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuIt
   const sheet = on.sheet;
   const copy: MenuItem = {
     label: "Copy link",
-    icon: <Link size={14} />,
+    icon: <LinkIcon size={14} />,
     onSelect: () => void copyChatLink(chat.threadId),
   };
   if (chat.archived)
     return [
       {
         label: "Reopen",
-        icon: <ArchiveRestore size={14} />,
+        icon: <ArchiveRestoreIcon size={14} />,
         onSelect: () => run(() => archiveChat(bot, chat.threadId, false), "Couldn't reopen the chat."),
       },
       ...(sheet ? [copy] : []),
       "divider",
-      { label: "Delete…", icon: <Trash2 size={14} />, danger: true, onSelect: on.remove },
+      { label: "Delete…", icon: <TrashIcon size={14} />, danger: true, onSelect: on.remove },
     ];
   return [
-    { label: "Rename", icon: <Pencil size={14} />, onSelect: on.rename },
+    { label: "Rename", icon: <PencilIcon size={14} />, onSelect: on.rename },
     {
       label: chat.pinned ? "Unpin" : "Pin to top",
-      icon: chat.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+      icon: chat.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
       onSelect: () => run(() => pinChat(chat.threadId, !chat.pinned), "Couldn't change the pin."),
     },
     ...(sheet
@@ -66,7 +75,7 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuIt
           copy,
           {
             label: "Mark as read",
-            icon: <CheckCheck size={14} />,
+            icon: <CheckCheckIcon size={14} />,
             disabled: !sheet.unread,
             onSelect: () => run(() => markThreadRead(chat.threadId), "Couldn't mark the chat as read."),
           } satisfies MenuItem,
@@ -75,12 +84,12 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuIt
     "divider",
     {
       label: "Archive",
-      icon: <Archive size={14} />,
+      icon: <ArchiveIcon size={14} />,
       onSelect:
         sheet?.archive ?? (() => run(() => archiveChat(bot, chat.threadId, true), "Couldn't archive the chat.")),
     },
     ...(sheet
-      ? [{ label: "Delete…", icon: <Trash2 size={14} />, danger: true, onSelect: on.remove } satisfies MenuItem]
+      ? [{ label: "Delete…", icon: <TrashIcon size={14} />, danger: true, onSelect: on.remove } satisfies MenuItem]
       : []),
   ];
 }

@@ -1,6 +1,6 @@
 // (#120) The sheet's good ending (board "Skills store · states", Added): the face's happy blink with a spark over it, where the
 // skill landed, something to say to try it, and Undo (which removes it again) or "Open a chat". Added to several bots, each gets its row.
-import { Check, MessageCircle, Sparkles, Undo2 } from "lucide-react";
+import { CheckIcon, MessageCircleIcon, SparklesIcon, Undo2Icon } from "../../icons";
 import { useState } from "react";
 import { removeInstalled, type Detail, type Job } from "../../lib/kinbot/skillsStore";
 import { useApp } from "../../store";
@@ -48,9 +48,9 @@ export function SkillAdded({
               state="happy"
             />
           ) : (
-            <Check size={20} />
+            <CheckIcon size={20} />
           )}
-          <Sparkles size={14} className="kin-skill-spark" aria-hidden="true" />
+          <SparklesIcon size={14} className="kin-skill-spark" aria-hidden="true" />
         </span>
         <div>
           <h3 className="kin-skill-sheet-title">
@@ -67,7 +67,7 @@ export function SkillAdded({
         <ul className="kin-skill-outcomes">
           {added.map((bot) => (
             <li key={bot.slug}>
-              <Check size={13} aria-hidden="true" /> {bots[bot.slug]?.name ?? bot.slug}
+              <CheckIcon size={13} aria-hidden="true" /> {bots[bot.slug]?.name ?? bot.slug}
             </li>
           ))}
         </ul>
@@ -88,13 +88,13 @@ export function SkillAdded({
       )}
       <div className="kin-skill-sheet-actions">
         <Pill variant="soft" disabled={undone === "working"} onClick={() => void undo()}>
-          <Undo2 size={14} aria-hidden="true" />
+          <Undo2Icon size={14} aria-hidden="true" />
           Undo
         </Pill>
         <Pill onClick={() => (one ? open(one.slug) : onClose())}>
           {one ? (
             <>
-              <MessageCircle size={14} aria-hidden="true" />
+              <MessageCircleIcon size={14} aria-hidden="true" />
               Open a chat
             </>
           ) : (

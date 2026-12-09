@@ -2,7 +2,7 @@
 // lines first), an edit's changed hunks, and a tool's arguments as pairs with a readable result. Every block reads in
 // words and in mono, copies, and never makes the page scroll sideways: a long line scrolls inside its block.
 import { clsx } from "clsx";
-import { Check, ChevronsUpDown, Copy } from "lucide-react";
+import { CheckIcon, ChevronsUpDownIcon, CopyIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { highlightCode, type CodeToken } from "../../lib/highlightCode";
 import { copyText } from "../../lib/t3";
@@ -45,7 +45,7 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
       onClick={copy}
       aria-label={`${label} ${state === "idle" ? "" : `(${state})`}`.trim()}
     >
-      {state === "copied" ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />}
+      {state === "copied" ? <CheckIcon size={13} aria-hidden="true" /> : <CopyIcon size={13} aria-hidden="true" />}
       <span>{state === "copied" ? "Copied" : state === "error" ? "Couldn't copy" : label}</span>
     </button>
   );
@@ -66,7 +66,7 @@ function Section({ title, actions, children }: { title: ReactNode; actions?: Rea
 function ShowAll({ all, onToggle, label }: { all: boolean; onToggle: () => void; label: string }) {
   return (
     <button type="button" className="kin-call-action" aria-pressed={all} onClick={onToggle}>
-      <ChevronsUpDown size={13} aria-hidden="true" />
+      <ChevronsUpDownIcon size={13} aria-hidden="true" />
       <span>{all ? "Show less" : label}</span>
     </button>
   );

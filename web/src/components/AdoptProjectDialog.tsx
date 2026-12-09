@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronRight, FolderGit2, Folder, MessageSquare, Plus } from "lucide-react";
+import { ChevronRightIcon, FolderGit2Icon, FolderIcon, MessageSquareIcon, PlusIcon } from "../icons";
 import clsx from "clsx";
 import { Avatar } from "./Avatar";
 import { AvatarEditorDialog, AvatarPicker, type AvatarDraft } from "./AvatarEditor";
@@ -126,7 +126,7 @@ export function AdoptProjectDialog() {
                   className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-hover"
                 >
                   <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-active text-muted">
-                    {project.git ? <FolderGit2 size={16} /> : <Folder size={16} />}
+                    {project.git ? <FolderGit2Icon size={16} /> : <FolderIcon size={16} />}
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-2">
@@ -140,7 +140,7 @@ export function AdoptProjectDialog() {
                       {project.workspaceRoot}
                     </span>
                   </span>
-                  <ChevronRight size={18} className="shrink-0 text-muted" />
+                  <ChevronRightIcon size={18} className="shrink-0 text-muted" />
                 </button>
               </li>
             ))}
@@ -238,7 +238,7 @@ function AdoptProjectForm({ project, onBack }: { project: AdoptableProject; onBa
           aria-label="Main conversation"
           className="adopt-threads overflow-hidden rounded-2xl border border-line bg-card/50"
         >
-          {option(null, "Start a new conversation", "A fresh thread in this project", <Plus size={16} />)}
+          {option(null, "Start a new conversation", "A fresh thread in this project", <PlusIcon size={16} />)}
           {threads
             .slice(0, 30)
             .map((thread) =>
@@ -246,7 +246,7 @@ function AdoptProjectForm({ project, onBack }: { project: AdoptableProject; onBa
                 thread.id,
                 thread.title || "Untitled thread",
                 "Keep this thread and its history",
-                <MessageSquare size={16} />,
+                <MessageSquareIcon size={16} />,
               ),
             )}
         </ul>

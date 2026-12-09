@@ -91,8 +91,10 @@
 .kin-listen > * {
   animation: kin-listen-in var(--motion-in) var(--ease-kin);
 }
-.kin-listen-spin {
-  animation: kin-listen-spin 800ms linear infinite !important;
+@media (prefers-reduced-motion: no-preference) {
+  .kin-listen-spin {
+    animation: kin-listen-spin 800ms linear infinite !important;
+  }
 }
 @keyframes kin-listen-spin {
   to {

@@ -1,5 +1,14 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronLeft, ChevronRight, Mic, RefreshCw, Square, Users, X } from "lucide-react";
+import {
+  ArrowUpIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MicIcon,
+  RefreshCwIcon,
+  SquareIcon,
+  UsersIcon,
+  XIcon,
+} from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { RoomBotLink } from "./kinbot/RoomBotLink"; // "@Name" as text in a room
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
@@ -291,7 +300,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         <div className="flex h-[52px] shrink-0 items-center gap-2 px-3">
           {onBack && (
             <IconButton onClick={onBack} className="chat-back" aria-label="Back">
-              <ChevronLeft size={24} />
+              <ChevronLeftIcon size={24} />
             </IconButton>
           )}
           <span className="truncate text-[13.5px] text-muted">
@@ -467,7 +476,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                     <details className="group max-w-[85%] rounded-[12px] border border-line bg-card px-3 py-2">
                       <summary className="flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[8px] text-[12.5px] text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
                         <span className="truncate">{delegatedSummary(row.row)}</span>
-                        <ChevronRight
+                        <ChevronRightIcon
                           size={13}
                           aria-hidden="true"
                           className="shrink-0 transition-transform group-open:rotate-90"
@@ -967,12 +976,12 @@ function RoomComposer({
                           size={13}
                         />
                       ) : (
-                        <Users size={12} className="text-muted" />
+                        <UsersIcon size={12} className="text-muted" />
                       )}
                       <span style={item.member ? { color: botTextColor(item.member.color) } : undefined}>
                         {item.name}
                       </span>
-                      <X size={11} className="text-faint" />
+                      <XIcon size={11} className="text-faint" />
                     </button>
                   ))}
                 </>
@@ -1012,7 +1021,7 @@ function RoomComposer({
               triggerRef={plus}
               resetKey={roomId}
               actions={[
-                { key: "start-over", label: "Start over", icon: RefreshCw, onSelect: () => setConfirmReset(true) },
+                { key: "start-over", label: "Start over", icon: RefreshCwIcon, onSelect: () => setConfirmReset(true) },
               ]}
             />
             {wide && (
@@ -1115,7 +1124,7 @@ function RoomComposer({
                 title={dictation.transcribing ? "Transcribing…" : "Start voice input"}
                 aria-label={dictation.transcribing ? "Transcribing" : "Start voice input"}
               >
-                {dictation.transcribing ? <Spinner /> : <Mic size={16} />}
+                {dictation.transcribing ? <Spinner /> : <MicIcon size={16} />}
               </IconButton>
             )}
             {running && (
@@ -1126,7 +1135,7 @@ function RoomComposer({
                 title="Stop"
                 aria-label="Stop"
               >
-                {stopping ? <Spinner /> : <Square size={13} fill="currentColor" />}
+                {stopping ? <Spinner /> : <SquareIcon size={13} className="kin-icon-solid" />}
               </IconButton>
             )}
             {(wide || text.trim().length > 0 || attachments.items.length > 0 || sending) && (
@@ -1144,7 +1153,7 @@ function RoomComposer({
                 title={offline ? "You're offline. Reconnect to send." : "Send"}
                 aria-label={offline ? "You're offline. Reconnect to send." : "Send"}
               >
-                {sending ? <Spinner /> : <ArrowUp size={17} />}
+                {sending ? <Spinner /> : <ArrowUpIcon size={17} />}
               </IconButton>
             )}
           </div>

@@ -1,7 +1,7 @@
 // Settings › Computer (board "07 · Settings · Computer"): what the bots' desktop is, its address and how bots drive it,
 // and this computer's details. The address and the note are rows here so they save the way every other field does. The
 // Vault, Machines and Remote access have their own files (SettingsVault, SettingsMachines, SettingsRemote).
-import { Blocks, Monitor, Plug } from "lucide-react";
+import { BlocksIcon, MonitorIcon, PlugIcon } from "../../icons";
 import { useState } from "react";
 import type { Settings } from "../../lib/types";
 import { changeSettings, saveSettings, useApp } from "../../store";
@@ -90,7 +90,7 @@ function DesktopCard({ desktop }: { desktop: Settings["desktop"] }) {
             aria-hidden="true"
             className="grid h-24 w-40 shrink-0 place-items-center rounded-xl border border-line bg-app text-text-subtle max-sm:w-full"
           >
-            <Monitor size={22} />
+            <MonitorIcon size={22} />
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-[14px] leading-5 font-semibold">
@@ -150,10 +150,10 @@ export function ComputerSection({ settings }: { settings: Settings }) {
       <SettingsCard>
         <ActionRow
           id="computer.connectors"
-          icon={<Blocks size={17} />}
+          icon={<BlocksIcon size={17} />}
           onClick={() => useApp.setState({ settingsSection: "connectors" })}
         />
-        <ActionRow id="computer.connect-apps" icon={<Plug size={17} />} onClick={() => setApps(true)} />
+        <ActionRow id="computer.connect-apps" icon={<PlugIcon size={17} />} onClick={() => setApps(true)} />
       </SettingsCard>
       {
         apps && (

@@ -1,23 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import {
-  ArrowLeft,
-  ArrowRightLeft,
-  Brain,
-  ChevronsRight,
-  ChevronLeft,
-  ChevronRight,
-  CircleUser,
-  Clock,
-  FileText,
-  Folder,
-  Library as LibraryIcon,
-  Monitor,
-  Play,
-  Plus,
-  Shield,
-  Trash2,
-} from "lucide-react";
+  ArrowLeftIcon,
+  ArrowRightLeftIcon,
+  BrainIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronsRightIcon,
+  CircleUserIcon,
+  ClockIcon,
+  FileTextIcon,
+  FolderIcon,
+  LibraryIcon,
+  MonitorIcon,
+  PlayIcon,
+  PlusIcon,
+  ShieldIcon,
+  TrashIcon,
+} from "../icons";
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { AccessSection } from "./kinbot/AccessLevel";
@@ -90,12 +90,12 @@ export { scheduleText } from "../lib/routines";
  * clickable without a hidden carousel (see `.details-tabs` in index.css).
  */
 const DETAILS_TABS = [
-  { id: "details", label: "Details", icon: CircleUser },
-  { id: "instructions", label: "Instructions", icon: FileText },
+  { id: "details", label: "Details", icon: CircleUserIcon },
+  { id: "instructions", label: "Instructions", icon: FileTextIcon },
   { id: "library", label: "Library", icon: LibraryIcon },
-  { id: "computer", label: "Computer", icon: Monitor },
-  { id: "memory", label: "Memory", icon: Brain },
-  { id: "access", label: "Access", icon: Shield },
+  { id: "computer", label: "Computer", icon: MonitorIcon },
+  { id: "memory", label: "Memory", icon: BrainIcon },
+  { id: "access", label: "Access", icon: ShieldIcon },
 ] as const;
 
 export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }) {
@@ -214,7 +214,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
           aria-label="Back"
           className="details-back mr-auto hidden"
         >
-          <ChevronLeft size={20} />
+          <ChevronLeftIcon size={20} />
         </IconButton>
         <span className="details-page-title hidden flex-1 text-center text-[17px] font-medium">
           {openRoutine
@@ -234,7 +234,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                         : ""}
         </span>
         <IconButton onClick={() => setDetailsOpen(false)} title="Hide details" className="details-close">
-          <ChevronsRight size={16} />
+          <ChevronsRightIcon size={16} />
         </IconButton>
       </div>
       {openRoutine ? (
@@ -365,18 +365,18 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 {!showRoutines && (
                   <div className="profile-actions mb-6 hidden overflow-hidden rounded-[20px] bg-card px-4">
                     <ProfileAction
-                      icon={<Clock size={20} />}
+                      icon={<ClockIcon size={20} />}
                       label="Routines"
                       detail={`${tasks.filter((t) => t.enabled).length} on`}
                       onClick={() => setShowRoutines(true)}
                     />
                     <ProfileAction
-                      icon={<FileText size={20} />}
+                      icon={<FileTextIcon size={20} />}
                       label="Instructions"
                       onClick={() => useApp.setState({ detailsTab: "instructions" })}
                     />
                     <ProfileAction
-                      icon={<Brain size={20} />}
+                      icon={<BrainIcon size={20} />}
                       label="Memory"
                       onClick={() => useApp.setState({ detailsTab: "memory" })}
                     />
@@ -386,7 +386,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                       onClick={() => useApp.setState({ detailsTab: "library" })}
                     />
                     <ProfileAction
-                      icon={<Monitor size={20} />}
+                      icon={<MonitorIcon size={20} />}
                       label="Computer"
                       detail={botStatus(bot) === "working" ? "Working" : "Idle"}
                       onClick={() => useApp.setState({ detailsTab: "computer" })}
@@ -612,7 +612,7 @@ export function BotMachineSection({ bot }: { bot: Bot }) {
                   onClick={() => void moveBot()}
                   title="Move this Bot's conversation and workspace via T3 Thread Handoff"
                 >
-                  <ArrowRightLeft size={13} /> {busy ? "Moving…" : "Move"}
+                  <ArrowRightLeftIcon size={13} /> {busy ? "Moving…" : "Move"}
                 </Pill>
               )}
             </div>
@@ -732,7 +732,7 @@ function ProfileAction({
       <span className="text-muted">{icon}</span>
       <span className="flex-1 text-[17px]">{label}</span>
       <span className="text-[15px] text-muted">{detail}</span>
-      <ChevronRight size={18} className="text-muted" />
+      <ChevronRightIcon size={18} className="text-muted" />
     </button>
   );
 }
@@ -765,7 +765,7 @@ function DetailsTab({
               aria-label="New routine"
               className="flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"
             >
-              <Plus size={14} /> New
+              <PlusIcon size={14} /> New
             </button>
           }
         >
@@ -817,7 +817,7 @@ function DetailsTab({
           </div>
           <Section title="Folder">
             <div className="flex items-center gap-2 rounded-2xl bg-card px-3.5 py-3 font-mono text-[11.5px] text-muted">
-              <Folder size={13} className="shrink-0" />
+              <FolderIcon size={13} className="shrink-0" />
               <span className="truncate" title={bot.workspaceRoot}>
                 {bot.workspaceRoot}
               </span>
@@ -873,7 +873,7 @@ function DevicePushRow() {
             {stateLabel}
           </span>
         )}
-        <ChevronRight size={14} className="text-muted" />
+        <ChevronRightIcon size={14} className="text-muted" />
       </span>
     </button>
   );
@@ -1096,13 +1096,13 @@ function RoutineDetail({
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
       <div className="routine-detail-back mb-3 flex items-center gap-2">
         <IconButton onClick={onBack} aria-label="Back to routines">
-          <ArrowLeft size={16} />
+          <ArrowLeftIcon size={16} />
         </IconButton>
         <span className="text-[14px] font-medium">Routine</span>
       </div>
       <div className="mb-4 flex flex-col items-center gap-2 pt-2 text-center">
         <span className="grid size-12 place-items-center rounded-2xl bg-card text-muted">
-          <Clock size={20} />
+          <ClockIcon size={20} />
         </span>
         <div className="max-w-full break-words text-[16px] font-medium">{task.title}</div>
         <div className="text-[13px] text-muted">
@@ -1137,7 +1137,7 @@ function RoutineDetail({
               })
             }
           >
-            <Play size={12} fill="currentColor" />
+            <PlayIcon size={12} className="kin-icon-solid" />
             {pending === "test" || task.lastRunStatus === "running" ? "Running…" : "Test"}
           </Pill>
         )}
@@ -1369,7 +1369,7 @@ function RoutineDetail({
           onClick={() => setConfirm(true)}
           className="flex min-h-10 items-center gap-2 px-1 text-[13px] text-danger hover:underline"
         >
-          <Trash2 size={13} /> Delete routine
+          <TrashIcon size={13} /> Delete routine
         </button>
       )}
     </div>
@@ -1602,7 +1602,7 @@ function BrowserTab({ bot }: { bot: Bot }) {
         ) : (
           <div className="grid aspect-[16/10] place-items-center text-center text-[13px] text-muted">
             <div>
-              <Monitor size={22} className="mx-auto mb-2 opacity-60" />
+              <MonitorIcon size={22} className="mx-auto mb-2 opacity-60" />
               {tabs === null ? "Waking up…" : "Computer is asleep"}
             </div>
           </div>

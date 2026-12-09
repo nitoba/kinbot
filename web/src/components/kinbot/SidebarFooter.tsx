@@ -2,7 +2,7 @@
 // account menu is Kinbot's own (Sidebar.tsx's AccountMenu), and the rail keeps Kinbot's AccountRow: your initial.
 import { useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { Settings as SettingsIcon } from "lucide-react";
+import { SettingsIcon } from "../../icons";
 import { openDialog, useApp } from "../../store";
 import { AccountMenu } from "../Sidebar";
 import { RoundButton } from "../ui";

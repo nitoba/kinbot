@@ -2,17 +2,17 @@
 // calm strip and the first-time welcome. Each one is drawn from `HomeModel`; none reads the store but the faces of a bot (they read its main thread).
 import { clsx } from "clsx";
 import {
-  CircleAlert,
-  CircleCheck,
-  Clock,
-  Hand,
-  MessagesSquare,
-  Plus,
-  Sparkles,
-  Timer,
-  Zap,
-  type LucideIcon,
-} from "lucide-react";
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  HandIcon,
+  HourglassIcon,
+  MessagesSquareIcon,
+  PlusIcon,
+  SparklesIcon,
+  ZapIcon,
+  type IconComponent,
+} from "../../icons";
 import type { CSSProperties } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type {
@@ -116,11 +116,11 @@ export function SeeAll({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
-const STAT_ICON: Record<HomeStat["id"], LucideIcon> = {
-  needs: Hand,
-  working: Zap,
-  routine: Timer,
-  chats: MessagesSquare,
+const STAT_ICON: Record<HomeStat["id"], IconComponent> = {
+  needs: HandIcon,
+  working: ZapIcon,
+  routine: HourglassIcon,
+  chats: MessagesSquareIcon,
 };
 
 export function StatCards({
@@ -192,7 +192,7 @@ export function StatCards({
 export function CalmStrip({ title, detail }: { title: string; detail: string }) {
   return (
     <div role="status" className="flex items-center gap-3.5 rounded-xl bg-success-bg px-4.5 py-4">
-      <CircleCheck size={20} aria-hidden="true" className="shrink-0 text-success-text" />
+      <CircleCheckIcon size={20} aria-hidden="true" className="shrink-0 text-success-text" />
       <div className="min-w-0">
         <p className="text-[14px] font-semibold text-success-text">{title}</p>
         <p className="text-[12.5px] text-muted">{detail}</p>
@@ -250,11 +250,11 @@ export function RecentChats({
   );
 }
 
-const ROUTINE_ICON: Record<RoutineStatus, { icon: LucideIcon; className: string; label: string }> = {
-  done: { icon: CircleCheck, className: "text-success-text", label: "Ran" },
-  failed: { icon: CircleAlert, className: "text-danger-text", label: "Failed" },
-  next: { icon: Clock, className: "text-success-text", label: "Next" },
-  later: { icon: Clock, className: "text-muted", label: "Later" },
+const ROUTINE_ICON: Record<RoutineStatus, { icon: IconComponent; className: string; label: string }> = {
+  done: { icon: CircleCheckIcon, className: "text-success-text", label: "Ran" },
+  failed: { icon: CircleAlertIcon, className: "text-danger-text", label: "Failed" },
+  next: { icon: ClockIcon, className: "text-success-text", label: "Next" },
+  later: { icon: ClockIcon, className: "text-muted", label: "Later" },
 };
 
 export function TodaysRoutines({
@@ -417,7 +417,7 @@ export function FirstTime({ onCreate, narrow }: { onCreate: () => void; narrow: 
           onClick={onCreate}
           className="inline-flex h-10 items-center gap-2 rounded-xl bg-success-text px-[18px] text-[14px] font-semibold text-[var(--on-bot)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
         >
-          <Sparkles size={16} aria-hidden="true" />
+          <SparklesIcon size={16} aria-hidden="true" />
           Create Assistant
         </button>
         <button
@@ -425,7 +425,7 @@ export function FirstTime({ onCreate, narrow }: { onCreate: () => void; narrow: 
           onClick={onCreate}
           className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[13px] font-medium hover:bg-hover"
         >
-          <Plus size={14} aria-hidden="true" />
+          <PlusIcon size={14} aria-hidden="true" />
           Start from blank
         </button>
       </div>

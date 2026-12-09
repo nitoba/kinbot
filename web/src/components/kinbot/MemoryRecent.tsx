@@ -3,21 +3,21 @@
 // a row swipes to Forget. Editing makes the memory yours and locks it.
 import { clsx } from "clsx";
 import {
-  Check,
-  ChevronDown,
-  Copy,
-  ExternalLink,
-  Lock,
-  MessageSquare,
-  MoreHorizontal,
-  Pencil,
-  Redo2,
-  Repeat,
-  RotateCcw,
-  Undo2,
-  Archive,
-  CircleHelp,
-} from "lucide-react";
+  ArchiveIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CircleHelpIcon,
+  CopyIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  LockIcon,
+  MessageSquareIcon,
+  PencilIcon,
+  Redo2Icon,
+  RepeatIcon,
+  RotateCcwIcon,
+  Undo2Icon,
+} from "../../icons";
 import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from "react";
 import {
   groupByDay,
@@ -58,15 +58,15 @@ function Disc({ entry }: { entry: MemoryEntry }) {
       aria-hidden="true"
     >
       {kind === "chat" ? (
-        <MessageSquare size={15} />
+        <MessageSquareIcon size={15} />
       ) : kind === "routine" ? (
-        <Repeat size={15} />
+        <RepeatIcon size={15} />
       ) : kind === "owner" ? (
-        <Pencil size={14} />
+        <PencilIcon size={14} />
       ) : kind === "earlier" ? (
-        <Archive size={14} />
+        <ArchiveIcon size={14} />
       ) : kind === "unknown" ? (
-        <CircleHelp size={15} />
+        <CircleHelpIcon size={15} />
       ) : (
         <SourceIcon source={entry.source} />
       )}
@@ -122,7 +122,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
             onClick={onOpenChat}
             className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
           >
-            Open chat <ExternalLink size={11} aria-hidden="true" />
+            Open chat <ExternalLinkIcon size={11} aria-hidden="true" />
           </button>
         )}
         {href && (
@@ -132,7 +132,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
             rel="noopener noreferrer"
             className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
           >
-            Open page <ExternalLink size={11} aria-hidden="true" />
+            Open page <ExternalLinkIcon size={11} aria-hidden="true" />
           </a>
         )}
       </p>
@@ -200,13 +200,13 @@ function EditField({
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="mr-auto inline-flex items-center gap-1.5 text-[12px] text-muted">
-          <Lock size={12} aria-hidden="true" /> Saved as yours: {name} and cleanup won’t change it
+          <LockIcon size={12} aria-hidden="true" /> Saved as yours: {name} and cleanup won’t change it
         </span>
         <Pill variant="soft" className="h-8 px-3.5 text-[12.5px]" onClick={onCancel}>
           Cancel
         </Pill>
         <KeepButton className="h-8 px-3.5 text-[12.5px]" disabled={saving || !text.trim()} onClick={() => void save()}>
-          <Check size={14} aria-hidden="true" /> Save
+          <CheckIcon size={14} aria-hidden="true" /> Save
         </KeepButton>
       </div>
     </div>
@@ -280,20 +280,20 @@ function Row({
   const items: MenuItem[] = [
     {
       label: "Copy",
-      icon: <Copy size={14} />,
+      icon: <CopyIcon size={14} />,
       onSelect: () => void navigator.clipboard?.writeText(entry.text).catch(() => {}),
     },
     ...(entry.source.threadId
       ? [
           {
             label: "Open chat",
-            icon: <ExternalLink size={14} />,
+            icon: <ExternalLinkIcon size={14} />,
             onSelect: () => ops.openChat(entry),
           } satisfies MenuItem,
         ]
       : []),
     "divider",
-    { label: "Forget this", icon: <Undo2 size={14} />, danger: true, onSelect: () => void ops.forget(entry) },
+    { label: "Forget this", icon: <Undo2Icon size={14} />, danger: true, onSelect: () => void ops.forget(entry) },
   ];
   const forget = async () => {
     if (busy) return;
@@ -317,7 +317,7 @@ function Row({
             onClick={() => void forget()}
             className="flex h-full w-full flex-col items-center justify-center gap-1 text-[13px] font-semibold text-danger"
           >
-            <Undo2 size={16} aria-hidden="true" /> Forget
+            <Undo2Icon size={16} aria-hidden="true" /> Forget
           </button>
         </div>
       )}
@@ -360,7 +360,7 @@ function Row({
             >
               <p className="text-[15px] leading-[22px] font-medium [overflow-wrap:anywhere]">{entry.text}</p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
-                {locked && <Lock size={11} aria-label="Yours: locked" className="shrink-0" />}
+                {locked && <LockIcon size={11} aria-label="Yours: locked" className="shrink-0" />}
                 <span className="min-w-0 truncate">{sourceLine(entry.source)}</span>
                 <span aria-hidden="true">·</span>
                 <span>{time(entry.createdAt)}</span>
@@ -380,7 +380,7 @@ function Row({
                 onClick={() => void forget()}
                 aria-label={`Undo: forget “${entry.text}”`}
               >
-                <Undo2 size={13} aria-hidden="true" /> Undo
+                <Undo2Icon size={13} aria-hidden="true" /> Undo
               </Pill>
               <Pill
                 variant="soft"
@@ -388,7 +388,7 @@ function Row({
                 onClick={() => setEditing(true)}
                 aria-label={`Edit “${entry.text}”`}
               >
-                <Pencil size={12} aria-hidden="true" /> Edit
+                <PencilIcon size={12} aria-hidden="true" /> Edit
               </Pill>
               <button
                 type="button"
@@ -400,11 +400,11 @@ function Row({
                   setMenu({ x: box.right, y: box.bottom + 4 });
                 }}
               >
-                <MoreHorizontal size={15} aria-hidden="true" />
+                <EllipsisIcon size={15} aria-hidden="true" />
               </button>
             </div>
             {!open && !narrow && (
-              <ChevronDown
+              <ChevronDownIcon
                 size={15}
                 aria-hidden="true"
                 className="kin-mr-chevron mt-1.5 shrink-0 text-muted group-hover:hidden"
@@ -440,7 +440,7 @@ function GhostRow({
             <p className="text-[12.5px] text-danger">Couldn’t forget this. It’s still saved.</p>
           </div>
           <Pill variant="soft" className="h-8 gap-1 px-3 text-[12.5px]" onClick={onRetry}>
-            <RotateCcw size={13} aria-hidden="true" /> Try again
+            <RotateCcwIcon size={13} aria-hidden="true" /> Try again
           </Pill>
         </div>
       </li>
@@ -458,14 +458,14 @@ function GhostRow({
         </div>
       </div>
       <div className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-line bg-card py-1 pr-1 pl-3 text-[12.5px] text-muted">
-        <Undo2 size={13} aria-hidden="true" /> Forgotten
+        <Undo2Icon size={13} aria-hidden="true" /> Forgotten
         <Pill
           variant="soft"
           className="ml-2 h-7 gap-1 px-2.5 text-[12.5px]"
           onClick={onRestore}
           aria-label={`Redo: remember “${ghost.entry.text}” again, ${left} seconds left`}
         >
-          <Redo2 size={12} aria-hidden="true" /> Redo
+          <Redo2Icon size={12} aria-hidden="true" /> Redo
         </Pill>
         <span className="pr-2 tabular-nums" aria-hidden="true">
           {Math.min(left, MEMORY_UNDO_MS / 1000)} s
@@ -560,7 +560,7 @@ export function MemoryRecent({
           onClick={() => setMore((value) => value + 20)}
           className="mt-3 inline-flex min-h-10 items-center gap-1 px-2 text-[13.5px] font-medium text-success-text hover:underline"
         >
-          Show {older} older <ChevronDown size={14} aria-hidden="true" />
+          Show {older} older <ChevronDownIcon size={14} aria-hidden="true" />
         </button>
       )}
       {footer}

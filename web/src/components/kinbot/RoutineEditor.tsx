@@ -2,7 +2,7 @@
 // one: Setup (what it does and when) and History, "Run now" in the header, delete, Cancel and Save in the footer. The
 // banner above Setup is the routine's state: what failed, what it waits for, that it is paused or running.
 import { clsx } from "clsx";
-import { ArrowLeft, Check, Play, Trash2, X } from "lucide-react";
+import { ArrowLeftIcon, CheckIcon, PlayIcon, TrashIcon, XIcon } from "../../icons";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import {
@@ -262,7 +262,7 @@ export function RoutineEditor({
             onClick={onBack}
             className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         )}
         <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={30} />
@@ -284,7 +284,7 @@ export function RoutineEditor({
             disabled={locked || running || !!task.blockedByPolicy}
             className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-3.5 text-[13px] hover:bg-active disabled:opacity-50 max-md:h-9"
           >
-            <Play size={11} fill="currentColor" aria-hidden="true" />
+            <PlayIcon size={11} aria-hidden="true" className="kin-icon-solid" />
             {running || pending === "run" ? "Running…" : "Run now"}
           </button>
         )}
@@ -295,7 +295,7 @@ export function RoutineEditor({
             onClick={onBack}
             className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
           >
-            <X size={16} aria-hidden="true" />
+            <XIcon size={16} aria-hidden="true" />
           </button>
         )}
       </header>
@@ -412,7 +412,7 @@ export function RoutineEditor({
               title="Delete routine"
               className="grid size-9 place-items-center rounded-lg border border-line text-muted hover:bg-hover hover:text-danger-text disabled:opacity-50"
             >
-              <Trash2 size={15} aria-hidden="true" />
+              <TrashIcon size={15} aria-hidden="true" />
             </button>
           )}
           {task && confirmDelete && (
@@ -458,7 +458,7 @@ export function RoutineEditor({
                 disabled={locked || (!!task && !dirty)}
                 className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
               >
-                {pending !== "save" && <Check size={14} strokeWidth={2.6} aria-hidden="true" />}
+                {pending !== "save" && <CheckIcon size={14} aria-hidden="true" />}
                 {pending === "save" ? "Saving…" : task ? "Save routine" : "Create routine"}
               </button>
             </>

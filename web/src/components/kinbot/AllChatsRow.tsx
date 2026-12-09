@@ -1,5 +1,5 @@
 // The sidebar's way to the All chats page ("All chats Nav" in docs/design), beside Needs you.
-import { MessagesSquare } from "lucide-react";
+import { MessagesSquareIcon } from "../../icons";
 import { openAllChats } from "../../store";
 import { NavRow } from "./NavRow";
 import { useChatCount } from "./useSidebarCounts";
@@ -8,7 +8,7 @@ export function AllChatsRow({ large, compact, current }: { large?: boolean; comp
   const count = useChatCount();
   return (
     <NavRow
-      icon={MessagesSquare}
+      icon={MessagesSquareIcon}
       label="All chats"
       large={large}
       compact={compact}

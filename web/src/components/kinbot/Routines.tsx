@@ -2,7 +2,7 @@
 // place, grouped by how often it runs, with its state at a glance, and the editor of the selected one beside it. On a
 // phone the list and the editor take turns; where the list and the editor don't both fit, the editor slides over the list
 // (`lib/kinbot/routinesLayout.ts`, #148). `lib/kinbot/routines.ts` is the data shape; this file draws it.
-import { ArrowLeft, Clock, Plus } from "lucide-react";
+import { ArrowLeftIcon, ClockIcon, PlusIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { clsx } from "clsx";
 import type { RoutineIdea } from "../../lib/kinbot/routineDraft";
@@ -182,14 +182,14 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             aria-label="Back"
             onClick={editing ? () => leave(() => setSelection(null)) : onBack}
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         ) : (
           <span
             aria-hidden="true"
             className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
           >
-            <Clock size={18} />
+            <ClockIcon size={18} />
           </span>
         )}
         <div className="min-w-0 flex-1">
@@ -206,7 +206,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             disabled={!bots.length}
             className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-3.5 text-[13px] hover:bg-active disabled:opacity-50"
           >
-            <Plus size={14} aria-hidden="true" />
+            <PlusIcon size={14} aria-hidden="true" />
             New routine
           </button>
         )}

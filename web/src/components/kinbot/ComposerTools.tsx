@@ -2,7 +2,7 @@
 // opens the bot and conversation menu; "/" lists the slash commands the composer already understands. /side and /goal
 // go at the start of the draft; Start fresh (/clear) marks the next message as a fresh session, the way the + menu does,
 // and keeps the draft. Nothing here is sent.
-import { AtSign, Slash } from "lucide-react";
+import { AtSignIcon, SlashIcon } from "../../icons";
 import { useRef, useState } from "react";
 import { Menu, type MenuItem } from "../ui";
 
@@ -39,7 +39,7 @@ export function ComposerTools({
         onClick={onAt}
         className="kin-composer-tool grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
       >
-        <AtSign size={16} aria-hidden="true" />
+        <AtSignIcon size={16} aria-hidden="true" />
       </button>
       {items.length > 0 && (
         <button
@@ -55,7 +55,7 @@ export function ComposerTools({
           }}
           className="kin-composer-tool grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
         >
-          <Slash size={16} aria-hidden="true" />
+          <SlashIcon size={16} aria-hidden="true" />
         </button>
       )}
       {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

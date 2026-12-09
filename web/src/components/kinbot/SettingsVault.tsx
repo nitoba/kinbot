@@ -2,7 +2,20 @@
 // lists, and a "Revealed" card for a password you asked to see. It does what Kinbot's `VaultPane` did: add a login or
 // contact info, import from a CSV, search, open an item to view, edit, copy or remove it, and export to CSV. The item
 // dialogs are Kinbot's (`components/Vault.tsx`), already in the modal system. Passwords come only when asked for.
-import { Copy, Download, Eye, FileUp, KeyRound, Mail, MapPin, Phone, Plus, Search, UserRound, X } from "lucide-react";
+import {
+  CopyIcon,
+  DownloadIcon,
+  EyeIcon,
+  FileUpIcon,
+  KeyRoundIcon,
+  MailIcon,
+  MapPinIcon,
+  PhoneIcon,
+  PlusIcon,
+  SearchIcon,
+  UserRoundIcon,
+  XIcon,
+} from "../../icons";
 import { clsx } from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -43,20 +56,24 @@ export const REVEAL_SECONDS = 30;
 type Revealed = { id: string; title: string; password: string; until: number };
 
 function contactIcon(item: VaultContact) {
-  if (item.phone || item.phones?.length) return <Phone size={17} />;
-  if (item.email || item.emails?.length) return <Mail size={17} />;
-  if (addressLines(item).length) return <MapPin size={17} />;
-  return <UserRound size={17} />;
+  if (item.phone || item.phones?.length) return <PhoneIcon size={17} />;
+  if (item.email || item.emails?.length) return <MailIcon size={17} />;
+  if (addressLines(item).length) return <MapPinIcon size={17} />;
+  return <UserRoundIcon size={17} />;
 }
 
 function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const items: MenuItem[] = [
-    { icon: <KeyRound size={14} />, label: "Login", onSelect: () => onPick({ kind: "new", type: "login" }) },
-    { icon: <UserRound size={14} />, label: "Contact info", onSelect: () => onPick({ kind: "new", type: "contact" }) },
+    { icon: <KeyRoundIcon size={14} />, label: "Login", onSelect: () => onPick({ kind: "new", type: "login" }) },
     {
-      icon: <FileUp size={14} />,
+      icon: <UserRoundIcon size={14} />,
+      label: "Contact info",
+      onSelect: () => onPick({ kind: "new", type: "contact" }),
+    },
+    {
+      icon: <FileUpIcon size={14} />,
       label: "Import from CSV…",
       separated: true,
       onSelect: () => onPick({ kind: "import" }),
@@ -72,7 +89,7 @@ function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) 
         className="bg-bot! text-on-bot!"
         onClick={() => setOpen((value) => !value)}
       >
-        <Plus size={15} aria-hidden="true" /> Add item
+        <PlusIcon size={15} aria-hidden="true" /> Add item
       </Pill>
       {open && <MenuPopup anchor={anchor} label="Add item" items={items} onClose={() => setOpen(false)} />}
     </>
@@ -106,7 +123,7 @@ function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: (byPer
       <Panel>
         <div className="px-3.5 py-3">
           <div className="mb-2 flex items-center gap-2 text-[12.5px] font-semibold">
-            <Eye size={14} aria-hidden="true" className="text-text-subtle" />
+            <EyeIcon size={14} aria-hidden="true" className="text-text-subtle" />
             <span className="min-w-0 flex-1 truncate">Revealed · {revealed.title} password</span>
             <span className="font-normal text-text-subtle tabular-nums">Hides in {left} s</span>
             <button
@@ -115,13 +132,13 @@ function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: (byPer
               onClick={() => onHide(true)}
               className="grid size-6 place-items-center rounded-md text-text-subtle hover:bg-hover"
             >
-              <X size={13} aria-hidden="true" />
+              <XIcon size={13} aria-hidden="true" />
             </button>
           </div>
           <div className="flex items-center gap-2 rounded-lg bg-app px-3 py-1.5">
             <code className="min-w-0 flex-1 font-mono text-[13px] break-all">{revealed.password}</code>
             <Pill variant="soft" className="h-8! px-3!" onClick={() => copy(revealed.password, "Password")}>
-              <Copy size={13} aria-hidden="true" /> Copy
+              <CopyIcon size={13} aria-hidden="true" /> Copy
             </Pill>
           </div>
         </div>
@@ -231,7 +248,7 @@ export function VaultSection() {
     <Target id="vault.items">
       <div className="mb-6 flex items-center gap-2.5">
         <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-fill-1 px-3 focus-within:border-line-strong">
-          <Search size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+          <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
           <input
             aria-label="Search Vault"
             value={query}
@@ -246,7 +263,7 @@ export function VaultSection() {
               className="text-text-subtle hover:text-fg"
               aria-label="Clear search"
             >
-              <X size={13} aria-hidden="true" />
+              <XIcon size={13} aria-hidden="true" />
             </button>
           )}
         </label>
@@ -274,7 +291,7 @@ export function VaultSection() {
           className="flex flex-col items-center gap-2 rounded-[16px] border border-dashed border-line px-6 py-10 text-center text-[13px] text-text-subtle"
         >
           <IconTile>
-            <KeyRound size={17} />
+            <KeyRoundIcon size={17} />
           </IconTile>
           Nothing saved yet. Add a login or contact info with Add item.
         </div>
@@ -311,7 +328,7 @@ export function VaultSection() {
                         onClick={() => void reveal(item)}
                         className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg"
                       >
-                        <Eye size={16} aria-hidden="true" />
+                        <EyeIcon size={16} aria-hidden="true" />
                       </button>
                     )}
                     <MoreMenu
@@ -381,14 +398,14 @@ export function VaultSection() {
             download
             className="inline-flex items-center gap-1 underline-offset-2 hover:text-fg hover:underline"
           >
-            <Download size={12} aria-hidden="true" /> Export logins (CSV)
+            <DownloadIcon size={12} aria-hidden="true" /> Export logins (CSV)
           </a>
           <a
             href={exportUrl("contact")}
             download
             className="inline-flex items-center gap-1 underline-offset-2 hover:text-fg hover:underline"
           >
-            <Download size={12} aria-hidden="true" /> Export contact info (CSV)
+            <DownloadIcon size={12} aria-hidden="true" /> Export contact info (CSV)
           </a>
           <span className="basis-full">
             One exception to “only use”: API tokens marked as readable, and contact info, are available to your Bots.

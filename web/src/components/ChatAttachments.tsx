@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
-import { CloudDownload, Download, FileText, X } from "lucide-react";
+import { CloudDownloadIcon, DownloadIcon, FileTextIcon, XIcon } from "../icons";
 import { assetUrl, type Attachment } from "../store";
 import { assetKey, assetSource, isAssetSource } from "../lib/assetCopies";
 import { fileGlyphKind, fileTypeLabel, formatSize } from "../lib/fileCards";
@@ -259,7 +259,7 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
             title={`Download ${attachment.name}`}
             className="absolute right-1 bottom-1 grid size-9 shrink-0 place-items-center rounded-full border border-line bg-elevated/90 text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
           >
-            {downloadState === "preparing" ? <Spinner size={15} /> : <Download size={15} aria-hidden="true" />}
+            {downloadState === "preparing" ? <Spinner size={15} /> : <DownloadIcon size={15} aria-hidden="true" />}
           </button>
         </div>
       ) : (
@@ -278,7 +278,7 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
             title={`Download ${attachment.name}`}
             className="grid size-[18px] place-items-center rounded-full text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
           >
-            {downloadState === "preparing" ? <Spinner size={18} /> : <CloudDownload size={18} aria-hidden="true" />}
+            {downloadState === "preparing" ? <Spinner size={18} /> : <CloudDownloadIcon size={18} aria-hidden="true" />}
           </button>
         </FileCard>
       )}
@@ -368,7 +368,7 @@ function PendingAttachment({
       aria-label={`Remove ${a.name}`}
       title={`Remove ${a.name}`}
     >
-      <X size={11} />
+      <XIcon size={11} />
     </button>
   );
   return (
@@ -389,7 +389,7 @@ function PendingAttachment({
           />
         ) : (
           <div className="flex h-14 items-center gap-2 rounded-xl bg-card px-3 text-[12.5px]">
-            <FileText size={14} /> <span className="max-w-[140px] truncate">{a.name}</span>
+            <FileTextIcon size={14} /> <span className="max-w-[140px] truncate">{a.name}</span>
           </div>
         )}
         {state === "uploading" && percent === null && (

@@ -3,7 +3,7 @@
 // token is made, a field to paste it, and Test & save, which asks Executor before anything is kept. The organization is
 // read from the token when Executor says it; a self-hosted Executor adds its address. The token is never shown back.
 import { clsx } from "clsx";
-import { ExternalLink } from "lucide-react";
+import { ExternalLinkIcon } from "../../icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   executorSetupApi,
@@ -201,7 +201,7 @@ export function ExecutorSetup({
                 onClick={() => window.open(current?.tokensUrl ?? CLOUD_TOKENS, "_blank", "noopener,noreferrer")}
                 className="max-md:h-11"
               >
-                <ExternalLink size={13} aria-hidden="true" /> Create a token
+                <ExternalLinkIcon size={13} aria-hidden="true" /> Create a token
               </Pill>
             }
           >

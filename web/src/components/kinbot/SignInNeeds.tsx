@@ -2,7 +2,7 @@
 // "3 apps need you to sign in", a row for each app with Sign in. It replaces one warning per chat, and clears on its own when the last app is
 // signed in: a signed-in app's row folds away, and the card leaves with the last one.
 import { t } from "../../lib/i18n";
-import { KeyRound, LogIn, Plug } from "lucide-react";
+import { KeyRoundIcon, LogInIcon, PlugIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { needKey, signInDetail, signInTitle, type SignInNeed } from "../../lib/kinbot/signInNeeds";
 import { McpSignInHost } from "./McpSignInHost";
@@ -50,7 +50,7 @@ export function SignInNeeds() {
     <section aria-label={t("needs.signins")} className="px-1 pt-2 pb-1">
       <div className="kin-si-needs" data-leaving={last ? "" : undefined} data-sign-in-needs={needs.length}>
         <div className="kin-si-needs-head">
-          <KeyRound size={16} aria-hidden="true" />
+          <KeyRoundIcon size={16} aria-hidden="true" />
           <h3 className="text-[14px] font-semibold">{signInTitle(Math.max(needs.length, 1))}</h3>
         </div>
         <ul>
@@ -62,7 +62,7 @@ export function SignInNeeds() {
               data-sign-in-row={need.server}
             >
               <span className="kin-si-row-icon" aria-hidden="true">
-                <Plug size={15} />
+                <PlugIcon size={15} />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[14.5px] font-medium">{appName(need.server)}</span>
@@ -75,7 +75,7 @@ export function SignInNeeds() {
                 aria-label={t("needs.signInTo", { app: appName(need.server) })}
                 className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pill-soft px-3 text-[13px] font-medium max-md:h-11"
               >
-                <LogIn size={14} aria-hidden="true" /> {t("provider.signIn")}
+                <LogInIcon size={14} aria-hidden="true" /> {t("provider.signIn")}
               </button>
             </li>
           ))}

@@ -3,7 +3,7 @@
 // Everything comes from parseReleaseNotes as plain text and is rendered as text.
 import { useMemo, useState } from "react";
 import clsx from "clsx";
-import { ChevronRight, ExternalLink } from "lucide-react";
+import { ChevronRightIcon, ExternalLinkIcon } from "../icons";
 import { avatarUrl, parseReleaseNotes, profileUrl, type ReleaseNotes } from "../lib/releaseNotes";
 import { timeAgo } from "../lib/projects";
 
@@ -73,7 +73,7 @@ function Changelog({ notes, url }: { notes: ReleaseNotes; url: string }) {
   return (
     <details className="release-changelog group mt-3 border-t border-line pt-2">
       <summary className="flex cursor-pointer list-none items-center gap-1 py-1 text-[12.5px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
-        <ChevronRight size={14} aria-hidden="true" className="transition-transform group-open:rotate-90" />
+        <ChevronRightIcon size={14} aria-hidden="true" className="transition-transform group-open:rotate-90" />
         Full changelog <span className="font-normal">· {notes.totalChanges}</span>
       </summary>
       <ul className="mt-1 space-y-2 pb-1">
@@ -166,7 +166,7 @@ export function ReleaseNotesView({
         className="release-github mt-3 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-fg hover:underline"
       >
         View on GitHub
-        <ExternalLink size={12} aria-hidden="true" />
+        <ExternalLinkIcon size={12} aria-hidden="true" />
       </a>
     </section>
   );

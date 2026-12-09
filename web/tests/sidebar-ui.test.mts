@@ -307,10 +307,7 @@ test("the desktop rows are the design board's size: 38 px rows, a 24 px icon box
   // Muted until current or hovered; Routines draws a calendar with a clock.
   assert.equal(classes.includes("text-fg"), true, "Home is the open page here");
   assert.equal(navButton("Work").className.split(/\s+/).includes("text-muted"), true);
-  assert.equal(
-    navButton("Routines").querySelector("svg")!.getAttribute("class")!.includes("lucide-calendar-clock"),
-    true,
-  );
+  assert.equal(navButton("Routines").querySelector("svg")!.getAttribute("data-icon"), "calendar-clock");
 });
 
 test("the phone's tall rows and the rail's tiles keep their own sizes", async () => {

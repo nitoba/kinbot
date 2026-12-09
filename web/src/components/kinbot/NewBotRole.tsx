@@ -5,18 +5,17 @@
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import {
-  BookOpen,
-  Check,
-  Code,
-  House,
-  Laptop,
-  Monitor,
-  NotebookText,
-  Pencil,
-  Server,
-  Wallet,
-  type LucideIcon,
-} from "lucide-react";
+  BookOpenIcon,
+  CheckIcon,
+  CodeIcon,
+  HomeIcon,
+  LaptopIcon,
+  MonitorIcon,
+  PencilIcon,
+  ServerIcon,
+  WalletIcon,
+  type IconComponent,
+} from "../../icons";
 import { useRef, type KeyboardEvent } from "react";
 import { ACCESS_DESCRIPTION, ACCESS_LABEL, ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
 import { ModelPicker } from "../ModelPicker";
@@ -50,7 +49,7 @@ export function RolePreview({ draft, host = null }: { draft: NewBotDraft; host?:
           data-host-chip
           className="pop-in flex max-w-full items-center gap-1.5 truncate rounded-full bg-card px-2.5 py-1 text-[12px] text-muted"
         >
-          {host.laptop ? <Laptop size={12} aria-hidden="true" /> : <Server size={12} aria-hidden="true" />}
+          {host.laptop ? <LaptopIcon size={12} aria-hidden="true" /> : <ServerIcon size={12} aria-hidden="true" />}
           {t("newbot.on", { host: host.label })}
         </span>
       )}
@@ -61,13 +60,13 @@ export function RolePreview({ draft, host = null }: { draft: NewBotDraft; host?:
 const field = "flex flex-col gap-2";
 
 /** The icon each role tile carries on the board ("07 · Modal · New bot · 2"). */
-export const ROLE_ICON: Record<string, LucideIcon> = {
-  home: House,
-  assistant: NotebookText,
-  code: Code,
-  research: BookOpen,
-  money: Wallet,
-  [CUSTOM_ROLE]: Pencil,
+export const ROLE_ICON: Record<string, IconComponent> = {
+  home: HomeIcon,
+  assistant: BookOpenIcon,
+  code: CodeIcon,
+  research: BookOpenIcon,
+  money: WalletIcon,
+  [CUSTOM_ROLE]: PencilIcon,
 };
 
 /** The three (or six) things a bot needs to start. Enter creates it, from any of the choices. */
@@ -170,7 +169,8 @@ export function RoleStep({
 }
 
 /** Where a tile's machine lives: a laptop, another computer or a server that is always on. */
-const hostIcon = (machine: Machine | null): LucideIcon => (!machine ? Monitor : machine.laptop ? Laptop : Server);
+const hostIcon = (machine: Machine | null): IconComponent =>
+  !machine ? MonitorIcon : machine.laptop ? LaptopIcon : ServerIcon;
 
 /**
  * "Runs on": this machine or one of the other machines that can host a bot (upstream's host picker, drawn as the role chips
@@ -244,7 +244,7 @@ export function HostField({
             >
               <Icon size={14} aria-hidden="true" className="shrink-0" />
               <span className="min-w-0 flex-1 truncate">{choice.label}</span>
-              {on && <Check size={14} aria-hidden="true" className="pop-in shrink-0 text-bot-text" />}
+              {on && <CheckIcon size={14} aria-hidden="true" className="pop-in shrink-0 text-bot-text" />}
             </button>
           );
         })}

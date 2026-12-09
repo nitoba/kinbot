@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pencil, RefreshCw } from "lucide-react";
+import { PencilIcon, RefreshCwIcon } from "../icons";
 import { Pill, Spinner } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
 import { KnowledgeDialog } from "./kinbot/Knowledge"; // The editor is Kinbot's "What <bot> knows" dialog (delivery 8)
@@ -190,7 +190,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
         <div className="mb-1 flex items-center gap-2">
           <h2 className="pane-title instructions-title text-[18px] font-medium">Instructions</h2>
           <Pill variant="soft" className="instructions-edit-button ml-auto" onClick={start}>
-            <Pencil size={13} /> {hasInstructions ? "Edit" : "Write"}
+            <PencilIcon size={13} /> {hasInstructions ? "Edit" : "Write"}
           </Pill>
           <Pill
             variant="soft"
@@ -199,7 +199,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
             aria-label="Refresh instructions"
             title="Refresh"
           >
-            <RefreshCw size={13} />
+            <RefreshCwIcon size={13} />
           </Pill>
         </div>
         <p className="instructions-intro mb-4 text-[12.5px] leading-relaxed text-muted">

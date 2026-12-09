@@ -4,7 +4,7 @@
 // away what was typed, and focus lands on each step's first field. The form's data and rules are
 // lib/kinbot/newBot.ts; making the bot and setting its access is lib/kinbot/newBotActions.ts.
 import { useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, ArrowRight, FolderGit2, Sparkles, Upload, X } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, FolderGit2Icon, SparklesIcon, UploadIcon, XIcon } from "../../icons";
 import { clsx } from "clsx";
 import { AvatarEditorDialog } from "../AvatarEditor";
 import { BotImportPreview } from "../BotArchive";
@@ -111,7 +111,7 @@ export function NewBot() {
               onClick={requestClose}
               className="grid size-[30px] shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-md:size-11"
             >
-              <X size={16} aria-hidden="true" />
+              <XIcon size={16} aria-hidden="true" />
             </button>
           </div>
           <div key={step} ref={focusFirstField} className="flex gap-6 overflow-y-auto px-5 pt-1.5 pb-5 max-md:flex-col">
@@ -151,7 +151,7 @@ export function NewBot() {
                   onClick={() => openDialog("adopt-project")}
                   className="flex min-h-8 items-center gap-1.5 rounded-lg text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
                 >
-                  <FolderGit2 size={14} aria-hidden="true" /> Use an existing T3 project
+                  <FolderGit2Icon size={14} aria-hidden="true" /> Use an existing T3 project
                 </button>
                 <FileButton
                   inputLabel="Import a Bot file"
@@ -159,12 +159,12 @@ export function NewBot() {
                   onFiles={([file]) => void importFile(file)}
                   className="flex min-h-8 cursor-pointer items-center gap-1.5 text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
                 >
-                  <Upload size={14} aria-hidden="true" /> Import a bot file
+                  <UploadIcon size={14} aria-hidden="true" /> Import a bot file
                 </FileButton>
               </>
             ) : (
               <button type="button" data-action disabled={locked} onClick={() => setStep(1)} className={outline}>
-                <ArrowLeft size={14} aria-hidden="true" className="mr-1.5" />
+                <ArrowLeftIcon size={14} aria-hidden="true" className="mr-1.5" />
                 Back
               </button>
             )}
@@ -180,7 +180,7 @@ export function NewBot() {
                 </button>
                 <button type="button" data-action onClick={next} className={primary}>
                   Next
-                  <ArrowRight size={14} aria-hidden="true" />
+                  <ArrowRightIcon size={14} aria-hidden="true" />
                 </button>
               </>
             ) : (
@@ -191,7 +191,7 @@ export function NewBot() {
                 onClick={() => void run(draft)}
                 className={primary}
               >
-                {busy ? <Spinner /> : <Sparkles size={14} aria-hidden="true" />}
+                {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
                 {created ? "Set access" : `Create ${name}`}
                 <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-sans text-[10.5px]" aria-hidden="true">
                   ↵

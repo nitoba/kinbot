@@ -1,7 +1,7 @@
 // The card on Home that offers the notifications step once, to someone who hasn't decided. The X is remembered on
 // this device. Once offered, the card stays while it is used (turn on, send a test) and is gone the next visit.
 import { t } from "../../lib/i18n";
-import { X } from "lucide-react";
+import { XIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { dismissNudge, loadNotifyState, nudgeDismissed, shouldNudge } from "../../lib/kinbot/notifySetup";
 import { NotificationsStep } from "./NotificationsStep";
@@ -30,7 +30,7 @@ export function NotificationsNudge() {
         }}
         className="absolute top-2 right-2 grid size-7 place-items-center rounded-full text-text-subtle hover:bg-hover"
       >
-        <X size={14} aria-hidden="true" />
+        <XIcon size={14} aria-hidden="true" />
       </button>
     </div>
   );

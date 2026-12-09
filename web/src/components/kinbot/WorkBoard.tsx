@@ -3,7 +3,7 @@
 // is never hidden by it.
 import { useEffect, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowLeft, LayoutGrid } from "lucide-react";
+import { ArrowLeftIcon, LayoutGridIcon } from "../../icons";
 import { useApp } from "../../store";
 import {
   OLDER_PAGE,
@@ -102,14 +102,14 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
             aria-label="Back"
             onClick={onBack}
           >
-            <ArrowLeft size={20} aria-hidden="true" />
+            <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         ) : (
           <span
             aria-hidden="true"
             className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
           >
-            <LayoutGrid size={18} />
+            <LayoutGridIcon size={18} />
           </span>
         )}
         <div className="min-w-0 flex-1">

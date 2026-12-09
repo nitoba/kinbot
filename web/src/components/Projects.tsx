@@ -1,30 +1,30 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
-  Archive,
-  ArchiveRestore,
-  ArrowLeft,
-  Bot as BotIcon,
-  Box,
-  Check,
-  ChevronRight,
-  Circle,
-  Copy,
-  ExternalLink,
-  FolderGit2,
-  FolderKanban,
-  Link2,
-  MessageSquare,
-  MoreHorizontal,
-  Pin,
-  PinOff,
-  Plus,
-  Search,
-  Server,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  ArrowLeftIcon,
+  BotIcon,
+  BoxIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CircleIcon,
+  CopyIcon,
+  EllipsisIcon,
+  ExternalLinkIcon,
+  FolderGit2Icon,
+  FolderKanbanIcon,
+  Link2Icon,
+  MessageSquareIcon,
+  PinIcon,
+  PinOffIcon,
+  PlusIcon,
+  SearchIcon,
+  ServerIcon,
+  SparklesIcon,
+  TrashIcon,
+  XIcon,
+} from "../icons";
 import { Avatar } from "./Avatar";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { RichMarkdown } from "./RichMarkdown";
@@ -183,7 +183,7 @@ function Header({
           aria-label="Back"
           onClick={onBack}
         >
-          <ArrowLeft size={20} />
+          <ArrowLeftIcon size={20} />
         </button>
       )}
       <h1 className="text-[20px] font-semibold tracking-tight">Projects</h1>
@@ -199,7 +199,7 @@ function Header({
       </span>
       <div className={clsx("flex min-w-0 items-center gap-2", narrow ? "order-last w-full" : "ml-auto")}>
         <label className={clsx("relative flex items-center", narrow ? "min-w-0 flex-1" : "w-[240px]")}>
-          <Search size={14} className="pointer-events-none absolute left-3 text-faint" />
+          <SearchIcon size={14} className="pointer-events-none absolute left-3 text-faint" />
           <input
             type="search"
             value={query}
@@ -216,7 +216,7 @@ function Header({
           }}
           aria-label="Add to the board"
         >
-          <Plus size={14} />
+          <PlusIcon size={14} />
           {!narrow && "Add"}
         </Pill>
       </div>
@@ -458,7 +458,7 @@ function TaskCheck({ item }: { item: BoardItem }) {
         done ? "border-transparent bg-fg text-chat" : "border-line-strong hover:border-fg",
       )}
     >
-      {done && <Check size={12} strokeWidth={3} />}
+      {done && <CheckIcon size={12} />}
     </button>
   );
 }
@@ -524,7 +524,7 @@ function DoneRecently({ tasks, itemsById }: { tasks: BoardItem[]; itemsById: Rec
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <ChevronRight size={13} className={clsx("transition", open && "rotate-90")} /> Done this week {tasks.length}
+        <ChevronRightIcon size={13} className={clsx("transition", open && "rotate-90")} /> Done this week {tasks.length}
       </button>
       {open && (
         <ul>
@@ -616,7 +616,7 @@ function ItemRow({
             aria-label={`Open ${item.title}`}
             onClick={(e) => e.stopPropagation()}
           >
-            <ExternalLink size={13} />
+            <ExternalLinkIcon size={13} />
           </a>
         )}
       </span>
@@ -651,7 +651,7 @@ function PinnedCard({ item, itemsById }: { item: BoardItem; itemsById: Record<st
           {item.kind === "project" ? `${open} open` : KIND_LABEL[item.kind]}
         </span>
       </span>
-      <Pin size={12} className="ml-auto shrink-0 text-faint" />
+      <PinIcon size={12} className="ml-auto shrink-0 text-faint" />
     </button>
   );
 }
@@ -665,7 +665,7 @@ function MachineCard({ item, items }: { item: BoardItem; items: BoardItem[] }) {
   return (
     <article className={clsx("projects-machine", flashing && "projects-flash")}>
       <button className="flex w-full items-center gap-2 text-left" onClick={() => openProjects(item.id)}>
-        <Server size={15} className="shrink-0 text-muted" />
+        <ServerIcon size={15} className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{item.title}</span>
         <FlashTag id={item.id} />
         <span className="flex items-center gap-1.5 text-[12px] text-muted">
@@ -836,7 +836,7 @@ function ActivityPanel() {
             {entry.actor.type === "bot" ? (
               <BotIcon size={12} className="shrink-0 translate-y-[1px] text-muted" />
             ) : (
-              <Circle size={8} className="mx-[2px] shrink-0 text-faint" />
+              <CircleIcon size={8} className="mx-[2px] shrink-0 text-faint" />
             )}
             {items[entry.itemId] && entry.action !== "deleted" ? (
               <button
@@ -865,7 +865,7 @@ function ArchivedList({ items, itemsById }: { items: BoardItem[]; itemsById: Rec
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <ChevronRight size={13} className={clsx("transition", open && "rotate-90")} /> Archived {items.length}
+        <ChevronRightIcon size={13} className={clsx("transition", open && "rotate-90")} /> Archived {items.length}
       </button>
       {open && (
         <ul className="opacity-80">
@@ -923,7 +923,7 @@ function QuickAdd({
         void submit();
       }}
     >
-      <Plus size={15} className="shrink-0 text-faint" />
+      <PlusIcon size={15} className="shrink-0 text-faint" />
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
@@ -944,7 +944,7 @@ function QuickAddButton({ kind, label, area }: { kind: Kind; label: string; area
         className="flex h-7 items-center gap-1 rounded-full px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg"
         onClick={() => setOpen(true)}
       >
-        <Plus size={13} />
+        <PlusIcon size={13} />
         {label}
       </button>
       {open && <NewItemDialog kind={kind} area={area} onClose={() => setOpen(false)} />}
@@ -1049,7 +1049,7 @@ function EmptyBoard({ onAdd }: { onAdd: (kind: Kind) => void }) {
           state="happy"
         />
       ) : (
-        <FolderKanban size={40} className="text-muted" />
+        <FolderKanbanIcon size={40} className="text-muted" />
       )}
       <h2 className="mt-5 text-[20px] font-semibold tracking-tight">One place for everything you're on</h2>
       <p className="mt-2 text-[14px] text-muted">
@@ -1058,7 +1058,7 @@ function EmptyBoard({ onAdd }: { onAdd: (kind: Kind) => void }) {
       </p>
       {main && (
         <Pill className="mt-6 h-10 px-5 text-[14px]" onClick={() => askBot(main, SETUP_REQUEST)}>
-          <Sparkles size={15} />
+          <SparklesIcon size={15} />
           Ask {main.name} to set it up
         </Pill>
       )}
@@ -1174,13 +1174,13 @@ function ItemPanel({
       items: [
         {
           label: item.pinned ? "Unpin" : "Pin to top",
-          icon: item.pinned ? <PinOff size={14} /> : <Pin size={14} />,
+          icon: item.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
           onSelect: () => void save({ id: item.id, pinned: !item.pinned }),
         },
-        { label: "Copy link", icon: <Copy size={14} />, onSelect: () => void copy() },
+        { label: "Copy link", icon: <CopyIcon size={14} />, onSelect: () => void copy() },
         {
           label: "Change kind",
-          icon: <Box size={14} />,
+          icon: <BoxIcon size={14} />,
           items: (Object.keys(KIND_LABEL) as Kind[])
             .filter((kind) => kind !== item.kind)
             .map((kind) => ({ label: KIND_LABEL[kind], onSelect: () => void save({ id: item.id, kind }) })),
@@ -1188,10 +1188,10 @@ function ItemPanel({
         "divider",
         {
           label: item.archived ? "Restore" : "Archive",
-          icon: item.archived ? <ArchiveRestore size={14} /> : <Archive size={14} />,
+          icon: item.archived ? <ArchiveRestoreIcon size={14} /> : <ArchiveIcon size={14} />,
           onSelect: () => void save({ id: item.id, archived: !item.archived }),
         },
-        { label: "Delete", icon: <Trash2 size={14} />, danger: true, onSelect: () => setConfirmDelete(true) },
+        { label: "Delete", icon: <TrashIcon size={14} />, danger: true, onSelect: () => setConfirmDelete(true) },
       ],
     });
   return (
@@ -1209,7 +1209,7 @@ function ItemPanel({
           aria-label={narrow ? "Back" : "Close"}
           onClick={narrow ? () => history.back() : close}
         >
-          {narrow ? <ArrowLeft size={19} /> : <X size={17} />}
+          {narrow ? <ArrowLeftIcon size={19} /> : <XIcon size={17} />}
         </button>
         <span className="flex items-center gap-1.5 text-[12.5px] text-muted">
           <Icon size={14} />
@@ -1226,7 +1226,7 @@ function ItemPanel({
                 askMenu(r.right - 200, r.bottom + 6);
               }}
             >
-              <MessageSquare size={14} />
+              <MessageSquareIcon size={14} />
               Ask a Bot
             </Pill>
           )}
@@ -1236,7 +1236,7 @@ function ItemPanel({
             title="Copy link"
             onClick={() => void copy()}
           >
-            <Link2 size={16} />
+            <Link2Icon size={16} />
           </button>
           <button
             className="grid size-9 place-items-center rounded-full hover:bg-hover"
@@ -1246,7 +1246,7 @@ function ItemPanel({
               moreMenu(r.right - 200, r.bottom + 6);
             }}
           >
-            <MoreHorizontal size={17} />
+            <EllipsisIcon size={17} />
           </button>
         </div>
       </div>
@@ -1586,7 +1586,7 @@ function FieldEditor({ item, field }: { item: BoardItem; field: keyof BoardItem[
             className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-hover"
             aria-label="Open address"
           >
-            <ExternalLink size={13} />
+            <ExternalLinkIcon size={13} />
           </a>
         )}
       </span>
@@ -1723,7 +1723,7 @@ function Links({ item, itemsById }: { item: BoardItem; itemsById: Record<string,
         className="mt-6 flex h-8 items-center gap-1.5 px-1 text-[12.5px] text-muted hover:text-fg"
         onClick={() => setAdding(true)}
       >
-        <Link2 size={13} />
+        <Link2Icon size={13} />
         Add a link
       </button>
     );
@@ -1810,7 +1810,7 @@ function LinkRow({
   const bots = useApp((s) => s.bots);
   const threads = useApp((s) => s.threads);
   const projects = useApp((s) => s.projects);
-  let icon: ReactNode = <Link2 size={14} className="text-muted" />;
+  let icon: ReactNode = <Link2Icon size={14} className="text-muted" />;
   let label = link.label ?? "";
   let detail = "";
   let action: (() => void) | null = null;
@@ -1831,7 +1831,7 @@ function LinkRow({
           size={18}
         />
       ) : (
-        <MessageSquare size={14} className="text-muted" />
+        <MessageSquareIcon size={14} className="text-muted" />
       );
     label ||= bot ? `${bot.name}'s chat` : thread?.title || "T3 thread";
     detail = link.environmentId
@@ -1859,7 +1859,7 @@ function LinkRow({
     if (bot) action = () => select(bot.slug);
   } else if (link.type === "item") {
     const target = itemsById[link.id];
-    const Icon = target ? KIND_ICON[target.kind] : Link2;
+    const Icon = target ? KIND_ICON[target.kind] : Link2Icon;
     icon = <Icon size={14} className="text-muted" />;
     label ||= target?.title ?? "Removed item";
     detail = target ? KIND_LABEL[target.kind] : "";
@@ -1880,7 +1880,7 @@ function LinkRow({
     icon = bot ? (
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={18} />
     ) : (
-      <FolderGit2 size={14} className="text-muted" />
+      <FolderGit2Icon size={14} className="text-muted" />
     );
     if (bot) action = () => select(bot.slug);
   }
@@ -1909,7 +1909,7 @@ function LinkRow({
         aria-label={`Remove link ${label}`}
         onClick={onRemove}
       >
-        <X size={12} />
+        <XIcon size={12} />
       </button>
     </li>
   );

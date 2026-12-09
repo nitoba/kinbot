@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Check, Copy, Download, Maximize, RotateCcw } from "lucide-react";
+import { CheckIcon, CopyIcon, DownloadIcon, MaximizeIcon, RotateCcwIcon } from "../icons";
 import type { MermaidConfig } from "mermaid";
 import { copyText } from "../lib/t3";
 import { Modal } from "./ui";
@@ -254,11 +254,11 @@ export function MermaidDiagram({ source }: { source: string }) {
           onClick={copy}
         >
           {copyState === "copied" ? (
-            <Check size={14} aria-hidden="true" />
+            <CheckIcon size={14} aria-hidden="true" />
           ) : copyState === "copying" ? (
             <Spinner size={14} />
           ) : (
-            <Copy size={14} aria-hidden="true" />
+            <CopyIcon size={14} aria-hidden="true" />
           )}
         </button>
       </div>
@@ -285,7 +285,7 @@ export function MermaidDiagram({ source }: { source: string }) {
               ? "Diagrams need a connection the first time. Reload once you're back online."
               : "Couldn't render this diagram."}
             <button type="button" onClick={() => setAttempt((value) => value + 1)}>
-              <RotateCcw size={13} aria-hidden="true" /> Try again
+              <RotateCcwIcon size={13} aria-hidden="true" /> Try again
             </button>
           </div>
         ))}
@@ -325,7 +325,7 @@ export function MermaidDiagram({ source }: { source: string }) {
               +
             </button>
             <button type="button" aria-label="Fit to screen" title="Fit to screen" onClick={fit}>
-              <Maximize size={18} />
+              <MaximizeIcon size={18} />
             </button>
             <button
               type="button"
@@ -334,7 +334,7 @@ export function MermaidDiagram({ source }: { source: string }) {
               disabled={exporting}
               onClick={() => void download()}
             >
-              <Download size={18} />
+              <DownloadIcon size={18} />
             </button>
           </div>
           {exportError && (

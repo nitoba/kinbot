@@ -5,7 +5,17 @@
 import { t } from "../../lib/i18n";
 import { useRef, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { Ban, Check, CheckCircle2, ChevronDown, Hand, ListChecks, ShieldCheck, ShieldOff, Zap } from "lucide-react";
+import {
+  BanIcon,
+  CheckIcon,
+  ChevronDownIcon,
+  CircleCheckIcon,
+  HandIcon,
+  ListChecksIcon,
+  ShieldCheckIcon,
+  ShieldOffIcon,
+  ZapIcon,
+} from "../../icons";
 import {
   ACCESS_DESCRIPTION,
   ACCESS_LABEL,
@@ -28,7 +38,11 @@ import { BotRulesSection } from "./ApprovalRulesList";
 import { describeScope, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
 import { ModalFooter } from "./ModalFooter";
 
-const ICON: Record<AccessLevel, typeof Hand> = { "ask-first": Hand, "auto-review": ShieldCheck, "full-access": Zap };
+const ICON: Record<AccessLevel, typeof HandIcon> = {
+  "ask-first": HandIcon,
+  "auto-review": ShieldCheckIcon,
+  "full-access": ZapIcon,
+};
 
 /** The bot's level, what it resolves to, and the one way to change it (Full access asks first). */
 // i18n-todo:start (the access level pickers and the Full access question, not yet translated)
@@ -113,7 +127,7 @@ export function AccessSection({ bot }: { bot: Bot }) {
                 <span className="block text-[13.5px] leading-5">{ACCESS_LABEL[level]}</span>
                 <span className="block text-[12.5px] leading-[18px] text-muted">{ACCESS_DESCRIPTION[level]}</span>
               </span>
-              {selected && <Check size={15} aria-hidden="true" className="mt-0.5 shrink-0" />}
+              {selected && <CheckIcon size={15} aria-hidden="true" className="mt-0.5 shrink-0" />}
             </button>
           );
         })}
@@ -250,7 +264,7 @@ function NotApplied({ bot }: { bot: Bot }) {
 export function FullAccessBadge() {
   return (
     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn-text">
-      <Zap size={10} aria-hidden="true" /> Full access
+      <ZapIcon size={10} aria-hidden="true" /> Full access
     </span>
   );
 }
@@ -285,7 +299,7 @@ export function FullAccessConfirm({
           {bot.name} will run commands, edit files and use connected apps without asking you first, in every chat and
           room.
         </p>
-        <Block title="Stops asking" items={STOPS_ASKING} icon={<CheckCircle2 size={14} aria-hidden="true" />} />
+        <Block title="Stops asking" items={STOPS_ASKING} icon={<CircleCheckIcon size={14} aria-hidden="true" />} />
         <Block
           title="Still blocked — your Never rules (Kinbot enforces these)"
           items={
@@ -293,13 +307,13 @@ export function FullAccessConfirm({
               ? never.map((rule) => describeScope(rule.scope))
               : ["No Never rules yet. Add some in Settings → Permissions."]
           }
-          icon={<Ban size={14} aria-hidden="true" />}
+          icon={<BanIcon size={14} aria-hidden="true" />}
           warn
         />
         <Block
           title="Told to ask anyway — your Always Ask rules"
           items={rules.length ? rules : ["No rules yet. Add some in Settings → Permissions."]}
-          icon={<Hand size={14} aria-hidden="true" />}
+          icon={<HandIcon size={14} aria-hidden="true" />}
           warn
         />
         <p className="text-[12.5px] text-muted">
@@ -312,7 +326,7 @@ export function FullAccessConfirm({
           Cancel
         </Pill>
         <Pill onClick={onConfirm} className="kin-state-btn bg-warn text-on-warn">
-          <ShieldOff size={14} aria-hidden="true" /> Give full access
+          <ShieldOffIcon size={14} aria-hidden="true" /> Give full access
         </Pill>
       </ModalFooter>
     </Modal>
@@ -385,7 +399,7 @@ function AlwaysMenu({
     {
       label: t("approval.always.once"),
       detail: t("approval.always.onceDetail"),
-      icon: <Check size={15} />,
+      icon: <CheckIcon size={15} />,
       onSelect: () => void answer("accept"),
     },
     ...(offer?.canAllow && !offer.blockedBy
@@ -393,7 +407,7 @@ function AlwaysMenu({
           {
             label: t("approval.always.allow", { bot: bot.name }),
             detail: t("approval.always.allowDetail", { scope: describeScope(offer.scope) }),
-            icon: <ShieldCheck size={15} />,
+            icon: <ShieldCheckIcon size={15} />,
             onSelect: () => void rules.remember("allow"),
           } satisfies AlwaysChoice,
         ]
@@ -403,7 +417,7 @@ function AlwaysMenu({
           {
             label: t("approval.always.never", { bot: bot.name }),
             detail: t("approval.always.neverDetail", { scope: describeScope(offer.scope) }),
-            icon: <Ban size={15} />,
+            icon: <BanIcon size={15} />,
             warn: true,
             onSelect: () => void rules.remember("never"),
           } satisfies AlwaysChoice,
@@ -414,7 +428,7 @@ function AlwaysMenu({
         ? {
             label: t("approval.always.full", { bot: bot.name }),
             detail: t("approval.always.fullDetail", { bot: bot.name }),
-            icon: <ShieldOff size={15} />,
+            icon: <ShieldOffIcon size={15} />,
             warn: true,
             onSelect: () => access.choose("full-access"),
           }
@@ -424,7 +438,7 @@ function AlwaysMenu({
               bot: bot.name,
             }),
             detail: t("approval.always.levelDetail"),
-            icon: <ListChecks size={15} />,
+            icon: <ListChecksIcon size={15} />,
             onSelect: () => void access.apply(level),
           },
     ),
@@ -442,7 +456,7 @@ function AlwaysMenu({
         className="kin-state-btn inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[13px] text-fg hover:bg-hover disabled:opacity-50 max-sm:min-h-12"
       >
         {t("approval.always.trigger", { bot: bot.name })}{" "}
-        <ChevronDown size={13} aria-hidden="true" className="text-muted" />
+        <ChevronDownIcon size={13} aria-hidden="true" className="text-muted" />
       </button>
       {anchor && <AlwaysPopover choices={choices} anchor={anchor} onClose={() => setAnchor(null)} />}
       {access.dialog}

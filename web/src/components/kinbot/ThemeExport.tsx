@@ -1,7 +1,7 @@
 // "Export “name”" (issue #118, boards "Export" and "Export · Copied"): download the file, copy it as text, or share it
 // on a phone. The file is T3 Code's theme format with Kinbot's extras in a block T3 keeps. "Copied" confirms for a moment
 // and the dialog closes itself.
-import { Check, ClipboardCopy, Download, Share2 } from "lucide-react";
+import { CheckIcon, ClipboardCopyIcon, DownloadIcon, Share2Icon } from "../../icons";
 import { useEffect, useState } from "react";
 import { themeFileName, type KinbotTheme } from "../../../../shared/theme.mts";
 import { canShareTheme, copyTheme, downloadTheme, shareTheme } from "../../lib/kinbot/themeFiles";
@@ -36,21 +36,21 @@ export function ThemeExport({ theme, onClose }: { theme: KinbotTheme; onClose: (
       <div className="kin-export">
         {copied ? (
           <div role="status" className="kin-export-copied kin-swap">
-            <Check size={15} aria-hidden="true" />
+            <CheckIcon size={15} aria-hidden="true" />
             <span>Copied. Paste it in Import on another Kinbot or in T3 Code.</span>
           </div>
         ) : (
           <>
             {share &&
               row(
-                <Share2 size={16} />,
+                <Share2Icon size={16} />,
                 "Share…",
                 "The share sheet of this device",
                 () => void shareTheme(theme).then((ok) => ok && onClose()),
                 "share",
               )}
             {row(
-              <Download size={16} />,
+              <DownloadIcon size={16} />,
               `${share ? "Save to Files" : `Download ${file}`}`,
               share ? `${file} · T3 Code reads it too` : "T3 Code reads it too",
               () => {
@@ -60,7 +60,7 @@ export function ThemeExport({ theme, onClose }: { theme: KinbotTheme; onClose: (
               "download",
             )}
             {row(
-              <ClipboardCopy size={16} />,
+              <ClipboardCopyIcon size={16} />,
               "Copy as text",
               "To paste into a chat or a note",
               () => {

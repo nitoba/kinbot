@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
-import { FileText, Globe, Image, Video, PanelsTopLeft, Library as LibraryIcon } from "lucide-react";
+import { FileTextIcon, GlobeIcon, ImageIcon, LibraryIcon, PanelsTopLeftIcon, VideoIcon } from "../icons";
 import clsx from "clsx";
 import { useApp, watchThread } from "../store";
 import {
@@ -133,13 +133,13 @@ export function Library({ bot }: { bot: Bot }) {
                   <>
                     <span className="grid size-6 shrink-0 place-items-center text-muted">
                       {isLibraryPage(item) ? (
-                        <PanelsTopLeft size={20} />
+                        <PanelsTopLeftIcon size={20} />
                       ) : item.kind === "link" ? (
-                        <Globe size={20} />
+                        <GlobeIcon size={20} />
                       ) : item.kind === "media" ? (
                         <LibraryThumbnail item={item} threadId={bot.mainThreadId} />
                       ) : (
-                        <FileText size={20} />
+                        <FileTextIcon size={20} />
                       )}
                     </span>
                     <span className="min-w-0 flex-1">
@@ -234,7 +234,7 @@ function LibraryThumbnail({
       live = false;
     };
   }, [resourceKey, threadId]);
-  if (!url || failed) return video ? <Video size={20} /> : <Image size={20} />;
+  if (!url || failed) return video ? <VideoIcon size={20} /> : <ImageIcon size={20} />;
   const props = { src: url, className: "size-6 rounded-md object-cover", onError: () => setFailed(true) };
   return video ? (
     <video {...props} muted playsInline preload="metadata" aria-hidden="true" />

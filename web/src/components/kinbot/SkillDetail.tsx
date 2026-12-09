@@ -1,7 +1,15 @@
 // (#120) One skill before anything is added (board "Skills store · Detail"): where it is from and at which commit, what
 // it does, what it can run, what the audits said, and which of your bots have it. Everything on it comes from a copy of the skill at
 // one commit; nothing ran to show it. The card's mark flies to this header when a card opens (skills.css).
-import { ArrowLeft, BadgeCheck, Globe, Plus, ShieldAlert, Terminal, Webhook } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  BadgeCheckIcon,
+  GlobeIcon,
+  PlusIcon,
+  ShieldAlertIcon,
+  TerminalIcon,
+  WebhookIcon,
+} from "../../icons";
 import { useEffect, useState } from "react";
 import {
   agoText,
@@ -88,7 +96,7 @@ export function SkillDetail({
   return (
     <div className="kin-skill-detail">
       <button type="button" className="kin-skill-back" onClick={onBack}>
-        <ArrowLeft size={14} aria-hidden="true" />
+        <ArrowLeftIcon size={14} aria-hidden="true" />
         Store
       </button>
       <header className="kin-skill-detail-head">
@@ -98,7 +106,7 @@ export function SkillDetail({
             {hit.skill}
             {hit.official && (
               <span className="kin-skill-official">
-                <BadgeCheck size={12} aria-hidden="true" />
+                <BadgeCheckIcon size={12} aria-hidden="true" />
                 Official
               </span>
             )}
@@ -110,13 +118,13 @@ export function SkillDetail({
           disabled={!detail || !canAdd || (error?.permanent ?? false)}
           onClick={() => detail && onAdd(detail)}
         >
-          <Plus size={14} aria-hidden="true" />
+          <PlusIcon size={14} aria-hidden="true" />
           Add to {botName}
         </Pill>
       </header>
 
       {error && (
-        <Note tone="danger" icon={<ShieldAlert size={14} />}>
+        <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
           {error.message}{" "}
           {!error.permanent && (
             <button
@@ -149,7 +157,7 @@ export function SkillDetail({
             <>
               <ul className="kin-skill-runs-list">
                 <li className={runs.scripts.count ? "is-warn" : ""}>
-                  <Terminal size={15} aria-hidden="true" />
+                  <TerminalIcon size={15} aria-hidden="true" />
                   <span>
                     <strong>
                       {runs.scripts.count
@@ -164,7 +172,7 @@ export function SkillDetail({
                   </span>
                 </li>
                 <li className={runs.hooks ? "is-warn" : ""}>
-                  <Webhook size={15} aria-hidden="true" />
+                  <WebhookIcon size={15} aria-hidden="true" />
                   <span>
                     <strong>{runs.hooks ? "Has hooks" : "No hooks"}</strong>
                     <small>
@@ -175,7 +183,7 @@ export function SkillDetail({
                   </span>
                 </li>
                 <li className={runs.allowedTools ? "is-warn" : ""}>
-                  <ShieldAlert size={15} aria-hidden="true" />
+                  <ShieldAlertIcon size={15} aria-hidden="true" />
                   <span>
                     <strong>{runs.allowedTools ? "Pre-approves tools" : "Pre-approves nothing"}</strong>
                     <small>
@@ -186,7 +194,7 @@ export function SkillDetail({
                   </span>
                 </li>
                 <li className={runs.network ? "is-warn" : ""}>
-                  <Globe size={15} aria-hidden="true" />
+                  <GlobeIcon size={15} aria-hidden="true" />
                   <span>
                     <strong>
                       {runs.network ? "Its scripts reach for the network" : "No network access in its scripts"}
@@ -197,7 +205,7 @@ export function SkillDetail({
                   </span>
                 </li>
               </ul>
-              <Note tone="warn" icon={<ShieldAlert size={14} />}>
+              <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
                 Scripts run only when {botName} uses the skill, inside {botName}'s sandbox and with its permissions.
               </Note>
             </>

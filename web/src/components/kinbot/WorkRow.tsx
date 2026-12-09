@@ -1,5 +1,5 @@
 // The sidebar's way to the Work board, with how many pieces of work are running now (the board's Working column).
-import { LayoutGrid } from "lucide-react";
+import { LayoutGridIcon } from "../../icons";
 import { openWork } from "../../store";
 import { NavRow } from "./NavRow";
 import { useWorkingCount } from "./useSidebarCounts";
@@ -8,7 +8,7 @@ export function WorkRow({ large, compact, current }: { large?: boolean; compact?
   const count = useWorkingCount();
   return (
     <NavRow
-      icon={LayoutGrid}
+      icon={LayoutGridIcon}
       label="Work"
       large={large}
       compact={compact}

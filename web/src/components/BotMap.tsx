@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeftIcon } from "../icons";
 import { api, type BotMapEdge } from "../lib/api";
 import { botColor } from "../lib/character";
 import type { Bot } from "../lib/types";
@@ -171,7 +171,7 @@ export function BotMap({ narrow, onBack }: { narrow: boolean; onBack: () => void
           onClick={onBack}
           className="grid size-10 shrink-0 place-items-center rounded-full hover:bg-hover"
         >
-          <ArrowLeft size={20} aria-hidden="true" />
+          <ArrowLeftIcon size={20} aria-hidden="true" />
         </button>
         <h1 className="text-lg font-semibold">Map</h1>
       </header>

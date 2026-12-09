@@ -2,7 +2,7 @@
 // reading contrast it makes. A colour that reads at 4.5:1 or more is "AA"; one that reads badly is amber with "Make it
 // readable"; one that cannot be saved is red with "Fix", and Save stays off until it reads. The badge flips when its state
 // changes, a row that turns red shakes 2 px, and "Fix" slides the colour to the nearest readable one.
-import { AlertTriangle, Check, RotateCcw, Search, XCircle } from "lucide-react";
+import { CheckIcon, CircleXIcon, RotateCcwIcon, SearchIcon, TriangleAlertIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parseColor, toHex } from "../../../../shared/theme-color.mts";
 import { checkRoles, fixRole } from "../../../../shared/theme-derive.mts";
@@ -19,7 +19,7 @@ const shown = (value: string) => {
 };
 
 function Badge({ badge }: { badge: RowBadge }) {
-  const Icon = badge.level === "ok" ? Check : badge.level === "warn" ? AlertTriangle : XCircle;
+  const Icon = badge.level === "ok" ? CheckIcon : badge.level === "warn" ? TriangleAlertIcon : CircleXIcon;
   const burst = useBurst(badge.level);
   // `key` restarts the flip each time the state changes: OK to warning to blocked and back.
   return (
@@ -100,7 +100,7 @@ function Row({
           <ThemeColourPicker value={value} label={role.label} onChange={onChange} />
           {changed && (
             <button type="button" className="kin-role-reset" onClick={onReset}>
-              <RotateCcw size={12} aria-hidden="true" /> Back to the preset
+              <RotateCcwIcon size={12} aria-hidden="true" /> Back to the preset
             </button>
           )}
           {badge && badge.level === "warn" && (
@@ -154,7 +154,7 @@ export function ThemeAdvanced({
     <div ref={top} className="kin-adv">
       <div className="kin-adv-bar">
         <label className="kin-adv-find">
-          <Search size={14} aria-hidden="true" />
+          <SearchIcon size={14} aria-hidden="true" />
           <input
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
@@ -164,7 +164,7 @@ export function ThemeAdvanced({
         </label>
         {count.count > 0 && (
           <span className="kin-badge" data-level={count.blocked ? "block" : "warn"} role="status">
-            <AlertTriangle size={12} aria-hidden="true" /> {count.count} to fix
+            <TriangleAlertIcon size={12} aria-hidden="true" /> {count.count} to fix
           </span>
         )}
       </div>

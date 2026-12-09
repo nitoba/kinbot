@@ -1,5 +1,5 @@
 // The Needs you list, read from the same Work overview the sidebar and the Work page share.
-import { HeartPulse } from "lucide-react";
+import { HeartPulseIcon } from "../../icons";
 import { createElement, useEffect, useMemo, useState } from "react";
 import { needsItems } from "../../lib/kinbot/needsYou";
 import { missedItems } from "../../lib/kinbot/routineHealth";
@@ -70,7 +70,7 @@ export function useHealthMenuItem(): MenuItem {
   const { count } = useHealthIssue();
   return {
     label: "Health",
-    icon: createElement(HeartPulse, { size: 14 }),
+    icon: createElement(HeartPulseIcon, { size: 14 }),
     detail: count ? `${count} to look at` : undefined,
     chevron: true,
     onSelect: openHealth,

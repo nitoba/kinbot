@@ -1,7 +1,7 @@
 // The side panel of the Bot map (delivery 7): the selected bot's big face, what it is, "Open <bot>", and who it
 // worked with in the range, from the same edges the lines draw. What an exchange was about is its real title, or the
 // kind of exchange when nothing names it; the panel never writes a summary no source gave.
-import { Settings } from "lucide-react";
+import { SettingsIcon } from "../../icons";
 import { SOURCE_LABEL, rangeOf, type TalkEdge, type TalkRange } from "../../lib/kinbot/botTalk";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { botRole } from "../../lib/botRoles";
@@ -73,7 +73,7 @@ export function BotMapPanel({
             }}
             className="grid size-9 place-items-center rounded-lg border border-line-strong text-muted hover:bg-hover max-md:size-11"
           >
-            <Settings size={16} aria-hidden="true" />
+            <SettingsIcon size={16} aria-hidden="true" />
           </button>
         </div>
         {!lead && (

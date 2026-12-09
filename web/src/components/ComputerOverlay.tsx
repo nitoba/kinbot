@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeftIcon } from "../icons";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { botStatus, openDialog, useApp } from "../store";
 import type { Bot } from "../lib/types";
@@ -44,7 +44,7 @@ function DesktopView({ bot, url }: { bot: Bot; url: string }) {
           onClick={close}
           className="grid size-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10"
         >
-          <ArrowLeft size={23} />
+          <ArrowLeftIcon size={23} />
         </button>
         <ActivityAvatar
           threadId={bot.mainThreadId}

@@ -2,7 +2,7 @@
 // value for a mark; this draws it as dots with an eye. Show asks the gateway for the value (the owner's own request), cross-fades to it,
 // and hides it again after REVEAL_MS (160 ms fade; reduced motion is a swap). The value lives in this component's state only: it is
 // dropped when the time is up, when the page unmounts, and never written to a store, the URL or the storage.
-import { Eye, EyeOff } from "lucide-react";
+import { EyeIcon, EyeOffIcon } from "../../icons";
 import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { REVEAL_MS, revealSecret, splitSecretMarks, type RevealState } from "../../lib/kinbot/secrets";
 
@@ -78,7 +78,7 @@ export const SecretMark = memo(function SecretMark({ id, interactive = true }: {
           aria-label={shown ? "Hide the secret" : `Show the secret for ${REVEAL_MS / 1000} seconds`}
           title={state.kind === "failed" ? state.message : shown ? "Hide" : "Show for 10 seconds"}
         >
-          {shown ? <EyeOff size={12} aria-hidden="true" /> : <Eye size={12} aria-hidden="true" />}
+          {shown ? <EyeOffIcon size={12} aria-hidden="true" /> : <EyeIcon size={12} aria-hidden="true" />}
         </button>
       )}
       {state.kind === "failed" && (

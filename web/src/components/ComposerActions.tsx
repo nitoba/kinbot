@@ -6,7 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
-import { Camera, Folder, Image as ImageIcon, Plus } from "lucide-react";
+import { CameraIcon, FolderIcon, ImageIcon, PlusIcon } from "../icons";
 import { takeAttachmentFiles } from "../lib/chatBehavior";
 import { IconButton } from "./ui";
 
@@ -126,7 +126,7 @@ export function ComposerActions({
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <Plus size={18} />
+        <PlusIcon size={18} />
       </IconButton>
       {open && (
         <>
@@ -144,7 +144,7 @@ export function ComposerActions({
               onClick={() => choose(fileInput.current)}
               className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
             >
-              <Folder size={14} /> {mobile ? "Choose File" : "Attach files"}
+              <FolderIcon size={14} /> {mobile ? "Choose File" : "Attach files"}
             </button>
             {mobile && (
               <>
@@ -154,7 +154,7 @@ export function ComposerActions({
                   onClick={() => choose(cameraInput.current)}
                   className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
                 >
-                  <Camera size={14} /> Take Photo
+                  <CameraIcon size={14} /> Take Photo
                 </button>
                 <button
                   role="menuitem"

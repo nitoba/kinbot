@@ -251,6 +251,36 @@ test("the page's routes save as the user, refuse other websites and stream every
   await done();
 });
 
+// fork (#145): the live stream's hello reads the board while a save runs. The read that began first, and ended last, put
+// back the empty board it had read over the first save, so the next save left one item where there were two.
+test("a read of the board that began before a save never puts back what it read over the save", async () => {
+  const { store, file, done } = await board();
+  const { promises } = await import("node:fs");
+  const realRead = promises.readFile;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let first = true;
+  promises.readFile = (async (...args: Parameters<typeof realRead>) => {
+    const read = realRead.apply(promises, args).then((value) => ({ value }), (error: unknown) => ({ error }));
+    if (first && args[0] === file) { first = false; await held; }
+    const result = await read;
+    if ("error" in result) throw result.error;
+    return result.value;
+  }) as typeof realRead;
+  try {
+    const reading = store.snapshot();
+    const saving = store.save([{ kind: "task", title: "One" }]);
+    await Promise.race([saving, new Promise((resolve) => setTimeout(resolve, 200))]);
+    release();
+    await Promise.all([reading, saving]);
+    await store.save([{ kind: "task", title: "Two" }]);
+    assert.deepEqual((await store.snapshot()).items.map((item) => item.title).sort(), ["One", "Two"]);
+  } finally {
+    promises.readFile = realRead;
+    await done();
+  }
+});
+
 test("same-origin checks accept the app behind a proxy and refuse cross-site writes", () => {
   assert.equal(sameOrigin({ headers: { host: "bot.example", origin: "https://bot.example" } }), true);
   assert.equal(sameOrigin({ headers: { host: "127.0.0.1:3781", "x-forwarded-host": "nas.tailnet.ts.net:8443", origin: "https://nas.tailnet.ts.net:8443" } }), true);

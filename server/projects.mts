@@ -259,20 +259,33 @@ export function createProjects({ file, now = () => new Date().toISOString(), db,
     return { version, seq, items, activity };
   }
 
-  async function load(): Promise<BoardState> {
-    if (state) return state;
+  // fork (#145): one read of the file, shared by every caller that came before it ended. Two reads at once (the live stream's
+  // hello and a save) each set `state`, and the one that ended last put back the board it had read over the save made meanwhile.
+  let loading: Promise<BoardState> | null = null;
+  function load(): Promise<BoardState> {
+    if (state) return Promise.resolve(state);
     if (db) {
       state = fromDatabase(db);
-      return state;
+      return Promise.resolve(state);
     }
+    loading ??= readBoardFile().then(
+      (read) => (state = read),
+      (error) => {
+        loading = null;
+        throw error;
+      },
+    );
+    return loading;
+  }
+
+  async function readBoardFile(): Promise<BoardState> {
     try {
       const raw = JSON.parse(await fs.readFile(file, "utf8"));
-      state = { version: Number(raw.version) || 0, seq: Number(raw.seq) || 0, items: raw.items && typeof raw.items === "object" ? raw.items : {}, activity: Array.isArray(raw.activity) ? raw.activity : [] };
+      return { version: Number(raw.version) || 0, seq: Number(raw.seq) || 0, items: raw.items && typeof raw.items === "object" ? raw.items : {}, activity: Array.isArray(raw.activity) ? raw.activity : [] };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw Object.assign(new Error("The Projects board file can't be read."), { cause: error });
-      state = { version: 0, seq: 0, items: {}, activity: [] };
+      return { version: 0, seq: 0, items: {}, activity: [] };
     }
-    return state;
   }
 
   async function persist(next = state, incomingTime?: number) {

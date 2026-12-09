@@ -1,8 +1,8 @@
-// fork: an access level only reaches this machine's T3 (server/fork-remote-access.mts). The real gateway, with a second
-// machine (a fake T3 paired by environments.json), shows what that means where a bot is put on, or made on, another machine:
-//   - "Move to machine…" and failover refuse a bot with a level of its own (409), and leave nothing changed;
+// fork: an access level travels with a bot to another machine (server/fork-access.mts reaches that machine's T3 through the
+// environment pool). The real gateway, with a second machine (a fake T3 paired by environments.json), shows it:
 //   - a bot made or adopted there starts at the mode its level, or the default, stands for;
-//   - changing the default says which bots on other machines it doesn't reach.
+//   - a level saved for it, and a change of the default, are written to its threads on that machine;
+//   - a machine that is down leaves the bot pending and the level lands when it is back.
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -62,99 +62,75 @@ async function withPeer(
   }
 }
 
+const until = async (check: () => Promise<boolean>, what: string) => {
+  for (let attempt = 0; attempt < 80; attempt++) {
+    if (await check()) return;
+    await wait(100);
+  }
+  assert.fail(`never happened: ${what}`);
+};
+
 test(
-  "a bot with a level of its own isn't moved to another machine, by handoff or by failover, and nothing is changed",
-  { timeout: 90_000 },
+  "a level and a change of the default reach a bot adopted on another machine, and the level goes back with null",
+  { timeout: 120_000 },
   async () => {
-    await withPeer(async ({ fixture }) => {
-      const before = (await fixture.request("/api/bots")).body.bots.find((bot: Json) => bot.slug === "alpha");
-      assert.equal(before.accessLevel, "ask-first");
-      for (const slug of ["alpha", "beta"]) {
-        const bot = (await fixture.request("/api/bots")).body.bots.find((entry: Json) => entry.slug === slug);
-        const handoff = await fixture.request("/api/handoff/start", "POST", {
-          threadId: bot.mainThreadId,
-          targetEnvironmentId: PEER,
-          botSlug: slug,
-        });
-        assert.equal(handoff.status, 409, `${slug}: Move to machine…`);
-        assert.match(handoff.body.error, /Set it to the default first, or keep it here/);
-        const failover = await fixture.request(`/api/bots/${slug}/failover`, "POST", { targetEnvironmentId: PEER });
-        assert.equal(failover.status, 409, `${slug}: failover`);
-        assert.match(failover.body.error, /Set it to the default first, or keep it here/);
-      }
-      const after = (await fixture.request("/api/bots")).body.bots.find((bot: Json) => bot.slug === "alpha");
-      assert.equal(after.mainThreadId, before.mainThreadId, "the main thread didn't move");
+    await withPeer(async ({ fixture, peerMode }) => {
+      const setDefault = (autoReview: boolean) => fixture.request("/api/settings", "PUT", { autoReview });
+      // Adopted with the default at Full access: its main thread there is made at full-access, not at a fixed mode.
+      assert.equal((await setDefault(false)).status, 200);
+      const adopted = await fixture.request("/api/bots/adopt", "POST", {
+        projectId: "project-alpha",
+        environmentId: PEER,
+      });
+      assert.equal(adopted.status, 200, JSON.stringify(adopted.body));
+      const { slug, mainThreadId } = adopted.body;
+      assert.equal(await peerMode(mainThreadId), "full-access");
+      // The default changes: the bot lives on another machine and follows it, so the other machine's thread follows too,
+      // and the app is told nothing is held back.
+      const changed = await setDefault(true);
+      assert.equal(changed.body.remoteAccessWarning, undefined, "no warning any more");
+      await until(async () => (await peerMode(mainThreadId)) === "auto", "the new default on the other machine");
+      // A level of its own is accepted (it was a 409) and written there.
+      const set = await fixture.request(`/api/bots/${slug}/access`, "PUT", { level: "ask-first" });
+      assert.equal(set.status, 200, JSON.stringify(set.body));
+      assert.equal(await peerMode(mainThreadId), "approval-required");
+      const listed = (await fixture.request("/api/bots")).body.bots.find((bot: Json) => bot.slug === slug);
+      assert.equal(listed.accessLevel, "ask-first");
+      assert.equal(listed.accessPending, undefined, "nothing waits");
+      // The default no longer matters for it; back to following the default.
+      assert.equal((await setDefault(false)).status, 200);
+      await wait(300);
+      assert.equal(await peerMode(mainThreadId), "approval-required", "its own level holds");
       assert.equal(
-        after.activeEnvironmentId ?? null,
-        before.activeEnvironmentId ?? null,
-        "and the placement didn't change",
+        (await fixture.request(`/api/bots/${slug}/access`, "PUT", { level: null, confirmFullAccess: true })).status,
+        200,
       );
-      assert.equal(after.accessLevel, "ask-first");
-      // A bot with no level of its own isn't refused for that reason (this fixture's T3 has no handoff to run, so it fails for another one).
-      const gamma = (await fixture.request("/api/bots")).body.bots.find((bot: Json) => bot.slug === "gamma");
-      const open = await fixture.request("/api/handoff/start", "POST", {
-        threadId: gamma.mainThreadId,
-        targetEnvironmentId: PEER,
-        botSlug: "gamma",
-      });
-      assert.doesNotMatch(String(open.body.error ?? ""), /access level/);
-      // And a bot with a level can come back to this machine.
-      const home = await fixture.request("/api/handoff/start", "POST", {
-        threadId: before.mainThreadId,
-        targetEnvironmentId: "local",
-        botSlug: "alpha",
-      });
-      assert.doesNotMatch(String(home.body.error ?? ""), /access level/);
+      assert.equal(await peerMode(mainThreadId), "full-access", "the default again");
     });
   },
 );
 
 test(
-  "a bot adopted or made on another machine starts at the default's mode, and changing the default names the bots it doesn't reach",
+  "a bot made or adopted on another machine starts at the default's mode of the moment",
   { timeout: 120_000 },
   async () => {
     await withPeer(async ({ fixture, peerMode }) => {
       const setDefault = (autoReview: boolean) => fixture.request("/api/settings", "PUT", { autoReview });
-      // No bot is on another machine yet: nothing to warn about.
-      assert.equal((await setDefault(false)).body.remoteAccessWarning, undefined);
-
-      // Adopted with the default at Full access: its main thread there is made at full-access, not at a fixed mode.
-      const alpha = await fixture.request("/api/bots/adopt", "POST", {
-        projectId: "project-alpha",
-        environmentId: PEER,
-      });
-      assert.equal(alpha.status, 200, JSON.stringify(alpha.body));
-      assert.equal(await peerMode(alpha.body.mainThreadId), "full-access");
-
-      // The default changes: that bot lives on another machine, so the app is told it keeps the old mode there.
-      const changed = await setDefault(true);
-      assert.match(
-        changed.body.remoteAccessWarning,
-        /^Alpha runs on another machine, so the new access default doesn't reach it/,
-      );
-      assert.match(changed.body.remoteAccessWarning, /until it is moved back to this machine/);
-      assert.equal(
-        await peerMode(alpha.body.mainThreadId),
-        "full-access",
-        "and it does: nothing reached the other machine",
-      );
-      assert.equal(
-        (await setDefault(true)).body.remoteAccessWarning,
-        undefined,
-        "a save that changes no mode warns of nothing",
-      );
-
-      // Adopted with the default at Auto-review: made at auto.
+      assert.equal((await setDefault(true)).status, 200);
       const beta = await fixture.request("/api/bots/adopt", "POST", { projectId: "project-beta", environmentId: PEER });
       assert.equal(beta.status, 200, JSON.stringify(beta.body));
       assert.equal(await peerMode(beta.body.mainThreadId), "auto");
-
-      // Made there: the same, at the default of the moment.
-      assert.match((await setDefault(false)).body.remoteAccessWarning, /^Alpha and Beta run on other machines/);
+      assert.equal((await setDefault(false)).status, 200);
       const made = await fixture.request("/api/bots", "POST", { name: "Remote Scout", environmentId: PEER });
       assert.equal(made.status, 200, JSON.stringify(made.body));
       assert.equal(await peerMode(made.body.mainThreadId), "full-access");
-      assert.match((await setDefault(true)).body.remoteAccessWarning, /^Alpha, Beta and 1 more run on other machines/);
+      // Both follow the default, whichever way it moves.
+      assert.equal((await setDefault(true)).status, 200);
+      await until(
+        async () =>
+          (await peerMode(beta.body.mainThreadId)) === "auto" && (await peerMode(made.body.mainThreadId)) === "auto",
+        "both bots follow the default on the other machine",
+      );
     });
   },
 );

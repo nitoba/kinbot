@@ -7,7 +7,15 @@ import { defaultModel, useApp } from "../../store";
 import { uuid } from "../../lib/t3";
 import { needsConfirmation } from "../../lib/fork/accessActions";
 import { needsFullAccessConfirm } from "../../lib/fork/access";
-import { initialDraft, instructionsTooLong, isDirty, nameError, type NewBotDraft } from "../../lib/fork/newBot";
+import {
+  chosenHost,
+  initialDraft,
+  instructionsTooLong,
+  isDirty,
+  nameError,
+  newBotHosts,
+  type NewBotDraft,
+} from "../../lib/fork/newBot";
 import { createNewBot, giveAccess } from "../../lib/fork/newBotActions";
 import { useProviders } from "../../lib/fork/providers";
 import { runs } from "../../lib/fork/providersModel";
@@ -37,7 +45,10 @@ export function useNewBotForm({ onCreated }: { onCreated: (bot: Bot, problem: st
   useApp((state) => state.providers);
   const states = useProviders((state) => state.list);
   const stale = !!typed.model && typed.model === initial.model && !runs(states, typed.model.instanceId);
-  const draft = typed.model && !stale ? typed : { ...typed, model: defaultModel() };
+  // The machine picked is only taken while it can still host (one that went offline since falls back to this one).
+  const hosts = newBotHosts(useApp((state) => state.machines));
+  const hostId = chosenHost(typed, hosts)?.environmentId ?? null;
+  const draft = { ...(typed.model && !stale ? typed : { ...typed, model: defaultModel() }), environmentId: hostId };
   const name = draft.name.trim();
   const nameProblem = created ? "" : nameError(draft.name, bots, attempted);
 
@@ -112,6 +123,8 @@ export function useNewBotForm({ onCreated }: { onCreated: (bot: Bot, problem: st
     initial,
     typed,
     draft,
+    /** The other machines a bot can be made on (none: no picker). */
+    hosts,
     set,
     setWhole,
     name,

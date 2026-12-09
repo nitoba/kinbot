@@ -132,6 +132,7 @@ const rowOf = (name: string) =>
   [...document.querySelectorAll<HTMLElement>(".kin-bot-row")].find(
     (row) => row.querySelector(".bot-row-name")?.textContent === name,
   )!;
+const buttonOf = (name: string) => rowOf(name).querySelector("button")!;
 const lineOf = (name: string) => rowOf(name)?.querySelector<HTMLElement>(".kin-bot-line");
 const bubbleOf = (name: string) => rowOf(name)?.querySelector<HTMLElement>(".kin-bubble") ?? null;
 
@@ -179,11 +180,10 @@ test("each bot's line says what it is doing, from its own chats", async () => {
 test("only the open bot's row is lit, in that bot's colour", async () => {
   await seed({ "atlas-main": main("atlas"), "dev-main": main("dev") });
   await env.mount(sections([bot("atlas", "Atlas"), bot("dev", "Dev")], "dev"));
-  const button = (name: string) => rowOf(name).querySelector("button")!;
-  assert.ok(button("Dev").classList.contains("kin-lit"));
-  assert.match(button("Dev").getAttribute("style") ?? "", /--bot-fill/);
-  assert.ok(!button("Atlas").classList.contains("kin-lit"));
-  assert.ok(!/--bot-fill/.test(button("Atlas").getAttribute("style") ?? ""));
+  assert.ok(buttonOf("Dev").classList.contains("kin-lit"));
+  assert.match(buttonOf("Dev").getAttribute("style") ?? "", /--bot-fill/);
+  assert.ok(!buttonOf("Atlas").classList.contains("kin-lit"));
+  assert.ok(!/--bot-fill/.test(buttonOf("Atlas").getAttribute("style") ?? ""));
 });
 
 test("the bubble is what waits on you, else what is unread, else nothing", async () => {

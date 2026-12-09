@@ -164,6 +164,7 @@ import { createAddressSource } from "./fork-address-source.mts"; // fork: https:
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createChatLinksRoutes, createChatLinksStore } from "./fork-chat-links.mts"; // fork (#65): which chat was continued in which
+import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./fork-model-guard.mts"; // fork (#71): the model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
 import { createExpiryWarner } from "./fork-approval-expiry.mts"; // fork (#63)
 import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./fork-approval-enforcer.mts"; // fork
@@ -548,8 +549,26 @@ const roomMcpTools = createRoomMcpTools({
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 // fork: a run whose time passed without T3 running it is found from T3's timestamps when the gateway starts, and pushed (#58)
 let notifyMissed: ((task: Parameters<ReturnType<typeof createPushNotifier>["missed"]>[0], slot: string) => Promise<void>) | null = null;
+// fork (#71): Kinbot's own record of the model each routine was given, and the guard that keeps it where T3 drops it
+const routineModelPins = createPinStore({ file: path.join(appDir, "routine-models.json") });
+const modelGuard = createModelGuard({
+  pins: routineModelPins,
+  ownsProject: async (projectId) => {
+    const bot = (await listBots()).find((candidate) => candidate.projectId === projectId);
+    return bot ? { slug: bot.slug, adopted: !!bot.adopted, mainThreadId: bot.mainThreadId ?? null } : null;
+  },
+  catalog: async () => {
+    const config = await t3Config();
+    return { providers: config?.providers ?? [], preferences: config?.settings?.providerModelPreferences ?? {} };
+  },
+  dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
+  upsert: async (input) => (await t3rpc()).call("scheduledTasks.upsert", input, { timeoutMs: 15_000 }),
+  projection: async (threadId) => (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  log: (line) => console.log(line),
+});
 const routineHistoryRoutes = createRoutineHistoryRoutes({
   rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db,
+  onTasks: (tasks) => modelGuard.noticeTasks(tasks), // fork (#71)
   onMissed: (row, task) => void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) => console.error("push: missed run", error.message)),
   onChange: () => events.emit("routine-health"),
 });
@@ -1905,6 +1924,7 @@ const accessReconciler = createAccessReconciler({
   log: (line) => console.log(line),
   isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); }, // fork
   rules: (slug) => approvalRules.get(slug), // fork: a Never rule keeps the bot's threads where T3 asks (#62)
+  chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // fork (#71): a new chat starts on the bot's default model
 });
 // fork: the gateway answers T3's approvals with the bot's rules (fork-approval-enforcer.mts). A thread is the bot's when `ownsThread` says so: its
 // main thread, a chat, a room thread, whatever one of them started, and in a bot's own project every other thread; not the person's own
@@ -2015,6 +2035,7 @@ const skillsRoutes = createSkillsRoutes({
 const providerFlows = flowRegistry(path.join(dataRoot, "provider-flows.json"));
 void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`));
 const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
+const routineModelRoutes = createRoutineModelRoutes({ pins: routineModelPins, guard: modelGuard, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#71)
 const chatLinksRoutes = createChatLinksRoutes({ store: chatLinks, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#65)
 const needsDismissedRoutes = createDismissedRoutes({ store: needsDismissed, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
@@ -2777,6 +2798,7 @@ const server = http.createServer(async (req, res) => {
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
     if (await chatLinksRoutes.handle(req, res, url)) return; // fork (#65)
+    if (await routineModelRoutes.handle(req, res, url)) return; // fork (#71): /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
@@ -3116,7 +3138,7 @@ const pushNotifier = createPushNotifier({
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
   answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // fork: what was held for a request answered while the gateway was away is stale
-  onShell: (event) => { accessReconciler.noticeShell(event); approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]); expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
+  onShell: (event) => { modelGuard.noticeShell(event as Parameters<typeof modelGuard.noticeShell>[0]); accessReconciler.noticeShell(event); approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]); expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 notifyMissed = (task, slot) => pushNotifier.missed(task, slot); // fork
 if (!remoteOnly) { pushNotifier.start(); routineHistoryRoutes.start(); } // fork: the history watches T3 from the start, so a missed run is found when the service comes back

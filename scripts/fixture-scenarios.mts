@@ -1293,11 +1293,11 @@ export function seedRoutines({ threads, items, runs, model, withDigest = false }
     return thread;
   };
   /** One run of a routine in a thread: the dispatched message names the task, as T3 does. */
-  const run = (thread: FixtureThread, taskId: string, prompt: string, status: string, startedAt: string, completedAt: string | null, extra: Partial<FixtureThread> = {}) => {
+  const run = (thread: FixtureThread, taskId: string, prompt: string, status: string, startedAt: string, completedAt: string | null, extra: Partial<FixtureThread> = {}, ranOn: FixtureModel = model, dispatched?: string) => {
     const live = status === 'running' || status === 'waiting';
     const id = `run-${thread.id}-${runs.get(thread.id)!.length + 1}`;
-    const messageId = `${id}-message`;
-    runs.get(thread.id)!.push({ id, userMessageId: messageId, threadId: thread.id, ordinal: runs.get(thread.id)!.length + 1, status, requestedAt: startedAt, startedAt, completedAt, modelSelection: model });
+    const messageId = dispatched ?? `${id}-message`;
+    runs.get(thread.id)!.push({ id, userMessageId: messageId, threadId: thread.id, ordinal: runs.get(thread.id)!.length + 1, status, requestedAt: startedAt, startedAt, completedAt, modelSelection: ranOn });
     items.get(thread.id)!.push({ id: messageId, threadId: thread.id, runId: id, type: 'user_message', ordinal: items.get(thread.id)!.length + 1, status: 'completed', startedAt, completedAt: startedAt,
       updatedAt: startedAt, text: prompt, messageId, scheduledTaskId: taskId, createdBy: 'user', creationSource: 'web', attachments: [] } as FixtureItem);
     // The newest run is the thread's: what the Work overview reads.
@@ -1421,7 +1421,14 @@ export function seedRoutines({ threads, items, runs, model, withDigest = false }
         if (!found) return { error: 'Unknown fixture routine.' };
         if (found.schedule.type === 'webhook') return { error: 'Webhook routines run when their sender calls the private URL.' };
         Object.assign(found, { lastRunAt: new Date().toISOString(), lastRunStatus: 'succeeded', runCount: found.runCount + 1 });
-        calls.push({ tag, id: found.id });
+        // fork (#71): T3 sends a bound routine's message without a model, so the run is on the thread's model at that moment; a routine
+        // that starts a new thread each run launches it on the task's model (read from T3's scheduler, `sendBound` and `launch`).
+        const bound = found.threadId ? threads.find((entry) => entry.id === found.threadId) : undefined;
+        const ranOn = (bound ? bound.modelSelection : found.modelSelection) as FixtureModel;
+        const startedAt = new Date().toISOString();
+        const home = bound ?? conversation(`thread-run-${found.id}-${found.runCount}`, threads.find((entry) => entry.projectId === found.projectId)!, found.title);
+        run(home, found.id, found.prompt, 'completed', startedAt, startedAt, {}, ranOn, `scheduled-task-message:${found.id}:${Date.parse(startedAt)}:manual`);
+        calls.push({ tag, id: found.id, ranOn });
         return { ok: true, value: { task: found }, tasks: true };
       }
       if (tag === 'scheduledTasks.delete') {

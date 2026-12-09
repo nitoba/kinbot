@@ -19,6 +19,8 @@ export const APP_KEY_FILES = [
   // The approval rules (#62) and what the gateway answered with them: a bot must not be able to take its own "Never" away.
   "approval-rules.json",
   "approval-decisions.json",
+  // The room router's provider and key (#125), sealed with the vault's key: no bot may read them.
+  "router.json",
 ] as const;
 
 /**

@@ -312,3 +312,17 @@ test("a room message carries its files, and an attachment-only message is allowe
   }
   await done();
 });
+
+test("fork (#125): a room made on the router keeps its \"good at\" lines: the person's, else each bot's role", async () => {
+  const { routes, rooms, done } = await setup();
+  const made = await call(routes, request({ method: "POST", body: { name: "Infra", members: ["alpha", "beta"], settings: { defaultResponder: "router" }, routing: { alpha: "Servers\nand backups", ghost: "x" } } }), "/api/rooms");
+  assert.equal(made.res.status, 201);
+  const room = (made.res.body as any).room;
+  assert.deepEqual(room.routing, { alpha: "Servers and backups", beta: "Second" }, "the person's line wins and is one plain line; the other starts from the bot's role; a stranger is dropped");
+  assert.deepEqual((await rooms.get(room.id))!.routing, room.routing, "and it is stored");
+  const bare = await call(routes, request({ method: "POST", body: { name: "Home", members: ["alpha", "beta"], settings: { defaultResponder: "router" } } }), "/api/rooms");
+  assert.deepEqual((bare.res.body as any).room.routing, { alpha: "First", beta: "Second" });
+  const plain = await call(routes, request({ method: "POST", body: { name: "Lead", members: ["alpha", "beta"] } }), "/api/rooms");
+  assert.equal((plain.res.body as any).room.routing, undefined, "a room that never used the router gets no lines");
+  await done();
+});

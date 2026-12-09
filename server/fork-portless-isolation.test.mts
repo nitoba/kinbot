@@ -4,8 +4,8 @@
 // tries each, and what it saw and what is on disk afterwards are what is asserted.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { appKeysDir } from "./fork-app-keys.mts";
@@ -19,6 +19,7 @@ import {
   type IsolationPaths,
 } from "./fork-isolation.mts";
 import { readRecord, recordFile, writeRecord } from "./fork-portless.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -46,7 +47,7 @@ exit 0
 
 /** `fresh`: a home that has never had portless or Kinbot's proxy: none of the folders a bot could make first. */
 function layout(t: TestContext, { fresh = false } = {}) {
-  const root = mkdtempSync(path.join(tmpdir(), "kb-portless-iso-"));
+  const root = testDir("kb-portless-iso-");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
   const threebotHome = path.join(home, ".threebot");

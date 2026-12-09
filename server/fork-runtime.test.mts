@@ -19,6 +19,7 @@ import {
   currentRuntime,
   DEFAULT_RUNTIME,
   isShimPath,
+  isVersionedDir,
   keptNode,
   preloadFlag,
   readRuntimeChoice,
@@ -30,13 +31,14 @@ import {
   writeRuntimeChoice,
 } from "./fork-runtime.mts";
 import { installService, launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 // The files below are what Linux writes (and Windows, for the .cmd); a Mac adds Homebrew's folder (fork-macos.test.mts).
 const goldenPlatform: NodeJS.Platform = process.platform === "win32" ? "win32" : "linux";
 const symlinks = { skip: process.platform === "win32" && "symlinks need a privilege on Windows" };
 
 function sandbox() {
-  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), "kb-runtime-"))); // macOS: /var is a link to /private/var
+  const dir = realpathSync(testDir("kb-runtime-")); // macOS: /var is a link to /private/var
   const binary = (...parts: string[]) => {
     const file = path.join(dir, ...parts);
     mkdirSync(path.dirname(file), { recursive: true });
@@ -214,6 +216,146 @@ test("a service's PATH leaves out fnm's per-shell folder, which is wiped at rebo
     "/home/me/.bun/bin",
   ]);
 });
+
+// fork (#84): what the real-Mac test found. vite-plus's `bin/bun` links to its `vp`; the Bun it runs is in a folder named after
+// its version, which goes away when vite-plus switches.
+// Its home is ~/.vite-plus by default, VITE_PLUS_HOME when that is set, or an XDG share/vite-plus.
+for (const [where, vp, env] of [
+  ["~/.vite-plus", "/Users/me/.vite-plus", {}],
+  ["share/vite-plus", "/Users/me/.local/share/vite-plus", {}],
+  ["VITE_PLUS_HOME", "/opt/tools/vp", { VITE_PLUS_HOME: "/opt/tools/vp/" }],
+] as const)
+  test(`vite-plus's shims and versioned folders are never written; its stable \`bin\` stays on a service's PATH (${where})`, () => {
+    for (const file of [
+      `${vp}/bin/bun`,
+      `${vp}/bin/node`,
+      `${vp}/current/bin/vp`,
+      `${vp}/0.1.14/bin/vp`,
+      `${vp}/js_runtime/node/26.14.0/bin/node`,
+      `${vp}/package_manager/bun/1.4.5/bun/bin/bun.native`,
+    ])
+      assert.equal(isShimPath(file, env), true, file);
+    for (const dir of [
+      `${vp}/package_manager/bun/1.4.5/bun/bin`,
+      `${vp}/js_runtime/node/26.14.0/bin`,
+      "/Users/me/.t3/runtime/versions/0.1.14",
+      "/home/me/.t3/runtime/versions/0.1.14-nightly.3/bin",
+    ])
+      assert.equal(isVersionedDir(dir, env), true, dir);
+    for (const dir of [
+      `${vp}/bin`,
+      `${vp}/current/bin`,
+      "/Users/me/.bun/bin",
+      "/opt/homebrew/bin",
+      "/home/me/.local/bin",
+      "/home/me/.t3/bin",
+    ])
+      assert.equal(isVersionedDir(dir, env), false, dir);
+    const saved = process.env.VITE_PLUS_HOME; // serviceSpec reads it from the environment, the way a real install does
+    if ("VITE_PLUS_HOME" in env) process.env.VITE_PLUS_HOME = env.VITE_PLUS_HOME;
+    else delete process.env.VITE_PLUS_HOME;
+    try {
+      const spec = serviceSpec({
+        runtime: "bun",
+        bin: "/Users/me/.bun/bin/bun",
+        cli: "/x/cli.mjs",
+        home: "/h",
+        platform: "darwin",
+        pathEnv: [
+          `${vp}/package_manager/bun/1.4.5/bun/bin`,
+          `${vp}/js_runtime/node/26.14.0/bin`,
+          `${vp}/bin`,
+          "/Users/me/.t3/runtime/versions/0.1.14",
+          "/usr/bin",
+        ].join(path.delimiter),
+      });
+      assert.deepEqual(spec.env.PATH.split(path.delimiter).slice(0, 3), [
+        "/Users/me/.bun/bin",
+        `${vp}/bin`,
+        "/usr/bin",
+      ]);
+    } finally {
+      if (saved === undefined) delete process.env.VITE_PLUS_HOME;
+      else process.env.VITE_PLUS_HOME = saved;
+    }
+  });
+
+test("a folder that is only named vite-plus is not vite-plus; a home anywhere is, by its `vp` and its layout", () => {
+  for (const file of [
+    "/home/me/code/vite-plus/node_modules/.bin/bun",
+    "/home/me/code/vite-plus/bin/bun",
+    "/home/me/node_modules/vite-plus/bin/node",
+    "/opt/tools/vpx/bin/bun",
+  ])
+    assert.equal(isShimPath(file, { VITE_PLUS_HOME: "/opt/tools/vp" }), false, file);
+  for (const dir of ["/home/me/code/vite-plus/js_runtime/node/1/bin", "/home/me/code/vite-plus/package_manager"])
+    assert.equal(isVersionedDir(dir, {}), false, dir);
+  const s = sandbox();
+  const bun = s.binary("anywhere", "bin", "bun");
+  assert.equal(isShimPath(bun, {}), false, "no vp beside it");
+  s.binary("anywhere", "bin", "vp");
+  assert.equal(isShimPath(bun, {}), false, "a vp beside it, with no vite-plus home around it");
+  mkdirSync(path.join(s.dir, "anywhere", "package_manager"));
+  assert.equal(isShimPath(bun, {}), true, "vite-plus's vp beside it, in its home's layout");
+  // Its `bun` and `node` are links to its `vp`: that says vite-plus too, wherever the home is.
+  const vp = s.binary("moved", "current", "bin", "vp");
+  s.binary("moved", "bin", "vp");
+  assert.equal(isShimPath(s.link(vp, "moved", "bin", "node"), {}), true, "a link to vp");
+  assert.equal(isShimPath(vp, {}), true, "vite-plus's vp itself");
+});
+
+// fork (#84): `bun add -g vite-plus` puts ~/.bun/bin/vp next to the official Bun, and `npm i -g vite-plus` puts a `vp` in Homebrew's
+// bin next to its node and bun. Those are the real runtimes: the installer died re-downloading Bun, and stableRuntime threw.
+test(
+  "a `vp` from `bun add -g vite-plus` or `npm i -g` beside a real Bun or Node doesn't make it vite-plus's",
+  symlinks,
+  () => {
+    const s = sandbox();
+    const bun = s.binary(".bun", "bin", "bun");
+    s.link(s.binary(".bun", "install", "global", "node_modules", "vite-plus", "bin", "vp"), ".bun", "bin", "vp");
+    assert.equal(isShimPath(bun, {}), false, "~/.bun/bin/bun");
+    const cellar = s.binary("homebrew", "Cellar", "node", "26.1.0", "bin", "node");
+    const node = s.link(cellar, "homebrew", "bin", "node");
+    s.binary("homebrew", "bin", "vp");
+    assert.equal(isShimPath(node, {}), false, "Homebrew's node link");
+    assert.equal(
+      stableRuntime("node", { pathEnv: path.dirname(node), current: "bun", execPath: bun }),
+      node,
+      "the node beside vp is the one written",
+    );
+  },
+);
+
+test(
+  "a Bun run from vite-plus's versioned folder writes Bun's own install instead, when that is new enough",
+  symlinks,
+  () => {
+    const s = sandbox();
+    const native = s.binary(".vite-plus", "package_manager", "bun", "1.4.5", "bun", "bin", "bun.native");
+    const pathEnv = s.join(
+      path.dirname(s.link(native, ".vite-plus", "package_manager", "bun", "1.4.5", "bun", "bin", "bun")),
+    );
+    const bunInstall = path.join(s.dir, ".bun");
+    const own = s.binary(".bun", "bin", "bun");
+    const asked = (version: string | null) =>
+      stableRuntime("bun", { execPath: native, pathEnv, current: "bun", bunInstall, bunVersion: () => version });
+    assert.equal(asked("1.4.5"), own);
+    assert.equal(asked("1.4.2"), native, "too old: the running binary is still the only one that works");
+    assert.equal(asked(null), native, "won't run");
+    // Not a version manager's: the running Bun is kept, as before.
+    const plain = s.binary("opt", "bun", "bin", "bun");
+    assert.equal(
+      stableRuntime("bun", {
+        execPath: plain,
+        pathEnv: path.dirname(plain),
+        current: "bun",
+        bunInstall,
+        bunVersion: () => "1.4.5",
+      }),
+      plain,
+    );
+  },
+);
 
 const unitRunning = (node: string) => `[Service]\nExecStart=${node} /h/runtime/current/server/cli.mjs serve\n`;
 const there = () => true;
@@ -403,7 +545,7 @@ test("an installed service file says which runtime it runs, so a reinstall witho
 });
 
 test("`service install --runtime node` writes Node again over a Bun unit", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-way-back-"));
+  const dir = testDir("kb-way-back-");
   const config = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = path.join(dir, "config");
   try {
@@ -436,7 +578,7 @@ test("`service install --runtime node` writes Node again over a Bun unit", async
 
 const cliMjs = new URL("./cli.mjs", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 function kinbot(args: string[], extra: Record<string, string> = {}) {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-cli-"));
+  const dir = testDir("kb-cli-");
   const env = {
     PATH: path.dirname(process.execPath),
     THREEBOT_HOME: path.join(dir, "home"),
@@ -484,7 +626,7 @@ const configOf = (gemini: string): { command: string } =>
 
 test("`bridge install` writes the runtime asked for, and the one running the CLI when nothing asks", async () => {
   const other = currentRuntime() === "node" ? "bun" : "node"; // the one this test is not running on, so PATH has to be searched
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-bridge-"));
+  const dir = testDir("kb-bridge-");
   const fake = path.join(dir, "tools", process.platform === "win32" ? `${other}.exe` : other);
   mkdirSync(path.dirname(fake), { recursive: true });
   writeFileSync(fake, "#!/bin/sh\n");
@@ -504,7 +646,7 @@ test("`bridge install` writes the runtime asked for, and the one running the CLI
 // A machine of its own: fake node, bun and systemctl on PATH (the systemctl only logs), and a home, config and HOME in a
 // temp folder. Nothing here can reach a real service.
 function machine() {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-flip-"));
+  const dir = testDir("kb-flip-");
   const bin = path.join(dir, "bin");
   mkdirSync(bin, { recursive: true });
   for (const name of ["node", "bun"]) {
@@ -622,7 +764,7 @@ test("KINBOT_RUNTIME=node on an install is a choice too, and `--runtime bun` ove
 });
 
 test("the recorded choice is read back, and anything else in the file is no choice", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-choice-"));
+  const dir = testDir("kb-choice-");
   assert.equal(readRuntimeChoice(dir), undefined);
   writeRuntimeChoice(dir, "node");
   assert.equal(readRuntimeChoice(dir), "node");

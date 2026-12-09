@@ -15,6 +15,7 @@ import { loadOnboarding, receiveOnboarding } from "../lib/fork/onboarding"; // f
 import { loadDismissed, receiveDismissed } from "../lib/fork/needsDismissedSync"; // fork: failures dismissed from Needs you
 import { loadApprovalRules, receiveApprovalRules } from "../lib/fork/approvalRules"; // fork: Always allow and Never rules (#62)
 import { receiveMemoryEvent } from "../lib/fork/memoryReview"; // fork (#66)
+import { routerChanged } from "../lib/fork/router"; // fork (#125)
 import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/fork/routineHealthStore"; // fork: how each routine has been doing
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
@@ -276,6 +277,7 @@ function startRuntime() {
     onNeedsDismissed: receiveDismissed, // fork: a failure dismissed on another device
     onApprovalRules: receiveApprovalRules, // fork: a rule saved on another device
     onMemory: receiveMemoryEvent, // fork (#66): what a bot remembers changed
+    onRouter: routerChanged, // fork (#125): the room router changed on another device
     onRoutineHealth: () => receiveRoutineHealth(), // fork: a run finished, or the gateway found a missed one
     onReconnect: () => {
       void refreshBots().then(() => flushPendingOutbox()); // fork

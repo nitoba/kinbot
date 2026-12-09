@@ -13,6 +13,8 @@ import {
   refNames,
   safePath,
 } from "../src/lib/fork/browserActions.ts";
+import { groupCalls, summarize } from "../src/lib/fork/toolGroups.ts";
+import { stepsByRun } from "../src/lib/fork/workLog.ts";
 import type { TurnItem } from "../src/lib/types.ts";
 
 let ordinal = 0;
@@ -172,4 +174,40 @@ test("a page's path hides what looks like a token, an id or a one-time link; the
   const deeper = call("navigate", { url: "https://www.x.test/reset/Zk3j9QpL2mNx8VbT" });
   assert.equal(browserActions([before, deeper])[1]!.text, "Went to reset › …");
   assert.ok(!JSON.stringify(browserActions([before, go])).includes("Zk3j9"), "no token in any action");
+});
+
+test("the conversation's steps keep a page opening as “Opened”, and the rest of the browser calls are the card's timeline", () => {
+  const steps = stepsByRun(run()).get("run-1")!;
+  assert.deepEqual(
+    steps.map((step) => [step.label, step.chip]),
+    [
+      ["Opened", "nfse.gov.br/EmissorNacional"],
+      ["Opened", "nfse.gov.br/EmissorNacional/Notas/Emitir"],
+    ],
+  );
+  ordinal = 0;
+  const secret = [call("navigate", { url: "https://www.x.test/reset/Zk3j9QpL2mNx8VbT?code=123456" })];
+  const chip = stepsByRun(secret).get("run-1")![0]!.chip;
+  assert.equal(chip, "x.test/reset/…");
+});
+
+test("opening pages is “Opened N pages”, never “Searched the web”: it does not group with a web search", () => {
+  ordinal = 0;
+  const navigates = [call("navigate", { url: "https://a.test/one" }), call("navigate", { url: "https://a.test/two" })];
+  const search = { ...call("act", {}), toolName: "web_search", type: "web_search", query: "invoices" } as TurnItem;
+  const items = [...navigates, search];
+  const groups = groupCalls(stepsByRun(items).get("run-1")!);
+  assert.deepEqual(
+    groups.map((group) => group.map((step) => step.kind)),
+    [["fetch", "fetch"], ["web"]],
+  );
+  const labels = groups.map((group) => summarize(group, (ms) => `${ms} ms`).label);
+  assert.deepEqual(labels, ["Opened 2 pages", "Searched the web 1 times"]);
+  assert.equal(
+    summarize(
+      groupCalls(stepsByRun([call("navigate", { url: "https://a.test/x" }, { status: "running" })]).get("run-1")!)[0]!,
+      (ms) => `${ms}`,
+    ).label,
+    "Opening pages…",
+  );
 });

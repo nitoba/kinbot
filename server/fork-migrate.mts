@@ -14,14 +14,23 @@
 //
 // It tries once: `trying` is written before anything else, and nothing starts it again for the same version.
 import { execFileSync, spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { detachedCommand } from "./fork-updater.mts";
-import { currentRuntime, RUNTIME_ENV, type RuntimeName, runtimeInServiceFile, stableRuntime } from "./fork-runtime.mts";
+import {
+  bunIsNewEnough,
+  currentRuntime,
+  MIN_BUN,
+  RUNTIME_ENV,
+  type RuntimeName,
+  runtimeInServiceFile,
+  stableRuntime,
+} from "./fork-runtime.mts";
+export { bunIsNewEnough, MIN_BUN } from "./fork-runtime.mts";
 import { run } from "./release.mts";
 import { binary, mayRun } from "./fork-binaries.mts";
-import { loadLaunchAgent, startLaunchdJob } from "./fork-launchd.mts";
+import { guiDomain, loadLaunchAgent, startLaunchdJob } from "./fork-launchd.mts";
 import {
   installService,
   LAUNCHD_LABEL,
@@ -31,9 +40,6 @@ import {
   serviceSupported,
 } from "./service.mts";
 import { replaceFileSync } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
-
-/** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
-export const MIN_BUN = [1, 4, 4] as const;
 
 export type MigrationStatus = "trying" | "done" | "fell-back" | "no-bun" | "refused" | "chose-node" | "bundle";
 export type MigrationState = { status: MigrationStatus; at: string; version: string; note: string };
@@ -62,15 +68,6 @@ const SHOWN: MigrationStatus[] = ["no-bun", "refused", "fell-back"];
 export function runtimeNote(home: string): string | null {
   const state = readMigrationState(home);
   return state && SHOWN.includes(state.status) ? state.note : null;
-}
-
-/** True when `version` (what `bun --version` prints) is at least MIN_BUN. A prerelease of the minimum is older than it. */
-export function bunIsNewEnough(version: string): boolean {
-  const m = /^(\d+)\.(\d+)\.(\d+)(.*)$/.exec(version.trim());
-  if (!m) return false;
-  const parts = [Number(m[1]), Number(m[2]), Number(m[3])];
-  for (let i = 0; i < 3; i++) if (parts[i] !== MIN_BUN[i]) return parts[i] > MIN_BUN[i];
-  return !m[4].startsWith("-");
 }
 
 const NOTES = {
@@ -285,6 +282,7 @@ function detach(command: string[]): void {
 export async function considerMigration(deps: ConsiderDeps): Promise<Decision> {
   const env = deps.env ?? process.env;
   const platform = deps.platform ?? process.platform;
+  await forgetHelper({ home: deps.home, platform, exec: deps.exec }).catch(() => {}); // fork (#84): a helper job an earlier move left loaded
   const execPath = deps.execPath ?? process.execPath;
   const now = deps.now ?? (() => new Date());
   const log = deps.log ?? (() => {});
@@ -343,6 +341,60 @@ export type MigrateDeps = {
 
 export type MigrateResult = "done" | "fell-back" | "refused";
 
+/**
+ * fork (#84): where the copy of the Node service file is kept while the helper runs: THREEBOT_HOME/runtime, which a bot can't write,
+ * never beside the plist in ~/Library/LaunchAgents, where it would hold the live Label and launchd could load it at login.
+ */
+export const nodeBackupFile = (home: string, service: string) =>
+  path.join(home, "runtime", `${path.basename(service)}.node-backup`);
+
+/**
+ * fork (#84): macOS. The helper's launchd job, once the move is over (done or fell back): its plist is removed and the job booted
+ * out, so it doesn't stay loaded. Run by the helper as its very last step (the bootout ends it), and at the gateway's start for
+ * one that a helper before this fix left behind. Never while a move is `trying`: that would stop the helper halfway.
+ */
+export async function forgetHelper({
+  home,
+  platform = process.platform,
+  exec = run,
+}: {
+  home: string;
+  platform?: NodeJS.Platform;
+  exec?: typeof run;
+}): Promise<void> {
+  if (platform !== "darwin" || readMigrationState(home)?.status === "trying") return;
+  const file = path.join(home, "runtime-migrate.plist");
+  if (!existsSync(file)) return;
+  rmSync(file, { force: true });
+  await exec("launchctl", ["bootout", `${guiDomain()}/${HELPER_LABEL}`]).catch(() => {}); // not loaded: nothing to do
+}
+
+/** The line the installer writes into the `kinbot` launcher for Node (install.sh, step 4). */
+const NODE_LAUNCHER =
+  /^(THREEBOT_HOME="\$\{THREEBOT_HOME:-[^"\n]*\}") exec "[^"\n]+" ("[^"\n]*\/current\/server\/cli\.mjs" "\$@")$/m;
+const LAUNCHER_HEADER = "# Written by the Kinbot installer: runs the installed version.";
+
+/**
+ * fork (#84): after the service moved to Bun, the `kinbot` and `threebot` launchers the installer wrote for Node run on Bun too, the
+ * way the installer writes them for Bun (`--no-env-file`). Only a launcher that is exactly the installer's Node one is rewritten; any
+ * other is left as it is. Returns the files it changed.
+ */
+export function moveLaunchersToBun({ binDir, bun }: { binDir: string; bun: string }): string[] {
+  const changed: string[] = [];
+  for (const name of ["kinbot", "threebot"]) {
+    const file = path.join(binDir, name);
+    const text = readTextOrNull(file);
+    if (!text?.includes(LAUNCHER_HEADER) || text.includes("--no-env-file") || !NODE_LAUNCHER.test(text)) continue;
+    replaceFileSync(
+      file,
+      text.replace(NODE_LAUNCHER, (_, homeLine, cli) => `${homeLine} exec "${bun}" --no-env-file ${cli}`),
+      0o755,
+    );
+    changed.push(file);
+  }
+  return changed;
+}
+
 /** The helper. Leaves Bun running, or Node written back; either way it records which. */
 export async function migrateService(d: MigrateDeps): Promise<MigrateResult> {
   const now = d.now ?? (() => new Date());
@@ -370,8 +422,9 @@ export async function migrateService(d: MigrateDeps): Promise<MigrateResult> {
   record("trying", NOTES.trying);
   let backup = "";
   if (d.serviceFile && existsSync(d.serviceFile)) {
-    backup = `${d.serviceFile}.node-backup`;
+    backup = nodeBackupFile(d.home, d.serviceFile);
     try {
+      mkdirSync(path.dirname(backup), { recursive: true });
       copyFileSync(d.serviceFile, backup);
     } catch {
       backup = "";

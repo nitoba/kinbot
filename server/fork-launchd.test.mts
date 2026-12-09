@@ -1,11 +1,12 @@
 // Loading a launchd agent without racing its own bootout (docs/design/BUN.md, slice 7). `launchctl` is faked: each
 // test scripts what `print` and `bootstrap` answer, and the waits are recorded instead of slept.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
+
 import path from "node:path";
 import { test } from "node:test";
 import { loadLaunchAgent, shellQuote, startLaunchdJob } from "./fork-launchd.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const domain = "gui/501";
 const label = "tools.threebot.gateway";
@@ -88,7 +89,7 @@ test("an old job that never unloads is waited on for a bounded time, and the err
 });
 
 test("a one-shot job is written as its own plist, run once and never kept alive, then loaded the same careful way", async () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-launchd-"));
+  const dir = testDir("kb-launchd-");
   const plist = path.join(dir, "runtime-migrate.plist");
   const l = launchctl();
   await startLaunchdJob({

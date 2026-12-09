@@ -7,10 +7,12 @@ import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
+import { seedDid } from './fork-fixture-did.mts'; // fork (#64): "What I did", a chat for each state of the board
 import { seedNeverSilent } from './fork-fixture-silent.mts'; // fork: a stuck run, a turn with no reply (#57)
 import { mirrorRealShells } from './fork-fixture-shells.mts'; // fork: shells as the real T3 sends them
 import { PROVIDERS_SCENARIO, createProviderFixture } from './fork-fixture-providers.mts'; // fork: the providers scenario's states and RPCs
 import { seedSpend } from './fork-fixture-spend.mts'; // fork
+import { BROWSER_SCENARIO, createBrowserFixture, seedBrowser } from './fork-fixture-browser.mts'; // fork: a Bot's browser and its stream (#119)
 import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, seedAllChats, seedHome, seedMcp, ACCESS_SAMPLES, ACCESS_MODES, ROUTINES_SAMPLES, seedRoutines, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
 const require = createRequire(new URL('../server/package.json', import.meta.url));
@@ -274,10 +276,12 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
   const conversation = scenario === 'conversation' || scenario === 'memory-review' ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === 'memory-review' }) : null; // fork: the Conversation screen
+  const did = scenario === 'what-i-did' ? seedDid({ threads, items, runs, model: MODEL }) : null; // fork (#64): "What I did"
   const neverSilent = scenario === 'never-silent' ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // fork: a stuck run, a turn with no reply (#57)
   const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
-  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation', 'memory-review'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
-  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? neverSilent ?? mcp;
+  if (scenario === BROWSER_SCENARIO) seedBrowser({ threads, items, runs, model: MODEL }); // fork: Alpha is using the browser (#119)
+  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation', 'what-i-did', 'memory-review'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
+  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? did ?? neverSilent ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // fork: an approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
@@ -296,7 +300,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
   const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // fork: what the fake T3 was told, in order
-  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? {}) });
+  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? did?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? {}) });
   const chunk = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Chunk', requestId: id, values: [value] }));
   const exit = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Success', value } }));
   const fail = (ws: FixtureSocket, id: string, message: string, tag?: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,
@@ -308,6 +312,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
       if (sub.tag === 'scheduledTasks.subscribe' && (latest ?? routines)) chunk(ws, id, { tasks: (latest ?? routines)!.tasks, timeZone: SERVER_ZONE });
     }
   };
+  const browserFx = scenario === BROWSER_SCENARIO ? createBrowserFixture({ publish, threads, runs, items }) : null; // fork
   const stopActivity = activity?.start(publish);
   const readText = async (req: http.IncomingMessage) => { const chunks: Buffer[] = []; for await (const buffer of req) chunks.push(buffer); return Buffer.concat(chunks).toString('utf8'); };
   // T3's MCP sign-in, as the gateway runs it with its own bearer: register, approve, swap the code.
@@ -374,6 +379,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url!, 'http://127.0.0.1');
+      if (browserFx?.http(req, res, url, () => readText(req))) return; // fork: the stream's download and upload, and the scenario's own controls (#119)
       observeRequest?.({ path: url.pathname, credentialed: Boolean(req.headers.authorization), authorization: req.headers.authorization });
       if (url.pathname === '/api/auth/session' && req.method === 'GET') {
         return json(res, 200, { authenticated: tokens.some((token) => req.headers.authorization === `Bearer ${token}`) });
@@ -473,7 +479,14 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
       json(res, 501, { error: interactions ? 'Unavailable in local fixture. No real T3 or model is connected.' : `Unavailable in local fixture: ${req.method} ${url.pathname}` });
     } catch (error) { json(res, 500, { error: interactions ? 'Fixture HTTP request failed.' : (error as Error).message }); }
   });
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  // fork: two paths upgrade here: T3's RPC socket and, in the browser scenario, the preview stream.
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    const path = new URL(req.url!, 'http://127.0.0.1').pathname;
+    if (path === '/ws') return wss.handleUpgrade(req, socket, head, (ws: FixtureSocket) => wss.emit('connection', ws, req));
+    if (browserFx && path === '/api/preview-stream/ws') return browserFx.upgrade(req, socket, head);
+    socket.destroy();
+  });
   wss.on('connection', (ws: FixtureSocket) => {
     const subs = new Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean; close?: () => void }>(); // fork: close, for a stream the fake pushes to itself
     subscriptions.set(ws, subs);
@@ -487,6 +500,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (message._tag !== 'Request') return;
         const { id, tag, payload = {} } = message;
         if (tag === 'orchestration.dispatchCommand') commands.push({ type: payload.type, threadId: payload.threadId, ...(payload.runtimeMode ? { runtimeMode: payload.runtimeMode } : {}) }); // fork
+        if (browserFx?.handle(tag, payload, { exit: (value) => exit(ws, id, value), fail: (message) => fail(ws, id, message), chunk: (value) => chunk(ws, id, value), hold: (close) => subs.set(id, { tag, close }) })) return; // fork: a Bot's browser tabs (#119)
         if (providerFx?.handle(tag, payload, { // fork: provider sign-in, install and refresh
           exit: (value) => exit(ws, id, value),
           fail: (error) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Failure', cause: [{ _tag: 'Fail', error }] } })),
@@ -742,6 +756,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     providers: providerFx, // fork: what a test uses to finish a sign-in or step an install
     async close() {
       stopActivity?.();
+      browserFx?.close();
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => { server.close(resolve); server.closeAllConnections(); });

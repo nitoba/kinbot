@@ -46,7 +46,12 @@ export function ApprovalRulesPerBot() {
   useEffect(() => void loadApprovalRules(), []);
   if (!shown.length) return null;
   return (
-    <section aria-labelledby="kin-rules-title" data-setting="permissions.bot-rules" className="kin-rules-per-bot mb-4">
+    <section
+      aria-labelledby="kin-rules-title"
+      data-kin-trusted=""
+      data-setting="permissions.bot-rules"
+      className="kin-rules-per-bot mb-4"
+    >
       <div className="mb-2.5 pl-0.5">
         <h3 id="kin-rules-title" className="text-[14px] leading-5 font-medium">
           Rules per bot
@@ -71,7 +76,7 @@ export function ApprovalRulesPerBot() {
 export function BotRulesSection({ bot }: { bot: Bot }) {
   useEffect(() => void loadApprovalRules(), []);
   return (
-    <div className="kin-bot-rules mt-3 rounded-2xl bg-card" data-setting="bot-rules">
+    <div className="kin-bot-rules mt-3 rounded-2xl bg-card" data-kin-trusted="" data-setting="bot-rules">
       <div className="px-3 pt-2.5 text-[12.5px] text-muted">Rules</div>
       <BotRules bot={bot} compact />
     </div>

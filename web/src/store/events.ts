@@ -19,6 +19,8 @@ export type GatewayEventHandlers = {
   onMemory?: (event: unknown) => void;
   /** fork: a bot's Always allow / Never rules changed, or the gateway answered a request with one (#62). */
   onApprovalRules?: () => void;
+  /** fork (#125): the room router was set up, changed or removed (on this device or another): read it again. */
+  onRouter?: () => void;
   /** fork: a routine's runs changed on the gateway (a run finished, a missed one was found): read the health dots again. */
   onRoutineHealth?: () => void;
 };
@@ -51,6 +53,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("memory", (event) => { // fork (#66)
       try { handlers.onMemory?.(JSON.parse((event as MessageEvent).data)); } catch { /* a bad frame says nothing */ }
     });
+    es.addEventListener("router", () => handlers.onRouter?.()); // fork (#125)
     es.addEventListener("routine-health", () => handlers.onRoutineHealth?.()); // fork
     es.onerror = () => {
       if (source !== es) return;

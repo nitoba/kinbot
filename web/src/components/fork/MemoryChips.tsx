@@ -29,6 +29,8 @@ export function MemoryChips({ bot, threadId, runId }: { bot: Bot; threadId: stri
       memoryReviewApi
         .turn(bot.slug, threadId, runId)
         .then((next) => {
+          // An answer that isn't a turn summary (an older gateway, a stub) shows nothing rather than breaking the chat.
+          if (!next || !Array.isArray(next.saved) || !Array.isArray(next.pending)) return;
           cache.set(key, next);
           if (alive) setTurn(next);
         })

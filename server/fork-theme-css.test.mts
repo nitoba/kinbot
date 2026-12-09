@@ -143,11 +143,14 @@ test("every property that can change layout, size, visibility, motion or hit-tes
     "text-decoration-color",
     "fill",
     "stroke",
-    "accent-color",
     "caret-color",
     "scrollbar-color",
   ])
     assert.notEqual(clean(`.a { ${property}: red }`), "", property);
+});
+
+test("accent-color is dropped: no theme tints a native control (checkbox, radio, range)", () => {
+  assert.equal(clean(".a { accent-color: red }"), "");
 });
 
 test("box-shadow is dropped: an opaque shadow can paint over a trusted label even where clicks still land", () => {

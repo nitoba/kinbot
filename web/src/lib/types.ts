@@ -56,6 +56,8 @@ export type AdoptableProject = {
   /** The machine's name, for a project on another machine. */
   machineLabel?: string;
   archived: boolean; exists: boolean; git: boolean;
+  /** fork (#84): why it can't become a Bot, for a project whose folder Kinbot can't read (macOS without Full Disk Access): listed, not picked. */
+  blocked?: string;
   /** A project on another machine: the threads it could keep as its main conversation. */
   threads?: Array<{ id: string; title: string; updatedAt: string | null }>;
 };
@@ -88,6 +90,11 @@ export type Settings = {
   theme: "system" | "light" | "dark";
   palette: "kinbot" | "amoled" | "graphite" | "midnight" | "t3" | "t3-chat" | "grove" | "ocean" | "ember" | "iris";
   accent: "bot" | "black";
+  /** fork: one of your own themes ("" = the preset in `palette`), and the look every device shares (#118). */
+  themeId?: string;
+  corners?: "sharp" | "soft" | "round";
+  font?: "geist" | "inter" | "system";
+  uiScale?: 90 | 100 | 110 | 125;
   timezone: string;
   autoReview: boolean;
   /** Requests relayed from the user's other chats and Bots carry their permission. */

@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
 import { BotTurn, LiveWork, RunSteps, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
+import { RedoMark, WhatIDid } from "./fork/WhatIDid"; // fork (#64): "What I did" under a turn that did something, and the line a redo leaves
 import { ArchivedBar, ChatWelcome, LoadFailedChat, LoadingChat, OfflineBanner, OutboxBubbles, QueuedBubbles } from "./fork/ConversationStates"; // fork: empty, loading, failed, offline, archived, in line
 import { useConversationFrame } from "./fork/useConversationFrame"; // fork
 import { allT3Clients } from "../lib/t3"; // fork: Retry now
@@ -16,6 +17,7 @@ import { EmptyReplyNotice } from "./fork/SilentTurn"; // fork: a turn that ended
 import { StuckNotice } from "./fork/StuckNotice"; // fork: the watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
 import { ApprovalCard, AutomatedCard, DateSep, ErrorLine, EventLine, FileCard, MessageTime, PageCard, QuestionCard, RoutineReportLine, SecretCard, SubagentCard, ToolImage, useBotsByThread } from "./Cards";
 import { McpSignInCard } from "./McpServers";
+import { BrowserCard } from "./fork/BrowserCard"; // fork: T3's browser, live in the conversation (#119)
 import { DevServerPill, runningServers, useDevServers } from "./DevServers";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
 import { workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
@@ -215,6 +217,8 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     for (const entry of entries) if (entry.kind === "bot" && entry.runId) last.set(entry.runId, entry.id);
     return new Set([...last.values()].slice(-4));
   }, [entries]);
+  // fork (#119): until the run writes, its Browser card sits under the live steps, as the board draws it.
+  const liveBrowser = working && !embedded && !frame.runHasMessage ? visibleEntries.find((e) => e.kind === "browser" && e.runId === (activeRun?.id ?? null)) : undefined;
   const openDay = visibleEntries[0]?.kind === "date" ? undefined : entries.slice(0, hiddenCount).findLast((e) => e.kind === "date");
   // Older rows of a bounded thread come from T3 page by page; reveal them once they've rendered as hidden entries.
   const [olderLoading, setOlderLoading] = useState(false);
@@ -348,11 +352,12 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {greeting && !frame.loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}{/* fork: the welcome of a chat with nothing in it (it replaced the greeting bubble) */}
           {hasEarlier && <button ref={earlierButton} className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
-          <WorkLogProvider items={items} runs={runs} entryIds={visibleEntries.map((e) => e.id)}>{/* fork: the steps and run times the bot's message heads read */}
-          {visibleEntries.map((e, i) => (
+          <WorkLogProvider items={items} runs={runs} entryIds={visibleEntries.map((e) => e.id)} workspaceRoot={bot.workspaceRoot}>{/* fork: the steps and run times the bot's message heads read */}
+          {visibleEntries.map((e, i) => e === liveBrowser ? null : (
             <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
               <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
               <RunSteps entryId={e.id} color={identity.color} />{/* fork: the run's steps recorded after this entry */}
+              <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />{/* fork (#64): what the turn did, checked */}
               {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />}{/* fork (#66): "Remembered 1 thing · See" under the turn's last answer */}
             </div>
           ))}
@@ -363,6 +368,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
           {working && !embedded && !frame.runHasMessage && <LiveWork bot={bot} identity={identity} threadId={threadId} runId={activeRun?.id ?? null} phrase={phrase} />}{/* fork: the timeline builds while the bot has not written yet */}
+          {liveBrowser && <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}><EntryView entry={liveBrowser} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} accent={settings?.accent ?? "bot"} /></div>}{/* fork: the Browser card of a run that has not written yet goes under its steps (#119) */}
           {working && (embedded || frame.runHasMessage) && ( // fork
             <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <ActivityAvatar threadId={threadId} status="working" shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={20} />
@@ -482,6 +488,7 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
     case "bot-event":
       return <BotEvent bots={entry.bots} count={entry.count} />;
     case "user":
+      if (entry.redo) return <RedoMark itemId={entry.id} at={entry.at} note={entry.text} runId={entry.runId} />; // fork (#64): a redo is a line, not a bubble
       return (
         <MessageImages>
         <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
@@ -522,6 +529,8 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
       return <SecretCard entry={entry} threadId={threadId} />;
     case "mcp-sign-in":
       return <McpSignInCard notice={entry.notice} />;
+    case "browser":
+      return <BrowserCard bot={bot} threadId={threadId} runId={entry.runId} />;
     case "subagent":
       return <SubagentCard entry={entry} bot={bot} threadId={threadId} />;
     case "plan":

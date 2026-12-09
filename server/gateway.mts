@@ -62,6 +62,9 @@ import { executorConfiguration, executorMcpDefinition, publicExecutorConfigurati
 import { createExecutorClient } from "./executor-client.mts";
 import { createExecutorSetupRoutes } from "./fork-executor-connect.mts"; // fork
 import { createSavedExecutorStore, executorConfigurationWith } from "./fork-executor-saved.mts"; // fork
+import { createRouterStore } from "./fork-router-config.mts"; // fork (#125)
+import { createRoomRouter } from "./fork-room-router.mts"; // fork (#125)
+import { createRouterRoutes } from "./fork-router-routes.mts"; // fork (#125)
 import { createStdioSource, effectiveStdio, planStdio, renderCodexToml, stdioInToml, type CodexStdio, type ListView } from "./fork-codex-mcp.mts"; // fork
 import { createConnectorBotsRoutes, createConnectorBotsStore } from "./fork-connector-bots.mts"; // fork
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
@@ -149,6 +152,7 @@ import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork:
 import { createMemoryWire } from "./fork-memory-wire.mts"; // fork: bot memory on Kinbot's own ai-memory (issue #112)
 import { createMemoryReview } from "./fork-memory-review.mts"; // fork (#66): reviewing what a bot remembers: settings, the ledger, memory_remember
 import { createEvidenceProvider, EVIDENCE_WINDOW_MS } from "./fork-memory-evidence.mts"; // fork (#66): where a memory came from, from the turns T3 recorded
+import { createEvidenceRoutes } from "./fork-evidence.mts"; // fork: "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
@@ -489,7 +493,11 @@ const roomDiscussions = createRoomDiscussions({
   log: (line) => console.log(line),
   hasPending: (room) => roomHasPending(roomRpc, room),
 });
+// fork (#125): the room router. Its setup is sealed with the vault's key in the keys' folder, which the isolation wrapper hides whole.
+const routerStore = createRouterStore({ file: path.join(keysDir, "router.json"), keyFile: cfg.vaultKeyFile, beforeWrite: checkKeys });
+const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 const roomEngine = createRoomEngine({
+  router: roomRouter, // fork (#125)
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
@@ -1530,12 +1538,15 @@ async function adoptionRefusal(dir: string) {
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!))); // fork
+  // fork (#84, L4): a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish; the rest refused stays out.
+  const unreadable = await Promise.all(projects.map((project, index) => refused[index] !== null && unreadableFolder(project.workspaceRoot!).then(Boolean, () => false)));
   const taken = (project: T3ProjectRow, index: number) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
-    || refused[index] !== null; // fork
-  return Promise.all(projects.filter((project, index) => !taken(project, index)).map(async (project) => ({
+    || (refused[index] !== null && !unreadable[index]); // fork
+  return Promise.all(projects.flatMap((project, index) => taken(project, index) ? [] : [{ project, blocked: unreadable[index] ? refused[index]! : undefined }]).map(async ({ project, blocked }) => ({
     id: project.id, title: project.title ?? path.basename(project.workspaceRoot!), workspaceRoot: project.workspaceRoot!,
     environmentId: LOCAL_ENVIRONMENT, archived: Boolean(project.archivedAt), exists: existsSync(project.workspaceRoot!),
-    git: await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
+    git: blocked ? false : await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
+    ...(blocked ? { blocked } : {}), // fork
   })));
 }
 type AdoptRequest = NewBot & { projectId?: unknown; threadId?: unknown; environmentId?: unknown };
@@ -1844,6 +1855,8 @@ const memoryReview = createMemoryReview({
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
+// fork (#64): the file half of "What I did": stat the files a turn touched or claimed, inside the bot's own folder.
+const evidenceRoutes = createEvidenceRoutes({ workspaceOf: async (slug) => (await getBot(slug).catch(() => null))?.workspaceRoot ?? null, send, readBody, requireJson });
 const botTools = createBotTools({
   vault,
   async findBotByThread(threadId: string) {
@@ -1936,6 +1949,7 @@ const executorSetupRoutes = createExecutorSetupRoutes({ // fork
   send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
+const routerRoutes = createRouterRoutes({ store: routerStore, router: roomRouter, rooms, changed: () => events.emit("router"), send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#125)
 const connectorBotsRoutes = createConnectorBotsRoutes({ // fork
   store: connectorBots,
   codexUnresolved: async () => {
@@ -2711,10 +2725,12 @@ const server = http.createServer(async (req, res) => {
     if (await accessRoutes.handle(req, res, url)) return; // fork
     if (await executorSetupRoutes.handle(req, res, url)) return; // fork
     if (await connectorBotsRoutes.handle(req, res, url)) return; // fork
+    if (await routerRoutes.handle(req, res, url)) return; // fork (#125)
     if (await providerRoutes.handle(req, res, url)) return; // fork
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await themeRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
+    if (await evidenceRoutes.handle(req, res, url)) return; // fork (#64): POST /api/bots/:slug/evidence/files
     if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
     if (await memoryReview.handle(req, res, url)) return; // fork (#66): /api/bots/:slug/memory/review, /settings, /entries and /turn
     if (await onboardingRoutes.handle(req, res, url)) return; // fork

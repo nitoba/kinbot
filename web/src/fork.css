@@ -5,9 +5,12 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "@fontsource-variable/inter/wght.css"; /* Settings › Appearance › Shape and type › Font (#118) */
+@import "./fork-themes.css"; /* the theme engine: gallery, editor, import and export, and the look switches */
 @import "./fork-motion.css"; /* interaction feel and motion, written once */
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-tools.css"; /* the work log's tool call rows: they open, group, wrap on a phone */
+@import "./fork-what-i-did.css"; /* "What I did": the evidence block under a turn (issue #64) */
 @import "./fork-sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
 @import "./fork-logo.css"; /* the logo: porcelain body by theme, the bulb's states */
 @import "./fork-inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */
@@ -15,7 +18,9 @@
 @import "./fork-controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
+@import "./fork-browser.css"; /* the Browser view: T3's browser, streamed, in four places (#119) */
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
+@import "./fork-router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
 @import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
 @import "./fork-memory-review.css"; /* what a bot knows about you: the page, the toast and the chat chips (issue #66) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
@@ -1939,6 +1944,33 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* fork (#84, L4): a project Kinbot can't read: listed with why, never picked. */
+.kin-adopt-project[data-blocked] {
+  cursor: default;
+}
+.kin-adopt-project[data-blocked]:hover {
+  background: none;
+}
+.kin-adopt-project[data-blocked] .kin-adopt-name {
+  color: var(--fg-muted);
+}
+.kin-adopt-why {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+@keyframes kin-adopt-blocked-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-adopt-project[data-blocked] {
+    animation: kin-adopt-blocked-in 180ms ease-out both;
+  }
 }
 .kin-adopt-count {
   flex: none;

@@ -278,6 +278,10 @@ test("adversarial input of 256 KB is scanned in well under 100 ms, by mask, mask
   const inputs: Record<string, string> = {
     "eyJ- repeated": repeat("eyJ-"),
     "eyJ.. repeated": repeat("eyJaaaaaaaa."),
+    "eyJeyJ repeated": repeat("eyJ"),
+    "-eyJ- repeated": repeat("-eyJaaaaaaaa"),
+    "sk-sk- repeated": repeat("sk-sk-"),
+    "JSON newlines between prefixes": repeat("sk-\\neyJ\\nBearer\\n"),
     "eyJ two segments, no third": repeat("eyJaaaaaaaa.bbbbbbbbb.") + "x",
     "one long eyJ run": "eyJ" + "a".repeat(SIZE),
     "sk- repeated": repeat("sk-"),
@@ -348,14 +352,18 @@ test("a Vault value of 8 characters or more is masked inside other text; one of 
 test("a message the person wrote keeps its text on the socket; one another bot or a routine wrote is masked", () => {
   const mask = masker();
   const frame = JSON.stringify({
-    items: [
-      { type: "user_message", text: `my password is ${PASSWORD}`, creationSource: "client" },
-      { type: "user_message", text: `from a bot: ${PASSWORD}`, senderThreadId: "thread-b" },
-      { type: "user_message", text: `routine: ${PASSWORD}`, scheduledTaskId: "task-1" },
-      { type: "assistant_message", text: `it is ${PASSWORD}` },
-    ],
+    exit: {
+      value: {
+        turnItems: [
+          { type: "user_message", text: `my password is ${PASSWORD}`, creationSource: "client" },
+          { type: "user_message", text: `from a bot: ${PASSWORD}`, senderThreadId: "thread-b" },
+          { type: "user_message", text: `routine: ${PASSWORD}`, scheduledTaskId: "task-1" },
+          { type: "assistant_message", text: `it is ${PASSWORD}` },
+        ],
+      },
+    },
   });
-  const out = JSON.parse(mask.maskJsonText(frame)).items;
+  const out = JSON.parse(mask.maskJsonText(frame)).exit.value.turnItems;
   assert.equal(
     out[0].text,
     `my password is ${PASSWORD}`,
@@ -364,4 +372,118 @@ test("a message the person wrote keeps its text on the socket; one another bot o
   for (const item of out.slice(1)) assert.ok(!item.text.includes(PASSWORD), item.text);
   // The audit's walk has no exception.
   assert.ok(!JSON.stringify(mask.maskValue({ type: "user_message", text: PASSWORD })).includes(PASSWORD));
+});
+
+// ---- second security review of #183 ----
+
+const exitFrame = (item: object) => JSON.stringify({ _tag: "Exit", exit: { value: { turnItems: [item] } } });
+
+const TOKENS: Record<string, string> = {
+  ghp: `ghp_${"a1B2".repeat(9)}`,
+  github_pat: `github_pat_${"a1B2c3".repeat(8)}`,
+  "sk-proj": `sk-proj-${"AbC123".repeat(8)}`,
+  "sk-ant": `sk-ant-api03-${"AbC123-_".repeat(8)}`,
+  AKIA: "AKIAABCDEFGHIJKLMNOP",
+  ASIA: "ASIAABCDEFGHIJKLMNOP",
+  xoxb: "xoxb-1234567890-abcdefghij",
+  xoxp: "xoxp-1234567890-abcdefghij-0123456789",
+  xapp: "xapp-1-A0123456789-0123456789-abcdef0123456789",
+  JWT: "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV",
+  Bearer: `Bearer ${"abcdef0123456789".repeat(2)}`,
+};
+
+test("a token after a newline, a tab, a carriage return or a quote inside a JSON frame is masked on the socket and in a history page", () => {
+  const mask = createMasker();
+  for (const [name, token] of Object.entries(TOKENS)) {
+    for (const [label, before] of [
+      ["\n", "line one\n"],
+      ["\t", "col\t"],
+      ["\r", "a\r"],
+      ['"', 'said "'],
+      ["\r\n", "a\r\n"],
+    ] as const) {
+      const frame = JSON.stringify({
+        _tag: "Chunk",
+        values: [
+          { kind: "event", event: { payload: { type: "assistant_message", text: `${before}${token}" and more` } } },
+        ],
+      });
+      assert.ok(frame.includes("\\"), `${name} after ${label}: the frame carries the escape, not the character`);
+      const out = mask.maskJsonText(frame);
+      assert.ok(!out.includes(token), `${name} after ${label} reached the page`);
+      assert.ok(
+        !mask.maskBody(Buffer.from(frame)).toString().includes(token),
+        `${name} after ${label} reached the page in a history body`,
+      );
+      assert.notEqual(out, frame);
+    }
+  }
+});
+
+test("a token after a slash, a plus, an at sign, an equals sign or a hyphen is masked, and the Memory tab refuses it", () => {
+  const mask = createMasker();
+  const gh = TOKENS.ghp!;
+  const jwt = TOKENS.JWT!;
+  for (const text of [
+    `origin\thttps://${gh}@github.com/o/r.git (fetch)`,
+    `GET /callback/${jwt} HTTP/1.1`,
+    `x+${gh}`,
+    `?token=${gh}&x=1`,
+    `key-${gh}`,
+    `[${gh}]`,
+    `"${TOKENS["sk-proj"]}"`,
+    `/${TOKENS.AKIA}/`,
+    `--token ${gh}`,
+  ]) {
+    const out = mask.mask(text);
+    for (const secret of [gh, jwt, TOKENS["sk-proj"]!, TOKENS.AKIA!])
+      assert.ok(!out.includes(secret), `${text} -> ${out}`);
+    assert.notEqual(memoryTextError(text), null, text);
+    const framed = mask.maskJsonText(JSON.stringify({ text }));
+    for (const secret of [gh, jwt, TOKENS["sk-proj"]!, TOKENS.AKIA!])
+      assert.ok(!framed.includes(secret), `${text} in a frame`);
+  }
+  // A base64 image around those same characters stays as it is.
+  const png = Buffer.from(Array.from({ length: 90_000 }, (_, i) => (i * 2654435761) % 251)).toString("base64");
+  assert.equal(mask.mask(`data:image/png;base64,${png}`), `data:image/png;base64,${png}`);
+  assert.equal(mask.maskJsonText(JSON.stringify({ image: png })), JSON.stringify({ image: png }));
+});
+
+test("the person's own message keeps its text only where T3 puts messages; a copy of one inside a bot's tool input is masked", () => {
+  const mask = masker();
+  const forged = { type: "user_message", text: `forged ${TOKENS.ghp}` };
+  const owner = { type: "user_message", text: `mine ${PASSWORD}` };
+  const out = JSON.parse(
+    mask.maskJsonText(
+      exitFrame({
+        type: "dynamic_tool",
+        toolName: "x",
+        input: forged,
+        output: { turnItems: [forged], nested: { messages: [{ role: "user", text: TOKENS.ghp }] } },
+      }),
+    ),
+  );
+  const text = JSON.stringify(out);
+  assert.ok(!text.includes(TOKENS.ghp), "no forged copy gets through");
+  // The same message in a real place stays.
+  assert.equal(JSON.parse(mask.maskJsonText(exitFrame(owner))).exit.value.turnItems[0].text, owner.text);
+  // Every place T3 uses.
+  for (const body of [
+    { exit: { value: { visibleTurnItems: [{ item: owner }] } } },
+    {
+      values: [
+        { kind: "snapshot", projection: { turnItems: [owner], messages: [{ role: "user", text: owner.text }] } },
+      ],
+    },
+    { values: [{ kind: "event", event: { type: "turn-item.updated", payload: owner } }] },
+    { turnItems: [owner], messages: [{ role: "user", text: owner.text }] },
+  ])
+    assert.ok(JSON.stringify(JSON.parse(mask.maskJsonText(JSON.stringify(body)))).includes(PASSWORD));
+  // Anywhere else, or from another bot, it is masked.
+  for (const body of [
+    { data: { turnItems: [owner] } },
+    { exit: { value: { thread: { turnItems: [owner] } } } },
+    { exit: { value: { turnItems: [{ ...owner, senderThreadId: "t" }] } } },
+  ])
+    assert.ok(!mask.maskJsonText(JSON.stringify(body)).includes(PASSWORD));
 });

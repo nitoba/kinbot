@@ -10,7 +10,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { fromPerson } from "../shared/fork-turn.mts";
 import { secretMark } from "../shared/fork-secret-mark.mts";
-import { privateKeyBlockPattern, secretShapePattern } from "./fork-secret-shapes.mts";
+import { privateKeyBlockPattern, SHAPE_PREFILTER, secretShapePattern } from "./fork-secret-shapes.mts";
 
 const MAX_REMEMBERED = 5000;
 const MAX_VALUE = 4000;
@@ -42,6 +42,34 @@ const matcher = (values: string[]) =>
         "gu",
       )
     : null;
+
+/**
+ * Where T3 puts the person's own messages, as the path of keys from the root of a frame or a page (array positions don't count): a
+ * request's answer (`exit.value`), a stream's snapshot and event (`values[].projection`, `values[].event.payload`), and a history page.
+ * An owner message anywhere else, a bot's tool input included, is masked like any other text.
+ */
+const OWNER_POSITIONS = new Set([
+  "exit.value.turnItems",
+  "exit.value.visibleTurnItems.item",
+  "exit.value.messages",
+  "values.projection.turnItems",
+  "values.projection.visibleTurnItems.item",
+  "values.projection.messages",
+  "values.event.payload",
+  "turnItems",
+  "visibleTurnItems.item",
+  "messages",
+]);
+/** Every path that leads to one of those, so the walk stops carrying a path once it can't match. */
+const OWNER_PREFIXES = new Set(
+  [...OWNER_POSITIONS].flatMap((position) => {
+    const keys = position.split(".");
+    return keys.map((_, at) => keys.slice(0, at + 1).join("."));
+  }),
+);
+/** A message the person wrote: a turn item (`type`) or a projection message (`role`), and not an automation or a bot. */
+const isOwnerMessage = (item: Record<string, unknown>) =>
+  (item.type === "user_message" || item.role === "user") && fromPerson(item);
 
 export type Masker = ReturnType<typeof createMasker>;
 
@@ -93,26 +121,31 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   }
 
   /**
-   * `value` with the secrets in every string of it masked (objects and lists are copied only where something changed). With `owner`
-   * the text of a message the person wrote themselves (`user_message`, `fromPerson`) is left as it is: it is theirs, and "Try again" and
+   * `value` with the secrets in every string of it masked (objects and lists are copied only where something changed).
+   *
+   * With `positions` (a socket frame or a page of history) the text of a message the person wrote themselves (`user_message` or
+   * `role: "user"`, `fromPerson`) is left as it is, but only where T3 puts turn items and messages (`OWNER_POSITIONS`, matched on the
+   * exact path of keys, so a bot's tool input that merely looks like one, at any depth, is masked): it is theirs, and "Try again" and
    * Copy send it from what the page holds, which a mark would replace. A message another bot or a routine wrote is masked.
+   * `path` is the keys so far, or null once no position can match below it.
    */
-  function walk<T>(value: T, owner: boolean): T {
+  function walk<T>(value: T, path: string | null): T {
     if (typeof value === "string") return mask(value) as T;
     if (Array.isArray(value)) {
       let changed: unknown[] | null = null;
       value.forEach((item, index) => {
-        const next = walk(item, owner);
+        const next = walk(item, path);
         if (next !== item) (changed ??= [...value])[index] = next;
       });
       return (changed ?? value) as T;
     }
     if (value && typeof value === "object") {
       const item = value as Record<string, unknown>;
-      if (owner && item.type === "user_message" && fromPerson(item)) return value;
+      if (path !== null && OWNER_POSITIONS.has(path) && isOwnerMessage(item)) return value;
       let changed: Record<string, unknown> | null = null;
       for (const [name, field] of Object.entries(item)) {
-        const next = walk(field, owner);
+        const here = path === null ? null : path === "" ? name : `${path}.${name}`;
+        const next = walk(field, here !== null && OWNER_PREFIXES.has(here) ? here : null);
         if (next !== field) (changed ??= { ...item })[name] = next;
       }
       return (changed ?? value) as T;
@@ -120,20 +153,24 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
     return value;
   }
   function maskValue<T>(value: T): T {
-    return walk(value, false);
+    return walk(value, null);
   }
 
-  /** A JSON text (a socket frame, a response body): as it came when it has no secret, else parsed, masked and written again. */
+  /**
+   * A JSON text (a socket frame, a response body): as it came when nothing in it can be a secret, else parsed, masked on the decoded
+   * strings and written again. The raw text is only a cheap filter (the beginnings of the shapes, the known values as JSON writes
+   * them): JSON writes a newline as `\n`, which would hide the start of a token that follows it from the shapes themselves.
+   */
   function maskJsonText(raw: string): string {
-    if (!raw || !(shapeCheck.test(raw) || (knownRawTest?.test(raw) ?? false))) return raw;
+    if (!raw || !(SHAPE_PREFILTER.test(raw) || (knownRawTest?.test(raw) ?? false))) return raw;
+    let parsed: unknown;
     try {
-      return JSON.stringify(walk(JSON.parse(raw), true));
+      parsed = JSON.parse(raw);
     } catch {
-      // Not JSON after all: mask it as text, but never the key-block rule, which would take the rest of the text with it.
-      let out = knownRaw ? raw.replace(knownRaw, (found) => markOf(found)) : raw;
-      out = out.replace(shape, (found) => markOf(found));
-      return out;
+      return mask(raw); // not JSON after all: it is text
     }
+    const masked = walk(parsed, "");
+    return masked === parsed ? raw : JSON.stringify(masked);
   }
 
   return {

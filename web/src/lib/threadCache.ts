@@ -7,6 +7,7 @@
 
 import type { Bot, Run, RuntimeRequest, Settings, Subagent, ThreadShell, TurnItem } from "./types";
 import type { RoomSummary, RoomView } from "./rooms";
+import type { UsageFacts } from "./fork/contextUsage"; // fork
 
 /** One conversation, as the store holds it. */
 export type CachedView = {
@@ -21,6 +22,8 @@ export type CachedView = {
   subagents: Subagent[];
   historyCursor: string | null;
   hasMoreHistory: boolean;
+  /** fork: the last usage T3 reported, so an offline start still shows the meter's last value. */
+  usage?: UsageFacts;
 };
 
 /** What the app needs to open without the gateway: the Bot list, the settings that shape the UI, and where Bots live. */

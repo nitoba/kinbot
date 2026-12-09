@@ -71,6 +71,9 @@ function parsed(value: unknown): any {
   try { return JSON.parse(value); } catch { return {}; }
 }
 
+/** fork (#65): the first message of "Start fresh with a link back", the block and nothing after it (web: continuation.ts). */
+const CONTINUED = /^<continued-from thread="[\w:%.-]{1,300}" title="([^"\n]*)">\n[\s\S]*?\n<\/continued-from>\s*/;
+
 /** One line of Markdown as it reads, without its syntax or T3's hidden context. */
 export function previewText(value: unknown): string {
   return String(value ?? "")
@@ -128,6 +131,9 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
   });
   for (const item of items) {
     const at = item.completedAt ?? item.startedAt ?? item.updatedAt ?? null;
+    if (item.type === "user_message" && String(item.text ?? "").trim().toLowerCase() === "/compact" && !item.attachments?.length) continue; // fork (#65): a summary request is no message to preview
+    const continued = item.type === "user_message" && fromPerson(item) ? CONTINUED.exec(String(item.text ?? "")) : null; // fork (#65): only the person's own block, alone
+    if (continued && continued[0].length === String(item.text).length) return withRoutine({ kind: "text", role: "user", text: `Continued from ${continued[1]}`.slice(0, 200), at });
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
       const text = previewText(room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text); // fork

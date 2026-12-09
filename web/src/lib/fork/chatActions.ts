@@ -7,6 +7,7 @@ import { chatModelSelection } from "../routines";
 import { t3, threadTarget, uuid } from "../t3";
 import type { Bot } from "../types";
 import { botOfProject } from "./access";
+import { forgetChatLinks } from "./chatLinks";
 import { isBotChat, NEW_CHAT_TITLE, titleFromMessage } from "./chats";
 
 /**
@@ -139,4 +140,5 @@ async function removeChat(bot: Bot, threadId: string) {
     return { archivedThreads, threads };
   });
   leaveChat(bot, threadId);
+  void forgetChatLinks(threadId); // fork (#65): no "Continued in" to a chat that is gone
 }

@@ -5,7 +5,7 @@ import { useApp } from "../store";
 import { Menu, RoundButton } from "./ui";
 import { ProfileIcon, ProfileManager, profileDestination, type ProfilePane } from "./ProfileManager";
 
-const STARTUP_KEY = "threebot.profile-picker-on-startup";
+const STARTUP_KEY = "kinbot.profile-picker-on-startup";
 function readStartup() {
   try { return window.localStorage.getItem(STARTUP_KEY) === "true"; } catch { return false; }
 }

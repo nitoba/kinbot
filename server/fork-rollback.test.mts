@@ -45,7 +45,7 @@ test("after `kinbot rollback` the automatic update never installs the version th
 
   // HOME is the temporary folder too, so no background service is installed and none is restarted.
   const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
-    env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: home },
+    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
     encoding: "utf8",
   });
   assert.equal(result.status, 0, result.stderr);
@@ -81,7 +81,7 @@ test("`kinbot rollback` still finishes when the skip can't be written: it warns,
   mkdirSync(path.join(appKeysDir(home, home), "auto-update.json", "in-the-way"), { recursive: true });
 
   const result = spawnSync(process.execPath, [path.join(left, "server", "cli.mjs"), "rollback"], {
-    env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: home },
+    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: home },
     encoding: "utf8",
   });
   assert.equal(result.status, 0, result.stderr);

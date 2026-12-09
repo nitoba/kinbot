@@ -66,7 +66,7 @@ async function writeConfig(file: string, config: McpConfig, now: Date): Promise<
   await fs.mkdir(path.dirname(file), { recursive: true });
   let backup: string | null = null;
   if (existsSync(file)) {
-    backup = `${file}.bak-threebot-${now.toISOString().replace(/[:.]/gu, "-")}`;
+    backup = `${file}.bak-kinbot-${now.toISOString().replace(/[:.]/gu, "-")}`;
     await fs.copyFile(file, backup);
   }
   await replaceFile(file, `${JSON.stringify(config, null, 2)}\n`, 0o600); // fork
@@ -83,8 +83,8 @@ export async function antigravityBridgeStatus(options: HarnessBridgeOptions): Pr
     bridgePath: options.bridgePath,
     configExists: existsSync(configPath),
     bridgeExists: existsSync(options.bridgePath),
-    installed: servers.includes("threebot"),
-    otherServers: servers.filter((name) => name !== "threebot"),
+    installed: servers.includes("kinbot"),
+    otherServers: servers.filter((name) => name !== "kinbot"),
   };
 }
 
@@ -94,9 +94,9 @@ export async function installAntigravityBridge(options: HarnessBridgeOptions): P
   const config = await readConfig(configPath);
   const servers = { ...(config.mcpServers ?? {}) };
   const nextServer = { command: options.command ?? "node", args: [options.bridgePath] };
-  const changed = JSON.stringify(servers.threebot) !== JSON.stringify(nextServer);
+  const changed = JSON.stringify(servers.kinbot) !== JSON.stringify(nextServer);
   if (!changed) return { changed: false, status: await antigravityBridgeStatus(options), backup: null };
-  servers.threebot = nextServer;
+  servers.kinbot = nextServer;
   const backup = await writeConfig(configPath, { ...config, mcpServers: servers }, now);
   return { changed: true, status: await antigravityBridgeStatus(options), backup };
 }
@@ -106,8 +106,8 @@ export async function uninstallAntigravityBridge(options: HarnessBridgeOptions):
   const configPath = options.configPath ?? antigravityConfigPath({ home: options.home, env: options.env });
   const config = await readConfig(configPath);
   const servers = { ...(config.mcpServers ?? {}) };
-  if (!Object.hasOwn(servers, "threebot")) return { changed: false, status: await antigravityBridgeStatus(options), backup: null };
-  delete servers.threebot;
+  if (!Object.hasOwn(servers, "kinbot")) return { changed: false, status: await antigravityBridgeStatus(options), backup: null };
+  delete servers.kinbot;
   const backup = await writeConfig(configPath, { ...config, mcpServers: servers }, now);
   return { changed: true, status: await antigravityBridgeStatus(options), backup };
 }

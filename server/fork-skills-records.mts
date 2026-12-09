@@ -1,5 +1,5 @@
 // fork (#120): what Kinbot itself recorded when it added a skill to a bot: the repository, the commit and the hash of what was
-// copied. It lives under THREEBOT_HOME (`skills-cache/records/<bot>.json`), which an isolated bot can't write, and it is what
+// copied. It lives under KINBOT_HOME (`skills-cache/records/<bot>.json`), which an isolated bot can't write, and it is what
 // "from the store", "up to date" and "changed here" are judged by. The `skills-lock.json` in the bot's own folder is a copy for
 // the `skills` CLI and for people; a bot can write it, so nothing here trusts it.
 import { mkdir, readFile } from "node:fs/promises";

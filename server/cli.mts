@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The `threebot` command: set up, run, update and reach Threebot, the way `t3` does for T3 Code.
+// The `kinbot` command: set up, run, update and reach Kinbot, the way `t3` does for T3 Code.
 import { execFileSync } from "node:child_process";
 import { parseEnv } from "./fork-env.mts"; // fork
 import { existsSync, readFileSync } from "node:fs";
@@ -87,11 +87,11 @@ Usage: ${CLI_NAME} <command> [options]
                        else uses it, what its setup changed. // fork
   doctor [--json]    Check ${PRODUCT_NAME} end to end and say what is wrong in plain words, address included. // fork
   uninstall          Remove the background service, the \`${CLI_NAME}\` command and the installed versions. Your data stays.
-                       --purge          Also delete the data in THREEBOT_HOME (asks first)
+                       --purge          Also delete the data in KINBOT_HOME (asks first)
                        --yes            Don't ask
   version            Print the version.
 
-Data, settings and installed versions live in THREEBOT_HOME (default ~/.threebot).
+Data, settings and installed versions live in KINBOT_HOME (default ~/.kinbot).
 `;
 
 const say = (line = "") => process.stdout.write(line + "\n");
@@ -125,7 +125,7 @@ function readEnvFile(file = envFile) {
   if (!existsSync(file)) return out;
   return { ...out, ...parseEnv(readFileSync(file, "utf8")) }; // fork: a trailing ` # comment` is not part of the value
 }
-/** Set KEY=value lines in THREEBOT_HOME/.env, keeping everything else. */
+/** Set KEY=value lines in KINBOT_HOME/.env, keeping everything else. */
 async function setEnv(values: Record<string, string | number>) {
   let text = existsSync(envFile) ? readFileSync(envFile, "utf8") : "";
   for (const [key, value] of Object.entries(values)) {
@@ -142,8 +142,8 @@ const appDirOf = () => path.join(settings().BOTS_ROOT || path.join(home, "bots")
 // fork: in the keys' folder outside the bots' one, made (and an older version's keys moved in, once) first: the gateway
 // and the CLI find the same folder (fork-app-keys.mts). `status` only reads, so it makes nothing.
 const keysDirOf = async ({ read = false } = {}) => {
-  const where = { home: homedir(), threebotHome: home, appDir: appDirOf(), isolated: isolationEnabled(home) };
-  return read ? appKeysDir(where.home, where.threebotHome) : await prepareAppKeys(where);
+  const where = { home: homedir(), kinbotHome: home, appDir: appDirOf(), isolated: isolationEnabled(home) };
+  return read ? appKeysDir(where.home, where.kinbotHome) : await prepareAppKeys(where);
 };
 const checkKeys = (keys: string) => assertAppKeys(keys, { isolated: isolationEnabled(home) }); // fork
 /** fork (#144): the automatic update's state, in the keys' folder, with an older version's copy taken in first (the gateway does the same). */
@@ -266,7 +266,7 @@ PORT=${port}
     const t3 = findT3();
     if (!t3) fail("T3 Code isn't installed. Install it with `curl -fsSL https://t3.codes/install.sh | sh`, run `t3 up`, then run `kinbot up` again.");
     say("Asking T3 Code for a token");
-    const token = (await run(t3, ["auth", "session", "issue", "--ttl", "365d", "--label", "threebot", "--token-only"])).trim();
+    const token = (await run(t3, ["auth", "session", "issue", "--ttl", "365d", "--label", "kinbot", "--token-only"])).trim();
     if (!token) fail("t3 didn't print a token.");
     await writeUserFile(tokenFile, token + "\n", { isolated: isolationEnabled(home), warn: say }); // fork
     say(`Saved the T3 token to ${tokenFile} (valid for a year)`);
@@ -298,11 +298,11 @@ PORT=${port}
 }
 
 async function serve() {
-  process.env.THREEBOT_HOME ??= home;
+  process.env.KINBOT_HOME ??= home;
   try { const fixed = repairWindowsRunner(spec); if (fixed) say(`Rewrote ${fixed} for ${currentRuntime()}: the runtime it named is gone.`); } catch (error) { console.error("Could not repair the gateway runner:", error); } // fork
   void considerMigration({ home, version: currentVersion(), serviceFile: installedServiceFile(), cli: path.join(here, "cli.mjs"), log: updateLogger(home) }).catch((error) => console.error("Could not look at moving the service to Bun:", error)); // fork: a service still on Node moves to Bun once, after the gateway below listens (docs/design/BUN.md, slice 7)
   // fork: an update whose updater died (a reboot, a kill) is finished from here too, before the gateway starts: a version that crash-loops never gets its gateway up to look. The lock makes looking twice (the gateway does, every minute) harmless.
-  if (installedRuntime() && process.env.THREEBOT_SERVICE === "1") startResume({ home, version: currentVersion(), start: startUpdater, log: updateLogger(home) });
+  if (installedRuntime() && process.env.KINBOT_SERVICE === "1") startResume({ home, version: currentVersion(), start: startUpdater, log: updateLogger(home) });
   await import("./gateway.mts");
 }
 
@@ -319,7 +319,7 @@ function notifyGatewayProfileReload(): boolean {
   const pid = Number(readFileSync(pidPath, "utf8").trim());
   if (!Number.isInteger(pid) || pid <= 0) return false;
   // A gateway that crashed leaves its PID behind, and the system may have reused it: SIGHUP ends most
-  // programs, so only signal a process that is running Threebot's gateway.
+  // programs, so only signal a process that is running Kinbot's gateway.
   try {
     const command = execFileSync(binary("ps") /* fork */, ["-o", "command=", "-p", String(pid)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     if (!/server[\\/](?:gateway|cli)\.m[jt]s\b/.test(command)) return false;
@@ -376,7 +376,7 @@ async function profilesCommand(args: string[], flags: Flags) {
   if (action === "remove") {
     if (!id) fail(`Usage: ${CLI_NAME} profile remove <id>`); // fork
     // A running gateway may still be stopping this profile's, and only it can wait for that: the app's
-    // Manage profiles does, so permanent deletes go there while Threebot runs.
+    // Manage profiles does, so permanent deletes go there while Kinbot runs.
     if ((await health(port))?.ok) fail(`${PRODUCT_NAME} is running: delete the profile from Manage profiles, or stop ${PRODUCT_NAME} first`); // fork
     await removeProfile(home, port, id);
     say(`Removed profile ${id}.`);
@@ -467,13 +467,13 @@ async function update(flags: Flags, rest: string[]) {
 
 /** fork: the guarded update's pieces, wired to this install's files, service and gateway port. */
 const guard = (from: string, managed: boolean, log: (line: string) => void) => guardDeps({
-  home, from, log, dbFile: path.join(appDirOf(), "threebot.db"),
+  home, from, log, dbFile: path.join(appDirOf(), "kinbot.db"),
   outside: { managed, baseline: gatewayProbe(portOf()), probe: gatewayProbe(portOf()), ...serviceControl(spec()), ...verifyWindow() },
 });
 
-/** fork: how long the new version has to prove itself (90 s). THREEBOT_UPDATE_VERIFY_SECONDS shortens it for tests; 1 to 600. */
+/** fork: how long the new version has to prove itself (90 s). KINBOT_UPDATE_VERIFY_SECONDS shortens it for tests; 1 to 600. */
 function verifyWindow() {
-  const seconds = Number(process.env.THREEBOT_UPDATE_VERIFY_SECONDS);
+  const seconds = Number(process.env.KINBOT_UPDATE_VERIFY_SECONDS);
   return seconds >= 1 && seconds <= 600 ? { verifyMs: seconds * 1000, backMs: seconds * 1000 } : {};
 }
 
@@ -529,7 +529,7 @@ async function rollbackCommand(flags: Flags) {
     try {
       if (managed) { await control.stop(); stopped = true; }
       // The database first: when it fails nothing else has changed, and the version that runs still matches its data.
-      const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "threebot.db") });
+      const aside = restoreDatabase({ backup, dbFile: path.join(appDirOf(), "kinbot.db") });
       say(`Put the database back as it was before the last update.${aside ? ` What changed since is kept at ${aside}.` : ""}`);
       const back = await rollback(home);
       await skipLeft(left); // before the start below, so the new gateway reads the skip
@@ -588,7 +588,7 @@ async function migrateCommand() { // fork
   });
   if (result === "done" && readRuntimeChoice(home)) writeRuntimeChoice(home, "bun");
   if (result === "done") { // fork (#84): the `kinbot` command follows the service onto Bun
-    try { for (const file of moveLaunchersToBun({ binDir: process.env.THREEBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin"), bun: bunSpec().bin })) say(`${file} now runs on Bun.`); }
+    try { for (const file of moveLaunchersToBun({ binDir: process.env.KINBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin"), bun: bunSpec().bin })) say(`${file} now runs on Bun.`); }
     catch (error) { console.error("Could not move the kinbot command to Bun:", error instanceof Error ? error.message : error); }
   }
   if (result !== "done") process.exitCode = 1;
@@ -598,7 +598,7 @@ async function migrateCommand() { // fork
 /** Takes Kinbot off the machine and keeps the data; `--purge` deletes it too, after asking. */ // fork
 async function uninstallCommand(flags: Flags) { // fork
   if (process.platform === "win32") fail("No Windows, desinstale pelo menu Aplicativos do sistema.");
-  const binDir = process.env.THREEBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin");
+  const binDir = process.env.KINBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin");
   const s = spec();
   await uninstallKinbot({
     home, binDir, purge: Boolean(flags.purge), say,
@@ -625,7 +625,7 @@ function portlessOf(): { portless: Portless; bun: string; entry: string } | null
   } catch { return null; }
 }
 
-/** Takes PORTLESS_URL out of THREEBOT_HOME/.env, when it is the one Kinbot wrote. */
+/** Takes PORTLESS_URL out of KINBOT_HOME/.env, when it is the one Kinbot wrote. */
 async function unsetEnvValue(key: string, only?: string) {
   if (!existsSync(envFile)) return;
   const text = readFileSync(envFile, "utf8");
@@ -776,7 +776,7 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
     return say(saved?.enabled && state.dnsName ? `Kinbot: ${tailnetUrl(state.dnsName, saved.httpsPort)}` : "Kinbot: not served. Run `kinbot tailscale on`.");
   }
   if (action === "off") {
-    // Only remove the route if it still points at Threebot's listener.
+    // Only remove the route if it still points at Kinbot's listener.
     if (saved?.httpsPort && serveOwner(await ts.serveConfig(), saved.httpsPort) === `http://127.0.0.1:${saved.port}`) await ts.unserve(saved.httpsPort).catch(() => {});
     await store.update({ tailscale: { ...saved, enabled: false } });
     say("Tailscale link off.");
@@ -838,7 +838,7 @@ async function passwordCommand() {
 function isolationPathsOf(): IsolationPaths {
   const env = { ...readEnvFile(), ...process.env };
   return {
-    home: homedir(), threebotHome: home, botsRoot: env.BOTS_ROOT || path.join(home, "bots"),
+    home: homedir(), kinbotHome: home, botsRoot: env.BOTS_ROOT || path.join(home, "bots"),
     vaultFile: env.VAULT_FILE || path.join(home, "vault.enc"), vaultKeyFile: env.VAULT_KEY_FILE || path.join(home, ".vault-key"),
     t3Userdata: env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
     runtime: (() => { try { return stableRuntime(currentRuntime()); } catch { return process.execPath; } })(),
@@ -846,7 +846,7 @@ function isolationPathsOf(): IsolationPaths {
 }
 
 /**
- * fork: the way out when the app can't be reached: a link that appeared on the way to THREEBOT_HOME or the keys makes the
+ * fork: the way out when the app can't be reached: a link that appeared on the way to KINBOT_HOME or the keys makes the
  * gateway answer 503 to everything, the screen with the switch included. `off` does what the switch does: T3 Code's
  * Claude goes back to the binary it had, the saved state says off, and the service restarts (taking the bots' Claude
  * settings back out as it starts).
@@ -886,7 +886,7 @@ async function isolationCommand([action = "status"]: string[]) {
 async function bridgeCommand(args: string[]) {
   const action = args[0] ?? "status";
   if (!["install", "uninstall", "status"].includes(action)) fail(`Unknown bridge action: ${action}`);
-  const bridgePath = path.join(here, "threebot-mcp-bridge.mts");
+  const bridgePath = path.join(here, "kinbot-mcp-bridge.mts");
   if (action !== "status" && !existsSync(bridgePath)) fail(`The bridge is missing: ${bridgePath}`);
   const runtime = action === "install" ? askedRuntime() ?? currentRuntime() : undefined; // fork
   const options = { bridgePath, ...(runtime ? { command: stableRuntime(runtime) } : {}) }; // fork: the runtime asked for, else the one running this CLI
@@ -903,14 +903,14 @@ async function bridgeCommand(args: string[]) {
   if (action === "install" && result.changed) say("Restart Antigravity or start a new T3 thread to load it.");
 }
 
-// Every command reads THREEBOT_HOME/.env, without overriding the real environment.
+// Every command reads KINBOT_HOME/.env, without overriding the real environment.
 // fork: while bots are isolated, only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
 const fromEnvFile = envFileSettings(readEnvFile(), { isolated: isolationEnabled(home) });
 for (const [k, v] of Object.entries(fromEnvFile.settings)) if (process.env[k] === undefined) process.env[k] = v;
 if (fromEnvFile.ignored.length) process.stderr.write(`${CLI_NAME}: ignored in ${envFile}, not ${PRODUCT_NAME} settings: ${fromEnvFile.ignored.join(", ")}. Set them in the service's environment instead.\n`);
 // fork: while bots are isolated, the programs this CLI (and the update it runs) starts by name are ones no bot can change
 guardBinaries({ isolated: () => isolationEnabled(home), locked: () => lockedOf(isolationPlan(isolationPathsOf())) });
-if (!process.env[RUNTIME_ENV]?.trim()) { const chosen = readRuntimeChoice(home); if (chosen) process.env[RUNTIME_ENV] = chosen; } // fork: a runtime chosen on purpose (THREEBOT_HOME/runtime-choice) counts as KINBOT_RUNTIME
+if (!process.env[RUNTIME_ENV]?.trim()) { const chosen = readRuntimeChoice(home); if (chosen) process.env[RUNTIME_ENV] = chosen; } // fork: a runtime chosen on purpose (KINBOT_HOME/runtime-choice) counts as KINBOT_RUNTIME
 const { flags, rest } = parseArgs(process.argv.slice(2));
 const [command, ...args] = rest;
 try {

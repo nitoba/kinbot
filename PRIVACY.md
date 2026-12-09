@@ -1,14 +1,14 @@
 # Privacy
 
-Threebot runs on your own computer and keeps your Bots, chats, files and Vault there. The only thing it can send to the Threebot project is an anonymous usage-stats ping, and only if you turn it on.
+Kinbot runs on your own computer and keeps your Bots, chats, files and Vault there. The only thing it can send to the Kinbot project is an anonymous usage-stats ping, and only if you turn it on.
 
 ## Usage stats
 
-**Off by default.** Threebot asks once (new installs, and installs updating to the version that added stats). The box is unticked, and closing the question counts as no. Change it any time in **Settings → Usage stats**, which also shows the exact JSON of the next ping (**See what's sent**) and when the last one went out.
+**Off by default.** Kinbot asks once (new installs, and installs updating to the version that added stats). The box is unticked, and closing the question counts as no. Change it any time in **Settings → Usage stats**, which also shows the exact JSON of the next ping (**See what's sent**) and when the last one went out.
 
-**Forced off** when the computer running Threebot sets `DO_NOT_TRACK=1` or `THREEBOT_TELEMETRY=0`, whatever the setting says.
+**Forced off** when the computer running Kinbot sets `DO_NOT_TRACK=1` or `KINBOT_TELEMETRY=0`, whatever the setting says.
 
-When on, the Threebot gateway (not your browser) sends at most one ping a day. If it fails, it waits until the next day; it never slows down or blocks Threebot.
+When on, the Kinbot gateway (not your browser) sends at most one ping a day. If it fails, it waits until the next day; it never slows down or blocks Kinbot.
 
 ### What a ping contains
 
@@ -16,7 +16,7 @@ When on, the Threebot gateway (not your browser) sends at most one ping a day. I
 |---|---|---|
 | `schema` | `1` | Ping format version |
 | `installId` | `3f6c2a51-…` | A random ID made on your computer. Not derived from your hostname, user or IP. **Reset** in Settings makes a new one. |
-| `threebot` | `0.1.5` | Threebot version |
+| `kinbot` | `0.1.5` | Kinbot version |
 | `t3code` | `0.1.7` | T3 Code version (or `null` if T3 Code didn't answer) |
 | `node` | `22.18.0` | Node version |
 | `os`, `arch` | `linux`, `arm64` | Operating system and processor type |
@@ -31,7 +31,7 @@ A full example:
 {
   "schema": 1,
   "installId": "3f6c2a51-8d1e-4b7a-9c0f-2e5d7a1b4c93",
-  "threebot": "0.1.5",
+  "kinbot": "0.1.5",
   "t3code": "0.1.7",
   "node": "22.18.0",
   "os": "linux",
@@ -47,7 +47,7 @@ A full example:
 
 ### Never sent
 
-Messages, prompts or replies, thread or routine titles, Bot names, file names or paths, Vault items, connected apps or accounts, project names, hostnames, usernames, emails, IP addresses, or anything typed into Threebot. Version strings and model ids that don't look like versions or ids are replaced with `other` before sending.
+Messages, prompts or replies, thread or routine titles, Bot names, file names or paths, Vault items, connected apps or accounts, project names, hostnames, usernames, emails, IP addresses, or anything typed into Kinbot. Version strings and model ids that don't look like versions or ids are replaced with `other` before sending.
 
 ### Where it goes
 

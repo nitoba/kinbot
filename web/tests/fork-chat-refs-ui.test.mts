@@ -299,7 +299,7 @@ test("offline, the queued message carries the reference once", async () => {
   await type("Compare with the monitor thread");
   await keyDown("Enter");
   // the store queues the message in the outbox; the same text, with its one block, is what replays on reconnect
-  const queued = JSON.parse(localStorage.getItem("threebot.outbox.v1") ?? "[]");
+  const queued = JSON.parse(localStorage.getItem("kinbot.outbox.v1") ?? "[]");
   assert.equal(queued.length, 1);
   assert.equal(blocks(queued[0].text), 1);
   assert.ok(queued[0].text.includes('thread="monitor"'));

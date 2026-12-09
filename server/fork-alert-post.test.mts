@@ -17,7 +17,7 @@ const machine = (status: Machine["status"]): Machine => ({
   status,
   lastSeenAt: null,
   t3Version: null,
-  threebotVersion: null,
+  kinbotVersion: null,
   laptop: true,
   route: "linked",
   paired: false,

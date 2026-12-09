@@ -1,7 +1,7 @@
 // The parts of a guarded update that touch Kinbot's own files, wired to the real ones: the release folders and their
 // links (release.mts), the database copy, the T3 range in the unpacked release. What the update has to ask of the
 // outside (the service manager and the gateway's answer) comes from the caller, so a test can run all of this
-// against a temp THREEBOT_HOME with a stub in their place.
+// against a temp KINBOT_HOME with a stub in their place.
 import path from "node:path";
 import { backupDatabase, restoreDatabase } from "./fork-update-backup.mts";
 import { binary } from "./fork-binaries.mts";
@@ -40,7 +40,7 @@ export function guardDeps({
 }: {
   home: string;
   from: string;
-  /** The gateway's database: THREEBOT_HOME/bots/.botapp/threebot.db unless BOTS_ROOT says otherwise. */
+  /** The gateway's database: KINBOT_HOME/bots/.botapp/kinbot.db unless BOTS_ROOT says otherwise. */
   dbFile: string;
   log: (line: string) => void;
   outside: Outside;

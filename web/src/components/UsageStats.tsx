@@ -14,7 +14,7 @@ const SUMMARY = `Once a day, a random install ID, the ${PRODUCT_NAME}, T3 Code a
 
 // fork: blockedText is exported for Settings › Usage stats (components/fork/SettingsSystem.tsx)
 export function blockedText(blockedBy: TelemetryStatus["blockedBy"]) {
-  return blockedBy === "DO_NOT_TRACK" ? `Off because DO_NOT_TRACK is set on the computer running ${PRODUCT_NAME}.` : `Off because THREEBOT_TELEMETRY=0 is set on the computer running ${PRODUCT_NAME}.`; // fork: product name
+  return blockedBy === "DO_NOT_TRACK" ? `Off because DO_NOT_TRACK is set on the computer running ${PRODUCT_NAME}.` : `Off because KINBOT_TELEMETRY=0 is set on the computer running ${PRODUCT_NAME}.`; // fork: product name
 }
 
 /** The exact JSON of the next ping, gathered on request. */

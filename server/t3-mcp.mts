@@ -19,7 +19,7 @@ export class T3ToolError extends Error {
 }
 
 // Loopback redirects are never followed: the code comes back in the decision's JSON.
-const REDIRECT = "http://127.0.0.1/threebot/t3-oauth";
+const REDIRECT = "http://127.0.0.1/kinbot/t3-oauth";
 const PROTOCOL = "2025-06-18";
 // "auto" covers reading and messaging threads; the gateway never needs more over a link.
 const ACCESS = "auto";
@@ -95,7 +95,7 @@ export function createT3Mcp({ baseUrl, token, file, fetcher = fetch, now = Date.
   }
 
   async function open() {
-    const init = await rpc({ jsonrpc: "2.0", id: randomUUID(), method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "threebot", version: "1" } } }, 15000);
+    const init = await rpc({ jsonrpc: "2.0", id: randomUUID(), method: "initialize", params: { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "kinbot", version: "1" } } }, 15000);
     if (init.status === 401) return false;
     if (init.status !== 200 || !init.session) throw new T3ToolError(`T3's tool server didn't start a session (HTTP ${init.status}).`);
     session = init.session;

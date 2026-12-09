@@ -12,8 +12,8 @@ Os bots deixam de depender só dos arquivos `.md`: o Kinbot instala um release *
 
 | Decisão | Por quê |
 |---|---|
-| Release fixado, com SHA-256 de cada arquivo, em `THREEBOT_HOME/runtime/ai-memory/<versão>/`. O `install.sh` e `kinbot memory install` baixam; **o gateway também baixa o release fixado na subida quando o binário não está lá** (uma tentativa por início; `KINBOT_MEMORY_INSTALL=off` desliga isso, `KINBOT_MEMORY=off` desliga a busca). A busca roda com o **serviço em segundo plano** (`THREEBOT_SERVICE=1`) ou com `KINBOT_MEMORY=on`; um gateway iniciado de outro jeito (teste, `kinbot serve` num terminal) não baixa nem inicia nada | `runtime/` é somente leitura no isolamento; `~/.local/share/kinbot` (citado na tarefa) só passou a ser travado na #114, para o programa do serviço do proxy. O gateway só inicia o binário se `mayRun()` aceitar |
-| Uma instância, porta de loopback sorteada a cada início, dados em `THREEBOT_HOME/memory/ai-memory` (`hideDirs`) | um processo e ~50 MB; os bots não alcançam a pasta nem o token root |
+| Release fixado, com SHA-256 de cada arquivo, em `KINBOT_HOME/runtime/ai-memory/<versão>/`. O `install.sh` e `kinbot memory install` baixam; **o gateway também baixa o release fixado na subida quando o binário não está lá** (uma tentativa por início; `KINBOT_MEMORY_INSTALL=off` desliga isso, `KINBOT_MEMORY=off` desliga a busca). A busca roda com o **serviço em segundo plano** (`KINBOT_SERVICE=1`) ou com `KINBOT_MEMORY=on`; um gateway iniciado de outro jeito (teste, `kinbot serve` num terminal) não baixa nem inicia nada | `runtime/` é somente leitura no isolamento; `~/.local/share/kinbot` (citado na tarefa) só passou a ser travado na #114, para o programa do serviço do proxy. O gateway só inicia o binário se `mayRun()` aceitar |
+| Uma instância, porta de loopback sorteada a cada início, dados em `KINBOT_HOME/memory/ai-memory` (`hideDirs`) | um processo e ~50 MB; os bots não alcançam a pasta nem o token root |
 | Sem rede, sem LLM, sem hooks: `embedding_provider = "none"`, sem provedor, `[auto_improve.scheduler] enabled = false` | busca FTS/entidades/grafo já serve; sem baixar modelo na subida |
 | `new_projects_restricted = true`, um projeto por bot (`bot-<slug>`) e `shared`, nunca `_global` | `_global` é legível por qualquer chave |
 | Uma chave `aim_` por bot, só **leitura** no próprio projeto e em `shared` | duas barreiras: o gateway fixa quem pergunta e a chave só alcança o que é do bot. Os bots nunca seguram a chave |
@@ -47,11 +47,11 @@ Laboratório descartável e testes (`server/fork-memory-store.test.mts`, que rod
 1. Escolha a versão 3.x estável e confira os quatro `.sha256` (`gh release view v<versão> --json assets` lista os digests; os arquivos `.sha256` ao lado de cada `.tar.gz` dizem o mesmo).
 2. Troque `AI_MEMORY_VERSION` e os quatro digests juntos em `server/fork-memory-release.mts`.
 3. Rode `server/fork-memory-store.test.mts` (use `KINBOT_TEST_AI_MEMORY=<binário>` para testar um candidato) e `scripts/fork-fixture-memory.test.mts`: são as sondas de isolamento (leitura cruzada, `global=true`, `_global`, projeto novo, sem rede) e o contrato `/mcp`, `/api/v1` e a CLI (`user add-human`, `api-key add`, `user grant`, `purge-project`) que o gateway usa.
-4. A pasta do release antigo é removida depois que o novo está no lugar; o banco é migrado pelo próprio ai-memory na primeira subida. Não há como voltar a versão do banco: o plano de recuo é apagar `THREEBOT_HOME/memory` e deixar o gateway copiar os `.md` de novo (nada se perde, os arquivos são a fonte).
+4. A pasta do release antigo é removida depois que o novo está no lugar; o banco é migrado pelo próprio ai-memory na primeira subida. Não há como voltar a versão do banco: o plano de recuo é apagar `KINBOT_HOME/memory` e deixar o gateway copiar os `.md` de novo (nada se perde, os arquivos são a fonte).
 
 ## Limites conhecidos
 
-- **Sem isolamento ligado** os bots rodam como o usuário e podem ler `THREEBOT_HOME/memory`: o fixador por bot (gateway) e a chave de leitura valem, mas o token root fica ao alcance. O isolamento (experimental) esconde a pasta.
+- **Sem isolamento ligado** os bots rodam como o usuário e podem ler `KINBOT_HOME/memory`: o fixador por bot (gateway) e a chave de leitura valem, mas o token root fica ao alcance. O isolamento (experimental) esconde a pasta.
 - A história git do wiki do ai-memory e os bytes livres do SQLite mantêm texto apagado (`purge-project` é um apagamento lógico). Os `.md` continuam sendo o que o usuário apaga e edita.
 - No macOS o binário e o instalador existem (digests fixados) mas **não rodaram num Mac**; Windows não tem arquivo e os bots seguem com os `.md`.
 - Bots em outra máquina (remotos) não têm chave: a busca diz que não está disponível.

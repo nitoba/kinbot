@@ -11,9 +11,9 @@ import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a li
 export const TELEMETRY_SCHEMA = 1;
 /**
  * Where pings go: the collector in telemetry/, deployed at stats.swk.tools. Nothing is sent unless the user
- * has turned stats on. THREEBOT_TELEMETRY_URL overrides it (for testing a collector).
+ * has turned stats on. KINBOT_TELEMETRY_URL overrides it (for testing a collector).
  */
-// fork: Kinbot has no collector; pings go nowhere unless THREEBOT_TELEMETRY_URL names one.
+// fork: Kinbot has no collector; pings go nowhere unless KINBOT_TELEMETRY_URL names one.
 export const TELEMETRY_ENDPOINT = "";
 export const SEND_INTERVAL_MS = 24 * 60 * 60 * 1000;
 /** A failed or quiet day doesn't make the next ping cover months: token counts look back a week at most. */
@@ -28,7 +28,7 @@ export type UsageTotals = { turns: number; inputTokens: number; cachedInputToken
 export type TelemetryPayload = {
   schema: typeof TELEMETRY_SCHEMA;
   installId: string;
-  threebot: string;
+  kinbot: string;
   t3code: string | null;
   node: string;
   os: string;
@@ -41,7 +41,7 @@ export type TelemetryPayload = {
 };
 /** What the gateway gathers for a ping. */
 export type PayloadInput = {
-  installId: string; threebot: string; t3code: string | null; node: string; os: string; arch: string;
+  installId: string; kinbot: string; t3code: string | null; node: string; os: string; arch: string;
   bots: number; routines: number | null; features: TelemetryPayload["features"]; tokens: Record<string, UsageTotals> | null;
 };
 /** telemetry.json. `enabled` is null until the user has answered the one-time question. */
@@ -55,12 +55,12 @@ export type TelemetryState = {
   lastError: string | null;
 };
 
-/** DO_NOT_TRACK=1 or THREEBOT_TELEMETRY=0 turn stats off whatever the setting says. Returns which one. */
-export function envOptOut(env: Record<string, string | undefined> = process.env): "DO_NOT_TRACK" | "THREEBOT_TELEMETRY" | null {
+/** DO_NOT_TRACK=1 or KINBOT_TELEMETRY=0 turn stats off whatever the setting says. Returns which one. */
+export function envOptOut(env: Record<string, string | undefined> = process.env): "DO_NOT_TRACK" | "KINBOT_TELEMETRY" | null {
   const off = (value: string | undefined) => value !== undefined && /^(0|false|off|no)$/i.test(value.trim());
   const on = (value: string | undefined) => value !== undefined && value.trim() !== "" && !off(value);
   if (on(env.DO_NOT_TRACK)) return "DO_NOT_TRACK";
-  if (off(env.THREEBOT_TELEMETRY)) return "THREEBOT_TELEMETRY";
+  if (off(env.KINBOT_TELEMETRY)) return "KINBOT_TELEMETRY";
   return null;
 }
 
@@ -139,7 +139,7 @@ export function buildPayload(input: PayloadInput): TelemetryPayload {
   return {
     schema: TELEMETRY_SCHEMA,
     installId: input.installId,
-    threebot: cleanVersion(input.threebot),
+    kinbot: cleanVersion(input.kinbot),
     t3code: input.t3code == null ? null : cleanVersion(input.t3code),
     node: cleanVersion(input.node),
     os: OS.has(input.os) ? input.os : "other",
@@ -158,7 +158,7 @@ const stamp = (value: unknown) => typeof value === "string" && Number.isFinite(D
  * `collect({ since, until })` gathers this install's numbers (the gateway reads its files and T3).
  * `endpoint` is where pings go; empty means nowhere.
  */
-export function createTelemetry({ file, collect, endpoint = process.env.THREEBOT_TELEMETRY_URL || TELEMETRY_ENDPOINT, env = process.env, fetch: post = fetch, now = Date.now, log = () => {} }: {
+export function createTelemetry({ file, collect, endpoint = process.env.KINBOT_TELEMETRY_URL || TELEMETRY_ENDPOINT, env = process.env, fetch: post = fetch, now = Date.now, log = () => {} }: {
   file: string;
   collect: (window: { since: number; until: number }) => Promise<PayloadInput>;
   endpoint?: string;

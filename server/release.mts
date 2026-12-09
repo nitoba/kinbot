@@ -1,4 +1,4 @@
-// Installed Threebot lives in $THREEBOT_HOME/runtime, laid out like T3 Code's: one folder per
+// Installed Kinbot lives in $KINBOT_HOME/runtime, laid out like T3 Code's: one folder per
 // version, a `current` link the service runs, and the version before it kept for a rollback.
 // Releases are GitHub release assets checked against the release's SHA256SUMS.
 import { createHash } from "node:crypto";
@@ -13,7 +13,7 @@ import { updaterCommand } from "./fork-updater.mts"; // fork
 import { binary } from "./fork-binaries.mts"; // fork: never a program a bot planted on PATH
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// fork: Kinbot releases come from its own repository, never Threebot's.
+// fork: Kinbot releases come from its own repository, never Kinbot's.
 export const REPO = "nitoba/kinbot";
 
 export type Channel = "stable" | "preview";
@@ -52,7 +52,7 @@ export function currentVersion(root: string = packageRoot): string {
 }
 
 export function homeDir(env = process.env) {
-  return env.THREEBOT_HOME || path.join(homedir(), ".threebot");
+  return env.KINBOT_HOME || path.join(homedir(), ".kinbot");
 }
 export function runtimePaths(home: string = homeDir()) {
   const runtime = path.join(home, "runtime");
@@ -76,7 +76,7 @@ export function compareVersions(a: string, b: string): number {
   return x[4].localeCompare(y[4], "en", { numeric: true });
 }
 
-export const assetName = (version: string) => `threebot-${version}.tar.gz`;
+export const assetName = (version: string) => `kinbot-${version}.tar.gz`;
 
 function getHeader(headers: HeaderRecord, name: string): string | null {
   if (!headers) return null;
@@ -102,8 +102,8 @@ interface ListReleasesResult {
 
 /** GitHub's newest releases, drafts left out. Supports Conditional Requests via If-None-Match ETag to avoid rate limits. */
 async function listReleases({ env = process.env, fetchImpl = fetch, etag, cached }: ListReleasesOptions = {}): Promise<ListReleasesResult> {
-  const api = env.THREEBOT_RELEASES_URL || `https://api.github.com/repos/${REPO}/releases?per_page=30`;
-  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "threebot-updater" };
+  const api = env.KINBOT_RELEASES_URL || `https://api.github.com/repos/${REPO}/releases?per_page=30`;
+  const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "kinbot-updater" };
   if (etag) headers["if-none-match"] = etag;
   const res = await fetchImpl(api, { headers });
   if (res.status === 304) {
@@ -125,7 +125,7 @@ async function listReleases({ env = process.env, fetchImpl = fetch, etag, cached
 
 const releaseUrl = (r: GitHubRelease) => r.html_url ?? `https://github.com/${REPO}/releases/tag/v${r.tag_name.replace(/^v/, "")}`;
 
-/** Pick the release to install from a listing: the newest on the channel, or an exact version. THREEBOT_RELEASE_BASE_URL swaps the download host. */
+/** Pick the release to install from a listing: the newest on the channel, or an exact version. KINBOT_RELEASE_BASE_URL swaps the download host. */
 function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = process.env }: { version?: string; channel?: Channel; env?: NodeJS.ProcessEnv }): Release | null {
   const releases = all.filter((r) => channel === "preview" || !r.prerelease);
   const wanted = version ? releases.find((r) => r.tag_name.replace(/^v/, "") === String(version).replace(/^v/, "")) : releases
@@ -133,7 +133,7 @@ function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = 
     .sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0];
   if (!wanted) return null;
   const v = wanted.tag_name.replace(/^v/, "");
-  const base = env.THREEBOT_RELEASE_BASE_URL ? `${env.THREEBOT_RELEASE_BASE_URL.replace(/\/$/, "")}/v${v}` : null;
+  const base = env.KINBOT_RELEASE_BASE_URL ? `${env.KINBOT_RELEASE_BASE_URL.replace(/\/$/, "")}/v${v}` : null;
   const asset = (name: string) => base ? `${base}/${name}` : wanted.assets?.find((a) => a.name === name)?.browser_download_url;
   const archive = asset(assetName(v)), sums = asset("SHA256SUMS");
   if (!archive || !sums) return null;
@@ -155,7 +155,7 @@ export function expectedSum(sumsText: string, name: string): string | null {
 }
 
 async function download(url: string, fetchImpl: FetchBytes): Promise<Buffer> {
-  const res = await fetchImpl(url, { headers: { "user-agent": "threebot-updater" }, redirect: "follow" });
+  const res = await fetchImpl(url, { headers: { "user-agent": "kinbot-updater" }, redirect: "follow" });
   if (!res.ok) throw new Error(`Download failed: ${url} (HTTP ${res.status})`);
   return Buffer.from(await res.arrayBuffer());
 }
@@ -220,10 +220,10 @@ export async function installRelease(release: Pick<Release, "version" | "archive
 
 /**
  * logs/update.log. Every update writes its steps here, each line with the time, whoever started it:
- * `threebot update` in a terminal, Settings → Updates, or the automatic update. `print` also shows the
+ * `kinbot update` in a terminal, Settings → Updates, or the automatic update. `print` also shows the
  * line (the terminal); pass null to only write it down.
  */
-// fork: THREEBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
+// fork: KINBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
 const APPEND_NO_LINK = constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0);
 export const updateLogFile = (home: string = homeDir()) => path.join(home, "logs", "update.log");
 export function updateLogger(home: string = homeDir(), { print = (line: string) => void process.stdout.write(line + "\n"), now = () => new Date() }: { print?: ((line: string) => void) | null; now?: () => Date } = {}) {
@@ -236,7 +236,7 @@ export function updateLogger(home: string = homeDir(), { print = (line: string) 
 }
 
 /**
- * Start `threebot update --yes <version>` in the background, the way Settings → Updates and the automatic
+ * Start `kinbot update --yes <version>` in the background, the way Settings → Updates and the automatic
  * update do. It writes update.log itself (see updateLogger): on Linux systemd-run runs it with no
  * output of ours to write to, because systemd stops every process in the service's cgroup on restart,
  * so the updater has to run outside it. systemd-run also starts it with a clean environment, so pass

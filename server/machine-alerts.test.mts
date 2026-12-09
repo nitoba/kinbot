@@ -8,7 +8,7 @@ import type { Machine } from "./machines.mts";
 
 const machine = (status: Machine["status"], local = false): Machine => ({
   environmentId: local ? "nas" : "m5", label: local ? "truenas" : "Air M5", local, status, lastSeenAt: null,
-  t3Version: null, threebotVersion: null, laptop: !local, route: local ? "local" : "linked", paired: false, lastError: null,
+  t3Version: null, kinbotVersion: null, laptop: !local, route: local ? "local" : "linked", paired: false, lastError: null,
 });
 
 test("the threads a Bot started elsewhere come from its own tasks", () => {

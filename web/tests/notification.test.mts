@@ -29,7 +29,7 @@ test("malformed extras are dropped instead of reaching the browser", () => {
     badge: 42,
   });
   assert.equal(title, "Kinbot");
-  assert.equal(options.tag, "threebot", "the tag is never empty");
+  assert.equal(options.tag, "kinbot", "the tag is never empty");
   assert.equal(options.timestamp, undefined);
   assert.equal(options.badge, undefined);
   assert.equal(options.icon, "/icon-192.png");
@@ -46,9 +46,9 @@ test("one tag per waiting conversation, one per Bot for a completion", () => {
   });
 });
 
-test("a drawn avatar has its own badge; a photo has Threebot's", () => {
+test("a drawn avatar has its own badge; a photo has Kinbot's", () => {
   assert.equal(botBadge({ slug: "alpha" }), "/api/bots/alpha/badge.png");
-  assert.equal(botBadge({ slug: "alpha", avatarImage: "/api/bots/alpha/avatar/abc.png" }), "/api/push/badge.png", "a photo falls back to Threebot's own badge");
+  assert.equal(botBadge({ slug: "alpha", avatarImage: "/api/bots/alpha/avatar/abc.png" }), "/api/push/badge.png", "a photo falls back to Kinbot's own badge");
 });
 
 test("a waiting tag names its thread; other tags name none", async () => {

@@ -13,7 +13,7 @@ jobs:
     timeout-minutes: 10
     strategy:
       matrix:
-        # 22.18 is the oldest Node Threebot supports: the first 22.x that runs TypeScript without a flag.
+        # 22.18 is the oldest Node Kinbot supports: the first 22.x that runs TypeScript without a flag.
         env:
           - { os: ubuntu-latest, node: "22.18.0" }
           - { os: ubuntu-latest, node: "24" }

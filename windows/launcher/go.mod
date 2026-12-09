@@ -1,4 +1,4 @@
-module threebot/launcher
+module kinbot/launcher
 
 go 1.21
 

@@ -23,7 +23,7 @@ const MAX_ENDPOINT = 2_048;
 // A device that is looking at a Bot says so every few seconds; the claim lapses on its own if the
 // page goes away without saying goodbye.
 const WATCHING_MS = 30_000;
-// fork: an https address on a real domain, not mailto:threebot@localhost: Apple answers 403 BadJwtToken to a localhost contact,
+// fork: an https address on a real domain, not mailto:kinbot@localhost: Apple answers 403 BadJwtToken to a localhost contact,
 // and a Kinbot on http://127.0.0.1 has no other (the Safari push on a Mac).
 const FALLBACK_SUBJECT = "https://github.com/nitoba/kinbot";
 // fork: a push held back for an active desktop is never dropped. It goes out when no desktop is active any more, or after this long
@@ -67,7 +67,7 @@ export type PushPayload = {
   thread?: string;
   /** The Bot's picture or drawn avatar, served by the gateway. */
   icon?: string;
-  /** Android's monochrome status-bar icon: the Bot's silhouette, or Threebot's for a photo. */
+  /** Android's monochrome status-bar icon: the Bot's silhouette, or Kinbot's for a photo. */
   badge?: string;
   /** Small data: copies of icon and badge, shown when the device can't fetch them (offline, signed out). */
   iconData?: string;

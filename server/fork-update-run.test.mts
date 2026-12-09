@@ -12,9 +12,9 @@ import { runtimePaths } from "./release.mts";
 
 const at = "2026-12-07T10:00:00.000Z";
 const base = { from: "1.0.0", to: "1.1.0", startedAt: at, at, pid: 4242, boot: "boot-1" };
-const backupName = "threebot-1.0.0-2026-12-07T09-59-00-000Z.db";
+const backupName = "kinbot-1.0.0-2026-12-07T09-59-00-000Z.db";
 
-/** A THREEBOT_HOME with `1.0.0` installed and a database backup, as an update leaves it. */
+/** A KINBOT_HOME with `1.0.0` installed and a database backup, as an update leaves it. */
 function install() {
   const home = mkdtempSync(path.join(tmpdir(), "tb-run-"));
   const versions = versionsDir(home);
@@ -25,7 +25,7 @@ function install() {
   const evil = path.join(home, "bots", "evil");
   mkdirSync(evil, { recursive: true });
   writeFileSync(path.join(evil, "x"), "a bot's file");
-  writeFileSync(path.join(evil, "threebot.db"), "a bot's database");
+  writeFileSync(path.join(evil, "kinbot.db"), "a bot's database");
   return { home, versions, previousDir: path.join(versions, "1.0.0"), backup, evil };
 }
 /** What a bot that could write the run file would put there. */
@@ -46,10 +46,10 @@ const verifying = (i: ReturnType<typeof install>, extra: Record<string, unknown>
 });
 
 test("the update's files live in the folder the sandbox makes read-only for bots", () => {
-  const home = "/h/.threebot";
+  const home = "/h/.kinbot";
   const plan = isolationPlan({
     home: "/h",
-    threebotHome: home,
+    kinbotHome: home,
     botsRoot: path.join(home, "bots"),
     vaultFile: path.join(home, "vault.enc"),
     vaultKeyFile: path.join(home, ".vault-key"),
@@ -94,7 +94,7 @@ test("every phase of a run reads back as it was written", () => {
 
 test("a run whose backup is gone is still read: the restore says so, and the update finishes without it", () => {
   const i = install();
-  const gone = path.join(backupsDir(i.home), "threebot-1.0.0-2026-12-06T09-59-00-000Z.db");
+  const gone = path.join(backupsDir(i.home), "kinbot-1.0.0-2026-12-06T09-59-00-000Z.db");
   assert.equal(forge(i.home, verifying(i, { backup: gone })).run?.phase, "verifying");
 });
 
@@ -153,22 +153,22 @@ test("a forged previousDir that isn't the version it came from is ignored", () =
 
 test("a forged backup that isn't a backup this install made is ignored", () => {
   const i = install();
-  const outside = path.join(i.evil, "threebot.db");
-  const linked = path.join(backupsDir(i.home), "threebot-1.0.0-2026-12-07T09-58-00-000Z.db");
+  const outside = path.join(i.evil, "kinbot.db");
+  const linked = path.join(backupsDir(i.home), "kinbot-1.0.0-2026-12-07T09-58-00-000Z.db");
   symlinkSync(outside, linked);
   const linkedDir = path.join(i.home, "backups-elsewhere");
   symlinkSync(i.evil, linkedDir);
   for (const backup of [
     outside, // a bot's database
     "/etc/passwd",
-    `${backupsDir(i.home)}/../../../bots/evil/threebot.db`, // up and out, `..` and all
+    `${backupsDir(i.home)}/../../../bots/evil/kinbot.db`, // up and out, `..` and all
     `${backupsDir(i.home)}/../${backupName}`, // beside the folder, not in it
-    path.join(backupsDir(i.home), "threebot-zzz.db"), // a name no backup has
+    path.join(backupsDir(i.home), "kinbot-zzz.db"), // a name no backup has
     path.join(backupsDir(i.home), `${backupName}.partial`),
-    path.join(backupsDir(i.home), "threebot-9.9.9-2026-12-07T09-59-00-000Z.db"), // taken by another version than the update's
+    path.join(backupsDir(i.home), "kinbot-9.9.9-2026-12-07T09-59-00-000Z.db"), // taken by another version than the update's
     linked, // right name, in the folder, but a link to a bot's file
     path.join(linkedDir, backupName), // through a link to a bot's folder
-    "threebot.db",
+    "kinbot.db",
     42,
   ]) {
     const { run, said } = forge(i.home, verifying(i, { backup }));

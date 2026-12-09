@@ -4,7 +4,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { flushStoreSnapshot } from "./store-snapshot.mts";
-import type { ThreebotDb } from "./db.mts";
+import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
@@ -136,7 +136,7 @@ export type Room = {
   parentId?: string | null;
   /**
    * fork (#125): what each member is good at, in a line the person wrote; the room router reads these. Only the room's own
-   * routes write them (no bot tool does), but the rooms live in `.botapp/threebot.db`, which a bot can write while bots are
+   * routes write them (no bot tool does), but the rooms live in `.botapp/kinbot.db`, which a bot can write while bots are
    * isolated: moving room settings and these lines out of a bot's reach is a follow-up, not something this field enforces.
    */
   routing?: Record<string, string>;
@@ -305,7 +305,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
   now?: () => string;
   newId?: () => string;
   onChange?: () => void;
-  db?: ThreebotDb;
+  db?: KinbotDb;
 }) {
   let cache: RoomsFile | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -322,7 +322,7 @@ export function createRooms({ file, now = () => new Date().toISOString(), newId 
     };
   }
 
-  function fromDatabase(db: ThreebotDb): RoomsFile {
+  function fromDatabase(db: KinbotDb): RoomsFile {
     const rows = db.raw.prepare("SELECT data FROM rooms").all() as Array<{ data: string }>;
     const rooms = rows.map((row) => JSON.parse(row.data) as Room).filter((room) => !!room && typeof room.id === "string");
     return normalized(rooms);

@@ -1,5 +1,5 @@
 // fork: the pinned ai-memory for the tests that run the real program (issue #112). It is downloaded once, checksum verified,
-// into a cache folder (never THREEBOT_HOME); a machine that is offline and has no cached copy skips those tests.
+// into a cache folder (never KINBOT_HOME); a machine that is offline and has no cached copy skips those tests.
 // `KINBOT_TEST_AI_MEMORY` names a binary to use instead (a candidate release being checked).
 import { homedir } from "node:os";
 import path from "node:path";

@@ -66,7 +66,7 @@ async function waitFor(check: () => Promise<boolean>, message: string) {
 }
 
 test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 connections, and login", async t => {
-  const root = await mkdtemp(path.join(tmpdir(), "threebot-profiles-"));
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-profiles-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   // Personal's token is its own, so any request carrying it to another environment is a leak.
   const PERSONAL_TOKEN = "fixture-personal";
@@ -82,14 +82,14 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
   // Three distinct ports in order: the lowest and highest are at least two apart.
   const [personal, , work] = reserved.sort((a, b) => a.port - b.port);
   const personalUrl = `http://127.0.0.1:${personal.port}`;
-  const workUrl = `http://work.threebot.localhost:${work.port}`;
+  const workUrl = `http://work.kinbot.localhost:${work.port}`;
   const tokenPath = path.join(root, "input-token");
   await writeFile(tokenPath, "fixture-only\n");
   const env = {
     PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT,
-    HOME: root, USERPROFILE: root, THREEBOT_HOME: root, PORT: String(personal.port),
+    HOME: root, USERPROFILE: root, KINBOT_HOME: root, PORT: String(personal.port),
     T3_URL: `http://127.0.0.1:${t3Personal.port}`, T3_TOKEN: PERSONAL_TOKEN,
-    THREEBOT_TELEMETRY_URL: "http://127.0.0.1:9/v1/ping",
+    KINBOT_TELEMETRY_URL: "http://127.0.0.1:9/v1/ping",
   };
   let gateway: ChildProcess | undefined;
   let logs = "";
@@ -469,7 +469,7 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
 });
 
 test("editProfile updates t3Token alongside name, supports t3Url changes, and enforces secrets isolation", async t => {
-  const root = await mkdtemp(path.join(tmpdir(), "threebot-edit-token-"));
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-edit-token-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const t3Primary = await startFakeT3(root, 0, { environmentId: "env-p", tokens: ["tok-p"] });
@@ -578,7 +578,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
 });
 
 test("startProfileGateways records backoff crash diagnostics, supports restart, and resolves stopAndWait cleanly", async t => {
-  const root = await mkdtemp(path.join(tmpdir(), "threebot-gw-diag-"));
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-gw-diag-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const portRes = await reservePort();

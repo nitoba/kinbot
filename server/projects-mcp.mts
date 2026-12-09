@@ -41,7 +41,7 @@ const itemSchema = {
     id: { type: "string", description: "Leave out to create an item. Give an existing id to change only the properties you pass." },
     ref: { type: "string", description: "A short name for a new item, so other items in this same call can say parentId or machineId \"ref:<name>\"." },
     kind: { type: "string", enum: KINDS, description: "project, task (a to-do), machine, service (something running somewhere), repo, note or link." },
-    title: { type: "string", description: "Short and specific, e.g. \"Ship Threebot projects page\"." },
+    title: { type: "string", description: "Short and specific, e.g. \"Ship Kinbot projects page\"." },
     status: { type: "string", description: `Depends on kind. ${statusHelp}. Note and link have none.` },
     area: { type: "string", description: "Which part of life it belongs to, e.g. work or personal. Reuse the areas already on the board." },
     parentId: { type: ["string", "null"], description: "The project (or other item) this belongs to. null takes it out." },

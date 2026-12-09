@@ -1,6 +1,6 @@
 // fork: the Bot map as an org chart in sections (delivery 7; "06 · Bot map" in docs/design). This is the structure:
 // who leads, which team each bot is in, and who has no team. It is a pure function of the roster and the saved section
-// names, built the way Threebot's map already grouped them (leads by `botRole`, teams by `settings.sections` and
+// names, built the way Kinbot's map already grouped them (leads by `botRole`, teams by `settings.sections` and
 // `bot.section`), so the sidebar and the map never disagree. Who talks to whom is `botTalk.ts`; where lines go is
 // `botMapLayout.ts`.
 import { botRole, comparePinnedBots } from "../botRoles.ts";

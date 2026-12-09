@@ -51,7 +51,7 @@ function T3Connection({ connection, loading, archived }: { connection?: ProfileC
         <span aria-hidden="true" className={`size-2 rounded-full ${color}`} />
         {state ? connectionLabels[state] : loading ? "Checking…" : "Status unavailable"}
       </span>
-      {unavailable && <span className="font-medium text-attention">Threebot unavailable</span>}
+      {unavailable && <span className="font-medium text-attention">Kinbot unavailable</span>}
     </div>
     {(diagnostic || retryText) && (
       <div role="status" className="w-full text-[11.5px] text-danger">
@@ -188,7 +188,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
           <Pill variant="danger" disabled={busy} onClick={() => void update(() => api.deleteProfile(pane.delete.id))}>{busy ? "Deleting…" : "Delete permanently"}</Pill>
         </div>
       </> : <>
-        <p className="text-[13px] leading-5 text-muted">Archive {pane.archive.name} to remove it from the switcher and stop its Threebot gateway. Its data and T3 Code environment are kept so you can restore it later.</p>
+        <p className="text-[13px] leading-5 text-muted">Archive {pane.archive.name} to remove it from the switcher and stop its Kinbot gateway. Its data and T3 Code environment are kept so you can restore it later.</p>
         <div className="flex justify-end gap-2">
           <Pill variant="soft" onClick={manage} disabled={busy}>Cancel</Pill>
           <Pill variant="danger" disabled={busy} onClick={() => void update(() => api.editProfile(pane.archive.id, { archived: true }))}>{busy ? "Archiving…" : "Archive profile"}</Pill>

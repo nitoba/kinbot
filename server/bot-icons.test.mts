@@ -12,7 +12,7 @@ import { rm } from "node:fs/promises";
 const PNG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
 
 test("a drawn Bot gets a stable PNG icon and a monochrome badge", async () => {
-  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "threebot-icons-"));
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "kinbot-icons-"));
   const bot = { slug: "alpha", workspaceRoot, shape: "sphere", color: "teal" };
   const icon = await botAvatarPng(bot);
   assert.ok(icon.subarray(0, 8).equals(PNG));
@@ -34,7 +34,7 @@ test("a drawn Bot gets a stable PNG icon and a monochrome badge", async () => {
 });
 
 test("a Bot with a picture uses it for the icon and has no monochrome badge", async () => {
-  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "threebot-icons-"));
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "kinbot-icons-"));
   const hash = "a".repeat(64);
   await mkdir(path.join(workspaceRoot, ".bot/avatar-images"), { recursive: true });
   const picture = await sharp({ create: { width: 1024, height: 1024, channels: 4, background: "#2fa8a0" } }).png().toBuffer();
@@ -43,7 +43,7 @@ test("a Bot with a picture uses it for the icon and has no monochrome badge", as
   const icon = await botAvatarPng(bot);
   const meta = await sharp(icon).metadata();
   assert.equal(meta.width, 192);
-  assert.equal(botBadgeUrl(bot), APP_BADGE_URL, "a photo falls back to Threebot's own monochrome badge");
+  assert.equal(botBadgeUrl(bot), APP_BADGE_URL, "a photo falls back to Kinbot's own monochrome badge");
   const embedded = await botIconData(bot);
   assert.match(embedded.iconData, /^data:image\/webp;base64,/);
   assert.equal((await sharp(Buffer.from(embedded.badgeData.split(",")[1], "base64")).metadata()).width, 36);
@@ -53,11 +53,11 @@ test("a Bot with a picture uses it for the icon and has no monochrome badge", as
 });
 
 test("a symlinked .bot folder cannot lead the icon outside the Bot's folder", async () => {
-  const outside = await mkdtemp(path.join(tmpdir(), "threebot-outside-"));
+  const outside = await mkdtemp(path.join(tmpdir(), "kinbot-outside-"));
   const hash = "b".repeat(64);
   await mkdir(path.join(outside, "avatar-images"), { recursive: true });
   await writeFile(path.join(outside, `avatar-images/${hash}.png`), await sharp({ create: { width: 8, height: 8, channels: 4, background: "#000" } }).png().toBuffer());
-  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "threebot-icons-"));
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "kinbot-icons-"));
   await symlink(outside, path.join(workspaceRoot, ".bot"));
   const bot = { slug: "linked", workspaceRoot, shape: "sphere", color: "teal", avatarImage: `/api/bots/linked/avatar/${hash}.png` };
   const icon = await botAvatarPng(bot);
@@ -66,7 +66,7 @@ test("a symlinked .bot folder cannot lead the icon outside the Bot's folder", as
 });
 
 test("a room push shows the Bot that spoke, with its badge and embedded copies", async () => {
-  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "threebot-icons-"));
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "kinbot-icons-"));
   const speaker = { slug: "alpha", workspaceRoot, shape: "blob", color: "#e8590c" };
   const identity = await roomIdentity(speaker);
   assert.equal(identity.icon, botAvatarUrl(speaker));
@@ -76,7 +76,7 @@ test("a room push shows the Bot that spoke, with its badge and embedded copies",
 });
 
 test("a noisy transparent photo still fits the push with both images, and a huge name gives way first", async () => {
-  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "threebot-icons-"));
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "kinbot-icons-"));
   const hash = "c".repeat(64);
   await mkdir(path.join(workspaceRoot, ".bot/avatar-images"), { recursive: true });
   const noise = await sharp(randomBytes(1024 * 1024 * 4), { raw: { width: 1024, height: 1024, channels: 4 } }).png().toBuffer();
@@ -90,7 +90,7 @@ test("a noisy transparent photo still fits the push with both images, and a huge
 });
 
 test("a picture that can't be read shows the drawn face for now, and the picture again once it is back", async () => {
-  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "threebot-icons-"));
+  const workspaceRoot = await mkdtemp(path.join(tmpdir(), "kinbot-icons-"));
   const hash = "d".repeat(64);
   const file = path.join(workspaceRoot, `.bot/avatar-images/${hash}.png`);
   const bot = { slug: "restored", workspaceRoot, shape: "sphere", color: "teal", avatarImage: `/api/bots/restored/avatar/${hash}.png` };

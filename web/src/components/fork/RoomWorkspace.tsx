@@ -1,5 +1,5 @@
 // fork: a room as three columns: its panel (members and discussions), the channel, and the open discussion. The channel
-// is Threebot's own RoomView; this wraps it. Opening a discussion's own link (`?room=<discussion>`, what a push notification
+// is Kinbot's own RoomView; this wraps it. Opening a discussion's own link (`?room=<discussion>`, what a push notification
 // carries) lands on the channel with that discussion open.
 import { useEffect, useState } from "react";
 import { MessagesSquare } from "lucide-react";

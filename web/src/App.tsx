@@ -14,7 +14,7 @@ import { ConnectApps } from "./components/ConnectApps";
 import { RenameBotDialog } from "./components/NewBotDialog";
 import { SearchDialog } from "./components/SearchDialog"; // fork: ⌘K opens at once (and is one chunk with the app)
 import { DeleteBotDialog } from "./components/fork/DeleteBot"; // fork: Kinbot's Delete bot (type the name, Archive instead)
-import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Threebot's single sheet
+import { NewBot } from "./components/fork/NewBot"; // fork: "New bot in 2 steps" replaces Kinbot's single sheet
 import { AdoptProjectDialog } from "./components/fork/AdoptProject"; // fork: Kinbot's "Make a bot from a project" (delivery 8)
 import { WhatsNew } from "./components/fork/WhatsNew"; // fork
 import { UpdateNotice } from "./components/fork/UpdateNotice"; // fork: "New version · Reload"
@@ -24,7 +24,7 @@ import { UsageStatsPrompt } from "./components/UsageStats";
 import { Sidebar } from "./components/Sidebar";
 import { useAutoUpdateNotice } from "./components/RemoteAccess";
 import { RoomWorkspace } from "./components/fork/RoomWorkspace"; // fork: the room beside its discussions
-import { WorkBoardPage as WorkPage } from "./components/fork/WorkBoard"; // fork: the Work board replaces Threebot's list (components/Work.tsx)
+import { WorkBoardPage as WorkPage } from "./components/fork/WorkBoard"; // fork: the Work board replaces Kinbot's list (components/Work.tsx)
 import { NeedsYouPage } from "./components/fork/NeedsYou"; // fork
 import { HealthPage } from "./components/fork/HealthPage"; // fork: the Health page
 import { useWatchHealth } from "./lib/fork/health"; // fork
@@ -190,7 +190,7 @@ function Shell() {
   const browserOpen = !!bot && surface.open?.slug === bot.slug ? surface.open : null;
   const sideOpen = !!browserOpen && surface.place === "beside";
   const detailsPresence = usePresence(detailsOpen || sideOpen, 190);
-  // A thread on a machine Threebot reaches only through T3's link reads over the gateway.
+  // A thread on a machine Kinbot reaches only through T3's link reads over the gateway.
   const remoteLinked = useApp((s) => { const route = machineOf(activeThreadId, s.machines)?.route; return route === "linked" || route === "none"; });
   const narrow = useNarrow();
   useNavigationHistory(narrow);

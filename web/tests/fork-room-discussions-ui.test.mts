@@ -921,7 +921,7 @@ const atlasThread = { "ch-atlas": { items: { m1: botReply }, runs: {}, requests:
 test("in a room a message is plain text under its author line, yours and the bots' alike", async () => {
   const css = document.createElement("style");
   css.textContent = [
-    await readFile(new URL("../src/threebot.css", import.meta.url), "utf8"),
+    await readFile(new URL("../src/kinbot.css", import.meta.url), "utf8"),
     await readFile(new URL("../src/fork-conversation.css", import.meta.url), "utf8"),
   ].join("\n");
   document.head.append(css);

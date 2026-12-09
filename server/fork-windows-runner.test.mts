@@ -1,4 +1,4 @@
-// fork: the gateway repairs threebot-serve.cmd after the Windows bundle swapped its runtime (BUN.md slice 6).
+// fork: the gateway repairs kinbot-serve.cmd after the Windows bundle swapped its runtime (BUN.md slice 6).
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -12,11 +12,11 @@ function install(t: TestContext, exe: "node.exe" | "bun.exe") {
   const root = mkdtempSync(path.join(tmpdir(), "fork-windows-runner-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
-  const runtime = path.join(root, "Threebot", "runtime");
+  const runtime = path.join(root, "Kinbot", "runtime");
   mkdirSync(home, { recursive: true });
   mkdirSync(runtime, { recursive: true });
   writeFileSync(path.join(runtime, exe), "");
-  const cli = path.join(root, "Threebot", "app", "server", "cli.mjs");
+  const cli = path.join(root, "Kinbot", "app", "server", "cli.mjs");
   const specFor = (name: "node" | "bun") =>
     serviceSpec({ runtime: name, bin: path.join(runtime, `${name}.exe`), cli, home, pathEnv: "" });
   return { home, specFor };

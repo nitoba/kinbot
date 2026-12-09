@@ -81,7 +81,7 @@ after(async () => { for (const channel of channels) { channel.port1.close(); cha
 const render = async () => act(async () => root.render(h(Sidebar, { wide: false })));
 
 // fork: the desktop sidebar draws the fork's rows (one status per bot, in `lib/fork/sidebar.ts`'s order: waiting, failed,
-// working, unread), not Threebot's row with a spinner and a dot side by side. These keep what the dots were for: the
+// working, unread), not Kinbot's row with a spinner and a dot side by side. These keep what the dots were for: the
 // state is in the row's name, a routine's quiet pass is no news, and a failure is named as one.
 const spokenRow = (name: string) => host.querySelector(`.kin-bot-row [aria-label^="Chat with ${name}"]`)?.getAttribute("aria-label");
 

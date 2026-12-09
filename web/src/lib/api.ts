@@ -43,7 +43,7 @@ export type ReleaseInfo = { version: string; url: string; notes: string; publish
 export type SystemInfo = { version: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
   auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null;
   runtime?: "node" | "bun"; runtimeNote?: string | null; lastUpdate?: LastUpdate | null }; // fork: the runtime the gateway runs on, and a sentence when it stays on Node or went back to it
-/** The shared failover URL: a Tailscale Service (`svc:threebot`) this machine can host next to its own link. */
+/** The shared failover URL: a Tailscale Service (`svc:kinbot`) this machine can host next to its own link. */
 export type TailscaleServiceState = { enabled: boolean; name: string; url: string | null; serving: boolean; approved: boolean; tagged: boolean; supported: boolean };
 export type TailscaleState = { installed: boolean; running?: boolean; needsLogin?: boolean; state?: string; authUrl: string | null; dnsName?: string | null; https?: boolean; login?: string | null; enabled: boolean; fromEnv: boolean; users: string[]; url?: string; serving?: boolean; error?: string;
   /** Absent on a gateway from before the shared URL. */
@@ -58,7 +58,7 @@ export type AccessState = {
 };
 
 /** Settings → Usage stats. `choice` is null until the user has answered the one-time question. */
-export type TelemetryStatus = { enabled: boolean; choice: boolean | null; asked: boolean; blockedBy: "DO_NOT_TRACK" | "THREEBOT_TELEMETRY" | null;
+export type TelemetryStatus = { enabled: boolean; choice: boolean | null; asked: boolean; blockedBy: "DO_NOT_TRACK" | "KINBOT_TELEMETRY" | null;
   installId: string; lastSentAt: string | null; lastAttemptAt: string | null; lastError: string | null; endpoint: boolean };
 
 /** One message of a thread on another machine, as T3's t3_thread_read returns it. */

@@ -14,7 +14,7 @@ import type { Machine } from "./machines.mts";
 
 const machine = (overrides: Partial<Machine>): Machine => ({
   environmentId: "m", label: "M", local: false, status: "online", lastSeenAt: null,
-  t3Version: "0.1.15", threebotVersion: "0.1.35", laptop: false, route: "direct",
+  t3Version: "0.1.15", kinbotVersion: "0.1.35", laptop: false, route: "direct",
   paired: true, lastError: null, alwaysOn: true, ...overrides,
 });
 

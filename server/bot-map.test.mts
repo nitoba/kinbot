@@ -28,7 +28,7 @@ test("Map counts delivered messages by Bot and skips self and unknown senders", 
 
 test("Bot Map keeps counts on failure, deduplicates replay, and reloads its cursor", async (t) => {
   const { createBotMap } = await import("./bot-map.mts");
-  const directory = await mkdtemp(join(tmpdir(), "threebot-map-"));
+  const directory = await mkdtemp(join(tmpdir(), "kinbot-map-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "bot-map.json");
   const alpha = { slug: "alpha", projectId: "project-a", mainThreadId: "main-a" };

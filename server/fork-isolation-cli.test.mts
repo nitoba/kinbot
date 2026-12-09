@@ -1,5 +1,5 @@
 // fork: `kinbot isolation status|off`, the way out when the app answers 503 to everything, and the `.env` keys the CLI
-// takes. A fake T3 answers the settings RPC; the CLI runs in a temp HOME and THREEBOT_HOME, never the real ones.
+// takes. A fake T3 answers the settings RPC; the CLI runs in a temp HOME and KINBOT_HOME, never the real ones.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -46,15 +46,15 @@ function install(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-isolation-cli-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
-  const threebotHome = path.join(home, ".threebot");
-  mkdirSync(path.join(threebotHome, "bin"), { recursive: true });
-  writeFileSync(path.join(threebotHome, "t3-token"), "t3-test-token\n");
-  return { root, home, threebotHome, state: path.join(threebotHome, "bin", "isolation-state.json") };
+  const kinbotHome = path.join(home, ".kinbot");
+  mkdirSync(path.join(kinbotHome, "bin"), { recursive: true });
+  writeFileSync(path.join(kinbotHome, "t3-token"), "t3-test-token\n");
+  return { root, home, kinbotHome, state: path.join(kinbotHome, "bin", "isolation-state.json") };
 }
 
-async function kinbot(args: string[], { home, threebotHome }: { home: string; threebotHome: string }) {
+async function kinbot(args: string[], { home, kinbotHome }: { home: string; kinbotHome: string }) {
   const child = spawn(process.execPath, [cli, ...args], {
-    env: { PATH: process.env.PATH, HOME: home, THREEBOT_HOME: threebotHome },
+    env: { PATH: process.env.PATH, HOME: home, KINBOT_HOME: kinbotHome },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stdout = "";
@@ -67,11 +67,11 @@ async function kinbot(args: string[], { home, threebotHome }: { home: string; th
 
 test("`kinbot isolation off` puts T3's Claude back and saves the switch as off, without the app", async (t) => {
   const i = install(t);
-  const wrapper = path.join(i.threebotHome, "bin", "kinbot-claude");
+  const wrapper = path.join(i.kinbotHome, "bin", "kinbot-claude");
   const t3 = await fakeT3(t, {
     claudeAgent: { driver: "claudeAgent", config: { binaryPath: wrapper } },
   });
-  writeFileSync(path.join(i.threebotHome, ".env"), `T3_URL=${t3.url}\n`);
+  writeFileSync(path.join(i.kinbotHome, ".env"), `T3_URL=${t3.url}\n`);
   writeFileSync(
     i.state,
     JSON.stringify({
@@ -98,7 +98,7 @@ test("`kinbot isolation off` puts T3's Claude back and saves the switch as off, 
 
 test("`kinbot isolation off` with T3 down says so and leaves the switch as it was", async (t) => {
   const i = install(t);
-  writeFileSync(path.join(i.threebotHome, ".env"), "T3_URL=http://127.0.0.1:9\n");
+  writeFileSync(path.join(i.kinbotHome, ".env"), "T3_URL=http://127.0.0.1:9\n");
   const saved = JSON.stringify({ enabled: true, previous: {}, wrappers: {}, error: null });
   writeFileSync(i.state, saved);
   const off = await kinbot(["isolation", "off"], i);
@@ -113,7 +113,7 @@ const plantedEnv = (i: ReturnType<typeof install>) =>
 test("while bots are isolated, the CLI takes only Kinbot's settings from .env, never what starts code", async (t) => {
   const i = install(t);
   writeFileSync(i.state, JSON.stringify({ enabled: true, previous: {}, wrappers: {}, error: null }));
-  writeFileSync(path.join(i.threebotHome, ".env"), `T3_URL=http://127.0.0.1:9\n${plantedEnv(i)}`);
+  writeFileSync(path.join(i.kinbotHome, ".env"), `T3_URL=http://127.0.0.1:9\n${plantedEnv(i)}`);
   const status = await kinbot(["isolation", "status", "--json"], i);
   assert.equal(status.code, 0, status.stderr);
   assert.match(status.stderr, /ignored in .*\.env, not Kinbot settings: NODE_OPTIONS, LD_PRELOAD, CLOUDFLARED_PATH/);
@@ -125,10 +125,10 @@ test("while bots are isolated, the CLI takes only Kinbot's settings from .env, n
       LD_PRELOAD: "x",
       PATH: "/tmp",
       BUN_OPTIONS: "x",
-      THREEBOT_HOME: "/tmp/bot",
+      KINBOT_HOME: "/tmp/bot",
       TAILSCALE_PATH: "/tmp/ts",
       T3_CLI: "/tmp/t3",
-      THREEBOT_RELEASES_URL: "http://evil",
+      KINBOT_RELEASES_URL: "http://evil",
       BOT_PASSWORD: "pw",
       T3_URL: "http://127.0.0.1:3773",
     },
@@ -140,7 +140,7 @@ test("while bots are isolated, the CLI takes only Kinbot's settings from .env, n
 
 test("with isolation off, the CLI takes every key from .env, as before", async (t) => {
   const i = install(t);
-  writeFileSync(path.join(i.threebotHome, ".env"), plantedEnv(i));
+  writeFileSync(path.join(i.kinbotHome, ".env"), plantedEnv(i));
   const status = await kinbot(["isolation", "status", "--json"], i);
   assert.equal(status.code, 0, status.stderr);
   assert.doesNotMatch(status.stderr, /ignored in/);
@@ -149,7 +149,7 @@ test("with isolation off, the CLI takes every key from .env, as before", async (
   const values = {
     NODE_OPTIONS: "--require x",
     PATH: "/tmp",
-    THREEBOT_HOME: "/tmp/bot",
+    KINBOT_HOME: "/tmp/bot",
     STATIC_DIR: "/srv",
     T3_CLI: "t3",
   };

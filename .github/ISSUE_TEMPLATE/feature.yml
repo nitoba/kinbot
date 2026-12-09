@@ -1,5 +1,5 @@
 name: Feature request
-description: Something small you'd like Threebot to do.
+description: Something small you'd like Kinbot to do.
 labels: [enhancement]
 body:
   - type: textarea

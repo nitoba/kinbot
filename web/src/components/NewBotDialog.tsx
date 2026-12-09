@@ -37,7 +37,7 @@ export function NewBotDialog() {
   const host = hosts.find((machine) => machine.environmentId === hostChoice) ?? null;
   const moreSummary = host ? `On ${host.label} · section, role, instructions, look` : hosts.length ? "Machine, section, role, instructions, look" : "Section, role, instructions, look";
   const first = Object.keys(bots).length === 0;
-  const [name, setName] = useState(first ? "Threebot" : "");
+  const [name, setName] = useState(first ? "Kinbot" : "");
   const [sectionChoice, setSectionChoice] = useState("");
   const [sectionName, setSectionName] = useState("");
   const [label, setLabel] = useState("");
@@ -155,7 +155,7 @@ export function NewBotDialog() {
                 </button>
               ))}
               {/* fork: a button that opens the picker, reachable with the keyboard */}
-              <FileButton inputLabel="Import a JSON template" accept=".json,.threebot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
+              <FileButton inputLabel="Import a JSON template" accept=".json,.kinbot.json" onFiles={([file]) => void importBundle(file)} className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg">Import…</FileButton>
             </div>
             <label className="block text-[12.5px] text-muted">What should it do?
               <textarea value={does} maxLength={BOT_INSTRUCTIONS_MAX} onChange={(e) => setDoes(e.target.value)} rows={2} placeholder="Review code changes and tell me what blocks a merge." className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong" />

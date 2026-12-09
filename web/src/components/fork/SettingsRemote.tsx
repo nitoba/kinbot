@@ -1,5 +1,5 @@
 // fork: Settings › Remote access (board "07 · Settings · Remote access"): one card for each way in, with its icon, its
-// state and its switch, and the address, QR and password underneath. It does what Threebot's `RemoteAccessPane` did and
+// state and its switch, and the address, QR and password underneath. It does what Kinbot's `RemoteAccessPane` did and
 // calls the same gateway routes: Tailscale on or off (and its shared failover URL), the Cloudflare link, the password, and
 // the guide for your own domain. A Profile that isn't the main one only has its local sign-in.
 import {

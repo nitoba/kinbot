@@ -1,6 +1,6 @@
 /* fork: Kinbot's visual foundations (docs/design/DESIGN.md, Guide · Foundations in the .pen file).
- * Imported after index.css and threebot.css, so it overrides Threebot's tokens without editing them.
- * Keep Threebot's variable names: every existing component reads them. New roles are added beside. */
+ * Imported after index.css and kinbot.css, so it overrides Kinbot's tokens without editing them.
+ * Keep Kinbot's variable names: every existing component reads them. New roles are added beside. */
 
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
@@ -28,7 +28,7 @@
 @import "./fork-skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
-/* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first
+/* Kinbot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first
  * value it sees. Override them in the theme layer instead, so every font-sans/font-mono use follows. */
 @layer theme {
   :root,
@@ -98,7 +98,7 @@
   --bot-ring: color-mix(in srgb, var(--bot) 36%, transparent);
 }
 
-/* Threebot's @theme is `inline`, so .font-sans/.font-mono carry the old stacks as literals: point them back. */
+/* Kinbot's @theme is `inline`, so .font-sans/.font-mono carry the old stacks as literals: point them back. */
 @layer utilities {
   .font-sans {
     font-family: var(--font-sans);
@@ -108,7 +108,7 @@
   }
 }
 
-/* Names and titles in the display face. Opt in with the class; Threebot's markup stays as it is.
+/* Names and titles in the display face. Opt in with the class; Kinbot's markup stays as it is.
  * The face comes from fork-theme.css's utility: the inline theme defines no --font-display variable. */
 .font-display {
   letter-spacing: -0.01em;
@@ -689,7 +689,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-/* Settings page (delivery 8). Threebot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules
+/* Settings page (delivery 8). Kinbot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules
    the modal gave `.settings-row` and the model picker are given again here, scoped to the page. */
 .kin-settings .settings-row {
   column-gap: 16px;
@@ -744,7 +744,7 @@
   }
 }
 
-/* ---- Modal shell (delivery 8): every Threebot modal is ui.tsx's Modal, so this restyles them all. ---- */
+/* ---- Modal shell (delivery 8): every Kinbot modal is ui.tsx's Modal, so this restyles them all. ---- */
 /* Panel: the dialog frames (docs/design, "07 · Modal · …"): 20px corners, a hairline border, no divider under the head. */
 .kin-modal {
   border: 1px solid var(--border);
@@ -810,7 +810,7 @@
     letter-spacing: -0.01em;
     line-height: 1.3;
   }
-  /* Close and Back: a 30px square with soft corners (not Threebot's round 32px). */
+  /* Close and Back: a 30px square with soft corners (not Kinbot's round 32px). */
   .kin-modal > .bot-modal-header > button:not([data-pill]) {
     width: 30px;
     height: 30px;
@@ -840,9 +840,9 @@
 }
 
 /* ---- Modal on a phone: a bottom sheet (frame "07 · Modal · On mobile (sheet)"). ---- */
-/* Threebot filled the screen from the status bar down. A sheet is as tall as its content, capped below the status bar,
+/* Kinbot filled the screen from the status bar down. A sheet is as tall as its content, capped below the status bar,
  * with a grabber, 28px top corners and the home indicator's room. The modals in lib/fork/modalShape.ts's PAGE_MODALS
- * (`kin-modal-page`) are whole pages and keep Threebot's full-height layout. */
+ * (`kin-modal-page`) are whole pages and keep Kinbot's full-height layout. */
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .bot-modal-backdrop.kin-modal-backdrop:has(> .kin-modal-sheet) {
     padding: 0;
@@ -854,7 +854,7 @@
     max-width: 560px !important;
     height: auto !important;
     max-height: calc(100dvh - max(44px, env(safe-area-inset-top))) !important;
-    /* Threebot's phone rule hides overflow for its full-height panels, whose lists scroll inside. A sheet stops at the
+    /* Kinbot's phone rule hides overflow for its full-height panels, whose lists scroll inside. A sheet stops at the
      * cap instead, so what doesn't fit (a short phone, landscape) scrolls here; inner scrollers still shrink first. */
     overflow-y: auto;
     overscroll-behavior: contain;

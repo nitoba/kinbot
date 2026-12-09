@@ -341,7 +341,7 @@ export const en: Dictionary = {
       },
       {
         q: 'How do I remove it?',
-        a: 'Run kinbot uninstall. Your data stays in ~/.threebot until you ask to delete it.',
+        a: 'Run kinbot uninstall. Your data stays in ~/.kinbot until you ask to delete it.',
       },
     ],
   },

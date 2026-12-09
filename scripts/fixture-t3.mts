@@ -133,7 +133,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const samples = samplesFor(scenario);
   const landing = scenario === 'landing' ? landingData() : null;
   const projects = samples.map((bot): FixtureProject => ({ id: `project-${bot.slug}`, title: bot.name,
-    workspaceRoot: landing ? `/Users/sam/Threebot/${bot.slug}` : path.join(root, 'bots', bot.slug), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP }));
+    workspaceRoot: landing ? `/Users/sam/Kinbot/${bot.slug}` : path.join(root, 'bots', bot.slug), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP }));
   const makeThread = (slug: string, child = false): FixtureThread => ({ id: `thread-${slug}${child ? '-child' : ''}`,
     projectId: `project-${slug}`, title: child ? (landing?.child.title ?? 'Sample child review') : samples.find((bot) => bot.slug === slug)!.name,
     status: 'idle', activeRunId: null, latestRunId: null, modelSelection: MODEL, runtimeMode: 'auto',
@@ -298,7 +298,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   let nextAttachment = 0;
   let sequence = 0;
   let settingsDown = false; // fork: connectors, see /fixture/mcp-settings
-  // T3 projections carry user messages beside turn items; Threebot counts them for PR chips.
+  // T3 projections carry user messages beside turn items; Kinbot counts them for PR chips.
   // Remote tasks show up on the local parent the way T3 records them: a subagent with remoteChild.
   const remoteTasks = (threadId: string) => (links ?? []).flatMap((link) => (link.tasks ?? []).filter((task) => task.parentThreadId === threadId).map((task) => ({
     id: `remote-task-${task.threadId}`, threadId, runId: null, status: link.threads.find((t) => t.threadId === task.threadId)?.status === 'completed' ? 'completed' : 'running',
@@ -329,9 +329,9 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const mcpTokens = new Set<string>();
   const mcpOAuth = async (req: http.IncomingMessage, res: http.ServerResponse, route: string) => {
     const text = await readText(req);
-    if (route === '/oauth/mcp/register') return json(res, 201, { client_id: 'fixture-client', client_name: 'Threebot', redirect_uris: JSON.parse(text).redirect_uris, grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none' });
+    if (route === '/oauth/mcp/register') return json(res, 201, { client_id: 'fixture-client', client_name: 'Kinbot', redirect_uris: JSON.parse(text).redirect_uris, grant_types: ['authorization_code'], response_types: ['code'], token_endpoint_auth_method: 'none' });
     const signedIn = req.headers.authorization === 'Bearer fixture-only';
-    if (route === '/oauth/mcp/approval') return json(res, 200, { clientName: 'Threebot', redirectHost: '127.0.0.1', environmentHost: '127.0.0.1', ...(signedIn ? { csrfToken: 'fixture-csrf', oneClickAccess: ['read-only', 'auto'] } : {}) });
+    if (route === '/oauth/mcp/approval') return json(res, 200, { clientName: 'Kinbot', redirectHost: '127.0.0.1', environmentHost: '127.0.0.1', ...(signedIn ? { csrfToken: 'fixture-csrf', oneClickAccess: ['read-only', 'auto'] } : {}) });
     if (route === '/oauth/mcp/decision') {
       const body = JSON.parse(text);
       if (!signedIn || body.decision?.csrfToken !== 'fixture-csrf') return json(res, 400, { _tag: 'AuthMcpApprovalError', message: 'Your session cannot approve this request.' });

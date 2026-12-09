@@ -57,7 +57,7 @@ export function useNeedsItems() {
   return useMemo(() => needsItems(rows, now, dismissed, stuck, missed), [rows, now, dismissed, stuck, missed]);
 }
 
-/** The account menu's "Health" entry, with how many things need a look (the menu itself is Threebot's, in Sidebar.tsx). */
+/** The account menu's "Health" entry, with how many things need a look (the menu itself is Kinbot's, in Sidebar.tsx). */
 export function useHealthMenuItem(): MenuItem {
   const { count } = useHealthIssue();
   return {

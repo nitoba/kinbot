@@ -95,8 +95,8 @@ test("the app icon badge counts only amber needs-you dots", () => {
   assert.deepEqual(calls, [["set", 3], ["clear"]]);
 });
 
-test("dot tokens stay in step with threebot.css and meet contrast on every row background", async () => {
-  const css = await readFile(new URL("../src/threebot.css", import.meta.url), "utf8");
+test("dot tokens stay in step with kinbot.css and meet contrast on every row background", async () => {
+  const css = await readFile(new URL("../src/kinbot.css", import.meta.url), "utf8");
   const declarations = (selector: string) => {
     const start = css.indexOf(`${selector} {`);
     assert.notEqual(start, -1, `${selector} has a token block`);

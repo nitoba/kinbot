@@ -11,7 +11,7 @@ import { buildOnce, domWindow, entryChunk } from './support.mts';
 
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
-const window = domWindow(new Window({ url: 'http://threebot.test' }));
+const window = domWindow(new Window({ url: 'http://kinbot.test' }));
 for (const key of ['window', 'document', 'navigator', 'localStorage', 'HTMLElement', 'Event', 'File', 'getComputedStyle', 'IntersectionObserver', 'requestAnimationFrame', 'cancelAnimationFrame', 'Element', 'Node']) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL('../src/', import.meta.url));
@@ -67,7 +67,7 @@ test('import keeps a selected file after invalid ZIP and previews a retry before
 });
 
 test('export reviews the exact archive before downloading it', async () => {
-  const bytes = zipSync({ 'threebot-export.json': strToU8(JSON.stringify({ report })) });
+  const bytes = zipSync({ 'kinbot-export.json': strToU8(JSON.stringify({ report })) });
   let objectMade = false;
   globalThis.fetch = async () => new Response(bytes, { headers: { 'content-type': 'application/zip' } });
   const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;

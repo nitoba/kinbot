@@ -1,6 +1,6 @@
-// Peer-to-peer Threebot state sync over HTTPS (Tailscale or paired peer URLs).
+// Peer-to-peer Kinbot state sync over HTTPS (Tailscale or paired peer URLs).
 // Replicates portable Bot state (bot.json, AGENTS.md, memory/, library/, last-context.md),
-// .botapp/ shared JSON files, and vault.enc (encrypted ciphertext only!) between Threebot nodes so
+// .botapp/ shared JSON files, and vault.enc (encrypted ciphertext only!) between Kinbot nodes so
 // any online node (e.g. Air M5) can take over seamlessly if the NAS goes down.
 // Conflict rule:
 // - For `.bot/bot.json`: higher `placementEpoch` always wins, then `updatedAt`, then `mtimeMs`.
@@ -172,7 +172,7 @@ export function createNodeSync({
     return eqSecret(header.slice(7).trim(), cfg.clusterToken);
   }
 
-  /** Mint a one-time 10-minute join code to pair another Threebot node into this cluster. */
+  /** Mint a one-time 10-minute join code to pair another Kinbot node into this cluster. */
   async function createJoinCode(): Promise<{ code: string; expiresAt: string; clusterId: string }> {
     const cfg = await loadConfig();
     const raw = randomBytes(9).toString("hex").toUpperCase();
@@ -200,7 +200,7 @@ export function createNodeSync({
     return { clusterId: cfg.clusterId, clusterToken: cfg.clusterToken, vaultKeyBase64, sessionSecret };
   }
 
-  /** Join an existing Threebot node using its one-time join code, bootstrapping Vault + session parity. */
+  /** Join an existing Kinbot node using its one-time join code, bootstrapping Vault + session parity. */
   async function joinPeer({ peerUrl, code, self }: { peerUrl: string; code: string; self: { id: string; label: string; url: string } }) {
     const origin = safeOrigin(peerUrl);
     if (!origin) throw failure("Peer URL must be HTTPS or loopback HTTP.");

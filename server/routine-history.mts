@@ -3,7 +3,7 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import type { ThreebotDb } from './db.mts';
+import type { KinbotDb } from './db.mts';
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from '../shared/routine-pass.mts';
 import { classifyRuns, dispatchedAtOf, duplicateGap, findMissed, HEALTH_DOTS, healthDots, markerOf, MISSED_WINDOW_MS, nextWatch, openMissed, type HealthDot, type RunMeta, type TaskWatch } from '../shared/fork-routine-run-state.mts'; // fork: the five states
@@ -79,7 +79,7 @@ function triggerFromMessage(messageId: string | null | undefined, taskId: string
   return tail.includes(':webhook:') || tail.startsWith('webhook:') ? 'webhook' : tail.endsWith(':manual') ? 'manual' : tail.endsWith(':scheduled') ? 'scheduled' : 'unknown';
 }
 export function createRoutineHistory({ file, now = () => new Date().toISOString(), limit = 200, db, onMissed, onChange }: {
-  file: string; now?: () => string; limit?: number; db?: ThreebotDb;
+  file: string; now?: () => string; limit?: number; db?: KinbotDb;
   /** fork: called once for each slot found missed, after it is saved (a push, a log) */
   onMissed?: (row: RoutineHistoryRow, task: RoutineTask) => void;
   /** fork: called after rows were saved, so a page can read them again */
@@ -246,7 +246,7 @@ export function createRoutineHistory({ file, now = () => new Date().toISOString(
 /** Register behind the gateway's existing authentication boundary. One handler
  * owns both read subscriptions; close() is available to tests/shutdown owners. */
 export function createRoutineHistoryRoutes({ rpc, file, timeoutMs = 15000, db, now, onMissed, onChange, onTasks, watchMs = 15_000 }: {
-  rpc: () => Promise<RoutineRpcClient>; file: string; timeoutMs?: number; db?: ThreebotDb; now?: () => string;
+  rpc: () => Promise<RoutineRpcClient>; file: string; timeoutMs?: number; db?: KinbotDb; now?: () => string;
   /** fork: a slot T3 never ran was found (once per slot, even across restarts): the gateway pushes it */
   onMissed?: (row: RoutineHistoryRow, task: RoutineTask) => void;
   /** fork: the history changed: the gateway tells the open pages */

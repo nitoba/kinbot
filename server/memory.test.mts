@@ -17,7 +17,7 @@ import {
 } from "./memory.mts";
 
 async function fixture() {
-  const root = await mkdtemp(path.join(tmpdir(), "threebot-memory-"));
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-memory-"));
   const botDir = path.join(root, "bot");
   const sharedFile = path.join(root, "shared-memory.md");
   await mkdir(path.join(botDir, "memory"), { recursive: true });

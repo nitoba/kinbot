@@ -1,9 +1,9 @@
-// One-click ways to reach Threebot from a phone, modelled on T3 Code's:
+// One-click ways to reach Kinbot from a phone, modelled on T3 Code's:
 // - Tailscale: `tailscale serve` on a free HTTPS port, in front of a loopback-only listener that
 //   trusts the signed-in Tailscale user. Private to your tailnet.
 // - Cloudflare: a quick tunnel (`cloudflared tunnel --url`), a public https://*.trycloudflare.com
 //   link with no account. Public, so it only starts once the app has a password.
-// - Tailscale Service: the same listener behind a shared `svc:threebot` name. Every machine that
+// - Tailscale Service: the same listener behind a shared `svc:kinbot` name. Every machine that
 //   turns it on hosts one address, and Tailscale sends traffic to a host that is up.
 // Choices persist in access.json and are applied again when the gateway starts.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual, type BinaryLike } from "node:crypto";
@@ -173,7 +173,7 @@ export interface ServeConfig {
   TCP?: Record<string, { HTTPS?: boolean } | null>;
   Foreground?: Record<string, ServeConfig | null>;
   Web?: Record<string, { Handlers?: Record<string, { Proxy?: string } | null> } | null>;
-  /** Routes served for a Tailscale Service, keyed by its name (`svc:threebot`). */
+  /** Routes served for a Tailscale Service, keyed by its name (`svc:kinbot`). */
   Services?: Record<string, Pick<ServeConfig, "TCP" | "Web"> | null>;
 }
 
@@ -218,13 +218,13 @@ export const tailnetUrl = (dnsName: string, port: number) => `https://${dnsName}
 
 // ---------- Tailscale Services ----------
 
-export const DEFAULT_TAILSCALE_SERVICE = "svc:threebot";
+export const DEFAULT_TAILSCALE_SERVICE = "svc:kinbot";
 /** A Service has an address of its own, so its HTTPS port never collides with this machine's Serve routes. */
 const SERVICE_HTTPS_PORT = 443;
-/** `threebot` or `svc:threebot` as Tailscale names it: `svc:` and one DNS label. */
+/** `kinbot` or `svc:kinbot` as Tailscale names it: `svc:` and one DNS label. */
 export function tailscaleServiceName(value: unknown = DEFAULT_TAILSCALE_SERVICE): string {
   const label = String(value ?? "").trim().toLowerCase().replace(/^svc:/, "");
-  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) throw Object.assign(new Error("A Tailscale Service name is letters, digits and dashes, like svc:threebot."), { status: 400 });
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label)) throw Object.assign(new Error("A Tailscale Service name is letters, digits and dashes, like svc:kinbot."), { status: 400 });
   return `svc:${label}`;
 }
 /** The Service's address: its name takes this machine's place in front of the tailnet's MagicDNS suffix. */
@@ -294,7 +294,7 @@ export function createTailscale({ bin: given, exec = run }: { bin?: string | nul
     },
     serve: (httpsPort: number, localUrl: string) => ts(["serve", "--bg", `--https=${httpsPort}`, localUrl]),
     unserve: (httpsPort: number) => ts(["serve", `--https=${httpsPort}`, "--set-path=/", "off"]),
-    /** Advertise this node behind a shared Tailscale Service VIP (e.g. svc:threebot) for seamless failover. */
+    /** Advertise this node behind a shared Tailscale Service VIP (e.g. svc:kinbot) for seamless failover. */
     serveService: (serviceName: string, httpsPort: number, localUrl: string) => {
       const svc = serviceName.startsWith("svc:") ? serviceName : `svc:${serviceName}`;
       return ts(["serve", "--bg", `--service=${svc}`, `--https=${httpsPort}`, localUrl], 20000);
@@ -588,7 +588,7 @@ export function createRemoteAccess({ store, home, localPort, urlFile = null, exp
     });
     tunnel = started;
     await store.update({ tunnel: { enabled: true } });
-    // `threebot tunnel status` reads the link from here.
+    // `kinbot tunnel status` reads the link from here.
     // fork: `.botapp` is the bots' to write, so a link there must be replaced, never written through
     if (urlFile) await replaceFile(urlFile, tunnel.url + "\n");
     log.log?.("cloudflare tunnel up; the link is in Settings → Remote access"); // fork: the log stays free of it

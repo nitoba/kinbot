@@ -1,6 +1,6 @@
 // fork: Connect apps (delivery 8, frame "07 · Modal · Connect apps"). The real dialog mounted in happy-dom with Executor
 // answered by the test: the title and sentence for the bot, the search beside the chips, a card per app that says who it
-// is signed in as and offers Manage, Connect or Reconnect, and the foot with Done. Threebot's tests cover the flows.
+// is signed in as and offers Manage, Connect or Reconnect, and the foot with Done. Kinbot's tests cover the flows.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, afterEach, beforeEach, test } from "node:test";

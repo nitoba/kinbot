@@ -171,7 +171,7 @@ test("the observer that makes overlay ghosts is installed once, in main, and the
 });
 
 test("new rows fade up, a count that changes pops, and neither runs under reduced motion", () => {
-  // `fade-up` is Threebot's keyframe: it is reused, not copied.
+  // `fade-up` is Kinbot's keyframe: it is reused, not copied.
   assert.equal([...motion.matchAll(/@keyframes fade-up/g)].length, 0);
   assert.match(rule(motion, /^\.fade-up$/), /animation: fade-up var\(--motion-in\) ease-out/);
   // Rows arrive from script (lib/fork/enter.ts): a CSS animation would replay each time React moves a row.
@@ -201,7 +201,7 @@ test("new rows fade up, a count that changes pops, and neither runs under reduce
   // fork: every count of the sidebar's navigation (Needs you, All chats, Routines, Work) is one NavRow, keyed on its number.
   assert.match(read("components/fork/NavRow.tsx"), /key=\{badge\.value\}[\s\S]{0,60}"kin-count /);
   const index = readFileSync(fileURLToPath(new URL("../src/index.css", import.meta.url)), "utf8");
-  assert.match(index, /@keyframes fade-up/, "the keyframe being reused is still Threebot's");
+  assert.match(index, /@keyframes fade-up/, "the keyframe being reused is still Kinbot's");
 });
 
 test("the rail's column never takes over the sidebar's height, so the list scrolls and the footer stays at the bottom", () => {

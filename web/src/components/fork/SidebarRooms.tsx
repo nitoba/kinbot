@@ -1,5 +1,5 @@
 // fork: ROOMS in the sidebar (Guide · Sidebar): "# name" with the member faces at the right and an unread dot; on the
-// rail the "#" with its faces under it. Threebot's room rows (a face cluster and the last message) stay for the phone.
+// rail the "#" with its faces under it. Kinbot's room rows (a face cluster and the last message) stay for the phone.
 import { useEffect, useMemo } from "react";
 import { clsx } from "clsx";
 import { loadRooms, openDialog, selectRoom, useApp } from "../../store";

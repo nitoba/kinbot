@@ -14,7 +14,7 @@ import { T3Client } from "./t3rpc.mts";
 import { createVault } from "./vault.mts";
 
 async function home(t: TestContext) {
-  const root = await realpath(await mkdtemp(path.join(tmpdir(), "threebot-machines-")));
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "kinbot-machines-")));
   t.after(() => rm(root, { force: true, recursive: true, maxRetries: 10, retryDelay: 50 }));
   await mkdir(path.join(root, "bots/.botapp/machines"), { recursive: true });
   await writeFile(path.join(root, "bots/.botapp/settings.json"), JSON.stringify({ beta: { projects: true, settleBotThreads: true } }));
@@ -113,7 +113,7 @@ test("a gateway without a local token reads and maintains Bots on their paired T
 test("cluster peers import SQLite snapshots live, debounce local writes and retain them after restart", async (t) => {
   const leftHome = await home(t), rightHome = await home(t);
   const appDir = path.join(leftHome, "bots/.botapp");
-  const db = createDatabase(path.join(appDir, "threebot.db"));
+  const db = createDatabase(path.join(appDir, "kinbot.db"));
   const rooms = createRooms({ db, file: path.join(appDir, "rooms.json") });
   const room = await rooms.create({ name: "Original room", members: [] });
   db.close();
@@ -125,9 +125,9 @@ test("cluster peers import SQLite snapshots live, debounce local writes and reta
     const seedVault = createVault({ file: leftEnv.VAULT_FILE, keyFile: leftEnv.VAULT_KEY_FILE });
     await seedVault.create({ type: "login", website: "https://example.invalid", username: "fixture" });
   }
-  const left = await start(leftHome, { THREEBOT_REMOTE_ONLY: "1" });
+  const left = await start(leftHome, { KINBOT_REMOTE_ONLY: "1" });
   try {
-    let right = await start(rightHome, { THREEBOT_REMOTE_ONLY: "1" });
+    let right = await start(rightHome, { KINBOT_REMOTE_ONLY: "1" });
     try {
     // Prime the recipient's caches before it receives anything.
     assert.deepEqual((await right.request("/api/rooms")).rooms, []);
@@ -164,7 +164,7 @@ test("cluster peers import SQLite snapshots live, debounce local writes and reta
     await left.request("/api/bots", "POST", { name: "Scout", label: "Cluster Bot" });
     await eventually(async () => (await right.request("/api/bots")).bots.some((bot: { label: string }) => bot.label === "Cluster Bot"));
     await right.stop();
-    right = await start(rightHome, { THREEBOT_REMOTE_ONLY: "1" });
+    right = await start(rightHome, { KINBOT_REMOTE_ONLY: "1" });
     assert.deepEqual((await right.request("/api/projects")).items, []);
     assert.equal((await right.request("/api/rooms")).rooms[0].name, "Renamed room");
     } finally { await right.stop(); }

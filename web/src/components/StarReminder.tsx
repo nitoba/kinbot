@@ -35,9 +35,9 @@ export function StarReminder({ large = false }: { large?: boolean }) {
     void saveSettings({ starReminderDismissed: true }).catch(() => { /* This browser remembers it anyway. */ });
   };
   return (
-    <div className={clsx("star-reminder mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-line bg-elevated/60 py-1.5 ps-3 pe-1", large ? "mx-4" : "mx-2")} role="note" aria-label="Star Threebot on GitHub">
-      <p className="min-w-0 flex-1 truncate text-[12.5px] text-muted">Enjoying Threebot?</p>
-      <a href={STAR_URL} target="_blank" rel="noopener noreferrer" onClick={dismiss} aria-label="Star Threebot on GitHub" title="Star Threebot on GitHub"
+    <div className={clsx("star-reminder mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-line bg-elevated/60 py-1.5 ps-3 pe-1", large ? "mx-4" : "mx-2")} role="note" aria-label="Star Kinbot on GitHub">
+      <p className="min-w-0 flex-1 truncate text-[12.5px] text-muted">Enjoying Kinbot?</p>
+      <a href={STAR_URL} target="_blank" rel="noopener noreferrer" onClick={dismiss} aria-label="Star Kinbot on GitHub" title="Star Kinbot on GitHub"
         className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full bg-pill-soft px-2.5 text-[12.5px] font-medium text-fg hover:bg-active">
         <Star size={13} aria-hidden="true" />Star
       </a>

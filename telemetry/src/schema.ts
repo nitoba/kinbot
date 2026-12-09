@@ -9,7 +9,7 @@ export type ModelUsage = { turns: number; inputTokens: number; cachedInputTokens
 export type Ping = {
   schema: typeof SCHEMA;
   installId: string;
-  threebot: string;
+  kinbot: string;
   t3code: string | null;
   node: string;
   os: string;
@@ -39,7 +39,7 @@ export function validatePing(body: unknown): Result {
   if (!record(body)) return fail("body must be an object");
   if (body.schema !== SCHEMA) return fail("unknown schema");
   if (typeof body.installId !== "string" || !UUID.test(body.installId)) return fail("installId must be a random UUID");
-  for (const key of ["threebot", "node"] as const) if (typeof body[key] !== "string" || !VERSION.test(body[key])) return fail(`${key} must be a version`);
+  for (const key of ["kinbot", "node"] as const) if (typeof body[key] !== "string" || !VERSION.test(body[key])) return fail(`${key} must be a version`);
   if (body.t3code !== null && (typeof body.t3code !== "string" || !VERSION.test(body.t3code))) return fail("t3code must be a version or null");
   if (typeof body.os !== "string" || !OS.has(body.os)) return fail("unknown os");
   if (typeof body.arch !== "string" || !ARCH.has(body.arch)) return fail("unknown arch");
@@ -61,7 +61,7 @@ export function validatePing(body: unknown): Result {
     }
   }
   return { ok: true, ping: {
-    schema: SCHEMA, installId: body.installId, threebot: body.threebot as string, t3code: body.t3code as string | null, node: body.node as string,
+    schema: SCHEMA, installId: body.installId, kinbot: body.kinbot as string, t3code: body.t3code as string | null, node: body.node as string,
     os: body.os, arch: body.arch, bots: body.bots as Bucket, routines: body.routines as Bucket | null,
     features: { projects: f.projects, autoUpdate: f.autoUpdate, freshSessionRoutines: f.freshSessionRoutines }, tokens,
   } };

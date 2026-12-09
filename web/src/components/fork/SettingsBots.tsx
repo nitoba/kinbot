@@ -1,4 +1,4 @@
-// fork: the "Bots" group of the Settings page: Permissions and Models (Bots is SettingsBotsPage). The Threebot parts that stand alone
+// fork: the "Bots" group of the Settings page: Permissions and Models (Bots is SettingsBotsPage). The Kinbot parts that stand alone
 // (the access level per bot, the rules, the model picker, the plan usage) are reused as they are.
 import { useState } from "react";
 import {

@@ -1,4 +1,4 @@
--- Dashboard queries. Run with: npx wrangler d1 execute threebot-telemetry --remote --command "<query>"
+-- Dashboard queries. Run with: npx wrangler d1 execute kinbot-telemetry --remote --command "<query>"
 -- (or GET /v1/stats?days=30 with the STATS_TOKEN bearer).
 
 -- Active installs per day
@@ -9,8 +9,8 @@ SELECT
   (SELECT COUNT(DISTINCT install_id) FROM pings WHERE day >= date('now', '-6 days')) AS last_7_days,
   (SELECT COUNT(DISTINCT install_id) FROM pings WHERE day >= date('now', '-29 days')) AS last_30_days;
 
--- Installs by Threebot version (latest day)
-SELECT threebot, COUNT(*) AS installs FROM pings WHERE day = (SELECT MAX(day) FROM pings) GROUP BY threebot ORDER BY installs DESC;
+-- Installs by Kinbot version (latest day)
+SELECT kinbot, COUNT(*) AS installs FROM pings WHERE day = (SELECT MAX(day) FROM pings) GROUP BY kinbot ORDER BY installs DESC;
 
 -- Installs by T3 Code version, OS and arch (last 7 days, each install once)
 SELECT t3code, os, arch, COUNT(DISTINCT install_id) AS installs FROM pings WHERE day >= date('now', '-6 days') GROUP BY t3code, os, arch ORDER BY installs DESC;

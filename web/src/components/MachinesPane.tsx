@@ -1,5 +1,5 @@
 // Settings → Machines: every machine T3 links or Tailscale discovers, zero-code direct pairing
-// via T3's peerLinks.pairClient, where Bots do coding work, and Threebot peer-node sync/failover.
+// via T3's peerLinks.pairClient, where Bots do coding work, and Kinbot peer-node sync/failover.
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { Laptop, RefreshCw, Server, Sparkles } from "lucide-react";
@@ -26,7 +26,7 @@ export function ago(at: string | null) {
 }
 
 export const ROUTE: Record<Machine["route"], string> = {
-  local: "Threebot runs here",
+  local: "Kinbot runs here",
   direct: "Direct: live threads, files, MCP & handoffs",
   linked: "Through T3's link: read and message threads",
   none: "Not linked yet (link in T3 Code or pair directly)",
@@ -112,7 +112,7 @@ function MachineRow({ machine }: { machine: Machine }) {
   const details = [
     machine.local ? "This machine" : machine.status === "online" ? "Seen just now" : `Last seen ${ago(machine.lastSeenAt).toLowerCase()}`,
     machine.t3Version ? `T3 Code ${machine.t3Version}` : "T3 version unknown",
-    machine.threebotVersion ? `Threebot ${machine.threebotVersion}` : machine.local ? null : "No Threebot detected",
+    machine.kinbotVersion ? `Kinbot ${machine.kinbotVersion}` : machine.local ? null : "No Kinbot detected",
     machine.tailscaleHost ? "Tailscale" : null,
     machine.canHandoff ? "Handoff ready" : null,
   ].filter(Boolean).join(" · ");
@@ -143,9 +143,9 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
   const reload = () => void api.clusterStatus().then(setCluster).catch(() => {});
   useEffect(() => { reload(); }, []);
 
-  const candidates = machines.filter((m) => !m.local && m.threebotUrl);
+  const candidates = machines.filter((m) => !m.local && m.kinbotUrl);
   useEffect(() => {
-    if (!peerUrl && candidates[0]?.threebotUrl) setPeerUrl(candidates[0].threebotUrl);
+    if (!peerUrl && candidates[0]?.kinbotUrl) setPeerUrl(candidates[0].kinbotUrl);
   }, [candidates, peerUrl]);
 
   if (!cluster?.enabled) return null;
@@ -161,7 +161,7 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
     try {
       await api.clusterJoin(peerUrl.trim(), codeInput.trim());
       setJoining(false); setCodeInput("");
-      toast("Joined Threebot failover cluster");
+      toast("Joined Kinbot failover cluster");
       reload();
       void refreshBots();
     } catch (e) { toast(e instanceof Error ? e.message : "Couldn't join node"); }
@@ -179,9 +179,9 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
     finally { setBusy(false); }
   };
 
-  return <Group title="Threebot node sync & failover">
+  return <Group title="Kinbot node sync & failover">
     <div className="px-5 py-3.5 text-[12.5px] text-muted">
-      Sync Bot profiles, memory, context snapshots and encrypted Vault across your Threebot nodes so you can continue talking on another machine if one goes offline.
+      Sync Bot profiles, memory, context snapshots and encrypted Vault across your Kinbot nodes so you can continue talking on another machine if one goes offline.
     </div>
     {cluster.peers.map((peer) => (
       <div key={peer.url} className="flex items-center gap-3 border-t border-line px-5 py-3 text-[13px]">
@@ -194,13 +194,13 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
     ))}
     {joinCode && (
       <div className="border-t border-line px-5 py-3 text-[12.5px]">
-        <div className="text-muted">Enter this one-time code on your other Threebot node (valid 10 min):</div>
+        <div className="text-muted">Enter this one-time code on your other Kinbot node (valid 10 min):</div>
         <div className="mt-1.5 select-all font-mono text-[14px] font-medium">{joinCode.code}</div>
       </div>
     )}
     {joining && (
       <form className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3" onSubmit={(e) => { e.preventDefault(); void submitJoin(); }}>
-        <input aria-label="Peer Threebot HTTPS URL" value={peerUrl} onChange={(e) => setPeerUrl(e.target.value)} placeholder="https://truenas.ts.net:8443" className="settings-input min-w-48 flex-1" />
+        <input aria-label="Peer Kinbot HTTPS URL" value={peerUrl} onChange={(e) => setPeerUrl(e.target.value)} placeholder="https://truenas.ts.net:8443" className="settings-input min-w-48 flex-1" />
         <input aria-label="Join code" value={codeInput} onChange={(e) => setCodeInput(e.target.value)} placeholder="TB-XXXXXX-..." className="settings-input w-44 font-mono" />
         <Pill type="submit" disabled={busy || !peerUrl.trim() || !codeInput.trim()}>{busy ? "Joining…" : "Join"}</Pill>
         <Pill variant="ghost" type="button" onClick={() => setJoining(false)}>Cancel</Pill>

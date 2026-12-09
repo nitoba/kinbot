@@ -1,5 +1,5 @@
 ﻿// The gateway as a background service, like T3 Code's: a launchd agent on macOS and a systemd user
-// unit on Linux. It runs `threebot serve` from the `current` runtime link (or a source checkout),
+// unit on Linux. It runs `kinbot serve` from the `current` runtime link (or a source checkout),
 // so an update only swaps the link and restarts the service.
 import { existsSync } from "node:fs";
 import { promises as fs } from "node:fs";
@@ -11,8 +11,8 @@ import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { DEFAULT_RUNTIME, isVanishingDir, isVersionedDir, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 import { loadLaunchAgent } from "./fork-launchd.mts"; // fork
 
-export const LAUNCHD_LABEL = "tools.threebot.gateway";
-export const SYSTEMD_UNIT = "threebot.service";
+export const LAUNCHD_LABEL = "tools.kinbot.gateway";
+export const SYSTEMD_UNIT = "kinbot.service";
 
 const xml = (value: string) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -22,7 +22,7 @@ export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(run
   // fork: on a Mac, Homebrew (Apple Silicon) keeps its programs in /opt/homebrew/bin, which a launchd job's bare PATH lacks.
   const baseDirs = platform === "win32" ? [] : platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] : ["/usr/local/bin", "/usr/bin", "/bin"];
   const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter((dir) => dir && !isVanishingDir(dir) && !isVersionedDir(dir)), ...baseDirs])];
-  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), THREEBOT_HOME: home, THREEBOT_SERVICE: "1" }, log: path.join(home, "logs", "gateway.log") };
+  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), KINBOT_HOME: home, KINBOT_SERVICE: "1" }, log: path.join(home, "logs", "gateway.log") };
 }
 
 export type ServiceSpec = ReturnType<typeof serviceSpec>;
@@ -86,14 +86,14 @@ export const serviceSupported = (platform = process.platform) => platform === "d
 const domain = () => `gui/${userInfo().uid}`;
 
 /** The task name older Windows installs used; `up` removes it so the two never fight over the port. */
-export const WINDOWS_TASK_NAME = "ThreebotGateway";
+export const WINDOWS_TASK_NAME = "KinbotGateway";
 
 /**
  * Windows starts the gateway from the per-user Startup folder, not Task Scheduler: creating a task
  * needs an elevated token on locked-down machines, and a portable app must never ask for that.
  */
 export function windowsRunnerPath(spec: ServiceSpec): string {
-  return path.join(spec.home, "threebot-serve.cmd");
+  return path.join(spec.home, "kinbot-serve.cmd");
 }
 
 export function windowsRunnerScript(spec: ServiceSpec): string {
@@ -112,7 +112,7 @@ export function windowsStartupDir(env: NodeJS.ProcessEnv = process.env): string 
   return path.join(appData, "Microsoft", "Windows", "Start Menu", "Programs", "Startup");
 }
 
-export const windowsStartupShortcut = (spec: ServiceSpec) => path.join(windowsStartupDir(), "Threebot Gateway.lnk");
+export const windowsStartupShortcut = (spec: ServiceSpec) => path.join(windowsStartupDir(), "Kinbot Gateway.lnk");
 
 /** A .lnk pointing at a command, written through WScript.Shell (no extra dependency, no elevation). */
 export async function createWindowsShortcut({ lnk, target, args = "", workdir, icon, description }: { lnk: string; target: string; args?: string; workdir?: string; icon?: string; description?: string }, exec: typeof run = run): Promise<string> {
@@ -129,7 +129,7 @@ export async function createWindowsShortcut({ lnk, target, args = "", workdir, i
     "$s.Save()",
   ];
   await fs.mkdir(path.dirname(lnk), { recursive: true });
-  const script = path.join(path.dirname(lnk), `.threebot-shortcut-${process.pid}.ps1`);
+  const script = path.join(path.dirname(lnk), `.kinbot-shortcut-${process.pid}.ps1`);
   await fs.writeFile(script, lines.join("\r\n") + "\r\n");
   try {
     await exec("powershell", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script]);

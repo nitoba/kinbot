@@ -1,6 +1,6 @@
-// fork: what a Threebot modal becomes on a phone. Most are a bottom sheet that is as tall as its content (docs/design:
+// fork: what a Kinbot modal becomes on a phone. Most are a bottom sheet that is as tall as its content (docs/design:
 // frame "07 · Modal · On mobile (sheet)"). A few are whole pages with their own header, a pinned search or a long
-// list that fills the screen: they keep Threebot's full-height phone layout. The shell tells them apart by the
+// list that fills the screen: they keep Kinbot's full-height phone layout. The shell tells them apart by the
 // class the caller gave the panel, so no caller has to change.
 
 /** The panel classes of modals that fill the phone screen. */

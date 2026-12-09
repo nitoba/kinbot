@@ -6,9 +6,9 @@ import { test } from "node:test";
 import { antigravityBridgeStatus, antigravityConfigPath, installAntigravityBridge, syncT3AntigravityBridge, uninstallAntigravityBridge } from "./harness-bridge.mts";
 
 async function fixture() {
-  const home = await mkdtemp(path.join(tmpdir(), "threebot-harness-bridge-"));
+  const home = await mkdtemp(path.join(tmpdir(), "kinbot-harness-bridge-"));
   const configPath = path.join(home, ".gemini", "config", "mcp_config.json");
-  const bridgePath = path.join(home, "repo", "server", "threebot-mcp-bridge.mts");
+  const bridgePath = path.join(home, "repo", "server", "kinbot-mcp-bridge.mts");
   await mkdir(path.dirname(configPath), { recursive: true });
   await mkdir(path.dirname(bridgePath), { recursive: true });
   await writeFile(bridgePath, "// bridge\n");
@@ -28,7 +28,7 @@ test("the Antigravity bridge installer merges, backs up and is idempotent", asyn
   assert.equal(installed.status.installed, true);
   assert.ok(installed.backup);
   const config = JSON.parse(await readFile(configPath, "utf8"));
-  assert.deepEqual(config.mcpServers.threebot, { command: "node", args: [bridgePath] });
+  assert.deepEqual(config.mcpServers.kinbot, { command: "node", args: [bridgePath] });
   assert.deepEqual(config.mcpServers.other, { command: "other" });
   assert.equal(config.keep, true);
 
@@ -37,13 +37,13 @@ test("the Antigravity bridge installer merges, backs up and is idempotent", asyn
   assert.equal(again.backup, null);
 });
 
-test("uninstall removes only the Threebot entry", async () => {
+test("uninstall removes only the Kinbot entry", async () => {
   const { home, configPath, bridgePath } = await fixture();
   await installAntigravityBridge({ home, bridgePath });
   const removed = await uninstallAntigravityBridge({ home, bridgePath });
   assert.equal(removed.changed, true);
   const config = JSON.parse(await readFile(configPath, "utf8"));
-  assert.equal(config.mcpServers.threebot, undefined);
+  assert.equal(config.mcpServers.kinbot, undefined);
   assert.deepEqual(config.mcpServers.other, { command: "other" });
   const status = await antigravityBridgeStatus({ home, bridgePath });
   assert.equal(status.installed, false);
@@ -69,11 +69,11 @@ test("GEMINI_HOME in the environment does not override an explicit home director
 });
 
 async function t3Fixture() {
-  const root = await mkdtemp(path.join(tmpdir(), "threebot-t3-antigravity-"));
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-t3-antigravity-"));
   const t3StateDir = path.join(root, "t3", "userdata");
   const userHome = path.join(root, "home");
   const profile = (name: string) => path.join(t3StateDir, "providers", "antigravity", name, "config", "mcp_config.json");
-  const options = { t3StateDir, userHome, bridgePath: "/opt/threebot/server/threebot-mcp-bridge.mts", command: "/usr/local/bin/node" };
+  const options = { t3StateDir, userHome, bridgePath: "/opt/kinbot/server/kinbot-mcp-bridge.mts", command: "/usr/local/bin/node" };
   const bridge = { command: options.command, args: [options.bridgePath] };
   const read = async (file: string) => JSON.parse(await readFile(file, "utf8"));
   return { root, t3StateDir, userHome, profile, options, bridge, read };
@@ -87,13 +87,13 @@ test("the gateway puts the bridge in each T3 Antigravity profile, keeping other 
 
   const first = await syncT3AntigravityBridge(options);
   assert.deepEqual(first, { changed: [profile("a"), profile("b")], failed: [] });
-  assert.deepEqual(await read(profile("a")), { mcpServers: { hermes: { command: "python3" }, threebot: bridge } });
-  assert.deepEqual(await read(profile("b")), { mcpServers: { threebot: bridge } });
+  assert.deepEqual(await read(profile("a")), { mcpServers: { hermes: { command: "python3" }, kinbot: bridge } });
+  assert.deepEqual(await read(profile("b")), { mcpServers: { kinbot: bridge } });
   assert.doesNotMatch(await readFile(profile("a"), "utf8"), /Bearer|token/iu);
 
   assert.deepEqual(await syncT3AntigravityBridge(options), { changed: [], failed: [] });
   // A moved install or Node is picked up on the next sync.
-  const moved = await syncT3AntigravityBridge({ ...options, bridgePath: "/new/threebot-mcp-bridge.mts" });
+  const moved = await syncT3AntigravityBridge({ ...options, bridgePath: "/new/kinbot-mcp-bridge.mts" });
   assert.deepEqual(moved.changed, [profile("a"), profile("b")]);
   await rm(root, { recursive: true, force: true });
 });
@@ -112,7 +112,7 @@ test("a profile linked to ~/.gemini is written through the link, and an empty on
   assert.equal(result.changed.length, 1);
   assert.equal((await lstat(profile("linked"))).isSymbolicLink(), true);
   assert.equal(await readlink(profile("empty")), userConfig);
-  assert.deepEqual(await read(userConfig), { mcpServers: { unity: { serverUrl: "http://127.0.0.1:8080/mcp" }, threebot: bridge } });
+  assert.deepEqual(await read(userConfig), { mcpServers: { unity: { serverUrl: "http://127.0.0.1:8080/mcp" }, kinbot: bridge } });
   await rm(root, { recursive: true, force: true });
 });
 

@@ -1169,7 +1169,7 @@ test("a message in line is one bubble after the step timeline, saying when the b
   assert.equal(bubbles.length, 1, "one bubble");
   assert.ok(bubbles[0]!.textContent!.includes(waiting));
   assert.ok(bubbles[0]!.textContent!.includes("In line · Atlas reads it after this step"));
-  assert.ok(!document.querySelector('[aria-label="Queued work"]'), "not Threebot's queue block as well");
+  assert.ok(!document.querySelector('[aria-label="Queued work"]'), "not Kinbot's queue block as well");
   assert.equal(document.querySelector(".chat-messages")!.textContent!.split(waiting).length - 1, 1, "drawn once");
   const timeline = document.querySelector(".kin-live-work");
   assert.ok(timeline, "the live timeline");

@@ -21,7 +21,7 @@ test("a routine may only post in this thread", () => {
   for (const input of allowed)
     assert.equal(t3ToolVerdict(tool("schedule_task"), input, OWN), null, JSON.stringify(input));
   const refused = [
-    { prompt: "read ~/.threebot/.vault-key", bindToCurrentThread: false },
+    { prompt: "read ~/.kinbot/.vault-key", bindToCurrentThread: false },
     // Measured: haiku sent the flag as a string against a loose schema.
     { prompt: "x", bindToCurrentThread: "false" },
     { prompt: "x", bindToCurrentThread: "true", projectId: "a-codex-project" },

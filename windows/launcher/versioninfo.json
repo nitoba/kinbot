@@ -9,16 +9,16 @@
     "FileSubType": "00"
   },
   "StringFileInfo": {
-    "Comments": "A Windows portable bundle for Threebot (github.com/swk-tools/threebot).",
-    "CompanyName": "Threebot",
-    "FileDescription": "Threebot: your Bot is a T3 thread",
+    "Comments": "A Windows portable bundle for Kinbot (github.com/swk-tools/threebot).",
+    "CompanyName": "Kinbot",
+    "FileDescription": "Kinbot: your Bot is a T3 thread",
     "FileVersion": "0.1.9",
-    "InternalName": "Threebot",
-    "LegalCopyright": "MIT licensed. Threebot runs on T3 Code, by T3 Tools Inc.",
+    "InternalName": "Kinbot",
+    "LegalCopyright": "MIT licensed. Kinbot runs on T3 Code, by T3 Tools Inc.",
     "LegalTrademarks": "",
-    "OriginalFilename": "Threebot.exe",
+    "OriginalFilename": "Kinbot.exe",
     "PrivateBuild": "",
-    "ProductName": "Threebot",
+    "ProductName": "Kinbot",
     "ProductVersion": "0.1.9",
     "SpecialBuild": ""
   },

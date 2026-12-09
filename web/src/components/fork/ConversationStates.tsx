@@ -183,7 +183,7 @@ export function OutboxBubbles({ threadId }: { threadId: string }) {
 /**
  * Frame "Working": a message sent while the bot works waits in line after the current step, as your own bubble with
  * "In line · Atlas reads it after this step" under it. T3 keeps it as a queued run and its message, not a turn item,
- * so it is drawn from the runtime queue (Threebot's "1 queued message" block is left out of a bot's chat for it).
+ * so it is drawn from the runtime queue (Kinbot's "1 queued message" block is left out of a bot's chat for it).
  */
 export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string }) {
   const queue = queuedWork(useRuntimeWork(threadId));

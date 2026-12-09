@@ -8,8 +8,8 @@ import { currentRuntime } from "./fork-runtime.mts";
 import { updaterCommand } from "./fork-updater.mts";
 import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
-const cli = "/home/me/.threebot/runtime/current/server/cli.mjs";
-const env = { PATH: "/usr/bin:/bin", HOME: "/home/me", THREEBOT_HOME: "/home/me/.threebot", OTHER: "no" };
+const cli = "/home/me/.kinbot/runtime/current/server/cli.mjs";
+const env = { PATH: "/usr/bin:/bin", HOME: "/home/me", KINBOT_HOME: "/home/me/.kinbot", OTHER: "no" };
 
 test("on Node the updater is started exactly as it always was", () => {
   const node = { cli, env, execPath: "/usr/bin/node", runtime: "node" } as const;
@@ -20,7 +20,7 @@ test("on Node the updater is started exactly as it always was", () => {
     "--quiet",
     "--setenv=PATH=/usr/bin:/bin",
     "--setenv=HOME=/home/me",
-    "--setenv=THREEBOT_HOME=/home/me/.threebot",
+    "--setenv=KINBOT_HOME=/home/me/.kinbot",
     "/usr/bin/node",
     cli,
     "update",

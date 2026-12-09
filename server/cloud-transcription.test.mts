@@ -9,7 +9,7 @@ import { createCloudTranscription, extractText, languageHints, liveSessionConfig
 type Call = { url: string; init: RequestInit };
 
 async function setup(reply: (call: Call) => Response) {
-  const dir = await mkdtemp(path.join(tmpdir(), "threebot-transcription-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "kinbot-transcription-"));
   const calls: Call[] = [];
   const service = createCloudTranscription({
     file: path.join(dir, "transcription.json"),

@@ -99,7 +99,7 @@ const openSeen = (id: string) => noteSeen(id, get().roomSeen[id]);
 
 export function markRoomSeen(id: string) {
   const roomSeen = { ...get().roomSeen, [id]: new Date().toISOString() };
-  try { localStorage.setItem("threebot.rooms.seen", JSON.stringify(roomSeen)); } catch { /* private mode */ }
+  try { localStorage.setItem("kinbot.rooms.seen", JSON.stringify(roomSeen)); } catch { /* private mode */ }
   set({ roomSeen });
 }
 
@@ -256,7 +256,7 @@ export async function removeRoom(id: string) {
   try {
     const roomSeen = { ...get().roomSeen };
     delete roomSeen[id];
-    localStorage.setItem("threebot.rooms.seen", JSON.stringify(roomSeen));
+    localStorage.setItem("kinbot.rooms.seen", JSON.stringify(roomSeen));
     set({ roomSeen });
   } catch { /* private mode */ }
   const leaving = get().selectedRoom === id;

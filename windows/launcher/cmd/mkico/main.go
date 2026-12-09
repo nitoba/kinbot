@@ -1,4 +1,4 @@
-// mkico turns Threebot's PNG icon into the .ico Windows wants for the exe and its shortcuts.
+// mkico turns Kinbot's PNG icon into the .ico Windows wants for the exe and its shortcuts.
 // Standard library only: decode, box-filter down to each size, and store the results as PNG
 // entries, which Windows Vista and later read directly.
 package main
@@ -19,7 +19,7 @@ func main() {
 	out := flag.String("out", "", "destination .ico")
 	flag.Parse()
 	if *in == "" || *out == "" {
-		fmt.Fprintln(os.Stderr, "usage: mkico -in icon-512.png -out threebot.ico")
+		fmt.Fprintln(os.Stderr, "usage: mkico -in icon-512.png -out kinbot.ico")
 		os.Exit(2)
 	}
 	data, err := os.ReadFile(*in)

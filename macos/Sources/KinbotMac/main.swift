@@ -7,11 +7,11 @@ func unbracketed(_ host: String) -> String {
     host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
 }
 
-/// The gateway address from THREEBOT_HOME/.env (default ~/.threebot), the file `threebot up` writes.
+/// The gateway address from KINBOT_HOME/.env (default ~/.kinbot), the file `kinbot up` writes.
 func gatewayURL() -> URL {
     let environment = ProcessInfo.processInfo.environment
-    let home = environment["THREEBOT_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
-        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".threebot")
+    let home = environment["KINBOT_HOME"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+        ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".kinbot")
     var settings: [String: String] = [:]
     let text = (try? String(contentsOf: home.appendingPathComponent(".env"), encoding: .utf8)) ?? ""
     for line in text.split(whereSeparator: \.isNewline) {
@@ -41,7 +41,7 @@ func gatewayURL() -> URL {
 /// showNotification are replaced; nothing else reaches native code.
 private let notificationScript = """
 (() => {
-  const bridge = window.webkit.messageHandlers.threebotNotifications;
+  const bridge = window.webkit.messageHandlers.kinbotNotifications;
   let permission = "__PERMISSION__";
   const shown = new Map();
   const page = Date.now().toString(36);
@@ -86,7 +86,7 @@ private let notificationScript = """
       return [...shown.values()].filter((notification) => !filter.tag || notification.tag === filter.tag);
     };
   }
-  window.__threebotNotifications = {
+  window.__kinbotNotifications = {
     // false: the app opens the notification's URL itself, as the service worker would.
     clicked(id) {
       const notification = shown.get(id);
@@ -132,7 +132,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             backing: .buffered,
             defer: false
         )
-        window.title = "Threebot"
+        window.title = "Kinbot"
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.titlebarSeparatorStyle = .none
@@ -140,10 +140,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.collectionBehavior = [.fullScreenPrimary]
         window.isReleasedWhenClosed = false
         window.contentView = webView
-        if !window.setFrameUsingName("ThreebotMainWindow") {
+        if !window.setFrameUsingName("KinbotMainWindow") {
             window.center()
         }
-        window.setFrameAutosaveName("ThreebotMainWindow")
+        window.setFrameAutosaveName("KinbotMainWindow")
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         // UserNotifications needs an app bundle; a bare `swift run` binary loads without it.
@@ -152,7 +152,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             return
         }
         UNUserNotificationCenter.current().delegate = self
-        webView.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "threebotNotifications")
+        webView.configuration.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "kinbotNotifications")
         Task {
             await refreshNotificationPermission()
             webView.load(URLRequest(url: gateway))
@@ -164,7 +164,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         // The page checks for a new version when it becomes visible, but an app window that stays
         // open behind other apps never does, so it would keep running an old build indefinitely.
         webView.evaluateJavaScript("navigator.serviceWorker?.getRegistration().then((r) => r?.update()).catch(() => {}); 0")
-        // The user may have changed Threebot's notifications in System Settings.
+        // The user may have changed Kinbot's notifications in System Settings.
         guard Bundle.main.bundleIdentifier != nil else { return }
         Task { await refreshNotificationPermission() }
     }
@@ -186,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             let source = notificationScript.replacingOccurrences(of: "__PERMISSION__", with: permission)
             controller.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
-        webView.evaluateJavaScript("window.__threebotNotifications?.setPermission(\"\(permission)\")")
+        webView.evaluateJavaScript("window.__kinbotNotifications?.setPermission(\"\(permission)\")")
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
@@ -218,7 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             content.sound = .default
             content.userInfo = ["id": id, "url": body["url"] as? String ?? ""]
             let tag = body["tag"] as? String ?? ""
-            let identifier = tag.isEmpty ? "threebot-\(id)" : "threebot-tag-\(tag)"
+            let identifier = tag.isEmpty ? "kinbot-\(id)" : "kinbot-tag-\(tag)"
             notificationRequests = notificationRequests.filter { $0.value != identifier }
             notificationRequests[id] = identifier
             center.add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
@@ -250,7 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         NSApp.activate(ignoringOtherApps: true)
         window.deminiaturize(nil)
         window.makeKeyAndOrderFront(nil)
-        webView.callAsyncJavaScript("return window.__threebotNotifications?.clicked(id) ?? false", arguments: ["id": id], in: nil, in: .page) { [weak self] result in
+        webView.callAsyncJavaScript("return window.__kinbotNotifications?.clicked(id) ?? false", arguments: ["id": id], in: nil, in: .page) { [weak self] result in
             guard let self else { return }
             if case .success(let handled) = result, handled as? Bool == true { return }
             guard !path.isEmpty, let target = URL(string: path, relativeTo: self.gateway)?.absoluteURL,
@@ -269,14 +269,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let menu = NSMenu()
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Threebot", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About Kinbot", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide Threebot", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide Kinbot", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Threebot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Kinbot", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         menu.addItem(appItem)
 
@@ -395,7 +395,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
 
     func webViewDidClose(_ view: WKWebView) { disposePopup(view) }
 
-    // Voice input and voice chat need the microphone; only the Threebot page gets it, and never the camera.
+    // Voice input and voice chat need the microphone; only the Kinbot page gets it, and never the camera.
     func webView(_ view: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo,
                  type: WKMediaCaptureType, decisionHandler: @escaping (WKPermissionDecision) -> Void) {
         let port = origin.port == 0 ? (origin.protocol == "https" ? 443 : 80) : origin.port
@@ -417,7 +417,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             backing: .buffered,
             defer: false
         )
-        document.title = request.url?.lastPathComponent ?? "Threebot"
+        document.title = request.url?.lastPathComponent ?? "Kinbot"
         document.isReleasedWhenClosed = false
         document.contentView = view
         document.delegate = self
@@ -464,8 +464,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
               !(failure.domain == "WebKitErrorDomain" && failure.code == 102), !showingLoadError else { return }
         showingLoadError = true
         let alert = NSAlert()
-        alert.messageText = "Threebot could not load"
-        alert.informativeText = "The local Threebot service must be running at \(gateway.absoluteString)."
+        alert.messageText = "Kinbot could not load"
+        alert.informativeText = "The local Kinbot service must be running at \(gateway.absoluteString)."
         alert.addButton(withTitle: "Retry")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: window) { [weak self] result in
@@ -534,7 +534,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             // the complete download can replace it after the user's Save choice.
             // The file is staged in a private (0700) folder on the same volume, so
             // nobody else can read it while it downloads or if saving fails.
-            let staging = chosen.deletingLastPathComponent().appendingPathComponent(".threebot-download-\(UUID().uuidString)")
+            let staging = chosen.deletingLastPathComponent().appendingPathComponent(".kinbot-download-\(UUID().uuidString)")
             do {
                 try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             } catch {

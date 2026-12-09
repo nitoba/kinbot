@@ -1,5 +1,5 @@
 // fork: overlays fade out instead of vanishing (DESIGN.md "Interface viva": leaving is about two thirds as long as arriving).
-// Threebot's dialogs, menus and popovers are conditional JSX: the parent drops them and React removes the node at once.
+// Kinbot's dialogs, menus and popovers are conditional JSX: the parent drops them and React removes the node at once.
 // Instead of teaching each one to unmount late, this one observer catches an overlay that React just removed and puts
 // the same, already-rendered node back at the start of <body> as a ghost: inert, unclickable, fading out, then gone.
 // Overlays are `position: fixed`, so the ghost stays exactly where it was. Nothing else changes: React has let go of

@@ -42,7 +42,7 @@ export type CachedRoom = { v: 1; id: string; savedAt: number; room: RoomView };
 
 // One store per app mount: two gateways served from one origin under different paths keep apart.
 const BASE = (import.meta as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? "/";
-const DB_NAME = BASE === "/" ? "threebot.view" : `threebot.view:${BASE}`;
+const DB_NAME = BASE === "/" ? "kinbot.view" : `kinbot.view:${BASE}`;
 const DB_VERSION = 1;
 const STORE = "views";
 const INDEX = "index";

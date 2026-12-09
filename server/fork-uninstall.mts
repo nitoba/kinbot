@@ -1,6 +1,6 @@
 // `kinbot uninstall`: takes Kinbot off the machine and keeps the user's data. It stops and removes the background
-// service, the `kinbot` and `threebot` launchers the installer wrote and the installed versions (THREEBOT_HOME/runtime).
-// Bots, settings, the vault and the T3 token stay in THREEBOT_HOME, and only `--purge` (after asking) deletes them.
+// service, the `kinbot` and `kinbot` launchers the installer wrote and the installed versions (KINBOT_HOME/runtime).
+// Bots, settings, the vault and the T3 token stay in KINBOT_HOME, and only `--purge` (after asking) deletes them.
 // T3 Code and Bun are left alone: other programs may use them.
 import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
@@ -9,7 +9,7 @@ import path from "node:path";
 
 /** The line install.sh writes into each launcher, so a `kinbot` somebody else wrote is never removed. */
 export const LAUNCHER_MARK = "Written by the Kinbot installer";
-export const LAUNCHERS = ["kinbot", "threebot"] as const;
+export const LAUNCHERS = ["kinbot", "kinbot"] as const;
 
 /** What the purge question shows, and what it takes for a yes: the question is in Portuguese, so s/sim count (y/yes too). */
 export const CONFIRM_HINT_PT = "s/N";
@@ -40,7 +40,7 @@ export type UninstallOptions = {
   userHome?: string;
 };
 
-/** THREEBOT_HOME must be a folder of its own: never `/`, the user's home or a relative path. */
+/** KINBOT_HOME must be a folder of its own: never `/`, the user's home or a relative path. */
 export function assertPurgeable(home: string, userHome = homedir()) {
   const resolved = path.resolve(home);
   if (

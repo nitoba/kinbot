@@ -1,6 +1,6 @@
-# Threebot roadmap
+# Kinbot roadmap
 
-Threebot turns T3 Code threads into personal Bots that live on your own machines and run on your own subscriptions. This page says where it's heading, so you can pick work that fits. It's a direction, not a promise of dates. It's updated about once a month.
+Kinbot turns T3 Code threads into personal Bots that live on your own machines and run on your own subscriptions. This page says where it's heading, so you can pick work that fits. It's a direction, not a promise of dates. It's updated about once a month.
 
 ## Principles
 
@@ -17,7 +17,7 @@ Threebot turns T3 Code threads into personal Bots that live on your own machines
 
 ## Next
 
-- **Multi-machine, phase 2:** a Bot can live on any of your machines, not only the one running Threebot, and one Threebot spans all of them instead of a separate install per machine.
+- **Multi-machine, phase 2:** a Bot can live on any of your machines, not only the one running Kinbot, and one Kinbot spans all of them instead of a separate install per machine.
 - **Make a Bot from a project on another machine:** the remote half of "make a Bot from an existing project".
 - **Translations, starting with Spanish** ([#137](https://github.com/swk-tools/threebot/issues/137)).
 - **Docs site and project home** ([#128](https://github.com/swk-tools/threebot/issues/128)): a proper docs site for install, self-hosting, Bots, routines and the Vault.
@@ -29,7 +29,7 @@ Threebot turns T3 Code threads into personal Bots that live on your own machines
 
 ## Not planned
 
-- **A hosted cloud version.** Threebot runs where your T3 Code runs.
+- **A hosted cloud version.** Kinbot runs where your T3 Code runs.
 - **Features that duplicate T3 Code itself.** Those belong upstream in [pingdotgg/t3code](https://github.com/pingdotgg/t3code).
 
 ## Help wanted

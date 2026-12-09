@@ -38,7 +38,7 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
       if (!response.ok) { await responseJson(response); return; }
       const blob = await response.blob();
       const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
-      const manifest = JSON.parse(strFromU8(entries["threebot-export.json"]));
+      const manifest = JSON.parse(strFromU8(entries["kinbot-export.json"]));
       setReport(manifest.report as Report); setArchive(blob);
     }
     catch (e) { setError(e instanceof Error ? e.message : "Could not inspect this Bot."); }

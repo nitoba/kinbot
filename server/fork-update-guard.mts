@@ -6,7 +6,7 @@
 // that fails after the switch lets go of its run so the next one finishes it at once.
 //
 // The world (network, files, service manager, the gateway's answer) comes in through `GuardDeps`, so a test can run
-// the real steps against a temp THREEBOT_HOME with a stub for the service and the gateway.
+// the real steps against a temp KINBOT_HOME with a stub for the service and the gateway.
 import type { Release } from "./release.mts";
 import { checkT3, type T3Range } from "./fork-t3-compat.mts";
 import type { Readiness } from "./fork-readiness.mts";

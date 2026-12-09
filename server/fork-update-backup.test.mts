@@ -34,7 +34,7 @@ const rows = (file: string) => {
 };
 function setup() {
   const home = mkdtempSync(path.join(tmpdir(), "tb-backup-"));
-  const dbFile = path.join(home, "bots", ".botapp", "threebot.db");
+  const dbFile = path.join(home, "bots", ".botapp", "kinbot.db");
   mkdirSync(path.dirname(dbFile), { recursive: true });
   const db = new DatabaseSync(dbFile);
   db.exec("PRAGMA journal_mode = WAL; CREATE TABLE t (n INTEGER); INSERT INTO t VALUES (1), (2);");
@@ -128,7 +128,7 @@ test("a .partial file left by a crash is never a backup, is never pruned as one,
   db.close();
   const dir = backupsDir(home);
   mkdirSync(dir, { recursive: true });
-  const leftover = path.join(dir, "threebot-1.0.0-2030-01-01T00-00-00-000Z.db.partial");
+  const leftover = path.join(dir, "kinbot-1.0.0-2030-01-01T00-00-00-000Z.db.partial");
   writeFileSync(leftover, "half");
   assert.equal(latestBackup(home), null, "newer than every real one, and still not a backup");
   const first = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, 0)) })!;
@@ -152,10 +152,10 @@ test("only a file a backup would be named is a backup: a planted name or a link 
   db.close();
   const real = backupDatabase({ home, dbFile, from: "1.0.0", now: () => new Date(Date.UTC(2026, 11, 1, 10, 0)) })!;
   const dir = backupsDir(home);
-  writeFileSync(path.join(dir, "threebot-zzz.db"), "not a database");
+  writeFileSync(path.join(dir, "kinbot-zzz.db"), "not a database");
   const outside = path.join(home, "elsewhere.db");
   writeFileSync(outside, "not a database");
-  symlinkSync(outside, path.join(dir, "threebot-1.0.0-2030-01-01T00-00-00-000Z.db"));
+  symlinkSync(outside, path.join(dir, "kinbot-1.0.0-2030-01-01T00-00-00-000Z.db"));
   assert.equal(latestBackup(home), real);
 });
 
@@ -230,7 +230,7 @@ test("a link swapped in after the check is caught by the connection that copies:
   const { home, dbFile, db } = setup();
   db.close();
   const real = path.join(path.dirname(dbFile), "other.db");
-  symlinkSync(victimDatabase(home), real); // what `threebot.db` becomes between the check and the open
+  symlinkSync(victimDatabase(home), real); // what `kinbot.db` becomes between the check and the open
   const target = path.join(home, "copy.db");
   assert.throws(() => vacuumInto(real, target), /isn't the database/);
   assert.equal(existsSync(target), false, "and nothing was written");
@@ -238,7 +238,7 @@ test("a link swapped in after the check is caught by the connection that copies:
   assert.deepEqual(rows(target), [1, 2]);
   const viaLink = path.join(home, "folder-link");
   symlinkSync(path.dirname(dbFile), viaLink);
-  vacuumInto(path.join(viaLink, "threebot.db"), path.join(home, "copy2.db"));
+  vacuumInto(path.join(viaLink, "kinbot.db"), path.join(home, "copy2.db"));
   assert.deepEqual(rows(path.join(home, "copy2.db")), [1, 2]);
 });
 
@@ -272,7 +272,7 @@ test("a restore moves a link at the database aside without following it, and ref
   assert.equal(existsSync(`${dbFile}-wal`), false);
   assert.equal(lstatSync(`${aside}-wal`).isSymbolicLink(), true);
   assert.deepEqual(rows(dbFile), [1, 2]);
-  const linked = path.join(path.dirname(backup), "threebot-1.0.0-2030-01-01T00-00-00-000Z.db");
+  const linked = path.join(path.dirname(backup), "kinbot-1.0.0-2030-01-01T00-00-00-000Z.db");
   symlinkSync(backup, linked);
   assert.throws(() => restoreDatabase({ backup: linked, dbFile }), /is a link/);
 });

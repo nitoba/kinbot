@@ -127,7 +127,7 @@ const ANCHOR = "/etc/pki/ca-trust/source/anchors/kinbot-portless-ca.crt";
 function world(platform: NodeJS.Platform, options: Options = {}) {
   const root = temp();
   const home = path.join(root, "home");
-  const kinbotHome = path.join(home, ".threebot");
+  const kinbotHome = path.join(home, ".kinbot");
   const stateDir = path.join(home, ".portless");
   mkdirSync(kinbotHome, { recursive: true });
   const s = {
@@ -240,7 +240,7 @@ function world(platform: NodeJS.Platform, options: Options = {}) {
     },
     exit: (code) => void interrupt.exits.push(code),
     log: (line) => void interrupt.said.push(line),
-    cli: "/home/u/.threebot/runtime/current/server/cli.mjs",
+    cli: "/home/u/.kinbot/runtime/current/server/cli.mjs",
     stateDir,
     exec: execFake,
     elevate,
@@ -443,7 +443,7 @@ test("with no proxy, Linux asks the password once and does the setting, the trus
   );
   assert.match(
     unit,
-    /^ExecStartPre=\S+\/bun\/bun --no-env-file --config=\/dev\/null \/home\/u\/\.threebot\/runtime\/current\/server\/cli\.mjs address verify-copy$/m,
+    /^ExecStartPre=\S+\/bun\/bun --no-env-file --config=\/dev\/null \/home\/u\/\.kinbot\/runtime\/current\/server\/cli\.mjs address verify-copy$/m,
   );
   assert.ok(!unit.includes("/home/u/.bun/bin/bun"), "never the person's own bun");
   assert.match(lines(result), /administrator password is asked once/);
@@ -687,8 +687,8 @@ const UNIT = {
   manifest: "/home/u/.local/share/kinbot/bun.sha256",
   entry: "/home/u/.local/share/kinbot/portless/0.19.0/dist/cli.js",
   home: "/home/u",
-  cli: "/home/u/.threebot/runtime/current/server/cli.mjs",
-  kinbotHome: "/home/u/.threebot",
+  cli: "/home/u/.kinbot/runtime/current/server/cli.mjs",
+  kinbotHome: "/home/u/.kinbot",
 };
 
 test("the Linux unit is a user unit: no User=, no root, the person's own state folder, run from / with no bunfig, and a copy of Bun checked first", () => {
@@ -696,12 +696,12 @@ test("the Linux unit is a user unit: no User=, no root, the person's own state f
   assert.match(text, /WantedBy=default\.target/);
   assert.match(text, /^WorkingDirectory=\/$/m, "Bun reads bunfig.toml from where it runs: never $HOME");
   assert.match(text, /Environment=PORTLESS_STATE_DIR=\/home\/u\/\.portless/);
-  assert.match(text, /Environment=THREEBOT_HOME=\/home\/u\/\.threebot/);
+  assert.match(text, /Environment=KINBOT_HOME=\/home\/u\/\.kinbot/);
   assert.doesNotMatch(text, /^User=|multi-user|\/usr\/bin\/env node/m);
   const execLines = text.split("\n").filter((line) => /^Exec(Start|StartPre)=/.test(line));
   assert.deepEqual(execLines, [
     "ExecStartPre=/usr/bin/sha256sum --check --quiet /home/u/.local/share/kinbot/bun.sha256",
-    "ExecStartPre=/home/u/.local/share/kinbot/bun/bun --no-env-file --config=/dev/null /home/u/.threebot/runtime/current/server/cli.mjs address verify-copy",
+    "ExecStartPre=/home/u/.local/share/kinbot/bun/bun --no-env-file --config=/dev/null /home/u/.kinbot/runtime/current/server/cli.mjs address verify-copy",
     "ExecStart=/home/u/.local/share/kinbot/bun/bun --no-env-file --config=/dev/null /home/u/.local/share/kinbot/portless/0.19.0/dist/cli.js proxy start --foreground --https -p 443 --skip-trust",
   ]);
   assert.ok(
@@ -756,7 +756,7 @@ test(
         entry: path.join(root, "cli.js"),
         home: root,
         cli: path.join(root, "cli.mjs"),
-        kinbotHome: path.join(root, ".threebot"),
+        kinbotHome: path.join(root, ".kinbot"),
       }),
     );
     const out = (() => {
@@ -882,7 +882,7 @@ test("removal with no password given keeps what needs it, and says to run it aga
 });
 
 test("removal only touches routes whose name is Kinbot's and whose port is one of this install's gateways", async () => {
-  const kinbotHome = path.join(temp(), ".threebot");
+  const kinbotHome = path.join(temp(), ".kinbot");
   const home = path.dirname(kinbotHome);
   // A record somebody edited: a foreign name, a path-like name, and a route for a port that isn't a gateway of this install.
   mkdirSync(path.dirname(recordFile(kinbotHome, home)), { recursive: true });
@@ -953,12 +953,12 @@ test("removal with nothing recorded does nothing", async () => {
 // ---------- where the record is, and what is believed from it ----------
 
 test("the record lives in the keys' folder bots can't reach, and the address is never read from it", () => {
-  const kinbotHome = path.join(temp(), ".threebot");
+  const kinbotHome = path.join(temp(), ".kinbot");
   const home = path.dirname(kinbotHome);
   mkdirSync(kinbotHome, { recursive: true });
   const file = recordFile(kinbotHome, home);
   assert.ok(file.startsWith(path.join(home, ".config", "kinbot", "keys") + path.sep), file);
-  assert.ok(!file.startsWith(kinbotHome), "not in THREEBOT_HOME or the bots' folder");
+  assert.ok(!file.startsWith(kinbotHome), "not in KINBOT_HOME or the bots' folder");
   writeRecord(
     kinbotHome,
     { proxy: "installed", proxyPort: 443, https: true, routes: [{ name: "kinbot", port: 3780 }], changes: {}, at: "x" },
@@ -1022,7 +1022,7 @@ test("safeAddress and ownRouteName: Kinbot's own names and nothing else", () => 
 // ---------- what the Health page and `kinbot doctor` say ----------
 
 test("the address report: not set up, working, proxy down, certificate not trusted, route gone or going elsewhere", async () => {
-  const kinbotHome = path.join(temp(), ".threebot");
+  const kinbotHome = path.join(temp(), ".kinbot");
   const home = path.dirname(kinbotHome);
   const base = { available: true, https: true, findings: [] };
   const off = await addressReport({ kinbotHome, userHome: home, port: 3780, portless: null, env: {} });
@@ -1071,7 +1071,7 @@ test("the address report: not set up, working, proxy down, certificate not trust
 });
 
 test("the report never shows an address from a made-up PORTLESS_URL or record, only Kinbot's own name", async () => {
-  const kinbotHome = path.join(temp(), ".threebot");
+  const kinbotHome = path.join(temp(), ".kinbot");
   const home = path.dirname(kinbotHome);
   const portless: Portless = {
     inspect: async () => ({
@@ -1119,7 +1119,7 @@ test("the report never shows an address from a made-up PORTLESS_URL or record, o
 });
 
 test("the address source keeps its answer for a moment and never rejects", async () => {
-  const kinbotHome = path.join(temp(), ".threebot");
+  const kinbotHome = path.join(temp(), ".kinbot");
   const home = path.dirname(kinbotHome);
   const prior = process.env.HOME;
   process.env.HOME = home; // the source reads the record where the gateway would: under the person's home
@@ -1199,7 +1199,7 @@ test("names: the route for a profile, the URL for a route, the fallback", () => 
 });
 
 test("profile names: planned from the record, registered once the proxy runs, listed in the record, removed with the profile", async () => {
-  const home = path.join(temp(), ".threebot");
+  const home = path.join(temp(), ".kinbot");
   const userHome = path.dirname(home);
   const logs: string[] = [];
   const none = tool([]);
@@ -1237,7 +1237,7 @@ test("profile names: planned from the record, registered once the proxy runs, li
 });
 
 test("a profile's route is never put over another program's name or a running app's, nor for a port below 1024", async () => {
-  const home = path.join(temp(), ".threebot");
+  const home = path.join(temp(), ".kinbot");
   const userHome = path.dirname(home);
   writeRecord(
     home,
@@ -1385,7 +1385,7 @@ test(
           assert.equal(answer.stdout, "0", `${host}: ${answer.stderr}`);
         }
       }
-      const kinbotHome = path.join(state, ".threebot");
+      const kinbotHome = path.join(state, ".kinbot");
       writeRecord(
         kinbotHome,
         {
@@ -1588,7 +1588,7 @@ test("a profile's gateway answers to its own name only, and the directory links 
   }
   const profiles = [{ id: "work", name: "Work", port: 3791, t3Url: "http://127.0.0.1:1", environmentId: "e" }] as never;
   const plain = profileDirectory(profiles, 3780, "personal").entries.map((e) => e.url);
-  assert.deepEqual(plain, ["http://127.0.0.1:3780", "http://work.threebot.localhost:3791"]);
+  assert.deepEqual(plain, ["http://127.0.0.1:3780", "http://work.kinbot.localhost:3791"]);
   const names = new Map([
     ["personal", "https://kinbot.localhost"],
     ["work", "https://work.kinbot.localhost"],
@@ -1600,7 +1600,7 @@ test("a profile's gateway answers to its own name only, and the directory links 
   const partial = profileDirectory(profiles, 3780, "personal", undefined, {
     named: (id) => (id === "personal" ? "https://kinbot.localhost" : null),
   });
-  assert.equal(partial.entries[1].url, "http://work.threebot.localhost:3791", "no route yet: the old link");
+  assert.equal(partial.entries[1].url, "http://work.kinbot.localhost:3791", "no route yet: the old link");
 });
 
 test("PORTLESS_URL is one of Kinbot's own .env settings (it survives isolation), and the name it gives is still held to *.localhost", () => {
@@ -1879,7 +1879,7 @@ test("a port setting that Kinbot couldn't write back as root (not 443 to 1024) i
   assert.ok(!w.root.some((c) => c.argv[0].endsWith("sysctl")), "no root sysctl");
   assertUntouched(w, { sysctlWas: 4096 });
   // A record somebody edited: a previous value root would write is validated when the record is read.
-  const kinbotHome = path.join(temp(), ".threebot");
+  const kinbotHome = path.join(temp(), ".kinbot");
   const home = path.dirname(kinbotHome);
   for (const bad of [0, 1, 442, 1025, 65535, 1e9, "1024; rm -rf /", -5, 1.5, null]) {
     mkdirSync(path.dirname(recordFile(kinbotHome, home)), { recursive: true });

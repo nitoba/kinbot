@@ -28,7 +28,7 @@ The installer prints one short line per step, in Portuguese. A step that is alre
 
 1. **Bun.** If Bun 1.4.4 or newer is missing, the installer gets it and puts it in `~/.bun`. It doesn't ask for your password.
 2. **T3 Code.** Kinbot reaches your AI accounts through T3 Code. A T3 Code that already runs, such as the desktop app, is used as it is. If the desktop app is installed but closed, the installer asks you to open it and waits 30 seconds. If T3 Code isn't there, the installer installs it and starts it in the background.
-3. **Kinbot.** The installer downloads the newest release, checks it against the release's checksums, and puts it in `~/.threebot`.
+3. **Kinbot.** The installer downloads the newest release, checks it against the release's checksums, and puts it in `~/.kinbot`.
 4. **Start.** The installer gets a key from T3 Code and starts Kinbot in the background.
 5. **A name instead of a number.** The installer asks if you want Kinbot at <https://kinbot.localhost>. On a yes it asks for your computer's password once. See [The address](#the-address) below. On a no, or if this step fails, Kinbot stays at <http://127.0.0.1:3780>, which always works.
 6. **Browser.** On a first install, your browser opens at Kinbot's address, with `?welcome=1`.
@@ -71,7 +71,7 @@ The first time Kinbot starts, it opens on a guided setup.
 Kinbot runs in the background. It starts when your computer starts, and so does a T3 Code that the installer set up.
 
 - Open Kinbot from its app window, or go to <https://kinbot.localhost> (or <http://127.0.0.1:3780>, which always works).
-- Your bots and settings are in `~/.threebot`. The folder keeps the name of Threebot, the project Kinbot is built on, so Kinbot can keep taking in its updates.
+- Your bots and settings are in `~/.kinbot`. The folder keeps the name of Kinbot, the project Kinbot is built on, so Kinbot can keep taking in its updates.
 - To reach Kinbot from your phone, open **Settings › Remote access**.
 
 <img src="assets/install/phone.png" alt="Kinbot on a phone" width="195"/>
@@ -129,7 +129,7 @@ A new install updates itself when a new release comes out, and waits while a bot
 | Remove Kinbot and delete your bots, chats and saved logins | `kinbot uninstall --purge` |
 
 > [!WARNING]
-> `kinbot uninstall --purge` deletes everything in `~/.threebot`. Kinbot asks first. Type `s` and press Enter to confirm. You can't undo it.
+> `kinbot uninstall --purge` deletes everything in `~/.kinbot`. Kinbot asks first. Type `s` and press Enter to confirm. You can't undo it.
 
 Uninstalling leaves T3 Code and Bun installed, because other programs can use them. It leaves a portless proxy that other names use running; it only removes the names Kinbot added, and, when the proxy was Kinbot's alone, the proxy and what its setup changed (see [The address](#the-address)).
 
@@ -149,4 +149,4 @@ If the terminal says `kinbot: command not found`, type `~/.local/bin/kinbot` in 
 | Brave says it has no push service | In Brave, open **Settings › Privacy** and turn on **Use Google services for push messaging**. Or use Chrome or Edge. |
 | The installer says the app doesn't answer on port 3780 | Another program uses that port. Type `kinbot up --port 3790` and then `kinbot service restart`, and open <http://127.0.0.1:3790>. Updates keep the new port. |
 
-Something else? `kinbot doctor` says what is wrong in plain words, `kinbot status` shows what runs, and the log is `~/.threebot/logs/gateway.log`. Report it on the [Kinbot issues](https://github.com/nitoba/kinbot/issues) page with the installer's last lines and the end of the log.
+Something else? `kinbot doctor` says what is wrong in plain words, `kinbot status` shows what runs, and the log is `~/.kinbot/logs/gateway.log`. Report it on the [Kinbot issues](https://github.com/nitoba/kinbot/issues) page with the installer's last lines and the end of the log.

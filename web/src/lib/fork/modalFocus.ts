@@ -1,4 +1,4 @@
-// fork: where a dialog puts focus when it opens. Threebot focused the first control, which is the × in the header (or "Got it"),
+// fork: where a dialog puts focus when it opens. Kinbot focused the first control, which is the × in the header (or "Got it"),
 // so every dialog opened with a blue focus ring on a button nobody had pressed. The boards show none. A dialog opens on its
 // first text field (the person is about to type there, and the caret says so), or on the panel itself when it has none: Tab then
 // walks the controls in order, and Esc still closes it.

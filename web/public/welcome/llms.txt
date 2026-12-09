@@ -1,10 +1,10 @@
-# Threebot
+# Kinbot
 
-> Threebot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for.
+> Kinbot is an open-source, self-hosted personal AI agents app built on T3 Code. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for.
 
-Threebot turns long-lived [T3 Code](https://t3.codes) threads into personal AI agents ("Bots") you can message from a phone or desktop PWA. Each Bot has a face, persistent Markdown memory, standing instructions, scheduled routines, an encrypted login vault, connected apps, and the ability to run subagents and other T3 threads.
+Kinbot turns long-lived [T3 Code](https://t3.codes) threads into personal AI agents ("Bots") you can message from a phone or desktop PWA. Each Bot has a face, persistent Markdown memory, standing instructions, scheduled routines, an encrypted login vault, connected apps, and the ability to run subagents and other T3 threads.
 
-Threebot is a free, MIT-licensed, self-hosted alternative to hosted personal AI agent apps like Grok Bot and Lindy, and a T3 Code–native alternative to OpenClaw. Threebot does not sell AI subscriptions or host your data; everything runs on your own machine or server using the providers T3 Code already has.
+Kinbot is a free, MIT-licensed, self-hosted alternative to hosted personal AI agent apps like Grok Bot and Lindy, and a T3 Code–native alternative to OpenClaw. Kinbot does not sell AI subscriptions or host your data; everything runs on your own machine or server using the providers T3 Code already has.
 
 ## Key facts
 
@@ -15,7 +15,7 @@ Threebot is a free, MIT-licensed, self-hosted alternative to hosted personal AI 
 - **Repository:** https://github.com/swk-tools/threebot
 - **Requirements:** T3 Code 0.1.6+ with a signed-in provider, and Node.js 22.18+ (bundled on Windows installers)
 - **Supported AI providers & harnesses:** Anything T3 Code runs — Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Muse Code, Pi, fx, ACP agents such as Hermes, and local models (including Ollama)
-- **Storage:** No database; plain folders with Markdown memory, instructions, library files, and JSON config under `~/.threebot`
+- **Storage:** No database; plain folders with Markdown memory, instructions, library files, and JSON config under `~/.kinbot`
 
 ## Core capabilities
 
@@ -35,29 +35,29 @@ macOS and Linux:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh
-threebot up
+kinbot up
 ```
 
-Windows (PowerShell, or download `Threebot-Setup-<version>.exe` from GitHub Releases):
+Windows (PowerShell, or download `Kinbot-Setup-<version>.exe` from GitHub Releases):
 
 ```powershell
 irm https://raw.githubusercontent.com/swk-tools/threebot/main/install.ps1 | iex
-threebot up
+kinbot up
 ```
 
-Threebot listens on `http://127.0.0.1:3780` by default.
+Kinbot listens on `http://127.0.0.1:3780` by default.
 
-## Threebot vs Grok Bot
+## Kinbot vs Grok Bot
 
-- **Hosting & privacy:** Grok Bot is a hosted service; Threebot is self-hosted on your own machine or server with local Markdown and JSON files.
-- **Models & billing:** Grok Bot is tied to xAI's hosted offering; Threebot brings your own AI subscriptions (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, etc.) or local models with zero markup.
-- **Transparency & control:** Every Threebot Bot is a real T3 Code thread you can inspect, open, or take over in T3 Code at any time.
-- **License:** Threebot is MIT-licensed open source.
+- **Hosting & privacy:** Grok Bot is a hosted service; Kinbot is self-hosted on your own machine or server with local Markdown and JSON files.
+- **Models & billing:** Grok Bot is tied to xAI's hosted offering; Kinbot brings your own AI subscriptions (Claude, Codex, Cursor, Grok Build, OpenCode, Antigravity, Pi, etc.) or local models with zero markup.
+- **Transparency & control:** Every Kinbot Bot is a real T3 Code thread you can inspect, open, or take over in T3 Code at any time.
+- **License:** Kinbot is MIT-licensed open source.
 
 ## Documentation & links
 
 - [Landing page](https://threebot.dev/): Product overview, interactive demo, and quick FAQ
-- [Documentation & FAQ](https://threebot.dev/docs/): Full guide covering "What is Threebot?", "Threebot vs Grok Bot", install steps, remote access, features, and security
+- [Documentation & FAQ](https://threebot.dev/docs/): Full guide covering "What is Kinbot?", "Kinbot vs Grok Bot", install steps, remote access, features, and security
 - [README](https://github.com/swk-tools/threebot/blob/main/README.md): Project overview, screenshots, and quick start
 - [Self-hosting guide](https://github.com/swk-tools/threebot/blob/main/docs/self-hosting.md): Services, updates, rollbacks, and phone remote access
 - [Architecture](https://github.com/swk-tools/threebot/blob/main/docs/architecture.md): Gateway, T3 Code mapping, Vault, and storage layout

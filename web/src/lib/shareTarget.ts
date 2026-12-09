@@ -10,7 +10,7 @@ export const MAX_SHARE_FILE_BYTES = 100 * 1024 * 1024;
 export const MAX_SHARE_TEXT = 40_000;
 
 /** The cache keys live under the app's own scope, never fetched as a page. */
-const SHARE_PREFIX = "__threebot-share__/";
+const SHARE_PREFIX = "__kinbot-share__/";
 const SHARE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REASONS = new Set(["too-large", "too-many", "unreadable"]);
 

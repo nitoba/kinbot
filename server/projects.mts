@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { flushStoreSnapshot } from "./store-snapshot.mts";
-import type { ThreebotDb } from "./db.mts";
+import type { KinbotDb } from "./db.mts";
 import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
 
 export type Kind = "project" | "task" | "machine" | "service" | "repo" | "note" | "link";
@@ -239,13 +239,13 @@ export function actorLabel(actor: Actor | null | undefined): string {
   return actor.name || actor.slug || "A Bot";
 }
 
-export function createProjects({ file, now = () => new Date().toISOString(), db, onChange }: { file: string; now?: () => string; db?: ThreebotDb; onChange?: () => void }) {
+export function createProjects({ file, now = () => new Date().toISOString(), db, onChange }: { file: string; now?: () => string; db?: KinbotDb; onChange?: () => void }) {
   // null until load() runs; everything that reads it awaits load() first.
   let state: BoardState = null!;
   let writing: Promise<unknown> = Promise.resolve();
   const listeners = new Set<(event: ProjectsEvent) => void>();
 
-  function fromDatabase(db: ThreebotDb): BoardState {
+  function fromDatabase(db: KinbotDb): BoardState {
     const version = Number(db.getMeta("projects:version") ?? "0") || 0;
     const seq = Number(db.getMeta("projects:seq") ?? "0") || 0;
     const itemRows = db.raw.prepare("SELECT data FROM projects_items").all() as Array<{ data: string }>;

@@ -31,7 +31,7 @@ test("redaction reports high confidence secrets without claiming complete covera
 });
 
 test("archive round trips allowed files and rejects unsupported entries", async () => {
-  const input = new Map([["threebot-export.json", Buffer.from('{}')], ["skills/example/SKILL.md", Buffer.from('hello')]]);
+  const input = new Map([["kinbot-export.json", Buffer.from('{}')], ["skills/example/SKILL.md", Buffer.from('hello')]]);
   assert.deepEqual(await readBotArchive(await writeBotArchive(input)), input);
   await assert.rejects(writeBotArchive(new Map([["skills/.env", Buffer.from('secret')]])), /Unsupported/);
   const zip = new yazl.ZipFile();

@@ -21,7 +21,7 @@ export type NotificationContent = { title: string; options: NotificationViewOpti
 
 /** Defaults and guards for a notification the page shows (the worker has its own copy). */
 export function notificationContent(payload: NotificationPayload): NotificationContent {
-  const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "threebot";
+  const tag = typeof payload.tag === "string" && payload.tag ? payload.tag : "kinbot";
   const options: NotificationViewOptions = {
     body: typeof payload.body === "string" ? payload.body : "Finished",
     tag,
@@ -52,7 +52,7 @@ export function notificationTarget(slug: string, kind: "finished" | "waiting", t
   return chat ? { tag: `${slug}:${threadId}`, url: thread } : { tag: slug, url: `/?bot=${bot}` };
 }
 
-/** Android's status-bar badge: the Bot's white silhouette, or Threebot's own for a photo (never Chrome's letter). */
+/** Android's status-bar badge: the Bot's white silhouette, or Kinbot's own for a photo (never Chrome's letter). */
 export function botBadge(bot: { slug: string; avatarImage?: string | null }): string {
   return typeof bot.avatarImage === "string" && bot.avatarImage ? "/api/push/badge.png" : `/api/bots/${encodeURIComponent(bot.slug)}/badge.png`;
 }

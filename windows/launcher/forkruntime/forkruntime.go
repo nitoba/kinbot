@@ -104,7 +104,7 @@ func hasBun(runtimes []Runtime) bool {
 // Args is the argument list after the executable: the CLI and what it is asked to do. Bun gets
 // --no-env-file, as the service and the profile child do (server/fork-runtime.mts, runtimeArgs):
 // without it Bun also loads .env, .env.local and .env.<NODE_ENV> from the working directory, which
-// Node never did and the CLI replaces by reading THREEBOT_HOME/.env itself.
+// Node never did and the CLI replaces by reading KINBOT_HOME/.env itself.
 func (r Runtime) Args(cli string, command ...string) []string {
 	args := []string{}
 	if r == Bun {
@@ -133,7 +133,7 @@ func (r Runtime) Env(env []string) []string {
 
 // Missing is the message for a bundle whose runtime executable is gone.
 func (r Runtime) Missing() string {
-	return "Threebot needs its bundled " + r.Label + " runtime; runtime\\" + r.Exe + " is missing.\n\nRe-download the Threebot bundle."
+	return "Kinbot needs its bundled " + r.Label + " runtime; runtime\\" + r.Exe + " is missing.\n\nRe-download the Kinbot bundle."
 }
 
 // IsGateway reports whether image, the full path Windows reports for the process gateway.pid names,

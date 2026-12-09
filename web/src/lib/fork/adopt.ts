@@ -1,5 +1,5 @@
 // fork: "Make a bot from a project" (delivery 8, frame "07 · Modal · Adopt project"): what the project step says about
-// each project's threads and what the main conversation can be. The threads a bot could keep are Threebot's
+// each project's threads and what the main conversation can be. The threads a bot could keep are Kinbot's
 // (`mainThreadChoices`); here they are counted, named and turned into the choice the person makes.
 import { mainThreadChoices } from "../adopt";
 import type { AdoptableProject, ThreadShell } from "../types";

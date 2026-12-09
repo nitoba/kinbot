@@ -1,5 +1,5 @@
 // fork: "Open on phone" (delivery 8, frame "07 · Modal · Open on phone"), what App opens for the `mobile` dialog instead
-// of Threebot's MobileDialog. The QR code beside the two ways to reach this computer (Tailscale, Cloudflare link), the one
+// of Kinbot's MobileDialog. The QR code beside the two ways to reach this computer (Tailscale, Cloudflare link), the one
 // in use marked, and the address with its Copy button. The way to the phone is still lib/mobileLink's: Tailscale while it
 // serves, a Cloudflare link in its place, neither leaves the chooser. A route that is not on is set up in Remote access.
 import { useEffect, useState } from "react";

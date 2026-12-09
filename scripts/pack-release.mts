@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Packs a release: threebot-<version>.tar.gz plus SHA256SUMS, the two assets the installer and
-// `threebot update` download. Run after `bun run setup` so web/dist is built.
+// Packs a release: kinbot-<version>.tar.gz plus SHA256SUMS, the two assets the installer and
+// `kinbot update` download. Run after `bun run setup` so web/dist is built.
 //   node scripts/pack-release.mts [--out release] [--version 1.2.3]
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -19,7 +19,7 @@ for (const entrypoint of ["server/cli.mjs", "server/gateway.mjs"]) {
   if (!existsSync(path.join(root, entrypoint))) throw new Error(`Installed services require ${entrypoint}.`);
 }
 
-const name = `threebot-${version}`;
+const name = `kinbot-${version}`;
 const stage = path.join(out, ".stage", name);
 rmSync(path.join(out, ".stage"), { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });

@@ -18,7 +18,7 @@ const subscription = {
 };
 
 test("push subscriptions dedupe, unsubscribe and remove a gone endpoint", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const sent: string[] = [];
   const store = createPushStore({
     file,
@@ -47,7 +47,7 @@ test("push subscriptions dedupe, unsubscribe and remove a gone endpoint", async 
 });
 
 test("each push carries an RFC 8030 topic: the tag when it fits, a hash otherwise", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const topics: Array<string | undefined> = [];
   const store = createPushStore({
     file,
@@ -65,7 +65,7 @@ test("each push carries an RFC 8030 topic: the tag when it fits, a hash otherwis
 });
 
 test("a targeted send reaches only the endpoint that asked", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const delivered: string[] = [];
   const store = createPushStore({
     file,
@@ -75,7 +75,7 @@ test("a targeted send reaches only the endpoint that asked", async () => {
   const other = { ...subscription, endpoint: "https://fcm.googleapis.com/wp/other" };
   assert.equal((await store.subscribe(subscription)).ok, true);
   assert.equal((await store.subscribe(other)).ok, true);
-  const payload = { title: "Threebot", body: "Test notification", tag: "test:notification", url: "/" };
+  const payload = { title: "Kinbot", body: "Test notification", tag: "test:notification", url: "/" };
   assert.equal((await store.send(payload, { endpoint: subscription.endpoint })).sent, 1);
   assert.deepEqual(delivered, [subscription.endpoint]);
   assert.equal((await store.send(payload, { endpoint: "https://fcm.googleapis.com/wp/missing" })).sent, 0);
@@ -136,7 +136,7 @@ test("the notifier ignores the first snapshot and pushes completions and request
 });
 
 test("a resolved push skips Safari, and asks Firefox to leave a quiet notice", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const delivered: Array<{ endpoint: string; urgency?: string; topic?: string; show?: boolean }> = [];
   const store = createPushStore({ file, generateKeys: () => keys, sender: async (target, payload, options) => { delivered.push({ endpoint: target.endpoint, urgency: options?.urgency, topic: options?.topic, show: JSON.parse(payload).show }); } });
   const apple = { ...subscription, endpoint: "https://web.push.apple.com/device" };
@@ -175,7 +175,7 @@ const payload = (bot: string) => ({ title: bot, body: "Finished", tag: bot, url:
 const second = { endpoint: "https://push.example/sub/2", keys: subscription.keys };
 
 test("a device that has the Bot open is not sent that Bot's push, until it looks away or goes quiet", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const sent: string[] = [];
   let clock = Date.parse("2026-11-10T10:00:00.000Z");
   const store = createPushStore({
@@ -208,7 +208,7 @@ test("a device that has the Bot open is not sent that Bot's push, until it looks
 });
 
 test("a room push is held back on the device that has that room open", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const sent: string[] = [];
   const store = createPushStore({
     file,
@@ -249,7 +249,7 @@ test("a room push is held back on the device that has that room open", async () 
 });
 
 test("a malformed presence report is refused and leaves the claim alone", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const store = createPushStore({ file, generateKeys: () => keys, sender: async () => {} });
   await store.subscribe(subscription);
   // An older page sends only the Bot, and the page's archived references are Bot references too.
@@ -262,7 +262,7 @@ test("a malformed presence report is refused and leaves the claim alone", async 
 });
 
 test("pushes are signed with a contact Apple accepts", async () => {
-  assert.equal(usableSubject("mailto:threebot@localhost"), null);
+  assert.equal(usableSubject("mailto:kinbot@localhost"), null);
   assert.equal(usableSubject("http://bot.example.com"), null);
   assert.equal(usableSubject("https://localhost:8443"), null);
   assert.equal(usableSubject("https://nas.local"), null);
@@ -273,7 +273,7 @@ test("pushes are signed with a contact Apple accepts", async () => {
 
   const subjects: (string | undefined)[] = [];
   const make = async (options: { subject?: string; appUrl?: string }) => createPushStore({
-    file: path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json"),
+    file: path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json"),
     generateKeys: () => keys,
     sender: async (_target, _payload, sendOptions) => { subjects.push(sendOptions?.vapidDetails?.subject); },
     subject: undefined,
@@ -303,7 +303,7 @@ test("pushes are signed with a contact Apple accepts", async () => {
 test("with no contact configured and a localhost page, the push is signed with an https address on a real domain", async () => {
   const subjects: (string | undefined)[] = [];
   const store = createPushStore({
-    file: path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json"),
+    file: path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json"),
     generateKeys: () => keys,
     sender: async (_target, _payload, sendOptions) => { subjects.push(sendOptions?.vapidDetails?.subject); },
     subject: undefined,
@@ -386,7 +386,7 @@ test("a completion push quotes only this run's own reply", async () => {
 });
 
 test("an endpoint unsubscribed while a send is in flight stays removed", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const other = { ...subscription, endpoint: "https://push.example/sub/2" };
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -437,7 +437,7 @@ test("a muted Bot's request still resolves, and a reconnect resolves what was an
 });
 
 test("a device that registers again during a send still gets it, and a late 410 removes only the old record", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const other = { ...subscription, endpoint: "https://push.example/sub/2" };
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -483,7 +483,7 @@ test("a removed thread that was waiting resolves its notice", async () => {
 });
 
 test("a rotated subscription renews in one step, and never after push was turned off, also across a restart", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const store = createPushStore({ file, generateKeys: () => keys, sender: async () => {} });
   const rotated = { ...subscription, endpoint: "https://push.example/sub/rotated" };
   // Renewal first, then off (the page now holds the rotated endpoint and removes that one).
@@ -685,7 +685,7 @@ test("a muted Bot never gets a routine push, but its waiting notice still closes
 });
 
 test("presence can name one conversation, so another thread's notice still arrives", async () => {
-  const file = path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json");
+  const file = path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json");
   const delivered: string[] = [];
   const store = createPushStore({ file, generateKeys: () => keys, sender: async (target) => { delivered.push(target.endpoint); } });
   assert.equal((await store.subscribe(subscription)).ok, true);
@@ -878,7 +878,7 @@ test("a bot's own chat notifies on its own: waiting says what it wants, finished
 
 test("a chat's push has its own tag, link and presence key, so the bot's main view does not hide it", async () => {
   const sent: any[] = [];
-  const store = createPushStore({ file: path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json"), generateKeys: () => keys, sender: async (_target, payload) => { sent.push(JSON.parse(payload)); } });
+  const store = createPushStore({ file: path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json"), generateKeys: () => keys, sender: async (_target, payload) => { sent.push(JSON.parse(payload)); } });
   await store.subscribe(subscription);
   let handler: (event: any) => void = () => {};
   const notifier = createPushNotifier({
@@ -920,7 +920,7 @@ test("waitingBody uses the approval card's words and falls back to a plain line"
 
 test("a notice about Kinbot itself skips a device that has the app in focus", async () => {
   const sent: string[] = [];
-  const store = createPushStore({ file: path.join(await mkdtemp(path.join(tmpdir(), "threebot-push-")), "push.json"), generateKeys: () => keys, sender: async (_target, payload) => { sent.push(payload); } });
+  const store = createPushStore({ file: path.join(await mkdtemp(path.join(tmpdir(), "kinbot-push-")), "push.json"), generateKeys: () => keys, sender: async (_target, payload) => { sent.push(payload); } });
   await store.subscribe(subscription);
   const notice = { title: "Kinbot", body: "Lost the connection to T3.", tag: "kinbot:t3-link", url: "/", unlessWatching: true as const };
   assert.equal((await store.send(notice)).sent, 1, "nobody is looking");

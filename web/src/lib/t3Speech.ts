@@ -3,7 +3,7 @@
 // a local model there transcribes it and the server discards the audio.
 // Contract: POST /api/voice/transcribe with a 4-byte little-endian JSON length, the
 // options JSON, then 16 kHz mono Float32 PCM, at most five minutes. Older servers lack
-// the `voiceTranscription` capability, so Threebot keeps using the browser there.
+// the `voiceTranscription` capability, so Kinbot keeps using the browser there.
 import { t3http } from "./t3";
 
 export const SPEECH_SAMPLE_RATE = 16_000;

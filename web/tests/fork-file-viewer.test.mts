@@ -1,4 +1,4 @@
-// fork: "File viewer" (delivery 8): Threebot's image viewer as the frame's dialog. The real viewer mounted in happy-dom with
+// fork: "File viewer" (delivery 8): Kinbot's image viewer as the frame's dialog. The real viewer mounted in happy-dom with
 // pictures that need no signing: the file's name in the head, where you are in the foot with the arrows, the keys, a press
 // on the backdrop, and the stylesheet that draws the dialog on a desktop and leaves a phone full-screen.
 import assert from "node:assert/strict";

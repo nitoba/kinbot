@@ -224,8 +224,8 @@ export async function exportBotArchive(bot: Bot, routines?: { routines: Archived
     }
   };
   for (const root of skillRoots) await walk(root);
-  report.included = ["threebot-export.json", ...files.keys()];
-  files.set("threebot-export.json", Buffer.from(JSON.stringify({ format: "threebot-bot-export", version: 1, report }, null, 2)));
+  report.included = ["kinbot-export.json", ...files.keys()];
+  files.set("kinbot-export.json", Buffer.from(JSON.stringify({ format: "kinbot-bot-export", version: 1, report }, null, 2)));
   const bytes = await writeBotArchive(files);
   if (bytes.length > ARCHIVE_MAX_UPLOAD_BYTES) throw bad("The ZIP exceeds the 20 MB import limit.");
   return { bytes, report };
@@ -236,8 +236,8 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
   try { files = await readBotArchive(bytes); } catch (e) { throw bad(`Invalid ZIP: ${e instanceof Error ? e.message : "cannot read archive"}`); }
   const required = (name: string) => { const file = files.get(name); if (!file) throw bad(`Missing ${name}.`); return file; };
   const parse = (name: string) => { try { return JSON.parse(required(name).toString("utf8")); } catch { throw bad(`Invalid ${name}.`); } };
-  const manifest = parse("threebot-export.json"), bot = parse(".bot/bot.json");
-  if (manifest?.format !== "threebot-bot-export" || manifest?.version !== 1) throw bad("Unsupported Bot archive format or version.");
+  const manifest = parse("kinbot-export.json"), bot = parse(".bot/bot.json");
+  if (manifest?.format !== "kinbot-bot-export" || manifest?.version !== 1) throw bad("Unsupported Bot archive format or version.");
   if (!bot || typeof bot.name !== "string" || !bot.name.trim() || bot.name.length > 100 || typeof bot.label !== "string" || typeof bot.shape !== "string" || typeof bot.color !== "string") throw bad("Invalid Bot definition.");
   const appearance = objectAvatarPatch({ shape: bot.shape, color: avatarColorPatch(bot.color), avatarDefinition: bot.avatarDefinition });
   const paths = new Set<string>();
@@ -251,7 +251,7 @@ export async function validateBotArchive(bytes: Buffer): Promise<{ preview: Arch
     for (let i = 1; i < parts.length; i++) if (paths.has(parts.slice(0, i).join("/"))) throw bad(`Conflicting ZIP entry: ${name}`);
   }
   for (const name of files.keys()) {
-    if (!["threebot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png", ROUTINES_FILE].includes(name) && !skillRoots.some(root => name.startsWith(`${root}/`))) throw bad(`Unsupported ZIP entry: ${name}`);
+    if (!["kinbot-export.json", ".bot/bot.json", "AGENTS.md", "memory/MEMORY.md", "avatar.png", ROUTINES_FILE].includes(name) && !skillRoots.some(root => name.startsWith(`${root}/`))) throw bad(`Unsupported ZIP entry: ${name}`);
   }
   const rawInstructions = required("AGENTS.md").toString("utf8"), instructions = sanitizeInstructions(rawInstructions), memory = required("memory/MEMORY.md").toString("utf8");
   if (instructions.length > 12000 || memory.length > 1024 * 1024) throw bad("Instructions or memory exceed the supported limit.");

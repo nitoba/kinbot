@@ -28,7 +28,7 @@ jobs:
         run: |
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" release/*.tar.gz release/SHA256SUMS release/install.ps1 --title "Threebot ${GITHUB_REF_NAME#v}" --generate-notes $prerelease
+          gh release create "$GITHUB_REF_NAME" release/*.tar.gz release/SHA256SUMS release/install.ps1 --title "Kinbot ${GITHUB_REF_NAME#v}" --generate-notes $prerelease
 
   # The Windows installer and portable bundle, attached to the release the job above published. It
   # runs after that job, so a Windows failure never holds back the tarball and SHA256SUMS.
@@ -56,7 +56,7 @@ jobs:
           bun-version: 1.4.4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
-          go-version: 1.27.4 # builds the shipped Threebot.exe; go.mod's 1.21 is only the minimum
+          go-version: 1.27.4 # builds the shipped Kinbot.exe; go.mod's 1.21 is only the minimum
           cache: false
       - name: Install Inno Setup
         run: choco install innosetup --version=6.7.1 -y --no-progress
@@ -73,8 +73,8 @@ jobs:
         with:
           name: windows-node
           path: |
-            dist/windows/Threebot-*-win64.zip
-            dist/windows/Threebot-Setup-*.exe
+            dist/windows/Kinbot-*-win64.zip
+            dist/windows/Kinbot-Setup-*.exe
           retention-days: 14
       - name: Upload the Windows assets to the release
         if: matrix.runtime == 'bun'
@@ -82,7 +82,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $version = "$env:GITHUB_REF_NAME".TrimStart('v')
-          $assets = @("dist\windows\Threebot-$version-win64.zip", "dist\windows\Threebot-Setup-$version.exe")
+          $assets = @("dist\windows\Kinbot-$version-win64.zip", "dist\windows\Kinbot-Setup-$version.exe")
           $sums = foreach ($asset in $assets) { "$((Get-FileHash $asset -Algorithm SHA256).Hash.ToLower())  $(Split-Path -Leaf $asset)" }
           [System.IO.File]::WriteAllText("$PWD\dist\windows\SHA256SUMS-windows", (($sums -join "`n") + "`n"))
           gh release upload "$env:GITHUB_REF_NAME" @assets "dist\windows\SHA256SUMS-windows" --clobber

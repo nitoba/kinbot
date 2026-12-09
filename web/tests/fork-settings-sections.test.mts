@@ -1,4 +1,4 @@
-// fork: the Settings sections that replaced Threebot's panes (issue #92, front 4), each mounted in happy-dom with the
+// fork: the Settings sections that replaced Kinbot's panes (issue #92, front 4), each mounted in happy-dom with the
 // gateway answered by the test. What these prove is that nothing the old panel did was lost: the toggles save, the
 // buttons call the gateway, the lists still list. Appearance, Notifications, Bots, Permissions' rules, Remote access,
 // Computer, Vault, Machines, Updates and Usage stats; then the loading skeletons and the one-sentence-once rule.
@@ -642,7 +642,7 @@ const machine = (environmentId: string, label: string, extra: Record<string, unk
   status: "online",
   lastSeenAt: null,
   t3Version: "0.1.29",
-  threebotVersion: null,
+  kinbotVersion: null,
   laptop: false,
   route: "direct",
   paired: true,
@@ -653,7 +653,7 @@ const machine = (environmentId: string, label: string, extra: Record<string, unk
 test("Machines: the linked computers with their state, and Link a computer says how", async () => {
   routes["GET /api/machines?fresh=1"] = () => ({
     machines: [
-      machine("local-env", "nitoba-pc", { local: true, route: "local", threebotVersion: "0.2.0" }),
+      machine("local-env", "nitoba-pc", { local: true, route: "local", kinbotVersion: "0.2.0" }),
       machine("env-nas", "nas", { status: "asleep" }),
       machine("env-old", "old-thinkpad", { status: "unreachable", route: "none", paired: false, laptop: true }),
     ],

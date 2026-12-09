@@ -172,10 +172,10 @@ function bot116(t: TestContext) {
   const home = path.join(root, "home");
   const paths = {
     home,
-    threebotHome: path.join(home, ".threebot"),
-    botsRoot: path.join(home, ".threebot", "bots"),
-    vaultFile: path.join(home, ".threebot", "vault.enc"),
-    vaultKeyFile: path.join(home, ".threebot", ".vault-key"),
+    kinbotHome: path.join(home, ".kinbot"),
+    botsRoot: path.join(home, ".kinbot", "bots"),
+    vaultFile: path.join(home, ".kinbot", "vault.enc"),
+    vaultKeyFile: path.join(home, ".kinbot", ".vault-key"),
   };
   const bot = path.join(paths.botsRoot, "fiscal");
   mkdirSync(path.join(bot, ".claude"), { recursive: true });
@@ -190,7 +190,7 @@ test("a bot's settings.local.json that isn't a JSON object is rewritten, with th
       privacy: true,
       plan: isolationPlan(paths),
       botDir: bot,
-      recordFile: hardeningRecordFile(paths.threebotHome, bot),
+      recordFile: hardeningRecordFile(paths.kinbotHome, bot),
       ...options,
     });
   for (const broken of ["[1, 2]", "{ not json", '"text"', "null"]) {

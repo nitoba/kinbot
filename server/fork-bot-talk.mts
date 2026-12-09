@@ -1,6 +1,6 @@
 // fork: the Bot map's "who works with whom", the server half.
 //
-// Threebot's `bot-map.mts` counts the messages one Bot's agent sent into another Bot's main conversation, but it keeps
+// Kinbot's `bot-map.mts` counts the messages one Bot's agent sent into another Bot's main conversation, but it keeps
 // no time, so it can't answer "last 24 h" or "last 7 days". It now saves when each message arrived (`times`), and this
 // lists them: one entry per message, who sent it, who got it, when, and which thread sent it (the app names the
 // exchange after that thread's title). The app turns the list into lines and counts (web/src/lib/fork/botTalk.ts).

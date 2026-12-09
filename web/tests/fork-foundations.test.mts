@@ -46,7 +46,7 @@ const { h, renderToStaticMarkup, Skeleton, ShimmerText, Spinner, UiSpinner, botT
 );
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-test("Threebot's Spinner is the shimmer bar, with the same size prop", () => {
+test("Kinbot's Spinner is the shimmer bar, with the same size prop", () => {
   assert.equal(UiSpinner, Spinner);
   const html = renderToStaticMarkup(h(Spinner, { size: 20 }));
   assert.match(html, /class="[^"]*\bshimmer\b[^"]*\bshimmer-bg\b/);
@@ -87,9 +87,9 @@ test("a bot surface gets its colour and a readable ink from the avatar palette",
   assert.equal(botTokens("not-a-colour")["--bot-fill"], botColor("teal"));
 });
 
-test("fork.css loads after Threebot's styles and defines the role tokens", () => {
+test("fork.css loads after Kinbot's styles and defines the role tokens", () => {
   const main = read("../src/main.tsx");
-  assert.ok(main.indexOf('import "./fork.css"') > main.indexOf('import "./threebot.css"'), "fork.css must come last");
+  assert.ok(main.indexOf('import "./fork.css"') > main.indexOf('import "./kinbot.css"'), "fork.css must come last");
   const css = read("../src/fork.css");
   for (const token of [
     "--surface-raised",

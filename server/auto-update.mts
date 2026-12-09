@@ -62,7 +62,7 @@ export function busyBotThreads<T extends BotThread>(threads: T[], bots: BotRef[]
     && (Boolean(thread.pendingRuntimeRequest) || BUSY.has(thread.activityRunStatus ?? thread.status)));
 }
 
-/** Find a thread's owner by explicit identity or lineage, then by a Threebot-managed project. */
+/** Find a thread's owner by explicit identity or lineage, then by a Kinbot-managed project. */
 export function botThreadOwner<T extends BotRef>(bots: T[]) {
   const projects = new Map<string, T>();
   const roots = new Map<string, T>();

@@ -7,7 +7,7 @@
 #   3. T3 Code as a background service, unless one already answers on 127.0.0.1:3773 (the desktop app counts) or the
 #      desktop app is installed but closed (then it asks to open T3 Code instead: two T3 Codes would fight);
 #   4. Kinbot itself, from a GitHub release checked against the release's SHA256SUMS, in
-#      $THREEBOT_HOME/runtime/versions/<version> with `current` pointing at it, like T3 Code's installer;
+#      $KINBOT_HOME/runtime/versions/<version> with `current` pointing at it, like T3 Code's installer;
 #   5. `kinbot up` (token, background service) and `loginctl enable-linger` where it is allowed;
 #   6. the name https://kinbot.localhost for Kinbot (`kinbot address setup`), after asking "[S/n]" (Enter is yes; no terminal means
 #      no): it asks the administrator password once, to trust a certificate and start a small proxy, or reuses a portless proxy
@@ -16,15 +16,15 @@
 # Running it again changes nothing that is already right, and never touches a T3 Code that is already running.
 #
 # Settings (environment variables):
-#   THREEBOT_VERSION           exact version to install (default: newest release)
-#   THREEBOT_HOME              data and installs (default: ~/.threebot)
-#   THREEBOT_INSTALL_BIN_DIR   where the `kinbot` command goes (default: ~/.local/bin)
-#   THREEBOT_RELEASE_BASE_URL  download mirror; files are read from <base>/v<version>/
+#   KINBOT_VERSION           exact version to install (default: newest release)
+#   KINBOT_HOME              data and installs (default: ~/.kinbot)
+#   KINBOT_INSTALL_BIN_DIR   where the `kinbot` command goes (default: ~/.local/bin)
+#   KINBOT_RELEASE_BASE_URL  download mirror; files are read from <base>/v<version>/
 #   KINBOT_RUNTIME             bun (default) or node: what runs Kinbot. Or pass it to the script:
 #                              curl -fsSL <this file's url> | sh -s -- --runtime node
 #   KINBOT_ADDRESS             off (or --no-address): don't set up https://kinbot.localhost; stay at http://127.0.0.1:3780.
 #                              on: set it up without asking (needs a terminal for the password). Unset: ask, when there is a terminal.
-#   KINBOT_T3_URL              where T3 Code answers (default: T3_URL in THREEBOT_HOME/.env, else http://127.0.0.1:3773)
+#   KINBOT_T3_URL              where T3 Code answers (default: T3_URL in KINBOT_HOME/.env, else http://127.0.0.1:3773)
 #   KINBOT_T3_WAIT             seconds to wait for a closed T3 Code desktop app to be opened (default: 30)
 #   KINBOT_BUN_INSTALL_URL     Bun's installer (default: https://bun.sh/install)
 #   KINBOT_T3_INSTALL_URL      T3 Code's installer (default: https://t3.codes/install.sh)
@@ -32,9 +32,9 @@
 set -eu
 
 REPO="nitoba/kinbot"
-HOME_DIR="${THREEBOT_HOME:-$HOME/.threebot}"
-BIN_DIR="${THREEBOT_INSTALL_BIN_DIR:-$HOME/.local/bin}"
-BASE_URL="${THREEBOT_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
+HOME_DIR="${KINBOT_HOME:-$HOME/.kinbot}"
+BIN_DIR="${KINBOT_INSTALL_BIN_DIR:-$HOME/.local/bin}"
+BASE_URL="${KINBOT_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
 BUN_HOME="${BUN_INSTALL:-$HOME/.bun}" # fork: where Bun's own installer puts it, and the fixed path the launcher uses
 BUN_INSTALL_URL="${KINBOT_BUN_INSTALL_URL:-https://bun.sh/install}" # fork
 T3_INSTALL_URL="${KINBOT_T3_INSTALL_URL:-https://t3.codes/install.sh}" # fork
@@ -56,7 +56,7 @@ get() { # get <url>
   else return 1; fi
 }
 probe() { get "$1" >/dev/null; } # fork
-# fork: a setting from THREEBOT_HOME/.env (what `kinbot up` saves there), the way the app reads it: quotes and a comment dropped.
+# fork: a setting from KINBOT_HOME/.env (what `kinbot up` saves there), the way the app reads it: quotes and a comment dropped.
 env_value() { # env_value <NAME>
   sed -n "s/^[[:space:]]*$1=[\"']\{0,1\}\([^\"'#[:space:]]*\).*/\1/p" "$HOME_DIR/.env" 2>/dev/null | head -n 1 || true
 }
@@ -143,7 +143,7 @@ path_node() {
 main() {
 
 # fork: the runtime that runs Kinbot: --runtime, then KINBOT_RUNTIME, then the one an earlier install chose on purpose
-# (THREEBOT_HOME/runtime-choice, so running this again keeps it), else bun (docs/design/BUN.md, slices 5 and 7).
+# (KINBOT_HOME/runtime-choice, so running this again keeps it), else bun (docs/design/BUN.md, slices 5 and 7).
 trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
 RUNTIME=""; RUNTIME_SOURCE=""
 if [ -n "$(trim "${KINBOT_RUNTIME:-}")" ]; then RUNTIME="$KINBOT_RUNTIME"; RUNTIME_SOURCE="KINBOT_RUNTIME"; fi
@@ -227,8 +227,8 @@ server_t3() {
   server_version="$(get "$T3_URL/.well-known/t3/environment" | sed -n 's/.*"serverVersion" *: *"\([0-9][0-9A-Za-z.+_-]*\)".*/\1/p' | head -n 1 || true)"
   [ -z "$server_version" ] || printf '%s' "$T3_HOME/runtime/versions/$server_version/t3"
 }
-# fork: the token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then THREEBOT_HOME/.env, as the app
-# reads it), else THREEBOT_HOME/t3-token; or T3_TOKEN itself, in the environment or in .env.
+# fork: the token `kinbot up` saved: in the file T3_TOKEN_FILE names (environment, then KINBOT_HOME/.env, as the app
+# reads it), else KINBOT_HOME/t3-token; or T3_TOKEN itself, in the environment or in .env.
 have_token() {
   token_file="${T3_TOKEN_FILE:-$(env_value T3_TOKEN_FILE)}"
   [ -n "${T3_TOKEN:-}" ] || [ -s "${token_file:-$HOME_DIR/t3-token}" ] || { [ -f "$HOME_DIR/.env" ] && grep -Eq '^[[:space:]]*T3_TOKEN=.+' "$HOME_DIR/.env"; }
@@ -304,7 +304,7 @@ if [ -z "$T3_RUNNING" ] && [ -z "$T3_CLOSED" ]; then
 fi
 
 # ---- 4. Kinbot ----
-VERSION="${THREEBOT_VERSION:-}"
+VERSION="${KINBOT_VERSION:-}"
 BUILD_FROM_SOURCE=""
 if [ -z "$VERSION" ]; then
   # Prefer a published release. GitHub returns an empty list when tags exist but
@@ -328,7 +328,7 @@ if [ -z "$VERSION" ]; then
   fi
 fi
 VERSION="${VERSION#v}"
-ARCHIVE="threebot-$VERSION.tar.gz"
+ARCHIVE="kinbot-$VERSION.tar.gz"
 
 VERSIONS="$HOME_DIR/runtime/versions"
 TARGET="$VERSIONS/$VERSION"
@@ -390,21 +390,21 @@ if [ "$RUNTIME_NAME" = bun ] && [ -f "$BIN_DIR/kinbot" ] && ! grep -qF -e '--no-
 fi
 # fork: the runtime's own PATH entry, never the versioned folder it resolves to (what `stableRuntime` finds).
 if [ "$RUNTIME_NAME" = bun ]; then BUN_RUN="$BUN"; else NODE="$(stable_node)"; fi
-# fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
-for CMD in kinbot threebot; do
+# fork: `kinbot` is the command; `kinbot` stays as an alias so older scripts keep working.
+for CMD in kinbot kinbot; do
 if [ "$RUNTIME_NAME" = bun ]; then
 # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
 # No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
 cat > "$BIN_DIR/$CMD" <<EOF
 #!/bin/sh
 # Written by the Kinbot installer: runs the installed version.
-THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" exec "$BUN_RUN" --no-env-file "$RUNTIME/current/server/cli.mjs" "\$@"
+KINBOT_HOME="\${KINBOT_HOME:-$HOME_DIR}" exec "$BUN_RUN" --no-env-file "$RUNTIME/current/server/cli.mjs" "\$@"
 EOF
 else
 cat > "$BIN_DIR/$CMD" <<EOF
 #!/bin/sh
 # Written by the Kinbot installer: runs the installed version.
-THREEBOT_HOME="\${THREEBOT_HOME:-$HOME_DIR}" exec "$NODE" "$RUNTIME/current/server/cli.mjs" "\$@"
+KINBOT_HOME="\${KINBOT_HOME:-$HOME_DIR}" exec "$NODE" "$RUNTIME/current/server/cli.mjs" "\$@"
 EOF
 fi
 chmod 755 "$BIN_DIR/$CMD"
@@ -412,15 +412,15 @@ done
 
 # ---- 4b. Memory search (issue #112) ----
 # fork: the bots search their memory through ai-memory, a release pinned in the app with its SHA-256. `kinbot memory install`
-# downloads and checks it into THREEBOT_HOME/runtime; without it the bots keep reading their memory files, so a failure
+# downloads and checks it into KINBOT_HOME/runtime; without it the bots keep reading their memory files, so a failure
 # here never stops the install (the app tries again when it starts, and Health says if it still isn't there).
 if [ "${KINBOT_MEMORY:-}" != off ] && [ "${KINBOT_MEMORY_INSTALL:-}" != off ]; then
   say "Baixando a busca de memória dos bots..."
-  THREEBOT_HOME="$HOME_DIR" "$BIN_DIR/kinbot" memory install </dev/null || say "Não consegui baixar a busca de memória agora. Os bots continuam lendo os arquivos de memória; para tentar de novo: kinbot memory install"
+  KINBOT_HOME="$HOME_DIR" "$BIN_DIR/kinbot" memory install </dev/null || say "Não consegui baixar a busca de memória agora. Os bots continuam lendo os arquivos de memória; para tentar de novo: kinbot memory install"
 fi
 
 # ---- 5. `kinbot up` ----
-# fork: the port the app listens on: PORT in THREEBOT_HOME/.env, else 3780. A gateway that already runs this version is
+# fork: the port the app listens on: PORT in KINBOT_HOME/.env, else 3780. A gateway that already runs this version is
 # left alone; one on an older version is restarted onto the new one (what an update does).
 PORT="$(env_value PORT)"
 case "$PORT" in ""|*[!0-9]*) PORT=3780 ;; esac

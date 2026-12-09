@@ -1,4 +1,4 @@
-// fork: THREEBOT_HOME/.env, read the way install.sh reads it: `KEY=value`, `KEY="value"` or `KEY='value'`, and a
+// fork: KINBOT_HOME/.env, read the way install.sh reads it: `KEY=value`, `KEY="value"` or `KEY='value'`, and a
 // ` # comment` after the value is not part of it (dotenv's rule). Before, `T3_URL="http://…"  # note` reached the gateway
 // whole and every T3 call failed with an invalid URL while the installer, which drops the comment, found T3 fine.
 export function parseEnv(text: string): Record<string, string> {

@@ -1,5 +1,5 @@
-# Deployed at https://stats.swk.tools (account of the Threebot maintainer). See README.md.
-name = "threebot-telemetry"
+# Deployed at https://stats.swk.tools (account of the Kinbot maintainer). See README.md.
+name = "kinbot-telemetry"
 main = "src/worker.ts"
 compatibility_date = "2026-10-01"
 workers_dev = false
@@ -15,7 +15,7 @@ enabled = false
 
 [[d1_databases]]
 binding = "DB"
-database_name = "threebot-telemetry"
+database_name = "kinbot-telemetry"
 database_id = "479f90a7-251a-4719-8808-35d603863abe"
 
 # STATS_TOKEN (for GET /v1/stats) is a secret: `npx wrangler secret put STATS_TOKEN`.

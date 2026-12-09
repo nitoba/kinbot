@@ -373,7 +373,7 @@ Type=simple
 WorkingDirectory=/
 Environment=${unitQuote(`HOME=${home}`)}
 Environment=${unitQuote(`PORTLESS_STATE_DIR=${path.join(home, ".portless")}`)}
-Environment=${unitQuote(`THREEBOT_HOME=${kinbotHome}`)}
+Environment=${unitQuote(`KINBOT_HOME=${kinbotHome}`)}
 Environment=PORTLESS_SYNC_HOSTS=0
 ExecStartPre=${[sha256sum, "--check", "--quiet", manifest].map(unitQuote).join(" ")}
 ExecStartPre=${[bun, ...BUN_FLAGS, cli, "address", "verify-copy"].map(unitQuote).join(" ")}

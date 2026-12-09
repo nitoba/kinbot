@@ -431,7 +431,7 @@ export function ServerEditor({ name: existing, initialName, server, taken, list,
         </div>
         {connectedAs ? <Pill onClick={onSaved} className="min-h-11 w-full justify-center sm:w-auto">Done</Pill> : <Pill type="submit" disabled={!ready || busy || checking || started} className="min-h-11 w-full justify-center sm:w-auto">{busy ? "Saving…" : enabled ? "Verify & save" : "Save"}</Pill>}
       </div>
-      <p className="text-[12px] leading-5 text-muted"><Lock size={12} className="mr-1 inline align-[-1px]" />Secrets go to T3 Code's secret store{machine ? ` on ${machine}` : ""}. Threebot never shows them again.</p>
+      <p className="text-[12px] leading-5 text-muted"><Lock size={12} className="mr-1 inline align-[-1px]" />Secrets go to T3 Code's secret store{machine ? ` on ${machine}` : ""}. Kinbot never shows them again.</p>
     </form>
   </Modal>;
 }
@@ -516,7 +516,7 @@ type SignInFlow = {
 
 /**
  * T3's flow: approve in a browser. The agent takes the answer on a localhost page of its own machine (T3 can't
- * send it to Threebot), so when the browser is on that machine the agent finishes by itself and this dialog
+ * send it to Kinbot), so when the browser is on that machine the agent finishes by itself and this dialog
  * notices. Anywhere else, such as a phone or a paired machine's sign-in, that page won't load and its address
  * is pasted here instead.
  */
@@ -563,7 +563,7 @@ function SignInDialog({ server, flow, elsewhere, onClose }: { server: string; fl
     <form className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5" onSubmit={(e) => { e.preventDefault(); if (callback.trim() && !busy) void finish(); }}>
       {!url && busy && <div role="status" className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> Starting the sign-in…</div>}
       {url && <>
-        <p className="text-[13.5px] leading-5">Approve access on the sign-in page.{!paste && " Threebot finishes the sign-in when you're done."}</p>
+        <p className="text-[13.5px] leading-5">Approve access on the sign-in page.{!paste && " Kinbot finishes the sign-in when you're done."}</p>
         <a href={url} target="_blank" rel="noopener noreferrer" onClick={() => setOpened(true)} className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-pill text-[13.5px] font-medium text-pill-fg">Open sign-in page <ExternalLink size={14} /></a>
         {opened && !paste && <div role="status" className="flex items-center gap-2 text-[13px] text-muted"><Spinner /> Waiting for you to approve…</div>}
         {paste ? <div className="flex flex-col gap-2">

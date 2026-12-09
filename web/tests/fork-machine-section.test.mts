@@ -26,7 +26,7 @@ const machine = (environmentId: string, label: string, extra: Record<string, unk
   status: "online",
   lastSeenAt: null,
   t3Version: null,
-  threebotVersion: null,
+  kinbotVersion: null,
   laptop: false,
   route: "direct",
   paired: true,

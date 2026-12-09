@@ -199,7 +199,7 @@ test('a Bot row shows dots while it works, and Move to opens beside its menu on 
  assert.ok(item('Work'));
 });
 
-// fork: dragging a Bot between sections is Threebot's sidebar row (v0.1.35). The fork draws its own BOTS rows
+// fork: dragging a Bot between sections is Kinbot's sidebar row (v0.1.35). The fork draws its own BOTS rows
 // (components/fork/SidebarBots.tsx), which don't drag: a Bot changes section with "Move to", on the Bot map or in
 // Settings › Bots, and those calls are tested with the fork's rows (fork-bot-map-ui, fork-settings-page).
 

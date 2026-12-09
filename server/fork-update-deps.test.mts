@@ -121,9 +121,9 @@ test("on Linux the service is stopped and started by its systemd unit", async ()
   await control.start();
   await control.restart();
   assert.deepEqual(calls, [
-    "systemctl --user stop threebot.service",
-    "systemctl --user start threebot.service",
-    "systemctl --user restart threebot.service",
+    "systemctl --user stop kinbot.service",
+    "systemctl --user start kinbot.service",
+    "systemctl --user restart kinbot.service",
   ]);
 });
 

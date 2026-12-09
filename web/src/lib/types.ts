@@ -65,7 +65,7 @@ export type AdoptableProject = {
 /** A machine as Settings → Machines lists it (server/machines.mts). */
 export type Machine = {
   environmentId: string; label: string; local: boolean; status: "online" | "asleep" | "unreachable" | "expired"; lastSeenAt: string | null;
-  t3Version: string | null; threebotVersion: string | null; laptop: boolean;
+  t3Version: string | null; kinbotVersion: string | null; laptop: boolean;
   /** local: this machine. direct: a session there (live threads and files). linked: through T3's link. none: link expired. */
   route: "local" | "direct" | "linked" | "none"; paired: boolean; lastError: string | null;
   alwaysOn?: boolean;
@@ -73,11 +73,11 @@ export type Machine = {
   canAutoPair?: boolean;
   canStreamLinked?: boolean;
   canHandoff?: boolean;
-  threebotUrl?: string | null;
+  kinbotUrl?: string | null;
   tailscaleHost?: string | null;
 };
 export type CodingMachine = { environmentId: string; label: string };
-/** Settings → Machines → Where coding work runs. environmentId "local" is the machine Threebot runs on. */
+/** Settings → Machines → Where coding work runs. environmentId "local" is the machine Kinbot runs on. */
 export type CodingWork = { preferred: CodingMachine | null; fallback: CodingMachine | null };
 
 /** The roster line for a conversation, which T3's shell stream leaves empty. */
@@ -109,7 +109,7 @@ export type Settings = {
   codingWork?: CodingWork | null;
   /** Settings → Computer → Remote desktop: shown in the Computer view instead of T3's browser. */
   desktop?: { url: string; howTo: string } | null;
-  /** The "Star Threebot on GitHub" reminder was starred or closed: it never shows again. */
+  /** The "Star Kinbot on GitHub" reminder was starred or closed: it never shows again. */
   starReminderDismissed?: boolean;
 };
 
@@ -286,7 +286,7 @@ export type ProviderModelPreferences = Record<string, { hiddenModels: string[]; 
 
 export type ScheduledTask = {
   id: string;
-  /** The paired machine whose T3 owns this routine; absent for this machine's own. Threebot adds it, T3 does not send it. */
+  /** The paired machine whose T3 owns this routine; absent for this machine's own. Kinbot adds it, T3 does not send it. */
   environmentId?: string;
   title: string;
   prompt: string;

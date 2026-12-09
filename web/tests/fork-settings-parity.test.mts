@@ -578,7 +578,7 @@ const machine = (environmentId: string, label: string, extra: Record<string, unk
   status: "online",
   lastSeenAt: null,
   t3Version: "0.1.29",
-  threebotVersion: null,
+  kinbotVersion: null,
   laptop: false,
   route: "direct",
   paired: false,
@@ -626,7 +626,7 @@ test("Machines: a node joins with a code, syncs, and is removed only after a con
   await section("MachinesSection");
 
   await click(buttonNamed("Join another node"));
-  await typeInto(labeled("Peer Threebot HTTPS URL"), "https://nas.ts.net:8443");
+  await typeInto(labeled("Peer Kinbot HTTPS URL"), "https://nas.ts.net:8443");
   await typeInto(labeled("Join code"), "TB-AAA111");
   await click(buttonNamed("Join"));
   await settle();

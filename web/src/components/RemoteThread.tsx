@@ -1,4 +1,4 @@
-// A thread on another machine that Threebot reaches through T3's link (route "linked"):
+// A thread on another machine that Kinbot reaches through T3's link (route "linked"):
 // prefers T3's native live thread stream (`peerLinks.subscribeThread` via SSE) when available,
 // falling back to bounded polling (`t3_thread_read`). Offers 1-click direct pairing (`peerLinks.pairClient`)
 // to upgrade to a full live chat with workspace files and images.

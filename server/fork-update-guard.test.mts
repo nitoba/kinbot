@@ -27,16 +27,16 @@ type T3Range = { min: string; before: string };
 
 function fakeArchive(version: string, range?: T3Range) {
   const dir = mkdtempSync(path.join(tmpdir(), "tb-pack-"));
-  const root = path.join(dir, `threebot-${version}`);
+  const root = path.join(dir, `kinbot-${version}`);
   mkdirSync(path.join(root, "server"), { recursive: true });
   writeFileSync(
     path.join(root, "package.json"),
-    JSON.stringify({ name: "threebot", version, ...(range ? { kinbot: { t3: range } } : {}) }),
+    JSON.stringify({ name: "kinbot", version, ...(range ? { kinbot: { t3: range } } : {}) }),
   );
   writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "bot-gateway", version }));
   const file = path.join(dir, "a.tar.gz");
   assert.equal(
-    spawnSync("tar", ["-czf", file, "-C", dir, `threebot-${version}`], {
+    spawnSync("tar", ["-czf", file, "-C", dir, `kinbot-${version}`], {
       env: { ...process.env, COPYFILE_DISABLE: "1" },
     }).status,
     0,
@@ -50,7 +50,7 @@ writeFileSync(noopBun, "#!/bin/sh\nexit 0\n");
 chmodSync(noopBun, 0o755);
 
 type Mode = "dead" | "no-t3";
-/** A THREEBOT_HOME with 1.0.0 running, a database with data, and releases to update to; the service and the gateway are stubs. */
+/** A KINBOT_HOME with 1.0.0 running, a database with data, and releases to update to; the service and the gateway are stubs. */
 async function world({
   releases = {} as Record<string, T3Range | undefined>,
   broken = {} as Record<string, Mode>,
@@ -64,7 +64,7 @@ async function world({
     const archive = fakeArchive(version, range);
     files[`https://dl.test/${version}.tgz`] = archive;
     files[`https://dl.test/${version}.sums`] = Buffer.from(
-      `${createHash("sha256").update(archive).digest("hex")}  threebot-${version}.tar.gz\n`,
+      `${createHash("sha256").update(archive).digest("hex")}  kinbot-${version}.tar.gz\n`,
     );
     return { version, archive: `https://dl.test/${version}.tgz`, sums: `https://dl.test/${version}.sums` };
   };
@@ -78,7 +78,7 @@ async function world({
     Object.entries(releases).map(([version, range]) => [version, make(version, range)]),
   );
 
-  const dbFile = path.join(home, "bots", ".botapp", "threebot.db");
+  const dbFile = path.join(home, "bots", ".botapp", "kinbot.db");
   mkdirSync(path.dirname(dbFile), { recursive: true });
   const seed = new DatabaseSync(dbFile);
   seed.exec(
@@ -172,7 +172,7 @@ test("a good update backs up the database before it switches, then verifies and 
   assert.deepEqual(w.seen, ["switching", "verifying"], "the service restarts in switching and is checked in verifying");
   const backups = readdirSync(backupsDir(w.home));
   assert.equal(backups.length, 1);
-  assert.match(backups[0], /^threebot-1\.0\.0-/);
+  assert.match(backups[0], /^kinbot-1\.0\.0-/);
   assert.deepEqual(
     w.service.calls.filter((c) => c !== "probe"),
     ["restart"],
@@ -487,7 +487,7 @@ test("a run file a bot forged is never acted on: no restart, no restore, `curren
   const w = await world();
   const evil = path.join(w.home, "bots", "evil");
   mkdirSync(evil, { recursive: true });
-  writeFileSync(path.join(evil, "threebot.db"), "a bot's database");
+  writeFileSync(path.join(evil, "kinbot.db"), "a bot's database");
   const old = "2026-01-01T00:00:00.000Z";
   const forged = {
     phase: "rollingBack",
@@ -497,7 +497,7 @@ test("a run file a bot forged is never acted on: no restart, no restore, `curren
     at: old,
     pid: 1,
     boot: "b",
-    backup: path.join(evil, "threebot.db"),
+    backup: path.join(evil, "kinbot.db"),
     previousDir: evil,
     t3: null,
     reason: "forged",

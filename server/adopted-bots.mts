@@ -144,8 +144,8 @@ export async function trackedPaths(dir: string, paths: string[], git: Git = runG
   return new Set(paths.filter((p) => tracked.some((file) => file === p || file.startsWith(p.endsWith("/") ? p : `${p}/`))));
 }
 
-const EXCLUDE_START = (slug: string) => `# threebot:${slug}:start (added when this folder became a Bot; removed when it stops being one)`;
-const EXCLUDE_END = (slug: string) => `# threebot:${slug}:end`;
+const EXCLUDE_START = (slug: string) => `# kinbot:${slug}:start (added when this folder became a Bot; removed when it stops being one)`;
+const EXCLUDE_END = (slug: string) => `# kinbot:${slug}:end`;
 
 /** One exclude pattern for a path inside the repo, anchored and with git's special characters escaped. */
 export function excludePattern(prefix: string, relative: string) {

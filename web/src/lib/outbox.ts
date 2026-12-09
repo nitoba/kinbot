@@ -9,7 +9,7 @@ export type OutboxEntry = {
   fresh: boolean;
 };
 
-const OUTBOX_KEY = "threebot.outbox.v1";
+const OUTBOX_KEY = "kinbot.outbox.v1";
 
 function readOutbox(): OutboxEntry[] {
   try {

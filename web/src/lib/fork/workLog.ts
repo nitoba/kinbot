@@ -1,5 +1,5 @@
 // fork: a bot's work log as a step timeline (frames 01 and 02 of the audit). T3 records every tool call as a turn item of
-// the run; Threebot showed none of them. This turns a run's items into steps (an icon kind, a label, a code chip, how
+// the run; Kinbot showed none of them. This turns a run's items into steps (an icon kind, a label, a code chip, how
 // long it took) and the run's own times into "worked for 1 min 3 s". It reads items and runs as they are: nothing is
 // invented, so a call the data cannot describe is a step with only its tool's name.
 import type { Run, TurnItem } from "../types.ts";

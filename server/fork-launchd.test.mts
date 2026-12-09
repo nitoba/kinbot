@@ -9,8 +9,8 @@ import { loadLaunchAgent, shellQuote, startLaunchdJob } from "./fork-launchd.mts
 import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const domain = "gui/501";
-const label = "tools.threebot.gateway";
-const file = "/Users/me/Library/LaunchAgents/tools.threebot.gateway.plist";
+const label = "tools.kinbot.gateway";
+const file = "/Users/me/Library/LaunchAgents/tools.kinbot.gateway.plist";
 
 /** A launchctl whose `print` finds the job `loadedFor` more times, and whose `bootstrap` fails with `failures` first. */
 function launchctl({ loadedFor = 0, failures = [] as string[] } = {}) {
@@ -69,7 +69,7 @@ test("when bootstrap never takes, the error says nothing is loaded and gives the
   const l = launchctl({ failures: Array(20).fill("5: Input/output error") });
   await assert.rejects(loadLaunchAgent(l.deps), (error: Error) => {
     assert.match(error.message, /Input\/output error/);
-    assert.match(error.message, /Nothing is loaded for tools\.threebot\.gateway/);
+    assert.match(error.message, /Nothing is loaded for tools\.kinbot\.gateway/);
     assert.ok(error.message.includes(`launchctl bootstrap ${domain} '${file}'`), error.message);
     return true;
   });
@@ -81,7 +81,7 @@ test("when bootstrap never takes, the error says nothing is loaded and gives the
 test("an old job that never unloads is waited on for a bounded time, and the error says it is still loaded", async () => {
   const l = launchctl({ loadedFor: Infinity, failures: Array(20).fill("5: Input/output error") });
   await assert.rejects(loadLaunchAgent(l.deps), (error: Error) => {
-    assert.match(error.message, /launchd still has the earlier tools\.threebot\.gateway loaded/);
+    assert.match(error.message, /launchd still has the earlier tools\.kinbot\.gateway loaded/);
     assert.ok(error.message.includes(`launchctl bootout ${domain}/${label}; launchctl bootstrap ${domain} '${file}'`));
     return true;
   });
@@ -94,28 +94,28 @@ test("a one-shot job is written as its own plist, run once and never kept alive,
   const l = launchctl();
   await startLaunchdJob({
     domain,
-    label: "tools.threebot.gateway.migrate",
+    label: "tools.kinbot.gateway.migrate",
     file: plist,
-    args: ["/usr/local/bin/node", "/Users/me/.threebot/runtime/current/server/cli.mjs", "service", "migrate"],
-    env: { PATH: "/usr/bin:/bin", THREEBOT_HOME: "/Users/me/.threebot & co" },
-    workdir: "/Users/me/.threebot",
+    args: ["/usr/local/bin/node", "/Users/me/.kinbot/runtime/current/server/cli.mjs", "service", "migrate"],
+    env: { PATH: "/usr/bin:/bin", KINBOT_HOME: "/Users/me/.kinbot & co" },
+    workdir: "/Users/me/.kinbot",
     log: path.join(dir, "logs", "runtime-migrate.log"),
     exec: l.deps.exec,
     sleep: l.deps.sleep,
   });
   const text = readFileSync(plist, "utf8");
-  assert.match(text, /<key>Label<\/key><string>tools\.threebot\.gateway\.migrate<\/string>/);
+  assert.match(text, /<key>Label<\/key><string>tools\.kinbot\.gateway\.migrate<\/string>/);
   assert.match(
     text,
     /<string>\/usr\/local\/bin\/node<\/string>\s*<string>[^<]*cli\.mjs<\/string>\s*<string>service<\/string>\s*<string>migrate<\/string>/,
   );
-  assert.match(text, /<key>THREEBOT_HOME<\/key><string>\/Users\/me\/\.threebot &amp; co<\/string>/);
+  assert.match(text, /<key>KINBOT_HOME<\/key><string>\/Users\/me\/\.kinbot &amp; co<\/string>/);
   assert.match(text, /<key>RunAtLoad<\/key><true\/>/);
   assert.match(text, /<key>KeepAlive<\/key><false\/>/);
   assert.deepEqual(l.calls, [
-    "launchctl bootout gui/501/tools.threebot.gateway.migrate",
-    "launchctl print gui/501/tools.threebot.gateway.migrate",
-    "launchctl enable gui/501/tools.threebot.gateway.migrate",
+    "launchctl bootout gui/501/tools.kinbot.gateway.migrate",
+    "launchctl print gui/501/tools.kinbot.gateway.migrate",
+    "launchctl enable gui/501/tools.kinbot.gateway.migrate",
     `launchctl bootstrap gui/501 ${plist}`,
   ]);
 });

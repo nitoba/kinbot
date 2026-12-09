@@ -1,4 +1,4 @@
-// Threebot's own model selector. It lists T3's providers and models and writes a T3 model selection,
+// Kinbot's own model selector. It lists T3's providers and models and writes a T3 model selection,
 // so a choice here is the same choice in T3 Code.
 import clsx from "clsx";
 import { ChevronRight } from "lucide-react";
@@ -44,7 +44,7 @@ export type ModelConfirmStep = {
   onConfirm: (selection: ModelSelection) => Promise<void>;
 };
 
-// fork: Threebot's ModelSheet (provider tabs, list, traits column, confirm step) and its star helpers moved to
+// fork: Kinbot's ModelSheet (provider tabs, list, traits column, confirm step) and its star helpers moved to
 // fork/ModelSheet.tsx and lib/fork/modelPicker.ts; this file keeps the trigger, `ModelLabel` and the confirm step's type.
 export function ModelPicker({ value, onChange, trigger, triggerRef, triggerClassName, describedBy, title = "Model", note, confirmStep }: {
   value: ModelSelection | null;

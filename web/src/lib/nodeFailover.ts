@@ -1,4 +1,4 @@
-// Multi-node PWA failover: remembers every online Threebot gateway in the mesh (e.g. NAS + Air M5
+// Multi-node PWA failover: remembers every online Kinbot gateway in the mesh (e.g. NAS + Air M5
 // over Tailscale) so if the current host goes down, the browser can jump straight to a healthy peer
 // while preserving the open Bot/route.
 export type KnownNode = {
@@ -8,7 +8,7 @@ export type KnownNode = {
   seenAt: string;
 };
 
-const STORAGE_KEY = "threebot.cluster.nodes";
+const STORAGE_KEY = "kinbot.cluster.nodes";
 
 function normalizeOrigin(raw: string): string | null {
   try {
@@ -40,7 +40,7 @@ export function rememberNodes(entries: Array<{ url: string; label: string; envir
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify([...byOrigin.values()])); } catch { /* private mode */ }
 }
 
-/** Probe remembered peer Threebot gateways in parallel and return the first healthy one. */
+/** Probe remembered peer Kinbot gateways in parallel and return the first healthy one. */
 export async function findOnlinePeerNode(currentOrigin = typeof location !== "undefined" ? location.origin : ""): Promise<KnownNode | null> {
   const candidates = knownNodes().filter((node) => node.url !== currentOrigin);
   if (!candidates.length) return null;

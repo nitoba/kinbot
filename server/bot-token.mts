@@ -3,7 +3,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 export function tokenForBot(secret: string, slug: string): string {
-  return createHmac("sha256", secret).update(`threebot-bot:${slug}`).digest("hex");
+  return createHmac("sha256", secret).update(`kinbot-bot:${slug}`).digest("hex");
 }
 
 /** The raw bearer from an Authorization header, or null. */

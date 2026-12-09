@@ -26,7 +26,7 @@ let resendPresence = () => {};
 
 // Set when the user turns push off on this device, so a reload or a first message doesn't quietly
 // subscribe it again while the browser's permission is still "granted". Settings › Notifications clears it.
-const PUSH_OFF = "threebot.push.off";
+const PUSH_OFF = "kinbot.push.off";
 export function pushTurnedOff(): boolean {
   try { return localStorage.getItem(PUSH_OFF) === "1"; } catch { return false; }
 }
@@ -40,7 +40,7 @@ function setPushOff(off: boolean) {
  */
 function exclusive<T>(work: () => Promise<T>): Promise<T> {
   const locks = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { locks?: LockManager }).locks;
-  return locks?.request ? locks.request("threebot.push", work) as Promise<T> : work();
+  return locks?.request ? locks.request("kinbot.push", work) as Promise<T> : work();
 }
 
 /** A subscription made for another server key cannot receive this gateway's pushes. */

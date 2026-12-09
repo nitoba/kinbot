@@ -1,8 +1,8 @@
 {
-  "name": "threebot-telemetry",
+  "name": "kinbot-telemetry",
   "private": true,
   "type": "module",
-  "description": "Collector for Threebot's opt-in usage stats (Cloudflare Worker + D1). Not deployed by CI.",
+  "description": "Collector for Kinbot's opt-in usage stats (Cloudflare Worker + D1). Not deployed by CI.",
   "scripts": {
     "test": "node --test test/*.test.ts",
     "deploy": "wrangler deploy"

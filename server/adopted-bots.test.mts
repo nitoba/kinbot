@@ -193,8 +193,8 @@ test('the exclude block is replaced in place and removed without touching other 
   await writeExcludeBlock(dir, 'a', ['/.bot/']);
   await writeExcludeBlock(dir, 'a', ['/.bot/', '/CLAUDE.local.md']);
   const text = await readFile(file, 'utf8');
-  assert.equal(text.match(/threebot:a:start/g)!.length, 1);
-  assert.match(text, /\*\.swp\n# threebot:a:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n# threebot:a:end\n$/);
+  assert.equal(text.match(/kinbot:a:start/g)!.length, 1);
+  assert.match(text, /\*\.swp\n# kinbot:a:start[^\n]*\n\/\.bot\/\n\/CLAUDE\.local\.md\n# kinbot:a:end\n$/);
   const { removeExcludeBlock } = await import('./adopted-bots.mts');
   await removeExcludeBlock(dir, 'a');
   assert.equal(await readFile(file, 'utf8'), '# git ls-files --others --exclude-from=.git/info/exclude\n*.swp\n');
@@ -246,7 +246,7 @@ test('the exclude block never goes into a git folder a .git file points to', asy
   await writeExcludeBlock(dir, 'a', ['/.bot/']);
   assert.equal(await readFile(exclude, 'utf8'), before, 'adoption wrote into the pointed-to git folder');
   // A .git file rewritten after adoption to name another git folder: release doesn't follow it there.
-  await writeFile(exclude, `${before}# threebot:a:start (x)\n/.bot/\n# threebot:a:end\n`);
+  await writeFile(exclude, `${before}# kinbot:a:start (x)\n/.bot/\n# kinbot:a:end\n`);
   const planted = await readFile(exclude, 'utf8');
   await undoAdoptionFiles(entry);
   assert.equal(await readFile(exclude, 'utf8'), planted, 'release wrote into the pointed-to git folder');
@@ -260,7 +260,7 @@ test('releasing a worktree adopted before the fix removes its block from the rec
   git(outside, 'init', '-q', '--separate-git-dir', path.join(outside, 'gitdir'), dir);
   const exclude = path.join(outside, 'gitdir', 'info', 'exclude');
   const before = await readFile(exclude, 'utf8');
-  await writeFile(exclude, `${before}# threebot:a:start (added when this folder became a Bot; removed when it stops being one)\n/.bot/\n# threebot:a:end\n`);
+  await writeFile(exclude, `${before}# kinbot:a:start (added when this folder became a Bot; removed when it stops being one)\n/.bot/\n# kinbot:a:end\n`);
   const botsRoot = await tempDir(t, 'adopt-legacy-root-');
   await mkdir(path.join(botsRoot, '.botapp'), { recursive: true });
   await writeFile(path.join(botsRoot, '.botapp', 'adopted.json'), JSON.stringify({ bots: [{ ...entryFor(dir, 'a', { files: [] }), git: { exclude, prefix: '' } }] }));
@@ -277,7 +277,7 @@ test("a project in a repo's subfolder still gets its exclude block, unless it ho
   const exclude = path.join(dir, '.git', 'info', 'exclude');
   const before = await readFile(exclude, 'utf8');
   await writeExcludeBlock(sub, 'app', ['/packages/app/.bot/']);
-  assert.match(await readFile(exclude, 'utf8'), /threebot:app:start[^\n]*\n\/packages\/app\/\.bot\/\n/);
+  assert.match(await readFile(exclude, 'utf8'), /kinbot:app:start[^\n]*\n\/packages\/app\/\.bot\/\n/);
   await undoAdoptionFiles(entryFor(sub, 'app', { git: { prefix: 'packages/app' } }));
   assert.equal(await readFile(exclude, 'utf8'), before);
   await writeFile(path.join(sub, '.git'), 'gitdir: /elsewhere\n');

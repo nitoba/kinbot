@@ -1,4 +1,4 @@
-// `kinbot address` and `kinbot doctor` as the person runs them, on a temp THREEBOT_HOME with no gateway and no portless proxy: what they
+// `kinbot address` and `kinbot doctor` as the person runs them, on a temp KINBOT_HOME with no gateway and no portless proxy: what they
 // say when no name is set up, when it was asked not to be, and how they end. Nothing is installed, trusted or started.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -18,7 +18,7 @@ after(() => roots.forEach((dir) => rmSync(dir, { recursive: true, force: true })
 function kinbot(args: string[], env: Record<string, string> = {}, files: (home: string) => void = () => {}) {
   const root = testDir("kb-address-cli-");
   roots.push(root);
-  const home = path.join(root, ".threebot");
+  const home = path.join(root, ".kinbot");
   spawnSync("mkdir", ["-p", home]);
   writeFileSync(path.join(home, ".env"), "PORT=39781\nHOST=127.0.0.1\n");
   files(home);
@@ -26,7 +26,7 @@ function kinbot(args: string[], env: Record<string, string> = {}, files: (home: 
     env: {
       PATH: process.env.PATH ?? "",
       HOME: root,
-      THREEBOT_HOME: home,
+      KINBOT_HOME: home,
       ...env,
     },
     encoding: "utf8",
@@ -61,10 +61,10 @@ test("verify-copy checks the copy of portless against the pinned digest, rebuild
   const root = testDir("kb-verify-copy-");
   roots.push(root);
   const run = () => {
-    const home = path.join(root, ".threebot");
+    const home = path.join(root, ".kinbot");
     spawnSync("mkdir", ["-p", home]);
     return spawnSync(process.execPath, [cli, "address", "verify-copy"], {
-      env: { PATH: process.env.PATH ?? "", HOME: root, THREEBOT_HOME: home },
+      env: { PATH: process.env.PATH ?? "", HOME: root, KINBOT_HOME: home },
       encoding: "utf8",
       timeout: 60_000,
     });

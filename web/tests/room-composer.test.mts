@@ -127,7 +127,7 @@ const mount = async () => {
 };
 
 test("a draft keeps a file whose upload was interrupted", async () => {
-  localStorage.setItem("threebot.room.draft.room-1", JSON.stringify({
+  localStorage.setItem("kinbot.room.draft.room-1", JSON.stringify({
     text: "Hola",
     attachments: [],
     uploading: [{ type: "image", id: "u1", name: "foto.png", mimeType: "image/png", sizeBytes: 4 }],

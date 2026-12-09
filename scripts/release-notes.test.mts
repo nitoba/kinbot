@@ -41,10 +41,10 @@ test("formats the header like T3 Code's, singular and plural", () => {
 });
 
 test("reads highlights, drops PR references and refuses more than seven or a missing label", () => {
-  const highlights = readHighlights("# Highlights for 0.1.7\n\n- **Web Push.** Get a notification when a Bot needs you. (#4)\n- **Mac app** Run Threebot in its own window (beta). (#6, #1)\nnot a bullet\n");
+  const highlights = readHighlights("# Highlights for 0.1.7\n\n- **Web Push.** Get a notification when a Bot needs you. (#4)\n- **Mac app** Run Kinbot in its own window (beta). (#6, #1)\nnot a bullet\n");
   assert.deepEqual(highlights, [
     { label: "Web Push", detail: "Get a notification when a Bot needs you.", text: "**Web Push.** Get a notification when a Bot needs you.", prs: [4] },
-    { label: "Mac app", detail: "Run Threebot in its own window (beta).", text: "**Mac app** Run Threebot in its own window (beta).", prs: [6, 1] },
+    { label: "Mac app", detail: "Run Kinbot in its own window (beta).", text: "**Mac app** Run Kinbot in its own window (beta).", prs: [6, 1] },
   ]);
   assert.throws(() => readHighlights(Array.from({ length: 8 }, (_, i) => `- **H${i}.** Sentence.`).join("\n")), /Up to 7/);
   assert.throws(() => readHighlights("- Just a sentence."), /bold label/);

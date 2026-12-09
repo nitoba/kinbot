@@ -1,13 +1,13 @@
-Threebot for Windows
+Kinbot for Windows
 ====================
 
-Nothing to install. Double-click Threebot.exe.
+Nothing to install. Double-click Kinbot.exe.
 
-The first run sets Threebot up for this Windows account:
+The first run sets Kinbot up for this Windows account:
 
-  * copies the app to %LOCALAPPDATA%\Programs\Threebot
+  * copies the app to %LOCALAPPDATA%\Programs\Kinbot
   * starts the gateway in the background (it keeps running, and starts again at logon)
-  * adds Threebot to the Start Menu
+  * adds Kinbot to the Start Menu
   * opens the app in its own window
 
 Later runs open instantly; the gateway is already there.
@@ -18,18 +18,18 @@ Requirements
   Windows 10 or 11 (64-bit). Node.js is included in runtime\node.exe, so nothing
   else has to be installed.
 
-  Threebot talks to T3 Code: keep it running (the T3 Code app, or `t3 up`).
+  Kinbot talks to T3 Code: keep it running (the T3 Code app, or `t3 up`).
   The first run asks `t3` for a token and saves it for a year. If T3 Code is not
-  installed yet, Threebot still opens and tells you what is missing.
+  installed yet, Kinbot still opens and tells you what is missing.
 
 Where things live
 -----------------
 
-  App          %LOCALAPPDATA%\Programs\Threebot
-  Settings     %USERPROFILE%\.threebot  (.env, token, password, bots)
-  Logs         %USERPROFILE%\.threebot\logs\gateway.log
-  Start Menu   Threebot
-  Autostart    Start Menu > Startup > Threebot
+  App          %LOCALAPPDATA%\Programs\Kinbot
+  Settings     %USERPROFILE%\.kinbot  (.env, token, password, bots)
+  Logs         %USERPROFILE%\.kinbot\logs\gateway.log
+  Start Menu   Kinbot
+  Autostart    Start Menu > Startup > Kinbot
 
 Commands (optional, run in this folder with the bundled Node)
 --------------------------------------------------------------
@@ -41,7 +41,7 @@ Commands (optional, run in this folder with the bundled Node)
 Uninstall
 ---------
 
-  Delete %LOCALAPPDATA%\Programs\Threebot, the Threebot shortcuts in the Start
-  Menu (including Startup), and %USERPROFILE%\.threebot if you also want your
+  Delete %LOCALAPPDATA%\Programs\Kinbot, the Kinbot shortcuts in the Start
+  Menu (including Startup), and %USERPROFILE%\.kinbot if you also want your
   settings and bots gone. The gateway keeps running until you sign out or end
   node.exe.

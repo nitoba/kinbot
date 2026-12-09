@@ -43,19 +43,19 @@ function setup(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-isolation-control-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
-  const threebotHome = path.join(home, ".threebot");
+  const kinbotHome = path.join(home, ".kinbot");
   mkdirSync(path.join(home, ".local", "bin"), { recursive: true });
   const claude = path.join(home, ".local", "bin", "claude");
   writeFileSync(claude, "#!/bin/sh\n");
   chmodSync(claude, 0o755);
   const paths = {
     home,
-    threebotHome,
-    botsRoot: path.join(threebotHome, "bots"),
-    vaultFile: path.join(threebotHome, "vault.enc"),
-    vaultKeyFile: path.join(threebotHome, ".vault-key"),
+    kinbotHome,
+    botsRoot: path.join(kinbotHome, "bots"),
+    vaultFile: path.join(kinbotHome, "vault.enc"),
+    vaultKeyFile: path.join(kinbotHome, ".vault-key"),
   };
-  const wrapper = path.join(threebotHome, "bin", "kinbot-claude");
+  const wrapper = path.join(kinbotHome, "bin", "kinbot-claude");
   const make = (
     t3: ReturnType<typeof fakeT3>,
     options: { ok?: boolean; onChange?: () => Promise<void>; beforeOn?: () => Promise<void>; check?: () => void } = {},
@@ -73,7 +73,7 @@ function setup(t: TestContext) {
           ? { ok: false, reason: "bwrap cannot start (test)" }
           : { ok: true, bwrap: "/usr/bin/bwrap" },
     });
-  return { paths, claude, wrapper, make, stateFile: path.join(threebotHome, "bin", "isolation-state.json") };
+  return { paths, claude, wrapper, make, stateFile: path.join(kinbotHome, "bin", "isolation-state.json") };
 }
 
 test("turning it on writes the wrapper and points T3's Claude instance at it with one upsert", async (t) => {
@@ -245,11 +245,11 @@ test("the bots' Claude settings follow the switch: the gateway's hook runs after
   const seen: boolean[] = [];
   let fail = false;
   const onChange = async () => {
-    seen.push(isolationEnabled(paths.threebotHome));
+    seen.push(isolationEnabled(paths.kinbotHome));
     if (fail) throw new Error("disk full");
   };
   const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }), { onChange });
-  assert.equal(isolationEnabled(paths.threebotHome), false, "off before the first change");
+  assert.equal(isolationEnabled(paths.kinbotHome), false, "off before the first change");
   await isolation.enable();
   await isolation.disable();
   await isolation.disable();
@@ -267,10 +267,10 @@ test("while it is on, every Bot the gateway starts runs on a Claude instance tha
   const { make, paths } = setup(t);
   const fallback = { instanceId: "claudeAgent", model: "claude-opus-5-5" };
   const codex = { instanceId: "codex", model: "gpt-5" };
-  assert.equal(isolatedInstances(paths.threebotHome), null);
+  assert.equal(isolatedInstances(paths.kinbotHome), null);
   assert.equal(isolatedModel(codex, null, fallback), codex, "off: the model is the user's");
   await make(fakeT3({ work: { driver: "claudeAgent" }, codex: { driver: "codex" } })).enable();
-  const instances = isolatedInstances(paths.threebotHome);
+  const instances = isolatedInstances(paths.kinbotHome);
   assert.deepEqual(instances, ["work"]);
   // A helper Bot's bot.json, or the project's default, asking for Codex.
   assert.deepEqual(isolatedModel(codex, instances, fallback), { instanceId: "work", model: "claude-opus-5-5" });
@@ -387,7 +387,7 @@ function routeSetup(
   let renewed = 0;
   // The gateway rotates the session secret here; the saved state must not say on yet.
   const beforeOn = async () => {
-    assert.equal(isolationEnabled(paths.threebotHome), false, "the secret changes before the state says on");
+    assert.equal(isolationEnabled(paths.kinbotHome), false, "the secret changes before the state says on");
     renewed++;
     if (failBeforeOn) throw new Error("the disk is full");
   };
@@ -408,7 +408,7 @@ function routeSetup(
     assert.equal(await routes.handle(req as never, res as never, new URL("http://x/api/isolation")), true);
     return res;
   };
-  return { call, isolation, passwordState, renewed: () => renewed, threebotHome: paths.threebotHome, stateFile };
+  return { call, isolation, passwordState, renewed: () => renewed, kinbotHome: paths.kinbotHome, stateFile };
 }
 
 // fork (#84): on the real Mac the switch asked for a password first, then said it isn't available there.
@@ -452,26 +452,26 @@ test("turning isolation on with a password signs everyone out and hands this bro
 });
 
 test("a password removed while isolation is being turned on wins: the switch stays off", async (t) => {
-  const { call, isolation, passwordState, renewed, threebotHome } = routeSetup(t, { password: true });
+  const { call, isolation, passwordState, renewed, kinbotHome } = routeSetup(t, { password: true });
   // The gateway's password change runs in the switch's queue; this one is queued first and takes the password away.
   const removal = isolation.exclusive(async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
-    if (!isolationEnabled(threebotHome)) passwordState.set = false;
+    if (!isolationEnabled(kinbotHome)) passwordState.set = false;
     return !passwordState.set;
   });
   const [removed, on] = await Promise.all([removal, call("PUT", { enabled: true })]);
   assert.equal(removed, true);
   assert.equal(on.status, 409);
   assert.equal(on.body.code, "needs-password");
-  assert.equal(isolationEnabled(threebotHome), false);
+  assert.equal(isolationEnabled(kinbotHome), false);
   assert.equal(renewed(), 0);
 });
 
 test("a password removal queued after turning on sees the switch on and keeps the password", async (t) => {
-  const { isolation, passwordState, threebotHome } = routeSetup(t, { password: true });
+  const { isolation, passwordState, kinbotHome } = routeSetup(t, { password: true });
   const on = isolation.enableIf(async () => passwordState.set);
   const removal = isolation.exclusive(async () => {
-    if (!isolationEnabled(threebotHome)) passwordState.set = false;
+    if (!isolationEnabled(kinbotHome)) passwordState.set = false;
     return !passwordState.set;
   });
   assert.equal((await on)?.enabled, true);

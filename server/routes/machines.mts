@@ -1,4 +1,4 @@
-// Machine, remote thread, T3 ThreadHandoff, Bot failover, and Threebot cluster routes:
+// Machine, remote thread, T3 ThreadHandoff, Bot failover, and Kinbot cluster routes:
 // /api/machines*, /api/thread-link, /api/handoff/*, /api/bots/:slug/(failover|snapshot), /api/cluster/*.
 import { randomUUID } from "node:crypto";
 import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
@@ -230,7 +230,7 @@ export function createMachineRoutes({
     return send(res, 200, await snapshotBot(match![1]), { "cache-control": "no-store" });
   });
 
-  // ---------- Threebot peer node cluster management ----------
+  // ---------- Kinbot peer node cluster management ----------
   router.get("/api/cluster/status", async ({ res }) => {
     if (!nodeSync) return send(res, 200, { enabled: false, peers: [] }, { "cache-control": "no-store" });
     return send(res, 200, { enabled: true, ...(await nodeSync.status()) }, { "cache-control": "no-store" });

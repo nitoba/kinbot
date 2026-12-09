@@ -343,11 +343,11 @@ test("a message queued while offline is repaired first when the outbox flushes, 
   assert.equal(await flushPendingOutbox(), 0);
   assert.deepEqual(messages, [], "not sent at the wrong mode");
   assert.match(String(useApp.getState().toast ?? ""), /isn't applied to this chat yet/);
-  assert.ok(store.get("threebot.outbox.v1")?.includes("queued-1"), "still queued, with its id");
+  assert.ok(store.get("kinbot.outbox.v1")?.includes("queued-1"), "still queued, with its id");
   gateway = { status: 200, body: { ok: true } };
   assert.equal(await flushPendingOutbox(), 1);
   assert.deepEqual(messages, [{ threadId: "main", messageId: "queued-1", mode: "approval-required" }]);
-  assert.equal(store.get("threebot.outbox.v1"), undefined);
+  assert.equal(store.get("kinbot.outbox.v1"), undefined);
 });
 
 function useOutboxStorage() {
@@ -367,7 +367,7 @@ const settle = async () => {
   for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setImmediate(resolve));
 };
 const queued = (store: Map<string, string>) =>
-  (JSON.parse(store.get("threebot.outbox.v1") ?? "[]") as Array<{ id: string }>).map((item) => item.id);
+  (JSON.parse(store.get("kinbot.outbox.v1") ?? "[]") as Array<{ id: string }>).map((item) => item.id);
 
 test("a replayed message always asks the gateway first, even when the cached level and thread agree; a live send keeps comparing", async () => {
   const store = useOutboxStorage();

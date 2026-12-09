@@ -7,7 +7,7 @@ stdio bridge because its ACP session only gets T3's own `t3-code` server.
 This page documents the difference and the supported setup. It does not require a T3 change: T3
 already loads its Antigravity profile's MCP config, and the bridge is a Kinbot script.
 
-The bridge and its config entry are still named `threebot` (`threebot-mcp-bridge.mts`, the `threebot` MCP server): Kinbot keeps Threebot's names so it can keep taking in Threebot's updates.
+The bridge and its config entry are still named `kinbot` (`kinbot-mcp-bridge.mts`, the `kinbot` MCP server): Kinbot keeps Kinbot's names so it can keep taking in Kinbot's updates.
 
 ## Matrix
 
@@ -32,14 +32,14 @@ For every Bot the gateway writes `.pi/mcp.json` next to `.mcp.json` and `.codex/
       "type": "streamable-http",
       "url": "http://127.0.0.1:3780/mcp/bot",
       "headers": { "Authorization": "Bearer <per-Bot token>" },
-      "description": "Threebot Vault and Projects tools."
+      "description": "Kinbot Vault and Projects tools."
     }
   }
 }
 ```
 
 Pi reads project MCP files only after the project is trusted. A Bot folder under a trusted parent
-(as in the default `~/.threebot/bots` layout) is enough. If `/mcp` shows the `bot` server as
+(as in the default `~/.kinbot/bots` layout) is enough. If `/mcp` shows the `bot` server as
 disabled or the project as untrusted, trust the Bot folder in Pi or its parent, then start a new
 thread.
 
@@ -54,7 +54,7 @@ per-project MCP file. It loads only `$GEMINI_HOME/config/mcp_config.json`, and T
 `~/.t3/userdata/providers/antigravity/<instance>/` (set `T3_STATE_DIR` if T3's state lives
 elsewhere). Newer T3 links that profile's `mcp_config.json` to `~/.gemini/config/mcp_config.json`.
 
-The gateway keeps a `threebot` bridge entry in each profile's file whenever it writes a Bot's MCP
+The gateway keeps a `kinbot` bridge entry in each profile's file whenever it writes a Bot's MCP
 config, so Antigravity Bots get `bot` and `executor` with no setup. A linked file is written through
 the link. A missing or empty file is linked to `~/.gemini`'s when that file exists, as T3 does. The
 entry holds no token, and Bot deletion needs no cleanup: the deleted Bot's `.mcp.json` goes with
@@ -65,19 +65,19 @@ For a standalone Antigravity outside T3, install the bridge in `~/.gemini` by ha
 ```bash
 kinbot bridge install
 kinbot bridge status     # config path, bridge path, installed?
-kinbot bridge uninstall  # removes only the `threebot` entry
+kinbot bridge uninstall  # removes only the `kinbot` entry
 ```
 
-`install` merges the `threebot` entry into any existing MCP servers, keeps a timestamped backup and
+`install` merges the `kinbot` entry into any existing MCP servers, keeps a timestamped backup and
 writes the file atomically. Use `GEMINI_HOME` when Antigravity uses a non-default home. The manual
 equivalent is:
 
 ```json
 {
   "mcpServers": {
-    "threebot": {
+    "kinbot": {
       "command": "node",
-      "args": ["/absolute/path/to/kinbot/server/threebot-mcp-bridge.mts"]
+      "args": ["/absolute/path/to/kinbot/server/kinbot-mcp-bridge.mts"]
     }
   }
 }
@@ -108,11 +108,11 @@ newer, the same requirement as the rest of Kinbot.
 Run the bridge directly from a Bot folder to see the protocol:
 
 ```bash
-cd ~/.threebot/bots/<slug>
+cd ~/.kinbot/bots/<slug>
 printf '%s\n' \
   '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"check","version":"1"}}}' \
   '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}' \
-  | node /absolute/path/to/kinbot/server/threebot-mcp-bridge.mts
+  | node /absolute/path/to/kinbot/server/kinbot-mcp-bridge.mts
 ```
 
 It should print one JSON line listing tools such as `bot__vault_list`. If it prints an empty
@@ -120,4 +120,4 @@ It should print one JSON line listing tools such as `bot__vault_list`. If it pri
 
 For Pi, `pi mcp list` shows the project server and its tool count. For Antigravity, the host log
 under `<profile>/antigravity-acp/log/` shows the MCP servers it preloaded; the tool cache under
-`<profile>/antigravity-acp/mcp/threebot/` lists the bridge's tools after a successful load.
+`<profile>/antigravity-acp/mcp/kinbot/` lists the bridge's tools after a successful load.

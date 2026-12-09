@@ -1,7 +1,7 @@
 // fork: Settings › Machines (board "07 · Settings · Machines"): the linked computers as rows with their state, a "Link a
-// computer" help, where coding work runs, and the failover cluster. It does what Threebot's `MachinesPane` did: list the
+// computer" help, where coding work runs, and the failover cluster. It does what Kinbot's `MachinesPane` did: list the
 // machines T3 links or Tailscale finds, pair one directly (or with a code) and unpair it, choose the preferred machine and
-// where work goes while it's away, and join, sync and leave the Threebot nodes of a cluster.
+// where work goes while it's away, and join, sync and leave the Kinbot nodes of a cluster.
 import { Laptop, Plus, RefreshCw, Server } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api } from "../../lib/api";
@@ -25,7 +25,7 @@ function MachineRow({ machine }: { machine: Machine }) {
         ? "Seen just now"
         : `Last seen ${ago(machine.lastSeenAt).toLowerCase()}`,
     machine.t3Version ? `T3 Code ${machine.t3Version}` : "T3 version unknown",
-    machine.threebotVersion ? `Kinbot ${machine.threebotVersion}` : machine.local ? null : "No Kinbot detected",
+    machine.kinbotVersion ? `Kinbot ${machine.kinbotVersion}` : machine.local ? null : "No Kinbot detected",
     machine.tailscaleHost ? "Tailscale" : null,
     machine.canHandoff ? "Handoff ready" : null,
   ]
@@ -101,7 +101,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
   }, []);
 
   // The address offered is the first linked computer that runs Kinbot, until the person types another.
-  const offered = machines.find((machine) => !machine.local && machine.threebotUrl)?.threebotUrl ?? "";
+  const offered = machines.find((machine) => !machine.local && machine.kinbotUrl)?.kinbotUrl ?? "";
   const address = peerUrl || offered;
 
   if (!cluster?.enabled) return null;
@@ -217,7 +217,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
             }}
           >
             <input
-              aria-label="Peer Threebot HTTPS URL"
+              aria-label="Peer Kinbot HTTPS URL"
               value={address}
               onChange={(event) => setPeerUrl(event.target.value)}
               placeholder="https://truenas.ts.net:8443"

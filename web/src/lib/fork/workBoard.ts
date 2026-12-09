@@ -53,7 +53,7 @@ type ShellLike = Pick<ThreadShell, "lineage" | "modelSelection"> &
       "delegatedFrom" | "worktreePath" | "environmentId" | "lastError" | "latestRunStartedAt" | "activityRunStartedAt"
     >
   > & {
-    /** T3's shell carries the branch; Threebot's type doesn't list it. */
+    /** T3's shell carries the branch; Kinbot's type doesn't list it. */
     branch?: string | null;
   };
 type AgentLike = Pick<Subagent, "status" | "startedAt"> &

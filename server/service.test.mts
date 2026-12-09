@@ -6,19 +6,19 @@ import { test } from "node:test";
 import { stableRuntime } from "./fork-runtime.mts"; // fork: stableNode moved here
 import { launchdPlist, serviceSpec, stopWindowsGateway, systemdUnit } from "./service.mts";
 
-const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/home/me/.threebot/runtime/current/server/cli.mjs", home: "/home/me/.threebot", pathEnv: "/opt/bin:/usr/bin" });
+const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/home/me/.kinbot/runtime/current/server/cli.mjs", home: "/home/me/.kinbot", pathEnv: "/opt/bin:/usr/bin" });
 
 test("the launchd agent runs `serve` from the current link and keeps the user's PATH", () => {
   const plist = launchdPlist(spec);
-  assert.match(plist, /<string>tools\.threebot\.gateway<\/string>/);
-  assert.match(plist, /<string>\/usr\/bin\/node<\/string>\s*<string>\/home\/me\/\.threebot\/runtime\/current\/server\/cli\.mjs<\/string>\s*<string>serve<\/string>/);
+  assert.match(plist, /<string>tools\.kinbot\.gateway<\/string>/);
+  assert.match(plist, /<string>\/usr\/bin\/node<\/string>\s*<string>\/home\/me\/\.kinbot\/runtime\/current\/server\/cli\.mjs<\/string>\s*<string>serve<\/string>/);
   assert.match(plist, new RegExp(`<key>PATH</key><string>/usr/bin${path.delimiter.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}/opt/bin`));
-  assert.match(plist, /<key>THREEBOT_SERVICE<\/key><string>1<\/string>/);
+  assert.match(plist, /<key>KINBOT_SERVICE<\/key><string>1<\/string>/);
   assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
 });
 
 test("values are escaped in the plist and quoted in the systemd unit", () => {
-  const odd = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/Users/A & B/cli.mjs", home: "/Users/A & B/.threebot", pathEnv: "" });
+  const odd = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/Users/A & B/cli.mjs", home: "/Users/A & B/.kinbot", pathEnv: "" });
   assert.match(launchdPlist(odd), /A &amp; B/);
   const unit = systemdUnit(odd);
   assert.match(unit, /^ExecStart=\/usr\/bin\/node "\/Users\/A & B\/cli\.mjs" serve$/m);

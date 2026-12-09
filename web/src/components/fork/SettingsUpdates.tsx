@@ -1,5 +1,5 @@
 // fork: Settings › Updates (board "07 · Settings · Updates"): a card that says whether a newer version is ready, with
-// "Install and restart" and what it adds; the options; and what the last update did. It does what Threebot's
+// "Install and restart" and what it adds; the options; and what the last update did. It does what Kinbot's
 // `UpdatesPane` did and calls the same routes: check now, update (the gateway restarts and the page reloads once it
 // answers with the new version), update automatically, why the last update didn't stay, the notes of this version, and the
 // T3 Code server's version. The board's Channel row isn't here: the gateway has one channel.

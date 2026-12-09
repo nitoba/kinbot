@@ -119,7 +119,7 @@ const req = (remoteAddress: string, headers: Record<string, string> = {}) => ({ 
 test("a viewer only gets addresses on networks they already reach", () => {
   const kinds = (r: ReturnType<typeof req>, context?: { tailnet: boolean }) => [...viewerReach(r, context)].sort();
   assert.deepEqual(kinds(req("127.0.0.1")), ["lan", "localhost", "tailscale"]);
-  assert.deepEqual(kinds(req("::1", { host: "alpha.threebot.localhost:8787" })), ["lan", "localhost", "tailscale"]);
+  assert.deepEqual(kinds(req("::1", { host: "alpha.kinbot.localhost:8787" })), ["lan", "localhost", "tailscale"]);
   assert.deepEqual(kinds(req("::ffff:192.168.1.40", { host: "192.168.1.20:8787" })), ["lan", "localhost"]);
   assert.deepEqual(kinds(req("100.101.102.103", { host: "100.64.0.5:8787" })), ["localhost", "tailscale"]);
   // Only the gateway's own tailnet listener, which only `tailscale serve` reaches, counts as Tailscale.

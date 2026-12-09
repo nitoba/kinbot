@@ -118,7 +118,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     const rows: EventRow[] = [];
     for (const turn of room?.turns ?? []) {
       if (turn.status === "stopped") rows.push({ kind: "event", id: `event:${turn.id}:stopped`, at: turn.at, text: "You stopped the room" });
-      if (turn.status === "interrupted") rows.push({ kind: "event", id: `event:${turn.id}:interrupted`, at: turn.at, text: "Threebot restarted before this message was answered" });
+      if (turn.status === "interrupted") rows.push({ kind: "event", id: `event:${turn.id}:interrupted`, at: turn.at, text: "Kinbot restarted before this message was answered" });
       const failedRuns = (turn.runs ?? []).filter((run) => run.status === "failed");
       for (const run of failedRuns) {
         rows.push({

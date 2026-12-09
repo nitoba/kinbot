@@ -1,17 +1,17 @@
 # Install Kinbot on Windows:  irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
-# (Or download Threebot-Setup-<version>.exe from the releases for a one-click install.)
-# Downloads a release, checks its SHA-256, installs it in %THREEBOT_HOME%\runtime\versions.
+# (Or download Kinbot-Setup-<version>.exe from the releases for a one-click install.)
+# Downloads a release, checks its SHA-256, installs it in %KINBOT_HOME%\runtime\versions.
 $ErrorActionPreference = "Stop"
 $Repo = "nitoba/kinbot"
-$HomeDir = if ($env:THREEBOT_HOME) { $env:THREEBOT_HOME } else { Join-Path $env:USERPROFILE ".threebot" }
-$BinDir = if ($env:THREEBOT_INSTALL_BIN_DIR) { $env:THREEBOT_INSTALL_BIN_DIR } else { Join-Path $env:USERPROFILE ".local\bin" }
-$BaseUrl = if ($env:THREEBOT_RELEASE_BASE_URL) { $env:THREEBOT_RELEASE_BASE_URL } else { "https://github.com/$Repo/releases/download" }
+$HomeDir = if ($env:KINBOT_HOME) { $env:KINBOT_HOME } else { Join-Path $env:USERPROFILE ".kinbot" }
+$BinDir = if ($env:KINBOT_INSTALL_BIN_DIR) { $env:KINBOT_INSTALL_BIN_DIR } else { Join-Path $env:USERPROFILE ".local\bin" }
+$BaseUrl = if ($env:KINBOT_RELEASE_BASE_URL) { $env:KINBOT_RELEASE_BASE_URL } else { "https://github.com/$Repo/releases/download" }
 
 function Say($msg) { Write-Host $msg }
 function Die($msg) { Write-Error "kinbot install: $msg"; exit 1 } # fork
 
 # fork: the runtime that runs Kinbot: KINBOT_RUNTIME (`$env:KINBOT_RUNTIME = "node"; irm <url> | iex`), then the one an
-# earlier install chose on purpose (%THREEBOT_HOME%\runtime-choice, so running this again keeps it), else bun
+# earlier install chose on purpose (%KINBOT_HOME%\runtime-choice, so running this again keeps it), else bun
 # (docs/design/BUN.md, slices 5 and 7).
 $Runtime = "$env:KINBOT_RUNTIME".Trim().ToLower()
 if ($Runtime -and $Runtime -ne "node" -and $Runtime -ne "bun") { Die "Unknown runtime `"$env:KINBOT_RUNTIME`" in KINBOT_RUNTIME. Use node or bun." }
@@ -40,8 +40,8 @@ if ([int]$parts[0] -lt 22 -or ([int]$parts[0] -eq 22 -and [int]$parts[1] -lt 18)
 if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun is required to install the server dependencies: https://bun.sh" }
 if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required (ships with Windows 10+)" }
 
-$Version = $env:THREEBOT_VERSION
-$tmp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP "threebot-install-$(Get-Random)")
+$Version = $env:KINBOT_VERSION
+$tmp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP "kinbot-install-$(Get-Random)")
 try {
   if (-not $Version) {
     $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
@@ -49,7 +49,7 @@ try {
   }
   if (-not $Version) { Die "couldn't read the latest release" }
   $Version = $Version.TrimStart("v")
-  $archive = "threebot-$Version.tar.gz"
+  $archive = "kinbot-$Version.tar.gz"
   Say "Downloading Kinbot $Version" # fork
   Invoke-WebRequest -Uri "$BaseUrl/v$Version/$archive" -OutFile (Join-Path $tmp $archive) -UseBasicParsing
   Invoke-WebRequest -Uri "$BaseUrl/v$Version/SHA256SUMS" -OutFile (Join-Path $tmp "SHA256SUMS") -UseBasicParsing
@@ -103,22 +103,22 @@ try {
   $MovedToBun = ($Runtime -eq "bun") -and (Test-Path $earlier) -and -not (Select-String -Path $earlier -Pattern "--no-env-file" -SimpleMatch -Quiet)
   # fork: the runtime's own PATH entry, never the versioned folder it resolves to.
   if ($Runtime -eq "bun") { $bunExe = (Get-Command bun).Source } else { $nodeExe = (Get-Command node).Source }
-  # fork: `kinbot` is the command; `threebot` stays as an alias so older scripts keep working.
-  foreach ($cmd in @("kinbot", "threebot")) {
+  # fork: `kinbot` is the command; `kinbot` stays as an alias so older scripts keep working.
+  foreach ($cmd in @("kinbot", "kinbot")) {
     $launcher = Join-Path $BinDir "$cmd.cmd"
     # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
     # No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
     if ($Runtime -eq "bun") {
       @"
 @echo off
-set THREEBOT_HOME=$HomeDir
-"$bunExe" --no-env-file "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
+set KINBOT_HOME=$HomeDir
+"$bunExe" --no-env-file "%KINBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
     } else {
     @"
 @echo off
-set THREEBOT_HOME=$HomeDir
-"$nodeExe" "%THREEBOT_HOME%\runtime\current\server\cli.mjs" %*
+set KINBOT_HOME=$HomeDir
+"$nodeExe" "%KINBOT_HOME%\runtime\current\server\cli.mjs" %*
 "@ | Out-File -Encoding ASCII $launcher
     }
   }

@@ -26,7 +26,7 @@ import { replaceFileSync } from "./fork-safe-write.mts";
 type Rpc = { call: (tag: string, payload: object, options?: { timeoutMs?: number }) => Promise<any> };
 type Instance = Record<string, any>;
 
-/** What the control keeps between runs, in `<threebotHome>/bin`, which the wrapper makes read-only for a bot. */
+/** What the control keeps between runs, in `<kinbotHome>/bin`, which the wrapper makes read-only for a bot. */
 type State = {
   enabled: boolean;
   /** Each claudeAgent instance's `binaryPath` before the wrapper, `null` when it had none. */
@@ -50,15 +50,15 @@ const CLAUDE_DRIVER = "claudeAgent";
 const DEFAULT_INSTANCE = "claudeAgent";
 const CALL_TIMEOUT_MS = 15_000;
 
-const stateFileOf = (threebotHome: string) => path.join(threebotHome, "bin", "isolation-state.json");
+const stateFileOf = (kinbotHome: string) => path.join(kinbotHome, "bin", "isolation-state.json");
 
 /**
  * The claudeAgent instances that launch the wrapper while the switch is on, else null. A bot can write a helper Bot's
  * `bot.json` with any model, and the project's default may be Codex, so the gateway starts every Bot on one of these.
  */
-export function isolatedInstances(threebotHome: string): string[] | null {
+export function isolatedInstances(kinbotHome: string): string[] | null {
   try {
-    const state = JSON.parse(readFileSync(stateFileOf(threebotHome), "utf8"));
+    const state = JSON.parse(readFileSync(stateFileOf(kinbotHome), "utf8"));
     if (state.enabled !== true) return null;
     const ids = Object.keys(state.previous ?? {});
     return ids.length ? ids : [DEFAULT_INSTANCE];
@@ -76,9 +76,9 @@ export function isolatedModel(model: unknown, instances: string[] | null | undef
 }
 
 /** Whether the switch is on, read straight from the saved state: the gateway asks it each time it writes a bot's settings. */
-export function isolationEnabled(threebotHome: string): boolean {
+export function isolationEnabled(kinbotHome: string): boolean {
   try {
-    return JSON.parse(readFileSync(stateFileOf(threebotHome), "utf8")).enabled === true;
+    return JSON.parse(readFileSync(stateFileOf(kinbotHome), "utf8")).enabled === true;
   } catch {
     return false;
   }
@@ -105,7 +105,7 @@ export type AuthFacts = {
 };
 
 /**
- * Whether a request may use Kinbot's API. With isolation off this is Threebot's rule as it was. With it on, a bot's
+ * Whether a request may use Kinbot's API. With isolation off this is Kinbot's rule as it was. With it on, a bot's
  * process on this computer must not get in: no open setup without a password, and on the Tailscale listener the
  * `Tailscale-User-Login` header (which any local process can send) needs a session beside it.
  */
@@ -203,8 +203,8 @@ export function createIsolation({
 }) {
   const ms = callTimeoutMs;
   const connect = () => within(rpc(), ms);
-  const binDir = path.join(paths.threebotHome, "bin");
-  const stateFile = stateFileOf(paths.threebotHome);
+  const binDir = path.join(paths.kinbotHome, "bin");
+  const stateFile = stateFileOf(paths.kinbotHome);
   const blank: State = { enabled: false, previous: {}, wrappers: {}, error: null };
 
   const readState = (): State => {

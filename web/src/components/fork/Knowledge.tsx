@@ -1,6 +1,6 @@
-// fork: "What <bot> knows" (delivery 8, frame "07 · Modal · Instructions and memory"): the editor Threebot opens from the
+// fork: "What <bot> knows" (delivery 8, frame "07 · Modal · Instructions and memory"): the editor Kinbot opens from the
 // Instructions tab, made the frame's dialog. Three tabs (Instructions, Memory, Shared by all bots), the file in a list,
-// a Read | Edit switch over its text, and a footer that says how it is kept. The Instructions tab keeps Threebot's
+// a Read | Edit switch over its text, and a footer that says how it is kept. The Instructions tab keeps Kinbot's
 // state (InstructionsTab owns the draft, revisions and conflicts); the two memory files are loaded and saved here the
 // way the Memory tab does, with the same revision guard.
 import { clsx } from "clsx";
@@ -29,7 +29,7 @@ type View = "read" | "edit";
 
 const formatBytes = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 
-/** Read | Edit, over the file's text. The values are Threebot's write/preview hooks (`data-view`). */
+/** Read | Edit, over the file's text. The values are Kinbot's write/preview hooks (`data-view`). */
 function ViewSwitch({ view, onView }: { view: View; onView: (view: View) => void }) {
   return (
     <div className="kin-seg" role="group" aria-label="Editor view">
@@ -381,7 +381,7 @@ export function KnowledgeDialog({
   const setSharedSaving = useCallback((value: boolean) => setMemorySaving((prev) => ({ ...prev, shared: value })), []);
   const memoryDirty = dirty.bot || dirty.shared;
   const savingMemory = memorySaving.bot || memorySaving.shared;
-  // Memory drafts are asked about first; then Threebot's own question about the instructions draft. Nothing closes
+  // Memory drafts are asked about first; then Kinbot's own question about the instructions draft. Nothing closes
   // while a memory save is in flight.
   const requestClose = () => {
     if (savingMemory) return;

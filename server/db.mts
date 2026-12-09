@@ -268,4 +268,4 @@ export function createDatabase(dbPath: string) {
   };
 }
 
-export type ThreebotDb = ReturnType<typeof createDatabase>;
+export type KinbotDb = ReturnType<typeof createDatabase>;

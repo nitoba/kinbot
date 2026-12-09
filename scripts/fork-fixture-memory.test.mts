@@ -101,7 +101,7 @@ test(
       assert.ok(!/aim_|127\.0\.0\.1|kinbot-memory|ai-memory/i.test(everything), "no address, key or path of the store");
 
       // The Markdown files are where they were, and the store is in the keys' own place, not in the bots' folder.
-      const store = path.join(fixture.root, "home", ".threebot", "memory", "ai-memory");
+      const store = path.join(fixture.root, "home", ".kinbot", "memory", "ai-memory");
       assert.ok(existsSync(path.join(store, "config.toml")));
       assert.ok(!existsSync(path.join(fixture.root, "bots", "alpha", "memory", "ai-memory")));
       assert.match(

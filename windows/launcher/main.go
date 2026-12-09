@@ -1,6 +1,6 @@
-// Threebot for Windows: one double-click, no installer, no admin prompt.
+// Kinbot for Windows: one double-click, no installer, no admin prompt.
 //
-// The first run copies the bundled app into %LOCALAPPDATA%\Programs\Threebot, sets up the
+// The first run copies the bundled app into %LOCALAPPDATA%\Programs\Kinbot, sets up the
 // per-user autostart shortcut, starts the gateway in the background and opens the app window.
 // Every later run reuses that copy and just makes sure the gateway answers before the window
 // appears, so nobody ever sees a refused connection.
@@ -27,12 +27,12 @@ import (
 	"github.com/jchv/go-webview2/webviewloader"
 
 	"golang.org/x/sys/windows"      // fork: the image path of the pid in gateway.pid
-	"threebot/launcher/forkruntime" // fork: node.exe or bun.exe, whichever the bundle carries
+	"kinbot/launcher/forkruntime" // fork: node.exe or bun.exe, whichever the bundle carries
 )
 
 const (
-	appName     = "Threebot"
-	windowTitle = "Threebot"
+	appName     = "Kinbot"
+	windowTitle = "Kinbot"
 	port        = "3780"
 )
 
@@ -60,12 +60,12 @@ func run(background bool) error {
 	if err != nil {
 		return err
 	}
-	installDir := filepath.Join(localAppData(), "Programs", "Threebot")
-	home := threebotHome()
+	installDir := filepath.Join(localAppData(), "Programs", "Kinbot")
+	home := kinbotHome()
 
 	if !background {
 		if bundleUpgrades(root, installDir) {
-			// A newer bundle replaces the installed copy, including the Threebot.exe an open window
+			// A newer bundle replaces the installed copy, including the Kinbot.exe an open window
 			// is running from: close that window first instead of just focusing it.
 			closeExistingWindow(5 * time.Second)
 		} else if activateExistingWindow() {
@@ -127,11 +127,11 @@ func roamingAppData() string {
 	return filepath.Join(os.Getenv("USERPROFILE"), "AppData", "Roaming")
 }
 
-func threebotHome() string {
-	if dir := os.Getenv("THREEBOT_HOME"); dir != "" {
+func kinbotHome() string {
+	if dir := os.Getenv("KINBOT_HOME"); dir != "" {
 		return dir
 	}
-	return filepath.Join(os.Getenv("USERPROFILE"), ".threebot")
+	return filepath.Join(os.Getenv("USERPROFILE"), ".kinbot")
 }
 
 // ---------- the app copy ----------
@@ -163,10 +163,10 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 			}
 		}
 	}
-	// Keep Threebot.exe beside its app, so updates leave one shortcut to fix, not two.
+	// Keep Kinbot.exe beside its app, so updates leave one shortcut to fix, not two.
 	self, _ := os.Executable()
 	// The installer puts the bundle in installDir itself: never copy the running exe onto itself.
-	if packed := filepath.Join(installDir, "Threebot.exe"); self != "" && !strings.EqualFold(filepath.Clean(self), filepath.Clean(packed)) {
+	if packed := filepath.Join(installDir, "Kinbot.exe"); self != "" && !strings.EqualFold(filepath.Clean(self), filepath.Clean(packed)) {
 		_ = copyFile(self, packed)
 	}
 	return installedApp, forkruntime.Path(installedRuntime), nil // fork: node.exe, or bun.exe when the install has it
@@ -198,7 +198,7 @@ func replaceTree(src, dst string) error {
 	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
-	staging, err := os.MkdirTemp(parent, ".threebot-staging-")
+	staging, err := os.MkdirTemp(parent, ".kinbot-staging-")
 	if err != nil {
 		return err
 	}
@@ -339,7 +339,7 @@ func ensureToken(home string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, t3, "auth", "session", "issue", "--ttl", "365d", "--label", "threebot", "--token-only")
+	cmd := exec.CommandContext(ctx, t3, "auth", "session", "issue", "--ttl", "365d", "--label", "kinbot", "--token-only")
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	if strings.EqualFold(filepath.Ext(t3), ".cmd") || strings.EqualFold(filepath.Ext(t3), ".bat") {
 		shell := os.Getenv("ComSpec")
@@ -347,7 +347,7 @@ func ensureToken(home string) {
 			shell = "cmd.exe"
 		}
 		cmd = exec.CommandContext(ctx, shell)
-		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CmdLine: `cmd.exe /d /s /c ""` + t3 + `" auth session issue --ttl 365d --label threebot --token-only"`}
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CmdLine: `cmd.exe /d /s /c ""` + t3 + `" auth session issue --ttl 365d --label kinbot --token-only"`}
 	}
 	out, err := cmd.Output()
 	token := strings.TrimSpace(string(out))
@@ -374,28 +374,28 @@ func findOnPath(names ...string) string {
 
 // ---------- shortcuts ----------
 
-// installShortcuts puts Threebot in the Start Menu and makes it survive a reboot, both per user.
+// installShortcuts puts Kinbot in the Start Menu and makes it survive a reboot, both per user.
 func installShortcuts(installDir, root string) {
 	self, err := os.Executable()
 	if err != nil {
 		return
 	}
-	if packed := filepath.Join(installDir, "Threebot.exe"); fileExists(packed) {
+	if packed := filepath.Join(installDir, "Kinbot.exe"); fileExists(packed) {
 		self = packed
 	}
-	icon := filepath.Join(installDir, "threebot.ico")
+	icon := filepath.Join(installDir, "kinbot.ico")
 	if !fileExists(icon) {
-		if bundled := filepath.Join(root, "threebot.ico"); fileExists(bundled) {
+		if bundled := filepath.Join(root, "kinbot.ico"); fileExists(bundled) {
 			_ = copyFile(bundled, icon)
 		} else {
 			icon = self
 		}
 	}
-	startMenu := filepath.Join(roamingAppData(), "Microsoft", "Windows", "Start Menu", "Programs", "Threebot.lnk")
+	startMenu := filepath.Join(roamingAppData(), "Microsoft", "Windows", "Start Menu", "Programs", "Kinbot.lnk")
 	writeShortcut(startMenu, self, "", installDir, icon, appName)
 	// The window carries an explicit AppUserModelID, so the shortcut that opens it must carry the same one.
 	_ = setShortcutAppUserModelID(startMenu, appName)
-	writeShortcut(filepath.Join(roamingAppData(), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Threebot.lnk"),
+	writeShortcut(filepath.Join(roamingAppData(), "Microsoft", "Windows", "Start Menu", "Programs", "Startup", "Kinbot.lnk"),
 		self, "--background", installDir, icon, appName+" gateway")
 }
 
@@ -410,7 +410,7 @@ $s.Description = %s
 $s.Save()
 `, psQuote(lnk), psQuote(target), psQuote(args), psQuote(workdir), psQuote(icon), psQuote(description))
 
-	file := filepath.Join(os.TempDir(), fmt.Sprintf("threebot-shortcut-%d.ps1", time.Now().UnixNano()))
+	file := filepath.Join(os.TempDir(), fmt.Sprintf("kinbot-shortcut-%d.ps1", time.Now().UnixNano()))
 	if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
 		return
 	}
@@ -429,7 +429,7 @@ func psQuote(value string) string { return "'" + strings.ReplaceAll(value, "'", 
 // so a parent shell's PORT or HOST must not move the gateway somewhere else.
 func cleanGatewayEnv() []string {
 	managed := map[string]bool{
-		"PORT": true, "HOST": true, "T3_URL": true, "T3_TOKEN_FILE": true, "THREEBOT_HOME": true,
+		"PORT": true, "HOST": true, "T3_URL": true, "T3_TOKEN_FILE": true, "KINBOT_HOME": true,
 	}
 	var out []string
 	for _, entry := range os.Environ() {
@@ -460,7 +460,7 @@ func startGateway(appDir, nodeExe, home string) error {
 	}
 	cmd := exec.Command(nodeExe, rt.Args(filepath.Join(appDir, "server", "cli.mjs"), "serve")...) // fork: Bun adds --no-env-file
 	cmd.Dir = appDir
-	cmd.Env = rt.Env(append(cleanGatewayEnv(), "THREEBOT_HOME="+home, "THREEBOT_SERVICE=1")) // fork: Bun adds KINBOT_RUNTIME=bun
+	cmd.Env = rt.Env(append(cleanGatewayEnv(), "KINBOT_HOME="+home, "KINBOT_SERVICE=1")) // fork: Bun adds KINBOT_RUNTIME=bun
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008} // DETACHED_PROCESS
 	if err := cmd.Start(); err != nil {
@@ -560,7 +560,7 @@ var iidIPropertyStore = syscall.GUID{
 }
 
 // webviewWindowClass is the Win32 class go-webview2 registers for its window. Matching on class and
-// title together keeps an Explorer window of a folder named "Threebot" from passing as the app.
+// title together keeps an Explorer window of a folder named "Kinbot" from passing as the app.
 const webviewWindowClass = "webview"
 
 type propertyKey struct {
@@ -594,7 +594,7 @@ type iPropertyStore struct {
 }
 
 // setAppUserModelID stamps PKEY_AppUserModel_ID on a window, so the taskbar groups it under the
-// pinned Threebot shortcut instead of under the browser that drew it.
+// pinned Kinbot shortcut instead of under the browser that drew it.
 func setAppUserModelID(hwnd uintptr, appID string) error {
 	var store *iPropertyStore
 	r1, _, _ := procSHGetPropertyStoreForWindow.Call(hwnd, uintptr(unsafe.Pointer(&iidIPropertyStore)), uintptr(unsafe.Pointer(&store)))
@@ -653,16 +653,16 @@ func writeAppUserModelID(store *iPropertyStore, appID string) error {
 
 // iconPath prefers the installed icon and falls back to the one next to this exe.
 func iconPath(installDir string) string {
-	ico := filepath.Join(installDir, "threebot.ico")
+	ico := filepath.Join(installDir, "kinbot.ico")
 	if !fileExists(ico) {
 		if root, err := exeDir(); err == nil {
-			ico = filepath.Join(root, "threebot.ico")
+			ico = filepath.Join(root, "kinbot.ico")
 		}
 	}
 	return ico
 }
 
-// setWindowIcon gives a window Threebot's big (Alt+Tab, taskbar) and small (title bar) icons.
+// setWindowIcon gives a window Kinbot's big (Alt+Tab, taskbar) and small (title bar) icons.
 func setWindowIcon(hwnd uintptr, icoPath string) {
 	if !fileExists(icoPath) {
 		return
@@ -686,7 +686,7 @@ func setWindowIcon(hwnd uintptr, icoPath string) {
 	}
 }
 
-// applyWindowBranding waits briefly for the browser's first visible window and gives it Threebot's
+// applyWindowBranding waits briefly for the browser's first visible window and gives it Kinbot's
 // AppUserModelID, title and icon.
 func applyWindowBranding(pid int, title, icoPath string) {
 	var found uintptr
@@ -716,7 +716,7 @@ func applyWindowBranding(pid int, title, icoPath string) {
 	}
 }
 
-// windowArgs builds Chromium flags to run Threebot in standalone app mode with an
+// windowArgs builds Chromium flags to run Kinbot in standalone app mode with an
 // isolated browser profile and first-run prompts disabled.
 func windowArgs(home string) []string {
 	browserDir := filepath.Join(home, "browser")
@@ -732,7 +732,7 @@ func windowArgs(home string) []string {
 	}
 }
 
-// existingWindow finds an open Threebot WebView2 window, or returns 0.
+// existingWindow finds an open Kinbot WebView2 window, or returns 0.
 func existingWindow() uintptr {
 	class, err := syscall.UTF16PtrFromString(webviewWindowClass)
 	if err != nil {
@@ -752,7 +752,7 @@ func existingWindow() uintptr {
 	return hwnd
 }
 
-// activateExistingWindow brings an open Threebot window to the front, so a second click on the
+// activateExistingWindow brings an open Kinbot window to the front, so a second click on the
 // pinned icon doesn't start a second copy.
 func activateExistingWindow() bool {
 	hwnd := existingWindow()
@@ -765,8 +765,8 @@ func activateExistingWindow() bool {
 	return true
 }
 
-// closeExistingWindow asks an open Threebot window to close and waits for its launcher to exit, so
-// an update can replace the Threebot.exe that process is running from.
+// closeExistingWindow asks an open Kinbot window to close and waits for its launcher to exit, so
+// an update can replace the Kinbot.exe that process is running from.
 func closeExistingWindow(timeout time.Duration) {
 	hwnd := existingWindow()
 	if hwnd == 0 {
@@ -854,8 +854,8 @@ func openChromiumWindow(installDir, home string) error {
 		cmd := exec.Command(exe, args...)
 		// No HideWindow here: Chromium applies the launcher's STARTUPINFO to its first window.
 		if err := cmd.Start(); err == nil {
-			// Brand the window with Threebot's AppUserModelID and icon, then release the process: the
-			// window outlives this launcher, so Threebot.exe can be updated later.
+			// Brand the window with Kinbot's AppUserModelID and icon, then release the process: the
+			// window outlives this launcher, so Kinbot.exe can be updated later.
 			applyWindowBranding(cmd.Process.Pid, windowTitle, icoPath)
 			_ = cmd.Process.Release()
 			return nil
@@ -866,10 +866,10 @@ func openChromiumWindow(installDir, home string) error {
 	return cmd.Start()
 }
 
-// openWindow displays Threebot. It first attempts to open a native Win32 window hosting
+// openWindow displays Kinbot. It first attempts to open a native Win32 window hosting
 // the embedded WebView2 runtime (Solution B). This gives a native window 100% owned by
-// Threebot.exe, keeping the taskbar icon permanently bound to Threebot and displaying
-// Threebot's jump list. If WebView2 is unavailable, it falls back to Chromium app mode.
+// Kinbot.exe, keeping the taskbar icon permanently bound to Kinbot and displaying
+// Kinbot's jump list. If WebView2 is unavailable, it falls back to Chromium app mode.
 func openWindow(installDir, home string) error {
 	if err := openWebView2Window(installDir, home); err == nil {
 		return nil

@@ -18,7 +18,7 @@ function fakeT3({ expireFirst = false } = {}) {
     calls.push({ route, auth, body });
     if (route === "/oauth/mcp/register") return Response.json({ client_id: "client-1" }, { status: 201 });
     if (route === "/oauth/mcp/approval" && body.resource !== "http://t3.test/mcp") return Response.json({ redirectTo: `${body.redirect_uri}?error=invalid_target&error_description=${encodeURIComponent("This server only issues tokens for http://other/mcp.")}` });
-    if (route === "/oauth/mcp/approval") return auth === "Bearer gateway" ? Response.json({ csrfToken: "csrf" }) : Response.json({ clientName: "Threebot" });
+    if (route === "/oauth/mcp/approval") return auth === "Bearer gateway" ? Response.json({ csrfToken: "csrf" }) : Response.json({ clientName: "Kinbot" });
     if (route === "/oauth/mcp/decision") {
       assert.equal(body.decision.csrfToken, "csrf");
       return Response.json({ redirectTo: `${body.authorization.redirect_uri}?code=code-${issued + 1}&state=${body.authorization.state}` });

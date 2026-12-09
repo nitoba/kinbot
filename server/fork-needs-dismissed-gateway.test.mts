@@ -40,7 +40,7 @@ async function start(root: string) {
       BOT_PASSWORD: "",
       VAULT_FILE: path.join(root, "vault.enc"),
       VAULT_KEY_FILE: path.join(root, "vault-key"),
-      THREEBOT_HOME: path.join(root, "home"),
+      KINBOT_HOME: path.join(root, "home"),
     },
     stdio: ["ignore", "ignore", "ignore"],
   });

@@ -120,7 +120,7 @@ test("instructions past the limit are flagged", () => {
 
 test("a Bot file fills the name, face, job and instructions, and keeps what the form already holds for the rest", () => {
   const bundle: PortableBotBundle = {
-    format: "threebot-bot-v1",
+    format: "kinbot-bot-v1",
     name: "Reviewer",
     label: "Reviews diffs",
     shape: "gem",

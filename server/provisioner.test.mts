@@ -336,7 +336,7 @@ test("a T3 call that never answers times out, and the next tick reconnects and r
   const { mkdtemp, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { startProvisioner } = await import("./provisioner.mts");
-  const root = await mkdtemp(`${tmpdir()}/threebot-provisioner-`);
+  const root = await mkdtemp(`${tmpdir()}/kinbot-provisioner-`);
   // T3 takes the first launch but never answers it, like a T3 that stalls while its socket stays healthy.
   let launches = 0;
   const t3 = await stubT3((tag) => tag === "orchestration.launchThread" && ++launches === 1);

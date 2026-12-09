@@ -10,7 +10,7 @@
 // So Kinbot keeps three records of its own and acts on them where it can:
 //  - `routine-models.json` (`<appDir>`): the model and effort a routine was given, per task id. A routine nobody pinned
 //    (a bot made it with `schedule_task`) is pinned to what T3 stored when it first showed up.
-//  - the pin is applied where T3 uses it: a routine with a conversation of its own (`threebot-routine:` thread) has that
+//  - the pin is applied where T3 uses it: a routine with a conversation of its own (`kinbot-routine:` thread) has that
 //    thread's model put back when it drifts, a routine that starts a new thread each run has its task's model put back.
 //    A routine that shares the bot's chat can't be held, since the chat's model is the chat's: its drift is reported.
 //  - every run of a pinned routine is read back (`status`): the model T3 recorded on the run against the pin.
@@ -32,7 +32,7 @@ import {
 import { replaceFile } from "./fork-safe-write.mts";
 
 /** The id prefix of a conversation made for one routine (web `lib/routines.ts`). */
-export const ROUTINE_THREAD_PREFIX = "threebot-routine:";
+export const ROUTINE_THREAD_PREFIX = "kinbot-routine:";
 export const MAX_PINS = 5_000;
 const MAX_CORRECTIONS = 4;
 const OWNER_MS = 5_000;

@@ -1,6 +1,6 @@
-// The guarded update through the real CLI: `kinbot update --yes` run as the gateway's updater runs it, in a temp THREEBOT_HOME
+// The guarded update through the real CLI: `kinbot update --yes` run as the gateway's updater runs it, in a temp KINBOT_HOME
 // and HOME, with a systemctl that only writes down what it was asked and a gateway that answers from this test. Never the
-// real ~/.threebot or threebot.service.
+// real ~/.kinbot or kinbot.service.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
@@ -33,16 +33,16 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 function archive(version: string, t3?: { min: string; before: string }) {
   const dir = mkdtempSync(path.join(tmpdir(), "tb-cli-pack-"));
-  const root = path.join(dir, `threebot-${version}`);
+  const root = path.join(dir, `kinbot-${version}`);
   mkdirSync(path.join(root, "server"), { recursive: true });
   writeFileSync(
     path.join(root, "package.json"),
-    JSON.stringify({ name: "threebot", version, ...(t3 ? { kinbot: { t3 } } : {}) }),
+    JSON.stringify({ name: "kinbot", version, ...(t3 ? { kinbot: { t3 } } : {}) }),
   );
   writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "bot-gateway", version }));
   const file = path.join(dir, "a.tar.gz");
   assert.equal(
-    spawnSync("tar", ["-czf", file, "-C", dir, `threebot-${version}`], {
+    spawnSync("tar", ["-czf", file, "-C", dir, `kinbot-${version}`], {
       env: { ...process.env, COPYFILE_DISABLE: "1" },
     }).status,
     0,
@@ -65,11 +65,11 @@ async function install(
       cpSync(path.join(here, name), path.join(installed, "server", name));
   cpSync(path.join(here, "node_modules"), path.join(installed, "server", "node_modules"), { recursive: true });
   cpSync(path.join(here, "..", "shared"), path.join(installed, "shared"), { recursive: true });
-  writeFileSync(path.join(installed, "package.json"), JSON.stringify({ name: "threebot", version: "0.1.0" }));
+  writeFileSync(path.join(installed, "package.json"), JSON.stringify({ name: "kinbot", version: "0.1.0" }));
   writeFileSync(path.join(installed, ".install-complete"), "x\n");
   symlinkSync(installed, path.join(home, "runtime", "current"));
 
-  const dbFile = path.join(home, "bots", ".botapp", "threebot.db");
+  const dbFile = path.join(home, "bots", ".botapp", "kinbot.db");
   mkdirSync(path.dirname(dbFile), { recursive: true });
   const seed = new DatabaseSync(dbFile);
   seed.exec(
@@ -90,7 +90,7 @@ async function install(
   mkdirSync(bin);
   writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\necho "$@" >> '${calls}'\nexit 0\n`);
   chmodSync(path.join(bin, "systemctl"), 0o755);
-  const unit = path.join(home, "config", "systemd", "user", "threebot.service");
+  const unit = path.join(home, "config", "systemd", "user", "kinbot.service");
   mkdirSync(path.dirname(unit), { recursive: true });
   writeFileSync(unit, "[Service]\n");
 
@@ -134,9 +134,9 @@ async function install(
   const files: Record<string, Buffer> = {};
   for (const [version, spec] of Object.entries(releases)) {
     const a = archive(version, spec.t3);
-    files[`/dl/v${version}/threebot-${version}.tar.gz`] = a;
+    files[`/dl/v${version}/kinbot-${version}.tar.gz`] = a;
     files[`/dl/v${version}/SHA256SUMS`] = Buffer.from(
-      `${createHash("sha256").update(a).digest("hex")}  threebot-${version}.tar.gz\n`,
+      `${createHash("sha256").update(a).digest("hex")}  kinbot-${version}.tar.gz\n`,
     );
   }
   const host = createServer((req, res) => {
@@ -161,11 +161,11 @@ async function install(
     PATH: `${bin}:${process.env.PATH}`,
     HOME: home,
     XDG_CONFIG_HOME: path.join(home, "config"),
-    THREEBOT_HOME: home,
+    KINBOT_HOME: home,
     PORT: String(gatewayPort),
-    THREEBOT_RELEASES_URL: `http://127.0.0.1:${hostPort}/releases`,
-    THREEBOT_RELEASE_BASE_URL: `http://127.0.0.1:${hostPort}/dl`,
-    THREEBOT_UPDATE_VERIFY_SECONDS: "2",
+    KINBOT_RELEASES_URL: `http://127.0.0.1:${hostPort}/releases`,
+    KINBOT_RELEASE_BASE_URL: `http://127.0.0.1:${hostPort}/dl`,
+    KINBOT_UPDATE_VERIFY_SECONDS: "2",
   };
   const update = (version: string) => {
     const child = startUpdater(version, { cli: path.join(installed, "server", "cli.mjs"), platform: "darwin", env });
@@ -213,7 +213,7 @@ test(
       JSON.stringify(run),
     );
     assert.deepEqual(
-      w.systemctl().map((line) => line.replace(/ threebot\.service$/, "")),
+      w.systemctl().map((line) => line.replace(/ kinbot\.service$/, "")),
       ["--user restart", "--user stop", "--user start"],
     );
     assert.match(w.log(), /0\.2\.0 failed its check \(didn't answer within 2 seconds\); rolling back/);
@@ -244,7 +244,7 @@ test("a good release switches, passes its check and is kept", { skip: process.pl
   assert.equal(w.current(), "0.2.0");
   assert.equal(readRun(w.home)?.phase, "done");
   assert.deepEqual(
-    w.systemctl().map((line) => line.replace(/ threebot\.service$/, "")),
+    w.systemctl().map((line) => line.replace(/ kinbot\.service$/, "")),
     ["--user restart"],
   );
   assert.equal(readdirSync(backupsDir(w.home)).length, 1, "the backup stays for a rollback later");
@@ -283,7 +283,7 @@ function autoUpdateFile(home: string) {
 }
 
 const calls = (w: { systemctl: () => string[] }) =>
-  w.systemctl().map((line) => line.replace(/ threebot\.service$/, ""));
+  w.systemctl().map((line) => line.replace(/ kinbot\.service$/, ""));
 
 test(
   "rollback --restore-database after an automatic rollback says there is nothing to go back to, and leaves the service running",
@@ -382,7 +382,7 @@ test(
     const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
     assert.equal(await w.update("0.2.0"), 0);
     // A newer copy, taken by some other version, holding a different database.
-    const other = path.join(backupsDir(w.home), "threebot-0.9.0-2099-01-01T00-00-00-000Z.db");
+    const other = path.join(backupsDir(w.home), "kinbot-0.9.0-2099-01-01T00-00-00-000Z.db");
     const db = new DatabaseSync(other);
     db.exec("CREATE TABLE notes (text TEXT); INSERT INTO notes VALUES ('from another version')");
     db.close();
@@ -399,7 +399,7 @@ test(
     const w = await install(t, { "0.2.0": { t3: { min: "0.1.6", before: "0.2.0" } } });
     assert.equal(await w.update("0.2.0"), 0);
     rmSync(latestBackup(w.home)!); // the only copy there was, taken by 0.1.0
-    const other = path.join(backupsDir(w.home), "threebot-0.9.0-2099-01-01T00-00-00-000Z.db");
+    const other = path.join(backupsDir(w.home), "kinbot-0.9.0-2099-01-01T00-00-00-000Z.db");
     new DatabaseSync(other).close();
     const before = calls(w);
     const done = await w.cli("rollback", "--restore-database");

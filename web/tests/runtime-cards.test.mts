@@ -232,7 +232,7 @@ test("the model selector displays subProvider, supports favorites and filters by
 });
 
 test("Favorites is reachable with one provider and leaves out models hidden in T3", async () => {
-  localStorage.setItem("threebot:favorite-models", JSON.stringify(["claude:opus", "claude:hidden"]));
+  localStorage.setItem("kinbot:favorite-models", JSON.stringify(["claude:opus", "claude:hidden"]));
   const providers = [{ instanceId: "claude", driver: "claudeAgent", displayName: "Claude", enabled: true, status: "ready", models: [{ slug: "opus", name: "Claude Opus" }, { slug: "hidden", name: "Claude Hidden" }] }];
   useApp.setState({ providers, providerModelPreferences: { claude: { hiddenModels: ["hidden"], modelOrder: [] } } });
   await act(async () => root.render(h(ModelPicker, { value: { instanceId: "claude", model: "opus" }, onChange: () => {} })));
@@ -830,10 +830,10 @@ test("Back and Next retain a single selection and unfinished custom detail", asy
   assertCommand({ type: "runtime-request.respond", answers: { choice: "first-id", detail: "Keep this unfinished detail" } });
 });
 
-test('a remote child on a machine Threebot reaches opens inside the app with its machine badge', async () => {
+test('a remote child on a machine Kinbot reaches opens inside the app with its machine badge', async () => {
   const bot = { slug: 'parent', name: 'Parent', mainThreadId: 'root', shape: 'blob', color: 'teal' };
   const value = item('subagent', { subagentId: 'agent', status: 'running', childThreadId: null, remoteChild: { environmentId: 'machine', threadId: 'remote-child', label: 'Other Mac' } });
-  useApp.setState({ bots: { parent: bot }, machines: [{ environmentId: 'machine', label: 'Air M5', local: false, status: 'asleep', lastSeenAt: null, t3Version: null, threebotVersion: null, laptop: true, route: 'linked', paired: false, lastError: null }] });
+  useApp.setState({ bots: { parent: bot }, machines: [{ environmentId: 'machine', label: 'Air M5', local: false, status: 'asleep', lastSeenAt: null, t3Version: null, kinbotVersion: null, laptop: true, route: 'linked', paired: false, lastError: null }] });
   await act(async () => root.render(h(SubagentCard, { entry: { kind: 'subagent', id: value.id, item: value }, bot, threadId: 'root' })));
   const link = host.querySelector('a');
   assert.equal(link.getAttribute('href'), '?bot=parent&environment=machine&thread=remote-child');

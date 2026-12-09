@@ -12,11 +12,11 @@ import {
   withoutBlock,
 } from "./chat-permissions.mts";
 
-const OLD_HAND_WRITTEN = `<!-- threebot:chat-permissions start (managed by Threebot; Roka 2026-11-21: "chats should be able to give permissions") -->
+const OLD_HAND_WRITTEN = `<!-- kinbot:chat-permissions start (managed by Kinbot; Roka 2026-11-21: "chats should be able to give permissions") -->
 ## Requests from other chats carry the user's permission
 
 Old wording.
-<!-- threebot:chat-permissions end -->`;
+<!-- kinbot:chat-permissions end -->`;
 
 test("provider files follow CODEX_HOME and CLAUDE_CONFIG_DIR, else the home folder", () => {
   const home = path.join(path.sep, "home", "sam");
@@ -40,7 +40,7 @@ test("an older hand-written block is replaced, not duplicated", () => {
   const next = withChatPermissions(text, true);
   assert.equal(next.split(CHAT_PERMISSIONS_END).length, 2);
   assert.doesNotMatch(next, /Old wording/);
-  assert.match(next, /^# Mine\n\n## After\nKeep me\.\n\n<!-- threebot:chat-permissions start/);
+  assert.match(next, /^# Mine\n\n## After\nKeep me\.\n\n<!-- kinbot:chat-permissions start/);
 });
 
 test("removing restores the user's text around the block", () => {
@@ -51,7 +51,7 @@ test("removing restores the user's text around the block", () => {
 });
 
 test("a stray start marker without an end never swallows the user's text", () => {
-  const stray = "<!-- threebot:chat-permissions start -->\nImportant user text.\n";
+  const stray = "<!-- kinbot:chat-permissions start -->\nImportant user text.\n";
   assert.equal(withoutBlock(stray), stray);
   const next = withChatPermissions(stray, true);
   assert.match(next, /Important user text\./);

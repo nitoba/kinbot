@@ -452,7 +452,7 @@ test("creating sends the name, job, instructions, face and model, then sets the 
   assert.equal(useApp.getState().selected, "casa", "the new bot is open");
 });
 
-test("the model is picked in Threebot's own picker and sent as the bot's model", async () => {
+test("the model is picked in Kinbot's own picker and sent as the bot's model", async () => {
   await render();
   await goToStepTwo("Casa");
   assert.match(trigger().textContent!, /Opus 5\.5/);
@@ -762,7 +762,7 @@ test("a Bot file fills the form", async () => {
   const file = new window.File(
     [
       JSON.stringify({
-        format: "threebot-bot-v1",
+        format: "kinbot-bot-v1",
         name: "Reviewer",
         label: "Reviews diffs",
         shape: "gem",
@@ -770,7 +770,7 @@ test("a Bot file fills the form", async () => {
         instructions: "Block risky merges.",
       }),
     ],
-    "reviewer.threebot.json",
+    "reviewer.kinbot.json",
   );
   const input = sheet().querySelector<HTMLInputElement>('input[type="file"]')!;
   Object.defineProperty(input, "files", { configurable: true, value: [file] });

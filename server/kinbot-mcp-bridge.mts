@@ -95,7 +95,7 @@ class HttpMcp {
 
   async connect(): Promise<void> {
     if (this.initialized) return;
-    await this.post("initialize", { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "threebot-bridge", version: "1.0.0" } }, 1);
+    await this.post("initialize", { protocolVersion: PROTOCOL, capabilities: {}, clientInfo: { name: "kinbot-bridge", version: "1.0.0" } }, 1);
     await this.post("notifications/initialized", {}, null).catch(() => {});
     this.initialized = true;
   }
@@ -125,7 +125,7 @@ function write(message: Rpc): void {
 }
 
 async function main(): Promise<void> {
-  const configs = findConfigs(process.env.THREEBOT_BOT_DIR ?? process.cwd());
+  const configs = findConfigs(process.env.KINBOT_BOT_DIR ?? process.cwd());
   const clients = new Map(configs.flatMap(serversFromConfig).map((server) => [server.name, new HttpMcp(server)]));
   let buffer = "";
 
@@ -133,7 +133,7 @@ async function main(): Promise<void> {
     const id = message.id ?? null;
     try {
       if (message.method === "initialize") {
-        write({ jsonrpc: "2.0", id, result: { protocolVersion: PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "threebot", version: "1.0.0" } } });
+        write({ jsonrpc: "2.0", id, result: { protocolVersion: PROTOCOL, capabilities: { tools: {} }, serverInfo: { name: "kinbot", version: "1.0.0" } } });
         return;
       }
       if (message.method === "notifications/initialized") return;

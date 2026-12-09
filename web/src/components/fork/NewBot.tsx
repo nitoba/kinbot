@@ -1,4 +1,4 @@
-// fork: "New bot in 2 steps" (delivery 8, "07 · Modal · New bot"), what App opens for "new-bot" instead of Threebot's
+// fork: "New bot in 2 steps" (delivery 8, "07 · Modal · New bot"), what App opens for "new-bot" instead of Kinbot's
 // single sheet (components/NewBotDialog.tsx, left untouched). Step 1 is the face and the name, step 2 the role, the
 // model, the access level and optional instructions. Enter goes on (Next, then Create), Esc asks before throwing
 // away what was typed, and focus lands on each step's first field. The form's data and rules are
@@ -155,7 +155,7 @@ export function NewBot() {
                 </button>
                 <FileButton
                   inputLabel="Import a Bot file"
-                  accept=".json,.threebot.json,.zip"
+                  accept=".json,.kinbot.json,.zip"
                   onFiles={([file]) => void importFile(file)}
                   className="flex min-h-8 cursor-pointer items-center gap-1.5 text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
                 >

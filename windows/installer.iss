@@ -1,19 +1,19 @@
-; The one-click installer: Threebot-Setup-<version>.exe, built by windows\build-installer.ps1.
-; It installs the portable bundle per user into %LOCALAPPDATA%\Programs\Threebot, the same folder
-; Threebot.exe installs itself into, so the installer and the portable bundle upgrade each other.
-#define MyAppName "Threebot"
+; The one-click installer: Kinbot-Setup-<version>.exe, built by windows\build-installer.ps1.
+; It installs the portable bundle per user into %LOCALAPPDATA%\Programs\Kinbot, the same folder
+; Kinbot.exe installs itself into, so the installer and the portable bundle upgrade each other.
+#define MyAppName "Kinbot"
 #ifndef MyAppVersion
   #define MyAppVersion "0.0.0"
 #endif
-#define MyAppPublisher "Threebot Authors"
+#define MyAppPublisher "Kinbot Authors"
 #define MyAppURL "https://github.com/nitoba/kinbot"
-#define MyAppExeName "Threebot.exe"
+#define MyAppExeName "Kinbot.exe"
 #ifndef MySourceDir
-  #define MySourceDir "..\dist\windows\Threebot-" + MyAppVersion + "-win64"
+  #define MySourceDir "..\dist\windows\Kinbot-" + MyAppVersion + "-win64"
 #endif
 
 [Setup]
-; Threebot's own id: it identifies the install for upgrades and Apps & Features, so never change it.
+; Kinbot's own id: it identifies the install for upgrades and Apps & Features, so never change it.
 AppId={{AC75C8E7-0AD0-422E-99B0-FC6BB27A1A5B}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
@@ -25,9 +25,9 @@ DefaultDirName={localappdata}\Programs\{#MyAppName}
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
-OutputBaseFilename=Threebot-Setup-{#MyAppVersion}
-SetupIconFile={#MySourceDir}\threebot.ico
-UninstallDisplayIcon={app}\threebot.ico
+OutputBaseFilename=Kinbot-Setup-{#MyAppVersion}
+SetupIconFile={#MySourceDir}\kinbot.ico
+UninstallDisplayIcon={app}\kinbot.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
@@ -52,10 +52,10 @@ Type: filesandordirs; Name: "{app}\runtime"
 Source: "{#MySourceDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-; Threebot.exe rewrites the Start Menu and Startup shortcuts on every run, so they are always made.
-Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\threebot.ico"; AppUserModelID: "{#MyAppName}"
-Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--background"; WorkingDir: "{app}"; IconFilename: "{app}\threebot.ico"; Comment: "{#MyAppName} gateway"
-Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\threebot.ico"; AppUserModelID: "{#MyAppName}"; Tasks: desktopicon
+; Kinbot.exe rewrites the Start Menu and Startup shortcuts on every run, so they are always made.
+Name: "{userprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\kinbot.ico"; AppUserModelID: "{#MyAppName}"
+Name: "{userstartup}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Parameters: "--background"; WorkingDir: "{app}"; IconFilename: "{app}\kinbot.ico"; Comment: "{#MyAppName} gateway"
+Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\kinbot.ico"; AppUserModelID: "{#MyAppName}"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
@@ -65,22 +65,22 @@ Filename: "{app}\{#MyAppExeName}"; Parameters: "--background"; Flags: nowait; Ch
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\runtime"
-Type: files; Name: "{app}\Threebot.exe"
-Type: files; Name: "{app}\threebot.ico"
-; Threebot.exe writes these itself too, so the uninstaller may not have a record of them.
+Type: files; Name: "{app}\Kinbot.exe"
+Type: files; Name: "{app}\kinbot.ico"
+; Kinbot.exe writes these itself too, so the uninstaller may not have a record of them.
 Type: files; Name: "{userprograms}\{#MyAppName}.lnk"
 Type: files; Name: "{userstartup}\{#MyAppName}.lnk"
 
 [Code]
-function ThreebotHome(): String;
+function KinbotHome(): String;
 begin
-  Result := GetEnv('THREEBOT_HOME');
+  Result := GetEnv('KINBOT_HOME');
   if Result = '' then
-    Result := ExpandConstant('{%USERPROFILE}\.threebot');
+    Result := ExpandConstant('{%USERPROFILE}\.kinbot');
 end;
 
 // The gateway runs node.exe (or bun.exe, in a Bun build) from {app}\runtime and holds the app's
-// files: stop it the way Threebot.exe does (its pid file), so an upgrade replaces them and the new
+// files: stop it the way Kinbot.exe does (its pid file), so an upgrade replaces them and the new
 // version starts. The image filter keeps a stale pid that Windows gave to another program from
 // killing that program.
 procedure StopGateway();
@@ -89,7 +89,7 @@ var
   Pid: AnsiString;
   ResultCode: Integer;
 begin
-  PidFile := ThreebotHome() + '\gateway.pid';
+  PidFile := KinbotHome() + '\gateway.pid';
   if not LoadStringFromFile(PidFile, Pid) then
     Exit;
   if StrToIntDef(Trim(String(Pid)), 0) > 0 then

@@ -46,9 +46,9 @@ async function gateway(root: string, t3Url = 'http://127.0.0.1:1', allowGlobalCo
       const child = processHandle = spawn(process.execPath, [fileURLToPath(new URL('./gateway.mts', import.meta.url))], {
         env: {
           PATH: process.env.PATH, HOME: root, CODEX_HOME: path.join(root, 'codex'),
-          CLAUDE_CONFIG_DIR: path.join(root, 'claude'), THREEBOT_ALLOW_GLOBAL_CONFIG: allowGlobalConfig ? '1' : undefined,
+          CLAUDE_CONFIG_DIR: path.join(root, 'claude'), KINBOT_ALLOW_GLOBAL_CONFIG: allowGlobalConfig ? '1' : undefined,
           HOST: '127.0.0.1', PORT: String(port), BOTS_ROOT: path.join(root, 'bots'), T3_URL: t3Url,
-          T3_TOKEN: 'fixture-only', BOT_MCP_TOKEN: 'fixture-only', BOT_PASSWORD: '', THREEBOT_TELEMETRY: '0',
+          T3_TOKEN: 'fixture-only', BOT_MCP_TOKEN: 'fixture-only', BOT_PASSWORD: '', KINBOT_TELEMETRY: '0',
           VAULT_FILE: path.join(root, 'vault.enc'), VAULT_KEY_FILE: path.join(root, 'vault-key'),
         }, stdio: ['ignore', 'pipe', 'pipe'],
       });

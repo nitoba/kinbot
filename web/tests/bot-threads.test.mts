@@ -108,7 +108,7 @@ test("the card is hidden when the Bot opened nothing", async () => {
   assert.equal(host.querySelector("section"), null);
 });
 
-test("a tap opens T3; right-click opens the thread in Threebot", async () => {
+test("a tap opens T3; right-click opens the thread in Kinbot", async () => {
   await render();
   assert.equal(host.querySelector("h3").textContent, "Threads this Bot opened");
   assert.equal(row().getAttribute("href"), "t3code://threads/env-local/work");
@@ -122,7 +122,7 @@ test("a tap opens T3; right-click opens the thread in Threebot", async () => {
   assert.equal(useApp.getState().selectedThreadId, "work");
 });
 
-test("a long-press opens the thread in Threebot and swallows the click that follows", async () => {
+test("a long-press opens the thread in Kinbot and swallows the click that follows", async () => {
   await render();
   await act(async () => row().dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" })));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 600)));

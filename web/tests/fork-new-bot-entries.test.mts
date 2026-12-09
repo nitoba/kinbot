@@ -1,5 +1,5 @@
 // fork: "New bot in 2 steps" (delivery 8), the doors to it. Every way the app opens "New bot" lands on the two-step
-// dialog, not on Threebot's single sheet: the sidebar's + menu, the sidebar's empty list, Home's first-time card,
+// dialog, not on Kinbot's single sheet: the sidebar's + menu, the sidebar's empty list, Home's first-time card,
 // the keyboard shortcut, ⌘K and the dialog state itself (the Bot map, the adopt dialog's Back, "Replace the main bot").
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -178,14 +178,14 @@ const shortcut = async (name: string) =>
     );
     await flush();
   });
-/** The two-step dialog is on screen, and Threebot's single sheet is not. */
+/** The two-step dialog is on screen, and Kinbot's single sheet is not. */
 const assertNewBot = () => {
   assert.equal(useApp.getState().dialog, "new-bot");
   const dialog = document.querySelector(".kin-new-bot");
   assert.ok(dialog, "the two-step dialog opened");
   assert.match(dialog.textContent!, /Step 1 of 2/);
   assert.match(dialog.textContent!, /Pick a face\. You can change everything later\./);
-  assert.ok(!document.querySelector(".new-bot-sheet"), "Threebot's single sheet did not");
+  assert.ok(!document.querySelector(".new-bot-sheet"), "Kinbot's single sheet did not");
 };
 
 // fork: the desktop sidebar's header Create menu is gone (Guide · Sidebar): BOTS has its own + and a "New bot" row.

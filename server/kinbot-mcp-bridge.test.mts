@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
 test("the stdio bridge exposes a Bot's HTTP MCP tools and forwards calls", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "threebot-bridge-"));
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-bridge-"));
   const bot = path.join(root, "bots", "alpha");
   await mkdir(path.join(bot, ".bot"), { recursive: true });
   await writeFile(path.join(bot, ".bot", "bot.json"), JSON.stringify({ name: "Alpha" }));
@@ -31,7 +31,7 @@ test("the stdio bridge exposes a Bot's HTTP MCP tools and forwards calls", async
   await once(upstream, "listening");
   const url = `http://127.0.0.1:${(upstream.address() as { port: number }).port}/mcp`;
   await writeFile(path.join(bot, ".mcp.json"), JSON.stringify({ mcpServers: { bot: { url, headers: { Authorization: "Bearer test" } } } }));
-  const child = spawn(process.execPath, [fileURLToPath(new URL("./threebot-mcp-bridge.mts", import.meta.url))], { cwd: bot, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL("./kinbot-mcp-bridge.mts", import.meta.url))], { cwd: bot, stdio: ["pipe", "pipe", "pipe"] });
   const lines: string[] = [];
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => lines.push(...chunk.split("\n").filter(Boolean)));
@@ -55,7 +55,7 @@ test("the stdio bridge exposes a Bot's HTTP MCP tools and forwards calls", async
 });
 
 test("a Bot made from a project whose repo tracks .mcp.json still gets its own tools from .bot/mcp.json", async () => {
-  const root = await mkdtemp(path.join(tmpdir(), "threebot-bridge-adopted-"));
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-bridge-adopted-"));
   const project = path.join(root, "work", "app");
   await mkdir(path.join(project, ".bot"), { recursive: true });
   await writeFile(path.join(project, ".bot", "bot.json"), JSON.stringify({ name: "App Keeper" }));
@@ -80,7 +80,7 @@ test("a Bot made from a project whose repo tracks .mcp.json still gets its own t
   // The repo's own tracked .mcp.json: adoption leaves it alone, so its `bot` (if any) isn't this Bot's.
   await writeFile(path.join(project, ".mcp.json"), JSON.stringify({ mcpServers: { docs: { url: `${base}/docs` }, bot: { url: `${base}/stale` } } }));
   await writeFile(path.join(project, ".bot", "mcp.json"), JSON.stringify({ mcpServers: { bot: { url: `${base}/bot`, headers: { Authorization: "Bearer adopted" } } } }));
-  const child = spawn(process.execPath, [fileURLToPath(new URL("./threebot-mcp-bridge.mts", import.meta.url))], { cwd: project, stdio: ["pipe", "pipe", "pipe"] });
+  const child = spawn(process.execPath, [fileURLToPath(new URL("./kinbot-mcp-bridge.mts", import.meta.url))], { cwd: project, stdio: ["pipe", "pipe", "pipe"] });
   const lines: string[] = [];
   child.stdout.setEncoding("utf8");
   child.stdout.on("data", (chunk: string) => lines.push(...chunk.split("\n").filter(Boolean)));

@@ -1,4 +1,4 @@
-// fork: when "Share anonymous usage stats?" may open. Threebot asked at once on every first start, so a person who had just skipped
+// fork: when "Share anonymous usage stats?" may open. Kinbot asked at once on every first start, so a person who had just skipped
 // the first-run guide met a dialog over Home before they had seen anything. The question is for a calm moment: after the guide
 // is over for good, and never in the session that ended it. Settings → Usage stats has the same switch (off) at any time, so
 // nothing is lost by waiting; an install that never had a guide (an update from a version without stats) asks as before.

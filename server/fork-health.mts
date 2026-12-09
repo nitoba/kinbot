@@ -29,7 +29,7 @@ export function withDeadline<T>(work: Promise<T>, ms: number, label: string): Pr
 }
 
 export type ServiceReport = {
-  /** This process was started by the service manager (`THREEBOT_SERVICE=1`). */
+  /** This process was started by the service manager (`KINBOT_SERVICE=1`). */
   managed: boolean;
   /** The service's file is there. */
   installed: boolean;

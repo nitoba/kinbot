@@ -37,14 +37,14 @@ func TestWriteEnvRewritesManagedKeys(t *testing.T) {
 func TestCleanGatewayEnv(t *testing.T) {
 	for key, value := range map[string]string{
 		"PORT": "1", "HOST": "x", "T3_URL": "x", "T3_TOKEN_FILE": "x",
-		"THREEBOT_HOME": "x", "KEEP_ME": "yes",
+		"KINBOT_HOME": "x", "KEEP_ME": "yes",
 	} {
 		t.Setenv(key, value)
 	}
 	for _, entry := range cleanGatewayEnv() {
 		key, _, _ := strings.Cut(entry, "=")
 		switch key {
-		case "PORT", "HOST", "T3_URL", "T3_TOKEN_FILE", "THREEBOT_HOME":
+		case "PORT", "HOST", "T3_URL", "T3_TOKEN_FILE", "KINBOT_HOME":
 			t.Fatalf("managed variable %s leaked into the gateway environment", key)
 		}
 	}
@@ -125,7 +125,7 @@ func TestEnsureTokenRunsCmdShimWithSpaces(t *testing.T) {
 func TestWindowArgsUsesIsolatedProfile(t *testing.T) {
 	home := t.TempDir()
 	args := windowArgs(home)
-	for _, want := range []string{"--user-data-dir=" + filepath.Join(home, "browser"), "--class=Threebot", "--disable-fre", "--app=" + appURL} {
+	for _, want := range []string{"--user-data-dir=" + filepath.Join(home, "browser"), "--class=Kinbot", "--disable-fre", "--app=" + appURL} {
 		found := false
 		for _, arg := range args {
 			found = found || arg == want

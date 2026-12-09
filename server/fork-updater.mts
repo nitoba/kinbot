@@ -19,7 +19,7 @@ export type UpdaterCommandOptions = {
   runtime?: RuntimeName;
 };
 
-const UPDATER_ENV = ["PATH", "HOME", "THREEBOT_HOME", "THREEBOT_RELEASES_URL", "THREEBOT_RELEASE_BASE_URL"];
+const UPDATER_ENV = ["PATH", "HOME", "KINBOT_HOME", "KINBOT_RELEASES_URL", "KINBOT_RELEASE_BASE_URL"];
 
 /**
  * Wraps a command so it outlives the service that starts it. On Linux systemd-run starts it outside the service's cgroup, with

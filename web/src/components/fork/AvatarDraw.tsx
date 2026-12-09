@@ -1,7 +1,7 @@
 // fork: the avatar editor's Draw view (delivery 8, frame "07 · Modal · Avatar editor · Draw"). "Draw a face for <bot>":
 // a description and the button that draws it, the options a model made as cards (drawing, ready, or couldn't), the
 // model that draws and how many are ready, and Back / Use this face. The drawing itself (side chats, the model, Use,
-// Discard) is Threebot's, behind the `DrawControls` the editor already gets; this only draws it.
+// Discard) is Kinbot's, behind the `DrawControls` the editor already gets; this only draws it.
 import { clsx } from "clsx";
 import { TriangleAlert } from "lucide-react";
 import { useState } from "react";

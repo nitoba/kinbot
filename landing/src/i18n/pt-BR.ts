@@ -341,7 +341,7 @@ export const ptBR: Dictionary = {
       },
       {
         q: 'Como eu removo?',
-        a: 'Rode kinbot uninstall. Seus dados ficam em ~/.threebot até você pedir para apagar.',
+        a: 'Rode kinbot uninstall. Seus dados ficam em ~/.kinbot até você pedir para apagar.',
       },
     ],
   },

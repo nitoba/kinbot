@@ -1,5 +1,5 @@
 // fork: a bot's access level (delivery 4). The level is operator state, kept in the keys' folder (`~/.config/kinbot/keys/<install>/access-levels.json`; before this it was `<appDir>/access-levels.json`, where a bot in the sandbox could write `full-access` for itself; `migrateAccessLevels` moves it),
-// never in the bot's own `.bot/bot.json`: Threebot tells every bot to edit that file, so a level kept there could be
+// never in the bot's own `.bot/bot.json`: Kinbot tells every bot to edit that file, so a level kept there could be
 // raised by the bot itself. The mapping from level to T3's runtime mode is shared/access-level.mts.
 import { randomUUID } from "node:crypto";
 import { constants, promises as fs } from "node:fs";

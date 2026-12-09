@@ -1,5 +1,5 @@
 // fork: the sidebar's navigation, in the guide's order: Home, Needs you, All chats, Routines, Work, Bot map. The rail shows
-// the same items as icons. `before` is where a feature of Threebot's own (Projects, when it is on) sits, after Home.
+// the same items as icons. `before` is where a feature of Kinbot's own (Projects, when it is on) sits, after Home.
 import { type ReactNode } from "react";
 import { clsx } from "clsx";
 import { useApp } from "../../store";

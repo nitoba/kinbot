@@ -1,7 +1,7 @@
 import type { Bot } from "./types";
 
 /** Bots this device shared to, most recent first. Kept per browser, like the selected Bot. */
-export const SHARE_RECENT_KEY = "threebot.share.recent";
+export const SHARE_RECENT_KEY = "kinbot.share.recent";
 export const SHARE_RECENT_LIMIT = 3;
 
 type ReadStorage = Pick<Storage, "getItem">;

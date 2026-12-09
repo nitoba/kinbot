@@ -79,9 +79,9 @@ function gitEnv(dir: string, extra: Record<string, string> = {}): NodeJS.Process
     GIT_TERMINAL_PROMPT: "0",
     GIT_PAGER: "cat",
     GIT_AUTHOR_NAME: PRODUCT_NAME,
-    GIT_AUTHOR_EMAIL: "threebot@local",
+    GIT_AUTHOR_EMAIL: "kinbot@local",
     GIT_COMMITTER_NAME: PRODUCT_NAME,
-    GIT_COMMITTER_EMAIL: "threebot@local",
+    GIT_COMMITTER_EMAIL: "kinbot@local",
     ...extra,
   };
 }

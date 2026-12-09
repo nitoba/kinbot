@@ -34,7 +34,7 @@ function ScanLink({ url, divider }: { url: string; divider?: boolean }) {
   const onThisLink = new URL(url).origin === window.location.origin;
   return <div className={`items-center gap-3 px-5 pb-3.5 text-[12.5px] leading-5 text-muted ${divider ? "border-b border-line" : ""} ${onThisLink ? "hidden sm:flex" : "flex"}`}>
     <QrCode url={url} className="size-36" />
-    <p>Scan with your phone to open Threebot, then add it to your Home Screen.</p>
+    <p>Scan with your phone to open Kinbot, then add it to your Home Screen.</p>
   </div>;
 }
 
@@ -82,7 +82,7 @@ export function RemoteAccessPane() {
   else if (!ts.installed) { tsDesc = "Tailscale isn't installed on this machine."; tsAction = <Link href="https://tailscale.com/download">Get Tailscale</Link>; }
   else if (ts.needsLogin) { tsDesc = "Tailscale is signed out on this machine."; tsAction = ts.authUrl ? <Link href={ts.authUrl}>Sign in</Link> : <span className="text-[12.5px] text-muted">Open Tailscale and sign in</span>; }
   else if (!ts.running) tsDesc = "Tailscale isn't running on this machine. Start it, then check again.";
-  else if (!ts.https) { tsDesc = "HTTPS certificates are off for your tailnet. Threebot needs them to work as an app on your phone."; tsAction = <Link href="https://login.tailscale.com/admin/dns">Turn on HTTPS</Link>; }
+  else if (!ts.https) { tsDesc = "HTTPS certificates are off for your tailnet. Kinbot needs them to work as an app on your phone."; tsAction = <Link href="https://login.tailscale.com/admin/dns">Turn on HTTPS</Link>; }
   else if (ts.enabled && ts.url) {
     tsDesc = <>{ts.serving === false ? "Tailscale isn't serving this link right now. Turn it off and on again." : `Only ${ts.users.join(", ")} can open it, from devices on your tailnet.`}<Address url={ts.url} /></>;
     tsAction = <Pill variant="soft" disabled={busy !== null} onClick={() => void act("tailscale", () => api.tailscale(false))}>{busy === "tailscale" ? "Turning off…" : "Turn off"}</Pill>;
@@ -107,7 +107,7 @@ export function RemoteAccessPane() {
   }
 
   return <>
-    <p className="mb-5 text-[13px] leading-5 text-muted">Open Threebot on your phone and other computers. Tailscale keeps it private to your own devices. A Cloudflare link works from anywhere and asks for a password.</p>
+    <p className="mb-5 text-[13px] leading-5 text-muted">Open Kinbot on your phone and other computers. Tailscale keeps it private to your own devices. A Cloudflare link works from anywhere and asks for a password.</p>
     {error && <p role="alert" className="mb-4 rounded-xl bg-danger/10 px-3.5 py-3 text-[13px] text-danger">{error}</p>}
     <Group title="Private · Tailscale">
       <Row title="Tailscale" desc={tsDesc}>
@@ -120,14 +120,14 @@ export function RemoteAccessPane() {
       </Row>}
     </Group>
     <Group title="Your own domain · Google sign-in">
-      <Row title="Cloudflare Access" desc={state.cloudflareAccess ? <>On. {state.cloudflareAccess.emails.join(", ")} can sign in with Google on your domain.{state.cloudflareAccess.url && <Address url={state.cloudflareAccess.url} />}</> : "Put Threebot on your own domain and sign in with Google instead of a password. Takes about 15 minutes in Cloudflare and Google."}>
+      <Row title="Cloudflare Access" desc={state.cloudflareAccess ? <>On. {state.cloudflareAccess.emails.join(", ")} can sign in with Google on your domain.{state.cloudflareAccess.url && <Address url={state.cloudflareAccess.url} />}</> : "Put Kinbot on your own domain and sign in with Google instead of a password. Takes about 15 minutes in Cloudflare and Google."}>
         {!state.cloudflareAccess && <Link href={ACCESS_GUIDE}>Guide</Link>}
       </Row>
       {state.cloudflareAccess?.url && <ScanLink url={state.cloudflareAccess.url} />}
     </Group>
     <Group title="Public link · Cloudflare">
       {passwordRow}
-      <Row title="Cloudflare link" desc={(tunnel.url ? undefined : tunnel.error ?? "A trycloudflare.com link with no account needed. It changes each time Threebot restarts.")}>
+      <Row title="Cloudflare link" desc={(tunnel.url ? undefined : tunnel.error ?? "A trycloudflare.com link with no account needed. It changes each time Kinbot restarts.")}>
         {tunnel.enabled
           ? <Pill variant="soft" disabled={busy !== null} onClick={() => void act("tunnel", () => api.tunnel(false))}>{busy === "tunnel" ? "Turning off…" : "Turn off"}</Pill>
           : <Pill disabled={busy !== null || !state.password.set} title={state.password.set ? undefined : "Set a password first"} onClick={() => void act("tunnel", () => api.tunnel(true))}>{busy === "tunnel" ? (tunnel.available ? "Starting…" : "Downloading cloudflared…") : "Turn on"}</Pill>}
@@ -194,7 +194,7 @@ export function useAutoUpdateNotice() {
 }
 
 /**
- * Start `threebot update` on the server and reload once the gateway answers with the new version.
+ * Start `kinbot update` on the server and reload once the gateway answers with the new version.
  * Resolves with an error message when it didn't finish, or nothing when there was nothing to install.
  */
 // fork: exported for Settings › Updates (components/fork/SettingsUpdates.tsx)
@@ -207,7 +207,7 @@ export async function runUpdate(onStarted: (version: string) => void): Promise<s
     await new Promise((r) => setTimeout(r, 2000));
     try { if ((await api.health()).version === version) { location.reload(); return null; } } catch { /* restarting */ }
   }
-  return "The update didn't finish. Threebot keeps running the version it had; its log is in ~/.threebot/logs/update.log.";
+  return "The update didn't finish. Kinbot keeps running the version it had; its log is in ~/.kinbot/logs/update.log.";
 }
 
 /**
@@ -249,13 +249,13 @@ export function UpdatePopover({ anchor, release, onClose }: { anchor: HTMLElemen
     </div>
     <div className="flex items-center gap-2 border-t border-line px-4 py-3">
       {error ? <p role="alert" className="min-w-0 flex-1 text-[12.5px] text-danger">{error}</p>
-        : <p className="min-w-0 flex-1 text-[12.5px] text-muted">{updating ? "Updating. Threebot restarts and this page reloads." : "Threebot restarts to update. Your Bots keep their work."}</p>}
+        : <p className="min-w-0 flex-1 text-[12.5px] text-muted">{updating ? "Updating. Kinbot restarts and this page reloads." : "Kinbot restarts to update. Your Bots keep their work."}</p>}
       {updating ? <Spinner /> : <Pill onClick={() => void update()}>Update</Pill>}
     </div>
   </div>, document.body);
 }
 
-/** Settings → Updates: the same flow as T3 Code's, through `threebot update` on the server. */
+/** Settings → Updates: the same flow as T3 Code's, through `kinbot update` on the server. */
 export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
   const [info, setInfo] = useState<SystemInfo | null>(null);
   const [error, setError] = useState("");
@@ -283,7 +283,7 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
   const latest = info?.latest;
   let desc = "Checking…";
   if (info) {
-    if (updating) desc = `Updating to ${updating}. Threebot restarts and this page reloads.`;
+    if (updating) desc = `Updating to ${updating}. Kinbot restarts and this page reloads.`;
     else if (info.updateAvailable && latest) desc = `Version ${info.version}. Version ${latest.version} is available.`;
     else if (info.error) desc = `Version ${info.version}. Couldn't check for updates: ${info.error}`;
     else desc = `Version ${info.version}. Up to date.`;
@@ -294,15 +294,15 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
     try { const saved = await api.setAutoUpdate(auto); setInfo((i) => i && { ...i, ...saved }); }
     catch (e) { setInfo((i) => i && { ...i, auto: !auto }); setError(message(e)); }
   };
-  const autoDesc = !canUpdate ? "Needs Threebot installed with the installer and running as a service."
+  const autoDesc = !canUpdate ? "Needs Kinbot installed with the installer and running as a service."
     : info?.waiting ? `${info.waiting.version} is waiting for your Bots to finish what they're doing.`
-    : "Installs new releases when no Bot is working or waiting on you, and restarts Threebot.";
+    : "Installs new releases when no Bot is working or waiting on you, and restarts Kinbot.";
 
   return <>
     {error && <p role="alert" className="mb-4 rounded-xl bg-danger/10 px-3.5 py-3 text-[13px] text-danger">{error}</p>}
     {info && <UpdateOutcome last={info.lastUpdate} running={info.version} /> /* fork: why the last update didn't stay */}
     <Group>
-      <Row title="Threebot" desc={desc}>
+      <Row title="Kinbot" desc={desc}>
         {updating ? <Spinner /> : <span className="flex shrink-0 items-center gap-3">
           {info?.checkedAt && <span className="text-[12.5px] text-muted">Last checked {timeAgo(info.checkedAt)}</span>}
           {info?.updateAvailable && canUpdate
@@ -316,7 +316,7 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
       {t3}
     </Group>
     {info?.runtimeNote && <p className="mb-3 text-[12.5px] leading-5 text-muted">{info.runtimeNote}</p> /* fork: why it still runs on Node */}
-    {info?.updateAvailable && latest && !canUpdate && <p className="mb-3 text-[12.5px] leading-5 text-muted">{info.installed ? <>Run <code>threebot update</code> on the server to install it.</> : <>This copy runs from a git checkout. Update it with <code>git pull &amp;&amp; bun run setup</code>, then restart it.</>}</p>}
+    {info?.updateAvailable && latest && !canUpdate && <p className="mb-3 text-[12.5px] leading-5 text-muted">{info.installed ? <>Run <code>kinbot update</code> on the server to install it.</> : <>This copy runs from a git checkout. Update it with <code>git pull &amp;&amp; bun run setup</code>, then restart it.</>}</p>}
     {info?.updateAvailable && latest && <Group title="What's new"><ReleaseNotesView release={latest} className="px-4 py-3.5" /></Group>}
     {info?.current
       ? <Group title={info.updateAvailable ? "Your version" : "What's new in your version"}><ReleaseNotesView release={info.current} className="px-4 py-3.5" /></Group>

@@ -22,7 +22,9 @@ import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from './fixture-executor
 type Json = any;
 
 // fork (#116 review): a bot's Edit rules keep the Write and Edit tools out of its own and the other bots' `.git` (the gateway runs git there).
-const gitDenied = (root: string, slug: string) => [`Edit(/${path.join(root, 'bots', slug, '.git')}/**)`, `Edit(/${path.join(root, 'bots')}/*/.git/**)`];
+// fork (#116 review, round 3): and a T3 worktree's `.git`, which a bot could rewrite to claim another worktree.
+const t3Worktrees = (root: string) => path.join(root, 'home', '.t3', 'worktrees');
+const gitDenied = (root: string, slug: string) => [`Edit(/${path.join(root, 'bots', slug, '.git')}/**)`, `Edit(/${path.join(root, 'bots')}/*/.git/**)`, `Edit(/${t3Worktrees(root)}/**/.git)`, `Edit(/${t3Worktrees(root)}/**/.git/**)`];
 
 test('real built frontend and gateway persist selection/settings, proxy fixture RPC, reset and clean up', { timeout: 30000 }, async () => {
   const fixture = await createFixture();
@@ -283,7 +285,9 @@ test("a Bot's OpenCode and Kiro files switch off the owner's ai-memory, and the 
     assert.match(git('show', 'HEAD:opencode.json'), /ai-memory/);
     assert.match(git('show', 'HEAD:.kiro/settings/mcp.json'), /ai-memory/);
     assert.match(git('show', 'HEAD:.codex/config.toml'), /ai-memory/, 'Codex reads a worktree of a trusted folder too (#116 review)');
-    const tree = path.join(fixture.root, 'worktree');
+    // fork (#116 review, round 3): where T3 puts the worktree of its thread `thread-alpha-wt` (fixture-t3.mts), the record the gateway reads.
+    const tree = path.join(fixture.root, 'home', '.t3', 'worktrees', 'alpha', 'wt');
+    await mkdir(path.dirname(tree), { recursive: true });
     git('worktree', 'add', '-q', tree, '-b', 'wt');
     const versioned = JSON.parse(await readFile(path.join(tree, '.claude', 'settings.json'), 'utf8'));
     assert.deepEqual(versioned.deniedMcpServers, [{ serverName: 'ai-memory' }]);

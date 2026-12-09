@@ -151,6 +151,9 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   if (scenario === 'connectors') {
     projects.push({ id: 'project-app', title: 'Sample App', workspaceRoot: path.join(root, 'projects', 'sample-app'), defaultModelSelection: MODEL, createdAt: STAMP, updatedAt: STAMP });
     threads.push({ ...makeThread('alpha'), id: 'thread-app-1', projectId: 'project-app', title: 'Fix the sample login form', lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: 'thread-app-1' } });
+    // fork (#116 review, round 3): a worktree thread of a Bot's project, where T3 puts it (`~/.t3/worktrees/<project>/<branch>`). The
+    // gateway lists a Bot's worktrees from this record only; the test makes the git worktree at that path.
+    threads.push({ ...makeThread('alpha'), id: 'thread-alpha-wt', title: 'Sample worktree branch', worktreePath: path.join(root, 'home', '.t3', 'worktrees', 'alpha', 'wt'), lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: 'thread-alpha-wt' } } as FixtureThread);
   }
   // adopt: a plain T3 project in a disposable git repo, with threads of its own, that can become a Bot.
   if (scenario === 'adopt') {

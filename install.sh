@@ -70,11 +70,38 @@ sha256() {
 # fork: Node 22.18 or newer; what the launcher may run.
 node_ok() { [ -x "$1" ] && "$1" -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' >/dev/null 2>&1; }
 # fork: a path that only means something in one shell or follows a version manager (fnm's per-shell folder is wiped at
-# reboot; nvm's current, Volta, asdf, mise and nodenv shims point wherever the project or version says). Never persisted.
+# reboot; nvm's current, Volta, asdf, mise and nodenv shims point wherever the project or version says; vite-plus's `bin/bun`
+# links to its `vp`, which picks a Bun by folder and HOME and runs it from a folder named after that version). Never persisted.
 shim_path() {
   case "$1" in
     */fnm_multishells/*|*/.nvm/current/*|*/.volta/bin/*|*/.asdf/shims/*|*/mise/shims/*|*/.nodenv/shims/*) return 0 ;;
   esac
+  vite_plus_path "$1"
+}
+# fork (#84): a file in vite-plus's home (~/.vite-plus, VITE_PLUS_HOME, or an XDG share/vite-plus), by its layout: its `bin`, the
+# runtimes it downloads, its versions. A project folder that is merely named vite-plus doesn't count; a home moved anywhere
+# else still does, by vite-plus's own `vp` next to the file. Same rule as isVitePlusPath in server/fork-runtime.mts.
+vite_plus_path() {
+  vite_plus_layout "$1" && return 0
+  case "$1" in */*) ;; *) return 1 ;; esac
+  vp_dir="${1%/*}"
+  [ -e "$vp_dir/vp" ] || return 1
+  # A `vp` beside it means vite-plus's home only in that home's layout: `bun add -g vite-plus` and `npm i -g vite-plus` also put
+  # a `vp` next to a real Bun or Node. Its home holds the runtimes it downloads beside `bin`, and its `bun` and `node` link to `vp`.
+  if [ -d "${vp_dir%/*}/package_manager" ] || [ -d "${vp_dir%/*}/js_runtime" ]; then return 0; fi
+  [ -L "$1" ] || return 1
+  vp_target="$(readlink -f "$1" 2>/dev/null || readlink "$1" 2>/dev/null || true)"
+  [ -n "$vp_target" ] && vite_plus_layout "$vp_target"
+}
+# fork (#84): vite-plus's own `vp`, or a file inside its home's layout.
+vite_plus_layout() {
+  case "${1##*/}" in vp) return 0 ;; esac
+  for entry in bin package_manager js_runtime current '[0-9]*'; do
+    case "$1" in */.vite-plus/$entry/*|*/share/vite-plus/$entry/*) return 0 ;; esac
+    if [ -n "${VITE_PLUS_HOME:-}" ]; then
+      case "$1" in "${VITE_PLUS_HOME%/}"/$entry/*) return 0 ;; esac
+    fi
+  done
   return 1
 }
 # fork: the Node a launcher gets. One an earlier launcher names stays when it is stable, still there and new enough.
@@ -87,10 +114,29 @@ stable_node() {
   found="$(command -v node)"
   if shim_path "$found"; then
     real="$(readlink -f "$found" 2>/dev/null || true)"
-    if [ -z "$real" ] || shim_path "$real"; then real="$("$found" -p process.execPath)"; fi
+    if [ -z "$real" ] || shim_path "$real"; then
+      # fork (#84): vite-plus's `node` is never run: it downloads a Node for every new HOME and answers with a versioned folder
+      # that goes away when it switches. A stable `node` further down PATH is used instead, as stableRuntime does.
+      if vite_plus_path "$found" || vite_plus_path "$real"; then
+        real="$(path_node)"
+        [ -n "$real" ] || die "O node do seu PATH é do vite-plus, que troca de versão sozinho. Instale o Node.js 22.18 ou mais novo (https://nodejs.org) ou use --runtime bun."
+      else real="$("$found" -p process.execPath)"; fi
+    fi
     found="$real"
   fi
   printf '%s' "$found"
+}
+# fork (#84): the first `node` on PATH that is neither a shim nor vite-plus's, and new enough; nothing when there is none.
+path_node() {
+  pn_rest="$PATH"
+  while [ -n "$pn_rest" ]; do
+    pn_dir="${pn_rest%%:*}"
+    case "$pn_rest" in *:*) pn_rest="${pn_rest#*:}" ;; *) pn_rest="" ;; esac
+    if [ -n "$pn_dir" ] && [ -x "$pn_dir/node" ] && ! shim_path "$pn_dir/node" && node_ok "$pn_dir/node"; then
+      printf '%s' "$pn_dir/node"; return 0
+    fi
+  done
+  return 0
 }
 
 # fork: everything below runs from `main`, called on the last line, so a download cut short runs nothing at all.
@@ -120,7 +166,8 @@ OS="$(uname -s)"
 
 command -v tar >/dev/null 2>&1 || die "preciso do tar"
 [ "$RUNTIME_NAME" = bun ] || command -v node >/dev/null 2>&1 || die "Precisa do Node.js 22.18 ou mais novo: https://nodejs.org"
-[ "$RUNTIME_NAME" = bun ] || node_ok "$(command -v node)" \
+# fork (#84): vite-plus's `node` isn't run to ask its version (stable_node looks past it, or says why it can't).
+[ "$RUNTIME_NAME" = bun ] || vite_plus_path "$(command -v node)" || node_ok "$(command -v node)" \
   || die "Precisa do Node.js 22.18 ou mais novo; aqui tem o $(node --version)"
 
 TMP="$(mktemp -d)"
@@ -131,9 +178,12 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 # measured on (1.4.4+; a prerelease of 1.4.4 counts as older). One that is missing or too old is replaced by Bun's own
 # installer, into ~/.bun with no sudo, and that fixed path is what the launcher runs.
 bun_ok() { [ -x "$1" ] && "$1" -e 'const [a,b,c]=process.versions.bun.split(".").map(Number); process.exit(a>1||(a===1&&(b>4||(b===4&&c>=4)))?0:1)' >/dev/null 2>&1; }
+# fork (#84): a version manager's `bun` is never run nor written: its Bun moves when the manager switches (vite-plus also downloads
+# one for every new HOME). Bun's own install in ~/.bun is used instead, installed when it is missing or too old.
 find_bun() {
   for candidate in "$(command -v bun 2>/dev/null || true)" "$BUN_HOME/bin/bun"; do
-    if [ -n "$candidate" ] && bun_ok "$candidate"; then printf '%s' "$candidate"; return 0; fi
+    if [ -z "$candidate" ] || shim_path "$candidate"; then continue; fi
+    if bun_ok "$candidate"; then printf '%s' "$candidate"; return 0; fi
   done
   return 1
 }
@@ -146,6 +196,9 @@ bun_failed() {
 }
 say "Conferindo o Bun..."
 BUN="$(find_bun || true)"
+if [ -z "$BUN" ] && shim_path "$(command -v bun 2>/dev/null || true)"; then
+  say "O bun do seu PATH é de um gerenciador de versões; o Kinbot usa o Bun oficial, em $BUN_HOME."
+fi
 if [ -z "$BUN" ]; then
   say "Instalando o Bun (leva cerca de um minuto)..."
   fetch "$BUN_INSTALL_URL" "$TMP/bun-install.sh" || die "não consegui baixar o instalador do Bun: $BUN_INSTALL_URL"
@@ -252,10 +305,27 @@ fi
 
 # ---- 4. Kinbot ----
 VERSION="${THREEBOT_VERSION:-}"
+BUILD_FROM_SOURCE=""
 if [ -z "$VERSION" ]; then
-  fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" || die "não consegui achar a versão mais nova do Kinbot"
-  VERSION="$(sed -n 's/.*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)"
-  [ -n "$VERSION" ] || die "não consegui ler a versão mais nova do Kinbot"
+  # Prefer a published release. GitHub returns an empty list when tags exist but
+  # no release assets have been published yet.
+  if fetch "https://api.github.com/repos/$REPO/releases/latest" "$TMP/latest.json" 2>/dev/null; then
+    VERSION="$(sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/latest.json" | head -n 1)"
+  fi
+  if [ -z "$VERSION" ]; then
+    if fetch "https://api.github.com/repos/$REPO/releases?per_page=1" "$TMP/releases.json" 2>/dev/null; then
+      VERSION="$(sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/releases.json" | head -n 1)"
+    fi
+  fi
+  if [ -z "$VERSION" ]; then
+    # No published release yet: build the current main branch locally. This keeps
+    # the one-line installer usable before the first GitHub release is published.
+    fetch "https://raw.githubusercontent.com/$REPO/main/package.json" "$TMP/package.json" \
+      || die "não consegui descobrir a versão do Kinbot nem baixar package.json"
+    VERSION="$(sed -n 's/^[[:space:]]*"version":[[:space:]]*"\([^"]*\)".*/\1/p' "$TMP/package.json" | head -n 1)"
+    [ -n "$VERSION" ] || die "não consegui ler a versão do package.json do Kinbot"
+    BUILD_FROM_SOURCE=1
+  fi
 fi
 VERSION="${VERSION#v}"
 ARCHIVE="threebot-$VERSION.tar.gz"
@@ -267,8 +337,26 @@ if [ -f "$TARGET/.install-complete" ]; then
   say "O Kinbot $VERSION já está baixado."
 else
   say "Baixando o Kinbot $VERSION..."
-  fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "o download falhou: $BASE_URL/v$VERSION/$ARCHIVE"
-  fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "o download falhou: SHA256SUMS"
+  if [ -n "$BUILD_FROM_SOURCE" ]; then
+    say "Preparando o Kinbot $VERSION a partir do código-fonte..."
+    fetch "https://codeload.github.com/$REPO/tar.gz/refs/heads/main" "$TMP/source.tar.gz" \
+      || die "não consegui baixar o código-fonte do Kinbot"
+    mkdir -p "$TMP/source"
+    tar -xzf "$TMP/source.tar.gz" -C "$TMP/source" --strip-components=1
+    (cd "$TMP/source" && "$BUN" run setup) >"$TMP/source-build.log" 2>&1 \
+      || { explain "$TMP/source-build.log"; die "não consegui preparar as dependências do Kinbot"; }
+    mkdir -p "$TMP/release"
+    (cd "$TMP/source" && "$BUN" scripts/pack-release.mts --out "$TMP/release" --version "$VERSION") \
+      >"$TMP/source-pack.log" 2>&1 \
+      || { explain "$TMP/source-pack.log"; die "não consegui empacotar o Kinbot"; }
+  fi
+  if [ -n "$BUILD_FROM_SOURCE" ]; then
+    cp "$TMP/release/$ARCHIVE" "$TMP/$ARCHIVE"
+    cp "$TMP/release/SHA256SUMS" "$TMP/SHA256SUMS"
+  else
+    fetch "$BASE_URL/v$VERSION/$ARCHIVE" "$TMP/$ARCHIVE" || die "o download falhou: $BASE_URL/v$VERSION/$ARCHIVE"
+    fetch "$BASE_URL/v$VERSION/SHA256SUMS" "$TMP/SHA256SUMS" || die "o download falhou: SHA256SUMS"
+  fi
   EXPECTED="$(awk -v f="$ARCHIVE" '$2==f || $2=="*"f {print $1}' "$TMP/SHA256SUMS")"
   [ -n "$EXPECTED" ] || die "o SHA256SUMS não tem $ARCHIVE"
   ACTUAL="$(sha256 "$TMP/$ARCHIVE")"

@@ -25,6 +25,8 @@ export type AdoptableProject = {
   /** The machine's name, for remote projects. */
   machineLabel?: string;
   archived: boolean; exists: boolean; git: boolean;
+  /** fork (#84): why it can't become a Bot, for a project whose folder Kinbot can't read (macOS without Full Disk Access): listed, not picked. */
+  blocked?: string;
   /** Remote projects only: the threads it could keep (the app has no live view of another machine's threads). */
   threads?: AdoptableThread[];
 };

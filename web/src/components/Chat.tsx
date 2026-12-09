@@ -6,6 +6,7 @@ import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
 import { BotTurn, LiveWork, RunSteps, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
+import { RedoMark, WhatIDid } from "./fork/WhatIDid"; // fork (#64): "What I did" under a turn that did something, and the line a redo leaves
 import { ArchivedBar, ChatWelcome, LoadFailedChat, LoadingChat, OfflineBanner, OutboxBubbles, QueuedBubbles } from "./fork/ConversationStates"; // fork: empty, loading, failed, offline, archived, in line
 import { useConversationFrame } from "./fork/useConversationFrame"; // fork
 import { allT3Clients } from "../lib/t3"; // fork: Retry now
@@ -16,6 +17,7 @@ import { EmptyReplyNotice } from "./fork/SilentTurn"; // fork: a turn that ended
 import { StuckNotice } from "./fork/StuckNotice"; // fork: the watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
 import { ApprovalCard, AutomatedCard, DateSep, ErrorLine, EventLine, FileCard, MessageTime, PageCard, QuestionCard, RoutineReportLine, SecretCard, SubagentCard, ToolImage, useBotsByThread } from "./Cards";
 import { McpSignInCard } from "./McpServers";
+import { BrowserCard } from "./fork/BrowserCard"; // fork: T3's browser, live in the conversation (#119)
 import { DevServerPill, runningServers, useDevServers } from "./DevServers";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
 import { workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
@@ -29,6 +31,9 @@ import { ChatMessageActions } from "./ChatMessageActions";
 import { ChatAttachmentList } from "./ChatAttachments";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBanners } from "./ChatBanners";
+import { ContextStrip } from "./fork/ContextStrip"; // fork (#65): the quiet strip above the composer
+import { ContextDivider, ContinuedFromRow, ContinuedInRow } from "./fork/ContextDivider"; // fork (#65)
+import { useChatContext } from "../lib/fork/useChatContext"; // fork (#65)
 import { MessageImages } from "./ImageViewer";
 import { ExecutorConnectCard } from "./ExecutorConnectCard";
 import { VoiceDock, voiceChatSupported } from "./VoiceDock";
@@ -198,6 +203,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   }, [working]);
   const phrases = working ? workingPhrases(items, activeRun?.id ?? null) : [];
   const phrase = activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
+  const summarizingNow = useChatContext(threadId).summarizing.state === "running"; // fork (#65)
   const frame = useConversationFrame({ bot, threadId, embedded, shell, data, activeRunId: activeRun?.id ?? null }); // fork: the Conversation screen's header, states and queue
   const status = isChild && threadId ? conversationStatus(threadId) : botStatus(bot);
   // A page that is not live says so where the Bot's status goes. "Offline" is only claimed when the
@@ -208,6 +214,8 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
 
   const { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier, revealEntry } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
   // Only the latest messages are mounted, so the day they open on can have its divider further up.
+  // fork (#119): until the run writes, its Browser card sits under the live steps, as the board draws it.
+  const liveBrowser = working && !embedded && !frame.runHasMessage ? visibleEntries.find((e) => e.kind === "browser" && e.runId === (activeRun?.id ?? null)) : undefined;
   const openDay = visibleEntries[0]?.kind === "date" ? undefined : entries.slice(0, hiddenCount).findLast((e) => e.kind === "date");
   // Older rows of a bounded thread come from T3 page by page; reveal them once they've rendered as hidden entries.
   const [olderLoading, setOlderLoading] = useState(false);
@@ -321,6 +329,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
         onTouchStartCapture={onUserScrollIntent}
         onKeyDownCapture={onUserScrollIntent}
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
+        data-summarizing={summarizingNow ? "" : undefined} /* fork (#65): the chat dims while the summary is written */
       >
         <WorkspaceFileContext value={workspace}>
         <div className={clsx("chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
@@ -341,13 +350,15 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {greeting && !frame.loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}{/* fork: the welcome of a chat with nothing in it (it replaced the greeting bubble) */}
           {hasEarlier && <button ref={earlierButton} className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
           {openDay?.kind === "date" && <DateSep at={openDay.at} />}
-          <WorkLogProvider items={items} runs={runs} entryIds={visibleEntries.map((e) => e.id)}>{/* fork: the steps and run times the bot's message heads read */}
-          {visibleEntries.map((e, i) => (
+          <WorkLogProvider items={items} runs={runs} entryIds={visibleEntries.map((e) => e.id)} workspaceRoot={bot.workspaceRoot}>{/* fork: the steps and run times the bot's message heads read */}
+          {visibleEntries.map((e, i) => e === liveBrowser ? null : (
             <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
               <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
               <RunSteps entryId={e.id} color={identity.color} />{/* fork: the run's steps recorded after this entry */}
+              <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />{/* fork (#64): what the turn did, checked */}
             </div>
           ))}
+          {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}{/* fork (#65): "Continued in …" */}
           {threadId && !embedded && <OutboxBubbles threadId={threadId} />}{/* fork: what waits for the connection */}
           {threadId && <ConversationWork threadId={threadId} readOnly={archived} queueDrawn={frame.frame} loadDrawn={frame.loadFailed && frame.frame} />}{/* fork */}
           {threadId && frame.frame && !working && !archived && <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />}{/* fork: "finished without replying", with Try again */}
@@ -355,6 +366,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
           {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
           {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
           {working && !embedded && !frame.runHasMessage && <LiveWork bot={bot} identity={identity} threadId={threadId} runId={activeRun?.id ?? null} phrase={phrase} />}{/* fork: the timeline builds while the bot has not written yet */}
+          {liveBrowser && <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}><EntryView entry={liveBrowser} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} accent={settings?.accent ?? "bot"} /></div>}{/* fork: the Browser card of a run that has not written yet goes under its steps (#119) */}
           {working && (embedded || frame.runHasMessage) && ( // fork
             <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <ActivityAvatar threadId={threadId} status="working" shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={20} />
@@ -383,6 +395,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
 
       {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
       {voiceChat && threadId && <VoiceDock bot={identity === bot ? bot : { ...bot, ...identity }} threadId={threadId} observation={voiceObservation} onEnd={() => setVoiceChat(false)} />}
+      {threadId && !embedded && !archived && !frame.archived && <ContextStrip bot={bot} threadId={threadId} />}{/* fork (#65) */}
       {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : frame.archived && threadId ? <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} /> : <ChatComposer key={threadId ?? bot.slug} placeholder={frame.frame ? frame.composerHint : undefined} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
         if (!threadId || !voiceChatSupported()) return;
         const problem = await requestMicrophone();
@@ -469,11 +482,16 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
       return <AutomatedCard entry={entry} />;
     case "model-switch":
       return <p className="chat-model-switch">{entry.text}</p>;
+    case "compaction":
+      return <ContextDivider before={entry.before} after={entry.after} summary={entry.summary} />; // fork (#65)
+    case "continuation":
+      return <ContinuedFromRow bot={bot} threadId={entry.threadId} title={entry.title} />; // fork (#65)
     case "voice-call":
       return <p className="chat-voice-call"><AudioLines size={16} aria-hidden="true" />Voice chat <span>· {duration(entry.seconds)}</span></p>;
     case "bot-event":
       return <BotEvent bots={entry.bots} count={entry.count} />;
     case "user":
+      if (entry.redo) return <RedoMark itemId={entry.id} at={entry.at} note={entry.text} runId={entry.runId} />; // fork (#64): a redo is a line, not a bubble
       return (
         <MessageImages>
         <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
@@ -514,6 +532,8 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
       return <SecretCard entry={entry} threadId={threadId} />;
     case "mcp-sign-in":
       return <McpSignInCard notice={entry.notice} />;
+    case "browser":
+      return <BrowserCard bot={bot} threadId={threadId} runId={entry.runId} />;
     case "subagent":
       return <SubagentCard entry={entry} bot={bot} threadId={threadId} />;
     case "plan":

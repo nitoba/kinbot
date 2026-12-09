@@ -4,6 +4,8 @@
 import { botChats, chatActivity, type ChatPreviews, type ChatRow, type ChatThread } from "./chats.ts";
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
 import { parseChatRefs } from "./chatRefs.ts";
+import { parseRedo } from "./redo.ts";
+import { fromPerson } from "../../../../shared/fork-turn.mts";
 import { roomMessageWords } from "../../../../server/fork-room-preamble.mts";
 import type { KeyLike } from "./needsYou.ts";
 import { hasOpenOverlay } from "./overlayExit.ts";
@@ -56,6 +58,12 @@ function unreadOf(thread: ChatShell | undefined, quiet?: QuietPass) {
 }
 
 /** Every chat of every bot, archived ones included; `filters` choose what shows. */
+/** A redo shows as its note in a list, never as the block the bot reads (fork, #64). */
+const redoWords = (text: string) => {
+  const { redo, note } = parseRedo(text);
+  return redo ? note.trim() || "Marked as not right" : text;
+};
+
 export function allChatRows(
   bots: readonly Bot[],
   threads: Record<string, ChatShell>,
@@ -369,7 +377,16 @@ export function previewMessages(
       const said = room && role === "user" ? roomMessageWords(item.text) : item.text;
       if (!said.trim()) return [];
       // The @conversation blocks show as chips, never as text.
-      return [{ id: item.id, role, text: parseChatRefs(said).text.trim().slice(0, 600), ordinal: item.ordinal }];
+      return [
+        {
+          id: item.id,
+          role,
+          text: (role === "user" && fromPerson(item) ? redoWords(parseChatRefs(said).text) : parseChatRefs(said).text)
+            .trim()
+            .slice(0, 600),
+          ordinal: item.ordinal,
+        },
+      ];
     })
     .toSorted((a, b) => a.ordinal - b.ordinal);
   return {

@@ -380,9 +380,10 @@ function routeSetup(
     password,
     onChange,
     failBeforeOn = false,
-  }: { password: boolean; onChange?: () => Promise<void>; failBeforeOn?: boolean },
+    ok,
+  }: { password: boolean; onChange?: () => Promise<void>; failBeforeOn?: boolean; ok?: boolean },
 ) {
-  const { make, paths } = setup(t);
+  const { make, paths, stateFile } = setup(t);
   let renewed = 0;
   // The gateway rotates the session secret here; the saved state must not say on yet.
   const beforeOn = async () => {
@@ -390,7 +391,7 @@ function routeSetup(
     renewed++;
     if (failBeforeOn) throw new Error("the disk is full");
   };
-  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }), { beforeOn, onChange });
+  const isolation = make(fakeT3({ claudeAgent: { driver: "claudeAgent" } }), { beforeOn, onChange, ok });
   const passwordState = { set: password };
   const routes = createIsolationRoutes({
     isolation,
@@ -407,8 +408,20 @@ function routeSetup(
     assert.equal(await routes.handle(req as never, res as never, new URL("http://x/api/isolation")), true);
     return res;
   };
-  return { call, isolation, passwordState, renewed: () => renewed, threebotHome: paths.threebotHome };
+  return { call, isolation, passwordState, renewed: () => renewed, threebotHome: paths.threebotHome, stateFile };
 }
+
+// fork (#84): on the real Mac the switch asked for a password first, then said it isn't available there.
+test("where isolation can't run, turning it on says so at once: no password is asked for and nothing is saved", async (t) => {
+  const { call, renewed, stateFile } = routeSetup(t, { password: false, ok: false });
+  const got = await call("PUT", { enabled: true });
+  assert.notEqual(got.body.code, "needs-password");
+  assert.equal(got.body.supported, false);
+  assert.equal(got.body.error, "bwrap cannot start (test)");
+  assert.equal(got.body.enabled, false);
+  assert.equal(existsSync(stateFile), false);
+  assert.equal(renewed(), 0, "nobody was signed out");
+});
 
 test("turning isolation on without a password is refused with a sentence that says where to set one", async (t) => {
   const { call, isolation, renewed } = routeSetup(t, { password: false });

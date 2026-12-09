@@ -1,0 +1,382 @@
+/* ---- Context meter (#65, boards "19 · Context" and the 17-19 motion storyboard) ----
+ * Its own file. Colour comes from tokens, never a literal. Every move is under 400 ms; every transition and animation
+ * sits behind `no-preference`, and `reduce` gets a plain fade (or nothing), so the arc doesn't grow and nothing rises. */
+
+/* The header chip: ring + number, quiet in the neutral band, amber and red at the band edges. */
+.kin-ctx-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border-radius: 6px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+.kin-ctx-chip:hover {
+  background: var(--fill-2);
+}
+.kin-ctx-chip[data-band="warm"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-ctx-chip[data-band="hot"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-ctx-chip[data-kind="none"] .kin-ctx-num,
+.kin-ctx-chip[data-kind="unreadable"] .kin-ctx-num {
+  color: var(--fg-faint);
+}
+/* As wide as the widest label ("100%", "1.2M"), so the count-up and the states never shift the header's buttons. */
+.kin-ctx-num {
+  display: inline-block;
+  min-width: 4ch;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.kin-phone-head .kin-ctx-chip {
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: 13px;
+}
+
+/* The ring. */
+.kin-ctx-ring {
+  flex: none;
+  overflow: visible;
+}
+.kin-ctx-track {
+  stroke: var(--border-strong);
+}
+.kin-ctx-arc {
+  stroke: var(--fg-muted);
+}
+.kin-ctx-ring[data-band="warm"] .kin-ctx-arc {
+  stroke: var(--warn);
+}
+.kin-ctx-ring[data-band="hot"] .kin-ctx-arc {
+  stroke: var(--danger);
+}
+.kin-ctx-ring[data-kind="unreadable"] .kin-ctx-track {
+  stroke: var(--fg-faint);
+}
+
+/* The panel (popover and sheet). */
+.kin-ctx-pop {
+  width: 360px;
+  max-width: calc(100vw - 16px);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-pop);
+}
+.kin-ctx-sheet {
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+.kin-ctx-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+.kin-ctx-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.kin-ctx-copy {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.kin-ctx-tokens {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.kin-ctx-model {
+  color: var(--fg-faint);
+}
+.kin-ctx-bar {
+  position: relative;
+  flex: none;
+  width: 100%;
+  height: 6px;
+  min-width: 40px;
+  border-radius: 3px;
+  background: var(--fill-2);
+  overflow: hidden;
+}
+.kin-ctx-bar-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 3px;
+  background: var(--fg-muted);
+}
+.kin-ctx-bar[data-band="warm"] .kin-ctx-bar-fill {
+  background: var(--warn);
+}
+.kin-ctx-bar[data-band="hot"] .kin-ctx-bar-fill {
+  background: var(--danger);
+}
+.kin-ctx-bar-tick {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  width: 2px;
+  background: color-mix(in srgb, var(--fg) 45%, transparent);
+}
+.kin-ctx-act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-ctx-act:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.kin-ctx-primary {
+  background: var(--success);
+  color: var(--bg-chat);
+}
+.kin-ctx-secondary {
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.kin-ctx-why {
+  margin: -4px 0 0;
+  font-size: 12.5px;
+  color: var(--fg-faint);
+}
+.kin-ctx-foot {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--fg-faint);
+}
+.kin-ctx-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-ctx-row {
+  display: grid;
+  grid-template-columns: 84px 1fr 40px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--fg);
+}
+.kin-ctx-row-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-ctx-row-pct {
+  text-align: right;
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The strip above the composer. */
+.kin-ctx-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 6px 10px 6px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.kin-ctx-strip[data-tone="danger"] {
+  background: var(--danger-bg);
+  border-color: color-mix(in srgb, var(--danger) 22%, transparent);
+  color: var(--danger-text);
+}
+.kin-ctx-strip[data-tone="quiet"] {
+  background: var(--fill-1);
+  border-color: var(--border);
+  color: var(--fg-muted);
+}
+.kin-ctx-strip-text {
+  flex: 1;
+  min-width: 0;
+}
+.kin-ctx-strip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.kin-ctx-strip-btn:hover:not(:disabled) {
+  background: var(--hover, var(--fill-2));
+}
+.kin-ctx-strip-btn:disabled {
+  opacity: 0.5;
+}
+.kin-ctx-strip-x {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  color: var(--danger-text);
+}
+.kin-ctx-strip-x:hover {
+  background: var(--hover, var(--fill-2));
+}
+
+/* What summarizing leaves in the chat. */
+.kin-ctx-divider {
+  margin: 18px 0 10px;
+}
+.kin-ctx-divider-line {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.kin-ctx-divider-line::before {
+  content: "";
+  position: absolute;
+  inset: 50% 0 auto 0;
+  height: 1px;
+  background: var(--border);
+}
+.kin-ctx-divider-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-chat);
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.kin-ctx-divider-link {
+  font-weight: 600;
+  color: var(--success-text);
+}
+.kin-ctx-divider-summary {
+  margin: 10px auto 0;
+  max-width: 560px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+  white-space: pre-wrap;
+}
+.kin-ctx-link-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 14px 0 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.kin-ctx-chatlink {
+  font-weight: 600;
+  color: var(--success-text);
+}
+.kin-ctx-chatlink:hover {
+  text-decoration: underline;
+}
+.kin-ctx-link-note {
+  color: var(--fg-faint);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 1. Turn ends: the arc grows over 400 ms and the number counts up with it (the count is in ContextRing). */
+  .kin-ctx-arc {
+    transition:
+      stroke-dashoffset 400ms cubic-bezier(0.22, 1, 0.36, 1),
+      stroke 300ms ease;
+  }
+  .kin-ctx-bar-fill {
+    transition:
+      width 400ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 300ms ease;
+  }
+  /* 2. Band change: the colour cross-fades, and only when a band edge is crossed (the colour is a function of the band). */
+  .kin-ctx-chip {
+    transition:
+      background-color 300ms ease,
+      color 300ms ease;
+  }
+  /* 3. Suggestion: rises 6 px above the composer and fades in over 200 ms; the composer itself never moves. */
+  .kin-ctx-strip {
+    animation: kin-ctx-rise 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  /* 4. Summarizing: the chat above dims to 90 % while the summary is written (the shimmer is the button's label). */
+  .chat-scroller {
+    transition: opacity 200ms ease;
+  }
+  /* 5. Summarized: the divider folds open. */
+  .kin-ctx-divider {
+    transform-origin: top center;
+    animation: kin-ctx-fold 360ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .kin-ctx-divider-summary {
+    animation: kin-ctx-fold 240ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  @keyframes kin-ctx-rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  @keyframes kin-ctx-fold {
+    from {
+      opacity: 0;
+      transform: scaleY(0.2);
+    }
+  }
+}
+.chat-scroller[data-summarizing] {
+  opacity: 0.9;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Fades, never travel: the arc is redrawn at its value and fades in, the strip and the divider only fade. */
+  .kin-ctx-arc,
+  .kin-ctx-strip,
+  .kin-ctx-divider,
+  .kin-ctx-divider-summary {
+    animation: kin-ctx-fade 200ms ease-out backwards;
+  }
+  @keyframes kin-ctx-fade {
+    from {
+      opacity: 0;
+    }
+  }
+}

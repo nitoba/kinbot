@@ -183,6 +183,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       "t3-token",
       "executor-cloud-token",
       "transcription.json",
+      "router.json", // fork (#125): a copy left beside the vault key by hand is hidden too (the real one is in the keys' folder, hidden whole)
       "profiles.json",
       "personal-profile.json",
     ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
@@ -225,6 +226,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const readOnlyDirs = [
     path.join(p.threebotHome, "bin"),
     path.join(p.threebotHome, "runtime"),
+    // fork (#120): the skills store's cache: the folder its worker starts in (a `bunfig.toml` there would run code outside the
+    // sandbox), the audits and the commits it trusts, the copies it shows, and what it recorded for each bot. Only the gateway writes it.
+    path.join(p.threebotHome, "skills-cache"),
     userdata,
     // T3 runs this CLI (`T3CODE_CLI_PATH`) outside the wrapper.
     path.join(p.home, ".t3", "bin"),
@@ -239,6 +243,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(local, "share", "kinbot"),
     // Codex runs outside the wrapper and reads its config, hooks and AGENTS.md from here.
     path.join(p.home, ".codex"),
+    // fork (#120): Codex, Pi and OpenCode read the owner's skills from here, and a skill is text the agent obeys. The skills store
+    // installs into each bot's own folder, never here, so a bot has no reason to write to it.
+    path.join(p.home, ".agents"),
   ];
   const readOnlyFiles = [
     path.join(p.threebotHome, "bin", WRAPPER_NAME),
@@ -465,18 +472,20 @@ export function renderWrapper({
       `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -e "$t" ] && [ "$t" != / ] && case "$HOME/" in "$t"/*) ;; *) set -- --ro-bind "$t" "$t" "$@" ;; esac; done`,
   );
   // Each bot's `.mcp.json`, and the one where Claude starts (an adopted bot's project), and every other bot's `.claude`
-  // (hooks run outside Claude's sandbox; its hardening is there): read-only, the bot's folder held in place (bound once,
+  // (hooks run outside Claude's sandbox; its hardening is there) and `.agents` (the skills Codex, Pi and OpenCode of that bot
+  // read, made when a bot has none, so one can't be planted first; the whole folder, since a folder holding a mount can still be
+  // renamed away and remade): read-only, the bot's folder held in place (bound once,
   // before them) so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
   // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
   const botFiles = [
-    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done`,
+    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; f="$b"/.agents; [ "$b" != "$w" ] && [ ! -L "$f" ] && { [ -d "$f" ] || mkdir "$f" 2>/dev/null; } && [ -d "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done`,
     ...BOT_LOCKED_FILES.map(
       (name) => `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
     ),
     // A bot made from a project keeps its `.claude` (hooks, hardening) in the project, outside the bots' folder.
     ...c.adoptedProjects.map(
       (dir) =>
-        `w=$(readlink -f -- "$PWD"); b=$(readlink -f -- ${quote(dir)}) && [ "$b" != "$w" ] && f="$b"/.claude && [ -d "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
+        `w=$(readlink -f -- "$PWD"); b=$(readlink -f -- ${quote(dir)}) && [ "$b" != "$w" ] && f="$b"/.claude && [ -d "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"; f="$b"/.agents; [ -n "$b" ] && [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
     ),
   ];
   // Chromium and Electron apps keep cookies (often unencrypted for Electron) and sites' tokens in their app folder.
@@ -616,6 +625,8 @@ export async function makeHiddenPaths(p: IsolationPaths) {
     path.join(p.threebotHome, "profiles"),
     path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
     path.join(p.threebotHome, "memory"), // fork (#112): Kinbot's own ai-memory, so a bot can't make it first
+    // fork (#85): the guarded update's database copies, hidden only if the folder exists when a session starts (`hideDirs`).
+    path.join(p.threebotHome, "runtime", "backups", "update"),
     // fork (#88): the wrapper hides or locks a folder only if it exists when a session starts, so these are made first. A bot that
     // could make `~/.portless` itself would plant the CA that Kinbot's setup then trusts, and one that could make
     // `~/.local/share/kinbot` would plant the program the proxy's service runs. Always the literal paths, as the plan names them.
@@ -623,6 +634,12 @@ export async function makeHiddenPaths(p: IsolationPaths) {
     path.join(p.home, ".local", "share", "kinbot"),
   ];
   for (const dir of dirs) await fs.mkdir(dir, { recursive: true, mode: 0o700 });
+  // fork (#120): `~/.agents` is read-only in the wrapper only where it exists; an absent one a bot made first would be a global skills folder of its own.
+  await fs.mkdir(path.join(p.home, ".agents"), { recursive: true });
+  // fork (#120): the skills store's cache is read-only in the wrapper only where it exists, so it is made before a bot can make it.
+  await fs.mkdir(path.join(p.threebotHome, "skills-cache"), { recursive: true });
+  // Its worker clones into `skills-cache/tmp`, never the shared `/tmp`, where a bot could rewrite a clone mid-install.
+  await fs.mkdir(path.join(p.threebotHome, "skills-cache", "tmp"), { recursive: true, mode: 0o700 });
   for (const [name, text] of Object.entries(HIDDEN_PLACEHOLDERS))
     await createFileOnce(path.join(p.threebotHome, name), text, 0o600);
   // fork (#88): read-only, not hidden (see READ_ONLY_PLACEHOLDERS).

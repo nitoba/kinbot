@@ -14,6 +14,7 @@ export const PAGE_MODALS = [
   "mermaid-preview",
   "search-dialog",
   "instructions-editor",
+  "skills-page", // fork (#120): the skills store is a whole page on a phone
 ] as const;
 
 /** "sheet" on a phone is a bottom sheet; "page" stays full height. Desktop shows both as a centered dialog. */

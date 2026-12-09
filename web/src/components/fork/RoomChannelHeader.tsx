@@ -9,6 +9,9 @@ import { openDialog } from "../../store";
 import { Avatar } from "../Avatar";
 import { IconButton } from "../ui";
 import { RoomPanelToggle } from "./RoomWorkspace";
+import { RoomContextMeter, type RoomMemberRow } from "./ContextMeter"; // #65
+import { useMemberContexts } from "../../lib/fork/useChatContext";
+import { RoomRouterMenu } from "./RoomRouterMenu";
 
 export function RoomChannelHeader({
   room,
@@ -17,7 +20,7 @@ export function RoomChannelHeader({
   onBack,
   onMembers,
 }: {
-  room: Pick<RoomView, "name" | "members" | "settings">;
+  room: Pick<RoomView, "id" | "name" | "members" | "settings">;
   /** "Offline", "Saved copy": what is wrong with what is on screen; nothing when it is live. */
   note: string | null;
   needsYou: number;
@@ -25,6 +28,7 @@ export function RoomChannelHeader({
   onMembers: () => void;
 }) {
   const count = room.members.length;
+  const contexts: RoomMemberRow[] = useMemberContexts(room.members);
   const mode = room.settings.mode === "panel" ? "Panel" : "Roundtable";
   return (
     <header
@@ -43,6 +47,7 @@ export function RoomChannelHeader({
         {note && <span className="shrink-0 text-[12px] text-text-subtle">· {note}</span>}
       </h1>
       <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
+        <RoomRouterMenu room={room} />
         <button
           type="button"
           onClick={onMembers}
@@ -69,6 +74,7 @@ export function RoomChannelHeader({
             {count} {count === 1 ? "bot" : "bots"}
           </span>
         </button>
+        {contexts.length > 0 && <RoomContextMeter rows={contexts} />}
         <RoomPanelToggle count={needsYou} />
         <button
           type="button"

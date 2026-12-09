@@ -10,7 +10,7 @@ import { forkEnv } from "./fork-harness.mts";
 
 const env = await forkEnv("settings-parity", (path) =>
   [
-    `export { AppearanceSection } from ${path("components/fork/SettingsYou.tsx")};`,
+    `export { AppearanceSection } from ${path("components/fork/SettingsAppearance.tsx")};`,
     `export { NotificationsSection } from ${path("components/fork/SettingsNotifications.tsx")};`,
     `export { BotsSection } from ${path("components/fork/SettingsBotsPage.tsx")};`,
     `export { PermissionsSection } from ${path("components/fork/SettingsBots.tsx")};`,

@@ -121,7 +121,8 @@ export function AutomatedCard({ entry }: { entry: Extract<Entry, { kind: "automa
 }
 
 function CardShell({ children, className }: { children: React.ReactNode; className?: string }) {
-  return <div className={clsx("fade-up my-1.5 w-full max-w-[560px] rounded-[18px] bg-card p-1.5", className)}>{children}</div>;
+  // fork (#118): a request card (a secret, the vault) is a trusted part: a theme's CSS never reaches inside it.
+  return <div data-kin-trusted="" className={clsx("fade-up my-1.5 w-full max-w-[560px] rounded-[18px] bg-card p-1.5", className)}>{children}</div>;
 }
 
 function CardHeader({ icon, title, status }: { icon: React.ReactNode; title: string; status?: React.ReactNode }) {
@@ -283,7 +284,7 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
     else setStep(activeStep + 1);
   };
   return (
-    <section className="question-card question-card-expired fade-up" aria-label="Expired question" data-question-status="expired">
+    <section data-kin-trusted="" className="question-card question-card-expired fade-up" aria-label="Expired question" data-question-status="expired">
       <div className="question-card-header">
         <h3 className="question-card-title">{q.question}</h3>
       </div>
@@ -387,7 +388,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
   const picked = checklist && Array.isArray(selection) ? selection.map((value) => q.options.find((option) => (option.value ?? option.label) === value)?.label ?? value) : [];
 
   return (
-    <section className={clsx("question-card fade-up", resolved && "question-card-answered")} aria-label={resolved ? "Answered question" : "Question"} data-question-status={status}>
+    <section data-kin-trusted="" className={clsx("question-card fade-up", resolved && "question-card-answered")} aria-label={resolved ? "Answered question" : "Question"} data-question-status={status}>
       <div className="question-card-header">
         <h3 className="question-card-title">{q.question}</h3>
         {pending && request?.responseCapability?.type === "message" && <button type="button" disabled={response.disabled} onClick={() => response.send(() => dismissQuestion(threadId, request.id), true)} className="question-dismiss" aria-label="Dismiss"><X size={18} /></button>}

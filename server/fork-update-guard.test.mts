@@ -542,6 +542,11 @@ test("with no earlier version to go back to, a managed update ends before the sw
     run.phase === "deferred" && run.code === "no-way-back" && /no way back/.test(run.reason),
     JSON.stringify(run),
   );
+  assert.deepEqual(
+    readRun(w.home),
+    run,
+    "the gateway reads that verdict back (#85: it was refused as invalid, so the release was called failed)",
+  );
   assert.equal(await w.running(), "1.0.0", "nothing was switched");
   assert.deepEqual(
     w.service.calls.filter((c) => c !== "probe"),
@@ -583,8 +588,14 @@ test("after a reboot the new version gets minutes, not seconds, for T3 Code to c
       deadline: at,
     });
     w.service.running = false; // the machine is up, and T3 Code and the gateway are still coming up
-    setTimeout(() => (w.service.running = true), 150);
-    const grace = { boot: "this-boot", graceMs: 60, rebootGraceMs: 600, backMs: 300 };
+    // A clock of its own: the gateway comes up 150 ms after the start, whatever the load on the machine running the test.
+    let clock = Date.parse(at);
+    const now = () => new Date(clock);
+    const sleep = async (ms: number) => {
+      clock += ms;
+      if (clock - Date.parse(at) >= 150) w.service.running = true;
+    };
+    const grace = { boot: "this-boot", graceMs: 60, rebootGraceMs: 600, backMs: 300, now, sleep };
     const resumed = await resumeUpdate({ ...w.deps, ...grace });
     assert.equal(resumed?.phase, phase, `${boot}: ${JSON.stringify(resumed)}`);
   }

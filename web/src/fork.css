@@ -5,9 +5,12 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "@fontsource-variable/inter/wght.css"; /* Settings › Appearance › Shape and type › Font (#118) */
+@import "./fork-themes.css"; /* the theme engine: gallery, editor, import and export, and the look switches */
 @import "./fork-motion.css"; /* interaction feel and motion, written once */
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-tools.css"; /* the work log's tool call rows: they open, group, wrap on a phone */
+@import "./fork-what-i-did.css"; /* "What I did": the evidence block under a turn (issue #64) */
 @import "./fork-sidebar.css"; /* the sidebar: BOTS and ROOMS, counts, footer, the rail, the hover card */
 @import "./fork-logo.css"; /* the logo: porcelain body by theme, the bulb's states */
 @import "./fork-inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */
@@ -15,9 +18,13 @@
 @import "./fork-controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
+@import "./fork-browser.css"; /* the Browser view: T3's browser, streamed, in four places (#119) */
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
+@import "./fork-router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
 @import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
+@import "./fork-context.css"; /* the context meter (issue #65) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
+@import "./fork-skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Threebot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first
@@ -38,7 +45,8 @@
   --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
   --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
   --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
-  --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
+  /* 3:1 on a light canvas (docs/design, reading contrast, #118); the dark block keeps 42%. */
+  --text-placeholder: color-mix(in srgb, var(--fg) 52%, transparent);
   --focus: #0063d1;
 
   /* Status: "needs you" is amber, never the bot colour, so it reads the same on every bot. */
@@ -49,7 +57,7 @@
   --danger-bg: color-mix(in srgb, var(--danger) 10%, transparent);
   --danger-text: #c21a2e;
   --success-bg: color-mix(in srgb, var(--success) 12%, transparent);
-  --success-text: #007a45;
+  --success-text: #007442;
 
   --on-bot: #0b0d10;
 
@@ -68,6 +76,7 @@
   --warn-text: #ffc757;
   --danger-text: #ff7a86;
   --success-text: #3be39a;
+  --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
   --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
 }
 
@@ -1936,6 +1945,33 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* fork (#84, L4): a project Kinbot can't read: listed with why, never picked. */
+.kin-adopt-project[data-blocked] {
+  cursor: default;
+}
+.kin-adopt-project[data-blocked]:hover {
+  background: none;
+}
+.kin-adopt-project[data-blocked] .kin-adopt-name {
+  color: var(--fg-muted);
+}
+.kin-adopt-why {
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+@keyframes kin-adopt-blocked-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-adopt-project[data-blocked] {
+    animation: kin-adopt-blocked-in 180ms ease-out both;
+  }
 }
 .kin-adopt-count {
   flex: none;

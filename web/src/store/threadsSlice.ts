@@ -19,6 +19,8 @@ import { pageShowsLoadError } from "../lib/fork/loadError"; // fork
 import { isTaggedBotChat } from "../../../shared/bot-chat.mts"; // fork: a bot's own chats notify too
 import { waitingBody } from "../../../shared/waiting-words.mts"; // fork
 import type { Bot, Machine, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
+import { factsFromProjection, factsWithEvent, parseFacts, summarizingOf } from "../lib/fork/contextUsage"; // fork: the context meter's usage (#65)
+import { isActiveRun } from "../lib/transcript"; // fork (#65)
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
 import { botMainThreadKey, botReferenceKey, isSnoozed, previewForThread, refreshPreviews, schedulePreviews } from "./botsSlice";
 import { linkedOnly } from "./authSlice";
@@ -426,6 +428,7 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
         requests: Object.fromEntries((p.runtimeRequests ?? []).map((r: RuntimeRequest) => [r.id, r])),
         subagents: Object.fromEntries((p.subagents ?? []).map((agent: Subagent) => [agent.id, agent])),
         loaded: true,
+        usage: factsFromProjection(p), // fork: what T3 reported for the chat (#65)
         loadError: undefined, // fork: the page's own message, cleared once the snapshot lands
         stale: false,
         historyCursor: it.hasMoreHistory ? it.historyCursor ?? null : null,
@@ -440,7 +443,8 @@ function openThreadStream(threadId: string, bounded = true): StreamHandle {
     } else if (it.kind === "event") {
       if (typeof it.sequence === "number" && it.sequence > (threadSequences.get(threadId) ?? -1)) threadSequences.set(threadId, it.sequence);
       const ev = it.event;
-      if (ev.type === "turn-item.updated") patchThread(threadId, (d) => ({ ...d, items: { ...d.items, [ev.payload.id]: ev.payload } }));
+      if (ev.type === "provider-turn.updated" || ev.type === "provider-thread.updated") patchThread(threadId, (d) => { const usage = factsWithEvent(d.usage, ev); return usage === d.usage ? d : { ...d, usage }; }); // fork: the meter updates every turn (#65)
+      else if (ev.type === "turn-item.updated") patchThread(threadId, (d) => ({ ...d, items: { ...d.items, [ev.payload.id]: ev.payload } }));
       else if (ev.type === "run.created" || ev.type === "run.updated") patchThread(threadId, (d) => ({ ...d, runs: { ...d.runs, [ev.payload.id]: ev.payload } }));
       else if (ev.type === "runtime-request.updated") patchThread(threadId, (d) => ({ ...d, requests: { ...d.requests, [ev.payload.id]: ev.payload } }));
       else if (ev.type === "subagent.updated") {
@@ -484,6 +488,7 @@ async function saveThread(threadId: string) {
     items: Object.values(data.items ?? {}), runs: Object.values(data.runs ?? {}),
     requests: Object.values(data.requests ?? {}), subagents: Object.values(data.subagents ?? {}),
     historyCursor: data.historyCursor ?? null, hasMoreHistory: data.hasMoreHistory === true,
+    ...(data.usage ? { usage: data.usage } : {}), // fork
   }, storeShared.roomThreads.has(threadId) ? ROOM_VIEW_BYTES : undefined, storeShared.roomOfThread.has(threadId) ? `room:${storeShared.roomOfThread.get(threadId)}` : undefined);
 }
 
@@ -511,6 +516,7 @@ async function hydrateThread(threadId: string, generation: number) {
     requests: Object.fromEntries(view.requests.flatMap((request) => request && typeof request.id === "string" ? [[request.id, request] as const] : [])),
     subagents: Object.fromEntries(view.subagents.flatMap((agent) => agent && typeof agent.id === "string" ? [[agent.id, agent] as const] : [])),
     loaded: true, stale: true, copyChecked: true, historyCursor: view.historyCursor, hasMoreHistory: view.hasMoreHistory,
+    ...(view.usage ? { usage: parseFacts(view.usage) } : {}), // fork
   });
 }
 
@@ -715,9 +721,51 @@ async function dispatchMessage(threadId: string, text: string, attachments: Atta
   await threadClient(threadId).dispatch({
     commandId: messageId, type: "message.dispatch", threadId: threadTarget(threadId).threadId, messageId,
     text: body, attachments: attachments.map(({ previewUrl: _p, environmentId: _environment, ...a }) => a),
-    createdBy: "user", creationSource: "web", deliveryIntent: "steer", dispatchMode: { type: "start_immediately" },
+    createdBy: "user", creationSource: "web", ...(summarizing(threadId) ? { deliveryIntent: "auto", explicitQueue: true, dispatchMode: { type: "queue_after_active" } } : { deliveryIntent: "steer", dispatchMode: { type: "start_immediately" } }), // fork: T3 refuses to steer a compaction, so a message sent while it runs waits its turn (#65)
     ...(fresh ? { freshContext: true } : {}),
   }, { timeoutMs: 30_000 });
+}
+
+/** fork: T3 is writing this chat's summary (its `/compact` turn is still running). */
+function summarizing(threadId: string) {
+  const data = get().threadData[threadId];
+  return !!data && summarizingOf(Object.values(data.items ?? {}), Object.values(data.runs ?? {})).state === "running";
+}
+
+/**
+ * fork: "Summarize and continue" is T3's own compaction: a user message that says only `/compact` makes T3 run the
+ * provider's compaction as a turn of its own (Claude's `/compact`, Codex's `thread/compact/start`, ...), leaves a
+ * `compaction` item with the token counts before and after, and keeps every message. Nothing is steered into a turn that
+ * is running (T3 refuses), so the caller only asks while the chat is idle.
+ */
+export async function compactThread(threadId: string) {
+  liveOnly(threadId);
+  if (summarizing(threadId) || compactSent(threadId)) return;
+  // A routine or another bot can start a turn between the render and the click: the UI's "busy" is not enough.
+  const data = get().threadData[threadId];
+  if (Object.values(data?.runs ?? {}).some((run) => isActiveRun(run))) throw new Error("Summarizing is available once this turn finishes.");
+  const messageId = uuid();
+  compacts.set(threadId, { messageId, at: Date.now() });
+  try {
+    await ensureAccessBeforeSend(threadId, { replay: false });
+    await threadClient(threadId).dispatch({
+      commandId: messageId, type: "message.dispatch", threadId: threadTarget(threadId).threadId, messageId,
+      text: "/compact", attachments: [], createdBy: "user", creationSource: "web", deliveryIntent: "auto", dispatchMode: { type: "start_immediately" },
+    }, { timeoutMs: 30_000 });
+  } catch (error) {
+    compacts.delete(threadId);
+    throw error;
+  }
+}
+
+/** fork: the `/compact` this device sent per chat, until the stream brings it back (or a minute passes). */
+const compacts = new Map<string, { messageId: string; at: number }>();
+function compactSent(threadId: string) {
+  const sent = compacts.get(threadId);
+  if (!sent) return false;
+  const echoed = Object.values(get().threadData[threadId]?.items ?? {}).some((item) => item.messageId === sent.messageId);
+  if (echoed || Date.now() - sent.at > 60_000) compacts.delete(threadId);
+  return compacts.has(threadId);
 }
 
 // fork: one pass at a time, and the pass that ran says what it held; a caller that joins it must not reset that.

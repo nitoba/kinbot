@@ -27,9 +27,16 @@ import { ActivityAvatar } from "../ActivityAvatar";
 import { Avatar } from "../Avatar";
 import { MessageTime } from "../Cards";
 import { EnterApproves } from "./approvalKeys";
+import { RedoOf, turnAnchor } from "./WhatIDidParts";
 import { ShimmerText } from "./Shimmer";
 import { ApprovalCards, StepTimeline } from "./ToolCalls";
 import { useNow } from "../../lib/fork/useNow";
+import { personRedo, redosByRun } from "../../lib/fork/redo";
+import { blockAnchors, evidenceByRun, itemsByRun, latestTurn, type TurnEvidence } from "../../lib/fork/whatIDidPlace";
+import { useApp } from "../../store";
+
+/** What a redo's turn says about the turn it redoes, for its head ("redo of 10:43"). */
+export type RedoLink = { ofRunId: string; ofAt: string; note: string };
 
 type WorkLog = {
   steps: Map<string, WorkStep[]>;
@@ -37,6 +44,18 @@ type WorkLog = {
   /** The steps that follow an entry on screen, by the entry's id. */
   places: Map<string, WorkStep[]>;
   runs: Record<string, Run>;
+  /** fork (#64): the conversation's items, for what "What I did" is built from and what Redo sends. */
+  items: readonly TurnItem[];
+  /** The turns that ended and did something, by run. */
+  turns: Map<string, TurnEvidence>;
+  /** The entry each "What I did" block goes after (entry id → run id). */
+  blocks: Map<string, string>;
+  /** A turn that was redone: the redo's run (null while it is queued) and the message that asked. */
+  redone: Map<string, { runId: string | null; itemId: string; at: string }>;
+  /** A redo's own run: which turn it redoes and the note. */
+  redoOf: Map<string, RedoLink>;
+  /** The turn that ended last: the only block that may open by itself. */
+  latest: string | null;
 };
 const WorkLogContext = createContext<WorkLog | null>(null);
 
@@ -45,12 +64,15 @@ export function WorkLogProvider({
   items,
   runs,
   entryIds = [],
+  workspaceRoot = "",
   children,
 }: {
   items: readonly TurnItem[];
   runs: readonly Run[];
   /** The entries on screen, in order: a step goes after the one recorded before it. */
   entryIds?: readonly string[];
+  /** The bot's folder, for the paths "What I did" shows (fork, #64). */
+  workspaceRoot?: string;
   children: ReactNode;
 }) {
   const steps = useMemo(() => stepsByRun(items), [items]);
@@ -70,7 +92,43 @@ export function WorkLogProvider({
   // The ids of the entries on screen: an approval among them has its card in the transcript, so a call waiting on it says "See below".
   const cards = useMemo(() => new Set(entryKey ? entryKey.split("\n") : []), [entryKey]);
   const byId = useMemo(() => Object.fromEntries(runs.map((run) => [run.id, run])), [runs]);
-  const value = useMemo(() => ({ steps, heads, places, runs: byId }), [steps, heads, places, byId]);
+  // fork (#64): what each turn that ended did, and where its block goes.
+  const bots = useApp((state) => state.bots);
+  const nameOfThread = useMemo(() => {
+    const names = new Map(
+      Object.values(bots).flatMap((bot) => (bot.mainThreadId ? [[bot.mainThreadId, bot.name] as const] : [])),
+    );
+    return (threadId: string) => names.get(threadId);
+  }, [bots]);
+  const grouped = useMemo(() => itemsByRun(items), [items]);
+  const turns = useMemo(
+    () => evidenceByRun(runs, grouped, { workspaceRoot, nameOfThread }),
+    [runs, grouped, workspaceRoot, nameOfThread],
+  );
+  const blocks = useMemo(() => {
+    const byItem = new Map(items.map((item) => [item.id, item]));
+    const entries = (entryKey ? entryKey.split("\n") : []).flatMap((id) => {
+      const item = byItem.get(id);
+      return item ? [{ id, ordinal: item.ordinal, runId: item.runId }] : [];
+    });
+    return blockAnchors(turns, grouped, entries);
+  }, [turns, grouped, items, entryKey]);
+  const redone = useMemo(() => redosByRun(items), [items]);
+  const redoOf = useMemo(() => {
+    const out = new Map<string, RedoLink>();
+    for (const item of items) {
+      // Only the person's own redo: another bot's message that starts with the block is not one.
+      const asked = item.runId ? personRedo(item) : null;
+      if (item.runId && asked?.redo)
+        out.set(item.runId, { ofRunId: asked.redo.runId, ofAt: asked.redo.at, note: asked.note.trim() });
+    }
+    return out;
+  }, [items]);
+  const latest = useMemo(() => latestTurn(turns, grouped), [turns, grouped]);
+  const value = useMemo(
+    () => ({ steps, heads, places, runs: byId, items, turns, blocks, redone, redoOf, latest }),
+    [steps, heads, places, byId, items, turns, blocks, redone, redoOf, latest],
+  );
   return (
     <WorkLogContext value={value}>
       <ApprovalCards value={cards}>
@@ -79,6 +137,9 @@ export function WorkLogProvider({
     </WorkLogContext>
   );
 }
+
+/** The context of a conversation's work, for the pieces that draw "What I did" (fork, #64). */
+export const useWorkLog = () => useContext(WorkLogContext);
 
 export { useNow }; // fork: it moved to lib/fork/useNow.ts (the tool call rows read it); callers keep importing it from here
 export { StepTimeline }; // fork: the rows are components/fork/ToolCalls.tsx
@@ -124,7 +185,16 @@ export function BotTurn({
   return (
     <div className={head ? "mt-4" : tight ? "mt-1" : "mt-3"}>
       {head && (
-        <RunHead bot={bot} identity={identity} threadId={threadId} run={run} at={at} steps={fold ? all : null} />
+        <RunHead
+          bot={bot}
+          identity={identity}
+          threadId={threadId}
+          run={run}
+          runId={runId}
+          at={at}
+          steps={fold ? all : null}
+          redo={(runId && log?.redoOf.get(runId)) || null}
+        />
       )}
       <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "pt-1")} style={botTokens(identity.color)}>
         {!fold && before.length > 0 && <StepTimeline steps={before} />}
@@ -157,14 +227,19 @@ function RunHead({
   identity,
   threadId,
   run,
+  runId,
   at,
   steps,
+  redo,
 }: {
   bot: Bot;
   identity: Pick<Bot, "shape" | "color" | "avatarImage" | "name">;
   threadId: string;
   run: Run | undefined;
+  runId: string | null;
   at: string;
+  /** fork (#64): this turn redoes an earlier one. */
+  redo: RedoLink | null;
   /** The run's steps to fold into one row (a phone, a finished run), or null. */
   steps: readonly WorkStep[] | null;
 }) {
@@ -174,7 +249,7 @@ function RunHead({
   const drawer = usePresence(open);
   const worked = steps ? null : workedLine(run, now);
   return (
-    <div className="kin-msg-head fade-up">
+    <div className="kin-msg-head fade-up" id={runId ? turnAnchor(runId) : undefined}>
       <div className="flex items-center gap-3.5 px-0.5">
         {working ? (
           <ActivityAvatar
@@ -202,6 +277,7 @@ function RunHead({
               </span>
             </>
           )}
+          {redo && <RedoOf link={redo} />}
         </span>
       </div>
       {steps && (

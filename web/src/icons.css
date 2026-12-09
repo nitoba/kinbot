@@ -1,0 +1,7 @@
+/* Kinbot's own icons (src/icons). Each icon has two tones, both taken from the text colour (currentColor): the detail at
+ * full strength and the body at half. A place can retune a tone with --kbs-detail / --kbs-body and
+ * --kbs-detail-opacity / --kbs-body-opacity; `kin-icon-solid` is the "on" state of a toggle (a favourite star, a pin):
+ * the body is as strong as the detail, so the icon reads as one solid shape. */
+.kin-icon-solid {
+  --kbs-body-opacity: 1;
+}

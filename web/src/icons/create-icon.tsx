@@ -1,0 +1,49 @@
+import { forwardRef, useId } from "react";
+import type { ForwardRefExoticComponent, ReactNode, RefAttributes, SVGProps } from "react";
+
+export interface IconProps extends Omit<SVGProps<SVGSVGElement>, "ref"> {
+  /** Width and height. Default 24. */
+  size?: number | string;
+  /** Accessible name. Without it (or aria-label) the icon is decorative and hidden from assistive tech. */
+  title?: string;
+}
+
+export type IconComponent = ForwardRefExoticComponent<IconProps & RefAttributes<SVGSVGElement>>;
+
+/**
+ * The shell every icon shares. Colour comes from currentColor: the detail tone is the full colour and the body tone is
+ * the same colour at half opacity. A place can change either tone with --kbs-detail / --kbs-body (and the *-opacity pair).
+ * Each svg carries `class="kin-icon"` and `data-icon="<name>"`, so styles and tests find an icon by what it is.
+ */
+export function createIcon(name: string, displayName: string, render: (id: string) => ReactNode): IconComponent {
+  const Component = forwardRef<SVGSVGElement, IconProps>(function KinIcon(
+    { size = 24, title, className, children, ...props },
+    ref,
+  ) {
+    const id = "ki" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+    const labelled = Boolean(title || props["aria-label"] || props["aria-labelledby"]);
+    return (
+      <svg
+        ref={ref}
+        xmlns="http://www.w3.org/2000/svg"
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        shapeRendering="geometricPrecision"
+        focusable="false"
+        role={labelled ? "img" : undefined}
+        aria-hidden={labelled ? undefined : true}
+        aria-labelledby={title && !props["aria-label"] ? `${id}-title` : undefined}
+        className={className ? `kin-icon ${className}` : "kin-icon"}
+        data-icon={name}
+        {...props}
+      >
+        {title ? <title id={`${id}-title`}>{title}</title> : null}
+        {render(id)}
+        {children}
+      </svg>
+    );
+  });
+  Component.displayName = displayName;
+  return Component;
+}

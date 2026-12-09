@@ -87,7 +87,7 @@ export function Panel({
       <div className="home-panel-head">
         <h2 className="home-panel-title">{title}</h2>
         {count !== undefined && (
-          <span key={String(count)} className="home-count" data-tone={tone} data-count="">
+          <span key={String(count)} className="home-count kin-count" data-tone={tone} data-count="">
             {count}
           </span>
         )}

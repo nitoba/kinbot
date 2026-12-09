@@ -205,6 +205,8 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <div className="shrink-0 px-3 pb-2">
         <Segmented
           label={t("needs.filter")}
+          // Five tabs (Stuck, Missed) are wider than the list: the row scrolls instead of cutting a label.
+          className="overflow-x-auto [scrollbar-width:none]"
           value={filter}
           onChange={setFilter}
           // "Stuck" and "Missed" are there while something is: a chip that is always zero is noise.

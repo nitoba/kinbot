@@ -463,6 +463,10 @@
   transform: translateX(-50%);
   white-space: nowrap;
 }
+/* After the last routine (all of today's are behind) the marker closes the line: its pill sits to the left of the tick. */
+.home-tl-now:last-child .home-tl-now-pill {
+  transform: translateX(-100%);
+}
 .home-tl-now-tick {
   position: absolute;
   top: -4px;
@@ -638,4 +642,7 @@
 }
 .needs-extra-tile {
   margin-top: 2px;
+}
+.home-tl-narrow .home-tl-now:last-child .home-tl-now-pill {
+  transform: none;
 }

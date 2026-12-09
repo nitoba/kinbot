@@ -125,7 +125,7 @@ export function NeedsPanel({ model }: { model: HomeModel }) {
   return (
     <Panel
       title={t("needs.title")}
-      count={model.needsCount}
+      count={model.needsCount || undefined}
       tone="warn"
       aside={<SeeAll label={t("home.seeAll")} onClick={() => openNeeds()} />}
       className="home-needs"
@@ -218,7 +218,7 @@ export function WorkingPanel({ model }: { model: HomeModel }) {
   return (
     <Panel
       title={t("home.working.title")}
-      count={model.workingCount}
+      count={model.workingCount || undefined}
       className="home-working"
       data-home-working={model.workingCount}
     >

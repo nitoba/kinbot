@@ -2386,6 +2386,57 @@ button.kin-draw-card:hover {
   display: inline;
 }
 
+/* ---- The chosen bot's light: its sidebar row, its face on the rail, and the head of its chat list. ----
+ * One soft light in the bot's colour (--bot, set by botTokens) that starts behind the face. The face's own halo steps
+ * back there, so the two never pile up. It fades out before the surface ends: no edge shows. */
+.kin-lit {
+  --lit-at: 28px 50%;
+  --lit-size: 190px 70px;
+  --lit-a: 30%;
+  --lit-b: 11%;
+  position: relative;
+  isolation: isolate;
+}
+.dark .kin-lit {
+  --lit-a: 26%;
+  --lit-b: 9%;
+}
+.kin-lit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(
+    var(--lit-size) at var(--lit-at),
+    color-mix(in srgb, var(--bot) var(--lit-a), transparent),
+    color-mix(in srgb, var(--bot) var(--lit-b), transparent) 48%,
+    transparent
+  );
+  pointer-events: none;
+}
+.kin-lit .kin-face[data-lit]::before {
+  content: none;
+}
+.kin-rail-bot.kin-lit {
+  --lit-at: 50% 50%;
+  --lit-size: 40px 40px;
+}
+.kin-list-head.kin-lit {
+  --lit-at: 38px 36px;
+  --lit-size: 250px 92px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-lit::after {
+    animation: kin-lit 180ms ease-out;
+  }
+}
+@keyframes kin-lit {
+  from {
+    opacity: 0;
+  }
+}
+
 /* ---- Faces: the one-shot shake as a bot fails (Guide · Characters). ----
  * lib/kinbot/faceMotion.ts sets [data-face-shake] for 480 ms when a face moves into failure. `translate` (a percentage
  * of the face's own box, so it reads the same at 24 px and at 120) leaves the engine's transforms alone.

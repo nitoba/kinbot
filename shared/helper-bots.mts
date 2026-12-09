@@ -39,7 +39,7 @@ export const HELPER_BOTS_COPY = {
     saveFailed: "Couldn't save. Try again.",
   },
   card: {
-    title: (creatorName: string) => `${creatorName} wants to make a helper bot`,
+    title: (creatorName: string, slug: string) => `${creatorName} (bot ${slug}) wants to make a helper bot`,
     from: (slug: string) => `Asked by bot ${slug}`,
     nameLabel: "Name",
     jobLabel: "Job",

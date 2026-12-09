@@ -49,8 +49,9 @@ test("a request waits in a file the gateway writes, with who asked and what", as
       createdAt: "2026-12-10T12:00:00.000Z",
     },
   ]);
-  assert.equal(await requests.pendingCount("alpha"), 1);
-  assert.equal(await requests.pendingCount("beta"), 0);
+  assert.equal(await requests.used("alpha", () => 0), 1);
+  assert.equal(await requests.used("beta", () => 0), 0);
+  assert.equal(await requests.used("alpha", () => 2), 3, "made ones and waiting ones add up");
   assert.equal(JSON.parse(readFileSync(file, "utf8")).requests.length, 1, "kept on disk, so a restart doesn't lose it");
   assert.equal(log.made.length, 0, "nothing is made until the owner answers");
   assert.deepEqual(log.audit.map((row) => [row.action, row.status]), [["bot_create_asked", "ok"]]);
@@ -126,4 +127,28 @@ test("a requests file that can't be read is an error, never an empty list", asyn
   const { writeFileSync } = await import("node:fs");
   writeFileSync(file, "{ not json");
   await assert.rejects(requests.pending(), /couldn't read/);
+});
+
+// The cap counts the bots a bot made and the requests waiting on the owner. An approval makes the bot, writes its audit row and only then
+// drops the request, so a count that read the two at different moments could see neither: the bot would not count at all.
+test("a count taken while an approval runs never misses the bot being made", async (t) => {
+  for (let round = 0; round < 25; round += 1) {
+    const rows: string[] = [];
+    const { requests } = world(t, {
+      create: async (inputForBot, origin) => {
+        await new Promise((resolve) => setImmediate(resolve)); // the bot takes a moment to make
+        rows.push("made");
+        return { slug: "helper-x", name: inputForBot.name };
+      },
+    });
+    const { id } = await requests.ask(alpha, input);
+    const made = () => rows.length;
+    const counts = await Promise.all([
+      requests.used("alpha", made),
+      requests.approve(id),
+      requests.used("alpha", made),
+      requests.used("alpha", made),
+    ]);
+    assert.deepEqual([counts[0], counts[2], counts[3]], [1, 1, 1], `round ${round}: one bot, never none and never two`);
+  }
 });

@@ -142,7 +142,7 @@ test("a request is a card: who asked (name and slug), what it wants, and the bot
   const card = host.querySelector("[data-helper-request]");
   assert.ok(card, "the card is there");
   const t = card.textContent;
-  assert.match(t, /Alpha wants to make a helper bot/);
+  assert.match(t, /Alpha \(bot alpha\) wants to make a helper bot/);
   assert.match(t, /Asked by bot alpha/);
   assert.match(t, /Invoices/);
   assert.match(t, /Checks invoices/);
@@ -163,7 +163,7 @@ test("a name or slug that tries markup is text too", async () => {
   await settle();
   const card = host.querySelector("[data-helper-request]");
   assert.equal(card.querySelectorAll("img, b").length, 0);
-  assert.match(card.textContent, /<img src=x onerror=alert\(1\)> Owner wants to make a helper bot/);
+  assert.match(card.textContent, /<img src=x onerror=alert\(1\)> Owner \(bot alpha\) wants to make a helper bot/);
   assert.match(card.textContent, /Asked by bot alpha/, "the slug is there whatever the bot calls itself");
 });
 

@@ -62,7 +62,8 @@ test(
         [{ name: "Odd", color: "plaid" }, /Invalid colour/],
         [{ name: "Odd", shape: "triangle" }, /shape must be one of/],
         [{ name: "Odd", label: "y".repeat(61) }, /label is limited to 60/],
-        [{ name: "Odd", instructions: "z".repeat(60_000) }, /Instructions are limited to/],
+        [{ name: "Odd", instructions: "z".repeat(60_000) }, /instructions is limited to 20,000/],
+        [{ name: "Odd", instructions: "z".repeat(15_000) }, /Instructions are limited to 12,000/],
       ] as const) {
         const refused = await call(url, alpha, "bot_create", args);
         assert.ok(refused.error, JSON.stringify(args).slice(0, 80));

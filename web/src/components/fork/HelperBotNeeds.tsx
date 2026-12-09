@@ -83,7 +83,7 @@ function HelperBotCard({ request, leaving }: { request: HelperBotsRequestSummary
       <div className="kin-hb-head">
         <BotIcon size={16} aria-hidden="true" />
         <h3 className="min-w-0 flex-1 text-[14px] font-semibold [overflow-wrap:anywhere]">
-          {copy.title(request.creator.name)}
+          {copy.title(request.creator.name, request.creator.slug)}
         </h3>
       </div>
       <div className="kin-hb-body">

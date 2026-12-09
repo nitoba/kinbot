@@ -5,6 +5,7 @@
 // The Bot is the one its own bearer names (no thread id to pass); the shared legacy bearer is refused, as in the room tools.
 import avatarConfig from "../shared/avatar-config.json" with { type: "json" };
 import { HELPER_BOTS_COPY, HELPER_BOTS_PER_DAY, type HelperBotsMode } from "../shared/helper-bots.mts";
+import { instructionTextError, sanitizeInstructions } from "./instructions.mts";
 import type { Bot } from "./main-bot.mts";
 import type { BotRef, ExtraTools, McpAuth } from "./vault-mcp.mts";
 
@@ -90,7 +91,10 @@ export function helperBotInput(
   if (shape && !SHAPES.has(shape)) throw new Error(`shape must be one of ${avatarConfig.shapes.join(", ")}.`);
   const label = text(args.label, "label", HELPER_LABEL_MAX);
   const color = text(args.color, "color", 40);
-  const instructions = text(args.instructions, "instructions", Number.MAX_SAFE_INTEGER);
+  // As long as a brief at most, and within what the owner's New bot takes, so a bot isn't told "asked" about one that can't be made.
+  const instructions = text(args.instructions, "instructions", BRIEF_MAX);
+  const instructionsError = instructions ? instructionTextError(sanitizeInstructions(instructions)) : null;
+  if (instructionsError) throw new Error(instructionsError);
   const input: HelperBotInput = {
     name,
     section: typeof creator.section === "string" ? creator.section : null,
@@ -111,8 +115,7 @@ export function createHelperBotTools({
   ask = async () => {
     throw new Error("Asking the owner isn't set up here.");
   },
-  pendingCount = async () => 0,
-  madeSince,
+  used,
   audit = () => {},
   now = Date.now,
   log = (_line: string) => {},
@@ -123,10 +126,8 @@ export function createHelperBotTools({
   mode?: () => Promise<HelperBotsMode>;
   /** With "Ask me first": puts the request in Needs you. Returns at once; the owner's answer reaches the bot as a message. */
   ask?: (creator: Pick<Bot, "slug" | "name">, input: HelperBotInput, brief?: string) => Promise<{ id: string }>;
-  /** How many requests of this bot wait on the owner: they count toward the daily cap. */
-  pendingCount?: (botSlug: string) => Promise<number>;
-  /** How many helper bots this bot made since an ISO time: the audit's `bot_create` rows. */
-  madeSince: (botSlug: string, since: string) => number;
+  /** What counts toward this bot's daily cap since an ISO time: the bots it made (the audit's `bot_create` rows) and the requests waiting on the owner, counted together. */
+  used: (botSlug: string, since: string) => Promise<number>;
   /** One row per creation and per refusal (action `bot_create`; status `ok` or `denied`). */
   audit?: (entry: {
     botSlug: string;
@@ -169,7 +170,7 @@ export function createHelperBotTools({
             return toolError(HELPER_BOTS_COPY.tool.never);
           }
           // Made in the last 24 hours (the audit's creations) plus the ones waiting on the owner: asking can't get round the cap.
-          const made = madeSince(creator.slug, new Date(now() - DAY_MS).toISOString()) + (await pendingCount(creator.slug));
+          const made = await used(creator.slug, new Date(now() - DAY_MS).toISOString());
           if (made >= HELPER_BOTS_PER_DAY) {
             audit({
               botSlug: creator.slug,

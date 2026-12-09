@@ -106,7 +106,12 @@ export function createHelperRequests({
   return {
     /** The requests waiting on the owner, oldest first. */
     pending: () => exclusive(read),
-    pendingCount: (slug: string) => exclusive(async () => (await read()).filter((entry) => entry.creator.slug === slug).length),
+    /**
+     * How many helper bots a bot has made (`made`, read here) plus the ones waiting on the owner, counted in one go: an approval runs in the
+     * same queue, so it can't finish between the two counts and leave one of its bots in neither (the cap would be one over).
+     */
+    used: (slug: string, made: () => number) =>
+      exclusive(async () => made() + (await read()).filter((entry) => entry.creator.slug === slug).length),
     /** A bot asks. The caller has already checked the setting and the cap. */
     ask: (creator: { slug: string; name: string }, input: HelperBotInput, brief?: string) =>
       exclusive(async () => {

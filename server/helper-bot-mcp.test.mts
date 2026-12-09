@@ -21,7 +21,7 @@ const tools = createHelperBotTools({
     return { slug: `helper-${made.length}`, name: input.name };
   },
   // What the gateway reads from the audit: the creations (`ok` rows) of a bot since a time.
-  madeSince: (slug, since) =>
+  used: async (slug, since) =>
     audited.filter((row) => row.status === "ok" && row.botSlug === slug && row.at >= since).length,
   audit: (entry) => audited.push({ ...entry, at: new Date(clock).toISOString() }),
   now: () => clock,
@@ -150,12 +150,11 @@ function withSetting(initial: "always" | "ask" | "never") {
       state.pending += 1;
       return { id: `req-${asked.length}` };
     },
-    pendingCount: async () => state.pending,
     create: async (input) => {
       made.push(input);
       return { slug: `made-${made.length}`, name: input.name };
     },
-    madeSince: () => made.length,
+    used: async () => made.length + state.pending,
     audit: (entry) => rows.push(entry),
   });
   return { state, made, asked, rows, call: (args: Record<string, unknown>) => tool.call("bot_create", args, context("alpha")) as Promise<any> };
@@ -220,4 +219,17 @@ test("the setting is read at every call, and no tool of the bot can change it", 
     ["bot_create"],
     "the helper tools are bot_create only: no tool reads or writes the setting",
   );
+});
+
+test("instructions are bounded like the brief, and by what the owner's New bot takes, before the owner is asked", async () => {
+  const w = withSetting("ask");
+  const tooLong = await w.call({ name: "Long", instructions: "i".repeat(20_001) });
+  assert.equal(tooLong.isError, true);
+  assert.match(text(tooLong), /instructions is limited to 20,000 characters/);
+  const overTheOwners = await w.call({ name: "Long", instructions: "i".repeat(15_000) });
+  assert.equal(overTheOwners.isError, true);
+  assert.match(text(overTheOwners), /Instructions are limited to 12,000 characters/);
+  assert.equal(w.asked.length, 0, "nothing was asked");
+  assert.equal((await w.call({ name: "Fine", instructions: "i".repeat(12_000) })).isError, undefined);
+  assert.equal(w.asked.length, 1);
 });

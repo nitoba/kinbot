@@ -16,10 +16,12 @@ import { test } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import {
   backupDatabase,
+  databaseProblem,
   KEEP_BACKUPS,
   KEEP_ROLLED_BACK,
   latestBackup,
   restoreDatabase,
+  SANDBOX_MESSAGE,
   vacuumInto,
 } from "./fork-update-backup.mts";
 import { backupsDir } from "./fork-update-paths.mts";
@@ -307,4 +309,35 @@ test("the backup a restore wants is the newest one taken by the version it goes 
     "none taken by that version: no backup, not another version's",
   );
   assert.notEqual(one, three);
+});
+
+// A bot's sandbox (and a session in a project a bot was made from) puts /dev/null over kinbot.db: it reads as a database with no tables, which
+// an update would copy as an "empty but whole" backup, and a rollback couldn't restore.
+test("a database hidden by the sandbox (a character device) is neither backed up nor replaced, with a plain message", () => {
+  const { home, dbFile } = setup();
+  assert.equal(databaseProblem(dbFile), null, "a real database is fine");
+  assert.equal(databaseProblem(path.join(home, "none.db")), null, "no database yet is fine");
+  assert.equal(databaseProblem("/dev/null"), SANDBOX_MESSAGE);
+  assert.match(SANDBOX_MESSAGE, /inside a bot sandbox.*Run it from a normal terminal/);
+  assert.throws(() => backupDatabase({ home, dbFile: "/dev/null", from: "0.2.1" }), { message: SANDBOX_MESSAGE });
+  assert.equal(latestBackup(home), null, "no backup was written");
+  const good = backupDatabase({ home, dbFile, from: "0.2.1" })!;
+  assert.throws(() => restoreDatabase({ backup: good, dbFile: "/dev/null" }), { message: SANDBOX_MESSAGE });
+});
+
+test("a database with no tables is not one to back up, and a backup with no tables is not one to put back", () => {
+  const { home, dbFile } = setup();
+  const good = backupDatabase({ home, dbFile: dbFile, from: "0.2.1" })!;
+  const empty = path.join(home, "empty.db");
+  new DatabaseSync(empty).close(); // an empty file SQLite opens happily
+  writeFileSync(empty, "");
+  assert.equal(databaseProblem(empty), SANDBOX_MESSAGE);
+  assert.throws(() => backupDatabase({ home, dbFile: empty, from: "0.2.2" }), { message: SANDBOX_MESSAGE });
+  assert.equal(latestBackup(home), good, "the earlier whole backup is still the newest: nothing empty replaced it");
+  // A backup that is empty (one an older version made inside a sandbox) is refused before the real database is touched.
+  const emptyBackup = path.join(backupsDir(home), "kinbot-0.2.0-2026-12-09T10-00-00-000Z.db");
+  writeFileSync(emptyBackup, "");
+  assert.throws(() => restoreDatabase({ backup: emptyBackup, dbFile }), /has no tables/);
+  assert.deepEqual(rows(dbFile), [1, 2], "the real database is as it was");
+  assert.ok(!existsSync(`${dbFile}.restoring`));
 });

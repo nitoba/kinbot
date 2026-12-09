@@ -7,7 +7,7 @@
 // Two levels are watched, not the whole tree (a checkout has thousands of folders): the worktrees' folder for a new project folder, and each
 // project folder for a new worktree. A worktree whose branch name has a slash is a folder inside a folder; one made inside a folder that was
 // already there is found by the regular round.
-import { existsSync, readdirSync, statSync, watch as fsWatch, type FSWatcher } from "node:fs";
+import { lstatSync, readdirSync, realpathSync, watch as fsWatch, type FSWatcher } from "node:fs";
 import path from "node:path";
 
 export const REFRESH_DELAYS_MS = [200, 1_500, 5_000, 15_000];
@@ -47,13 +47,29 @@ export function watchWorktreeRoots({
     });
     attach(); // a new project folder is a new place to watch
   };
+  /** A real folder, not a link to one: a link is never followed, so a link in the worktrees' folder can't make the gateway watch somewhere else. */
+  const isFolder = (dir: string) => {
+    try {
+      return lstatSync(dir).isDirectory();
+    } catch {
+      return false;
+    }
+  };
   const folders = (dir: string): string[] => {
     try {
       return readdirSync(dir)
         .map((name) => path.join(dir, name))
-        .filter((child) => statSync(child).isDirectory());
+        .filter(isFolder);
     } catch {
       return [];
+    }
+  };
+  /** A watcher on a folder that was removed or renamed away watches nothing: it goes, so a folder made again under that name is watched anew. */
+  const forgetGone = () => {
+    for (const [dir, watcher] of watchers) {
+      if (isFolder(dir)) continue;
+      watcher.close();
+      watchers.delete(dir);
     }
   };
   /** Watches a folder not watched yet; true when it is a new one. */
@@ -71,8 +87,16 @@ export function watchWorktreeRoots({
   function attach() {
     let added = 0;
     if (closed) return added;
-    for (const root of roots) {
-      if (!existsSync(root)) continue;
+    forgetGone();
+    for (const configured of roots) {
+      // The root is the gateway's own setting (T3's data may live on another disk behind a link): resolved. What is inside it is not.
+      let root = configured;
+      try {
+        root = realpathSync(configured);
+      } catch {
+        continue; // not there yet
+      }
+      if (!isFolder(root)) continue;
       if (ensure(root)) added += 1;
       for (const project of folders(root)) if (ensure(project)) added += 1;
     }

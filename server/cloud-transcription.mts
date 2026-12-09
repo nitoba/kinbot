@@ -67,7 +67,9 @@ export function createCloudTranscription({ file, keyFile, fetch: request = globa
     hasKey: { openai: !!stored.keys.openai, gemini: !!stored.keys.gemini },
   });
 
-  async function status() { return view(await load()); }
+  // Readers go through the same queue as the writes, so a read never lands between the files of a key replacement.
+  const loadSettled = () => serial(load);
+  async function status() { return view(await loadSettled()); }
 
   function update(patch: CloudTranscriptionPatch) {
     return serial(async () => {
@@ -93,7 +95,7 @@ export function createCloudTranscription({ file, keyFile, fetch: request = globa
   }
 
   async function transcribe(wav: Buffer, lang: string): Promise<string> {
-    const stored = await load();
+    const stored = await loadSettled();
     const provider = stored.provider;
     const key = provider ? stored.keys[provider] : undefined;
     if (!provider || !key) throw httpError(409, "Cloud transcription is off. Turn it on in Settings › Beta.");
@@ -136,12 +138,12 @@ export function createCloudTranscription({ file, keyFile, fetch: request = globa
 
   /** The key and model for a live session, or why there can't be one. */
   async function liveTarget() {
-    const stored = await load();
+    const stored = await loadSettled();
     if (stored.provider !== "openai" || !stored.keys.openai) throw httpError(409, "Live dictation needs OpenAI. Turn it on in Settings › Beta.");
     return { key: stored.keys.openai, model: stored.models.openai };
   }
 
-  return { status, update, transcribe, liveTarget };
+  return { status, update, transcribe, liveTarget, exclusive: serial }; // `exclusive` holds its writes while the key is replaced (nothing is cached here)
 }
 
 /** Stop accepting audio after five minutes; the final transcript has a separate grace period. */

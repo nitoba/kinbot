@@ -1,31 +1,32 @@
-// fork: how a new profile's port stays held between being picked and its gateway listening on it. Upstream hands the
-// parent's listening socket to the gateway over Node's "ipc" (a handle in flight); the fork's fd-3 channel (fork-ipc.mts)
-// can't carry one. So, on Linux, the parent holds the port with SO_REUSEPORT and the gateway binds beside it:
+// fork: how a new profile's port stays held between being picked and its gateway listening on it (#89). Upstream hands
+// the parent's listening socket to the gateway over Node's "ipc" (a handle in flight); the fork's fd-3 channel
+// (fork-ipc.mts) can't carry one. Instead the socket's descriptor is inherited, as any stdio entry is:
 //
-//   1. the parent binds with `reusePort` and refuses what connects (nothing serves the port yet);
-//   2. the gateway binds the same port the same way, right at the start, and tells the parent (`bound`);
-//   3. the parent closes its socket at once, so from then on only the gateway listens;
-//   4. until the gateway has the HTTP server ready, its own socket refuses connections too (a connection nobody
-//      will ever answer would hang): `listenOnHeld` takes that refusal off when it hands the socket over.
+//   1. the parent binds the port (a plain listener, no SO_REUSEPORT) and refuses what connects;
+//   2. it spawns the gateway with that descriptor on fd 4 (`PORT_FD`, `KINBOT_PROFILE_PORT_FD`), then closes its own
+//      copy: from then on only the gateway has the socket, and it was never unbound;
+//   3. the gateway listens on fd 4 and refuses connections until `listenOnHeld` gives it to the HTTP server (a
+//      connection nobody will ever answer would hang).
 //
-// A process that asks for the port without `reusePort` gets EADDRINUSE the whole time. Only Linux (3.9+) is trusted
-// with the flag: libuv answers UV_ENOTSUP on macOS and Windows under Node, and whether Bun ignores it there is not
-// known, so elsewhere the port is only probed and let go (the race Kinbot had before the hold, which is narrow).
+// Nobody else can take or share the port at any point: a second bind gets EADDRINUSE, with or without `reusePort`,
+// because the socket never asked for it. This works under Node and Bun on Linux and macOS. Where the runtime has no
+// descriptor to give (Windows), the parent lets go right before the spawn and the gateway binds the port itself.
 import net, { type Server } from "node:net";
 
-/** The platforms where a held port can be shared with the gateway (SO_REUSEPORT). */
-export const canHoldPort = (platform: NodeJS.Platform = process.platform) => platform === "linux";
+/** The descriptor the gateway finds its listening socket on: after stdin, stdout, stderr and the channel (fd 3). */
+export const PORT_FD = 4;
+/** Set by the parent when the gateway's port is on `PORT_FD`. */
+export const PORT_FD_ENV = "KINBOT_PROFILE_PORT_FD";
 
 const refuse = (socket: net.Socket) => socket.destroy();
 
 /**
- * A listener on `port` (0 = any) that refuses connections: the parent's hold when `hold`, else a probe the caller
- * closes. Resolves null when the port is taken (and a fixed port was asked for), so the next one can be tried.
+ * A listener on `port` (0 = any) that refuses connections: the parent's hold. Resolves null when the port is taken
+ * (and a fixed port was asked for), so the next one can be tried.
  */
 export function listenRefusing(
   port: number,
   host: string,
-  hold: boolean,
   make: () => Server = net.createServer,
 ): Promise<Server | null> {
   return new Promise<Server | null>((resolve, reject) => {
@@ -35,29 +36,30 @@ export function listenRefusing(
       if (port !== 0 && (error.code === "EADDRINUSE" || error.code === "EACCES")) resolve(null);
       else reject(error);
     });
-    listener.listen({ port, host, ...(hold ? { reusePort: true } : {}) }, () => resolve(listener.unref()));
+    listener.listen({ port, host }, () => resolve(listener.unref()));
   });
 }
 
 /**
- * The gateway's side: bind `port` beside the parent's held socket, say so (`onBound`, which the parent answers by
- * closing its own), and refuse connections until `listenOnHeld` hands this socket to the HTTP server.
+ * The listening socket's descriptor, to put in a child's `stdio`, or null where the runtime has none to give: Windows
+ * (libuv reports -1), or a runtime whose listener doesn't expose one. Node and Bun both keep it on `_handle.fd`.
  */
-export async function bindBesideParent(
-  port: number,
-  host: string,
-  onBound: () => void,
-  make: () => Server = net.createServer,
-): Promise<Server> {
+export function descriptorOf(listener: Server): number | null {
+  // oxlint-disable-next-line no-underscore-dangle -- the descriptor is only on the handle; neither runtime has a public way
+  const fd = (listener as unknown as { _handle?: { fd?: unknown } | null })._handle?.fd;
+  return typeof fd === "number" && Number.isInteger(fd) && fd >= 0 ? fd : null;
+}
+
+/** The gateway's side: listen on the socket the parent passed on `fd`, refusing connections until `listenOnHeld`. */
+export async function listenInherited(fd: number, make: () => Server = net.createServer): Promise<Server> {
   const server = make();
   server.on("connection", refuse);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen({ port, host, reusePort: true }, () => {
+    server.listen({ fd }, () => {
       server.off("error", reject);
       resolve();
     });
   });
-  onBound();
   return server;
 }

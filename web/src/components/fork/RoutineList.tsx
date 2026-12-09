@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { Clock, Repeat, Webhook, type LucideIcon } from "lucide-react";
 import { botTokens } from "../../lib/fork/botTokens";
 import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/fork/routines";
+import { ROW_COLUMNS, TITLE_MIN_PX, type RoutinesLayout } from "../../lib/fork/routinesLayout";
 import { Avatar } from "../Avatar";
 import { BotSwitch } from "./BotSwitch";
 import { RoutineHealth } from "./RoutineHealth";
@@ -57,7 +58,7 @@ function Row({
   now,
   zone,
   selected,
-  narrow,
+  rows,
   offline,
   pending,
   onSelect,
@@ -67,7 +68,7 @@ function Row({
   now: number;
   zone: string;
   selected: boolean;
-  narrow: boolean;
+  rows: RoutinesLayout["rows"];
   offline: boolean;
   pending: boolean;
   onSelect: () => void;
@@ -75,10 +76,12 @@ function Row({
 }) {
   const { bot, status } = view;
   const { icon: WhenIcon, label: whenLabel } = WHEN_ICON[view.task.schedule.type] ?? REPEAT;
+  const stacked = rows === "stacked";
   return (
     <div
       data-routine={view.id}
       data-status={status}
+      data-rows={rows}
       style={botTokens(bot.color)}
       data-selected={selected ? "" : undefined}
       className={clsx(
@@ -108,8 +111,10 @@ function Row({
           size={32}
           state={status in FACE ? FACE[status as keyof typeof FACE] : "idle"}
         />
-        <span className="min-w-0 flex-1">
+        {/* The name keeps a minimum beside the columns (#148); stacked, the row is narrow enough to give it all. */}
+        <span data-routine-text="" className="min-w-0 flex-1" style={stacked ? undefined : { minWidth: TITLE_MIN_PX }}>
           <span
+            data-routine-title=""
             className={clsx(
               "font-display block truncate text-[14px] leading-5 font-semibold",
               !view.enabled && "text-muted",
@@ -125,7 +130,7 @@ function Row({
             </span>
             <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
           </span>
-          {narrow && (
+          {stacked && (
             <span className="mt-1.5 flex min-w-0 items-center gap-2">
               <StatusChip status={status} />
               <span className={clsx("min-w-0 flex-1 truncate text-[12px]", NEXT_TONE[status] ?? "text-muted")}>
@@ -135,15 +140,19 @@ function Row({
             </span>
           )}
         </span>
-        {!narrow && (
+        {!stacked && (
           <>
-            <span className="flex w-[104px] shrink-0 items-center justify-end">
+            <span className="flex shrink-0 items-center justify-end" style={{ width: ROW_COLUMNS.health }}>
               <RoutineHealth taskId={view.id} title={view.title} now={now} zone={zone} />
             </span>
-            <span className="flex w-[120px] shrink-0 items-center">
+            <span className="flex shrink-0 items-center" style={{ width: ROW_COLUMNS.status }}>
               <StatusChip status={status} />
             </span>
-            <span className={clsx("w-[150px] shrink-0 text-[12px] leading-4", NEXT_TONE[status] ?? "text-muted")}>
+            {/* The next run gives way first: it shrinks and wraps to two lines before the name loses its room. */}
+            <span
+              className={clsx("line-clamp-2 text-[12px] leading-4", NEXT_TONE[status] ?? "text-muted")}
+              style={{ flex: `0 1 ${ROW_COLUMNS.next}px`, minWidth: ROW_COLUMNS.nextMin }}
+            >
               {view.next}
             </span>
           </>
@@ -165,7 +174,7 @@ export function RoutineList({
   now,
   zone,
   selectedId,
-  narrow,
+  rows,
   offline,
   pending,
   onSelect,
@@ -175,7 +184,7 @@ export function RoutineList({
   now: number;
   zone: string;
   selectedId: string | null;
-  narrow: boolean;
+  rows: RoutinesLayout["rows"];
   offline: boolean;
   pending: ReadonlySet<string>;
   onSelect: (id: string) => void;
@@ -195,7 +204,7 @@ export function RoutineList({
               now={now}
               zone={zone}
               selected={view.id === selectedId}
-              narrow={narrow}
+              rows={rows}
               offline={offline}
               pending={pending.has(view.id)}
               onSelect={() => onSelect(view.id)}

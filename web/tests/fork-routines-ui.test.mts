@@ -11,6 +11,7 @@ import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 import type { WorkRow } from "../src/lib/workOverview.ts";
+import { EDITOR_PX, TITLE_MIN_PX, routinesLayout, titleRoom } from "../src/lib/fork/routinesLayout.ts";
 
 // React act's browser fallback creates Node message ports in this bundled test; close them after the suite.
 const channels = [];
@@ -1436,4 +1437,81 @@ test("a new routine left on the chat's model stays in the chat and keeps that mo
   assert.equal(calls[0].payload.threadId, "atlas-main");
   const pin = fetched.find((call) => call.method === "PUT" && call.url.startsWith("/api/routine-models/"));
   assert.deepEqual(JSON.parse(String(pin?.body)).modelSelection, { instanceId: "fixture", model: "idle" });
+});
+
+// #148: the page's width as Chrome lays it out beside the sidebar: 1024, 1280, 1440 and 1700 px windows.
+const PAGE_AT = { 1024: 748, 1280: 1004, 1440: 1164, 1700: 1424 } as const;
+/** The page measured at `width` px: happy-dom has no layout, so the page's ResizeObserver is told the width. */
+const atWidth = async (width: number, run: () => Promise<void>) => {
+  const real = globalThis.ResizeObserver;
+  const fake = class {
+    report: ResizeObserverCallback;
+    constructor(report: ResizeObserverCallback) {
+      this.report = report;
+    }
+    observe() {
+      this.report([{ contentRect: { width } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+    }
+    unobserve() {}
+    disconnect() {}
+  };
+  Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: fake });
+  try {
+    await run();
+  } finally {
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: real });
+  }
+};
+
+test("at every desktop width a routine's name gets real room: the editor docks only where the list keeps it", () => {
+  for (const [viewport, page] of Object.entries(PAGE_AT)) {
+    const layout = routinesLayout(page);
+    const list = layout.editor === "docked" ? page - EDITOR_PX : page;
+    const room = titleRoom(list - 40, layout.rows);
+    assert.ok(room >= TITLE_MIN_PX, `${viewport} px: the name has ${room} px (${layout.editor}, ${layout.rows})`);
+  }
+  assert.deepEqual(routinesLayout(PAGE_AT[1280]), { editor: "docked", rows: "stacked" });
+  assert.deepEqual(routinesLayout(PAGE_AT[1024]), { editor: "overlay", rows: "columns" });
+  assert.deepEqual(routinesLayout(PAGE_AT[1700]), { editor: "docked", rows: "columns" });
+});
+
+test("at 1280 px with the editor open, every row shows its name and schedule on a line of their own", async () => {
+  await atWidth(PAGE_AT[1280], async () => {
+    await render();
+    assert.equal(host.querySelector("[data-routines-layout]").getAttribute("data-routines-layout"), "docked");
+    assert.match(editor().getAttribute("aria-label"), /^Edit /, "the editor is open beside the list");
+    const shown = [...host.querySelectorAll<HTMLElement>("[data-routine]")];
+    assert.ok(shown.length > 0);
+    for (const line of shown) {
+      const title = line.querySelector("[data-routine-title]");
+      assert.ok(title?.textContent.trim(), `${line.dataset.routine} shows its name`);
+      assert.equal(line.dataset.rows, "stacked", `${line.dataset.routine}: state and next run go under the name`);
+      assert.ok(
+        line.querySelector(
+          '[data-routine-text] [aria-label="Repeats"], [data-routine-text] [aria-label="On an event"]',
+        ),
+      );
+    }
+    // The row the name sits in: the list beside the 440 px editor, less its padding.
+    assert.ok(titleRoom(PAGE_AT[1280] - EDITOR_PX - 40, "stacked") >= 380, "the name has most of the row");
+  });
+});
+
+test("at 1024 px the editor slides over the list instead of squeezing it, and closes with Escape or its button", async () => {
+  await atWidth(PAGE_AT[1024], async () => {
+    await render();
+    assert.equal(host.querySelector("[data-routines-layout]").getAttribute("data-routines-layout"), "overlay");
+    assert.ok(!editor(), "nothing opens over the list by itself");
+    const backups = listRow("backups");
+    assert.equal(backups.dataset.rows, "columns");
+    assert.equal(backups.querySelector<HTMLElement>("[data-routine-text]").style.minWidth, `${TITLE_MIN_PX}px`);
+    await pick("backups");
+    assert.equal(host.querySelector("[data-routine-editor]").getAttribute("data-routine-editor"), "overlay");
+    await press(document.body, "Escape");
+    assert.ok(!editor(), "Escape closes it");
+    await pick("brief");
+    await click(editor().querySelector('button[aria-label="Close"]'));
+    assert.ok(!editor(), "its close button closes it");
+    assert.ok(listRow("brief"), "the list is still there");
+  });
 });

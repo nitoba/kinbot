@@ -2,7 +2,7 @@
 // one: Setup (what it does and when) and History, "Run now" in the header, delete, Cancel and Save in the footer. The
 // banner above Setup is the routine's state: what failed, what it waits for, that it is paused or running.
 import { clsx } from "clsx";
-import { ArrowLeft, Check, Play, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Play, Trash2, X } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { botTokens } from "../../lib/fork/botTokens";
 import {
@@ -60,6 +60,7 @@ export function RoutineEditor({
   zone,
   zoneNote,
   narrow,
+  overlay = false,
   offline,
   onBack,
   onClose,
@@ -77,6 +78,8 @@ export function RoutineEditor({
   /** That zone, named, when it reads differently from the person's own. */
   zoneNote: string | null;
   narrow: boolean;
+  /** Drawn over the list (#148): it closes on Cancel and has its own close button. */
+  overlay?: boolean;
   offline: boolean;
   onBack: () => void;
   /** After Cancel on a new routine, or when the routine is gone. */
@@ -188,7 +191,7 @@ export function RoutineEditor({
     setDraft(base);
     setShown({});
     setFailure(null);
-    if (!task || narrow) onClose();
+    if (!task || narrow || overlay) onClose();
   };
   const run = () => {
     if (!task) return;
@@ -283,6 +286,16 @@ export function RoutineEditor({
           >
             <Play size={11} fill="currentColor" aria-hidden="true" />
             {running || pending === "run" ? "Running…" : "Run now"}
+          </button>
+        )}
+        {overlay && (
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onBack}
+            className="-mr-1.5 grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
+          >
+            <X size={16} aria-hidden="true" />
           </button>
         )}
       </header>

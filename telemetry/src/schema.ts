@@ -34,7 +34,12 @@ const MAX_TURNS = 1e7;
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
 const count = (value: unknown, max: number): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= max;
 
-export function validatePing(body: unknown): Result {
+/** A ping from before the rename (0.2.0 and earlier) names the app's version `threebot`: the same fact. */
+const withKinbotVersion = (raw: unknown): unknown =>
+  record(raw) && raw.kinbot === undefined && raw.threebot !== undefined ? { ...raw, kinbot: raw.threebot } : raw;
+
+export function validatePing(raw: unknown): Result {
+  const body = withKinbotVersion(raw);
   const fail = (error: string): Result => ({ ok: false, error });
   if (!record(body)) return fail("body must be an object");
   if (body.schema !== SCHEMA) return fail("unknown schema");

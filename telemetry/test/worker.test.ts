@@ -29,13 +29,21 @@ const post = (body: unknown, headers: Record<string, string> = {}) => new Reques
 test("validation keeps only documented fields", () => {
   const result = validatePing({ ...ping(), hostname: "nas.local", email: "a@b.c", features: { ...ping().features, vault: true }, tokens: { m: { ...ping().tokens["claude-opus-5-5"], title: "x" } } });
   assert.ok(result.ok);
-  assert.deepEqual(Object.keys(result.ping).sort(), ["arch", "bots", "features", "installId", "node", "os", "routines", "schema", "t3code", "kinbot", "tokens"]);
+  assert.deepEqual(Object.keys(result.ping).sort(), ["arch", "bots", "features", "installId", "kinbot", "node", "os", "routines", "schema", "t3code", "tokens"]);
   assert.deepEqual(Object.keys(result.ping.features).sort(), ["autoUpdate", "freshSessionRoutines", "projects"]);
   assert.deepEqual(Object.keys(result.ping.tokens!.m).sort(), ["cacheCreationTokens", "cachedInputTokens", "inputTokens", "outputTokens", "turns"]);
   // No tokens section (older T3 Code) is fine.
   const { tokens: _, ...noTokens } = ping();
   const older = validatePing({ ...noTokens, t3code: null, routines: null });
   assert.ok(older.ok); assert.equal(older.ping.tokens, null);
+});
+
+test("a ping from before the rename (the version is called threebot) is the same fact", () => {
+  const { kinbot, ...rest } = ping();
+  const result = validatePing({ ...rest, threebot: kinbot });
+  assert.equal(result.ok, true);
+  if (result.ok) assert.equal(result.ping.kinbot, kinbot);
+  assert.equal(validatePing({ ...rest }).ok, false, "with neither it is refused");
 });
 
 test("validation refuses anything outside the documented forms", () => {

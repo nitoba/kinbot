@@ -95,6 +95,21 @@ test("the bots' Codex files are rewritten when the tables they need change, not 
   assert.equal(tracker.changed(url), true, "the owner removed it");
 });
 
+test("a pass the owner's edit lands in still rewrites the bots that got the old tables (#150)", () => {
+  const tracker = codexTurnOffTracker();
+  const url = codexServersToTurnOff(null);
+  const command = codexServersToTurnOff('[mcp_servers.ai-memory]\ncommand = "ai-memory"\n');
+  tracker.wrote(url);
+  assert.equal(tracker.changed(command), true);
+  // One pass: two bots read the owner's file before the owner removed the server, the last one after.
+  tracker.wrote(command);
+  tracker.wrote(command);
+  tracker.wrote(url);
+  assert.equal(tracker.changed(url), true, "the bots written with the old table are rewritten");
+  tracker.wrote(url);
+  assert.equal(tracker.changed(url), false, "and once they all hold it, nothing more");
+});
+
 /** A temp HOME holding an owner's Claude config: the ai-memory hooks and server, and a server bots rely on (`browse`). */
 function ownerHome(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "fork-owner-memory-"));

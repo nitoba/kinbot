@@ -72,21 +72,24 @@ function ownerTransport(userConfig: string | null, name: string): CodexTurnOff["
 }
 
 /**
- * What a kind of bot file was last written with (`wrote`), so the gateway's look at the owner's file every so often (`changed`)
+ * What a kind of bot file was written with (`wrote`), so the gateway's look at the owner's file every so often (`changed`)
  * rewrites the bots' files only when what they need is no longer what they hold. Compared with what was written, not with the
- * owner's file at an earlier look: the gateway writes the bots' files at start, before its first look.
+ * owner's file at an earlier look: the gateway writes the bots' files at start, before its first look. Every value written since
+ * the last change is kept, not only the last one: each bot's write reads the owner's file itself, so a pass the owner's edit lands
+ * in writes the old value for some bots and the new one for the rest, and the last write alone would hide the stale ones (#150).
  */
 export function changeTracker<T>() {
-  let written: string | undefined;
+  const written = new Set<string>();
   return {
     wrote(value: T) {
-      written = JSON.stringify(value);
+      written.add(JSON.stringify(value));
     },
     /** True once per change, and never before a first write (nothing to rewrite yet). */
     changed(value: T) {
       const now = JSON.stringify(value);
-      if (written === undefined || now === written) return false;
-      written = now;
+      if (written.size === 0 || (written.size === 1 && written.has(now))) return false;
+      written.clear();
+      written.add(now);
       return true;
     },
   };

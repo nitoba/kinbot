@@ -199,6 +199,8 @@ const click = async (el) => {
   assert.ok(el, "control exists");
   await act(async () => el.click());
 };
+// The rows of a step that just came up ignore a click for a moment (a double click must not answer the next step too).
+const rowsListen = () => new Promise((resolve) => setTimeout(resolve, 420));
 const input = async (el, value) =>
   act(async () => {
     assert.ok(el, "input exists");
@@ -1483,11 +1485,27 @@ test("multi-step Next requires an answer and final single-choice click submits i
   await click(button("First"));
   assert.equal(calls.length, 0);
   await click(button("Next"));
-  await render("question", value);
+  assert.equal(calls.length, 0);
   assert.equal(button("Done").disabled, true);
+  await rowsListen();
   await click(button("Second"));
   assert.equal(calls.length, 1);
   assertCommand({ type: "runtime-request.respond", answers: { choice: ["first-id"], detail: "second-id" } });
+});
+
+test("the second click of a double click on a row does not answer the next step, only a later one does", async () => {
+  const value = fixtures.question();
+  value.item.questions = [question, { ...question, id: "detail", question: "Pick the final detail" }];
+  await render("question", value);
+  await click(button("First")); // answers step 1 and shows step 2, whose rows land in the same place
+  await click(button("First")); // the other half of the double click
+  assert.equal(calls.length, 0, "nothing was sent for a step nobody saw");
+  assert.match(document.body.textContent, /Pick the final detail/);
+  assert.equal(button("First").getAttribute("aria-pressed"), "false", "and the row is not lit either");
+  await rowsListen();
+  await click(button("First"));
+  assert.equal(calls.length, 1);
+  assertCommand({ type: "runtime-request.respond", answers: { choice: "first-id", detail: "first-id" } });
 });
 
 test("Back and Next retain a single selection and unfinished custom detail", async () => {

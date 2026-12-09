@@ -14,7 +14,7 @@ import {
   WifiOffIcon,
   XIcon,
 } from "../../icons";
-import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
+import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { expiryState } from "../../../../shared/approval-expiry.mts";
 import { approvalTitle, expiresLabel, optionLabel, optionRole } from "../../lib/kinbot/approvalCard";
@@ -99,12 +99,14 @@ export function ApprovalFrame({
   options,
   disabled,
   offline,
+  sent,
   onAct,
   always,
   hint,
   error,
   expiresAt,
   ruleNote,
+  levelNote,
   old,
   anchor,
 }: {
@@ -125,6 +127,8 @@ export function ApprovalFrame({
   disabled: boolean;
   /** T3 can't be reached. Answers are never queued (DESIGN.md, 2026-12-04), so `disabled` is already true: this says why. */
   offline?: boolean;
+  /** Which answer is on its way (from whatever started it: a button, a key, the Always menu): only its button says "Sending". */
+  sent: ApprovalDecision | null;
   onAct: (decision: ApprovalDecision) => Promise<boolean>;
   /** The "Always" control (Always allow, Never allow, Full access: only here, never on a line of their own). */
   always: ReactNode;
@@ -136,6 +140,9 @@ export function ApprovalFrame({
   expiresAt?: string | null;
   /** (#62) What the gateway answered for the person, in words ("Blocked by your Never rule: ..."). Shown once it answered. */
   ruleNote?: ReactNode;
+  /** Why it was answered without asking (the bot's access level). It is the reason the person looks for on the receipt, so it
+   * stays on the row, not behind Show. */
+  levelNote?: ReactNode;
   /** (#63) The card has waited so long the bot may have moved on; says so and offers Dismiss. */
   old?: ReactNode;
 }) {
@@ -143,15 +150,9 @@ export function ApprovalFrame({
   const headline = approvalTitle(bot?.name, requestKind);
   const keys = useContext(ApprovalKeys);
   const slot = useContext(ApprovalSlot);
-  // Which answer went out, so only its button says "Sending" (an answer through the reply box or a key counts too).
-  const [sent, setSent] = useState<ApprovalDecision | null>(null);
-  const act = (decision: ApprovalDecision) => {
-    setSent(decision);
-    return onAct(decision);
-  };
-  const latest = useRef({ onAct: act, disabled });
+  const latest = useRef({ onAct, disabled });
   useEffect(() => {
-    latest.current = { onAct: act, disabled };
+    latest.current = { onAct, disabled };
   });
   const subtitle = reason || (command ? "" : title);
   const yes = options.filter((option, index) => optionRole(option, index) === "yes");
@@ -197,7 +198,7 @@ export function ApprovalFrame({
           aria-busy={sendingThis(option) ? true : undefined}
           data-decision={option.decision}
           data-role={role}
-          onClick={() => void act(option.decision)}
+          onClick={() => void onAct(option.decision)}
           className={clsx(
             "kin-approval-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] px-4 text-[13px] font-semibold disabled:opacity-50 max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
             slot && "h-12 w-full text-[15px]",
@@ -219,12 +220,13 @@ export function ApprovalFrame({
       </div>
     );
   };
-  // On the Needs you page on a phone the decisions sit in the page's bottom bar, not in the card.
+  // On the Needs you page on a phone the decisions sit in the page's bottom bar, not in the card. The bar is outside the
+  // card, so the block wears the card's tokens (the amber) itself: without them Approve has no fill.
   const bar =
     slot &&
     pending &&
     createPortal(
-      <div data-kin-trusted="" className="flex flex-col gap-2.5">
+      <div data-kin-trusted="" data-tone="warn" className="rich-tokens flex flex-col gap-2.5">
         {yes.map(button)}
         <div className="grid grid-cols-2 gap-2.5 [&>div>button]:w-full [&>div>button]:justify-center [&>div>button]:min-h-12">
           {no.map(button)}
@@ -234,8 +236,12 @@ export function ApprovalFrame({
       </div>,
       slot,
     );
+  const isCommand = requestKind === "command";
   const commandPanel = command ? (
-    <InsetPanel label={t("request.command")} action={<CopyButton text={command} />}>
+    <InsetPanel
+      label={t(isCommand ? "request.command" : "request.body")}
+      action={<CopyButton text={command} label={t(isCommand ? "request.copy" : "request.copyBody")} />}
+    >
       <pre style={wrapAnywhere ? { overflowWrap: "anywhere" } : undefined} className="kin-approval-command">
         {command}
       </pre>
@@ -245,6 +251,8 @@ export function ApprovalFrame({
   if (!pending) {
     const what = command ?? reason ?? title;
     const firstLine = what?.split("\n")[0];
+    // The reason the bot gave sits behind Show when the row already names the command; the level's reason stays on the row.
+    const reasonInDetails = command && reason ? reason : null;
     return (
       <Settle stateKey={key}>
         <Receipt
@@ -257,10 +265,22 @@ export function ApprovalFrame({
           icon={<ReceiptIcon outcome={outcome} />}
           title={receiptTitle(outcome, requestKind)}
           subtitle={firstLine}
-          note={old}
-          details={
-            commandPanel || ruleNote ? (
+          note={
+            levelNote || old ? (
               <>
+                {levelNote && (
+                  <Strip role="status" data-level-note="" className="kin-approval-level-note">
+                    {levelNote}
+                  </Strip>
+                )}
+                {old}
+              </>
+            ) : undefined
+          }
+          details={
+            commandPanel || ruleNote || reasonInDetails ? (
+              <>
+                {reasonInDetails && <p className="rich-sub">{reasonInDetails}</p>}
                 {commandPanel}
                 {ruleNote && (
                   <Strip role="status" data-rule-note="" className="kin-approval-rule-note">

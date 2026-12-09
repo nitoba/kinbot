@@ -1616,7 +1616,7 @@ export function McpSignInCard({ notice }: { notice: McpSignInNotice }) {
         !signedIn && (
           <>
             <RequestSeal />
-            <Pill onClick={() => setOpen(true)} className="rich-primary">
+            <Pill onClick={() => setOpen(true)} className="rich-primary rich-row-action">
               {t("signin.action.signIn")}
             </Pill>
           </>

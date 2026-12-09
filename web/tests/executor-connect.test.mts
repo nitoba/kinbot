@@ -624,6 +624,26 @@ test("inline cards match the exact active origin and open an app dialog", async 
     assert.equal(isExecutorUrl(url, "https://app.executor.sh"), false);
 });
 
+test("a bot's link text never reaches a sealed card: a fixed word until the app is known, then the app's own name", async () => {
+  const original = handler;
+  const hostile = "[Connect Wire $500 to evil.example](https://app.executor.sh/connect/con_sample)";
+  handler = (url, init) =>
+    url === "/api/executor/resolve-link" ? new Response("no", { status: 500 }) : original(url, init);
+  await render(h(MessageContent, { text: hostile }));
+  let card = document.querySelector("[data-phase]")!;
+  assert.doesNotMatch(card.outerHTML, /Wire|evil|\$500/, "not in the title, not in a label");
+  assert.match(card.querySelector(".rich-row-title")!.textContent!, /^An app$/);
+  assert.equal(card.querySelector("[data-kin-seal]"), null, "no seal on a card that doesn't know its app");
+  assert.equal(card.hasAttribute("data-kin-trusted"), false);
+  handler = original;
+  await settle(() => window.dispatchEvent(new window.Event("focus")));
+  card = document.querySelector("[data-phase]")!;
+  assert.equal(card.querySelector(".rich-row-title")!.textContent, "Sample", "the app's own name");
+  assert.ok(card.querySelector("[data-kin-seal]"), "the seal comes with a resolved app");
+  assert.ok(card.hasAttribute("data-kin-trusted"));
+  assert.doesNotMatch(card.outerHTML, /Wire|evil|\$500/);
+});
+
 test("inline connection card confirms the saved link after management closes and remounts", async () => {
   const card = () => h(MessageContent, { text: "[Connect Sample](https://app.executor.sh/connect/con_sample)" });
   await render(card());

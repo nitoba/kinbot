@@ -45,11 +45,11 @@ export function ResponseHint({ pending, state }: { pending: boolean; state: Resp
 }
 
 /** The red line over the footer when the answer didn't go out; the buttons stay live so the person can try again. */
-export function ResponseError({ pending, state, text }: { pending: boolean; state: ResponseState; text?: string }) {
+export function ResponseError({ pending, state }: { pending: boolean; state: ResponseState }) {
   if (!pending || state !== "error") return null;
   return (
     <Strip tone="danger" role="alert" icon={<CircleAlertIcon size={14} />}>
-      {text ?? t("card.resp.error")}
+      {t("card.resp.error")}
     </Strip>
   );
 }

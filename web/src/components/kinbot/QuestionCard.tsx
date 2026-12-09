@@ -8,6 +8,7 @@ import { flushSync } from "react-dom";
 import { clsx } from "clsx";
 import { CircleAlertIcon, ClockIcon, MonitorIcon, PencilIcon, XIcon } from "../../icons";
 import { botOfProject } from "../../lib/kinbot/access";
+import { useStepArming } from "../../lib/kinbot/useStepArming";
 import { finishQuestionDraft, questionDraft } from "../../lib/questionDrafts";
 import { canFollowUpExpired, expiredQuestionMessage } from "../../lib/questionFollowUp";
 import { messageCommand, useWorkCommand } from "../../lib/runtimeApi";
@@ -54,6 +55,15 @@ function useAskingBot(threadId: string): Bot | undefined {
 }
 
 const optionValue = (option: Question["options"][number]) => option.value ?? option.label;
+const ANSWER_TITLE_MAX = 120;
+/** The start of an answer for a receipt's title, cut at a word when there is one near the end; the whole of it is under Show. */
+function clampAnswer(answer: string) {
+  if (answer.length <= ANSWER_TITLE_MAX) return answer;
+  const text = answer.replace(/\s+/g, " ").trim();
+  const cut = text.slice(0, ANSWER_TITLE_MAX);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > ANSWER_TITLE_MAX * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
 const letter = (index: number) => String.fromCharCode(65 + index);
 
 function QuestionFace({ bot, status }: { bot: Bot | undefined; status: "waiting" | "idle" | "happy" }) {
@@ -105,6 +115,7 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
     );
   });
   const activeStep = Math.min(step, questions.length - 1);
+  const armed = useStepArming(activeStep);
   const q = questions[activeStep];
   if (!q) return null;
   const multiple = questions.length > 1;
@@ -118,7 +129,7 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
     if (text) void followUp.send(messageCommand(threadId, text, active));
   };
   const choose = (value: string) => {
-    if (locked) return;
+    if (locked || armed()) return;
     if (!q.multiSelect) {
       const next = { ...answers, [q.id]: value };
       setAnswers(next);
@@ -201,7 +212,18 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
         )}
       </RichBody>
       {footer && (
-        <RichFooter hint={q.multiSelect ? t("question.chosen", { count: picked.length }) : undefined}>
+        <RichFooter primaryFirst hint={q.multiSelect ? t("question.chosen", { count: picked.length }) : undefined}>
+          {/* The main answer first (it is the first stop for the keyboard); the footer draws it at the end of the row. */}
+          {q.multiSelect && (
+            <Pill
+              className="question-navigation rich-primary"
+              aria-describedby={noteId}
+              disabled={locked || !picked.length}
+              onClick={confirmStep}
+            >
+              {last ? t("card.q.sendAnswer") : t("card.q.next")}
+            </Pill>
+          )}
           {activeStep > 0 && (
             <Pill
               variant="soft"
@@ -211,16 +233,6 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
               onClick={() => setStep(activeStep - 1)}
             >
               {t("needs.back")}
-            </Pill>
-          )}
-          {q.multiSelect && (
-            <Pill
-              className="question-navigation rich-primary"
-              aria-describedby={noteId}
-              disabled={locked || !picked.length}
-              onClick={confirmStep}
-            >
-              {last ? t("card.q.sendAnswer") : t("card.q.next")}
             </Pill>
           )}
         </RichFooter>
@@ -262,6 +274,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
   }, [pending, draft]);
   const answered = questionAnswers(item, request);
   const activeStep = Math.min(pending ? step : resolved ? reviewStep : 0, questions.length - 1);
+  const armed = useStepArming(step);
   const q = questions[activeStep];
   const bot = useAskingBot(threadId);
   if (!q) return null;
@@ -278,7 +291,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
     void response.send(() => answerQuestion(threadId, request?.id ?? item.requestId, next));
   };
   const choose = (value: string) => {
-    if (!canEdit()) return;
+    if (!canEdit() || armed()) return;
     const current = draft.getSnapshot().answers;
     const answer = current[q.id];
     const selected = Array.isArray(answer) ? answer : [];
@@ -343,10 +356,13 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
       );
     };
     const all = questions.flatMap(values);
+    // A typed answer can be a paragraph: the row names the start of it, all of it is behind Show.
     const title = resolved
       ? multiple || all.length > 1
         ? t("receipt.answers", { count: multiple ? questions.length : all.length })
-        : (all[0] ?? t("card.q.answered"))
+        : all[0]
+          ? clampAnswer(all[0])
+          : t("card.q.answered")
       : status === "expired"
         ? t("receipt.question.expired")
         : status === "cancelled"
@@ -385,7 +401,7 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
         {multiple && (
           <div className="question-review-nav">
             <StepProgress at={activeStep} total={questions.length} />
-            <div className="rich-actions">
+            <div className="question-review-buttons">
               <Pill
                 variant="soft"
                 className="question-navigation rich-soft"
@@ -545,8 +561,17 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
         </RichBody>
         {showFooter && (
           <RichFooter
+            primaryFirst
             hint={sending ? hint : q.multiSelect ? t("question.chosen", { count: picked.length }) : undefined}
           >
+            {/* The main answer first (it is the first stop for the keyboard); the footer draws it at the end of the row. */}
+            <Pill
+              className="question-navigation rich-primary"
+              disabled={response.disabled || currentAnswer === null}
+              onClick={submitCurrent}
+            >
+              {last ? (multiple ? t("card.q.done") : t("card.q.sendAnswer")) : t("card.q.next")}
+            </Pill>
             {activeStep > 0 && (
               <Pill
                 variant="soft"
@@ -557,13 +582,6 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
                 {t("needs.back")}
               </Pill>
             )}
-            <Pill
-              className="question-navigation rich-primary"
-              disabled={response.disabled || currentAnswer === null}
-              onClick={submitCurrent}
-            >
-              {last ? (multiple ? t("card.q.done") : t("card.q.sendAnswer")) : t("card.q.next")}
-            </Pill>
           </RichFooter>
         )}
       </RichCard>

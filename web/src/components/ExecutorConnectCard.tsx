@@ -1,6 +1,9 @@
 // The sign-in card for a connected app in a conversation (board 27 · Requests · Cards, "Conectar app"): the app, where it
-// stands in one line, and the one action that moves it on. Kinbot draws it, so it wears the seal while a sign-in is waiting.
-// It re-reads the real state when the management dialog closes and when the person comes back to the tab.
+// stands in one line, and the one action that moves it on. It re-reads the real state when the management dialog closes and
+// when the person comes back to the tab.
+// The link that brought it here is a bot's words (its text, its address), so none of that text is drawn in the card. The
+// card's title is the app's own name, from the executor; until that is known it says a fixed "An app". Only a card whose
+// app was resolved wears the seal and the trusted mark: bot-written text never sits inside a sealed card.
 import { useEffect, useState } from "react";
 import { CheckIcon, PlugIcon } from "../icons";
 import { AppIcon } from "./AppIcon";
@@ -17,7 +20,7 @@ type Phase = "checking" | "ready" | "pending" | "connected" | "problem";
 type Summary = { text: string; action: string; confirmed: boolean; app: ExecutorApp | null; phase: Phase };
 
 /** Historical cards re-read real state after management closes and on return. */
-export function ExecutorConnectCard({ url, name }: { url: string; name: string }) {
+export function ExecutorConnectCard({ url }: { url: string }) {
   const dialogOpen = useApp((state) => state.dialog !== null);
   const [summary, setSummary] = useState<Summary>({
     text: t("signin.checking"),
@@ -116,9 +119,10 @@ export function ExecutorConnectCard({ url, name }: { url: string; name: string }
   const app = summary.app;
   const open = () => openDialog({ kind: "connect-apps", url });
   const { phase } = summary;
+  const name = app?.name || t("signin.appName");
   return (
     <RowCard
-      data-kin-trusted="" // #118: a sign-in card is drawn by Kinbot, a theme's CSS never reaches it
+      data-kin-trusted={app ? "" : undefined} // #118: a theme's CSS never reaches a sign-in card Kinbot drew about a real app
       data-phase={phase}
       tone="bot"
       tile={
@@ -143,7 +147,7 @@ export function ExecutorConnectCard({ url, name }: { url: string; name: string }
           <span role="presentation" className="rich-busy" />
         ) : (
           <>
-            {(phase === "ready" || phase === "pending") && <RequestSeal />}
+            {app && (phase === "ready" || phase === "pending") && <RequestSeal />}
             {phase === "connected" && (
               <span className="rich-chip" data-tone="success">
                 {t("signin.connectedChip")}

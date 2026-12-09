@@ -1,5 +1,6 @@
 // The approval card of a conversation, a room and Needs you: it reads the request (T3's item and its runtime request), says
 // how the person's answer goes out (once, and only for the request they were shown) and hands the drawing to ApprovalFrame.
+import { useState } from "react";
 import { t } from "../../lib/i18n";
 import { botOfProject } from "../../lib/kinbot/access";
 import { sameApproval } from "../../lib/kinbot/approvalGuard";
@@ -60,15 +61,19 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
                 : decided
                   ? "approved"
                   : "resolved";
+  // Which answer went out, whatever started it (a button, a key, the Always menu), so only that button says "Sending".
+  const [sent, setSent] = useState<ApprovalDecision | null>(null);
   // (#63) The answer goes out for the request the person was shown. If T3 changed what it asks since, nothing is sent.
-  const act = (decision: ApprovalDecision) =>
-    response.send(async () => {
+  const act = (decision: ApprovalDecision) => {
+    setSent(decision);
+    return response.send(async () => {
       if (!sameApproval(item, useApp.getState().threadData[threadId]?.items[item.id])) {
         toast(t("card.changed"));
         throw new Error("The request changed"); // i18n-ok: never shown
       }
       await respondRequest(threadId, requestId, decision);
     });
+  };
   const stale = staleKind(request, request?.createdAt ?? item.startedAt, now);
   const staleOnCard = stale ?? (status === "unavailable" ? "dead" : null);
   return (
@@ -86,6 +91,7 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
       options={options}
       disabled={response.disabled || offline}
       offline={offline}
+      sent={sent}
       onAct={act}
       always={
         <AlwaysForBot
@@ -116,9 +122,10 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
             {t("card.rule.allow")}
             {gateway.scope ? <>: {describeScope(gateway.scope)}</> : null}.
           </>
-        ) : gateway?.effect === "level" ? (
-          <>{t("card.rule.level", { bot: bot?.name ?? t("card.theBot") })}</>
         ) : null
+      }
+      levelNote={
+        gateway?.effect === "level" ? <>{t("card.rule.level", { bot: bot?.name ?? t("card.theBot") })}</> : null
       }
       old={
         staleOnCard && bot ? (

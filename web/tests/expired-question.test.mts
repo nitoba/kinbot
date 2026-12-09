@@ -314,6 +314,10 @@ test("multi-step confirms each step and sends every question with its answer", a
   await click(option("First"));
   assert.equal(dispatches().length, 0);
   assert.match(host.textContent, /Step 2 of 2/);
+  // A double click's second half lands on the next step's row in the same place: it answers nothing.
+  await click(option("Note"));
+  assert.equal(dispatches().length, 0, "the row of a step that just came up waits a moment");
+  await new Promise((resolve) => setTimeout(resolve, 420));
   await click(option("Note"));
   assert.equal(dispatches().length, 1);
   assert.equal(

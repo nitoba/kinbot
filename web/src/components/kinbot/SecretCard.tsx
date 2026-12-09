@@ -198,22 +198,20 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
           <ResponseError pending={pending} state={response.state} />
         </RichBody>
         <RichFooter
+          primaryFirst
           seal={<RequestSeal />}
           hint={
-            <>
-              <LockIcon size={14} aria-hidden="true" />
-              {t("secret.hint")}
-            </>
+            response.state === "submitting" || response.state === "submitted" ? (
+              <ResponseHint pending={pending} state={response.state} />
+            ) : (
+              <>
+                <LockIcon size={14} aria-hidden="true" />
+                {t("secret.hint")}
+              </>
+            )
           }
         >
-          {response.state === "submitting" || response.state === "submitted" ? (
-            <span className="rich-hint">
-              <ResponseHint pending={pending} state={response.state} />
-            </span>
-          ) : null}
-          <Pill variant="soft" className="rich-outline" disabled={response.disabled} onClick={() => void save(null)}>
-            {t("approval.decline")}
-          </Pill>
+          {/* The main answer first (it is the first stop for the keyboard); the footer draws it at the end of the row. */}
           <Pill
             type="submit"
             form={formId}
@@ -222,6 +220,9 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
             loading={response.state === "submitting"}
           >
             {t("card.s.save")}
+          </Pill>
+          <Pill variant="soft" className="rich-outline" disabled={response.disabled} onClick={() => void save(null)}>
+            {t("approval.decline")}
           </Pill>
         </RichFooter>
       </RichCard>

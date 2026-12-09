@@ -1,7 +1,7 @@
 // The rich request cards (board 27 · Requests): the Kinbot request seal, the receipt every card becomes once answered, the
 // disclosure that keeps the command or the question one click away, and the box that eases between the two.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -52,6 +52,8 @@ const bundle = await buildOnce({
       export { ApprovalCard, QuestionCard, SecretCard } from ${JSON.stringify(`${src}components/Cards.tsx`)};
       export { McpSignInCard } from ${JSON.stringify(`${src}components/McpServers.tsx`)};
       export { Settle } from ${JSON.stringify(`${src}components/kinbot/RichCard.tsx`)};
+      export { ApprovalFrame } from ${JSON.stringify(`${src}components/kinbot/ApprovalFrame.tsx`)};
+      export { ApprovalSlot } from ${JSON.stringify(`${src}components/kinbot/approvalKeys.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { useApprovalRules } from ${JSON.stringify(`${src}lib/kinbot/approvalRules.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
@@ -76,6 +78,8 @@ const {
   SecretCard,
   McpSignInCard,
   Settle,
+  ApprovalFrame,
+  ApprovalSlot,
   useApp,
   useApprovalRules,
 } = m;
@@ -298,4 +302,173 @@ test("the request cards speak both languages, and Portuguese follows the glossar
     /\brodar\b|\brodando\b/i,
   );
   assert.equal(CATALOG["pt-BR"]["signin.action.signIn"], "Entrar");
+});
+
+// ---------- The fixes of the review of #215 ----------
+
+const richCss = await readFile(fileURLToPath(new URL("../src/rich.css", import.meta.url)), "utf8");
+
+test("the tint's tokens are the card's and the phone's decision bar's, so Approve has its fill there too", async () => {
+  // The bar is drawn outside the card, so the tokens can't hang on `.rich-card` alone.
+  assert.match(richCss, /\.rich-card,\s*\.rich-tokens\s*\{[^}]*--tint:[^}]*--tint-ink:[^}]*--rich-fill:/s);
+  assert.match(richCss, /\.rich-card\[data-tone="warn"\],\s*\.rich-tokens\[data-tone="warn"\]/);
+  const bar = document.createElement("div");
+  document.body.append(bar);
+  await act(async () =>
+    root.render(
+      h(ApprovalSlot.Provider, { value: bar }, h(ApprovalCard, { entry: approval("pending"), threadId: "t" })),
+    ),
+  );
+  const tokens = bar.querySelector(".rich-tokens");
+  assert.ok(tokens, "the portalled buttons sit inside an element that carries the tokens");
+  assert.equal(tokens.getAttribute("data-tone"), "warn", "in the amber of a request that waits");
+  assert.ok(tokens.querySelector("button.rich-primary"), "the main button is one of them");
+  assert.equal(host.querySelector("button[data-decision]"), null, "and the card itself doesn't repeat them");
+});
+
+test("the card's rules are in a layer a utility beats; the button variants beat Pill's own colours and carry their hover", () => {
+  const unlayered = richCss.slice(
+    richCss.indexOf(".rich-primary {"),
+    richCss.indexOf("@layer components {", richCss.indexOf(".rich-primary {")),
+  );
+  assert.match(richCss.slice(0, 2000), /@layer components \{/, "the card is in the components layer");
+  for (const variant of ["rich-primary", "rich-outline", "rich-soft"])
+    assert.match(unlayered, new RegExp(`\\.${variant}:hover`), `${variant} has its own hover`);
+});
+
+const primaryFirst = (scope: Element) => {
+  const actions = scope.querySelector(".rich-actions");
+  assert.ok(actions, "there is a row of buttons");
+  assert.ok(actions.hasAttribute("data-primary-first"));
+  const first = actions.firstElementChild!;
+  return first.matches(".rich-primary, [data-primary]") || !!first.querySelector("[data-role='yes']");
+};
+
+test("in every card the main answer is first in the DOM (the footer draws it at the end of the row), the other one after it", async () => {
+  await mount(ApprovalCard, approval("pending"));
+  assert.ok(primaryFirst(host), "approval: Approve first");
+  await mount(SecretCard, {
+    kind: "secret",
+    id: "card-1",
+    item: item("secret_request", { secretStatus: "pending", label: "Key" }),
+  });
+  assert.ok(primaryFirst(host), "secret: Save first");
+  const actions = [...host.querySelectorAll(".rich-actions > button")].map((b) => b.textContent!.trim());
+  assert.deepEqual(actions, ["Save securely", "Decline"], "and Decline is never where the main one sits");
+  const steps = {
+    kind: "question",
+    id: "card-1",
+    item: item("user_input_request", {
+      questions: [
+        { ...question, multiSelect: true },
+        { ...question, id: "q2", question: "And then?" },
+      ],
+    }),
+    request: request({ kind: "user_input" }),
+  };
+  await mount(QuestionCard, steps);
+  assert.ok(primaryFirst(host), "question: Next first");
+});
+
+const busy = (decision: string) =>
+  host.querySelector(`button[data-decision="${decision}"]`)!.getAttribute("aria-busy") === "true";
+
+test("only the button of the answer that went out says Sending, whoever sent it", async () => {
+  const options = [
+    { decision: "accept", label: "Allow once" },
+    { decision: "decline", label: "Deny" },
+  ];
+  const frame = (sent: string | null) =>
+    h(ApprovalFrame, {
+      threadId: "t",
+      requestKind: "command",
+      title: undefined,
+      reason: undefined,
+      command: "ls",
+      pending: true,
+      outcome: "resolved",
+      options,
+      disabled: true,
+      sent,
+      onAct: async () => true,
+      always: null,
+      hint: "Sending your answer",
+    });
+  await act(async () => root.render(frame("decline")));
+  assert.equal(busy("decline"), true);
+  assert.equal(busy("accept"), false, "Approve does not say Sending for a Decline that went out another way");
+  await act(async () => root.render(frame("accept")));
+  assert.equal(busy("accept"), true);
+  assert.equal(busy("decline"), false);
+});
+
+test("what the access level answered stays on the receipt row; the bot's reason is behind Show", async () => {
+  const value = {
+    ...approval("approved"),
+    item: { ...approval("approved").item, reason: "It needs the network to fetch the package" },
+  };
+  useApprovalRules.setState({
+    decisions: { "request-1": { effect: "level", scope: null, at: "2026-01-01T00:00:01Z" } },
+    loaded: true,
+  });
+  await mount(ApprovalCard, value);
+  const row = document.querySelector("[data-state='resolved']")!;
+  assert.match(
+    row.querySelector("[data-level-note]")!.textContent!,
+    /Atlas's Full access/,
+    "visible without opening anything",
+  );
+  assert.doesNotMatch(row.textContent!, /fetch the package/);
+  await act(async () => toggle()!.click());
+  assert.match(row.textContent!, /It needs the network to fetch the package/);
+  assert.match(row.textContent!, /git revert a3f9c21/);
+});
+
+test("the panel and its copy button say what the request is: Command only for a command", async () => {
+  await mount(ApprovalCard, approval("pending"));
+  assert.match(host.querySelector(".rich-inset-label")!.textContent!, /Command/);
+  assert.ok(host.querySelector('button[aria-label="Copy command"]'));
+  const change = approval("pending");
+  await mount(ApprovalCard, {
+    ...change,
+    item: { ...change.item, requestKind: "file-change", prompt: "Write src/index.ts" },
+  });
+  assert.doesNotMatch(host.querySelector(".rich-inset-label")!.textContent!, /Command/);
+  assert.equal(host.querySelector('button[aria-label="Copy command"]'), null);
+  assert.ok(host.querySelector('button[aria-label="Copy details"]'));
+});
+
+test("a long typed answer is cut in the receipt's title and whole behind Show", async () => {
+  const long = `${"I would rather wait until Monday because the numbers are not final yet. ".repeat(8)}The end.`;
+  const asked = { ...question, options: [], allowCustomAnswer: true };
+  await mount(QuestionCard, {
+    kind: "question",
+    id: "card-1",
+    item: item("user_input_request", { status: "completed", questions: [asked] }),
+    request: request({ kind: "user_input", status: "resolved", answers: { q: long } }),
+  });
+  const title = document.querySelector(".rich-row-title")!.textContent!;
+  assert.ok(title.length < 130, `the title is a line or two, not ${title.length} characters`);
+  assert.ok(title.endsWith("…"));
+  assert.ok(!document.body.textContent!.includes("The end."), "the rest is folded");
+  await act(async () => toggle()!.click());
+  assert.ok(document.querySelector(".question-custom-answer")!.textContent!.includes(long), "all of it, once opened");
+});
+
+test("no string of the request cards is dead: every key is read somewhere", async () => {
+  const { CATALOG } = await import("../../shared/i18n/catalog.mts");
+  const files: string[] = [];
+  const walk = async (dir: string) => {
+    for (const child of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, child.name);
+      if (child.isDirectory()) await walk(path);
+      else if (/\.(tsx?|mts)$/.test(child.name)) files.push(await readFile(path, "utf8"));
+    }
+  };
+  await walk(src);
+  const code = files.join("\n");
+  const dead = Object.keys(CATALOG.en).filter(
+    (key) => /^(seal|receipt|request|signin|secret|question)\./.test(key) && !code.includes(`"${key}"`),
+  );
+  assert.deepEqual(dead, []);
 });

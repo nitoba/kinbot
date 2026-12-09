@@ -163,7 +163,8 @@ test("theme CSS goes through the sanitizer again on the page: colours only, scop
 test("H1: the parts that decide something are marked trusted, so a theme's CSS never reaches them", async () => {
   const fs = await import("node:fs");
   const src = new URL("../src/components/", import.meta.url);
-  const marked = (file: string) => fs.readFileSync(new URL(file, src), "utf8").includes('data-kin-trusted=""');
+  // ExecutorConnectCard marks itself only once its app is known, so it writes the attribute with a condition.
+  const marked = (file: string) => /data-kin-trusted=(""|\{)/.test(fs.readFileSync(new URL(file, src), "utf8"));
   for (const file of [
     "kinbot/ApprovalFrame.tsx",
     "kinbot/QuestionCard.tsx",

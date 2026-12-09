@@ -7,7 +7,16 @@ import { createPendingQueue, messageBytes, sendWithin } from "./ws-limits.mts";
 test("sendWithin sends while the backlog is under the cap and terminates past it", () => {
   const sent: unknown[] = [];
   let terminated = 0;
-  const socket = { readyState: 1, bufferedAmount: 0, send(data: unknown) { sent.push(data); }, terminate() { terminated++; } };
+  const socket = {
+    readyState: 1,
+    bufferedAmount: 0,
+    send(data: unknown) {
+      sent.push(data);
+    },
+    terminate() {
+      terminated++;
+    },
+  };
   assert.equal(sendWithin(socket, "a", 10), true);
   socket.bufferedAmount = 10;
   assert.equal(sendWithin(socket, "b", 10), true, "exactly at the cap still sends");

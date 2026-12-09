@@ -12,21 +12,29 @@ import { fileURLToPath } from "node:url";
 globalThis.localStorage = { getItem: () => null } as unknown as Storage;
 const store = fileURLToPath(new URL("../src/store.ts", import.meta.url));
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent",
-  build: { ssr: store, write: false }, ssr: { noExternal: true },
+  configFile: false,
+  logLevel: "silent",
+  build: { ssr: store, write: false },
+  ssr: { noExternal: true },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry);
 const directory = await mkdtemp(join(tmpdir(), "bot-unread-status-"));
 let botStatus, useApp;
 try {
-  const file = join(directory, "store.mjs"); await writeFile(file, entry.code);
+  const file = join(directory, "store.mjs");
+  await writeFile(file, entry.code);
   ({ botStatus, useApp } = await import(pathToFileURL(file).href));
-} finally { await rm(directory, { recursive: true }); }
+} finally {
+  await rm(directory, { recursive: true });
+}
 const bot = { slug: "example", mainThreadId: "main" };
 const thread = {
-  id: "main", status: "completed", pendingRuntimeRequest: null,
-  latestRunCompletedAt: "2026-10-30T10:01:00.000Z", lastVisitedAt: "2026-10-30T10:00:59.999Z",
+  id: "main",
+  status: "completed",
+  pendingRuntimeRequest: null,
+  latestRunCompletedAt: "2026-10-30T10:01:00.000Z",
+  lastVisitedAt: "2026-10-30T10:00:59.999Z",
   latestVisibleMessage: { role: "assistant", text: "Done", updatedAt: "2026-10-30T10:00:00.000Z" },
 };
 const status = (summary, selected = null) => {
@@ -51,11 +59,17 @@ test("legacy servers keep the assistant-time fallback while authoritative null s
   assert.equal(status({ ...legacy, lastVisitedAt: null }), "unread");
   assert.equal(status(legacy), "idle");
   assert.equal(status({ ...thread, latestRunCompletedAt: null, lastVisitedAt: null }), "idle");
-  assert.equal(status({ ...legacy, lastVisitedAt: null, latestVisibleMessage: { ...legacy.latestVisibleMessage, role: "user" } }), "idle");
+  assert.equal(
+    status({ ...legacy, lastVisitedAt: null, latestVisibleMessage: { ...legacy.latestVisibleMessage, role: "user" } }),
+    "idle",
+  );
 });
 
 test("pending requests and active work keep precedence over unread completion", () => {
-  assert.equal(status({ ...thread, pendingRuntimeRequest: { id: "question", kind: "user_input", blocking: true } }), "waiting");
+  assert.equal(
+    status({ ...thread, pendingRuntimeRequest: { id: "question", kind: "user_input", blocking: true } }),
+    "waiting",
+  );
   assert.equal(status({ ...thread, status: "running" }), "working");
   assert.equal(status({ ...thread, status: "waiting" }), "working");
   assert.equal(status({ ...thread, status: "failed", lastVisitedAt: thread.latestRunCompletedAt }), "failed");

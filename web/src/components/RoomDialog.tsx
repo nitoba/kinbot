@@ -7,11 +7,11 @@ import { createRoom, openDialog, removeRoom, saveRoom, saveSettings, showRoom, t
 import { DEFAULT_ROOM_SETTINGS, fetchRoom, type RoomSettings, type RoomView } from "../lib/rooms";
 import { ModelPicker } from "./ModelPicker";
 import { availableSections } from "../lib/sections";
-import { Checkbox } from "./fork/Checkbox"; // fork: the app's checkbox, not the browser's
-import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
-import { RoomGoodAt } from "./fork/RoomGoodAt"; // fork (#125)
-import { startLines } from "../lib/fork/router"; // fork (#125)
-import { useRouterView } from "../lib/fork/routerStore"; // fork (#125)
+import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
+import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
+import { RoomGoodAt } from "./kinbot/RoomGoodAt";
+import { startLines } from "../lib/kinbot/router";
+import { useRouterView } from "../lib/kinbot/routerStore";
 
 /** Create or edit a room. Errors from the API stay in the dialog until the next attempt. */
 export function RoomDialog({ roomId }: { roomId?: string }) {
@@ -23,16 +23,28 @@ export function RoomDialog({ roomId }: { roomId?: string }) {
     if (!roomId) return;
     let alive = true;
     fetchRoom(roomId)
-      .then((loaded) => { if (alive) setRoom(loaded); })
-      .catch((cause) => { if (alive) setError(cause instanceof Error ? cause.message : "Couldn't load the room"); });
-    return () => { alive = false; };
+      .then((loaded) => {
+        if (alive) setRoom(loaded);
+      })
+      .catch((cause) => {
+        if (alive) setError(cause instanceof Error ? cause.message : "Couldn't load the room");
+      });
+    return () => {
+      alive = false;
+    };
   }, [roomId]);
 
   if (roomId && !room) {
     return (
       <Modal onClose={close} title="Room" className="w-[520px] max-w-full">
         <div className="grid min-h-32 place-items-center p-5">
-          {error ? <p role="alert" className="text-[13px] text-danger">{error}</p> : <Spinner size={18} />}
+          {error ? (
+            <p role="alert" className="text-[13px] text-danger">
+              {error}
+            </p>
+          ) : (
+            <Spinner size={18} />
+          )}
         </div>
       </Modal>
     );
@@ -57,18 +69,36 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
   const appSettings = useApp((s) => s.settings);
   const rooms = useApp((s) => s.rooms);
   // A member whose Bot was deleted (or can't join) leaves the room when it is saved.
-  const [members, setMembers] = useState<string[]>(initial?.members.map((member) => member.slug).filter((slug) => bots[slug] && !bots[slug].adopted) ?? []);
-  const [settings, setSettings] = useState<RoomSettings>({ ...DEFAULT_ROOM_SETTINGS, ...(initial?.settings ?? {}), lead: initial?.settings?.lead ?? initial?.members[0]?.slug ?? "" });
-  const router = useRouterView().view; // fork (#125): "The router picks" is offered once a decision model is set up
-  // fork (#125): what each member is good at, from the room's own lines, else the bot's role the first time
-  const [routing, setRouting] = useState<Record<string, string>>(() => startLines(initial?.members ?? [], initial?.routing, Object.fromEntries(Object.values(bots).map((bot) => [bot.slug, bot.label]))));
+  const [members, setMembers] = useState<string[]>(
+    initial?.members.map((member) => member.slug).filter((slug) => bots[slug] && !bots[slug].adopted) ?? [],
+  );
+  const [settings, setSettings] = useState<RoomSettings>({
+    ...DEFAULT_ROOM_SETTINGS,
+    ...(initial?.settings ?? {}),
+    lead: initial?.settings?.lead ?? initial?.members[0]?.slug ?? "",
+  });
+  const router = useRouterView().view; // (#125) "The router picks" is offered once a decision model is set up
+  // (#125) What each member is good at, from the room's own lines, else the bot's role the first time
+  const [routing, setRouting] = useState<Record<string, string>>(() =>
+    startLines(
+      initial?.members ?? [],
+      initial?.routing,
+      Object.fromEntries(Object.values(bots).map((bot) => [bot.slug, bot.label])),
+    ),
+  );
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [error, setError] = useState("");
 
   const update = (patch: Partial<RoomSettings>) => setSettings((current) => ({ ...current, ...patch }));
-  const candidates = useMemo(() => Object.values(bots).filter((bot) => !bot.adopted).sort((a, b) => a.name.localeCompare(b.name)), [bots]);
+  const candidates = useMemo(
+    () =>
+      Object.values(bots)
+        .filter((bot) => !bot.adopted)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [bots],
+  );
 
   const toggleMember = (slug: string) => {
     if (members.includes(slug)) {
@@ -85,9 +115,18 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
   const save = async () => {
     if (busy) return;
     const trimmed = name.trim();
-    if (!trimmed) { setError("Give the room a name."); return; }
-    if (members.length < 2 || members.length > 8) { setError("A room has 2 to 8 Bots."); return; }
-    if (guidance.length > 2000) { setError("Guidance is limited to 2,000 characters."); return; }
+    if (!trimmed) {
+      setError("Give the room a name.");
+      return;
+    }
+    if (members.length < 2 || members.length > 8) {
+      setError("A room has 2 to 8 Bots.");
+      return;
+    }
+    if (guidance.length > 2000) {
+      setError("Guidance is limited to 2,000 characters.");
+      return;
+    }
     const clean: RoomSettings = {
       ...settings,
       lead: members.includes(settings.lead) ? settings.lead : members[0]!,
@@ -100,17 +139,32 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
     setBusy(true);
     setError("");
     try {
-      const body = { name: trimmed, description: description.trim(), guidance: guidance.trim(), members, settings: clean, pinned, section: section || null, ...(clean.defaultResponder === "router" ? { routing } : {}) }; // fork (#125)
+      const body = {
+        name: trimmed,
+        description: description.trim(),
+        guidance: guidance.trim(),
+        members,
+        settings: clean,
+        pinned,
+        section: section || null,
+        ...(clean.defaultResponder === "router" ? { routing } : {}),
+      };
       if (!initial) {
         const created = await createRoom(body);
         // A section typed here is new for the whole app: register it before the dialog goes away.
-        if (section && !sectionOptions.includes(section)) await saveSettings({ sections: [...sectionOptions, section] }).catch(() => toast("Room created, but the section couldn't be saved"));
+        if (section && !sectionOptions.includes(section))
+          await saveSettings({ sections: [...sectionOptions, section] }).catch(() =>
+            toast("Room created, but the section couldn't be saved"),
+          );
         toast("Room created");
         // One update: close the dialog and open the room. Two updates popped back into the dialog.
         showRoom(created.id);
       } else {
         await saveRoom(initial.id, body);
-        if (section && !sectionOptions.includes(section)) await saveSettings({ sections: [...sectionOptions, section] }).catch(() => toast("Room saved, but the section couldn't be saved"));
+        if (section && !sectionOptions.includes(section))
+          await saveSettings({ sections: [...sectionOptions, section] }).catch(() =>
+            toast("Room saved, but the section couldn't be saved"),
+          );
         toast("Room saved");
         onClose();
       }
@@ -127,7 +181,13 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
     try {
       const result = await removeRoom(initial.id);
       const failed = result.threads.failed.length;
-      toast(failed > 0 ? `Room deleted; ${failed} thread${failed === 1 ? "" : "s"} couldn't be removed` : result.threads.deleted > 0 ? `Room and ${result.threads.deleted} threads deleted` : "Room deleted");
+      toast(
+        failed > 0
+          ? `Room deleted; ${failed} thread${failed === 1 ? "" : "s"} couldn't be removed`
+          : result.threads.deleted > 0
+            ? `Room and ${result.threads.deleted} threads deleted`
+            : "Room deleted",
+      );
       onClose();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Couldn't delete the room");
@@ -151,27 +211,69 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
   };
 
   return (
-    <Modal onClose={() => { if (!busy) onClose(); }} title={editing ? `Room · ${initial.name}` : "New Room"} className="w-[620px] max-w-full">
+    <Modal
+      onClose={() => {
+        if (!busy) onClose();
+      }}
+      title={editing ? `Room · ${initial.name}` : "New Room"}
+      className="w-[620px] max-w-full"
+    >
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 pb-6 scroll-thin">
         <Field label="Name" hint="Shown in the sidebar.">
-          <input autoFocus={!editing && !touch} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} aria-label="Room name" className="h-10 w-full rounded-xl border border-line bg-elevated px-3 text-[14px] outline-none focus:border-line-strong" />
+          <input
+            autoFocus={!editing && !touch}
+            value={name}
+            disabled={busy}
+            onChange={(e) => setName(e.target.value)}
+            aria-label="Room name"
+            className="h-10 w-full rounded-xl border border-line bg-elevated px-3 text-[14px] outline-none focus:border-line-strong"
+          />
         </Field>
 
-        <Field label="Bots" hint="Two to eight Bots. Removing one keeps its past messages in the room. Bots made from a project can't join.">
-          <div role="group" aria-label="Room Bots" className="grid max-h-[200px] gap-1 overflow-y-auto rounded-xl border border-line p-1 scroll-thin">
+        <Field
+          label="Bots"
+          hint="Two to eight Bots. Removing one keeps its past messages in the room. Bots made from a project can't join."
+        >
+          <div
+            role="group"
+            aria-label="Room Bots"
+            className="grid max-h-[200px] gap-1 overflow-y-auto rounded-xl border border-line p-1 scroll-thin"
+          >
             {candidates.map((bot) => {
               const checked = members.includes(bot.slug);
               return (
-                <label key={bot.slug} className={clsx("flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px]", checked ? "bg-active" : "hover:bg-hover")}>
+                <label
+                  key={bot.slug}
+                  className={clsx(
+                    "flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px]",
+                    checked ? "bg-active" : "hover:bg-hover",
+                  )}
+                >
                   <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={24} />
-                  <span className="min-w-0 flex-1 truncate">{bot.name}{bot.label && <span className="ml-1 text-[12px] text-muted">{bot.label}</span>}</span>
-                  <Checkbox checked={checked} disabled={busy || (!checked && members.length >= 8)} onChange={() => toggleMember(bot.slug)} />
+                  <span className="min-w-0 flex-1 truncate">
+                    {bot.name}
+                    {bot.label && <span className="ml-1 text-[12px] text-muted">{bot.label}</span>}
+                  </span>
+                  <Checkbox
+                    checked={checked}
+                    disabled={busy || (!checked && members.length >= 8)}
+                    onChange={() => toggleMember(bot.slug)}
+                  />
                 </label>
               );
             })}
-            {candidates.length === 0 && <p className="px-2 py-2 text-[13px] text-muted">Create a Bot before making a room.</p>}
+            {candidates.length === 0 && (
+              <p className="px-2 py-2 text-[13px] text-muted">Create a Bot before making a room.</p>
+            )}
           </div>
-          <span className={clsx("text-right text-[11px]", members.length >= 2 && members.length <= 8 ? "text-faint" : "text-danger")}>{members.length}/8 · 2 to 8 Bots</span>
+          <span
+            className={clsx(
+              "text-right text-[11px]",
+              members.length >= 2 && members.length <= 8 ? "text-faint" : "text-danger",
+            )}
+          >
+            {members.length}/8 · 2 to 8 Bots
+          </span>
         </Field>
 
         <div>
@@ -200,19 +302,41 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
               : `Up to ${settings.maxWaves} rounds and ${settings.maxReplies} replies per message.`}
           </p>
           {settings.mode === "roundtable" && settings.defaultResponder === "lead" && (
-            <p className="mt-1 text-[12px] text-faint">Tip: with “Only {leadName}” the room answers through {leadName} alone; “Everyone” gives a real round.</p>
+            <p className="mt-1 text-[12px] text-faint">
+              Tip: with “Only {leadName}” the room answers through {leadName} alone; “Everyone” gives a real round.
+            </p>
           )}
         </div>
 
         <div>
           <span className="text-[13px] font-medium">When you mention nobody</span>
           <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {([["lead", "Only the lead"], ...(router?.provider || settings.defaultResponder === "router" ? [["router", "The router picks"]] : []), ["everyone", "Everyone"], ["mentions", "Nobody"]] as [RoomSettings["defaultResponder"], string][]).map(([value, title]) => (
-              <Choice key={value} selected={settings.defaultResponder === value} disabled={busy} onSelect={() => update({ defaultResponder: value })}>{title}</Choice>
+            {(
+              [
+                ["lead", "Only the lead"],
+                ...(router?.provider || settings.defaultResponder === "router" ? [["router", "The router picks"]] : []),
+                ["everyone", "Everyone"],
+                ["mentions", "Nobody"],
+              ] as [RoomSettings["defaultResponder"], string][]
+            ).map(([value, title]) => (
+              <Choice
+                key={value}
+                selected={settings.defaultResponder === value}
+                disabled={busy}
+                onSelect={() => update({ defaultResponder: value })}
+              >
+                {title}
+              </Choice>
             ))}
           </div>
           <p className="mt-1.5 text-[12px] text-muted">
-            {settings.defaultResponder === "lead" ? `${leadName} answers.` : settings.defaultResponder === "router" ? `The bot that fits the message answers; ${leadName} when the router is unsure or away.` : settings.defaultResponder === "everyone" ? "Every member answers." : "Nobody answers until you @mention a member."}{" "}
+            {settings.defaultResponder === "lead"
+              ? `${leadName} answers.`
+              : settings.defaultResponder === "router"
+                ? `The bot that fits the message answers; ${leadName} when the router is unsure or away.`
+                : settings.defaultResponder === "everyone"
+                  ? "Every member answers."
+                  : "Nobody answers until you @mention a member."}{" "}
             <span className="text-faint">@Name wakes that Bot only; @all wakes every member.</span>
           </p>
         </div>
@@ -229,16 +353,39 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
 
         {(settings.defaultResponder === "lead" || settings.defaultResponder === "router") && (
           <Field label="Lead" hint="The Bot that answers when nobody is mentioned.">
-            <Select label="Lead" value={settings.lead} disabled={busy || members.length === 0} onChange={(value) => update({ lead: value })} options={members.map((slug) => [slug, candidates.find((candidate) => candidate.slug === slug)?.name ?? slug] as [string, string])} placeholder="Choose a lead" />
+            <Select
+              label="Lead"
+              value={settings.lead}
+              disabled={busy || members.length === 0}
+              onChange={(value) => update({ lead: value })}
+              options={members.map(
+                (slug) =>
+                  [slug, candidates.find((candidate) => candidate.slug === slug)?.name ?? slug] as [string, string],
+              )}
+              placeholder="Choose a lead"
+            />
           </Field>
         )}
 
         <Field label="House rules" hint="Optional. Added to every member's prompt, e.g. “Two sentences, no code.”">
-          <textarea value={guidance} disabled={busy} maxLength={2000} rows={3} onChange={(e) => setGuidance(e.target.value)} aria-label="Room guidance" className="scroll-thin w-full resize-y rounded-xl border border-line bg-elevated px-3 py-2 text-[14px] outline-none focus:border-line-strong" />
+          <textarea
+            value={guidance}
+            disabled={busy}
+            maxLength={2000}
+            rows={3}
+            onChange={(e) => setGuidance(e.target.value)}
+            aria-label="Room guidance"
+            className="scroll-thin w-full resize-y rounded-xl border border-line bg-elevated px-3 py-2 text-[14px] outline-none focus:border-line-strong"
+          />
           <span className="text-right text-[11px] text-faint">{guidance.length}/2000</span>
         </Field>
 
-        <button type="button" onClick={() => setAdvanced((value) => !value)} aria-expanded={advanced} className="flex w-full items-center justify-between rounded-xl border border-line bg-elevated px-3 py-2 text-[13px] hover:bg-hover">
+        <button
+          type="button"
+          onClick={() => setAdvanced((value) => !value)}
+          aria-expanded={advanced}
+          className="flex w-full items-center justify-between rounded-xl border border-line bg-elevated px-3 py-2 text-[13px] hover:bg-hover"
+        >
           <span>Advanced</span>
           <ChevronDown size={16} className={clsx("transition-transform", advanced && "rotate-180")} />
         </button>
@@ -246,13 +393,24 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
         {advanced && (
           <div className="space-y-4 rounded-xl border border-line p-3">
             <Field label="Description" hint="One line about the room. The members see it in their prompt.">
-              <input value={description} disabled={busy} onChange={(e) => setDescription(e.target.value)} aria-label="Room description" className="h-9 w-full rounded-xl border border-line bg-elevated px-2 text-[13px] outline-none focus:border-line-strong" />
+              <input
+                value={description}
+                disabled={busy}
+                onChange={(e) => setDescription(e.target.value)}
+                aria-label="Room description"
+                className="h-9 w-full rounded-xl border border-line bg-elevated px-2 text-[13px] outline-none focus:border-line-strong"
+              />
             </Field>
 
             <Field label="Model" hint="Each Bot uses its own model unless you pick one for the whole room.">
               <div className="flex items-center justify-between gap-2 rounded-xl border border-line px-2 py-1.5">
                 <span className="text-[12.5px] text-muted">Each Bot's own model</span>
-                <Switch checked={settings.model === "inherit"} disabled={busy} onChange={(on) => update({ model: on ? "inherit" : firstModel() })} label="Each Bot's own model" />
+                <Switch
+                  checked={settings.model === "inherit"}
+                  disabled={busy}
+                  onChange={(on) => update({ model: on ? "inherit" : firstModel() })}
+                  label="Each Bot's own model"
+                />
               </div>
               {settings.model !== "inherit" && (
                 <div className="rounded-xl bg-card p-1.5">
@@ -262,31 +420,89 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
             </Field>
 
             {settings.mode === "roundtable" && (
-              <Toggle label="Members can @mention each other" hint="A reply's mention opens the next round." checked={settings.allowCrossMentions} disabled={busy} onChange={(value) => update({ allowCrossMentions: value })} />
+              <Toggle
+                label="Members can @mention each other"
+                hint="A reply's mention opens the next round."
+                checked={settings.allowCrossMentions}
+                disabled={busy}
+                onChange={(value) => update({ allowCrossMentions: value })}
+              />
             )}
 
             <div className="grid grid-cols-2 gap-3">
               {settings.mode === "roundtable" && (
-                <Field label="Rounds" hint="Roundtable only: how many times the floor can go around. The first counts (1–5).">
-                  <NumberInput label="Rounds" value={settings.maxWaves} min={1} max={5} disabled={busy} onChange={(value) => update({ maxWaves: value })} />
+                <Field
+                  label="Rounds"
+                  hint="Roundtable only: how many times the floor can go around. The first counts (1–5)."
+                >
+                  <NumberInput
+                    label="Rounds"
+                    value={settings.maxWaves}
+                    min={1}
+                    max={5}
+                    disabled={busy}
+                    onChange={(value) => update({ maxWaves: value })}
+                  />
                 </Field>
               )}
-              <Field label="Reply limit" hint="Total spoken replies one message can produce. A pass doesn't count (1–20).">
-                <NumberInput label="Reply limit" value={settings.maxReplies} min={1} max={20} disabled={busy} onChange={(value) => update({ maxReplies: value })} />
+              <Field
+                label="Reply limit"
+                hint="Total spoken replies one message can produce. A pass doesn't count (1–20)."
+              >
+                <NumberInput
+                  label="Reply limit"
+                  value={settings.maxReplies}
+                  min={1}
+                  max={20}
+                  disabled={busy}
+                  onChange={(value) => update({ maxReplies: value })}
+                />
               </Field>
-              <Field label="Time per Bot" hint="Minutes each Bot has to answer before its reply is marked late (1–60). Includes the work it delegates.">
-                <NumberInput label="Time per Bot" value={settings.memberTimeoutMin} min={1} max={60} disabled={busy} onChange={(value) => update({ memberTimeoutMin: value })} />
+              <Field
+                label="Time per Bot"
+                hint="Minutes each Bot has to answer before its reply is marked late (1–60). Includes the work it delegates."
+              >
+                <NumberInput
+                  label="Time per Bot"
+                  value={settings.memberTimeoutMin}
+                  min={1}
+                  max={60}
+                  disabled={busy}
+                  onChange={(value) => update({ memberTimeoutMin: value })}
+                />
               </Field>
-              <Field label="Turn limit" hint="Minutes one message may take in total before the room stops opening rounds (1–120).">
-                <NumberInput label="Turn limit" value={settings.turnDeadlineMin} min={1} max={120} disabled={busy} onChange={(value) => update({ turnDeadlineMin: value })} />
+              <Field
+                label="Turn limit"
+                hint="Minutes one message may take in total before the room stops opening rounds (1–120)."
+              >
+                <NumberInput
+                  label="Turn limit"
+                  value={settings.turnDeadlineMin}
+                  min={1}
+                  max={120}
+                  disabled={busy}
+                  onChange={(value) => update({ turnDeadlineMin: value })}
+                />
               </Field>
             </div>
             <p className="text-[12px] text-muted">
               One message can produce up to <span className="text-fg">{settings.maxReplies}</span> replies
-              {settings.mode === "roundtable" ? <> across <span className="text-fg">{settings.maxWaves}</span> rounds</> : null}, and each Bot gets <span className="text-fg">{settings.memberTimeoutMin}</span> min to answer.
+              {settings.mode === "roundtable" ? (
+                <>
+                  {" "}
+                  across <span className="text-fg">{settings.maxWaves}</span> rounds
+                </>
+              ) : null}
+              , and each Bot gets <span className="text-fg">{settings.memberTimeoutMin}</span> min to answer.
             </p>
 
-            <Toggle label="Notifications" hint="One push when the turn finishes." checked={settings.notifications} disabled={busy} onChange={(value) => update({ notifications: value })} />
+            <Toggle
+              label="Notifications"
+              hint="One push when the turn finishes."
+              checked={settings.notifications}
+              disabled={busy}
+              onChange={(value) => update({ notifications: value })}
+            />
 
             <div className="grid grid-cols-2 gap-3">
               <Field label="Section" hint="Groups the room in the sidebar, like a Bot's section.">
@@ -295,8 +511,15 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                     label="Section"
                     value={sectionChoice}
                     disabled={busy}
-                    onChange={(value) => { setSectionChoice(value); if (value !== "__new") setNewSection(""); }}
-                    options={[["", "No section"], ...sectionOptions.map((name) => [name, name] as [string, string]), ["__new", "New section…"]]}
+                    onChange={(value) => {
+                      setSectionChoice(value);
+                      if (value !== "__new") setNewSection("");
+                    }}
+                    options={[
+                      ["", "No section"],
+                      ...sectionOptions.map((name) => [name, name] as [string, string]),
+                      ["__new", "New section…"],
+                    ]}
                   />
                   {sectionChoice === "__new" && (
                     <input
@@ -310,25 +533,47 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                   )}
                 </div>
               </Field>
-              <Toggle label="Pinned" hint="Keeps the room at the top of the sidebar." checked={pinned} disabled={busy} onChange={setPinned} />
+              <Toggle
+                label="Pinned"
+                hint="Keeps the room at the top of the sidebar."
+                checked={pinned}
+                disabled={busy}
+                onChange={setPinned}
+              />
             </div>
           </div>
         )}
 
-        {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
+        {error && (
+          <p role="alert" className="text-[13px] text-danger">
+            {error}
+          </p>
+        )}
 
         {editing && (
           <div className="space-y-2 border-t border-line pt-3">
             <div className="flex flex-wrap gap-2">
-              <Pill variant="ghost" className="text-danger" disabled={busy} onClick={() => setConfirmDelete(true)}><Trash2 size={13} /> Delete room</Pill>
+              <Pill variant="ghost" className="text-danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
+                <Trash2 size={13} /> Delete room
+              </Pill>
             </div>
-            <p className="text-[12px] text-muted"><span className="text-fg">Start over</span>, in the composer's + menu, clears this room's messages and starts every Bot a fresh session.</p>
-            <p className="text-[12px] text-muted"><span className="text-fg">Delete room</span> removes the room and deletes its Bot threads in T3. This cannot be undone.</p>
+            <p className="text-[12px] text-muted">
+              <span className="text-fg">Start over</span>, in the composer's + menu, clears this room's messages and
+              starts every Bot a fresh session.
+            </p>
+            <p className="text-[12px] text-muted">
+              <span className="text-fg">Delete room</span> removes the room and deletes its Bot threads in T3. This
+              cannot be undone.
+            </p>
             {confirmDelete && (
               <div className="flex flex-wrap items-center gap-2 rounded-xl bg-card p-2">
                 <span className="mr-auto text-[12.5px]">Delete this room and its threads?</span>
-                <Pill variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>Cancel</Pill>
-                <Pill variant="danger" disabled={busy} onClick={() => void remove()}>{busy && <Spinner />} Delete</Pill>
+                <Pill variant="ghost" disabled={busy} onClick={() => setConfirmDelete(false)}>
+                  Cancel
+                </Pill>
+                <Pill variant="danger" disabled={busy} onClick={() => void remove()}>
+                  {busy && <Spinner />} Delete
+                </Pill>
               </div>
             )}
           </div>
@@ -336,8 +581,12 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
       </div>
 
       <div className="flex shrink-0 justify-end gap-2 border-t border-line p-3">
-        <Pill variant="soft" disabled={busy} onClick={onClose}>Cancel</Pill>
-        <Pill disabled={busy || !name.trim()} onClick={() => void save()}>{busy && <Spinner />} {editing ? "Save" : "Create room"}</Pill>
+        <Pill variant="soft" disabled={busy} onClick={onClose}>
+          Cancel
+        </Pill>
+        <Pill disabled={busy || !name.trim()} onClick={() => void save()}>
+          {busy && <Spinner />} {editing ? "Save" : "Create room"}
+        </Pill>
       </div>
     </Modal>
   );
@@ -353,15 +602,51 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-function Select({ value, options, onChange, disabled, placeholder, label }: { value: string; options: [string, string][]; onChange: (value: string) => void; disabled?: boolean; placeholder?: string; label?: string }) {
+function Select({
+  value,
+  options,
+  onChange,
+  disabled,
+  placeholder,
+  label,
+}: {
+  value: string;
+  options: [string, string][];
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  placeholder?: string;
+  label?: string;
+}) {
   return (
-    // fork: the app's list, not the browser's <select>
-    <ListSelect value={value} disabled={disabled} aria-label={label} placeholder={placeholder} onChange={onChange} options={options.map(([id, label]) => ({ value: id, label }))} className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-[13px] text-fg" />
+    // The app's list, not the browser's <select>
+    <ListSelect
+      value={value}
+      disabled={disabled}
+      aria-label={label}
+      placeholder={placeholder}
+      onChange={onChange}
+      options={options.map(([id, label]) => ({ value: id, label }))}
+      className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-[13px] text-fg"
+    />
   );
 }
 
 /** One of the two modes. A card, because a `<select>` hid what the difference actually is. */
-function ModeCard({ selected, disabled, title, tagline, body, onSelect }: { selected: boolean; disabled?: boolean; title: string; tagline: string; body: string; onSelect: () => void }) {
+function ModeCard({
+  selected,
+  disabled,
+  title,
+  tagline,
+  body,
+  onSelect,
+}: {
+  selected: boolean;
+  disabled?: boolean;
+  title: string;
+  tagline: string;
+  body: string;
+  onSelect: () => void;
+}) {
   return (
     <button
       type="button"
@@ -376,7 +661,12 @@ function ModeCard({ selected, disabled, title, tagline, body, onSelect }: { sele
       )}
     >
       <span className="flex items-center gap-2">
-        <span className={clsx("grid size-4 shrink-0 place-items-center rounded-full border", selected ? "border-accent" : "border-line-strong")}>
+        <span
+          className={clsx(
+            "grid size-4 shrink-0 place-items-center rounded-full border",
+            selected ? "border-accent" : "border-line-strong",
+          )}
+        >
           {selected && <span className="size-2 rounded-full bg-accent" />}
         </span>
         <span className="text-[13px] font-medium">{title}</span>
@@ -388,7 +678,17 @@ function ModeCard({ selected, disabled, title, tagline, body, onSelect }: { sele
 }
 
 /** A small one-of-N pill, used for "when you mention nobody". */
-function Choice({ selected, disabled, onSelect, children }: { selected: boolean; disabled?: boolean; onSelect: () => void; children: React.ReactNode }) {
+function Choice({
+  selected,
+  disabled,
+  onSelect,
+  children,
+}: {
+  selected: boolean;
+  disabled?: boolean;
+  onSelect: () => void;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"
@@ -411,10 +711,26 @@ function Choice({ selected, disabled, onSelect, children }: { selected: boolean;
  * last digit, so the field keeps a draft string while focused, selects the value on focus (one tap to
  * replace it) and clamps on blur; typing only commits a value already inside the range.
  */
-function NumberInput({ value, min, max, onChange, disabled, label }: { value: number; min: number; max: number; onChange: (value: number) => void; disabled?: boolean; label?: string }) {
+function NumberInput({
+  value,
+  min,
+  max,
+  onChange,
+  disabled,
+  label,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  onChange: (value: number) => void;
+  disabled?: boolean;
+  label?: string;
+}) {
   const [draft, setDraft] = useState(String(value));
   const [editing, setEditing] = useState(false);
-  useEffect(() => { if (!editing) setDraft(String(value)); }, [value, editing]);
+  useEffect(() => {
+    if (!editing) setDraft(String(value));
+  }, [value, editing]);
   return (
     <input
       type="text"
@@ -442,13 +758,27 @@ function NumberInput({ value, min, max, onChange, disabled, label }: { value: nu
         setDraft(String(next));
         onChange(next);
       }}
-      onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") event.currentTarget.blur();
+      }}
       className="h-9 w-full rounded-xl border border-line bg-elevated px-2 text-[13px] text-fg outline-none focus:border-line-strong disabled:opacity-50"
     />
   );
 }
 
-function Toggle({ label, hint, checked, onChange, disabled }: { label: string; hint: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean }) {
+function Toggle({
+  label,
+  hint,
+  checked,
+  onChange,
+  disabled,
+}: {
+  label: string;
+  hint: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
     <div className={clsx("flex items-start gap-3 rounded-xl px-1 py-1.5", disabled && "opacity-50")}>
       <div className="min-w-0 flex-1">

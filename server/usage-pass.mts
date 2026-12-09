@@ -1,5 +1,12 @@
 import { botThreadOwner, type BotThread } from "./auto-update.mts";
-import { createUsageLedger, nextScanWatermark, turnsFromProjection, usageEntryFilter, type UsageEntry, type UsageProjection } from "./bot-usage.mts";
+import {
+  createUsageLedger,
+  nextScanWatermark,
+  turnsFromProjection,
+  usageEntryFilter,
+  type UsageEntry,
+  type UsageProjection,
+} from "./bot-usage.mts";
 import type { Bot } from "./main-bot.mts";
 import type { RoomsStore } from "./rooms.mts";
 import { withTimeout } from "./timeout.mts";
@@ -19,10 +26,13 @@ export async function usageBotRoster(bots: Bot[], tasks: UsageRoutine[] | null, 
       }
     }
   }
-  const routineThreads = new Map(tasks?.flatMap((task) => task.id && task.threadId ? [[task.id, task.threadId] as const] : []));
+  const routineThreads = new Map(
+    tasks?.flatMap((task) => (task.id && task.threadId ? [[task.id, task.threadId] as const] : [])),
+  );
   return bots.map((bot) => {
     const ownedThreadIds = roomThreads.get(bot.slug) ?? [];
-    const routineThread = typeof bot.memoryTidyRoutineId === "string" ? routineThreads.get(bot.memoryTidyRoutineId) : undefined;
+    const routineThread =
+      typeof bot.memoryTidyRoutineId === "string" ? routineThreads.get(bot.memoryTidyRoutineId) : undefined;
     return { ...bot, ownedThreadIds: routineThread ? [...ownedThreadIds, routineThread] : ownedThreadIds };
   });
 }
@@ -30,7 +40,15 @@ export async function usageBotRoster(bots: Bot[], tasks: UsageRoutine[] | null, 
 type UsageThread = BotThread & { updatedAt?: string | null };
 
 /** Scan each Bot on its active machine. Each machine advances only past its own completed reads. */
-export function createUsagePass({ file, botsByEnvironment, shellThreads, usageRoutines, rooms, timeZone, projection }: {
+export function createUsagePass({
+  file,
+  botsByEnvironment,
+  shellThreads,
+  usageRoutines,
+  rooms,
+  timeZone,
+  projection,
+}: {
   file: string;
   botsByEnvironment: () => Promise<Map<string, Bot[]>>;
   shellThreads: (omitIdleSubagents: boolean, environmentId: string) => Promise<UsageThread[]>;
@@ -55,61 +73,85 @@ export function createUsagePass({ file, botsByEnvironment, shellThreads, usageRo
       let budget = 200;
       const [groups, zone] = await Promise.all([botsByEnvironment(), timeZone()]);
       const entries: UsageEntry[] = [];
-      const marks = await Promise.all([...groups].map(async ([env, bots]) => {
-        const threads = await shellThreads(false, env).catch(() => null);
-        if (!threads) return;
-        const needsTasks = bots.some((bot) => bot.adopted && bot.memoryTidyRoutineId);
-        const tasks = needsTasks ? await usageRoutines(env).catch(() => null) : [];
-        const owner = botThreadOwner(await usageBotRoster(bots, tasks, rooms));
-        if (tasks) {
-          const shared = new Map(bots.flatMap((bot) => bot.adopted && bot.projectId ? [[bot.slug, bot.projectId] as const] : []));
-          const filter = usageEntryFilter(shared, new Map(threads.map((thread) => [thread.id, { projectId: thread.projectId, owner: owner(thread)?.slug }])));
-          for (const bot of bots) filters.set(bot.slug, filter);
-        }
-        const previous = scanned.get(env) ?? 0;
-        const since = previous || started - 7 * 24 * 60 * 60 * 1000;
-        const candidates = threads.flatMap((thread) => {
-          const updatedAt = Date.parse(thread.updatedAt ?? "") || started;
-          const bot = updatedAt > since ? owner(thread) : undefined;
-          return bot ? [{ thread, updatedAt, bot }] : [];
-        }).sort((a, b) => a.updatedAt - b.updatedAt);
-        const results: { updatedAt: number; read: boolean }[] = [];
-        for (const { thread, updatedAt, bot } of candidates) {
-          const left = deadline - Date.now();
-          if (budget <= 0 || left <= 0) { results.push({ updatedAt, read: false }); break; }
-          budget--;
-          const value = await withTimeout(projection(env, thread.id), left, "usage pass out of time").catch(() => null);
-          const key = JSON.stringify([env, thread.id]);
-          if (value) {
-            failures.delete(key);
-            entries.push(...turnsFromProjection(value, { bot: bot.slug, timeZone: zone }));
-            results.push({ updatedAt, read: true });
-          } else if (Date.now() >= deadline) {
-            results.push({ updatedAt, read: false });
-            break;
-          } else {
-            // A deleted thread stops holding back this machine after three failed reads.
-            const count = (failures.get(key) ?? 0) + 1;
-            if (count >= 3) failures.delete(key);
-            else failures.set(key, count);
-            results.push({ updatedAt, read: count >= 3 });
+      const marks = await Promise.all(
+        [...groups].map(async ([env, bots]) => {
+          const threads = await shellThreads(false, env).catch(() => null);
+          if (!threads) return;
+          const needsTasks = bots.some((bot) => bot.adopted && bot.memoryTidyRoutineId);
+          const tasks = needsTasks ? await usageRoutines(env).catch(() => null) : [];
+          const owner = botThreadOwner(await usageBotRoster(bots, tasks, rooms));
+          if (tasks) {
+            const shared = new Map(
+              bots.flatMap((bot) => (bot.adopted && bot.projectId ? [[bot.slug, bot.projectId] as const] : [])),
+            );
+            const filter = usageEntryFilter(
+              shared,
+              new Map(
+                threads.map((thread) => [thread.id, { projectId: thread.projectId, owner: owner(thread)?.slug }]),
+              ),
+            );
+            for (const bot of bots) filters.set(bot.slug, filter);
           }
-        }
-        return [env, nextScanWatermark(previous, results)] as const;
-      }));
-      if (entries.length) { await ledger.add(entries); await ledger.save(); }
+          const previous = scanned.get(env) ?? 0;
+          const since = previous || started - 7 * 24 * 60 * 60 * 1000;
+          const candidates = threads
+            .flatMap((thread) => {
+              const updatedAt = Date.parse(thread.updatedAt ?? "") || started;
+              const bot = updatedAt > since ? owner(thread) : undefined;
+              return bot ? [{ thread, updatedAt, bot }] : [];
+            })
+            .sort((a, b) => a.updatedAt - b.updatedAt);
+          const results: { updatedAt: number; read: boolean }[] = [];
+          for (const { thread, updatedAt, bot } of candidates) {
+            const left = deadline - Date.now();
+            if (budget <= 0 || left <= 0) {
+              results.push({ updatedAt, read: false });
+              break;
+            }
+            budget--;
+            const value = await withTimeout(projection(env, thread.id), left, "usage pass out of time").catch(
+              () => null,
+            );
+            const key = JSON.stringify([env, thread.id]);
+            if (value) {
+              failures.delete(key);
+              entries.push(...turnsFromProjection(value, { bot: bot.slug, timeZone: zone }));
+              results.push({ updatedAt, read: true });
+            } else if (Date.now() >= deadline) {
+              results.push({ updatedAt, read: false });
+              break;
+            } else {
+              // A deleted thread stops holding back this machine after three failed reads.
+              const count = (failures.get(key) ?? 0) + 1;
+              if (count >= 3) failures.delete(key);
+              else failures.set(key, count);
+              results.push({ updatedAt, read: count >= 3 });
+            }
+          }
+          return [env, nextScanWatermark(previous, results)] as const;
+        }),
+      );
+      if (entries.length) {
+        await ledger.add(entries);
+        await ledger.save();
+      }
       for (const mark of marks) if (mark) scanned.set(...mark);
       lastPassAt = Date.now();
     } catch (error) {
       console.log(`usage ledger: ${(error as Error).message ?? "refresh failed"}`.slice(0, 200));
-    } finally { running = false; }
+    } finally {
+      running = false;
+    }
   }
 
   return {
     refresh,
-    /** fork: the same ledger the spend guard (fork-spend.mts) adds a finished turn to and reads its sums from. */
+    /** The same ledger the spend guard (spend.mts) adds a finished turn to and reads its sums from. */
     ledger,
-    get lastPassAt() { return lastPassAt; },
-    rows: (options: Parameters<typeof ledger.rows>[0]) => ledger.rows({ ...options, include: (entry) => filters.get(entry.bot)?.(entry) ?? true }),
+    get lastPassAt() {
+      return lastPassAt;
+    },
+    rows: (options: Parameters<typeof ledger.rows>[0]) =>
+      ledger.rows({ ...options, include: (entry) => filters.get(entry.bot)?.(entry) ?? true }),
   };
 }

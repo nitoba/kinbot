@@ -2,7 +2,12 @@ import type { IncomingMessage } from "node:http";
 import type { Vault, VaultInput } from "../vault.mts";
 import { createRouter, type SendFn } from "./router.mts";
 
-export function createVaultRoutes({ vault, send, readBody, requireJson }: {
+export function createVaultRoutes({
+  vault,
+  send,
+  readBody,
+  requireJson,
+}: {
   vault: Vault;
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<VaultInput>;
@@ -10,7 +15,9 @@ export function createVaultRoutes({ vault, send, readBody, requireJson }: {
 }) {
   const router = createRouter();
   const itemPath = /^\/api\/vault\/([\w-]+)$/;
-  router.get("/api/vault", async ({ res }) => send(res, 200, { items: await vault.list() }, { "cache-control": "no-store" }));
+  router.get("/api/vault", async ({ res }) =>
+    send(res, 200, { items: await vault.list() }, { "cache-control": "no-store" }),
+  );
   router.post("/api/vault", async ({ req, res }) => {
     requireJson(req);
     return send(res, 200, await vault.create(await readBody(req)));
@@ -26,7 +33,11 @@ export function createVaultRoutes({ vault, send, readBody, requireJson }: {
     const type = url.searchParams.get("type") === "contact" ? "contact" : "login";
     console.log(`vault: exported ${type}s as CSV`);
     const name = type === "contact" ? "bot-vault-contacts.csv" : "bot-vault-logins.csv";
-    return send(res, 200, await vault.exportCsv(type), { "content-type": "text/csv; charset=utf-8", "content-disposition": `attachment; filename="${name}"`, "cache-control": "no-store" });
+    return send(res, 200, await vault.exportCsv(type), {
+      "content-type": "text/csv; charset=utf-8",
+      "content-disposition": `attachment; filename="${name}"`,
+      "cache-control": "no-store",
+    });
   });
   router.get(itemPath, async ({ res, url, match }) => {
     const reveal = url.searchParams.get("reveal") === "1";

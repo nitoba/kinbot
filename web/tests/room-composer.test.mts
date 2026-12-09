@@ -12,34 +12,60 @@ import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
 // the gateway's room API are answered by this test.
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel {
-  constructor() { super(); channels.push(this); }
+  constructor() {
+    super();
+    channels.push(this);
+  }
 };
 const window = domWindow(new Window({ url: "http://room-composer.test", width: 390, height: 844 }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "localStorage", "requestAnimationFrame", "cancelAnimationFrame"]) {
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "KeyboardEvent",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 const matchMedia = window.matchMedia.bind(window);
-window.matchMedia = (query) => matchMedia(query === "(max-width: 760px), (pointer: coarse)" ? "(max-width: 760px)" : query);
+window.matchMedia = (query) =>
+  matchMedia(query === "(max-width: 760px), (pointer: coarse)" ? "(max-width: 760px)" : query);
 
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const roomView = `${src}components/RoomView.tsx`;
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{
-    name: "room-composer-test",
-    resolveId: (id) => id.endsWith("virtual:room-composer") ? "\0room-composer" : undefined,
-    load: (id) => id === "\0room-composer" ? `
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "room-composer-test",
+      resolveId: (id) => (id.endsWith("virtual:room-composer") ? "\0room-composer" : undefined),
+      load: (id) =>
+        id === "\0room-composer"
+          ? `
       export { createElement, act, StrictMode } from "react";
       export { createRoot } from "react-dom/client";
       export { RoomComposer } from ${JSON.stringify(roomView)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
-      export { readRoomDraft } from ${JSON.stringify(`${src}lib/roomDrafts.ts`)};` : undefined,
-    transform: (code, id) => isModule(id, roomView) ? { code: `${code}\nexport { RoomComposer };`, map: null } : undefined,
-  }],
-  ssr: { noExternal: true }, build: { ssr: "virtual:room-composer", write: false },
+      export { readRoomDraft } from ${JSON.stringify(`${src}lib/roomDrafts.ts`)};`
+          : undefined,
+      transform: (code, id) =>
+        isModule(id, roomView) ? { code: `${code}\nexport { RoomComposer };`, map: null } : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:room-composer", write: false },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry);
@@ -48,34 +74,90 @@ const filename = join(directory, "room.mjs");
 await writeFile(filename, entry.code);
 // One module instance: a second import would bring its own copy of React and break hooks.
 const loaded = import(pathToFileURL(filename).href);
-let runtime, root, host, requests, uploads, serial = 0;
-const originalCreate = URL.createObjectURL, originalRevoke = URL.revokeObjectURL;
+let runtime,
+  root,
+  host,
+  requests,
+  uploads,
+  serial = 0;
+const originalCreate = URL.createObjectURL,
+  originalRevoke = URL.revokeObjectURL;
 const members = [
-  { slug: "alpha", name: "Alpha", label: "", color: "teal", shape: "sphere", avatarImage: null, threadId: "thread-alpha", status: "ready", model: null, runtimeMode: "auto", lastTurnAt: null },
-  { slug: "beta", name: "Beta", label: "", color: "violet", shape: "blob", avatarImage: null, threadId: "thread-beta", status: "ready", model: null, runtimeMode: "auto", lastTurnAt: null },
+  {
+    slug: "alpha",
+    name: "Alpha",
+    label: "",
+    color: "teal",
+    shape: "sphere",
+    avatarImage: null,
+    threadId: "thread-alpha",
+    status: "ready",
+    model: null,
+    runtimeMode: "auto",
+    lastTurnAt: null,
+  },
+  {
+    slug: "beta",
+    name: "Beta",
+    label: "",
+    color: "violet",
+    shape: "blob",
+    avatarImage: null,
+    threadId: "thread-beta",
+    status: "ready",
+    model: null,
+    runtimeMode: "auto",
+    lastTurnAt: null,
+  },
 ];
-const props = { roomId: "room-1", members, mentionPolicy: "anywhere", lead: "alpha", defaultResponder: "lead", running: false, stopping: false, onStop() {} };
+const props = {
+  roomId: "room-1",
+  members,
+  mentionPolicy: "anywhere",
+  lead: "alpha",
+  defaultResponder: "lead",
+  running: false,
+  stopping: false,
+  onStop() {},
+};
 
-const deferred = <T = unknown,>() => { let resolve!: (value: T) => void; let reject!: (reason?: unknown) => void; const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
+const deferred = <T = unknown,>() => {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+};
 const file = (name = "photo.png") => new window.File(["data"], name, { type: "image/png" });
 const composerActions = () => host.querySelector('[aria-label="Composer actions"]');
-const menuItem = (label) => [...host.querySelectorAll('[role="menuitem"]')].find((element) => element.textContent.trim() === label);
+const menuItem = (label) =>
+  [...host.querySelectorAll('[role="menuitem"]')].find((element) => element.textContent.trim() === label);
 const pending = () => host.querySelectorAll(".chat-pending-attachment");
 const send = () => host.querySelector('[aria-label="Send"]');
 const textarea = () => host.querySelector("textarea");
-const click = async (element) => runtime.act(async () => { element.dispatchEvent(new window.MouseEvent("click", { bubbles: true })); });
-const type = async (value) => runtime.act(async () => {
-  const element = textarea();
-  const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
-  setter.call(element, value);
-  element.dispatchEvent(new window.Event("input", { bubbles: true }));
-});
+const click = async (element) =>
+  runtime.act(async () => {
+    element.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+  });
+const type = async (value) =>
+  runtime.act(async () => {
+    const element = textarea();
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
+    setter.call(element, value);
+    element.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
 const choose = async (name = "photo.png") => {
   await click(composerActions());
   await click(menuItem("Choose File"));
   const input = host.querySelector('input[aria-label="Files"]');
-  const transfer = new window.DataTransfer(); transfer.items.add(file(name));
-  await runtime.act(async () => { input.files = transfer.files; input.dispatchEvent(new window.Event("change", { bubbles: true })); });
+  const transfer = new window.DataTransfer();
+  transfer.items.add(file(name));
+  await runtime.act(async () => {
+    input.files = transfer.files;
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
 };
 const finishUpload = async (index = 0) => {
   const upload = uploads[index];
@@ -85,7 +167,8 @@ const finishUpload = async (index = 0) => {
 
 beforeEach(async () => {
   localStorage.clear();
-  requests = []; uploads = [];
+  requests = [];
+  uploads = [];
   // happy-dom's File is not a Node Blob, so the preview URL is stubbed like the chat tests do.
   URL.createObjectURL = () => `blob:room-${serial}-${uploads.length}`;
   URL.revokeObjectURL = () => {};
@@ -98,7 +181,11 @@ beforeEach(async () => {
   };
   globalThis.fetch = (input: any, init?: any): Promise<Response> => {
     const url = String(input);
-    if (url.startsWith("/t3/upload/")) { const result = deferred<Response>(); uploads.push({ url, init, ...result }); return result.promise; }
+    if (url.startsWith("/t3/upload/")) {
+      const result = deferred<Response>();
+      uploads.push({ url, init, ...result });
+      return result.promise;
+    }
     if (url.endsWith("/reset")) {
       const result = deferred<Response>();
       requests.push({ url: String(url), init, ...result });
@@ -114,11 +201,19 @@ beforeEach(async () => {
   document.body.append(host);
   root = runtime.createRoot(host);
 });
-afterEach(async () => { await runtime.act(async () => root.unmount()); document.body.replaceChildren(); });
+afterEach(async () => {
+  await runtime.act(async () => root.unmount());
+  document.body.replaceChildren();
+});
 after(async () => {
-  URL.createObjectURL = originalCreate; URL.revokeObjectURL = originalRevoke;
-  for (const channel of channels) { channel.port1.close(); channel.port2.close(); }
-  await window.happyDOM.close(); await rm(directory, { recursive: true });
+  URL.createObjectURL = originalCreate;
+  URL.revokeObjectURL = originalRevoke;
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(directory, { recursive: true });
 });
 
 const mount = async () => {
@@ -127,11 +222,14 @@ const mount = async () => {
 };
 
 test("a draft keeps a file whose upload was interrupted", async () => {
-  localStorage.setItem("kinbot.room.draft.room-1", JSON.stringify({
-    text: "Hola",
-    attachments: [],
-    uploading: [{ type: "image", id: "u1", name: "foto.png", mimeType: "image/png", sizeBytes: 4 }],
-  }));
+  localStorage.setItem(
+    "kinbot.room.draft.room-1",
+    JSON.stringify({
+      text: "Hola",
+      attachments: [],
+      uploading: [{ type: "image", id: "u1", name: "foto.png", mimeType: "image/png", sizeBytes: 4 }],
+    }),
+  );
   const draft = runtime.readRoomDraft("room-1");
   assert.equal(draft.text, "Hola");
   assert.equal(draft.uploading.length, 1);
@@ -157,7 +255,9 @@ test("a file can be sent on its own, and the room message carries its metadata",
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "/api/rooms/room-1/messages");
   assert.deepEqual(JSON.parse(requests[0].init.body), {
-    text: "", mentions: [], replyTo: null,
+    text: "",
+    mentions: [],
+    replyTo: null,
     attachments: [{ type: "image", id: "uploaded-photo.png", name: "photo.png", mimeType: "image/png", sizeBytes: 4 }],
   });
   await runtime.act(async () => requests[0].resolve(Response.json({ turn: { id: "t1" } })));
@@ -252,9 +352,9 @@ test("the draft keeps its text and its uploaded files across a remount", async (
   await runtime.act(async () => root.unmount());
   host.replaceChildren();
   root = runtime.createRoot(host);
-  await runtime.act(async () => root.render(runtime.createElement(
-    runtime.StrictMode, null, runtime.createElement(runtime.RoomComposer, props),
-  )));
+  await runtime.act(async () =>
+    root.render(runtime.createElement(runtime.StrictMode, null, runtime.createElement(runtime.RoomComposer, props))),
+  );
   assert.equal(textarea().value, "Pendiente");
   assert.equal(pending().length, 1, "the file survives without its blob preview");
   await click(pending()[0].querySelector('button[aria-label^="Remove"]'));
@@ -265,7 +365,9 @@ test("unmounting releases ready and uploading attachment previews", async () => 
   const revoked: string[] = [];
   let created = 0;
   URL.createObjectURL = () => `blob:unmount-${++created}`;
-  URL.revokeObjectURL = (url) => { revoked.push(url); };
+  URL.revokeObjectURL = (url) => {
+    revoked.push(url);
+  };
   await mount();
   await choose("ready.png");
   await finishUpload();

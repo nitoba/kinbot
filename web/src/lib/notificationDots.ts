@@ -42,12 +42,14 @@ function failureAt(thread: ThreadShell): string | null {
   return thread.latestRunCompletedAt ?? thread.latestRunStartedAt ?? thread.updatedAt;
 }
 
-const after = (stamp: string | null, visited: string | null | undefined) => !!stamp && (!visited || Date.parse(stamp) > Date.parse(visited));
+const after = (stamp: string | null, visited: string | null | undefined) =>
+  !!stamp && (!visited || Date.parse(stamp) > Date.parse(visited));
 
 /** The newest reply or failure, so a receipt retries on news but not when the user marks a chat unread. */
 export function threadNewsAt(thread: ThreadShell | undefined): string | null {
   if (!thread) return null;
-  const reply = unreadAt(thread), failure = failureAt(thread);
+  const reply = unreadAt(thread),
+    failure = failureAt(thread);
   if (!reply || !failure) return reply ?? failure;
   return Date.parse(failure) > Date.parse(reply) ? failure : reply;
 }
@@ -66,7 +68,10 @@ export type DotContext = {
 };
 
 /** The highest-priority dot a thread contributes, or null when it has nothing to say. */
-export function threadDot(thread: ThreadShell | undefined, { viewed = false, quiet = false }: DotContext = {}): NotificationDot | null {
+export function threadDot(
+  thread: ThreadShell | undefined,
+  { viewed = false, quiet = false }: DotContext = {},
+): NotificationDot | null {
   if (!thread || thread.archivedAt) return null;
   if (thread.pendingRuntimeRequest) return { state: "needs_you", seen: false };
   const working = isThreadWorking(thread);
@@ -97,7 +102,10 @@ export type ChatSurface = {
 };
 
 /** The thread id inside a store key; lib/t3's threadTarget, kept here so this module stays dependency-free. */
-const plainThreadId = (key: string) => { const match = /^environment:[^:]+:(.+)$/.exec(key); return match ? decodeURIComponent(match[1]) : key; };
+const plainThreadId = (key: string) => {
+  const match = /^environment:[^:]+:(.+)$/.exec(key);
+  return match ? decodeURIComponent(match[1]) : key;
+};
 
 export type ChatVisibility = { visible: boolean; narrow: boolean };
 
@@ -105,7 +113,12 @@ export type ChatVisibility = { visible: boolean; narrow: boolean };
  * Whether this Bot's chat (or one of its threads) is actually on screen. A hidden tab, a modal, a
  * narrow-screen Details drawer or another page all obscure it; a wide desktop Details panel does not.
  */
-export function chatOnScreen(surface: ChatSurface, bot: Pick<Bot, "slug" | "mainThreadId">, threadId: string, { visible, narrow }: ChatVisibility): boolean {
+export function chatOnScreen(
+  surface: ChatSurface,
+  bot: Pick<Bot, "slug" | "mainThreadId">,
+  threadId: string,
+  { visible, narrow }: ChatVisibility,
+): boolean {
   if (!visible || surface.dialog !== null || surface.page || surface.exchangeBotSlug) return false;
   if (surface.selected !== bot.slug && surface.selected !== `archived:${bot.mainThreadId}`) return false;
   if (narrow && surface.detailsOpen) return false;

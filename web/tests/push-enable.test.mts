@@ -3,35 +3,89 @@ import { afterEach, test } from "node:test";
 
 // enablePushNotifications in a page that has Notification but no Push API, like the Mac app's web view.
 const globals = globalThis as Record<string, unknown>;
-const saved = { window: globals.window, Notification: globals.Notification, navigator: globals.navigator, fetch: globals.fetch, localStorage: globals.localStorage };
-afterEach(() => { for (const [key, value] of Object.entries(saved)) Object.defineProperty(globals, key, { value, configurable: true, writable: true }); });
-const define = (key: string, value: unknown) => Object.defineProperty(globals, key, { value, configurable: true, writable: true });
+const saved = {
+  window: globals.window,
+  Notification: globals.Notification,
+  navigator: globals.navigator,
+  fetch: globals.fetch,
+  localStorage: globals.localStorage,
+};
+afterEach(() => {
+  for (const [key, value] of Object.entries(saved))
+    Object.defineProperty(globals, key, { value, configurable: true, writable: true });
+});
+const define = (key: string, value: unknown) =>
+  Object.defineProperty(globals, key, { value, configurable: true, writable: true });
 
 function memoryStorage() {
   const items = new Map<string, string>();
-  return { getItem: (key: string) => items.get(key) ?? null, setItem: (key: string, value: string) => void items.set(key, value), removeItem: (key: string) => void items.delete(key) };
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+    removeItem: (key: string) => void items.delete(key),
+  };
 }
 
 /** A browser with one push subscription; `log` records the order of gateway calls and unsubscribes. */
 function pushBrowser(gateway: (url: string) => Response, subscribing: Promise<void> = Promise.resolve()) {
   const log: string[] = [];
-  let subscription: { endpoint: string; options: object; unsubscribe(): Promise<boolean>; toJSON(): object } | null = null;
-  const make = () => ({ endpoint: "https://fcm.googleapis.com/wp/device", options: {}, async unsubscribe() { log.push("browser unsubscribe"); subscription = null; return true; }, toJSON() { return { endpoint: this.endpoint, keys: {} }; } });
+  let subscription: { endpoint: string; options: object; unsubscribe(): Promise<boolean>; toJSON(): object } | null =
+    null;
+  const make = () => ({
+    endpoint: "https://fcm.googleapis.com/wp/device",
+    options: {},
+    async unsubscribe() {
+      log.push("browser unsubscribe");
+      subscription = null;
+      return true;
+    },
+    toJSON() {
+      return { endpoint: this.endpoint, keys: {} };
+    },
+  });
   subscription = make();
-  const registration = { pushManager: { async getSubscription() { return subscription; }, async subscribe() { await subscribing; log.push("browser subscribe"); subscription = make(); return subscription; } } };
+  const registration = {
+    pushManager: {
+      async getSubscription() {
+        return subscription;
+      },
+      async subscribe() {
+        await subscribing;
+        log.push("browser subscribe");
+        subscription = make();
+        return subscription;
+      },
+    },
+  };
   define("window", { PushManager: class {} });
   define("Notification", fakeNotification("granted", "granted"));
   define("localStorage", memoryStorage());
-  define("navigator", { serviceWorker: { ready: Promise.resolve(registration), async getRegistration() { return registration; } } });
-  define("fetch", async (url: string) => { log.push(`gateway ${url}`); return gateway(url); });
-  return { log, get subscription() { return subscription; } };
+  define("navigator", {
+    serviceWorker: {
+      ready: Promise.resolve(registration),
+      async getRegistration() {
+        return registration;
+      },
+    },
+  });
+  define("fetch", async (url: string) => {
+    log.push(`gateway ${url}`);
+    return gateway(url);
+  });
+  return {
+    log,
+    get subscription() {
+      return subscription;
+    },
+  };
 }
 
 function fakeNotification(permission: NotificationPermission, answer: NotificationPermission) {
   return { permission, requestPermission: async () => answer };
 }
 
-const { disablePushNotifications, enablePushNotifications, ensurePushSubscription, pushDeviceStatus, pushTurnedOff } = await import("../src/lib/push.ts");
+const { disablePushNotifications, enablePushNotifications, ensurePushSubscription, pushDeviceStatus, pushTurnedOff } =
+  await import("../src/lib/push.ts");
 
 test("granted permission counts as enabled when the Push API is missing", async () => {
   globals.window = {};
@@ -73,7 +127,9 @@ test("pushDeviceStatus reflects current browser permission and subscription supp
 
 test("turning push off tells the gateway first, and a failed request keeps the subscription to retry", async () => {
   let fail = true;
-  const browser = pushBrowser((url) => url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : new Response("{}", { status: fail ? 502 : 200 }));
+  const browser = pushBrowser((url) =>
+    url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : new Response("{}", { status: fail ? 502 : 200 }),
+  );
   const failed = await disablePushNotifications();
   assert.equal(failed.ok, false);
   assert.deepEqual(browser.log, ["gateway /api/push/unsubscribe"], "the browser keeps its subscription");
@@ -86,7 +142,9 @@ test("turning push off tells the gateway first, and a failed request keeps the s
 });
 
 test("push stays off across a reload until Settings turns it on again", async () => {
-  const browser = pushBrowser((url) => url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : Response.json({ ok: true }));
+  const browser = pushBrowser((url) =>
+    url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : Response.json({ ok: true }),
+  );
   assert.equal((await disablePushNotifications()).ok, true);
   browser.log.length = 0;
   // What main.tsx runs on every load while the browser's permission is still granted.
@@ -101,7 +159,12 @@ test("push stays off across a reload until Settings turns it on again", async ()
 
 test("a subscription already in flight when push is turned off never reaches the gateway", async () => {
   let release!: () => void;
-  const browser = pushBrowser((url) => url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : Response.json({ ok: true }), new Promise<void>((resolve) => { release = resolve; }));
+  const browser = pushBrowser(
+    (url) => (url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : Response.json({ ok: true })),
+    new Promise<void>((resolve) => {
+      release = resolve;
+    }),
+  );
   await browser.subscription!.unsubscribe();
   browser.log.length = 0;
   const refresh = ensurePushSubscription();
@@ -114,14 +177,28 @@ test("a subscription already in flight when push is turned off never reaches the
 });
 
 test("a subscription the browser rotates while push is turned off is removed too", async () => {
-  const browser = pushBrowser((url) => url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : Response.json({ ok: true }));
+  const browser = pushBrowser((url) =>
+    url === "/api/push/key" ? Response.json({ publicKey: "AQAB" }) : Response.json({ ok: true }),
+  );
   const registration = await (globalThis as any).navigator.serviceWorker.getRegistration();
   const first = await registration.pushManager.getSubscription();
   // Off reads endpoint A; by its next look the browser has rotated to B (and the worker renewed it).
-  let rotated: { endpoint: string; unsubscribe(): Promise<boolean> } | null = { endpoint: "https://fcm.googleapis.com/wp/rotated", async unsubscribe() { browser.log.push("browser unsubscribe rotated"); rotated = null; return true; } };
+  let rotated: { endpoint: string; unsubscribe(): Promise<boolean> } | null = {
+    endpoint: "https://fcm.googleapis.com/wp/rotated",
+    async unsubscribe() {
+      browser.log.push("browser unsubscribe rotated");
+      rotated = null;
+      return true;
+    },
+  };
   let reads = 0;
   registration.pushManager.getSubscription = async () => (reads++ === 0 ? first : rotated);
   browser.log.length = 0;
   assert.equal((await disablePushNotifications()).ok, true);
-  assert.deepEqual(browser.log, ["gateway /api/push/unsubscribe", "browser unsubscribe", "gateway /api/push/unsubscribe", "browser unsubscribe rotated"]);
+  assert.deepEqual(browser.log, [
+    "gateway /api/push/unsubscribe",
+    "browser unsubscribe",
+    "gateway /api/push/unsubscribe",
+    "browser unsubscribe rotated",
+  ]);
 });

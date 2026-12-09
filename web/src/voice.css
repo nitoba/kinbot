@@ -1,0 +1,355 @@
+/* (#75) Voice, from the boards "23 · Voice" (Listen under a reply, the dictation bar, the notices) and the motion
+ * storyboard's row 23. Listen is one pill that widens into the player and folds back; the wave bars move with the voice;
+ * Stop settles the wave to flat first. 140-240 ms, ease-out in, ease-in out. Reduced motion keeps every change and
+ * makes it a fade: no widening, no moving bars, no breathing dot. */
+
+/* ---- Listen ---- */
+.kin-listen {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding-inline: 10px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--text-subtle);
+  background: var(--fill-1);
+  transition-property: background-color, color, padding;
+  transition-duration: var(--motion-in);
+  transition-timing-function: var(--ease-kin);
+}
+.kin-listen:where(:hover) {
+  color: var(--fg);
+}
+.kin-listen[data-phase="playing"] {
+  padding-inline: 4px 12px;
+  color: var(--bot-text);
+  background: var(--bot-bg);
+}
+.kin-listen[data-phase="loading"] {
+  color: var(--text-subtle);
+}
+.kin-listen[data-phase="failed"] {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+.kin-listen-stop {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: var(--bot-text);
+  background: color-mix(in srgb, var(--bot) 22%, transparent);
+}
+.kin-listen-time {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.kin-listen-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 16px;
+}
+.kin-listen-wave > span {
+  display: block;
+  width: 2px;
+  height: 14px;
+  border-radius: 2px;
+  background: currentColor;
+  transform-origin: center;
+  scale: 1 0.25;
+  transition: scale 180ms ease-in;
+}
+.kin-listen[data-phase="playing"] .kin-listen-wave > span {
+  animation: kin-listen-wave 900ms ease-in-out infinite;
+}
+.kin-listen[data-settling] .kin-listen-wave > span {
+  animation: none;
+  scale: 1 0.12;
+}
+@keyframes kin-listen-wave {
+  0%,
+  100% {
+    scale: 1 0.25;
+  }
+  50% {
+    scale: 1 1;
+  }
+}
+@keyframes kin-listen-in {
+  from {
+    opacity: 0;
+    translate: -4px 0;
+  }
+}
+.kin-listen > * {
+  animation: kin-listen-in var(--motion-in) var(--ease-kin);
+}
+.kin-listen-spin {
+  animation: kin-listen-spin 800ms linear infinite !important;
+}
+@keyframes kin-listen-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+/* A failed pill shakes once, as the storyboard's "a problem" does. */
+.kin-listen[data-phase="failed"] {
+  animation: kin-listen-shake 180ms ease-out;
+}
+@keyframes kin-listen-shake {
+  25% {
+    translate: -2px 0;
+  }
+  75% {
+    translate: 2px 0;
+  }
+}
+
+.kin-listen-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  max-width: 460px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--text-subtle);
+  background: var(--fill-1);
+  animation: kin-listen-in var(--motion-in) var(--ease-kin);
+}
+.kin-listen-note > span {
+  min-width: 0;
+  flex: 1;
+}
+
+/* A phone: the pill is a 44 px target; its drawing stays the same size. */
+@media (max-width: 767px) {
+  .kin-listen {
+    min-height: 44px;
+    height: 44px;
+    padding-inline: 14px 16px;
+    margin-block: -8px;
+  }
+  .kin-listen[data-phase="playing"] {
+    padding-inline: 10px 16px;
+  }
+  .kin-listen-note button {
+    min-height: 44px;
+  }
+}
+
+/* ---- the "reading aloud" bar above the composer ---- */
+.kin-reading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto 8px;
+  max-width: 760px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--fill-1);
+  animation: kin-listen-in var(--motion-in) var(--ease-kin);
+}
+/* What goes away fades out (the arrival reversed); reduced motion makes the same leave a plain fade. */
+.kin-reading[data-leaving],
+.kin-dictation[data-leaving],
+.kin-notice[data-leaving] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-in;
+}
+
+/* ---- dictation: the live text, the clock, the notices ---- */
+.kin-dictation {
+  margin: 0 auto 8px;
+  max-width: 760px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid color-mix(in srgb, var(--success-text) 70%, transparent);
+  background: var(--fill-1);
+  animation: kin-listen-in var(--motion-in) var(--ease-kin);
+}
+.kin-dictation-text {
+  min-height: 26px;
+  font-size: 14px;
+  line-height: 26px;
+  overflow-wrap: anywhere;
+}
+.kin-dictation-hint {
+  color: var(--text-subtle);
+}
+.kin-term {
+  display: inline-block;
+  padding: 0 6px;
+  margin-inline: 1px;
+  border-radius: 6px;
+  line-height: 22px;
+  color: var(--success-text);
+  background: color-mix(in srgb, var(--success-text) 14%, transparent);
+  animation: kin-term-in var(--motion-fast) var(--ease-kin);
+}
+@keyframes kin-term-in {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+.kin-dictation-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.kin-dictation-bar > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.kin-rec-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--danger);
+  animation: kin-rec 1400ms ease-in-out infinite;
+}
+@keyframes kin-rec {
+  50% {
+    opacity: 0.35;
+    scale: 0.8;
+  }
+}
+.kin-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 auto 8px;
+  max-width: 760px;
+  padding: 8px 8px 8px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 18px;
+  animation: kin-listen-in var(--motion-in) var(--ease-kin);
+}
+.kin-notice[data-kind="no-mic"] {
+  color: var(--warn-text);
+  background: var(--warn-bg);
+}
+.kin-notice[data-kind="error"] {
+  color: var(--danger-text);
+  background: var(--danger-bg);
+}
+.kin-notice[data-kind="fallback"] {
+  color: var(--text-subtle);
+  background: var(--fill-1);
+}
+.kin-notice > .kin-notice-text {
+  flex: 1;
+  min-width: 0;
+  padding-block: 5px;
+}
+@media (max-width: 767px) {
+  .kin-notice button,
+  .kin-dictation-bar button {
+    min-height: 44px;
+  }
+}
+
+/* ---- Settings › Voice ---- */
+.kin-voice-try {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 44px;
+  margin: 0 16px 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  background: var(--fill-1);
+}
+.kin-radio-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+}
+.kin-radio-dot {
+  position: relative;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  border-radius: 999px;
+  border: 2px solid var(--border-strong, var(--text-subtle));
+  transition: border-color var(--motion-fast) ease-out;
+}
+.kin-radio-dot::after {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  border-radius: 999px;
+  background: var(--bot-text);
+  scale: 0;
+  transition: scale var(--motion-fast) var(--ease-kin);
+}
+.kin-radio-row[aria-checked="true"] .kin-radio-dot {
+  border-color: var(--bot-text);
+}
+.kin-radio-row[aria-checked="true"] .kin-radio-dot::after {
+  scale: 1;
+}
+/* Test & save turns into a check, then back to the label. */
+.kin-saved-check {
+  animation: kin-term-in 300ms var(--ease-kin);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kin-listen,
+  .kin-listen > *,
+  .kin-listen-note,
+  .kin-reading,
+  .kin-dictation,
+  .kin-notice,
+  .kin-term,
+  .kin-saved-check {
+    animation: kin-voice-fade 140ms linear;
+    transition-duration: 0s;
+  }
+  .kin-reading[data-leaving],
+  .kin-dictation[data-leaving],
+  .kin-notice[data-leaving] {
+    transition: opacity 140ms linear;
+  }
+  .kin-listen[data-phase="failed"] {
+    animation: kin-voice-fade 140ms linear;
+  }
+  .kin-listen[data-phase="playing"] .kin-listen-wave > span,
+  .kin-listen[data-settling] .kin-listen-wave > span {
+    animation: none;
+    scale: 1 0.6;
+    transition: none;
+  }
+  .kin-listen-spin,
+  .kin-rec-dot {
+    animation: none !important;
+  }
+}
+@keyframes kin-voice-fade {
+  from {
+    opacity: 0;
+  }
+}

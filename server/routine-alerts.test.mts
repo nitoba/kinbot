@@ -3,21 +3,43 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { createRoutineAlertRoutes, createRoutinePrefs, defaultAlerts, effectiveAlerts, routineOwner, routinePlace, routineTag } from "./routine-alerts.mts";
+import {
+  createRoutineAlertRoutes,
+  createRoutinePrefs,
+  defaultAlerts,
+  effectiveAlerts,
+  routineOwner,
+  routinePlace,
+  routineTag,
+} from "./routine-alerts.mts";
 
 const bots = [
   { slug: "alpha", projectId: "shared", mainThreadId: "thread-alpha" },
   { slug: "beta", projectId: "shared", mainThreadId: "thread-beta" },
   { slug: "solo", projectId: "own-project", mainThreadId: "thread-solo" },
-  { slug: "adopted", projectId: "user-repo", mainThreadId: "adopted-main", adopted: true, memoryTidyRoutineId: "tidy-task" },
+  {
+    slug: "adopted",
+    projectId: "user-repo",
+    mainThreadId: "adopted-main",
+    adopted: true,
+    memoryTidyRoutineId: "tidy-task",
+  },
 ];
 
 test("defaults: the chat notifies, its own thread stays silent, and a failure speaks everywhere", () => {
   assert.deepEqual(defaultAlerts("chat"), { finished: true, failed: true, waiting: true });
   assert.deepEqual(defaultAlerts("own"), { finished: false, failed: true, waiting: false });
   assert.deepEqual(defaultAlerts("new"), { finished: false, failed: true, waiting: false });
-  assert.deepEqual(effectiveAlerts({ alerts: { failed: false } }, "own"), { finished: false, failed: false, waiting: false });
-  assert.deepEqual(effectiveAlerts({ alerts: { finished: false } }, "chat"), { finished: false, failed: true, waiting: true });
+  assert.deepEqual(effectiveAlerts({ alerts: { failed: false } }, "own"), {
+    finished: false,
+    failed: false,
+    waiting: false,
+  });
+  assert.deepEqual(effectiveAlerts({ alerts: { finished: false } }, "chat"), {
+    finished: false,
+    failed: true,
+    waiting: true,
+  });
   assert.deepEqual(effectiveAlerts(null, "own"), { finished: false, failed: true, waiting: false });
   assert.equal(routineTag("task-1"), "routine:task-1");
 });
@@ -68,7 +90,7 @@ test("the store merges one field at a time, persists, and survives a corrupt fil
   assert.equal(saved.version, 1);
   assert.equal(saved.tasks["task-1"].alerts.failed, true);
   // A partial snapshot never deletes another routine's record; a reopen reads what is there.
-  assert.deepEqual(Object.keys((await createRoutinePrefs({ file }).all())), ["task-1"]);
+  assert.deepEqual(Object.keys(await createRoutinePrefs({ file }).all()), ["task-1"]);
   await writeFile(file, "{not json");
   const broken = createRoutinePrefs({ file, log: (line) => logs.push(line) });
   await assert.rejects(() => broken.all(), /unavailable/);
@@ -87,33 +109,64 @@ test("the route reads every record and refuses a missing Bot or a bad field", as
     botExists: async (slug) => slug === "alpha",
     readBody: async () => ({ bot: "alpha", alerts: { finished: true } }),
   });
-  const request = (method: string, path: string) => ({
-    method,
-    url: path,
-    on: () => {},
-  }) as unknown as import("node:http").IncomingMessage;
+  const request = (method: string, path: string) =>
+    ({
+      method,
+      url: path,
+      on: () => {},
+    }) as unknown as import("node:http").IncomingMessage;
   const response = () => {
     const result = { status: 0, body: "", headers: {} as Record<string, string> };
     return Object.assign(result, {
-      setHeader: (name: string, value: string) => { result.headers[name] = value; },
-      writeHead: (status: number) => { result.status = status; return result; },
-      end: (body: string) => { result.body = body; },
+      setHeader: (name: string, value: string) => {
+        result.headers[name] = value;
+      },
+      writeHead: (status: number) => {
+        result.status = status;
+        return result;
+      },
+      end: (body: string) => {
+        result.body = body;
+      },
     }) as unknown as import("node:http").ServerResponse & { status: number; body: string };
   };
   const res = response();
-  assert.equal(await routes.handle(request("PUT", "/api/routine-alerts/task-1"), res, new URL("/api/routine-alerts/task-1", "http://x")), true);
+  assert.equal(
+    await routes.handle(
+      request("PUT", "/api/routine-alerts/task-1"),
+      res,
+      new URL("/api/routine-alerts/task-1", "http://x"),
+    ),
+    true,
+  );
   assert.equal(res.status, 200);
   assert.deepEqual(JSON.parse(res.body), { task: { bot: "alpha", alerts: { finished: true } } });
   const list = response();
   await routes.handle(request("GET", "/api/routine-alerts"), list, new URL("/api/routine-alerts", "http://x"));
   assert.deepEqual(JSON.parse(list.body), { tasks: { "task-1": { bot: "alpha", alerts: { finished: true } } } });
-  const missing = createRoutineAlertRoutes({ store, botExists: async () => false, readBody: async () => ({ bot: "ghost" }) });
+  const missing = createRoutineAlertRoutes({
+    store,
+    botExists: async () => false,
+    readBody: async () => ({ bot: "ghost" }),
+  });
   const denied = response();
-  await missing.handle(request("PUT", "/api/routine-alerts/task-2"), denied, new URL("/api/routine-alerts/task-2", "http://x"));
+  await missing.handle(
+    request("PUT", "/api/routine-alerts/task-2"),
+    denied,
+    new URL("/api/routine-alerts/task-2", "http://x"),
+  );
   assert.equal(denied.status, 400);
-  const invalid = createRoutineAlertRoutes({ store, botExists: async () => true, readBody: async () => ({ alerts: { loud: true } }) });
+  const invalid = createRoutineAlertRoutes({
+    store,
+    botExists: async () => true,
+    readBody: async () => ({ alerts: { loud: true } }),
+  });
   const bad = response();
-  await invalid.handle(request("PUT", "/api/routine-alerts/task-3"), bad, new URL("/api/routine-alerts/task-3", "http://x"));
+  await invalid.handle(
+    request("PUT", "/api/routine-alerts/task-3"),
+    bad,
+    new URL("/api/routine-alerts/task-3", "http://x"),
+  );
   assert.equal(bad.status, 400);
   const wrongMethod = response();
   await routes.handle(request("POST", "/api/routine-alerts"), wrongMethod, new URL("/api/routine-alerts", "http://x"));
@@ -124,13 +177,30 @@ test("the route reports an unreadable store and leaves the file untouched", asyn
   const dir = await mkdtemp(path.join(tmpdir(), "routine-alerts-broken-"));
   const file = path.join(dir, "routine-alerts.json");
   await writeFile(file, "{broken");
-  const routes = createRoutineAlertRoutes({ store: createRoutinePrefs({ file, log: () => {} }), botExists: async () => true, readBody: async () => ({}) });
+  const routes = createRoutineAlertRoutes({
+    store: createRoutinePrefs({ file, log: () => {} }),
+    botExists: async () => true,
+    readBody: async () => ({}),
+  });
   const response = () => {
     const result = { status: 0, body: "" };
-    return Object.assign(result, { setHeader() {}, writeHead: (status: number) => { result.status = status; return result; }, end: (body: string) => { result.body = body; } }) as unknown as import("node:http").ServerResponse & { status: number; body: string };
+    return Object.assign(result, {
+      setHeader() {},
+      writeHead: (status: number) => {
+        result.status = status;
+        return result;
+      },
+      end: (body: string) => {
+        result.body = body;
+      },
+    }) as unknown as import("node:http").ServerResponse & { status: number; body: string };
   };
   const res = response();
-  await routes.handle({ method: "GET" } as import("node:http").IncomingMessage, res, new URL("/api/routine-alerts", "http://x"));
+  await routes.handle(
+    { method: "GET" } as import("node:http").IncomingMessage,
+    res,
+    new URL("/api/routine-alerts", "http://x"),
+  );
   assert.equal(res.status, 500);
   assert.equal(JSON.parse(res.body).error, "Routine preferences are unavailable");
   assert.equal(await readFile(file, "utf8"), "{broken");

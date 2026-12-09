@@ -17,7 +17,23 @@ const AAD = Buffer.from(`${FORMAT}:v${VERSION}`);
 
 // botCanRead: an API token or key the Bots may read (vault_secret_file). Other passwords are only ever typed into pages.
 export const LOGIN_FIELDS = ["title", "website", "websites", "username", "password", "hints", "botCanRead"];
-export const CONTACT_FIELDS = ["title", "label", "name", "email", "emails", "phone", "phones", "street", "apt", "city", "state", "zip", "country", "kind", "hints"];
+export const CONTACT_FIELDS = [
+  "title",
+  "label",
+  "name",
+  "email",
+  "emails",
+  "phone",
+  "phones",
+  "street",
+  "apt",
+  "city",
+  "state",
+  "zip",
+  "country",
+  "kind",
+  "hints",
+];
 const CONTACT_KINDS = ["home", "work", "other"];
 const MAX_FIELD = 4000;
 const MAX_ITEMS = 10000;
@@ -55,11 +71,24 @@ export interface VaultItem {
 }
 /** Item fields as the app, Bots or an import send them (a JSON body); normalize() checks every field it keeps. */
 export type VaultInput = Record<string, any>;
-export interface VaultEnvelope { format: string; version: number; cipher: string; iv: string; tag: string; data: string }
-interface VaultPayload { items?: unknown; updatedAt?: string }
+export interface VaultEnvelope {
+  format: string;
+  version: number;
+  cipher: string;
+  iv: string;
+  tag: string;
+  data: string;
+}
+interface VaultPayload {
+  items?: unknown;
+  updatedAt?: string;
+}
 type RepeatedField = "website" | "email" | "phone";
 /** An item as the app list and Bots see it; logins also carry where they fill and whether a password is saved. */
-export interface RedactedItem extends VaultItem { domain?: string; hasPassword?: boolean }
+export interface RedactedItem extends VaultItem {
+  domain?: string;
+  hasPassword?: boolean;
+}
 
 function httpError(status: number, message: string) {
   return Object.assign(new Error(message), { status });
@@ -74,7 +103,8 @@ export async function loadOrCreateKey(keyFile: string, { create = true }: { crea
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   }
-  if (!create) throw httpError(500, "The vault key file is missing, so the vault can't be opened. Restore it (VAULT_KEY_FILE).");
+  if (!create)
+    throw httpError(500, "The vault key file is missing, so the vault can't be opened. Restore it (VAULT_KEY_FILE).");
   await fs.mkdir(path.dirname(keyFile), { recursive: true, mode: 0o700 });
   const key = randomBytes(32);
   try {
@@ -93,12 +123,20 @@ export function encrypt(key: Buffer, payload: unknown): VaultEnvelope {
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(AAD);
   const data = Buffer.concat([cipher.update(Buffer.from(JSON.stringify(payload), "utf8")), cipher.final()]);
-  return { format: FORMAT, version: VERSION, cipher: "aes-256-gcm", iv: iv.toString("base64"), tag: cipher.getAuthTag().toString("base64"), data: data.toString("base64") };
+  return {
+    format: FORMAT,
+    version: VERSION,
+    cipher: "aes-256-gcm",
+    iv: iv.toString("base64"),
+    tag: cipher.getAuthTag().toString("base64"),
+    data: data.toString("base64"),
+  };
 }
 
 export function decrypt(key: Buffer, envelope: VaultEnvelope | null | undefined): VaultPayload {
   if (envelope?.format !== FORMAT) throw httpError(500, "This file is not a Bot vault.");
-  if (envelope.version !== VERSION || envelope.cipher !== "aes-256-gcm") throw httpError(500, `Unsupported vault version ${envelope.version}.`);
+  if (envelope.version !== VERSION || envelope.cipher !== "aes-256-gcm")
+    throw httpError(500, `Unsupported vault version ${envelope.version}.`);
   try {
     const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(envelope.iv, "base64"));
     decipher.setAAD(AAD);
@@ -107,14 +145,17 @@ export function decrypt(key: Buffer, envelope: VaultEnvelope | null | undefined)
     return JSON.parse(plain.toString("utf8"));
   } catch {
     // Don't echo anything from the plaintext or the key.
-    throw httpError(500, "Couldn't decrypt the vault. The key file doesn't match the vault file, or the file is damaged.");
+    throw httpError(
+      500,
+      "Couldn't decrypt the vault. The key file doesn't match the vault file, or the file is damaged.",
+    );
   }
 }
 
 export async function writeAtomic(file: string, text: string) {
   await fs.mkdir(path.dirname(file), { recursive: true, mode: 0o700 });
   const tmp = `${file}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
-  const fh = await fs.open(tmp, "wx", 0o600); // fork: a new file, never one (or a link) already there
+  const fh = await fs.open(tmp, "wx", 0o600); // a new file, never one (or a link) already there
   try {
     await fh.writeFile(text);
     await fh.sync();
@@ -143,7 +184,10 @@ export function parseSite(input: unknown): URL | null {
 export function siteDomain(website: unknown): string {
   const u = parseSite(website);
   if (!u) return "";
-  return u.hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  return u.hostname
+    .toLowerCase()
+    .replace(/\.$/, "")
+    .replace(/^www\./, "");
 }
 
 /**
@@ -182,7 +226,7 @@ function normalizeWebsite(w: unknown): string {
 }
 
 // Ordered values: first is primary. Scalar mirrors preserve existing records and callers.
-const REPEATED = { website: 'websites', email: 'emails', phone: 'phones' } as const;
+const REPEATED = { website: "websites", email: "emails", phone: "phones" } as const;
 export function repeatedValues(item: VaultItem, field: RepeatedField): string[] {
   const values = item[REPEATED[field]];
   return Array.isArray(values) ? values : item[field] ? [item[field]] : [];
@@ -192,7 +236,11 @@ function normalizeRepeated(input: VaultInput, out: VaultItem, field: RepeatedFie
   if (!(plural in input) && !(field in input)) return;
   let values: unknown[];
   if (plural in input) {
-    if (!Array.isArray(input[plural]) || input[plural].length > 20 || input[plural].some(value => typeof value !== 'string' || value.length > MAX_FIELD)) {
+    if (
+      !Array.isArray(input[plural]) ||
+      input[plural].length > 20 ||
+      input[plural].some((value) => typeof value !== "string" || value.length > MAX_FIELD)
+    ) {
       throw httpError(400, `${plural} must contain at most 20 text values.`);
     }
     values = input[plural];
@@ -200,8 +248,12 @@ function normalizeRepeated(input: VaultInput, out: VaultItem, field: RepeatedFie
     // Older clients update the primary without silently discarding secondary values.
     values = [input[field], ...repeatedValues(out, field).slice(1)];
   }
-  out[plural] = [...new Set(values.map(value => field === 'website' ? normalizeWebsite(value) : clean(value).trim()).filter(Boolean))];
-  out[field] = out[plural][0] ?? '';
+  out[plural] = [
+    ...new Set(
+      values.map((value) => (field === "website" ? normalizeWebsite(value) : clean(value).trim())).filter(Boolean),
+    ),
+  ];
+  out[field] = out[plural][0] ?? "";
 }
 
 function normalize(input: VaultInput, existing: VaultItem | null = null): VaultItem {
@@ -216,7 +268,8 @@ function normalize(input: VaultInput, existing: VaultItem | null = null): VaultI
     else if (f === "kind") out.kind = CONTACT_KINDS.includes(input.kind) ? input.kind : "other";
     else out[f] = clean(input[f]).trim();
   }
-  for (const field of type === "login" ? ["website"] as const : ["email", "phone"] as const) normalizeRepeated(input, out, field);
+  for (const field of type === "login" ? (["website"] as const) : (["email", "phone"] as const))
+    normalizeRepeated(input, out, field);
   if (type === "login") {
     if (!out.website && !out.title) throw httpError(400, "A login needs a website or a title.");
     if (!out.title) out.title = siteDomain(out.website) || out.website;
@@ -244,7 +297,20 @@ export function toCsv(rows: unknown[][]) {
   return rows.map((r) => r.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 export const LOGIN_CSV_HEADER = ["name", "url", "username", "password", "note"];
-export const CONTACT_CSV_HEADER = ["label", "name", "email", "phone", "street", "apt", "city", "state", "zip", "country", "kind", "note"];
+export const CONTACT_CSV_HEADER = [
+  "label",
+  "name",
+  "email",
+  "phone",
+  "street",
+  "apt",
+  "city",
+  "state",
+  "zip",
+  "country",
+  "kind",
+  "note",
+];
 
 // ---------- the store ----------
 /** What a mutation hands back: the next item list and the caller's result. */
@@ -302,7 +368,11 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
   }
 
   /** readers wait for a change in progress, so a key replaced under them is never half seen. */
-  const settled = () => queue.then(() => {}, () => {});
+  const settled = () =>
+    queue.then(
+      () => {},
+      () => {},
+    );
 
   async function find(id: string) {
     await settled();
@@ -317,10 +387,12 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       await settled();
       return (await load()).map(redact);
     },
-    /** fork (#67): every saved password, for the gateway's mask only (`fork-secret-mask.mts`): they never go to a page or a bot from here. */
+    /** (#67) Every saved password, for the gateway's mask only (`secret-mask.mts`): they never go to a page or a bot from here. */
     async secretValues(): Promise<string[]> {
       await settled();
-      return (await load()).flatMap((item) => (typeof item.password === "string" && item.password ? [item.password] : []));
+      return (await load()).flatMap((item) =>
+        typeof item.password === "string" && item.password ? [item.password] : [],
+      );
     },
     /** The full item; the password only with reveal. */
     async get(id: string, { reveal = false }: { reveal?: boolean } = {}): Promise<VaultItem | null> {
@@ -358,11 +430,18 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       return mutate((all) => {
         const item = normalize({ ...(input ?? {}), type: "login" });
         const domain = siteDomain(item.website);
-        const i = all.findIndex((x) => x.type === "login" && domain && repeatedValues(x, "website").some(site => siteDomain(site) === domain) && (x.username ?? "") === (item.username ?? ""));
+        const i = all.findIndex(
+          (x) =>
+            x.type === "login" &&
+            domain &&
+            repeatedValues(x, "website").some((site) => siteDomain(site) === domain) &&
+            (x.username ?? "") === (item.username ?? ""),
+        );
         if (i === -1) return { next: [...all, item], result: { item: redact(item), updated: false } };
         const patch: VaultInput = { ...input, ...("title" in (input ?? {}) ? {} : { title: all[i].title }) };
         // A password refresh through any already-saved site keeps the site's order.
-        if (!("websites" in patch) && repeatedValues(all[i], "website").some(site => siteDomain(site) === domain)) delete patch.website;
+        if (!("websites" in patch) && repeatedValues(all[i], "website").some((site) => siteDomain(site) === domain))
+          delete patch.website;
         all[i] = normalize(patch, all[i]);
         return { next: all, result: { item: redact(all[i]), updated: true } };
       });
@@ -374,7 +453,9 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     importItems(list: unknown) {
       if (!Array.isArray(list)) throw httpError(400, "items must be a list");
       return mutate((all) => {
-        let added = 0, updated = 0, skipped = 0;
+        let added = 0,
+          updated = 0,
+          skipped = 0;
         for (const raw of list.slice(0, MAX_ITEMS)) {
           let item: VaultItem;
           try {
@@ -385,18 +466,50 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
           }
           if (item.type === "login") {
             const domain = siteDomain(item.website);
-            const same = all.findIndex((x) => x.type === "login" && (domain ? repeatedValues(x, "website").some(site => siteDomain(site) === domain) : !siteDomain(x.website)) && (x.username ?? "") === (item.username ?? "") && (domain || x.title === item.title));
+            const same = all.findIndex(
+              (x) =>
+                x.type === "login" &&
+                (domain
+                  ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain)
+                  : !siteDomain(x.website)) &&
+                (x.username ?? "") === (item.username ?? "") &&
+                (domain || x.title === item.title),
+            );
             if (same !== -1) {
               const prev = all[same];
-              if ((prev.password ?? "") === (item.password ?? "") && (!item.hints || prev.hints === item.hints) && (!("websites" in raw) || JSON.stringify(repeatedValues(prev, "website")) === JSON.stringify(item.websites))) skipped++;
+              if (
+                (prev.password ?? "") === (item.password ?? "") &&
+                (!item.hints || prev.hints === item.hints) &&
+                (!("websites" in raw) ||
+                  JSON.stringify(repeatedValues(prev, "website")) === JSON.stringify(item.websites))
+              )
+                skipped++;
               else {
-                all[same] = normalize({ password: item.password || prev.password, hints: item.hints || prev.hints, ...("websites" in raw ? { websites: raw.websites } : {}) }, prev);
+                all[same] = normalize(
+                  {
+                    password: item.password || prev.password,
+                    hints: item.hints || prev.hints,
+                    ...("websites" in raw ? { websites: raw.websites } : {}),
+                  },
+                  prev,
+                );
                 updated++;
               }
               continue;
             }
           } else {
-            const same = all.some((x) => x.type === "contact" && CONTACT_FIELDS.every((f) => f === "title" || (f === "emails" || f === "phones" ? JSON.stringify(repeatedValues(x, f === "emails" ? "email" : "phone")) === JSON.stringify(repeatedValues(item, f === "emails" ? "email" : "phone")) : JSON.stringify(x[f] ?? "") === JSON.stringify(item[f] ?? ""))));
+            const same = all.some(
+              (x) =>
+                x.type === "contact" &&
+                CONTACT_FIELDS.every(
+                  (f) =>
+                    f === "title" ||
+                    (f === "emails" || f === "phones"
+                      ? JSON.stringify(repeatedValues(x, f === "emails" ? "email" : "phone")) ===
+                        JSON.stringify(repeatedValues(item, f === "emails" ? "email" : "phone"))
+                      : JSON.stringify(x[f] ?? "") === JSON.stringify(item[f] ?? "")),
+                ),
+            );
             if (same) {
               skipped++;
               continue;
@@ -413,13 +526,44 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       await settled();
       const all = await load();
       if (type === "contact") {
-        const contacts = all.filter(i => i.type === "contact");
-        const repeated = contacts.some(item => repeatedValues(item, "email").length > 1 || repeatedValues(item, "phone").length > 1);
-        return toCsv([[...CONTACT_CSV_HEADER, ...(repeated ? ["emails", "phones"] : [])], ...contacts.map(c => [c.label || c.title, c.name, c.email, c.phone, c.street, c.apt, c.city, c.state, c.zip, c.country, c.kind, c.hints, ...(repeated ? [JSON.stringify(repeatedValues(c, "email")), JSON.stringify(repeatedValues(c, "phone"))] : [])])]);
+        const contacts = all.filter((i) => i.type === "contact");
+        const repeated = contacts.some(
+          (item) => repeatedValues(item, "email").length > 1 || repeatedValues(item, "phone").length > 1,
+        );
+        return toCsv([
+          [...CONTACT_CSV_HEADER, ...(repeated ? ["emails", "phones"] : [])],
+          ...contacts.map((c) => [
+            c.label || c.title,
+            c.name,
+            c.email,
+            c.phone,
+            c.street,
+            c.apt,
+            c.city,
+            c.state,
+            c.zip,
+            c.country,
+            c.kind,
+            c.hints,
+            ...(repeated
+              ? [JSON.stringify(repeatedValues(c, "email")), JSON.stringify(repeatedValues(c, "phone"))]
+              : []),
+          ]),
+        ]);
       }
-      const logins = all.filter(i => i.type === "login");
-      const repeated = logins.some(item => repeatedValues(item, "website").length > 1);
-      return toCsv([[...LOGIN_CSV_HEADER, ...(repeated ? ["websites"] : [])], ...logins.map(l => [l.title, l.website, l.username, l.password, l.hints, ...(repeated ? [JSON.stringify(repeatedValues(l, "website"))] : [])])]);
+      const logins = all.filter((i) => i.type === "login");
+      const repeated = logins.some((item) => repeatedValues(item, "website").length > 1);
+      return toCsv([
+        [...LOGIN_CSV_HEADER, ...(repeated ? ["websites"] : [])],
+        ...logins.map((l) => [
+          l.title,
+          l.website,
+          l.username,
+          l.password,
+          l.hints,
+          ...(repeated ? [JSON.stringify(repeatedValues(l, "website"))] : []),
+        ]),
+      ]);
     },
     /**
      * runs `work` with no other vault read or write in between (the key and file change under it), then
@@ -439,7 +583,10 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
     },
     /** Drop cached vault items & key so a synced vault.enc / .vault-key takes effect without restart. */
     reload() {
-      const run = queue.then(async () => { items = null; key = null; });
+      const run = queue.then(async () => {
+        items = null;
+        key = null;
+      });
       queue = run.catch(() => {});
       return run;
     },

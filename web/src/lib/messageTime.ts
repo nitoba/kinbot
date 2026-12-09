@@ -34,7 +34,11 @@ export function useLocalCalendar() {
       const now = new Date();
       const settings = refreshLocalFormats();
       const day = now.toDateString();
-      setCalendar((current) => current.timeZone === settings.timeZone && current.locale === settings.locale && current.day === day ? current : { ...settings, day });
+      setCalendar((current) =>
+        current.timeZone === settings.timeZone && current.locale === settings.locale && current.day === day
+          ? current
+          : { ...settings, day },
+      );
       const midnight = new Date(now);
       midnight.setHours(24, 0, 0, 0);
       window.clearTimeout(timer);
@@ -51,6 +55,9 @@ export function useLocalCalendar() {
   }, []);
   return calendar.timeZone;
 }
+
+/** Changes when what a shown date or time reads as does: the day, the time zone or the locale. */
+export const localCalendarKey = () => `${timeZone} ${locale} ${new Date().toDateString()}`;
 
 /** The time of day in the browser's time zone and locale. */
 export const clockTime = (date: Date) => local.clock.format(date);

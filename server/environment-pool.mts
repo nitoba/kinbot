@@ -50,10 +50,14 @@ export function createEnvironmentPool({
     const key = await keyOf(environmentId);
     if (key === LOCAL_KEY) return localDescriptor();
     const existing = slots.get(key);
-    if (existing?.descriptorCache && Date.now() - existing.descriptorCache.at < maxAgeMs) return existing.descriptorCache.value;
+    if (existing?.descriptorCache && Date.now() - existing.descriptorCache.at < maxAgeMs)
+      return existing.descriptorCache.value;
     const target = await resolveEnvironment(key);
-    const res = await fetcher(target.baseUrl + "/.well-known/t3/environment", { redirect: "error", signal: AbortSignal.timeout(8_000) }).catch(() => null);
-    const value = res?.ok ? (await res.json().catch(() => null)) as T3Descriptor | null : null;
+    const res = await fetcher(target.baseUrl + "/.well-known/t3/environment", {
+      redirect: "error",
+      signal: AbortSignal.timeout(8_000),
+    }).catch(() => null);
+    const value = res?.ok ? ((await res.json().catch(() => null)) as T3Descriptor | null) : null;
     const slot = slots.get(key) ?? { target, client: null, connecting: null, descriptorCache: null };
     slot.target = target;
     slot.descriptorCache = { at: Date.now(), value };
@@ -109,7 +113,12 @@ export function createEnvironmentPool({
     return entry;
   }
 
-  async function call<T = unknown>(environmentId: string | null | undefined, tag: string, payload: object = {}, timeoutMs = 15_000): Promise<T> {
+  async function call<T = unknown>(
+    environmentId: string | null | undefined,
+    tag: string,
+    payload: object = {},
+    timeoutMs = 15_000,
+  ): Promise<T> {
     return adapter(environmentId).call<T>(tag, payload, timeoutMs);
   }
 
@@ -117,11 +126,20 @@ export function createEnvironmentPool({
     return adapter(environmentId).dispatch(command);
   }
 
-  async function stream(environmentId: string | null | undefined, tag: string, payload: object, onItem: (item: unknown) => void): Promise<T3StreamHandle> {
+  async function stream(
+    environmentId: string | null | undefined,
+    tag: string,
+    payload: object,
+    onItem: (item: unknown) => void,
+  ): Promise<T3StreamHandle> {
     return adapter(environmentId).stream(tag, payload, onItem);
   }
 
-  async function http<T = unknown>(environmentId: string | null | undefined, route: string, init: RequestInit = {}): Promise<T> {
+  async function http<T = unknown>(
+    environmentId: string | null | undefined,
+    route: string,
+    init: RequestInit = {},
+  ): Promise<T> {
     const key = await keyOf(environmentId);
     const target = await resolveEnvironment(key === LOCAL_KEY ? null : key);
     const res = await fetcher(target.baseUrl + route, {
@@ -132,7 +150,11 @@ export function createEnvironmentPool({
     });
     const text = await res.text();
     let body: unknown;
-    try { body = text ? JSON.parse(text) : undefined; } catch { body = text; }
+    try {
+      body = text ? JSON.parse(text) : undefined;
+    } catch {
+      body = text;
+    }
     if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status} ${route}`), { status: res.status, body });
     return body as T;
   }

@@ -9,16 +9,29 @@
 //   POST   /api/rooms/:id/reset     forget the messages and start every Bot a fresh session
 import type { IncomingHttpHeaders } from "node:http";
 import {
-  MAX_MESSAGE, RoomsError, validateAttachments, validateMembers, type BotIdentity, type Room, type RoomMember, type RoomsStore,
+  MAX_MESSAGE,
+  RoomsError,
+  validateAttachments,
+  validateMembers,
+  type BotIdentity,
+  type Room,
+  type RoomMember,
+  type RoomsStore,
 } from "./rooms.mts";
-import { launchRoomThread, resolveMemberLaunch, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
+import {
+  launchRoomThread,
+  resolveMemberLaunch,
+  type LaunchDefaults,
+  type RoomBot,
+  type RoomRpc,
+} from "./rooms-threads.mts";
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
-import type { WithThreadAccess } from "./fork-access.mts"; // fork
-import type { RemoveOps, RoomDiscussions } from "./fork-room-discussions.mts"; // fork
-import { discussionMembers, type RoomDiscussionFlow } from "./fork-room-routes.mts"; // fork
-import { lastAttentionAt } from "../shared/fork-room-attention.mts"; // fork
-import { roomThreadIds } from "./fork-room-preamble.mts"; // fork
-import { seedRouting } from "./fork-room-router.mts"; // fork (#125)
+import type { WithThreadAccess } from "./access-levels.mts";
+import type { RemoveOps, RoomDiscussions } from "./room-discussions.mts";
+import { discussionMembers, type RoomDiscussionFlow } from "./room-routes.mts";
+import { lastAttentionAt } from "../shared/room-attention.mts";
+import { roomThreadIds } from "./room-preamble.mts";
+import { seedRouting } from "./room-router.mts";
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -44,7 +57,22 @@ export type MemberView = RoomBotView & {
 };
 export type RoomView = Omit<Room, "members" | "formerMembers"> & { members: MemberView[]; formerMembers: MemberView[] };
 
-export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine, rpc, bots, launch, freshContext = async () => true, send, readBody, requireJson, checkOrigin, log = () => {}, withAccess, discussions, discussionFlow }: {
+export function createRoomRoutes<Req extends RoomsRequest, Res>({
+  rooms,
+  engine,
+  rpc,
+  bots,
+  launch,
+  freshContext = async () => true,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin,
+  log = () => {},
+  withAccess,
+  discussions,
+  discussionFlow,
+}: {
   rooms: RoomsStore;
   engine: RoomEngine;
   /** The same T3 client the engine uses. `dispatch` deletes a room's threads. */
@@ -63,11 +91,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
   requireJson: (req: Req) => void;
   checkOrigin: (req: Req) => boolean;
   log?: (line: string) => void;
-  /** fork: a reset writes a member thread's settings in one turn of its bot's queue, right after the bot's saved mode is acknowledged. */
+  /** a reset writes a member thread's settings in one turn of its bot's queue, right after the bot's saved mode is acknowledged. */
   withAccess?: WithThreadAccess;
-  /** fork: discussions are child rooms; the channel list nests them, and a delete or a reset of the channel removes them. */
+  /** Discussions are child rooms; the channel list nests them, and a delete or a reset of the channel removes them. */
   discussions?: RoomDiscussions;
-  /** fork: a message that @mentions a Bot from outside the room adds it first. */
+  /** a message that @mentions a Bot from outside the room adds it first. */
   discussionFlow?: RoomDiscussionFlow;
 }) {
   const bySlug = async (): Promise<Map<string, RoomBotView>> => new Map((await bots()).map((bot) => [bot.slug, bot]));
@@ -92,7 +120,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
   }
 
   async function view(room: Room, roster?: Map<string, RoomBotView>): Promise<RoomView> {
-    const known = roster ?? await bySlug();
+    const known = roster ?? (await bySlug());
     return {
       ...room,
       members: room.members.map((member) => memberView(member, known)),
@@ -102,10 +130,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
 
   async function summary(room: Room, roster?: Map<string, RoomBotView>) {
     const full = await view(room, roster);
-    const activity = [room.turns.at(-1)?.at ?? null, ...room.members.map((member) => member.lastTurnAt)]
-      .filter((at): at is string => !!at)
-      .sort()
-      .at(-1) ?? null;
+    const activity =
+      [room.turns.at(-1)?.at ?? null, ...room.members.map((member) => member.lastTurnAt)]
+        .filter((at): at is string => !!at)
+        .sort()
+        .at(-1) ?? null;
     return {
       id: room.id,
       name: room.name,
@@ -113,10 +142,18 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
       section: room.section,
       pinned: room.pinned,
       mode: room.settings.mode,
-      members: full.members.map(({ slug, name, label, color, shape, avatarImage, threadId }) => ({ slug, name, label, color, shape, avatarImage, threadId })), // fork: Needs you watches the members' threads
+      members: full.members.map(({ slug, name, label, color, shape, avatarImage, threadId }) => ({
+        slug,
+        name,
+        label,
+        color,
+        shape,
+        avatarImage,
+        threadId,
+      })), // Needs you watches the members' threads
       lastTurnAt: room.turns.at(-1)?.at ?? null,
       lastActivityAt: activity,
-      lastAttentionAt: lastAttentionAt(room.turns), // fork: what bots said to each other is not news
+      lastAttentionAt: lastAttentionAt(room.turns), // What bots said to each other is not news
       lastText: room.turns.at(-1)?.text.slice(0, 80) ?? room.description,
       queued: room.turns.filter((turn) => turn.status === "queued").length,
       running: room.turns.some((turn) => turn.status === "running") || engine.isBusy(room.id),
@@ -125,21 +162,38 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
 
   /** A new member gets a thread as soon as it is added; a failure leaves it `pending`. */
   async function launchMembers(room: Room, slugs: string[], roster?: Map<string, RoomBotView>): Promise<Room> {
-    const known = roster ?? await bySlug();
+    const known = roster ?? (await bySlug());
     const defaults = await launch();
     // Launches are independent; the store serializes the member writes, so a room with eight
     // members opens in one launch time instead of eight.
-    const results = await Promise.all(slugs.map(async (slug) => {
-      const bot = known.get(slug);
-      if (!bot) return null;
-      try {
-        const launched = await launchRoomThread({ rpc, room, slug, bot: bot as RoomBot, settings: room.settings, defaults });
-        return { slug, patch: { threadId: launched.threadId, status: "ready" as const, model: launched.modelSelection, runtimeMode: launched.runtimeMode } };
-      } catch (err) {
-        log(`[rooms] could not launch ${slug}: ${(err as Error).message}`);
-        return { slug, patch: { status: "pending" as const } };
-      }
-    }));
+    const results = await Promise.all(
+      slugs.map(async (slug) => {
+        const bot = known.get(slug);
+        if (!bot) return null;
+        try {
+          const launched = await launchRoomThread({
+            rpc,
+            room,
+            slug,
+            bot: bot as RoomBot,
+            settings: room.settings,
+            defaults,
+          });
+          return {
+            slug,
+            patch: {
+              threadId: launched.threadId,
+              status: "ready" as const,
+              model: launched.modelSelection,
+              runtimeMode: launched.runtimeMode,
+            },
+          };
+        } catch (err) {
+          log(`[rooms] could not launch ${slug}: ${(err as Error).message}`);
+          return { slug, patch: { status: "pending" as const } };
+        }
+      }),
+    );
     let latest = room;
     for (const result of results) {
       if (result) latest = await rooms.setMember(room.id, result.slug, result.patch);
@@ -148,22 +202,30 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
   }
 
   /** Deletes each member thread; a Stop has already run, so no run should be holding them. */
-  async function deleteThreads(room: Room): Promise<{ deleted: number; failed: { threadId: string; error: string }[] }> {
-    const threadIds = [...new Set([...room.members, ...room.formerMembers].flatMap((member) => (member.threadId ? [member.threadId] : [])))];
+  async function deleteThreads(
+    room: Room,
+  ): Promise<{ deleted: number; failed: { threadId: string; error: string }[] }> {
+    const threadIds = [
+      ...new Set(
+        [...room.members, ...room.formerMembers].flatMap((member) => (member.threadId ? [member.threadId] : [])),
+      ),
+    ];
     const failed: { threadId: string; error: string }[] = [];
     let deleted = 0;
-    await Promise.all(threadIds.map(async (threadId) => {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          await rpc.dispatch({ type: "thread.delete", threadId });
-          deleted += 1;
-          return;
-        } catch (err) {
-          if (attempt === 1) failed.push({ threadId, error: (err as Error).message });
-          else await new Promise((resolve) => setTimeout(resolve, 300));
+    await Promise.all(
+      threadIds.map(async (threadId) => {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            await rpc.dispatch({ type: "thread.delete", threadId });
+            deleted += 1;
+            return;
+          } catch (err) {
+            if (attempt === 1) failed.push({ threadId, error: (err as Error).message });
+            else await new Promise((resolve) => setTimeout(resolve, 300));
+          }
         }
-      }
-    }));
+      }),
+    );
     return { deleted, failed };
   }
 
@@ -179,7 +241,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
       try {
         if (write) {
           requireJson(req);
-          if (!checkOrigin(req)) return send(res, 403, { error: "forbidden origin" }), true;
+          if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
         }
 
         if (rest === "" || rest === "/") {
@@ -187,37 +249,65 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             // One roster per request: the sidebar used to reconcile every Bot once per room.
             const roster = await bySlug();
             const list = await rooms.list();
-            const nested = discussions ? await discussions.listing(list, engine.isBusy) : null; // fork: discussion rooms are listed under their channel
-            // fork: `threadIds`, every thread holding this room's prompts (its discussions' too), so search and previews read them as such
-            const threadIds = (channel: Room) => roomThreadIds(list.filter((room) => room.id === channel.id || room.parentId === channel.id));
-            return send(res, 200, { rooms: await Promise.all((nested?.channels ?? list).map(async (candidate) => ({ ...(await summary(candidate, roster)), ...nested?.extras(candidate), threadIds: threadIds(candidate) }))) }, { "cache-control": "no-store" }), true;
+            const nested = discussions ? await discussions.listing(list, engine.isBusy) : null; // Discussion rooms are listed under their channel
+            // `threadIds`, every thread holding this room's prompts (its discussions' too), so search and previews read them as such
+            const threadIds = (channel: Room) =>
+              roomThreadIds(list.filter((room) => room.id === channel.id || room.parentId === channel.id));
+            return (
+              send(
+                res,
+                200,
+                {
+                  rooms: await Promise.all(
+                    (nested?.channels ?? list).map(async (candidate) => ({
+                      ...(await summary(candidate, roster)),
+                      ...nested?.extras(candidate),
+                      threadIds: threadIds(candidate),
+                    })),
+                  ),
+                },
+                { "cache-control": "no-store" },
+              ),
+              true
+            );
           }
           if (method === "POST") {
             const body = (await readBody(req)) ?? {};
             const roster = await bySlug();
             const members = validateMembers(body.members, [...roster.values()]);
-            const created = await seedRouting(rooms, await rooms.create({ ...body, members }), [...roster.values()]); // fork (#125): a room made on the router has its lines from the start
-            const launched = await launchMembers(created, members.map((bot) => bot.slug), roster);
-            return send(res, 201, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true;
+            const created = await seedRouting(rooms, await rooms.create({ ...body, members }), [...roster.values()]); // (#125) a room made on the router has its lines from the start
+            const launched = await launchMembers(
+              created,
+              members.map((bot) => bot.slug),
+              roster,
+            );
+            return (send(res, 201, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true);
           }
-          return send(res, 405, { error: "method not allowed" }), true;
+          return (send(res, 405, { error: "method not allowed" }), true);
         }
 
-        if (!id) return send(res, 404, { error: "no such room" }), true;
+        if (!id) return (send(res, 404, { error: "no such room" }), true);
         const room = await rooms.get(id);
-        if (!room) return send(res, 404, { error: "no such room" }), true;
+        if (!room) return (send(res, 404, { error: "no such room" }), true);
         const roster = await bySlug();
 
         if (!action) {
-          if (method === "GET") return send(res, 200, { room: await view(room, roster) }, { "cache-control": "no-store" }), true;
+          if (method === "GET")
+            return (send(res, 200, { room: await view(room, roster) }, { "cache-control": "no-store" }), true);
           if (method === "PATCH") {
             const body = (await readBody(req)) ?? {};
-            const members = Array.isArray(body.members) ? (room.parentId ? discussionMembers : validateMembers)(body.members, [...roster.values()]) : null; // fork: a discussion may hold one member
-            // fork (#125): a room on the router describes each member in a line of its own, copied from the bot's role the first time and the person's to edit after.
-            const updated = await seedRouting(rooms, await rooms.update(id, { ...body, ...(members ? { members } : {}) }), [...roster.values()]);
+            const members = Array.isArray(body.members)
+              ? (room.parentId ? discussionMembers : validateMembers)(body.members, [...roster.values()])
+              : null; // a discussion may hold one member
+            // (#125) a room on the router describes each member in a line of its own, copied from the bot's role the first time and the person's to edit after.
+            const updated = await seedRouting(
+              rooms,
+              await rooms.update(id, { ...body, ...(members ? { members } : {}) }),
+              [...roster.values()],
+            );
             const pending = updated.members.filter((member) => !member.threadId).map((member) => member.slug);
             const launched = pending.length > 0 ? await launchMembers(updated, pending, roster) : updated;
-            return send(res, 200, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true;
+            return (send(res, 200, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true);
           }
           if (method === "DELETE") {
             // The member threads belong to this room; leaving them behind is the room equivalent of
@@ -228,27 +318,36 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
             // Read again: a member thread may have been launched while the stop settled.
             const threads = await deleteThreads((await rooms.get(id)) ?? room);
             await rooms.remove(id);
-            await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // fork: its discussions go with it, after the channel, so none can open under it meanwhile
-            await discussions?.forget(id); // fork
-            return send(res, 200, { ok: true, threads }), true;
+            await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
+            await discussions?.forget(id);
+            return (send(res, 200, { ok: true, threads }), true);
           }
-          return send(res, 405, { error: "method not allowed" }), true;
+          return (send(res, 405, { error: "method not allowed" }), true);
         }
 
         if (action === "messages" && method === "POST") {
           const body = ((await readBody(req)) ?? {}) as RoomMessage;
           const text = typeof body.text === "string" ? body.text : "";
           const attachments = validateAttachments((body as { attachments?: unknown }).attachments);
-          if (!text.trim() && !attachments.length && !body.mentions?.length) return send(res, 400, { error: "a message needs text or a file" }), true;
-          if (text.length > MAX_MESSAGE) return send(res, 400, { error: `the message is longer than ${MAX_MESSAGE} characters` }), true;
-          const message = { text, mentions: Array.isArray(body.mentions) ? body.mentions : undefined, replyTo: body.replyTo ?? null, attachments };
-          const result = await (discussionFlow ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered)) : engine.send(id, message)); // fork: a Bot @mentioned from outside joins the room first
-          return send(res, 202, result, { "cache-control": "no-store" }), true;
+          if (!text.trim() && !attachments.length && !body.mentions?.length)
+            return (send(res, 400, { error: "a message needs text or a file" }), true);
+          if (text.length > MAX_MESSAGE)
+            return (send(res, 400, { error: `the message is longer than ${MAX_MESSAGE} characters` }), true);
+          const message = {
+            text,
+            mentions: Array.isArray(body.mentions) ? body.mentions : undefined,
+            replyTo: body.replyTo ?? null,
+            attachments,
+          };
+          const result = await (discussionFlow
+            ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered))
+            : engine.send(id, message)); // a Bot @mentioned from outside joins the room first
+          return (send(res, 202, result, { "cache-control": "no-store" }), true);
         }
 
         if (action === "stop" && method === "POST") {
           const stopped = await engine.stop(id);
-          return send(res, 200, { ok: stopped }), true;
+          return (send(res, 200, { ok: stopped }), true);
         }
 
         if (action === "reset" && method === "POST") {
@@ -256,70 +355,107 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({ rooms, engine,
           await engine.stop(id).catch(() => {});
           // T3 settles a stop asynchronously; the next dispatch must not find a dying run.
           await new Promise((resolve) => setTimeout(resolve, 300));
-          const startOver = async (removeAll: ((ops: RemoveOps) => Promise<number>) | null): Promise<true> => { // fork: held on the channel from the cleanup to the cleared turns, so no discussion opens in between
-          await removeAll?.({ stop: (childId) => engine.stop(childId), deleteThreads }); // fork: the messages they hang from are being forgotten
-          if (!(await freshContext().catch(() => false))) {
-            // This T3 cannot start a fresh session in a thread, so the room gets fresh threads. The
-            // old ones belong to the conversation being thrown away: delete them like a room delete
-            // does, or nothing would ever clean them up. Former members keep theirs.
-            const current = (await rooms.get(id)) ?? room;
-            await deleteThreads({ ...current, formerMembers: [] });
-            let relaunched = current;
-            for (const member of current.members) relaunched = await rooms.setMember(id, member.slug, { threadId: null, status: "pending" });
-            await launchMembers(relaunched, current.members.map((member) => member.slug), roster);
-            return send(res, 200, { room: await view(await rooms.clearTurns(id), roster) }, { "cache-control": "no-store" }), true;
-          }
-          // The threads stay: their ids are the room's, and a fresh session is what forgets the talk.
-          let latest = await rooms.clearTurns(id);
-          // A thread T3 no longer has cannot be freshened, so that member gets a new one.
-          const missing: string[] = [];
-          for (const member of latest.members) {
-            if (!member.threadId) { missing.push(member.slug); continue; }
-            const projection = await rpc.call("orchestration.getThreadProjection", { threadId: member.threadId }).catch(() => null) as { thread?: unknown } | null;
-            if (!projection?.thread) missing.push(member.slug);
-          }
-          for (const slug of missing) latest = await rooms.setMember(id, slug, { threadId: null, status: "pending" });
-          if (missing.length > 0) latest = await launchMembers(latest, missing, roster);
-          // A started-over room picks up the room's current model and each Bot's current mode, the
-          // way relaunching the threads used to. Failures are logged, not fatal: the reset still runs.
-          const defaults = await launch();
-          for (const member of latest.members) {
-            const bot = roster.get(member.slug);
-            let patch: Partial<RoomMember> = { fresh: true };
-            if (member.threadId && bot) {
-              try {
-                const resolved = await resolveMemberLaunch({ rpc, bot: bot as RoomBot, settings: latest.settings, defaults });
-                const setModel = async () => {
-                  if (JSON.stringify(resolved.modelSelection ?? null) !== JSON.stringify(member.model ?? null) && resolved.modelSelection) {
-                    await rpc.dispatch({ type: "thread.model-selection.set", threadId: member.threadId, modelSelection: resolved.modelSelection });
-                  }
-                };
-                // fork: the member's bot's saved level, read in its queue, is what the thread gets; the model write follows in the same turn.
-                const runtimeMode = withAccess ? await withAccess(member.slug, member.threadId, async (mode) => (await setModel(), mode)) : resolved.runtimeMode;
-                if (!withAccess) {
-                  if (resolved.runtimeMode !== member.runtimeMode) await rpc.dispatch({ type: "thread.runtime-mode.set", threadId: member.threadId, runtimeMode });
-                  await setModel();
-                }
-                patch = { ...patch, runtimeMode, model: resolved.modelSelection };
-              } catch (err) {
-                log(`[rooms] could not refresh ${member.slug}: ${(err as Error).message}`);
-              }
+          const startOver = async (removeAll: ((ops: RemoveOps) => Promise<number>) | null): Promise<true> => {
+            // Held on the channel from the cleanup to the cleared turns, so no discussion opens in between
+            await removeAll?.({ stop: (childId) => engine.stop(childId), deleteThreads }); // The messages they hang from are being forgotten
+            if (!(await freshContext().catch(() => false))) {
+              // This T3 cannot start a fresh session in a thread, so the room gets fresh threads. The
+              // old ones belong to the conversation being thrown away: delete them like a room delete
+              // does, or nothing would ever clean them up. Former members keep theirs.
+              const current = (await rooms.get(id)) ?? room;
+              await deleteThreads({ ...current, formerMembers: [] });
+              let relaunched = current;
+              for (const member of current.members)
+                relaunched = await rooms.setMember(id, member.slug, { threadId: null, status: "pending" });
+              await launchMembers(
+                relaunched,
+                current.members.map((member) => member.slug),
+                roster,
+              );
+              return (
+                send(
+                  res,
+                  200,
+                  { room: await view(await rooms.clearTurns(id), roster) },
+                  { "cache-control": "no-store" },
+                ),
+                true
+              );
             }
-            latest = await rooms.setMember(id, member.slug, patch);
-          }
-          return send(res, 200, { room: await view(latest, roster) }, { "cache-control": "no-store" }), true;
-          }; // fork
-          return await (discussions ? discussions.withChannel(id, startOver) : startOver(null)); // fork
+            // The threads stay: their ids are the room's, and a fresh session is what forgets the talk.
+            let latest = await rooms.clearTurns(id);
+            // A thread T3 no longer has cannot be freshened, so that member gets a new one.
+            const missing: string[] = [];
+            for (const member of latest.members) {
+              if (!member.threadId) {
+                missing.push(member.slug);
+                continue;
+              }
+              const projection = (await rpc
+                .call("orchestration.getThreadProjection", { threadId: member.threadId })
+                .catch(() => null)) as { thread?: unknown } | null;
+              if (!projection?.thread) missing.push(member.slug);
+            }
+            for (const slug of missing) latest = await rooms.setMember(id, slug, { threadId: null, status: "pending" });
+            if (missing.length > 0) latest = await launchMembers(latest, missing, roster);
+            // A started-over room picks up the room's current model and each Bot's current mode, the
+            // way relaunching the threads used to. Failures are logged, not fatal: the reset still runs.
+            const defaults = await launch();
+            for (const member of latest.members) {
+              const bot = roster.get(member.slug);
+              let patch: Partial<RoomMember> = { fresh: true };
+              if (member.threadId && bot) {
+                try {
+                  const resolved = await resolveMemberLaunch({
+                    rpc,
+                    bot: bot as RoomBot,
+                    settings: latest.settings,
+                    defaults,
+                  });
+                  const setModel = async () => {
+                    if (
+                      JSON.stringify(resolved.modelSelection ?? null) !== JSON.stringify(member.model ?? null) &&
+                      resolved.modelSelection
+                    ) {
+                      await rpc.dispatch({
+                        type: "thread.model-selection.set",
+                        threadId: member.threadId,
+                        modelSelection: resolved.modelSelection,
+                      });
+                    }
+                  };
+                  // The member's bot's saved level, read in its queue, is what the thread gets; the model write follows in the same turn.
+                  const runtimeMode = withAccess
+                    ? await withAccess(member.slug, member.threadId, async (mode) => (await setModel(), mode))
+                    : resolved.runtimeMode;
+                  if (!withAccess) {
+                    if (resolved.runtimeMode !== member.runtimeMode)
+                      await rpc.dispatch({ type: "thread.runtime-mode.set", threadId: member.threadId, runtimeMode });
+                    await setModel();
+                  }
+                  patch = { ...patch, runtimeMode, model: resolved.modelSelection };
+                } catch (err) {
+                  log(`[rooms] could not refresh ${member.slug}: ${(err as Error).message}`);
+                }
+              }
+              latest = await rooms.setMember(id, member.slug, patch);
+            }
+            return (send(res, 200, { room: await view(latest, roster) }, { "cache-control": "no-store" }), true);
+          };
+          return await (discussions ? discussions.withChannel(id, startOver) : startOver(null));
         }
 
-        return send(res, 404, { error: "no such route" }), true;
+        return (send(res, 404, { error: "no such route" }), true);
       } catch (err) {
         // RoomsError carries its own status; requireJson and the body reader reject with one too.
-        const status = typeof (err as { status?: unknown }).status === "number"
-          ? (err as { status: number }).status
-          : err instanceof RoomsError ? err.status : 500;
+        const status =
+          typeof (err as { status?: unknown }).status === "number"
+            ? (err as { status: number }).status
+            : err instanceof RoomsError
+              ? err.status
+              : 500;
         if (status >= 500) log(`[rooms] ${method} ${path}: ${(err as Error).message}`);
-        return send(res, status, { error: (err as Error).message ?? "rooms failed" }), true;
+        return (send(res, status, { error: (err as Error).message ?? "rooms failed" }), true);
       }
     },
   };

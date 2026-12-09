@@ -19,9 +19,20 @@ globalThis.MessageChannel = class extends MessageChannel {
 
 const window = domWindow(new Window({ url: "http://composer-mentions.test", width: 800, height: 600 }));
 for (const key of [
-  "window", "document", "navigator", "HTMLElement", "Element", "Node",
-  "Event", "MouseEvent", "KeyboardEvent", "ResizeObserver", "IntersectionObserver",
-  "localStorage", "requestAnimationFrame", "cancelAnimationFrame",
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "KeyboardEvent",
+  "ResizeObserver",
+  "IntersectionObserver",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
 ]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: (window as any)[key] });
 }
@@ -33,19 +44,21 @@ const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
   define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{
-    name: "composer-mentions-test",
-    resolveId: (id) => (id.endsWith("virtual:composer-mentions") ? "\0composer-mentions" : undefined),
-    load: (id) =>
-      id === "\0composer-mentions"
-        ? `
+  plugins: [
+    {
+      name: "composer-mentions-test",
+      resolveId: (id) => (id.endsWith("virtual:composer-mentions") ? "\0composer-mentions" : undefined),
+      load: (id) =>
+        id === "\0composer-mentions"
+          ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { ChatComposer as Composer } from ${JSON.stringify(`${src}components/ChatComposer.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
-        : undefined,
-  }],
+          : undefined,
+    },
+  ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:composer-mentions", write: false },
 });
@@ -56,7 +69,14 @@ const directory = await mkdtemp(join(tmpdir(), "bot-composer-mentions-"));
 const filename = join(directory, "components.mjs");
 await writeFile(filename, entry.code);
 
-let runtime: any, root: any, host: HTMLElement, bot: any, otherBot: any, thirdBot: any, sends: any[] = [], serial = 0;
+let runtime: any,
+  root: any,
+  host: HTMLElement,
+  bot: any,
+  otherBot: any,
+  thirdBot: any,
+  sends: any[] = [],
+  serial = 0;
 const load = () => import(`${pathToFileURL(filename).href}?instance=${serial++}`);
 const deferred = () => {
   let resolve: any, reject: any;
@@ -70,9 +90,32 @@ const deferred = () => {
 beforeEach(async () => {
   localStorage.clear();
   sends = [];
-  bot = { slug: `cur-${serial}`, name: "CurrentBot", mainThreadId: `thread-cur-${serial}`, color: "teal", shape: "sphere", projectId: null };
-  otherBot = { slug: `alpha-${serial}`, name: "Alpha", label: "Assistant", mainThreadId: `thread-alpha-${serial}`, color: "blue", shape: "blob", projectId: null };
-  thirdBot = { slug: `beta-${serial}`, name: "Beta", label: "Helper", mainThreadId: `thread-beta-${serial}`, color: "green", shape: "cloud", projectId: null };
+  bot = {
+    slug: `cur-${serial}`,
+    name: "CurrentBot",
+    mainThreadId: `thread-cur-${serial}`,
+    color: "teal",
+    shape: "sphere",
+    projectId: null,
+  };
+  otherBot = {
+    slug: `alpha-${serial}`,
+    name: "Alpha",
+    label: "Assistant",
+    mainThreadId: `thread-alpha-${serial}`,
+    color: "blue",
+    shape: "blob",
+    projectId: null,
+  };
+  thirdBot = {
+    slug: `beta-${serial}`,
+    name: "Beta",
+    label: "Helper",
+    mainThreadId: `thread-beta-${serial}`,
+    color: "green",
+    shape: "cloud",
+    projectId: null,
+  };
 
   runtime = await load();
   runtime.useApp.setState({
@@ -115,14 +158,16 @@ after(async () => {
 
 const render = async () =>
   runtime.act(async () => {
-    root.render(runtime.createElement(runtime.Composer, {
-      bot,
-      threadId: bot.mainThreadId,
-      working: false,
-      embedded: false,
-      inVoiceChat: false,
-      onVoiceChat: () => {},
-    }));
+    root.render(
+      runtime.createElement(runtime.Composer, {
+        bot,
+        threadId: bot.mainThreadId,
+        working: false,
+        embedded: false,
+        inVoiceChat: false,
+        onVoiceChat: () => {},
+      }),
+    );
   });
 
 const textarea = () => host.querySelector("textarea") as HTMLTextAreaElement;

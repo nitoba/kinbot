@@ -1,0 +1,218 @@
+/* ---- What a bot knows about you (#66, boards `17 · Memory`) ----
+ * Its own file, like memory.css. Colour comes from tokens. Every move is under 400 ms, eases out on the way in and in on the way
+ * out, and with reduced motion becomes a plain fade (or nothing). Layout follows the width of the page or panel it sits in. */
+.kin-mr {
+  container-type: inline-size;
+  container-name: kinmr;
+}
+.kin-mr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+@container kinmr (min-width: 860px) {
+  .kin-mr-grid {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    align-items: start;
+    gap: 24px;
+  }
+  .kin-mr-side {
+    position: sticky;
+    top: 0;
+  }
+}
+@container kinmr (max-width: 639px) {
+  .kin-mr-actions {
+    display: none;
+  }
+  /* Opened on a phone, the actions get a line of their own under the text instead of squeezing it. */
+  .kin-mr-row[data-open] {
+    flex-wrap: wrap;
+  }
+  .kin-mr-row[data-open] .kin-mr-actions {
+    display: flex;
+    width: 100%;
+    justify-content: flex-end;
+  }
+}
+
+/* A row moves with a finger sideways (swipe to forget); up and down still scroll. */
+.kin-mr-row {
+  touch-action: pan-y;
+}
+
+/* A row shows its actions on hover and on focus; on a screen with no hover they are always there. */
+.kin-mr-actions {
+  opacity: 0;
+  pointer-events: none;
+}
+.kin-mr-row:hover .kin-mr-actions,
+.kin-mr-row:focus-within .kin-mr-actions,
+.kin-mr-row[data-open] .kin-mr-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+@media (hover: none) {
+  .kin-mr-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+.kin-mr-row[data-changed] {
+  background: color-mix(in srgb, var(--warn) 10%, var(--bg-card));
+}
+.kin-mr-field:focus-within .kin-mr-glass {
+  color: var(--fg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-mr-actions {
+    transition: opacity var(--motion-fast) ease-out;
+  }
+  .kin-mr-row {
+    transition:
+      background-color 600ms ease-out,
+      border-color var(--motion-fast) ease-out;
+  }
+  .kin-mr-settle {
+    transition: transform 160ms ease-out;
+  }
+  /* 1 · A new row slides in at the top of its day; the rows below glide down. */
+  .kin-mr-swipe[data-new] {
+    animation: kin-mr-in 220ms var(--ease-kin, ease-out) both;
+  }
+  /* The hero's numbers roll like an odometer. */
+  .kin-mr-digit {
+    animation: kin-mr-roll 220ms var(--ease-kin, ease-out) both;
+  }
+  /* 3 · The amber card lifts out and the row drops into Today; "Don't keep" folds it away. */
+  .kin-mr-keep[data-leaving] {
+    animation: kin-mr-lift 260ms ease-in forwards;
+  }
+  .kin-mr-keep:not([data-leaving]) {
+    animation: kin-mr-in 300ms var(--ease-kin, ease-out) both;
+  }
+  /* 4 · The toast's bar empties over its 8 seconds, and waits while it is held. */
+  .kin-mr-bar {
+    transform-origin: left center;
+    animation: kin-mr-drain linear forwards;
+  }
+  .kin-mr-toast:hover .kin-mr-bar,
+  .kin-mr-toast:focus-within .kin-mr-bar {
+    animation-play-state: paused;
+  }
+  .kin-mr-toast[data-leaving] {
+    animation: kin-mr-out 120ms ease-in forwards;
+  }
+  /* 5 · The row morphs into the field; the source disc flips to the pen. */
+  .kin-mr-edit {
+    animation: kin-mr-in 160ms var(--ease-kin, ease-out) both;
+  }
+  .kin-mr-disc {
+    animation: kin-mr-flip 220ms var(--ease-kin, ease-out) both;
+  }
+  .kin-mr-evidence {
+    animation: kin-mr-in 180ms var(--ease-kin, ease-out) both;
+  }
+  .kin-mr-ghost {
+    animation: kin-mr-in 180ms var(--ease-kin, ease-out) both;
+  }
+  /* 2 · The chip fades in under the answer; the brain pulses once. */
+  .kin-mr-chip {
+    animation: kin-mr-in 180ms var(--ease-kin, ease-out) both;
+  }
+  .kin-mr-brain {
+    animation: kin-mr-pulse 600ms ease-out 180ms 1;
+  }
+  .kin-mr-changed {
+    animation: kin-mr-in 180ms ease-out both;
+  }
+  .kin-mr-choice,
+  .kin-mr-pill {
+    transition:
+      background-color var(--motion-fast) ease-out,
+      border-color var(--motion-fast) ease-out;
+  }
+  .kin-mr-dot {
+    animation: kin-mr-pop 180ms var(--ease-kin, ease-out) both;
+  }
+  .kin-mr-empty {
+    animation: kin-mr-in 220ms var(--ease-kin, ease-out) both;
+  }
+  .kin-mr-clear {
+    animation: kin-mr-pop 160ms var(--ease-kin, ease-out) both;
+  }
+}
+
+/* Reduced motion: arrivals are a plain fade, the rest does not move. */
+@media (prefers-reduced-motion: reduce) {
+  .kin-mr-swipe[data-new],
+  .kin-mr-keep:not([data-leaving]),
+  .kin-mr-edit,
+  .kin-mr-evidence,
+  .kin-mr-ghost,
+  .kin-mr-chip,
+  .kin-mr-empty,
+  .kin-mr-toast {
+    animation: kin-mr-fade 120ms linear both;
+  }
+  .kin-mr-keep[data-leaving],
+  .kin-mr-toast[data-leaving] {
+    opacity: 0;
+  }
+  .kin-mr-bar {
+    animation: none;
+  }
+}
+
+@keyframes kin-mr-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes kin-mr-lift {
+  to {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.98);
+  }
+}
+@keyframes kin-mr-out {
+  to {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes kin-mr-roll {
+  from {
+    opacity: 0;
+    transform: translateY(55%);
+  }
+}
+@keyframes kin-mr-drain {
+  to {
+    transform: scaleX(0);
+  }
+}
+@keyframes kin-mr-flip {
+  from {
+    transform: rotateY(90deg) scale(0.8);
+    opacity: 0;
+  }
+}
+@keyframes kin-mr-pulse {
+  40% {
+    transform: scale(1.25);
+  }
+}
+@keyframes kin-mr-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes kin-mr-fade {
+  from {
+    opacity: 0;
+  }
+}

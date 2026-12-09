@@ -30,13 +30,9 @@ export const GoalCard = memo(function GoalCard({
     >
       <div className="mb-2 flex items-center justify-between text-[13px]">
         <span>Goal</span>
-        <span className="text-[12px] text-muted">
-          {goal.status.replaceAll("_", " ")}
-        </span>
+        <span className="text-[12px] text-muted">{goal.status.replaceAll("_", " ")}</span>
       </div>
-      <p className="text-[14px] leading-5 [overflow-wrap:anywhere]">
-        {goal.objective}
-      </p>
+      <p className="text-[14px] leading-5 [overflow-wrap:anywhere]">{goal.objective}</p>
       {(goal.tokensUsed !== null || goal.timeUsedSeconds !== null) && (
         <p className="mt-2 text-[12px] text-muted">
           {goal.tokensUsed !== null &&
@@ -52,21 +48,9 @@ export const GoalCard = memo(function GoalCard({
             <Pill
               key={control}
               disabled={action.disabled}
-              onClick={() =>
-                void action.send(
-                  messageCommand(
-                    threadId,
-                    `/goal ${control}`,
-                    !!activeWork(state),
-                  ),
-                )
-              }
+              onClick={() => void action.send(messageCommand(threadId, `/goal ${control}`, !!activeWork(state)))}
             >
-              {control === "resume"
-                ? "Resume"
-                : control === "pause"
-                  ? "Pause"
-                  : "Clear goal"}
+              {control === "resume" ? "Resume" : control === "pause" ? "Pause" : "Clear goal"}
             </Pill>
           ))}
         </div>

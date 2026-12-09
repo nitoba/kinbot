@@ -3,22 +3,32 @@
 // Releases are GitHub release assets checked against the release's SHA256SUMS.
 import { createHash } from "node:crypto";
 import { spawn, type ChildProcess, type SpawnOptions } from "node:child_process";
-import { appendFileSync, closeSync, constants, existsSync, mkdirSync, openSync, readFileSync, realpathSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+} from "node:fs";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { updaterCommand } from "./fork-updater.mts"; // fork
-import { binary } from "./fork-binaries.mts"; // fork: never a program a bot planted on PATH
+import { PRODUCT_NAME } from "../shared/brand.mts";
+import { updaterCommand } from "./updater.mts";
+import { binary } from "./binaries.mts"; // Never a program a bot planted on PATH
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-// fork: Kinbot releases come from its own repository, never Kinbot's.
+// Kinbot releases come from its own repository, never Kinbot's.
 export const REPO = "nitoba/kinbot";
 
 export type Channel = "stable" | "preview";
 type HeaderRecord = Headers | Record<string, string | undefined> | undefined;
-type Reply<Body> = ({ ok: true; status: number; headers?: HeaderRecord } & Body) | { ok: false; status: number; headers?: HeaderRecord };
+type Reply<Body> =
+  ({ ok: true; status: number; headers?: HeaderRecord } & Body) | { ok: false; status: number; headers?: HeaderRecord };
 /** The parts of `fetch` this file uses, so a mirror or a test can stand in for it. */
 export type FetchJson = (url: string, init?: RequestInit) => Promise<Reply<{ json(): Promise<unknown> }>>;
 export type FetchBytes = (url: string, init?: RequestInit) => Promise<Reply<{ arrayBuffer(): Promise<ArrayBuffer> }>>;
@@ -46,7 +56,10 @@ export const packageRoot = path.resolve(here, "..");
 export function currentVersion(root: string = packageRoot): string {
   // server/package.json carries the same version (pack-release writes both), for when only server/ is readable.
   for (const file of [path.join(root, "package.json"), path.join(root, "server", "package.json")]) {
-    try { const version = JSON.parse(readFileSync(file, "utf8")).version; if (version) return version; } catch {}
+    try {
+      const version = JSON.parse(readFileSync(file, "utf8")).version;
+      if (version) return version;
+    } catch {}
   }
   return "0.0.0";
 }
@@ -56,19 +69,32 @@ export function homeDir(env = process.env) {
 }
 export function runtimePaths(home: string = homeDir()) {
   const runtime = path.join(home, "runtime");
-  return { home, runtime, versions: path.join(runtime, "versions"), current: path.join(runtime, "current"), previous: path.join(runtime, "previous") };
+  return {
+    home,
+    runtime,
+    versions: path.join(runtime, "versions"),
+    current: path.join(runtime, "current"),
+    previous: path.join(runtime, "previous"),
+  };
 }
 
 /** True when this copy runs from an installed runtime, so it can update itself. */
 export function installedRuntime(root: string = packageRoot, home: string = homeDir()): boolean {
   // Compare real paths: Node resolves the running file's links (/tmp is /private/tmp on macOS).
-  const real = (p: string) => { try { return realpathSync(p); } catch { return path.resolve(p); } };
+  const real = (p: string) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return path.resolve(p);
+    }
+  };
   return path.dirname(real(root)) === real(runtimePaths(home).versions);
 }
 
 const SEMVER = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$/;
 export function compareVersions(a: string, b: string): number {
-  const x = SEMVER.exec(String(a).replace(/^v/, "")), y = SEMVER.exec(String(b).replace(/^v/, ""));
+  const x = SEMVER.exec(String(a).replace(/^v/, "")),
+    y = SEMVER.exec(String(b).replace(/^v/, ""));
   if (!x || !y) throw new Error(`Not a version: ${!x ? a : b}`);
   for (let i = 1; i <= 3; i++) if (Number(x[i]) !== Number(y[i])) return Number(x[i]) - Number(y[i]);
   // 1.0.0-preview.1 comes before 1.0.0.
@@ -101,7 +127,12 @@ interface ListReleasesResult {
 }
 
 /** GitHub's newest releases, drafts left out. Supports Conditional Requests via If-None-Match ETag to avoid rate limits. */
-async function listReleases({ env = process.env, fetchImpl = fetch, etag, cached }: ListReleasesOptions = {}): Promise<ListReleasesResult> {
+async function listReleases({
+  env = process.env,
+  fetchImpl = fetch,
+  etag,
+  cached,
+}: ListReleasesOptions = {}): Promise<ListReleasesResult> {
   const api = env.KINBOT_RELEASES_URL || `https://api.github.com/repos/${REPO}/releases?per_page=30`;
   const headers: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "kinbot-updater" };
   if (etag) headers["if-none-match"] = etag;
@@ -113,35 +144,66 @@ async function listReleases({ env = process.env, fetchImpl = fetch, etag, cached
     // GitHub answers an exhausted rate limit with 403 (and remaining 0) or 429; other 403s are not that.
     if (res.status === 429 || (res.status === 403 && getHeader(res.headers, "x-ratelimit-remaining") === "0")) {
       const reset = Number(getHeader(res.headers, "x-ratelimit-reset"));
-      throw new Error(reset > 0 ? `GitHub API rate limit exceeded (resets at ${new Date(reset * 1000).toISOString()})` : `GitHub API rate limit exceeded (HTTP ${res.status})`);
+      throw new Error(
+        reset > 0
+          ? `GitHub API rate limit exceeded (resets at ${new Date(reset * 1000).toISOString()})`
+          : `GitHub API rate limit exceeded (HTTP ${res.status})`,
+      );
     }
     throw new Error(`Couldn't list releases (HTTP ${res.status})`);
   }
   const newEtag = getHeader(res.headers, "etag"); // a list without one can't be revalidated
   const list = await res.json();
-  const releases = Array.isArray(list) ? (list as GitHubRelease[]).filter((r) => r && typeof r.tag_name === "string" && !r.draft) : [];
+  const releases = Array.isArray(list)
+    ? (list as GitHubRelease[]).filter((r) => r && typeof r.tag_name === "string" && !r.draft)
+    : [];
   return { releases, etag: newEtag };
 }
 
-const releaseUrl = (r: GitHubRelease) => r.html_url ?? `https://github.com/${REPO}/releases/tag/v${r.tag_name.replace(/^v/, "")}`;
+const releaseUrl = (r: GitHubRelease) =>
+  r.html_url ?? `https://github.com/${REPO}/releases/tag/v${r.tag_name.replace(/^v/, "")}`;
 
 /** Pick the release to install from a listing: the newest on the channel, or an exact version. KINBOT_RELEASE_BASE_URL swaps the download host. */
-function pickRelease(all: GitHubRelease[], { version, channel = "stable", env = process.env }: { version?: string; channel?: Channel; env?: NodeJS.ProcessEnv }): Release | null {
+function pickRelease(
+  all: GitHubRelease[],
+  { version, channel = "stable", env = process.env }: { version?: string; channel?: Channel; env?: NodeJS.ProcessEnv },
+): Release | null {
   const releases = all.filter((r) => channel === "preview" || !r.prerelease);
-  const wanted = version ? releases.find((r) => r.tag_name.replace(/^v/, "") === String(version).replace(/^v/, "")) : releases
-    .filter((r) => SEMVER.test(r.tag_name.replace(/^v/, "")))
-    .sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0];
+  const wanted = version
+    ? releases.find((r) => r.tag_name.replace(/^v/, "") === String(version).replace(/^v/, ""))
+    : releases
+        .filter((r) => SEMVER.test(r.tag_name.replace(/^v/, "")))
+        .sort((a, b) => compareVersions(b.tag_name, a.tag_name))[0];
   if (!wanted) return null;
   const v = wanted.tag_name.replace(/^v/, "");
   const base = env.KINBOT_RELEASE_BASE_URL ? `${env.KINBOT_RELEASE_BASE_URL.replace(/\/$/, "")}/v${v}` : null;
-  const asset = (name: string) => base ? `${base}/${name}` : wanted.assets?.find((a) => a.name === name)?.browser_download_url;
-  const archive = asset(assetName(v)), sums = asset("SHA256SUMS");
+  const asset = (name: string) =>
+    base ? `${base}/${name}` : wanted.assets?.find((a) => a.name === name)?.browser_download_url;
+  const archive = asset(assetName(v)),
+    sums = asset("SHA256SUMS");
   if (!archive || !sums) return null;
-  return { version: v, archive, sums, notes: wanted.body ?? "", url: releaseUrl(wanted), publishedAt: wanted.published_at ?? null };
+  return {
+    version: v,
+    archive,
+    sums,
+    notes: wanted.body ?? "",
+    url: releaseUrl(wanted),
+    publishedAt: wanted.published_at ?? null,
+  };
 }
 
 /** The release to install: the newest stable one, or an exact version. */
-export async function findRelease({ version, channel = "stable", env = process.env, fetchImpl = fetch }: { version?: string; channel?: Channel; env?: NodeJS.ProcessEnv; fetchImpl?: FetchJson } = {}): Promise<Release | null> {
+export async function findRelease({
+  version,
+  channel = "stable",
+  env = process.env,
+  fetchImpl = fetch,
+}: {
+  version?: string;
+  channel?: Channel;
+  env?: NodeJS.ProcessEnv;
+  fetchImpl?: FetchJson;
+} = {}): Promise<Release | null> {
   const { releases } = await listReleases({ env, fetchImpl });
   return pickRelease(releases, { version, channel, env });
 }
@@ -175,39 +237,66 @@ export function run(command: string, args: string[], options: SpawnOptions = {})
     args = ["/d", "/s", "/c", line];
   }
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"], windowsVerbatimArguments: viaCmd, ...options });
-    let out = "", err = "";
-    child.stdout?.on("data", (d) => { out += d; });
-    child.stderr?.on("data", (d) => { err += d; });
+    const child = spawn(command, args, {
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsVerbatimArguments: viaCmd,
+      ...options,
+    });
+    let out = "",
+      err = "";
+    child.stdout?.on("data", (d) => {
+      out += d;
+    });
+    child.stderr?.on("data", (d) => {
+      err += d;
+    });
     child.on("error", reject);
-    child.on("close", (code) => code === 0 ? resolve(out) : reject(Object.assign(new Error(`${command} ${args.join(" ")} failed (${code}): ${(err || out).trim().slice(-800)}`), { code, stdout: out, stderr: err })));
+    child.on("close", (code) =>
+      code === 0
+        ? resolve(out)
+        : reject(
+            Object.assign(
+              new Error(`${command} ${args.join(" ")} failed (${code}): ${(err || out).trim().slice(-800)}`),
+              { code, stdout: out, stderr: err },
+            ),
+          ),
+    );
   });
 }
 
 /** Download, verify and unpack a release into versions/<version>, with its server dependencies installed. */
-export async function installRelease(release: Pick<Release, "version" | "archive" | "sums">, { home = homeDir(), fetchImpl = fetch, log = () => {}, bun = "bun" }: { home?: string; fetchImpl?: FetchBytes; log?: (line: string) => void; bun?: string } = {}): Promise<string> {
+export async function installRelease(
+  release: Pick<Release, "version" | "archive" | "sums">,
+  {
+    home = homeDir(),
+    fetchImpl = fetch,
+    log = () => {},
+    bun = "bun",
+  }: { home?: string; fetchImpl?: FetchBytes; log?: (line: string) => void; bun?: string } = {},
+): Promise<string> {
   const paths = runtimePaths(home);
   const target = path.join(paths.versions, release.version);
   if (existsSync(path.join(target, ".install-complete"))) return target;
   await fs.mkdir(paths.versions, { recursive: true });
-  log(`Downloading ${PRODUCT_NAME} ${release.version}`); // fork
+  log(`Downloading ${PRODUCT_NAME} ${release.version}`);
   const [archive, sums] = await Promise.all([download(release.archive, fetchImpl), download(release.sums, fetchImpl)]);
   const expected = expectedSum(sums.toString("utf8"), assetName(release.version));
   if (!expected) throw new Error(`SHA256SUMS has no entry for ${assetName(release.version)}`);
   const actual = createHash("sha256").update(archive).digest("hex");
-  if (actual !== expected) throw new Error(`Checksum mismatch for ${assetName(release.version)}: expected ${expected}, got ${actual}`);
+  if (actual !== expected)
+    throw new Error(`Checksum mismatch for ${assetName(release.version)}: expected ${expected}, got ${actual}`);
   log(`Checksum OK (${actual.slice(0, 12)}…)`);
   const staging = await fs.mkdtemp(path.join(paths.versions, ".staging-"));
   try {
     const file = path.join(staging, assetName(release.version));
     await fs.writeFile(file, archive);
-    await run(binary("tar"), ["-xzf", file, "-C", staging, "--strip-components=1"]); // fork: binary
+    await run(binary("tar"), ["-xzf", file, "-C", staging, "--strip-components=1"]); // binary
     await fs.rm(file);
     const unpacked = currentVersion(staging);
     if (unpacked !== release.version) throw new Error(`The archive holds version ${unpacked}, not ${release.version}`);
     log("Installing server dependencies");
-    // fork: Bun installs the server dependencies from server/bun.lock.
-    await run(binary(bun), ["install", "--frozen-lockfile", "--production"], { cwd: path.join(staging, "server") }); // fork: binary
+    // Bun installs the server dependencies from server/bun.lock.
+    await run(binary(bun), ["install", "--frozen-lockfile", "--production"], { cwd: path.join(staging, "server") }); // binary
     await fs.writeFile(path.join(staging, ".install-complete"), new Date().toISOString() + "\n");
     await fs.rm(target, { recursive: true, force: true });
     await fs.rename(staging, target);
@@ -223,15 +312,29 @@ export async function installRelease(release: Pick<Release, "version" | "archive
  * `kinbot update` in a terminal, Settings → Updates, or the automatic update. `print` also shows the
  * line (the terminal); pass null to only write it down.
  */
-// fork: KINBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
+// KINBOT_HOME/logs is the bots' to write, so a link at the log's name is refused, never appended through.
 const APPEND_NO_LINK = constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | (constants.O_NOFOLLOW ?? 0);
 export const updateLogFile = (home: string = homeDir()) => path.join(home, "logs", "update.log");
-export function updateLogger(home: string = homeDir(), { print = (line: string) => void process.stdout.write(line + "\n"), now = () => new Date() }: { print?: ((line: string) => void) | null; now?: () => Date } = {}) {
+export function updateLogger(
+  home: string = homeDir(),
+  {
+    print = (line: string) => void process.stdout.write(line + "\n"),
+    now = () => new Date(),
+  }: { print?: ((line: string) => void) | null; now?: () => Date } = {},
+) {
   const file = updateLogFile(home);
   return (line: string) => {
     print?.(line);
     // Written at once, so a line is down even when the process exits right after.
-    try { mkdirSync(path.dirname(file), { recursive: true }); const fd = openSync(file, APPEND_NO_LINK, 0o644); try { appendFileSync(fd, `${now().toISOString()} ${line}\n`); } finally { closeSync(fd); } } catch {}
+    try {
+      mkdirSync(path.dirname(file), { recursive: true });
+      const fd = openSync(file, APPEND_NO_LINK, 0o644);
+      try {
+        appendFileSync(fd, `${now().toISOString()} ${line}\n`);
+      } finally {
+        closeSync(fd);
+      }
+    } catch {}
   };
 }
 
@@ -242,8 +345,17 @@ export function updateLogger(home: string = homeDir(), { print = (line: string) 
  * so the updater has to run outside it. systemd-run also starts it with a clean environment, so pass
  * on what the updater needs.
  */
-export function startUpdater(version: string, { preview = false, resume = false, cli = path.join(here, "cli.mjs"), env = process.env, platform = process.platform }: { preview?: boolean; resume?: boolean; cli?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {}): ChildProcess {
-  const command = updaterCommand(version, { cli, preview, resume, env, platform }); // fork: on the runtime that runs the gateway, with its flags; `resume` finishes an update whose updater died
+export function startUpdater(
+  version: string,
+  {
+    preview = false,
+    resume = false,
+    cli = path.join(here, "cli.mjs"),
+    env = process.env,
+    platform = process.platform,
+  }: { preview?: boolean; resume?: boolean; cli?: string; env?: NodeJS.ProcessEnv; platform?: NodeJS.Platform } = {},
+): ChildProcess {
+  const command = updaterCommand(version, { cli, preview, resume, env, platform }); // On the runtime that runs the gateway, with its flags; `resume` finishes an update whose updater died
   const child = spawn(command[0], command.slice(1), { detached: true, stdio: "ignore", env });
   child.unref();
   return child;
@@ -262,7 +374,11 @@ async function swapLink(link: string, target: string) {
   }
 }
 export async function readLink(link: string): Promise<string | null> {
-  try { return path.resolve(path.dirname(link), await fs.readlink(link)); } catch { return null; }
+  try {
+    return path.resolve(path.dirname(link), await fs.readlink(link));
+  } catch {
+    return null;
+  }
 }
 
 /** Point `current` at a version and remember the one it replaces. Returns that previous folder. */
@@ -275,7 +391,7 @@ export async function activate(versionDir: string, home: string = homeDir()): Pr
   return before;
 }
 
-/** fork: The version `rollback` would go back to; throws when there is none. Ask it before stopping anything, since it is the part that can say no. */
+/** The version `rollback` would go back to; throws when there is none. Ask it before stopping anything, since it is the part that can say no. */
 export async function previousVersionDir(home: string = homeDir()): Promise<string> {
   const previous = await readLink(runtimePaths(home).previous);
   if (!previous || !existsSync(previous)) throw new Error("There is no earlier version to go back to.");
@@ -291,7 +407,7 @@ export async function rollback(home: string = homeDir()): Promise<string> {
   return previous;
 }
 
-/** fork: Put `current` back on `versionDir`, a version we know, and forget `previous`. Safe to run twice, which `rollback` is not: an update that died mid-rollback is finished by running it again. */
+/** Put `current` back on `versionDir`, a version we know, and forget `previous`. Safe to run twice, which `rollback` is not: an update that died mid-rollback is finished by running it again. */
 export async function returnTo(versionDir: string, home: string = homeDir()): Promise<void> {
   const paths = runtimePaths(home);
   if ((await readLink(paths.current)) !== path.resolve(versionDir)) await swapLink(paths.current, versionDir);
@@ -301,7 +417,9 @@ export async function returnTo(versionDir: string, home: string = homeDir()): Pr
 /** Remove versions other than current and previous. */
 export async function prune(home: string = homeDir()): Promise<string[]> {
   const paths = runtimePaths(home);
-  const keep = new Set([await readLink(paths.current), await readLink(paths.previous)].filter(Boolean).map((p) => path.resolve(p!)));
+  const keep = new Set(
+    [await readLink(paths.current), await readLink(paths.previous)].filter(Boolean).map((p) => path.resolve(p!)),
+  );
   const removed: string[] = [];
   for (const name of await fs.readdir(paths.versions).catch(() => [])) {
     const dir = path.resolve(paths.versions, name);
@@ -312,7 +430,7 @@ export async function prune(home: string = homeDir()): Promise<string[]> {
   return removed;
 }
 
-export const channelFor = (version: string): Channel => String(version).includes("-") ? "preview" : "stable";
+export const channelFor = (version: string): Channel => (String(version).includes("-") ? "preview" : "stable");
 
 /**
  * What the app shows in Settings → Updates, and the footer's update button. The answer is stored and
@@ -321,10 +439,20 @@ export const channelFor = (version: string): Channel => String(version).includes
  * (up to `maxBackoffMs`) before trying again. A preview install follows previews.
  */
 /** A release as the app shows it. `notes` is the raw release body, which the app parses as untrusted text. */
-export interface ReleaseInfo { version: string; url: string; notes: string; publishedAt: string | null }
+export interface ReleaseInfo {
+  version: string;
+  url: string;
+  notes: string;
+  publishedAt: string | null;
+}
 // Enough for the full changelog of a big release; the app shows at most 100 of its changes.
 const MAX_NOTES = 60_000;
-const releaseInfo = (r: { version: string; url: string; notes: string; publishedAt: string | null }): ReleaseInfo => ({ version: r.version, url: r.url, notes: r.notes.slice(0, MAX_NOTES), publishedAt: r.publishedAt });
+const releaseInfo = (r: { version: string; url: string; notes: string; publishedAt: string | null }): ReleaseInfo => ({
+  version: r.version,
+  url: r.url,
+  notes: r.notes.slice(0, MAX_NOTES),
+  publishedAt: r.publishedAt,
+});
 export interface UpdateStatus {
   latest: ReleaseInfo | null;
   /** The release this copy runs, for "what changed" after an update. Null when GitHub doesn't list it (a dev build). */
@@ -359,8 +487,12 @@ export function createUpdateChecker({
 } = {}) {
   const channel = channelFor(version);
   let value: UpdateStatus = { latest: null, current: null, updateAvailable: false, error: null, checkedAt: null };
-  let nextAt = 0, failures = 0, inflight: Promise<UpdateStatus> | null = null, inflightForced = false;
-  let lastEtag: string | null = null, cachedReleases: GitHubRelease[] = [];
+  let nextAt = 0,
+    failures = 0,
+    inflight: Promise<UpdateStatus> | null = null,
+    inflightForced = false;
+  let lastEtag: string | null = null,
+    cachedReleases: GitHubRelease[] = [];
 
   const intervalWithJitter = (baseMs: number) => {
     if (jitterRatio <= 0) return baseMs;
@@ -372,18 +504,40 @@ export function createUpdateChecker({
   const refresh = async (force: boolean): Promise<UpdateStatus> => {
     const at = now();
     try {
-      const { releases: all, etag } = await listReleases({ env, fetchImpl, etag: force ? null : lastEtag, cached: cachedReleases });
+      const { releases: all, etag } = await listReleases({
+        env,
+        fetchImpl,
+        etag: force ? null : lastEtag,
+        cached: cachedReleases,
+      });
       lastEtag = etag;
       cachedReleases = all;
       const latest = pickRelease(all, { channel, env });
       // The running release needs no download links, only its notes.
       const mine = all.find((r) => r.tag_name.replace(/^v/, "") === version);
-      const current = mine ? releaseInfo({ version, url: releaseUrl(mine), notes: mine.body ?? "", publishedAt: mine.published_at ?? null }) : null;
-      value = { latest: latest && releaseInfo(latest), current, updateAvailable: Boolean(latest && compareVersions(latest.version, version) > 0), error: null, checkedAt: new Date(at).toISOString() };
+      const current = mine
+        ? releaseInfo({
+            version,
+            url: releaseUrl(mine),
+            notes: mine.body ?? "",
+            publishedAt: mine.published_at ?? null,
+          })
+        : null;
+      value = {
+        latest: latest && releaseInfo(latest),
+        current,
+        updateAvailable: Boolean(latest && compareVersions(latest.version, version) > 0),
+        error: null,
+        checkedAt: new Date(at).toISOString(),
+      };
       failures = 0;
       nextAt = at + intervalWithJitter(ttlMs);
     } catch (error) {
-      value = { ...value, error: error instanceof Error ? error.message : String(error), checkedAt: new Date(at).toISOString() };
+      value = {
+        ...value,
+        error: error instanceof Error ? error.message : String(error),
+        checkedAt: new Date(at).toISOString(),
+      };
       const backoff = Math.min(ttlMs * 2 ** failures++, maxBackoffMs);
       nextAt = at + intervalWithJitter(backoff);
     }
@@ -393,9 +547,14 @@ export function createUpdateChecker({
     if (!force && now() < nextAt) return value;
     if (inflight && (inflightForced || !force)) return inflight;
     // A forced check doesn't take a conditional check's (possibly 304) answer: it runs after it.
-    const run: Promise<UpdateStatus> = (inflight ?? Promise.resolve()).then(() => refresh(force)).finally(() => {
-      if (inflight === run) { inflight = null; inflightForced = false; }
-    });
+    const run: Promise<UpdateStatus> = (inflight ?? Promise.resolve())
+      .then(() => refresh(force))
+      .finally(() => {
+        if (inflight === run) {
+          inflight = null;
+          inflightForced = false;
+        }
+      });
     inflight = run;
     inflightForced = force;
     return run;
@@ -406,7 +565,10 @@ export function createUpdateChecker({
  * Keep a checker's stored answer fresh with nobody asking: look now, then every `everyMs`. Each look
  * only reaches GitHub when the checker says a check is due. Returns a function that stops it.
  */
-export function startUpdateChecks(check: () => unknown, { everyMs = 60 * 1000 }: { everyMs?: number } = {}): () => void {
+export function startUpdateChecks(
+  check: () => unknown,
+  { everyMs = 60 * 1000 }: { everyMs?: number } = {},
+): () => void {
   const tick = () => void check();
   tick();
   const timer = setInterval(tick, everyMs);

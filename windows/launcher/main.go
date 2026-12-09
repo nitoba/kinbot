@@ -26,8 +26,8 @@ import (
 	"github.com/jchv/go-webview2"
 	"github.com/jchv/go-webview2/webviewloader"
 
-	"golang.org/x/sys/windows"      // fork: the image path of the pid in gateway.pid
-	"kinbot/launcher/forkruntime" // fork: node.exe or bun.exe, whichever the bundle carries
+	"golang.org/x/sys/windows"      // The image path of the pid in gateway.pid
+	"kinbot/launcher/bundleruntime" // Node.exe or bun.exe, whichever the bundle carries
 )
 
 const (
@@ -141,14 +141,14 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 	payloadApp, payloadNode := filepath.Join(root, "app"), filepath.Join(root, "runtime")
 	if _, statErr := os.Stat(filepath.Join(payloadApp, "server", "cli.mjs")); statErr != nil {
 		// Running from the installed copy already: nothing to copy.
-		return filepath.Join(root, "app"), forkruntime.Path(filepath.Join(root, "runtime")), nil // fork: node.exe, or bun.exe when the bundle has it
+		return filepath.Join(root, "app"), bundleruntime.Path(filepath.Join(root, "runtime")), nil // Node.exe, or bun.exe when the bundle has it
 	}
 
 	installedApp := filepath.Join(installDir, "app")
-	installedRuntime := filepath.Join(installDir, "runtime") // fork: was installedNode, the exe itself
+	installedRuntime := filepath.Join(installDir, "runtime") // Was installedNode, the exe itself
 	// An installed copy without VERSION is incomplete, so treat it as needing a fresh install.
-	// fork: a same-version bundle that carries another runtime (Node <-> Bun) is a fresh install too.
-	if installedVersion := readVersion(installedApp); installedVersion == "" || installedVersion != readVersion(payloadApp) || forkruntime.Differs(payloadNode, installedRuntime) {
+	// a same-version bundle that carries another runtime (Node <-> Bun) is a fresh install too.
+	if installedVersion := readVersion(installedApp); installedVersion == "" || installedVersion != readVersion(payloadApp) || bundleruntime.Differs(payloadNode, installedRuntime) {
 		stopGateway(home, installedRuntime) // the running gateway holds the files we are about to replace
 		if err := os.MkdirAll(installDir, 0o755); err != nil {
 			return "", "", err
@@ -157,7 +157,7 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 			return "", "", err
 		}
 		if _, statErr := os.Stat(payloadNode); statErr == nil {
-			// fork: replaceTree swaps the whole runtime folder, so the other runtime's exe never lingers.
+			// replaceTree swaps the whole runtime folder, so the other runtime's exe never lingers.
 			if err := replaceTree(payloadNode, installedRuntime); err != nil {
 				return "", "", err
 			}
@@ -169,7 +169,7 @@ func prepare(root, installDir, home string) (appDir, nodeExe string, err error) 
 	if packed := filepath.Join(installDir, "Kinbot.exe"); self != "" && !strings.EqualFold(filepath.Clean(self), filepath.Clean(packed)) {
 		_ = copyFile(self, packed)
 	}
-	return installedApp, forkruntime.Path(installedRuntime), nil // fork: node.exe, or bun.exe when the install has it
+	return installedApp, bundleruntime.Path(installedRuntime), nil // Node.exe, or bun.exe when the install has it
 }
 
 // bundleUpgrades reports whether this exe carries an app that differs from the installed one.
@@ -179,8 +179,8 @@ func bundleUpgrades(root, installDir string) bool {
 		return false // running from the installed copy
 	}
 	installed := readVersion(filepath.Join(installDir, "app"))
-	// fork: the runtime changing is an upgrade too, and the open window must close for it.
-	return installed == "" || installed != readVersion(payloadApp) || forkruntime.Differs(filepath.Join(root, "runtime"), filepath.Join(installDir, "runtime"))
+	// The runtime changing is an upgrade too, and the open window must close for it.
+	return installed == "" || installed != readVersion(payloadApp) || bundleruntime.Differs(filepath.Join(root, "runtime"), filepath.Join(installDir, "runtime"))
 }
 
 func readVersion(appDir string) string {
@@ -443,7 +443,7 @@ func cleanGatewayEnv() []string {
 }
 
 func startGateway(appDir, nodeExe, home string) error {
-	rt := forkruntime.FromExe(nodeExe) // fork: nodeExe is the bundle's runtime, node.exe or bun.exe
+	rt := bundleruntime.FromExe(nodeExe) // nodeExe is the bundle's runtime, node.exe or bun.exe
 	if !fileExists(nodeExe) {
 		if found := findOnPath(rt.Exe); found != "" {
 			nodeExe = found
@@ -458,9 +458,9 @@ func startGateway(appDir, nodeExe, home string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(nodeExe, rt.Args(filepath.Join(appDir, "server", "cli.mjs"), "serve")...) // fork: Bun adds --no-env-file
+	cmd := exec.Command(nodeExe, rt.Args(filepath.Join(appDir, "server", "cli.mjs"), "serve")...) // Bun adds --no-env-file
 	cmd.Dir = appDir
-	cmd.Env = rt.Env(append(cleanGatewayEnv(), "KINBOT_HOME="+home, "KINBOT_SERVICE=1")) // fork: Bun adds KINBOT_RUNTIME=bun
+	cmd.Env = rt.Env(append(cleanGatewayEnv(), "KINBOT_HOME="+home, "KINBOT_SERVICE=1")) // Bun adds KINBOT_RUNTIME=bun
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x00000008} // DETACHED_PROCESS
 	if err := cmd.Start(); err != nil {
@@ -482,8 +482,8 @@ func stopGateway(home, runtimeDir string) {
 		_ = os.Remove(filepath.Join(home, "gateway.pid"))
 		return
 	}
-	// fork: a reused pid is some other program's process tree; only kill the install's own runtime.
-	if !forkruntime.IsGateway(processImage(pid), runtimeDir) {
+	// a reused pid is some other program's process tree; only kill the install's own runtime.
+	if !bundleruntime.IsGateway(processImage(pid), runtimeDir) {
 		_ = os.Remove(filepath.Join(home, "gateway.pid"))
 		return
 	}
@@ -495,7 +495,7 @@ func stopGateway(home, runtimeDir string) {
 }
 
 // processImage is the full path of pid's executable, or "" when the process is gone or unreadable.
-func processImage(pid int) string { // fork
+func processImage(pid int) string {
 	handle, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return ""

@@ -1,58 +1,119 @@
-import { createContext, memo, useCallback, useContext, useEffect, useEffectEvent, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
+import {
+  createContext,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentPropsWithoutRef,
+} from "react";
 import clsx from "clsx";
-import { defaultUrlTransform, type ExtraProps } from "react-markdown";
+import type { ExtraProps } from "streamdown";
+import { defaultUrlTransform } from "../lib/safeUrl";
 import { ArrowDown, AudioLines, ChevronDown, ChevronLeft, Globe, Monitor, PanelRight } from "lucide-react";
 import { Avatar } from "./Avatar";
-import { ChatSwitcher } from "./fork/ChatSwitcher"; // fork: the phone's chat switcher
-import { ConversationHeader, PhoneHeader } from "./fork/ConversationHeader"; // fork: the wide screen's breadcrumb header
-import { BotTurn, LiveWork, RunSteps, WorkLogProvider } from "./fork/WorkLog"; // fork: the message head and the step timeline
-import { RedoMark, WhatIDid } from "./fork/WhatIDid"; // fork (#64): "What I did" under a turn that did something, and the line a redo leaves
-import { ArchivedBar, ChatWelcome, LoadFailedChat, LoadingChat, OfflineBanner, OutboxBubbles, QueuedBubbles } from "./fork/ConversationStates"; // fork: empty, loading, failed, offline, archived, in line
-import { useConversationFrame } from "./fork/useConversationFrame"; // fork
-import { allT3Clients } from "../lib/t3"; // fork: Retry now
+import { ChatSwitcher } from "./kinbot/ChatSwitcher"; // The phone's chat switcher
+import { ConversationHeader, PhoneHeader } from "./kinbot/ConversationHeader"; // The wide screen's breadcrumb header
+import { BotTurn, LiveWork, RunSteps, WorkLogProvider } from "./kinbot/WorkLog"; // The message head and the step timeline
+import { RedoMark, WhatIDid } from "./kinbot/WhatIDid"; // (#64) "What I did" under a turn that did something, and the line a redo leaves
+import {
+  ArchivedBar,
+  ChatWelcome,
+  LoadFailedChat,
+  LoadingChat,
+  OfflineBanner,
+  OutboxBubbles,
+  QueuedBubbles,
+} from "./kinbot/ConversationStates"; // Empty, loading, failed, offline, archived, in line
+import { useConversationFrame } from "./kinbot/useConversationFrame";
+import { allT3Clients } from "../lib/t3"; // Retry now
 import { botTextColor, bubbleColors } from "../lib/character";
 import { BotMention, BotEvent, MENTION_FOCUS } from "./BotMention";
 import { BotExchange } from "./BotExchange";
-import { EmptyReplyNotice } from "./fork/SilentTurn"; // fork: a turn that ended with nothing to read (#57)
-import { StuckNotice } from "./fork/StuckNotice"; // fork: the watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
-import { ApprovalCard, AutomatedCard, DateSep, ErrorLine, EventLine, FileCard, MessageTime, PageCard, QuestionCard, RoutineReportLine, SecretCard, SubagentCard, ToolImage, useBotsByThread } from "./Cards";
+import { EmptyReplyNotice } from "./kinbot/SilentTurn"; // a turn that ended with nothing to read (#57)
+import { StuckNotice } from "./kinbot/StuckNotice"; // The watchdog's notice in Kinbot's look (components/WatchdogNotice.tsx is left untouched and unused)
+import {
+  ApprovalCard,
+  AutomatedCard,
+  DateSep,
+  ErrorLine,
+  EventLine,
+  FileCard,
+  MessageTime,
+  PageCard,
+  QuestionCard,
+  RoutineReportLine,
+  SecretCard,
+  SubagentCard,
+  ToolImage,
+  useBotsByThread,
+} from "./Cards";
 import { McpSignInCard } from "./McpServers";
-import { BrowserCard } from "./fork/BrowserCard"; // fork: T3's browser, live in the conversation (#119)
+import { BrowserCard } from "./kinbot/BrowserCard"; // T3's browser, live in the conversation (#119)
 import { DevServerPill, runningServers, useDevServers } from "./DevServers";
 import { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from "./WorkspaceResource";
 import { workspaceFilePath, workspaceLinkPath } from "../lib/workspaceLinks";
-import { fileGlyphKind, fileTypeLabel, messageFileLinks, soloFileLinkParagraph, soloMarkdownLink, aboutFilePrompt } from "../lib/fileCards";
+import {
+  fileGlyphKind,
+  fileTypeLabel,
+  messageFileLinks,
+  soloFileLinkParagraph,
+  soloMarkdownLink,
+  aboutFilePrompt,
+} from "../lib/fileCards";
 import { FileCard as DocumentCard } from "./FileCard";
 import { MessageFileStack } from "./MessageFileStack";
-import { RichMarkdown } from "./RichMarkdown";
+import { RichMarkdown, textOfNode } from "./RichMarkdown";
 import { BoardItemChip } from "./BoardItemChip";
 import { parseItemLink } from "../lib/projects";
 import { ChatMessageActions } from "./ChatMessageActions";
 import { ChatAttachmentList } from "./ChatAttachments";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBanners } from "./ChatBanners";
-import { ContextStrip } from "./fork/ContextStrip"; // fork (#65): the quiet strip above the composer
-import { ContextDivider, ContinuedFromRow, ContinuedInRow } from "./fork/ContextDivider"; // fork (#65)
-import { useChatContext } from "../lib/fork/useChatContext"; // fork (#65)
+import { ContextStrip } from "./kinbot/ContextStrip"; // (#65) The quiet strip above the composer
+import { ContextDivider, ContinuedFromRow, ContinuedInRow } from "./kinbot/ContextDivider";
+import { useChatContext } from "../lib/kinbot/useChatContext";
 import { MessageImages } from "./ImageViewer";
 import { ExecutorConnectCard } from "./ExecutorConnectCard";
 import { VoiceDock, voiceChatSupported } from "./VoiceDock";
-import { ListenButton } from "./fork/ListenButton"; // fork (#75)
-import { ReadingBar } from "./fork/ReadingBar"; // fork (#75)
-import { useReadAloud } from "../lib/fork/useReadAloud"; // fork (#75)
+import { ListenButton } from "./kinbot/ListenButton";
+import { ReadingBar } from "./kinbot/ReadingBar";
+import { useReadAloud } from "../lib/kinbot/useReadAloud";
 import { requestMicrophone } from "../lib/voiceChat";
 import { isExecutorUrl } from "../lib/executor";
 import { IconButton, Spinner } from "./ui";
 import { ActivityAvatar } from "./ActivityAvatar";
-import { botMainThreadKey, botReferenceKey, openDialog, botStatus, conversationStatus, loadOlderMessages, loadThreadMeta, markVisibleThreadRead, selectThread, sendMessage, setDetailsOpen, toast, useApp, useProjectsOn, watchThread } from "../store";
+import {
+  botMainThreadKey,
+  botReferenceKey,
+  openDialog,
+  botStatus,
+  conversationStatus,
+  loadOlderMessages,
+  loadThreadMeta,
+  markVisibleThreadRead,
+  selectThread,
+  sendMessage,
+  setDetailsOpen,
+  toast,
+  useApp,
+  useProjectsOn,
+  watchThread,
+} from "../store";
 import { threadKey, threadTarget } from "../lib/t3";
 import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
 import { parseThreadLink } from "../lib/botMessages";
-import { useLocalCalendar } from "../lib/messageTime";
-import { MemoryChips } from "./fork/MemoryChips"; // fork (#66)
+import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
+import { MemoryChips } from "./kinbot/MemoryChips";
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
+import { sameEntry } from "../lib/sameEntry";
+import { useStableCallback } from "../lib/useStableCallback";
 import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineReport } from "../lib/routineReports";
 import { threadMode } from "../lib/routines";
 import { getTriggerDisplayModelName } from "../lib/modelTraits";
@@ -68,28 +129,57 @@ import { GoalCard } from "./GoalCard";
 import { TaskChanges } from "./TaskChanges";
 import { ChildApprovals, ForceStop } from "./RunControls";
 import { BotThreadsCard } from "./BotThreads";
-import { isBotChat } from "../lib/fork/chats"; // fork
-import { MessageChatRefs } from "./fork/ChatRefs"; // fork
+import { isBotChat } from "../lib/kinbot/chats";
+import { MessageChatRefs } from "./kinbot/ChatRefs";
 import { UserMessageText } from "./UserMessageText";
 import { useChatScroll } from "../lib/chatScroll";
 import "../mobile-chat.css";
 
-const ConversationWork = memo(function ConversationWork({ threadId, readOnly, queueDrawn = false, loadDrawn = false }: { threadId: string; readOnly: boolean; queueDrawn?: boolean; loadDrawn?: boolean }) { // fork: a bot's chat draws its queue and its failed load itself
+const ConversationWork = memo(function ConversationWork({
+  threadId,
+  readOnly,
+  queueDrawn = false,
+  loadDrawn = false,
+}: {
+  threadId: string;
+  readOnly: boolean;
+  queueDrawn?: boolean;
+  loadDrawn?: boolean;
+}) {
+  // a bot's chat draws its queue and its failed load itself
   const state = useRuntimeWork(threadId);
-  return <>
-    {!queueDrawn && <QueuedWork state={state} />}{/* fork */}
-    {state.plans.slice(-3).map(plan => <ArtifactPlan key={plan.id} threadId={threadId} plan={plan} />)}
-    <GoalCard threadId={threadId} state={state} readOnly={readOnly} />
-    {/* Keyed so a PR linked in two threads gets fresh chip state (read, hide rule, timer) per thread. */}
-    <TaskChanges key={threadId} state={state} />
-    {state.error && !loadDrawn && <p className="my-2 text-[12px] text-muted" role="status">Task details unavailable. Reconnect to refresh.</p>}{/* fork */}
-  </>;
+  return (
+    <>
+      {!queueDrawn && <QueuedWork state={state} />}
+      {state.plans.slice(-3).map((plan) => (
+        <ArtifactPlan key={plan.id} threadId={threadId} plan={plan} />
+      ))}
+      <GoalCard threadId={threadId} state={state} readOnly={readOnly} />
+      {/* Keyed so a PR linked in two threads gets fresh chip state (read, hide rule, timer) per thread. */}
+      <TaskChanges key={threadId} state={state} />
+      {state.error && !loadDrawn && (
+        <p className="my-2 text-[12px] text-muted" role="status">
+          Task details unavailable. Reconnect to refresh.
+        </p>
+      )}
+    </>
+  );
 });
 
-const ArtifactPlan = memo(function ArtifactPlan({ threadId, plan }: { threadId: string; plan: Parameters<typeof PlanMessage>[0]["plan"] & { runId?: string } }) {
-  const inTranscript = useApp(s => Object.values(s.threadData[threadId]?.items ?? {}).some(item => (item.type === "todo_list" || item.type === "proposed_plan") && item.planId === plan.id));
+const ArtifactPlan = memo(function ArtifactPlan({
+  threadId,
+  plan,
+}: {
+  threadId: string;
+  plan: Parameters<typeof PlanMessage>[0]["plan"] & { runId?: string };
+}) {
+  const inTranscript = useApp((s) =>
+    Object.values(s.threadData[threadId]?.items ?? {}).some(
+      (item) => (item.type === "todo_list" || item.type === "proposed_plan") && item.planId === plan.id,
+    ),
+  );
   // A plan from a run older than the loaded rows belongs to history not shown yet.
-  const beforeLoaded = useApp(s => {
+  const beforeLoaded = useApp((s) => {
     const data = s.threadData[threadId];
     const floor = data ? loadedRunFloor(Object.values(data.items), data.runs, data.hasMoreHistory === true) : null;
     return floor !== null && (runOrdinal(plan.runId, data?.runs) ?? Infinity) < floor;
@@ -97,35 +187,67 @@ const ArtifactPlan = memo(function ArtifactPlan({ threadId, plan }: { threadId: 
   return inTranscript || beforeLoaded ? null : <PlanMessage plan={plan} />;
 });
 
-export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded = false }: { bot: Bot; threadId?: string | null; onBack?: () => void; embedded?: boolean }) {
+export function Chat({
+  bot,
+  threadId = botMainThreadKey(bot),
+  onBack,
+  embedded = false,
+}: {
+  bot: Bot;
+  threadId?: string | null;
+  onBack?: () => void;
+  embedded?: boolean;
+}) {
   useEffect(() => (threadId ? watchThread(threadId) : undefined), [threadId]);
   const data = useApp((s) => (threadId ? s.threadData[threadId] : undefined));
   const offline = useApp((s) => s.offline);
   const shell = useApp((s) => (threadId ? s.threads[threadId] : undefined));
   const threads = useApp((s) => s.threads);
-  const identity = threadId && !(shell && isBotChat(bot, shell)) ? threadIdentity(bot, threadId, threads) : bot; // fork: a chat of the bot speaks as the bot, not as a subagent
+  const identity = threadId && !(shell && isBotChat(bot, shell)) ? threadIdentity(bot, threadId, threads) : bot; // a chat of the bot speaks as the bot, not as a subagent
   const isChild = !!threadId && threadId !== bot.mainThreadId && threadId !== botMainThreadKey(bot);
   const tasks = useApp((s) => s.tasks);
   const bots = useApp((s) => s.bots);
   const routineRecords = useApp((s) => s.routineAlerts);
   // Routines that run in their own conversation leave one line each here; the latest few only.
-  const ownRoutines = useMemo(() => ownConversationRoutines(bot, tasks, threads, Object.values(bots), routineRecords), [bot, tasks, threads, bots, routineRecords]);
+  const ownRoutines = useMemo(
+    () => ownConversationRoutines(bot, tasks, threads, Object.values(bots), routineRecords),
+    [bot, tasks, threads, bots, routineRecords],
+  );
   // The threads' run state is part of the key: T3 marks the task done once the prompt is sent, before the reply.
-  const ownRoutineKey = ownRoutines.map((task) => reportKey(task, task.threadId ? threads[task.threadId] : undefined)).join("|");
+  const ownRoutineKey = ownRoutines
+    .map((task) => reportKey(task, task.threadId ? threads[task.threadId] : undefined))
+    .join("|");
   const [routineReports, setRoutineReports] = useState<RoutineReport[]>([]);
   // A new-thread dispatch is recorded before its conversation exists in history. Retry that one
   // read a handful of times while the chat is open instead of leaving a permanent "not found".
   const [routineRetry, setRoutineRetry] = useState(0);
-  useEffect(() => { setRoutineRetry(0); }, [ownRoutineKey]);
   useEffect(() => {
-    if (threadId !== bot.mainThreadId || ownRoutines.length === 0) { setRoutineReports([]); return; }
+    setRoutineRetry(0);
+  }, [ownRoutineKey]);
+  useEffect(() => {
+    if (threadId !== bot.mainThreadId || ownRoutines.length === 0) {
+      setRoutineReports([]);
+      return;
+    }
     let live = true;
-    readRoutineReports(bot, tasks, threads, Object.values(bots), routineRecords).then((reports) => { if (live) setRoutineReports(reports); }).catch(() => { if (live) setRoutineReports([]); });
-    return () => { live = false; };
+    readRoutineReports(bot, tasks, threads, Object.values(bots), routineRecords)
+      .then((reports) => {
+        if (live) setRoutineReports(reports);
+      })
+      .catch(() => {
+        if (live) setRoutineReports([]);
+      });
+    return () => {
+      live = false;
+    };
   }, [bot.slug, bot.mainThreadId, threadId, ownRoutineKey, routineRetry]);
-  const unresolvedNewThread = routineReports.some((report) => report.threadId === null && report.state === "unavailable"
-    && report.summary === "A run was dispatched, but its conversation could not be found."
-    && ownRoutines.some((task) => task.id === report.id && threadMode(task) === "new_thread"));
+  const unresolvedNewThread = routineReports.some(
+    (report) =>
+      report.threadId === null &&
+      report.state === "unavailable" &&
+      report.summary === "A run was dispatched, but its conversation could not be found." &&
+      ownRoutines.some((task) => task.id === report.id && threadMode(task) === "new_thread"),
+  );
   useEffect(() => {
     if (!unresolvedNewThread || routineRetry >= 10) return;
     const timer = window.setTimeout(() => setRoutineRetry((count) => count + 1), 6_000);
@@ -134,7 +256,9 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   const detailsOpen = useApp((s) => s.detailsOpen);
   const dialog = useApp((s) => s.dialog);
   const exchangeBotSlug = useApp((s) => s.exchangeBotSlug);
-  const exchangeBot = useApp((s) => exchangeBotSlug ? s.bots[exchangeBotSlug] ?? s.historicalBots[exchangeBotSlug] : undefined);
+  const exchangeBot = useApp((s) =>
+    exchangeBotSlug ? (s.bots[exchangeBotSlug] ?? s.historicalBots[exchangeBotSlug]) : undefined,
+  );
   // Read receipts are strict: a hidden tab, a modal or a narrow-screen drawer does not clear unread.
   // Opening, closing an overlay, returning to the tab, or a new completion retries the acknowledgement.
   // Keyed on news, not lastVisitedAt, so marking the open chat unread is not undone at once.
@@ -143,7 +267,9 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     void markVisibleThreadRead();
   }, [threadId, dialog, detailsOpen, exchangeBotSlug, newsAt, shell?.pendingRuntimeRequest?.id]);
   useEffect(() => {
-    const read = () => { if (document.visibilityState === "visible") void markVisibleThreadRead(); };
+    const read = () => {
+      if (document.visibilityState === "visible") void markVisibleThreadRead();
+    };
     document.addEventListener("visibilitychange", read);
     window.addEventListener("focus", read);
     return () => {
@@ -157,9 +283,12 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   // The title only gives up room when the dev server pill actually takes it.
   const hasDevServers = runningServers(useDevServers(bot)).length > 0;
   const vault = useApp((s) => s.vault);
-  const vaultSites = useMemo(() => Object.fromEntries((vault ?? []).flatMap((i) => (i.type === "login" ? [[i.id, i.domain || i.title]] : []))), [vault]);
+  const vaultSites = useMemo(
+    () => Object.fromEntries((vault ?? []).flatMap((i) => (i.type === "login" ? [[i.id, i.domain || i.title]] : []))),
+    [vault],
+  );
   const [openFile, setOpenFile] = useState<string | null>(null);
-  // fork: on the phone (onBack is only passed there) the title opens the bot's chats as a bottom sheet
+  // On the phone (onBack is only passed there) the title opens the bot's chats as a bottom sheet
   const [switching, setSwitching] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const switcher = !!onBack;
@@ -169,25 +298,45 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     setVoiceChat(false);
     if (!threadId) return;
     void loadThreadMeta(threadId);
-    const refresh = () => { if (document.visibilityState === "visible") void loadThreadMeta(threadId); };
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadThreadMeta(threadId);
+    };
     document.addEventListener("visibilitychange", refresh);
     return () => document.removeEventListener("visibilitychange", refresh);
   }, [threadId]);
 
   const items = useMemo(() => {
     const loaded = Object.values(data?.items ?? {});
-    return supplementSubagents(loaded, Object.values(data?.subagents ?? {}), threadId ?? "", loadedRunFloor(loaded, data?.runs ?? {}, data?.hasMoreHistory === true));
+    return supplementSubagents(
+      loaded,
+      Object.values(data?.subagents ?? {}),
+      threadId ?? "",
+      loadedRunFloor(loaded, data?.runs ?? {}, data?.hasMoreHistory === true),
+    );
   }, [data?.items, data?.subagents, data?.runs, data?.hasMoreHistory, threadId]);
   const providers = useApp((s) => s.providers);
   const sideChat = useApp((s) => s.sideChat);
   const runs = useMemo(() => Object.values(data?.runs ?? {}), [data?.runs]);
-  const switches = useMemo(() => modelSwitches(runs, (selection) => {
-    const provider = providers.find((p) => p.instanceId === selection.instanceId);
-    const model = provider?.models.find((m) => m.slug === selection.model);
-    return model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
-  }), [runs, providers]);
+  const switches = useMemo(
+    () =>
+      modelSwitches(runs, (selection) => {
+        const provider = providers.find((p) => p.instanceId === selection.instanceId);
+        const model = provider?.models.find((m) => m.slug === selection.model);
+        return model ? getTriggerDisplayModelName(model, provider?.driver) : selection.model;
+      }),
+    [runs, providers],
+  );
   // Titles of the local threads that sent reports here; a string, so other threads' updates don't rebuild the chat.
-  const senderIds = useMemo(() => [...new Set(items.flatMap((i) => i.type === "user_message" && typeof i.senderThreadId === "string" ? [i.senderThreadId] : []))], [items]);
+  const senderIds = useMemo(
+    () => [
+      ...new Set(
+        items.flatMap((i) =>
+          i.type === "user_message" && typeof i.senderThreadId === "string" ? [i.senderThreadId] : [],
+        ),
+      ),
+    ],
+    [items],
+  );
   const senderTitles = useApp((s) => JSON.stringify(senderIds.map((id) => s.threads[id]?.title ?? null)));
   const threadTitle = useMemo(() => {
     const titles: (string | null)[] = JSON.parse(senderTitles);
@@ -195,9 +344,43 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     return (id: string) => byId.get(id) ?? undefined;
   }, [senderIds, senderTitles]);
   const timeZone = useLocalCalendar();
-  const entries = useMemo(() => buildEntries(items, { bot, botsByThread, tasks, requests: data?.requests ?? {}, vaultSites, voiceCalls, modelSwitches: switches, routineReports, threadTitle }), [items, bot, botsByThread, threadTitle, tasks, data?.requests, vaultSites, voiceCalls, switches, routineReports, timeZone]);
-  useReadAloud({ threadId, entries, label: identity.name, live: !!data && data.stale !== true && !embedded && !archived }); // fork (#75): read new replies aloud; remember the replies' words for dictation
-  const activeRun = runs.filter(run => isActiveRun(run) && run.status !== "queued").sort((a, b) => b.ordinal - a.ordinal)[0];
+  const calendar = localCalendarKey();
+  const entries = useMemo(
+    () =>
+      buildEntries(items, {
+        bot,
+        botsByThread,
+        tasks,
+        requests: data?.requests ?? {},
+        vaultSites,
+        voiceCalls,
+        modelSwitches: switches,
+        routineReports,
+        threadTitle,
+      }),
+    [
+      items,
+      bot,
+      botsByThread,
+      threadTitle,
+      tasks,
+      data?.requests,
+      vaultSites,
+      voiceCalls,
+      switches,
+      routineReports,
+      timeZone,
+    ],
+  );
+  useReadAloud({
+    threadId,
+    entries,
+    label: identity.name,
+    live: !!data && data.stale !== true && !embedded && !archived,
+  }); // (#75) Read new replies aloud; remember the replies' words for dictation
+  const activeRun = runs
+    .filter((run) => isActiveRun(run) && run.status !== "queued")
+    .sort((a, b) => b.ordinal - a.ordinal)[0];
   // A stale paint is history: it cannot say a run is going on right now.
   const working = Boolean(activeRun) && !shell?.pendingRuntimeRequest && data?.stale !== true;
   const [tick, setTick] = useState(0);
@@ -207,41 +390,71 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     return () => window.clearInterval(t);
   }, [working]);
   const phrases = working ? workingPhrases(items, activeRun?.id ?? null) : [];
-  const phrase = activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
-  const summarizingNow = useChatContext(threadId).summarizing.state === "running"; // fork (#65)
-  const frame = useConversationFrame({ bot, threadId, embedded, shell, data, activeRunId: activeRun?.id ?? null }); // fork: the Conversation screen's header, states and queue
+  const phrase =
+    activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
+  const summarizingNow = useChatContext(threadId).summarizing.state === "running";
+  const frame = useConversationFrame({ bot, threadId, embedded, shell, data, activeRunId: activeRun?.id ?? null }); // The Conversation screen's header, states and queue
   const status = isChild && threadId ? conversationStatus(threadId) : botStatus(bot);
   // A page that is not live says so where the Bot's status goes. "Offline" is only claimed when the
   // browser says so or a live socket went away; otherwise the rows are simply a saved copy.
   const statusText = offline
-    ? (data?.stale ? "Offline · Saved copy" : "Offline")
-    : data?.stale ? "Saved copy" : statusLine(status);
+    ? data?.stale
+      ? "Offline · Saved copy"
+      : "Offline"
+    : data?.stale
+      ? "Saved copy"
+      : statusLine(status);
 
-  const { scroller, showJump, onScrollCapture, onUserScrollIntent, visibleEntries, hiddenCount, loadEarlier, revealEntry } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
+  const {
+    scroller,
+    showJump,
+    onScrollCapture,
+    onUserScrollIntent,
+    visibleEntries,
+    hiddenCount,
+    loadEarlier,
+    revealEntry,
+  } = useChatScroll({ threadKey: threadId ?? `bot:${bot.slug}`, loaded: data?.loaded === true, entries });
   // Only the latest messages are mounted, so the day they open on can have its divider further up.
-  // fork (#66): the chips sit under the last answer of each of the last few runs, so a long chat doesn't ask once for every turn it has had.
+  // (#66) The chips sit under the last answer of each of the last few runs, so a long chat doesn't ask once for every turn it has had.
   const memoryChipRuns = useMemo(() => {
     const last = new Map<string, string>();
     for (const entry of entries) if (entry.kind === "bot" && entry.runId) last.set(entry.runId, entry.id);
     return new Set([...last.values()].slice(-4));
   }, [entries]);
-  // fork (#119): until the run writes, its Browser card sits under the live steps, as the board draws it.
-  const liveBrowser = working && !embedded && !frame.runHasMessage ? visibleEntries.find((e) => e.kind === "browser" && e.runId === (activeRun?.id ?? null)) : undefined;
-  const openDay = visibleEntries[0]?.kind === "date" ? undefined : entries.slice(0, hiddenCount).findLast((e) => e.kind === "date");
+  // (#119) Until the run writes, its Browser card sits under the live steps, as the board draws it.
+  const liveBrowser =
+    working && !embedded && !frame.runHasMessage
+      ? visibleEntries.find((e) => e.kind === "browser" && e.runId === (activeRun?.id ?? null))
+      : undefined;
+  const openDay =
+    visibleEntries[0]?.kind === "date" ? undefined : entries.slice(0, hiddenCount).findLast((e) => e.kind === "date");
   // Older rows of a bounded thread come from T3 page by page; reveal them once they've rendered as hidden entries.
   const [olderLoading, setOlderLoading] = useState(false);
   const [revealOlder, setRevealOlder] = useState<string | null>(null);
   const [stuckThread, setStuckThread] = useState<string | null>(null);
-  useEffect(() => { if (revealOlder && revealOlder === threadId && hiddenCount > 0) { setRevealOlder(null); loadEarlier(); } }, [revealOlder, threadId, hiddenCount, loadEarlier]);
+  useEffect(() => {
+    if (revealOlder && revealOlder === threadId && hiddenCount > 0) {
+      setRevealOlder(null);
+      loadEarlier();
+    }
+  }, [revealOlder, threadId, hiddenCount, loadEarlier]);
   const showEarlier = () => {
     if (hiddenCount > 0) return loadEarlier();
     if (!threadId || olderLoading) return;
     setOlderLoading(true);
-    void loadOlderMessages(threadId).then((added) => { setRevealOlder(added ? threadId : null); setStuckThread(added ? null : threadId); }).finally(() => setOlderLoading(false));
+    void loadOlderMessages(threadId)
+      .then((added) => {
+        setRevealOlder(added ? threadId : null);
+        setStuckThread(added ? null : threadId);
+      })
+      .finally(() => setOlderLoading(false));
   };
   // Scrolling up loads earlier messages before the top is reached. After a failed load, the button is there to try again.
   const earlierButton = useRef<HTMLButtonElement>(null);
-  const loadAhead = useEffectEvent((seen: IntersectionObserverEntry[]) => { if (seen.at(-1)?.isIntersecting) showEarlier(); });
+  const loadAhead = useEffectEvent((seen: IntersectionObserverEntry[]) => {
+    if (seen.at(-1)?.isIntersecting) showEarlier();
+  });
   const hasEarlier = hiddenCount > 0 || (!!data?.hasMoreHistory && !offline && !data.stale);
   useEffect(() => {
     if (!hasEarlier || !earlierButton.current || !showJump || olderLoading || stuckThread === threadId) return;
@@ -249,175 +462,425 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
     observer.observe(earlierButton.current);
     return () => observer.disconnect();
   }, [hasEarlier, showJump, olderLoading, stuckThread, threadId, visibleEntries]);
-  const workspace = useMemo(() => ({ workspaceRoot: bot.workspaceRoot, threadId, openFile: setOpenFile }), [bot.workspaceRoot, threadId]);
+  const workspace = useMemo(
+    () => ({ workspaceRoot: bot.workspaceRoot, threadId, openFile: setOpenFile }),
+    [bot.workspaceRoot, threadId],
+  );
   // Ask in the conversation on screen (a side chat or child thread, not always the main one); a failed send must not vanish with the closed viewer.
-  const askAboutFile = useCallback(async (fileName: string, text: string, path: string | null = null) => {
-    if (!threadId) throw new Error("Conversation unavailable");
-    await sendMessage(bot.slug, aboutFilePrompt(fileName, path, text), [], threadId);
-  }, [bot.slug, threadId]);
+  const askAboutFile = useCallback(
+    async (fileName: string, text: string, path: string | null = null) => {
+      if (!threadId) throw new Error("Conversation unavailable");
+      await sendMessage(bot.slug, aboutFilePrompt(fileName, path, text), [], threadId);
+    },
+    [bot.slug, threadId],
+  );
 
   const greeting = data?.loaded && !entries.some((e) => e.kind === "user" || e.kind === "bot");
-  const reply = (text: string, itemId?: string, partial?: boolean) => chatDraft(bot, threadId).setReply(threadId && itemId ? { text, threadId, itemId, ...(partial ? { replyPart: true } : {}) } : text);
+  const reply = useStableCallback((text: string, itemId?: string, partial?: boolean) =>
+    chatDraft(bot, threadId).setReply(
+      threadId && itemId ? { text, threadId, itemId, ...(partial ? { replyPart: true } : {}) } : text,
+    ),
+  );
   const [jumpTarget, setJumpTarget] = useState<string | null>(null);
   const [jumpStatus, setJumpStatus] = useState("");
   const jumpThread = useRef(threadId);
   jumpThread.current = threadId;
-  useEffect(() => { setJumpTarget(null); setJumpStatus(""); }, [threadId]);
+  useEffect(() => {
+    setJumpTarget(null);
+    setJumpStatus("");
+  }, [threadId]);
   // A jump's result is a live message: clear it so the next, even identical, result is announced again.
   useEffect(() => {
     if (!jumpStatus) return;
     const timer = window.setTimeout(() => setJumpStatus(""), 1000);
     return () => window.clearTimeout(timer);
   }, [jumpStatus]);
-  const jumpToQuote = async (quote: ReplyQuote) => {
-    if (typeof quote === "string" || quote.threadId !== threadId || !threadId) { setJumpStatus("Original message unavailable"); return; }
+  const jumpToQuote = useStableCallback(async (quote: ReplyQuote) => {
+    if (typeof quote === "string" || quote.threadId !== threadId || !threadId) {
+      setJumpStatus("Original message unavailable");
+      return;
+    }
     setJumpStatus("Loading original message…");
     while (!useApp.getState().threadData[threadId]?.items[quote.itemId]) {
       const added = await loadOlderMessages(threadId);
       if (jumpThread.current !== threadId) return;
-      if (!added) { setJumpStatus("Original message unavailable"); return; }
+      if (!added) {
+        setJumpStatus("Original message unavailable");
+        return;
+      }
     }
     setJumpTarget(quote.itemId);
-  };
+  });
   useEffect(() => {
     if (!jumpTarget) return;
     const entry = entries.find((candidate) => candidate.id === jumpTarget);
-    if (!entry) { setJumpStatus("Original message unavailable"); setJumpTarget(null); return; }
-    const element = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-chat-entry]") ?? []).find((node) => node.dataset.chatEntry === jumpTarget);
-    if (!element) { revealEntry(jumpTarget); return; }
+    if (!entry) {
+      setJumpStatus("Original message unavailable");
+      setJumpTarget(null);
+      return;
+    }
+    const element = Array.from(scroller.current?.querySelectorAll<HTMLElement>("[data-chat-entry]") ?? []).find(
+      (node) => node.dataset.chatEntry === jumpTarget,
+    );
+    if (!element) {
+      revealEntry(jumpTarget);
+      return;
+    }
     element.scrollIntoView({ block: "center" });
     element.focus({ preventScroll: true });
     element.classList.remove("chat-jump-highlight");
     void element.offsetWidth;
     element.classList.add("chat-jump-highlight");
     window.setTimeout(() => element.classList.remove("chat-jump-highlight"), 2000);
-    setJumpStatus("Original message reached"); setJumpTarget(null);
+    setJumpStatus("Original message reached");
+    setJumpTarget(null);
   }, [jumpTarget, entries, visibleEntries]);
   const citeTo = useRef<((quote: string) => void) | null>(null);
-  const cite = (quote: string) => citeTo.current?.(quote);
+  const cite = useStableCallback((quote: string) => citeTo.current?.(quote));
   const voiceObservation = useMemo(() => {
     const lastUser = entries.findLastIndex((e) => e.kind === "user");
     const replies = entries.slice(lastUser + 1).flatMap((e) => (e.kind === "bot" && e.text ? [e] : []));
-    return { replyId: replies.at(-1)?.id ?? null, replyText: replies.map((e) => e.text).join("\n\n"), working, waiting: !!shell?.pendingRuntimeRequest };
+    return {
+      replyId: replies.at(-1)?.id ?? null,
+      replyText: replies.map((e) => e.text).join("\n\n"),
+      working,
+      waiting: !!shell?.pendingRuntimeRequest,
+    };
   }, [entries, working, shell?.pendingRuntimeRequest]);
 
   return (
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
       <div className="contents" inert={!!exchangeBot}>
-      <span className="sr-only" role="status">{jumpStatus}</span>
-      {offline && frame.frame && <OfflineBanner threadId={threadId} onRetry={() => { for (const client of allT3Clients()) client.checkAlive(); }} />}{/* fork */}
-      {frame.frame && (onBack ? <PhoneHeader bot={bot} identity={identity} threadId={threadId} status={status} statusText={offline || data?.stale ? statusText : ""} onBack={onBack} /> : <ConversationHeader bot={bot} threadId={threadId} working={working} statusText={offline || data?.stale ? statusText : ""} />)}{/* fork */}
-      {!embedded && !frame.frame && <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
-        {(onBack || isChild) && (
-          <IconButton onClick={isChild ? () => selectThread(bot, shell?.lineage.parentThreadId ?? bot.mainThreadId ?? threadId) : onBack} className="chat-back pointer-events-auto absolute left-2" aria-label={isChild ? "Back to parent thread" : "Back"}>
-            <ChevronLeft size={24} />
-          </IconButton>
+        <span className="sr-only" role="status">
+          {jumpStatus}
+        </span>
+        {offline && frame.frame && (
+          <OfflineBanner
+            threadId={threadId}
+            onRetry={() => {
+              for (const client of allT3Clients()) client.checkAlive();
+            }}
+          />
         )}
-        <button ref={titleButton} onClick={switcher ? () => setSwitching(true) : () => setDetailsOpen(!detailsOpen)} {...(switcher && { "aria-haspopup": "dialog", "aria-expanded": switching })} className={clsx("chat-title pointer-events-auto flex h-8 items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover", hasDevServers ? "max-w-[35%] max-sm:max-w-[55%]" : "max-w-[55%]")} title={switcher ? "Switch chat" : "View conversation details"}>
-          <ActivityAvatar threadId={threadId} status={status} shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={onBack ? 26 : 24} badge badgeSilent />
-          <span className="chat-title-text min-w-0"><span className="chat-title-name flex min-w-0 items-center gap-1.5 text-[13.5px]"><span className="truncate">{identity.name}</span>{threadId && threadTarget(threadId).environmentId && <MachineBadge environmentId={threadTarget(threadId).environmentId!} />}</span>{statusText && <span className="chat-status block truncate text-[11px] text-muted">{statusText}</span>}</span>
-          {switcher && <span className="sr-only">, switch chat</span>}{/* fork: the name says what the button does, after all the visible text */}
-        </button>
-        <div className="pointer-events-auto absolute right-3 flex items-center gap-1">
-          <DevServerPill bot={bot} />
-          <IconButton className="chat-computer" title="Open computer" onClick={() => openDialog({ kind: "computer", slug: bot.slug })}>
-            <Monitor size={16} />
-          </IconButton>
-          {!detailsOpen && (
-            <IconButton title="Show details" onClick={() => setDetailsOpen(true)}>
-              <PanelRight size={16} />
-            </IconButton>
-          )}
-        </div>
-      </header>}
-      {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}{/* fork */}
-
-      <div
-        ref={scroller}
-        onScrollCapture={onScrollCapture}
-        onWheelCapture={onUserScrollIntent}
-        onPointerDownCapture={onUserScrollIntent}
-        onTouchStartCapture={onUserScrollIntent}
-        onKeyDownCapture={onUserScrollIntent}
-        className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
-        data-summarizing={summarizingNow ? "" : undefined} /* fork (#65): the chat dims while the summary is written */
-      >
-        <WorkspaceFileContext value={workspace}>
-        <div className={clsx("chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
-          <ChatBanners bot={bot} threadId={threadId} data={data} isChild={isChild} offline={offline} skipLoading />{/* fork: the loading state below is the frames' */}
-          {!data?.loaded && threadId && (data?.copyChecked && offline ? (
-            // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
-            // Online, an empty spinner is honest: the snapshot is on its way.
-            <div className="mx-auto flex w-full max-w-[320px] flex-col items-center py-16 text-center" role="status">
-              <h2 className="text-[16px] font-medium">Not on this device yet</h2>
-              <p className="mt-1 text-[13.5px] text-muted">It will load when the gateway is reachable.</p>
-            </div>
+        {frame.frame &&
+          (onBack ? (
+            <PhoneHeader
+              bot={bot}
+              identity={identity}
+              threadId={threadId}
+              status={status}
+              statusText={offline || data?.stale ? statusText : ""}
+              onBack={onBack}
+            />
           ) : (
-            embedded ? <div className="flex justify-center py-10 text-muted">
-              <Spinner size={18} />
-            </div> : <LoadingChat /> /* fork: the skeleton of a conversation */
+            <ConversationHeader
+              bot={bot}
+              threadId={threadId}
+              working={working}
+              statusText={offline || data?.stale ? statusText : ""}
+            />
           ))}
-          {frame.loadFailed && frame.frame && threadId && <LoadFailedChat bot={bot} threadId={threadId} title={shell?.title || bot.name} message={data?.loadError ?? ""} />}{/* fork */}
-          {greeting && !frame.loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}{/* fork: the welcome of a chat with nothing in it (it replaced the greeting bubble) */}
-          {hasEarlier && <button ref={earlierButton} className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60" disabled={olderLoading} onClick={showEarlier}>{olderLoading ? "Loading…" : "Load earlier messages"}</button>}
-          {openDay?.kind === "date" && <DateSep at={openDay.at} />}
-          <WorkLogProvider items={items} runs={runs} entryIds={visibleEntries.map((e) => e.id)} workspaceRoot={bot.workspaceRoot}>{/* fork: the steps and run times the bot's message heads read */}
-          {visibleEntries.map((e, i) => e === liveBrowser ? null : (
-            <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
-              <EntryView entry={e} prev={visibleEntries[i - 1]} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} onReply={archived ? undefined : reply} onCite={archived ? undefined : cite} onJump={jumpToQuote} accent={settings?.accent ?? "bot"} onAsk={archived ? undefined : askAboutFile} />
-              <RunSteps entryId={e.id} color={identity.color} />{/* fork: the run's steps recorded after this entry */}
-              <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />{/* fork (#64): what the turn did, checked */}
-              {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />}{/* fork (#66): "Remembered 1 thing · See" under the turn's last answer */}
+        {!embedded && !frame.frame && (
+          <header className="chat-header pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center justify-center bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-3">
+            {(onBack || isChild) && (
+              <IconButton
+                onClick={
+                  isChild
+                    ? () => selectThread(bot, shell?.lineage.parentThreadId ?? bot.mainThreadId ?? threadId)
+                    : onBack
+                }
+                className="chat-back pointer-events-auto absolute left-2"
+                aria-label={isChild ? "Back to parent thread" : "Back"}
+              >
+                <ChevronLeft size={24} />
+              </IconButton>
+            )}
+            <button
+              ref={titleButton}
+              onClick={switcher ? () => setSwitching(true) : () => setDetailsOpen(!detailsOpen)}
+              {...(switcher && { "aria-haspopup": "dialog", "aria-expanded": switching })}
+              className={clsx(
+                "chat-title pointer-events-auto flex h-8 items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover",
+                hasDevServers ? "max-w-[35%] max-sm:max-w-[55%]" : "max-w-[55%]",
+              )}
+              title={switcher ? "Switch chat" : "View conversation details"}
+            >
+              <ActivityAvatar
+                threadId={threadId}
+                status={status}
+                shape={identity.shape}
+                color={identity.color}
+                picture={identity.avatarImage}
+                size={onBack ? 26 : 24}
+                badge
+                badgeSilent
+              />
+              <span className="chat-title-text min-w-0">
+                <span className="chat-title-name flex min-w-0 items-center gap-1.5 text-[13.5px]">
+                  <span className="truncate">{identity.name}</span>
+                  {threadId && threadTarget(threadId).environmentId && (
+                    <MachineBadge environmentId={threadTarget(threadId).environmentId!} />
+                  )}
+                </span>
+                {statusText && <span className="chat-status block truncate text-[11px] text-muted">{statusText}</span>}
+              </span>
+              {switcher && <span className="sr-only">, switch chat</span>}
+              {/* The name says what the button does, after all the visible text */}
+            </button>
+            <div className="pointer-events-auto absolute right-3 flex items-center gap-1">
+              <DevServerPill bot={bot} />
+              <IconButton
+                className="chat-computer"
+                title="Open computer"
+                onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
+              >
+                <Monitor size={16} />
+              </IconButton>
+              {!detailsOpen && (
+                <IconButton title="Show details" onClick={() => setDetailsOpen(true)}>
+                  <PanelRight size={16} />
+                </IconButton>
+              )}
             </div>
-          ))}
-          {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}{/* fork (#65): "Continued in …" */}
-          {threadId && !embedded && <OutboxBubbles threadId={threadId} />}{/* fork: what waits for the connection */}
-          {threadId && <ConversationWork threadId={threadId} readOnly={archived} queueDrawn={frame.frame} loadDrawn={frame.loadFailed && frame.frame} />}{/* fork */}
-          {threadId && frame.frame && !working && !archived && <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />}{/* fork: "finished without replying", with Try again */}
-          {threadId && <StuckNotice bot={bot} threadId={threadId} currentThreadId={threadId} active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)} />}
-          {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
-          {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
-          {working && !embedded && !frame.runHasMessage && <LiveWork bot={bot} identity={identity} threadId={threadId} runId={activeRun?.id ?? null} phrase={phrase} />}{/* fork: the timeline builds while the bot has not written yet */}
-          {liveBrowser && <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}><EntryView entry={liveBrowser} bot={bot} identity={identity} threadId={threadId!} onOpenFile={setOpenFile} accent={settings?.accent ?? "bot"} /></div>}{/* fork: the Browser card of a run that has not written yet goes under its steps (#119) */}
-          {working && (embedded || frame.runHasMessage) && ( // fork
-            <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
-              <ActivityAvatar threadId={threadId} status="working" shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={20} />
-              <span className="shimmer-text">{phrase}</span>
-            </div>
-          )}
-          </WorkLogProvider>
-          {threadId && frame.frame && <QueuedBubbles bot={bot} threadId={threadId} />}{/* fork: messages in line, after the current step */}
-          {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
-        </div>
-        </WorkspaceFileContext>
-      </div>
+          </header>
+        )}
+        {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
 
-      {showJump && (
-        <button
-          onClick={() => {
-            const el = scroller.current;
-            if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-          }}
-          className="absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
-          aria-label="Scroll to latest"
+        <div
+          ref={scroller}
+          onScrollCapture={onScrollCapture}
+          onWheelCapture={onUserScrollIntent}
+          onPointerDownCapture={onUserScrollIntent}
+          onTouchStartCapture={onUserScrollIntent}
+          onKeyDownCapture={onUserScrollIntent}
+          className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
+          data-summarizing={summarizingNow ? "" : undefined} /* (#65) The chat dims while the summary is written */
         >
-          <ArrowDown size={15} />
-        </button>
-      )}
+          <WorkspaceFileContext value={workspace}>
+            <div
+              className={clsx(
+                "chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4",
+                embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16",
+              )}
+            >
+              {/* kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
+              <ChatBanners bot={bot} threadId={threadId} data={data} isChild={isChild} offline={offline} skipLoading />
+              {/* The loading state below is the frames' */}
+              {
+                !data?.loaded &&
+                  threadId &&
+                  (data?.copyChecked && offline ? (
+                    // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
+                    // Online, an empty spinner is honest: the snapshot is on its way.
+                    <div
+                      className="mx-auto flex w-full max-w-[320px] flex-col items-center py-16 text-center"
+                      role="status"
+                    >
+                      <h2 className="text-[16px] font-medium">Not on this device yet</h2>
+                      <p className="mt-1 text-[13.5px] text-muted">It will load when the gateway is reachable.</p>
+                    </div>
+                  ) : embedded ? (
+                    <div className="flex justify-center py-10 text-muted">
+                      <Spinner size={18} />
+                    </div>
+                  ) : (
+                    <LoadingChat />
+                  )) /* The skeleton of a conversation */
+              }
+              {frame.loadFailed && frame.frame && threadId && (
+                <LoadFailedChat
+                  bot={bot}
+                  threadId={threadId}
+                  title={shell?.title || bot.name}
+                  message={data?.loadError ?? ""}
+                />
+              )}
+              {greeting && !frame.loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}
+              {/* The welcome of a chat with nothing in it (it replaced the greeting bubble) */}
+              {hasEarlier && (
+                <button
+                  ref={earlierButton}
+                  className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60"
+                  disabled={olderLoading}
+                  onClick={showEarlier}
+                >
+                  {olderLoading ? "Loading…" : "Load earlier messages"}
+                </button>
+              )}
+              {openDay?.kind === "date" && <DateSep at={openDay.at} />}
+              <WorkLogProvider
+                items={items}
+                runs={runs}
+                entryIds={visibleEntries.map((e) => e.id)}
+                workspaceRoot={bot.workspaceRoot}
+              >
+                {/* The steps and run times the bot's message heads read */}
+                {visibleEntries.map((e, i) =>
+                  e === liveBrowser ? null : (
+                    <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
+                      <EntryView
+                        calendar={calendar}
+                        entry={e}
+                        prev={visibleEntries[i - 1]}
+                        bot={bot}
+                        identity={identity}
+                        threadId={threadId!}
+                        onOpenFile={setOpenFile}
+                        onReply={archived ? undefined : reply}
+                        onCite={archived ? undefined : cite}
+                        onJump={jumpToQuote}
+                        accent={settings?.accent ?? "bot"}
+                        onAsk={archived ? undefined : askAboutFile}
+                      />
+                      <RunSteps entryId={e.id} color={identity.color} />
+                      {/* The run's steps recorded after this entry */}
+                      <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
+                      {/* (#64) What the turn did, checked */}
+                      {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
+                        <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />
+                      )}
+                      {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
+                    </div>
+                  ),
+                )}
+                {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}
+                {/* (#65) "Continued in …" */}
+                {threadId && !embedded && <OutboxBubbles threadId={threadId} />}
+                {/* What waits for the connection */}
+                {threadId && (
+                  <ConversationWork
+                    threadId={threadId}
+                    readOnly={archived}
+                    queueDrawn={frame.frame}
+                    loadDrawn={frame.loadFailed && frame.frame}
+                  />
+                )}
+                {threadId && frame.frame && !working && !archived && (
+                  <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />
+                )}
+                {/* "finished without replying", with Try again */}
+                {threadId && (
+                  <StuckNotice
+                    bot={bot}
+                    threadId={threadId}
+                    currentThreadId={threadId}
+                    active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)}
+                  />
+                )}
+                {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
+                {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
+                {working && !embedded && !frame.runHasMessage && (
+                  <LiveWork
+                    bot={bot}
+                    identity={identity}
+                    threadId={threadId}
+                    runId={activeRun?.id ?? null}
+                    phrase={phrase}
+                  />
+                )}
+                {/* The timeline builds while the bot has not written yet */}
+                {liveBrowser && (
+                  <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}>
+                    <EntryView
+                      calendar={calendar}
+                      entry={liveBrowser}
+                      bot={bot}
+                      identity={identity}
+                      threadId={threadId!}
+                      onOpenFile={setOpenFile}
+                      accent={settings?.accent ?? "bot"}
+                    />
+                  </div>
+                )}
+                {/* The Browser card of a run that has not written yet goes under its steps (#119) */}
+                {working && (embedded || frame.runHasMessage) && (
+                  <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
+                    <ActivityAvatar
+                      threadId={threadId}
+                      status="working"
+                      shape={identity.shape}
+                      color={identity.color}
+                      picture={identity.avatarImage}
+                      size={20}
+                    />
+                    <span className="shimmer-text">{phrase}</span>
+                  </div>
+                )}
+              </WorkLogProvider>
+              {threadId && frame.frame && <QueuedBubbles bot={bot} threadId={threadId} />}
+              {/* Messages in line, after the current step */}
+              {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
+            </div>
+          </WorkspaceFileContext>
+        </div>
 
-      {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
-      {voiceChat && threadId && <VoiceDock bot={identity === bot ? bot : { ...bot, ...identity }} threadId={threadId} observation={voiceObservation} onEnd={() => setVoiceChat(false)} />}
-      {threadId && !embedded && !archived && !frame.archived && <ContextStrip bot={bot} threadId={threadId} />}{/* fork (#65) */}
-      {threadId && !embedded && !archived && !frame.archived && <ReadingBar />}{/* fork (#75): "Reading Atlas's reply aloud · Stop" */}
-      {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : frame.archived && threadId ? <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} /> : <ChatComposer key={threadId ?? bot.slug} placeholder={frame.frame ? frame.composerHint : undefined} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
-        if (!threadId || !voiceChatSupported()) return;
-        const problem = await requestMicrophone();
-        if (problem) toast(problem); else setVoiceChat(true);
-      }} />}
-      {openFile && <FileViewer bot={bot} threadId={threadId} path={openFile} onOpenFile={setOpenFile} onClose={() => setOpenFile(null)} onAsk={archived ? undefined : askAboutFile} />}
+        {showJump && (
+          <button
+            onClick={() => {
+              const el = scroller.current;
+              if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+            }}
+            className="absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
+            aria-label="Scroll to latest"
+          >
+            <ArrowDown size={15} />
+          </button>
+        )}
+
+        {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
+        {voiceChat && threadId && (
+          <VoiceDock
+            bot={identity === bot ? bot : { ...bot, ...identity }}
+            threadId={threadId}
+            observation={voiceObservation}
+            onEnd={() => setVoiceChat(false)}
+          />
+        )}
+        {threadId && !embedded && !archived && !frame.archived && <ContextStrip bot={bot} threadId={threadId} />}
+        {threadId && !embedded && !archived && !frame.archived && <ReadingBar />}
+        {/* (#75) "Reading Atlas's reply aloud · Stop" */}
+        {archived ? (
+          <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">
+            Archived Bot · This conversation is read-only.
+          </div>
+        ) : frame.archived && threadId ? (
+          <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} />
+        ) : (
+          <ChatComposer
+            key={threadId ?? bot.slug}
+            placeholder={frame.frame ? frame.composerHint : undefined}
+            bot={bot}
+            threadId={threadId}
+            citeTo={citeTo}
+            working={working}
+            embedded={embedded}
+            offline={offline}
+            inVoiceChat={voiceChat}
+            onVoiceChat={async () => {
+              if (!threadId || !voiceChatSupported()) return;
+              const problem = await requestMicrophone();
+              if (problem) toast(problem);
+              else setVoiceChat(true);
+            }}
+          />
+        )}
+        {openFile && (
+          <FileViewer
+            bot={bot}
+            threadId={threadId}
+            path={openFile}
+            onOpenFile={setOpenFile}
+            onClose={() => setOpenFile(null)}
+            onAsk={archived ? undefined : askAboutFile}
+          />
+        )}
       </div>
       {exchangeBot && !embedded && <BotExchange bot={bot} other={exchangeBot} />}
-      {!embedded && threadId && sideChat?.parentThreadId === threadId && <SideChatSheet bot={bot} parentThreadId={threadId} threadId={sideChat.threadId}><Chat key={sideChat.threadId} bot={bot} threadId={sideChat.threadId} embedded /></SideChatSheet>}
+      {!embedded && threadId && sideChat?.parentThreadId === threadId && (
+        <SideChatSheet bot={bot} parentThreadId={threadId} threadId={sideChat.threadId}>
+          <Chat key={sideChat.threadId} bot={bot} threadId={sideChat.threadId} embedded />
+        </SideChatSheet>
+      )}
     </section>
   );
 }
@@ -431,20 +894,43 @@ function ThreadReport({ entry, bot }: { entry: Extract<Entry, { kind: "thread-re
   const bodyId = useId();
   // Subscribed so the badge drops once the machines load and name this machine's own environment id.
   useApp((s) => s.machines);
-  const remote = entry.sender?.environmentId ? threadTarget(threadKey({ threadId: entry.sender.threadId, environmentId: entry.sender.environmentId })).environmentId ?? null : null;
+  const remote = entry.sender?.environmentId
+    ? (threadTarget(threadKey({ threadId: entry.sender.threadId, environmentId: entry.sender.environmentId }))
+        .environmentId ?? null)
+    : null;
   return (
     <div className="thread-report fade-up flex flex-col items-center px-2 py-3 text-[12.5px] text-muted">
-      <button type="button" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen((value) => !value)} className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={bodyId}
+        onClick={() => setOpen((value) => !value)}
+        className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2"
+      >
         <span className="shrink-0">Message from</span>
         {/* The sender's name gives way last: the summary shrinks first, then the machine. */}
-        <span className="min-w-[4ch] shrink-[0.1] truncate text-fg" title={entry.title}>{entry.title}</span>
+        <span className="min-w-[4ch] shrink-[0.1] truncate text-fg" title={entry.title}>
+          {entry.title}
+        </span>
         {remote && <MachineBadge environmentId={remote} className="min-w-0 shrink-[0.5]" />}
-        {entry.summary && <span className="min-w-0 flex-1 basis-0 truncate text-left" title={entry.summary}>· {entry.summary}</span>}
-        <ChevronDown size={13} aria-hidden="true" className={clsx("shrink-0 transition-transform", open && "rotate-180")} />
+        {entry.summary && (
+          <span className="min-w-0 flex-1 basis-0 truncate text-left" title={entry.summary}>
+            · {entry.summary}
+          </span>
+        )}
+        <ChevronDown
+          size={13}
+          aria-hidden="true"
+          className={clsx("shrink-0 transition-transform", open && "rotate-180")}
+        />
       </button>
       {open && (
         <div id={bodyId} className="mt-2 w-full max-w-[640px] min-w-0 rounded-2xl bg-card px-3.5 py-2.5 text-left">
-          <div className="md text-[14px] leading-[22px] text-fg [overflow-wrap:anywhere]"><MessageImages><MessageContent text={entry.text} /></MessageImages></div>
+          <div className="md text-[14px] leading-[22px] text-fg [overflow-wrap:anywhere]">
+            <MessageImages>
+              <MessageContent text={entry.text} />
+            </MessageImages>
+          </div>
           <div className="mt-1.5 flex items-center justify-between gap-3 text-[12px]">
             <MessageTime at={entry.at} />
             {entry.sender && <ReportThreadLink bot={bot} sender={entry.sender} title={entry.title} />}
@@ -456,33 +942,139 @@ function ThreadReport({ entry, bot }: { entry: Extract<Entry, { kind: "thread-re
 }
 
 /** Opens the sending thread beside this Bot; a machine the gateway can't reach hands off to T3 Code. */
-function ReportThreadLink({ bot, sender, title }: { bot: Bot; sender: { threadId: string; environmentId: string | null }; title: string }) {
-  const machine = useApp((s) => sender.environmentId ? s.machines?.find((candidate) => candidate.environmentId === sender.environmentId) : undefined);
+function ReportThreadLink({
+  bot,
+  sender,
+  title,
+}: {
+  bot: Bot;
+  sender: { threadId: string; environmentId: string | null };
+  title: string;
+}) {
+  const machine = useApp((s) =>
+    sender.environmentId
+      ? s.machines?.find((candidate) => candidate.environmentId === sender.environmentId)
+      : undefined,
+  );
   // threadKey reads this machine's own environment id as a local thread.
   const key = threadKey({ threadId: sender.threadId, environmentId: sender.environmentId ?? undefined });
   const local = !threadTarget(key).environmentId;
   const inApp = local || (!!machine && machine.route !== "none");
-  const href = local ? `?bot=${encodeURIComponent(botReferenceKey(bot))}&thread=${encodeURIComponent(sender.threadId)}`
-    : inApp ? `?bot=${encodeURIComponent(botReferenceKey(bot))}&environment=${encodeURIComponent(sender.environmentId!)}&thread=${encodeURIComponent(sender.threadId)}`
-    : threadLink({ kind: "remote", threadId: sender.threadId, environmentId: sender.environmentId!, label: machine?.label ?? "Another machine" });
-  return <a className="md-link shrink-0" href={href} target={inApp ? undefined : "_blank"} rel={inApp ? undefined : "noreferrer"} title={`Open ${title}`} data-thread-id={sender.threadId} onClick={(e) => {
-    if (inApp && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) { e.preventDefault(); selectThread(bot, key); }
-  }}>Open thread</a>;
+  const href = local
+    ? `?bot=${encodeURIComponent(botReferenceKey(bot))}&thread=${encodeURIComponent(sender.threadId)}`
+    : inApp
+      ? `?bot=${encodeURIComponent(botReferenceKey(bot))}&environment=${encodeURIComponent(sender.environmentId!)}&thread=${encodeURIComponent(sender.threadId)}`
+      : threadLink({
+          kind: "remote",
+          threadId: sender.threadId,
+          environmentId: sender.environmentId!,
+          label: machine?.label ?? "Another machine",
+        });
+  return (
+    <a
+      className="md-link shrink-0"
+      href={href}
+      target={inApp ? undefined : "_blank"}
+      rel={inApp ? undefined : "noreferrer"}
+      title={`Open ${title}`}
+      data-thread-id={sender.threadId}
+      onClick={(e) => {
+        if (inApp && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
+          e.preventDefault();
+          selectThread(bot, key);
+        }
+      }}
+    >
+      Open thread
+    </a>
+  );
 }
 
 function ReplyChip({ quote, onJump }: { quote: ReplyQuote; onJump?: (quote: ReplyQuote) => void }) {
-  const text = replyText(quote), label = replyLabel(text);
+  const text = replyText(quote),
+    label = replyLabel(text);
   // The visible quote is the button's name (WCAG 2.5.3); the description carries what a click does.
-  if (typeof quote === "string" || !onJump) return <div><p className="chat-reply-chip" title={text}>{label}</p></div>;
-  return <button type="button" className="chat-reply-chip" title={text} aria-description="Jump to quoted message" onClick={() => onJump(quote)}>{label}</button>;
+  if (typeof quote === "string" || !onJump)
+    return (
+      <div>
+        <p className="chat-reply-chip" title={text}>
+          {label}
+        </p>
+      </div>
+    );
+  return (
+    <button
+      type="button"
+      className="chat-reply-chip"
+      title={text}
+      aria-description="Jump to quoted message"
+      onClick={() => onJump(quote)}
+    >
+      {label}
+    </button>
+  );
 }
 
 function duration(seconds: number) {
   return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-// fork: `identity`, the face and name a bot message wears (BotTurn)
-function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, onCite, onJump, accent, onAsk }: { entry: Entry; prev?: Entry; bot: Bot; identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">; threadId: string; onOpenFile: (p: string) => void; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; onJump?: (quote: ReplyQuote) => void; accent: string; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
+// `identity`, the face and name a bot message wears (BotTurn)
+type EntryRowProps = {
+  /** The local day and time zone: the rows show dates and times. */ calendar: string;
+  entry: Entry;
+  prev?: Entry;
+  bot: Bot;
+  identity?: Pick<Bot, "shape" | "color" | "avatarImage" | "name">;
+  threadId: string;
+  onOpenFile: (p: string) => void;
+  onReply?: (text: string, itemId?: string, partial?: boolean) => void;
+  onCite?: (text: string) => void;
+  onJump?: (quote: ReplyQuote) => void;
+  accent: string;
+  onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void>;
+};
+
+const EntryView = memo(EntryViewRow, sameEntryRow);
+
+/** A row redraws only when its entry, its neighbour's kind (the spacing) or what it is given changes; a streamed chunk redraws one row. */
+function sameEntryRow(a: EntryRowProps, b: EntryRowProps) {
+  return (
+    a.calendar === b.calendar &&
+    sameEntry(a.entry, b.entry) &&
+    a.prev?.kind === b.prev?.kind &&
+    a.bot === b.bot &&
+    (a.identity === b.identity ||
+      (!!a.identity &&
+        !!b.identity &&
+        a.identity.shape === b.identity.shape &&
+        a.identity.color === b.identity.color &&
+        a.identity.avatarImage === b.identity.avatarImage &&
+        a.identity.name === b.identity.name)) &&
+    a.threadId === b.threadId &&
+    a.onOpenFile === b.onOpenFile &&
+    a.onReply === b.onReply &&
+    a.onCite === b.onCite &&
+    a.onJump === b.onJump &&
+    a.accent === b.accent &&
+    a.onAsk === b.onAsk
+  );
+}
+
+// `identity`, the face and name a bot message wears (BotTurn)
+function EntryViewRow({
+  entry,
+  prev,
+  bot,
+  identity,
+  threadId,
+  onOpenFile,
+  onReply,
+  onCite,
+  onJump,
+  accent,
+  onAsk,
+}: EntryRowProps) {
   const tight = prev && prev.kind === entry.kind && (entry.kind === "bot" || entry.kind === "user");
   switch (entry.kind) {
     case "date":
@@ -496,33 +1088,54 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
     case "model-switch":
       return <p className="chat-model-switch">{entry.text}</p>;
     case "compaction":
-      return <ContextDivider before={entry.before} after={entry.after} summary={entry.summary} />; // fork (#65)
+      return <ContextDivider before={entry.before} after={entry.after} summary={entry.summary} />;
     case "continuation":
-      return <ContinuedFromRow bot={bot} threadId={entry.threadId} title={entry.title} />; // fork (#65)
+      return <ContinuedFromRow bot={bot} threadId={entry.threadId} title={entry.title} />;
     case "voice-call":
-      return <p className="chat-voice-call"><AudioLines size={16} aria-hidden="true" />Voice chat <span>· {duration(entry.seconds)}</span></p>;
+      return (
+        <p className="chat-voice-call">
+          <AudioLines size={16} aria-hidden="true" />
+          Voice chat <span>· {duration(entry.seconds)}</span>
+        </p>
+      );
     case "bot-event":
       return <BotEvent bots={entry.bots} count={entry.count} />;
     case "user":
-      if (entry.redo) return <RedoMark itemId={entry.id} at={entry.at} note={entry.text} runId={entry.runId} />; // fork (#64): a redo is a line, not a bubble
+      if (entry.redo) return <RedoMark itemId={entry.id} at={entry.at} note={entry.text} runId={entry.runId} />; // (#64) a redo is a line, not a bubble
       return (
         <MessageImages>
-        <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
-        <ChatMessageActions text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} side="user" className="flex w-full flex-col items-end">
-          {!!entry.chatRefs?.length && <MessageChatRefs bot={bot} refs={entry.chatRefs} />}{/* fork */}
-          {entry.replyTo && <ReplyChip quote={entry.replyTo} onJump={onJump} />}
-          {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} onAsk={onAsk} />}
-          {entry.text && (
-            <div
-              data-message-body="plain" className="bubble rounded-[18px] px-3.5 py-[7px] text-[14px] leading-[22px] whitespace-pre-wrap"
-              style={(accent === "bot" && bubbleColors(bot.color)) || { background: "var(--bubble-user)", color: "var(--bubble-user-fg)" }}
+          <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
+            <ChatMessageActions
+              text={entry.text}
+              at={entry.at}
+              threadId={threadId}
+              itemId={entry.id}
+              runId={entry.runId}
+              onReply={onReply}
+              onCite={onCite}
+              side="user"
+              className="flex w-full flex-col items-end"
             >
-              <UserMessageText text={entry.text} muted={accent === "bot" && bubbleColors(bot.color) !== null} />
-            </div>
-          )}
-        </ChatMessageActions>
-        <MessageTime at={entry.at} align="end" className="mt-0.5 px-1" />
-        </div>
+              {!!entry.chatRefs?.length && <MessageChatRefs bot={bot} refs={entry.chatRefs} />}
+              {entry.replyTo && <ReplyChip quote={entry.replyTo} onJump={onJump} />}
+              {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} onAsk={onAsk} />}
+              {entry.text && (
+                <div
+                  data-message-body="plain"
+                  className="bubble rounded-[18px] px-3.5 py-[7px] text-[14px] leading-[22px] whitespace-pre-wrap"
+                  style={
+                    (accent === "bot" && bubbleColors(bot.color)) || {
+                      background: "var(--bubble-user)",
+                      color: "var(--bubble-user-fg)",
+                    }
+                  }
+                >
+                  <UserMessageText text={entry.text} muted={accent === "bot" && bubbleColors(bot.color) !== null} />
+                </div>
+              )}
+            </ChatMessageActions>
+            <MessageTime at={entry.at} align="end" className="mt-0.5 px-1" />
+          </div>
         </MessageImages>
       );
     case "thread-report":
@@ -530,9 +1143,32 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
     case "bot":
       return (
         <MessageImages>
-          <BotTurn bot={bot} identity={identity ?? bot} threadId={threadId} entryId={entry.id} runId={entry.runId} at={entry.at} tight={tight}>{/* fork: one head and one step timeline per run, the time under the rest */}
-            {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} align="start" onAsk={onAsk} />}
-            {entry.text && <BotBubble text={entry.text} at={entry.at} threadId={threadId} itemId={entry.id} runId={entry.runId} onReply={onReply} onCite={onCite} listen={entry.streaming ? undefined : (identity ?? bot).name} />}
+          <BotTurn
+            bot={bot}
+            identity={identity ?? bot}
+            threadId={threadId}
+            entryId={entry.id}
+            runId={entry.runId}
+            at={entry.at}
+            tight={tight}
+          >
+            {/* One head and one step timeline per run, the time under the rest */}
+            {entry.attachments.length > 0 && (
+              <AttachmentList attachments={entry.attachments} align="start" onAsk={onAsk} />
+            )}
+            {entry.text && (
+              <BotBubble
+                text={entry.text}
+                at={entry.at}
+                threadId={threadId}
+                itemId={entry.id}
+                runId={entry.runId}
+                onReply={onReply}
+                onCite={onCite}
+                listen={entry.streaming ? undefined : (identity ?? bot).name}
+                streaming={entry.streaming}
+              />
+            )}
           </BotTurn>
         </MessageImages>
       );
@@ -556,44 +1192,136 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
     case "image":
       return <ToolImage entry={entry} threadId={threadId} botName={bot.name} />;
     case "page":
-      return <PageCard entry={entry} threadId={threadId} onAsk={onAsk ? (text) => onAsk(entry.title, text, entry.artifactPath ?? `attachment:${entry.attachmentId}`) : undefined} />;
+      return (
+        <PageCard
+          entry={entry}
+          threadId={threadId}
+          onAsk={
+            onAsk
+              ? (text) => onAsk(entry.title, text, entry.artifactPath ?? `attachment:${entry.attachmentId}`)
+              : undefined
+          }
+        />
+      );
     case "error":
       return <ErrorLine message={entry.message} />;
   }
 }
 
-export function BotBubble({ text, at, threadId, itemId, runId, onReply, onCite, listen }: { text: string; at?: string; threadId?: string; itemId?: string; runId?: string | null; onReply?: (text: string, itemId?: string, partial?: boolean) => void; onCite?: (text: string) => void; /** fork (#75): the speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string }) {
+export function BotBubble({
+  text,
+  at,
+  threadId,
+  itemId,
+  runId,
+  onReply,
+  onCite,
+  listen,
+  streaming,
+}: {
+  text: string;
+  at?: string;
+  threadId?: string;
+  itemId?: string;
+  runId?: string | null;
+  onReply?: (text: string, itemId?: string, partial?: boolean) => void;
+  onCite?: (text: string) => void;
+  /** (#75) The speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string;
+  /** The reply is still arriving: its last bubble fades words in and shows a caret. */ streaming?: boolean;
+}) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
   const workspace = useContext(WorkspaceFileContext);
   // A bubble that is only a file link is drawn by the file stack below, with its card, player or thumbnail.
-  const parts = splitBubbles(text).filter((part) => !workspace || !soloMarkdownLink(part, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)));
-  const stackPaths = useMemo(() => workspace ? new Set(messageFileLinks(text, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)).map((link) => link.path)) : null, [text, workspace]);
+  const parts = splitBubbles(text).filter(
+    (part) =>
+      !workspace ||
+      !soloMarkdownLink(part, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)),
+  );
+  const stackPaths = useMemo(
+    () =>
+      workspace
+        ? new Set(
+            messageFileLinks(text, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)).map(
+              (link) => link.path,
+            ),
+          )
+        : null,
+    [text, workspace],
+  );
   return (
-    <ChatMessageActions text={text} at={at} threadId={threadId} itemId={itemId} runId={runId} onReply={onReply} onCite={onCite} side="bot">
+    <ChatMessageActions
+      text={text}
+      at={at}
+      threadId={threadId}
+      itemId={itemId}
+      runId={runId}
+      onReply={onReply}
+      onCite={onCite}
+      side="bot"
+    >
       <MessageImages>
         <FileStackContext.Provider value={stackPaths}>
-        <div data-message-body="markdown" className="stack-left flex flex-col items-start gap-1">
-          {parts.map((p, i) => (
-            <div key={i} className="md bubble fade-up rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px] break-words">
-              <MessageContent text={p} />
-            </div>
-          ))}
-          <MessageFileStack text={text} />
-        </div>
+          <div data-message-body="markdown" className="stack-left flex flex-col items-start gap-1">
+            {parts.map((p, i) => (
+              <div
+                key={i}
+                className="md bubble fade-up rounded-[18px] bg-bubble-bot px-3.5 py-[7px] text-[14px] leading-[22px] break-words"
+              >
+                <MessageContent text={p} streaming={streaming && i === parts.length - 1} />
+              </div>
+            ))}
+            <MessageFileStack text={text} />
+          </div>
         </FileStackContext.Provider>
       </MessageImages>
-      {listen !== undefined && itemId && <div className="mt-1"><ListenButton id={itemId} text={text} label={listen} /></div>}{/* fork (#75): outside the message body, so Copy and Cite never take it */}
+      {listen !== undefined && itemId && (
+        <div className="mt-1">
+          <ListenButton id={itemId} text={text} label={listen} />
+        </div>
+      )}
+      {/* (#75) Outside the message body, so Copy and Cite never take it */}
     </ChatMessageActions>
   );
 }
 
-const MessageContent = memo(function MessageContent({ text }: { text: string }) {
+// One object for every message, so a streaming chunk does not hand each block a new renderer map.
+const MESSAGE_COMPONENTS = { a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage };
+
+const MessageContent = memo(function MessageContent({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   const workspace = useContext(WorkspaceFileContext);
   const bots = useApp((s) => s.bots);
   // Bot polling replaces objects even when names have not changed. Markdown
   // parsing depends on those names, not on labels, run status or timestamps.
   const referencesKey = JSON.stringify(Object.values(bots).map((b) => ({ slug: b.slug, name: b.name })));
-  return useMemo(() => <RichMarkdown bots={Object.values(bots).map((b) => ({ slug: b.slug, name: b.name }))} components={{ a: MessageLink, p: MessageParagraph, img: WorkspaceMessageImage }} urlTransform={(url) => parseThreadLink(url) || url.startsWith("bot:") || (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath)) ? url : defaultUrlTransform(url)}>{text}</RichMarkdown>, [text, referencesKey, workspace]);
+  // Only a new workspace changes how links resolve; a new chunk of text must not look like a new rule.
+  const urlTransform = useMemo(
+    () => (url: string) =>
+      parseThreadLink(url) ||
+      url.startsWith("bot:") ||
+      (workspace && workspaceLinkPath(url, workspace.workspaceRoot, workspace.fromPath))
+        ? url
+        : defaultUrlTransform(url),
+    [workspace],
+  );
+  return useMemo(
+    () => (
+      <RichMarkdown
+        streaming={streaming}
+        bots={Object.values(bots).map((b) => ({ slug: b.slug, name: b.name }))}
+        components={MESSAGE_COMPONENTS}
+        urlTransform={urlTransform}
+      >
+        {text}
+      </RichMarkdown>
+    ),
+    [text, streaming, referencesKey, urlTransform],
+  );
 });
 
 /** Inside a Bot message: the files its stack draws under the text. */
@@ -603,12 +1331,23 @@ const FileStackContext = createContext<ReadonlySet<string> | null>(null);
 function MessageParagraph({ node, children }: ComponentPropsWithoutRef<"p"> & ExtraProps) {
   const workspace = useContext(WorkspaceFileContext);
   const stackPaths = useContext(FileStackContext);
-  const solo = workspace && node ? soloFileLinkParagraph(node, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath)) : null;
+  const solo =
+    workspace && node
+      ? soloFileLinkParagraph(node, (href) => workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath))
+      : null;
   if (!solo || !workspace) return <p>{children}</p>;
   // Only links the stack found are left to it; a reference-style link, say, keeps its card here.
   if (stackPaths?.has(solo.path)) return null;
   const name = solo.text.trim() || solo.path.split("/").at(-1) || solo.path;
-  return <DocumentCard name={name} detail={fileTypeLabel(solo.path)} kind={fileGlyphKind(solo.path)} workspacePath={solo.path} onOpen={() => workspace.openFile(solo.path)} />;
+  return (
+    <DocumentCard
+      name={name}
+      detail={fileTypeLabel(solo.path)}
+      kind={fileGlyphKind(solo.path)}
+      workspacePath={solo.path}
+      onOpen={() => workspace.openFile(solo.path)}
+    />
+  );
 }
 
 /** Links to the user's Executor (sign-in links Bots post) render as Connect cards. */
@@ -619,59 +1358,156 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   const bots = useApp((s) => s.bots);
   const historical = useApp((s) => s.historicalBots);
   const threads = useApp((s) => s.threads);
-  const selectedBot = useApp((s) => s.selected ? s.bots[s.selected] ?? s.historicalBots[s.selected] : undefined);
+  const selectedBot = useApp((s) => (s.selected ? (s.bots[s.selected] ?? s.historicalBots[s.selected]) : undefined));
   const reference = href ? parseThreadLink(href) : null;
-  const mentioned = href?.startsWith("bot:") ? bots[decodeURIComponent(href.slice(4))] : reference ? [...Object.values(bots), ...Object.values(historical)].find((b) => b.mainThreadId === reference.threadId) : undefined;
+  const mentioned = href?.startsWith("bot:")
+    ? bots[decodeURIComponent(href.slice(4))]
+    : reference
+      ? [...Object.values(bots), ...Object.values(historical)].find((b) => b.mainThreadId === reference.threadId)
+      : undefined;
   if (mentioned) return <BotMention bot={mentioned} />;
   if (reference) {
     const thread = threads[reference.threadId];
     const owner = thread && Object.values(bots).find((b) => b.projectId === thread.projectId);
     if (thread && owner) {
       const identity = threadIdentity(owner, thread.id, threads);
-      return <button className={`bot-mention inline-flex items-center gap-1 rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}`} style={{ color: botTextColor(owner.color) }} onClick={() => selectThread(owner, thread.id)}><Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={14} />{identity.name}</button>;
+      return (
+        <button
+          className={`bot-mention inline-flex items-center gap-1 rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}`}
+          style={{ color: botTextColor(owner.color) }}
+          onClick={() => selectThread(owner, thread.id)}
+        >
+          <Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={14} />
+          {identity.name}
+        </button>
+      );
     }
     // A thread on another machine opens in the app, beside the Bot that posted the link.
     const host = selectedBot && reference.environmentId ? selectedBot : null;
     if (host && reference.environmentId) {
       const key = threadKey({ environmentId: reference.environmentId, threadId: reference.threadId });
-      return <a className="md-link inline-flex items-baseline gap-1" href={`?environment=${encodeURIComponent(reference.environmentId)}&thread=${encodeURIComponent(reference.threadId)}`} onClick={(e) => { if (e.button === 0 && !e.metaKey && !e.ctrlKey) { e.preventDefault(); selectThread(host, key); } }}>{typeof children === "string" && children.startsWith("t3-thread:") ? "Open thread" : children}<MachineBadge environmentId={reference.environmentId} className="self-center" /></a>;
+      return (
+        <a
+          className="md-link inline-flex items-baseline gap-1"
+          href={`?environment=${encodeURIComponent(reference.environmentId)}&thread=${encodeURIComponent(reference.threadId)}`}
+          onClick={(e) => {
+            if (e.button === 0 && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              selectThread(host, key);
+            }
+          }}
+        >
+          {textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}
+          <MachineBadge environmentId={reference.environmentId} className="self-center" />
+        </a>
+      );
     }
-    return <a className="md-link" href={reference.environmentId ? threadLink({ kind: "remote", ...reference, environmentId: reference.environmentId, label: "T3 Code" }) : undefined} target="_blank" rel="noreferrer">{typeof children === "string" && children.startsWith("t3-thread:") ? "Open thread" : children}</a>;
+    return (
+      <a
+        className="md-link"
+        href={
+          reference.environmentId
+            ? threadLink({ kind: "remote", ...reference, environmentId: reference.environmentId, label: "T3 Code" })
+            : undefined
+        }
+        target="_blank"
+        rel="noreferrer"
+      >
+        {textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}
+      </a>
+    );
   }
   if (href?.startsWith("bot:")) return <>{children}</>;
   const boardItem = href && projectsOn ? parseItemLink(href) : null;
   if (boardItem) return <BoardItemChip id={boardItem}>{children}</BoardItemChip>;
   const path = href && workspace ? workspaceLinkPath(href, workspace.workspaceRoot, workspace.fromPath) : null;
-  if (path && workspace) return <button className="text-left underline" onClick={() => workspace.openFile(path)}>{children}</button>;
+  if (path && workspace)
+    return (
+      <button className="text-left underline" onClick={() => workspace.openFile(path)}>
+        {children}
+      </button>
+    );
   // Unresolved local paths must never become browser URLs pointing at host files.
-  if (!href || (!/^(https?:|mailto:|tel:)/i.test(href) && !href.startsWith("//") && !href.startsWith("#"))) return <>{children}</>;
+  if (!href || (!/^(https?:|mailto:|tel:)/i.test(href) && !href.startsWith("//") && !href.startsWith("#")))
+    return <>{children}</>;
   if (href && isExecutorUrl(href, executorUrl)) {
-    const label = String(Array.isArray(children) ? children.join("") : (children ?? "")).replace(/^connect\s+/i, "") || "app";
+    const label = textOfNode(children).replace(/^connect\s+/i, "") || "app";
     return <ExecutorConnectCard url={href} name={label} />;
   }
   return (
     <a className="md-link" href={href} target="_blank" rel="noreferrer">
-      {/^https?:/i.test(href) && <Globe size={14} className="mr-1 inline-block align-baseline text-muted" aria-hidden="true" />}{children}
+      {/^https?:/i.test(href) && (
+        <Globe size={14} className="mr-1 inline-block align-baseline text-muted" aria-hidden="true" />
+      )}
+      {children}
     </a>
   );
 }
 
-
-function AttachmentList({ attachments, align, onAsk }: { attachments: unknown[]; align?: "start" | "end"; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
+function AttachmentList({
+  attachments,
+  align,
+  onAsk,
+}: {
+  attachments: unknown[];
+  align?: "start" | "end";
+  onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void>;
+}) {
   const threadId = useContext(WorkspaceFileContext)?.threadId;
-  return <ChatAttachmentList attachments={attachments} align={align} onAsk={onAsk} owner={threadId ? `view:${threadId}` : undefined} />;
+  return (
+    <ChatAttachmentList
+      attachments={attachments}
+      align={align}
+      onAsk={onAsk}
+      owner={threadId ? `view:${threadId}` : undefined}
+    />
+  );
 }
 
 /** What the agent is doing right now, shown under its name. Quiet states show nothing. */
 function statusLine(status: string) {
-  return status === "working" ? "Working…" : status === "waiting" ? "Waiting for you" : status === "failed" ? "Something went wrong" : "";
+  return status === "working"
+    ? "Working…"
+    : status === "waiting"
+      ? "Waiting for you"
+      : status === "failed"
+        ? "Something went wrong"
+        : "";
 }
 
 // ---------- file viewer ----------
-function FileViewer({ bot, threadId, path, onClose, onOpenFile, onAsk }: { bot: Bot; threadId: string | null; path: string; onClose: () => void; onOpenFile: (path: string) => void; onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void> }) {
+function FileViewer({
+  bot,
+  threadId,
+  path,
+  onClose,
+  onOpenFile,
+  onAsk,
+}: {
+  bot: Bot;
+  threadId: string | null;
+  path: string;
+  onClose: () => void;
+  onOpenFile: (path: string) => void;
+  onAsk?: (fileName: string, text: string, path?: string | null) => Promise<void>;
+}) {
   const validated = workspaceFilePath(path);
-  const ask = validated && onAsk ? (text: string) => onAsk(validated.split("/").at(-1) ?? validated, text, validated) : undefined;
-  return <WorkspaceFileContext value={{ workspaceRoot: bot.workspaceRoot, threadId, fromPath: validated ?? undefined, openFile: onOpenFile }}>
-    <WorkspaceResourceViewer key={path} resource={threadId && validated ? { _tag: "workspace-file", threadId, path: validated } : null} title={validated ?? "File unavailable"} onClose={onClose} onAsk={ask} renderText={(content) => /\.md$/i.test(path) ? <MessageContent text={content} /> : <pre className="whitespace-pre-wrap">{content}</pre>} />
-  </WorkspaceFileContext>;
+  const ask =
+    validated && onAsk ? (text: string) => onAsk(validated.split("/").at(-1) ?? validated, text, validated) : undefined;
+  return (
+    <WorkspaceFileContext
+      value={{ workspaceRoot: bot.workspaceRoot, threadId, fromPath: validated ?? undefined, openFile: onOpenFile }}
+    >
+      <WorkspaceResourceViewer
+        key={path}
+        resource={threadId && validated ? { _tag: "workspace-file", threadId, path: validated } : null}
+        title={validated ?? "File unavailable"}
+        onClose={onClose}
+        onAsk={ask}
+        renderText={(content) =>
+          /\.md$/i.test(path) ? <MessageContent text={content} /> : <pre className="whitespace-pre-wrap">{content}</pre>
+        }
+      />
+    </WorkspaceFileContext>
+  );
 }

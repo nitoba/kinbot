@@ -59,7 +59,7 @@ export {
   saveFallbackModel,
   resolvedSnoozes,
   saveSettings,
-  changeSettings, // fork
+  changeSettings,
   ensureBotSection,
 } from "./store/botsSlice";
 
@@ -82,7 +82,7 @@ export {
   loadThreadFamily,
   uploadAttachment,
   sendMessage,
-  compactThread, // fork: summarize and continue (#65)
+  compactThread, // Summarize and continue (#65)
   interrupt,
   canStartFresh,
   forceStopThread,
@@ -112,6 +112,7 @@ export {
   bringBackSideChat,
   deleteSideChat,
   navigateSearchHit,
+  flushTurnItems,
 } from "./store/threadsSlice";
 
 export {
@@ -140,13 +141,13 @@ export {
   openProjects,
   openBotMap,
   openWork,
-  openNeeds, // fork
-  openHealth, // fork
-  openAllChats, // fork
-  openRoutines, // fork
-  openMemory, // fork (#66)
-  openSettings, // fork
-  openHome, // fork
+  openNeeds,
+  openHealth,
+  openAllChats,
+  openRoutines,
+  openMemory,
+  openSettings,
+  openHome,
   openDialog,
   toast,
 } from "./store/uiSlice";

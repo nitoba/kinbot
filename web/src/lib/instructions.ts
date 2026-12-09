@@ -19,19 +19,35 @@ export type InstructionSaveResult =
   | { ok: false; code: "conflict"; message: string; revision: string; text: string }
   | { ok: false; code: "invalid"; message: string };
 
-async function request<T>(path: string, init: RequestInit = {}, { allowConflict = false }: { allowConflict?: boolean } = {}): Promise<{ status: number; body: T }> {
-  const res = await fetch(path, { ...init, headers: init.body ? { "content-type": "application/json" } : undefined, cache: "no-store" });
+async function request<T>(
+  path: string,
+  init: RequestInit = {},
+  { allowConflict = false }: { allowConflict?: boolean } = {},
+): Promise<{ status: number; body: T }> {
+  const res = await fetch(path, {
+    ...init,
+    headers: init.body ? { "content-type": "application/json" } : undefined,
+    cache: "no-store",
+  });
   const body = await res.json().catch(() => ({}));
   // A save conflict is an answer the tab handles. A GET's 409 (an adopted Bot) is a failure:
   // treating it as a file would hand the component an object with no text and crash its render.
-  if (!res.ok && !(allowConflict && res.status === 409)) throw Object.assign(new Error(body?.error ?? body?.message ?? `HTTP ${res.status}`), { body });
+  if (!res.ok && !(allowConflict && res.status === 409))
+    throw Object.assign(new Error(body?.error ?? body?.message ?? `HTTP ${res.status}`), { body });
   return { status: res.status, body: body as T };
 }
 
 export const instructionsApi = {
-  get: async (slug: string) => (await request<InstructionFile>(`/api/instructions?slug=${encodeURIComponent(slug)}`)).body,
+  get: async (slug: string) =>
+    (await request<InstructionFile>(`/api/instructions?slug=${encodeURIComponent(slug)}`)).body,
   save: async (input: { slug: string; text: string; expectedRevision: string }) =>
-    (await request<InstructionSaveResult>("/api/instructions", { method: "PUT", body: JSON.stringify(input) }, { allowConflict: true })).body,
+    (
+      await request<InstructionSaveResult>(
+        "/api/instructions",
+        { method: "PUT", body: JSON.stringify(input) },
+        { allowConflict: true },
+      )
+    ).body,
 };
 
 /** The short example the empty state and the editor placeholder show. Not written to the file. */

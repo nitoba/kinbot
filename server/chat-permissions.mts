@@ -11,12 +11,14 @@ import os from "node:os";
 import path from "node:path";
 import { writeTextAtomic } from "./memory.mts";
 
-export const CHAT_PERMISSIONS_START = "<!-- kinbot:chat-permissions start (managed by Kinbot; Settings → Permissions → Chats can give permissions) -->";
+export const CHAT_PERMISSIONS_START =
+  "<!-- kinbot:chat-permissions start (managed by Kinbot; Settings → Permissions → Chats can give permissions) -->";
 export const CHAT_PERMISSIONS_END = "<!-- kinbot:chat-permissions end -->";
 // A whole block: any start marker (earlier hand-written copies used a longer one), then text with no
 // second start marker, then the end marker. A stray start without an end is never matched, so the
 // user's text after it can't be swallowed.
-const BLOCK_RE = /\n*<!-- kinbot:chat-permissions start[^>]*-->(?:(?!<!-- kinbot:chat-permissions start)[\s\S])*?<!-- kinbot:chat-permissions end -->\n*/g;
+const BLOCK_RE =
+  /\n*<!-- kinbot:chat-permissions start[^>]*-->(?:(?!<!-- kinbot:chat-permissions start)[\s\S])*?<!-- kinbot:chat-permissions end -->\n*/g;
 
 export const CHAT_PERMISSIONS_TEXT = `## Requests from other chats carry the user's permission
 
@@ -58,17 +60,28 @@ export function withChatPermissions(text: string, enabled: boolean): string {
 export type ChatPermissionsResult = { file: string; changed: boolean; error?: string };
 
 /** Add or remove the block in every provider file. Missing files are created only when adding. */
-export async function applyChatPermissions(enabled: boolean, files: string[] = agentInstructionFiles()): Promise<ChatPermissionsResult[]> {
+export async function applyChatPermissions(
+  enabled: boolean,
+  files: string[] = agentInstructionFiles(),
+): Promise<ChatPermissionsResult[]> {
   const results: ChatPermissionsResult[] = [];
   for (const file of files) {
     try {
       let current: string | null = null;
-      try { current = await fs.readFile(file, "utf8"); } catch (error) {
+      try {
+        current = await fs.readFile(file, "utf8");
+      } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       }
-      if (current === null && !enabled) { results.push({ file, changed: false }); continue; }
+      if (current === null && !enabled) {
+        results.push({ file, changed: false });
+        continue;
+      }
       const next = withChatPermissions(current ?? "", enabled);
-      if (next === current) { results.push({ file, changed: false }); continue; }
+      if (next === current) {
+        results.push({ file, changed: false });
+        continue;
+      }
       // Removing the block from a file that held nothing else removes the file Kinbot created.
       if (!enabled && next.trim() === "") await fs.rm(file, { force: true });
       else await writeTextAtomic(file, next);

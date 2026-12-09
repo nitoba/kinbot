@@ -23,8 +23,10 @@ test("negotiation honours q-values instead of the first name it sees", () => {
 });
 
 test("only text above the floor is worth compressing", () => {
-  for (const ext of [".html", ".js", ".mjs", ".css", ".svg", ".json", ".webmanifest"]) assert.equal(isCompressible(ext, 4096), true, ext);
-  for (const ext of [".png", ".jpg", ".webp", ".woff2", ".mp4", ".ico"]) assert.equal(isCompressible(ext, 4096), false, ext);
+  for (const ext of [".html", ".js", ".mjs", ".css", ".svg", ".json", ".webmanifest"])
+    assert.equal(isCompressible(ext, 4096), true, ext);
+  for (const ext of [".png", ".jpg", ".webp", ".woff2", ".mp4", ".ico"])
+    assert.equal(isCompressible(ext, 4096), false, ext);
   assert.equal(isCompressible(".js", 400), false, "a tiny file costs more than it saves");
 });
 
@@ -41,7 +43,10 @@ test("encoded bodies decode to the original bytes", async () => {
 test("the cache shares one compression and drops the oldest entry", async () => {
   const cache = createCompressionCache(100);
   let loads = 0;
-  const load = async () => { loads++; return Buffer.alloc(40, 1); };
+  const load = async () => {
+    loads++;
+    return Buffer.alloc(40, 1);
+  };
   const [a, b] = await Promise.all([cache.get("one", load), cache.get("one", load)]);
   assert.equal(loads, 1, "two requests for the same file share one compression");
   assert.equal(a, b);
@@ -50,7 +55,10 @@ test("the cache shares one compression and drops the oldest entry", async () => 
   await cache.get("three", async () => Buffer.alloc(40, 3));
   assert.equal(cache.bytes, 80, "the oldest entry makes room");
   let reloaded = 0;
-  await cache.get("one", async () => { reloaded++; return Buffer.alloc(40, 1); });
+  await cache.get("one", async () => {
+    reloaded++;
+    return Buffer.alloc(40, 1);
+  });
   assert.equal(reloaded, 1, "the evicted entry is compressed again");
   assert.equal((await cache.get("three", load))[0], 3, "the newest entry survives");
 });

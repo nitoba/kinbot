@@ -12,57 +12,194 @@ import { fileURLToPath } from "node:url";
 // The real chat image thumbnails, attachment tiles, gallery and viewer in React DOM. T3's signing RPC and the
 // browser's new tab and downloads are the external boundaries.
 const channels = [];
-globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
-const window = domWindow(new Window({ url: "https://image-viewer.test/chat", settings: { navigation: { disableChildFrameNavigation: true }, enableImageFileLoading: false } }));
-for (const key of ["window", "document", "navigator", "history", "location", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "PointerEvent", "IntersectionObserver", "localStorage", "requestAnimationFrame", "cancelAnimationFrame"]) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
+const window = domWindow(
+  new Window({
+    url: "https://image-viewer.test/chat",
+    settings: { navigation: { disableChildFrameNavigation: true }, enableImageFileLoading: false },
+  }),
+);
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "history",
+  "location",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "KeyboardEvent",
+  "PointerEvent",
+  "IntersectionObserver",
+  "localStorage",
+  "requestAnimationFrame",
+  "cancelAnimationFrame",
+])
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 globalThis.getComputedStyle = window.getComputedStyle.bind(window);
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
-  configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' },
-  plugins: [{ name: "image-viewer-test", resolveId: (id) => id.endsWith("virtual:image-viewer") ? "\0image-viewer" : undefined,
-    load: (id) => id === "\0image-viewer" ? `
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "image-viewer-test",
+      resolveId: (id) => (id.endsWith("virtual:image-viewer") ? "\0image-viewer" : undefined),
+      load: (id) =>
+        id === "\0image-viewer"
+          ? `
       export { createElement, act, StrictMode } from "react";
       export { createRoot } from "react-dom/client";
       export { MessageImages } from ${JSON.stringify(src + "components/ImageViewer.tsx")};
       export { WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer } from ${JSON.stringify(src + "components/WorkspaceResource.tsx")};
       export { ChatAttachmentList } from ${JSON.stringify(src + "components/ChatAttachments.tsx")};
       export { useFileSize, useWorkspaceAssetUrl } from ${JSON.stringify(src + "components/FileCard.tsx")};
-      export { t3 } from ${JSON.stringify(src + "lib/t3.ts")};` : undefined }],
-  ssr: { noExternal: true }, build: { ssr: "virtual:image-viewer", write: false },
+      export { t3 } from ${JSON.stringify(src + "lib/t3.ts")};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:image-viewer", write: false },
 });
 const directory = await mkdtemp(join(tmpdir(), "bot-image-viewer-"));
-const filename = join(directory, "components.mjs"); await writeFile(filename, entryChunk(bundle).code);
-const { createElement: h, act, StrictMode, createRoot, MessageImages, WorkspaceFileContext, WorkspaceMessageImage, WorkspaceResourceViewer, ChatAttachmentList, useFileSize, useWorkspaceAssetUrl, t3 } = await import(pathToFileURL(filename).href);
-after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(directory, { recursive: true }); });
+const filename = join(directory, "components.mjs");
+await writeFile(filename, entryChunk(bundle).code);
+const {
+  createElement: h,
+  act,
+  StrictMode,
+  createRoot,
+  MessageImages,
+  WorkspaceFileContext,
+  WorkspaceMessageImage,
+  WorkspaceResourceViewer,
+  ChatAttachmentList,
+  useFileSize,
+  useWorkspaceAssetUrl,
+  t3,
+} = await import(pathToFileURL(filename).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(directory, { recursive: true });
+});
 
 let root, host, calls, downloads, tabs;
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
-const button = (label) => [...document.querySelectorAll("button")].find((element) => element.getAttribute("aria-label") === label);
+const button = (label) =>
+  [...document.querySelectorAll("button")].find((element) => element.getAttribute("aria-label") === label);
 const viewer = () => document.querySelector<HTMLElement>(".image-viewer");
-const shown = () => ({ count: viewer().querySelector(".image-viewer-count").textContent, caption: viewer().querySelector(".image-viewer-caption")?.textContent ?? null, src: viewer().querySelector("img")?.getAttribute("src") ?? null });
-const click = async (label) => { const element = button(label); assert.ok(element, label + " exists"); await act(async () => { element.click(); await flush(); }); };
-const key = async (name) => act(async () => { window.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true })); await flush(); });
-const pointer = async (target, type, x, y = 100, pointerId = 1) => act(async () => { target.dispatchEvent(new window.PointerEvent(type, { bubbles: true, clientX: x, clientY: y, pointerId, button: 0, isPrimary: pointerId === 1 })); await flush(); });
-const tap = async (target, x = 100) => { await pointer(target, "pointerdown", x); await pointer(target, "pointerup", x); };
+const shown = () => ({
+  count: viewer().querySelector(".image-viewer-count").textContent,
+  caption: viewer().querySelector(".image-viewer-caption")?.textContent ?? null,
+  src: viewer().querySelector("img")?.getAttribute("src") ?? null,
+});
+const click = async (label) => {
+  const element = button(label);
+  assert.ok(element, label + " exists");
+  await act(async () => {
+    element.click();
+    await flush();
+  });
+};
+const key = async (name) =>
+  act(async () => {
+    window.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true }));
+    await flush();
+  });
+const pointer = async (target, type, x, y = 100, pointerId = 1) =>
+  act(async () => {
+    target.dispatchEvent(
+      new window.PointerEvent(type, {
+        bubbles: true,
+        clientX: x,
+        clientY: y,
+        pointerId,
+        button: 0,
+        isPrimary: pointerId === 1,
+      }),
+    );
+    await flush();
+  });
+const tap = async (target, x = 100) => {
+  await pointer(target, "pointerdown", x);
+  await pointer(target, "pointerup", x);
+};
 const workspace = { workspaceRoot: "/workspace/bots/example", threadId: "main", openFile() {} };
 // One message: an attached photo, then a Bot-posted workspace image and a remote image in its text.
-const message = () => h(MessageImages, null,
-  h(ChatAttachmentList, { attachments: [{ id: "photo", type: "image", name: "photo.png", mimeType: "image/png", sizeBytes: 512 }] }),
-  h(WorkspaceFileContext, { value: workspace }, h("p", null,
-    h(WorkspaceMessageImage, { src: "charts/weekly.png", alt: "Weekly chart" }), " and ",
-    h(WorkspaceMessageImage, { src: "https://example.com/remote.png", alt: "Remote picture" }))));
-const render = async (node) => act(async () => { root.render(node); await flush(); });
+const message = () =>
+  h(
+    MessageImages,
+    null,
+    h(ChatAttachmentList, {
+      attachments: [{ id: "photo", type: "image", name: "photo.png", mimeType: "image/png", sizeBytes: 512 }],
+    }),
+    h(
+      WorkspaceFileContext,
+      { value: workspace },
+      h(
+        "p",
+        null,
+        h(WorkspaceMessageImage, { src: "charts/weekly.png", alt: "Weekly chart" }),
+        " and ",
+        h(WorkspaceMessageImage, { src: "https://example.com/remote.png", alt: "Remote picture" }),
+      ),
+    ),
+  );
+const render = async (node) =>
+  act(async () => {
+    root.render(node);
+    await flush();
+  });
 
 beforeEach(() => {
-  calls = []; downloads = []; tabs = [];
-  t3.call = async (tag, payload) => { assert.equal(tag, "assets.createUrl"); calls.push(payload.resource); return { relativeUrl: `/assets/signed-${calls.length}` }; };
-  mock.method(window.HTMLAnchorElement.prototype, "click", function () { downloads.push({ href: this.getAttribute("href"), filename: this.download }); });
-  mock.method(window, "open", (url) => { const tab = { url, opener: {}, location: { href: url }, closed: false, close() { this.closed = true; } }; tabs.push(tab); return tab; });
+  calls = [];
+  downloads = [];
+  tabs = [];
+  t3.call = async (tag, payload) => {
+    assert.equal(tag, "assets.createUrl");
+    calls.push(payload.resource);
+    return { relativeUrl: `/assets/signed-${calls.length}` };
+  };
+  mock.method(window.HTMLAnchorElement.prototype, "click", function () {
+    downloads.push({ href: this.getAttribute("href"), filename: this.download });
+  });
+  mock.method(window, "open", (url) => {
+    const tab = {
+      url,
+      opener: {},
+      location: { href: url },
+      closed: false,
+      close() {
+        this.closed = true;
+      },
+    };
+    tabs.push(tab);
+    return tab;
+  });
   history.replaceState({ view: "chat", slug: "example", threadId: "main" }, "", "/chat");
-  host = document.createElement("main"); document.body.append(host); root = createRoot(host);
+  host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); await flush(); document.body.replaceChildren(); mock.restoreAll(); });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  await flush();
+  document.body.replaceChildren();
+  mock.restoreAll();
+});
 
 test("chat images are labelled thumbnail buttons; text and links around them are untouched", async () => {
   await render(message());
@@ -73,7 +210,10 @@ test("chat images are labelled thumbnail buttons; text and links around them are
   // Its own signature: the attachment beside it looks for a kept copy first, so either may sign first.
   assert.match(chart.querySelector("img").getAttribute("src"), /^\/t3\/assets\/signed-[12]$/);
   assert.equal(chart.querySelector("img").alt, "Weekly chart");
-  assert.equal(button("Open image: Remote picture").querySelector("img").getAttribute("src"), "https://example.com/remote.png");
+  assert.equal(
+    button("Open image: Remote picture").querySelector("img").getAttribute("src"),
+    "https://example.com/remote.png",
+  );
   assert.equal(host.querySelector("p").textContent, " and ");
 });
 
@@ -106,9 +246,13 @@ test("arrow keys, the arrow buttons and swipes move between the message's images
   await click("Next image");
   assert.equal(shown().count, "3 / 3");
   const stage = viewer().querySelector(".image-viewer-stage");
-  await pointer(stage, "pointerdown", 300); await pointer(stage, "pointermove", 220); await pointer(stage, "pointerup", 180);
+  await pointer(stage, "pointerdown", 300);
+  await pointer(stage, "pointermove", 220);
+  await pointer(stage, "pointerup", 180);
   assert.equal(shown().count, "1 / 3", "a left swipe shows the next image");
-  await pointer(stage, "pointerdown", 100); await pointer(stage, "pointermove", 200); await pointer(stage, "pointerup", 240);
+  await pointer(stage, "pointerdown", 100);
+  await pointer(stage, "pointermove", 200);
+  await pointer(stage, "pointerup", 240);
   assert.equal(shown().count, "3 / 3", "a right swipe shows the previous image");
   assert.ok(viewer(), "a swipe does not close the viewer");
 });
@@ -123,21 +267,36 @@ const closes: [string, () => Promise<unknown>][] = [
   ["Esc", () => key("Escape")],
   ["the ✕ button", () => click("Close")],
   ["a tap on the backdrop", () => tap(viewer().querySelector(".image-viewer-stage"))],
-  ["the back gesture", () => act(async () => { history.back(); await flush(); })],
+  [
+    "the back gesture",
+    () =>
+      act(async () => {
+        history.back();
+        await flush();
+      }),
+  ],
 ];
-for (const [name, close] of closes) test(`${name} closes the viewer, pops its history entry and returns focus`, async () => {
-  await render(message());
-  const thumbnail = button("Open image: Weekly chart");
-  thumbnail.focus();
-  await click("Open image: Weekly chart");
-  assert.ok(history.state.imageViewer);
-  await close();
-  assert.equal(viewer(), null);
-  assert.deepEqual(history.state, { view: "chat", slug: "example", threadId: "main" }, "back to the chat's own entry, not out of the chat");
-  assert.equal(document.activeElement, thumbnail);
-  await act(async () => { history.back(); await flush(); });
-  assert.equal(viewer(), null, "a later Back does not reopen it");
-});
+for (const [name, close] of closes)
+  test(`${name} closes the viewer, pops its history entry and returns focus`, async () => {
+    await render(message());
+    const thumbnail = button("Open image: Weekly chart");
+    thumbnail.focus();
+    await click("Open image: Weekly chart");
+    assert.ok(history.state.imageViewer);
+    await close();
+    assert.equal(viewer(), null);
+    assert.deepEqual(
+      history.state,
+      { view: "chat", slug: "example", threadId: "main" },
+      "back to the chat's own entry, not out of the chat",
+    );
+    assert.equal(document.activeElement, thumbnail);
+    await act(async () => {
+      history.back();
+      await flush();
+    });
+    assert.equal(viewer(), null, "a later Back does not reopen it");
+  });
 
 test("a tap on the image itself does not close it, and a double tap zooms in and back out", async () => {
   await render(message());
@@ -148,7 +307,8 @@ test("a tap on the image itself does not close it, and a double tap zooms in and
   await tap(image);
   assert.match(image.style.transform, /scale\(2\.5\)/);
   assert.ok(viewer().querySelector("[data-zoomed]"));
-  await tap(image); await tap(image);
+  await tap(image);
+  await tap(image);
   assert.match(image.style.transform, /scale\(1\)/);
 });
 
@@ -157,15 +317,30 @@ test("wheel and pinch zoom; a zoomed drag pans instead of swiping", async () => 
   await click("Open image: Weekly chart");
   const stage = viewer().querySelector(".image-viewer-stage");
   const image = viewer().querySelector("img");
-  await act(async () => { stage.dispatchEvent(new window.WheelEvent("wheel", { deltaY: -500, clientX: 0, clientY: 0, bubbles: true, cancelable: true })); await flush(); });
+  await act(async () => {
+    stage.dispatchEvent(
+      new window.WheelEvent("wheel", { deltaY: -500, clientX: 0, clientY: 0, bubbles: true, cancelable: true }),
+    );
+    await flush();
+  });
   assert.match(image.style.transform, /scale\(2\.71/);
-  await act(async () => { stage.dispatchEvent(new window.WheelEvent("wheel", { deltaY: 2000, clientX: 0, clientY: 0, bubbles: true, cancelable: true })); await flush(); });
+  await act(async () => {
+    stage.dispatchEvent(
+      new window.WheelEvent("wheel", { deltaY: 2000, clientX: 0, clientY: 0, bubbles: true, cancelable: true }),
+    );
+    await flush();
+  });
   assert.match(image.style.transform, /scale\(1\)/, "zoom stops at fit");
-  await pointer(stage, "pointerdown", 100, 100, 1); await pointer(stage, "pointerdown", 200, 100, 2);
-  await pointer(stage, "pointermove", 50, 100, 1); await pointer(stage, "pointermove", 250, 100, 2);
+  await pointer(stage, "pointerdown", 100, 100, 1);
+  await pointer(stage, "pointerdown", 200, 100, 2);
+  await pointer(stage, "pointermove", 50, 100, 1);
+  await pointer(stage, "pointermove", 250, 100, 2);
   assert.match(image.style.transform, /scale\(2\)/, "spreading two fingers to twice the distance doubles the size");
-  await pointer(stage, "pointerup", 50, 100, 1); await pointer(stage, "pointerup", 250, 100, 2);
-  await pointer(stage, "pointerdown", 300); await pointer(stage, "pointermove", 150); await pointer(stage, "pointerup", 150);
+  await pointer(stage, "pointerup", 50, 100, 1);
+  await pointer(stage, "pointerup", 250, 100, 2);
+  await pointer(stage, "pointerdown", 300);
+  await pointer(stage, "pointermove", 150);
+  await pointer(stage, "pointerup", 150);
   assert.equal(shown().count, "2 / 3", "dragging a zoomed image does not change images");
 });
 
@@ -191,7 +366,9 @@ test("Open original and Download sign a fresh URL each time", async () => {
 
 test("a failed signing shows a retry and closing still works", async () => {
   await render(message());
-  t3.call = async () => { throw new Error("expired"); };
+  t3.call = async () => {
+    throw new Error("expired");
+  };
   await click("Open image: Weekly chart");
   assert.match(viewer().querySelector('[role="alert"]').textContent, /Couldn't open this image/);
   await key("Escape");
@@ -201,7 +378,19 @@ test("a failed signing shows a retry and closing still works", async () => {
 test("the Library and file viewer open images in the same viewer, and StrictMode keeps one history entry", async () => {
   const before = history.length;
   let closed = 0;
-  await render(h(StrictMode, null, h(WorkspaceResourceViewer, { resource: { _tag: "workspace-file", threadId: "main", path: "library/photo.svg" }, title: "photo.svg", onClose() { closed++; } })));
+  await render(
+    h(
+      StrictMode,
+      null,
+      h(WorkspaceResourceViewer, {
+        resource: { _tag: "workspace-file", threadId: "main", path: "library/photo.svg" },
+        title: "photo.svg",
+        onClose() {
+          closed++;
+        },
+      }),
+    ),
+  );
   await flush();
   assert.ok(viewer());
   assert.equal(shown().caption, "photo.svg");
@@ -216,7 +405,8 @@ test("useFileSize clears size on path change and probe failure", async () => {
   const probe = mock.method(globalThis, "fetch", async (url: string) =>
     url === "/t3/assets/f1"
       ? new Response(null, { headers: { "Content-Length": "1024" } })
-      : new Response(null, { status: 404 }));
+      : new Response(null, { status: 404 }),
+  );
   function Sizer({ path, url }: { path: string; url: string | null }) {
     return h("div", { "data-size": useFileSize(path, url) ?? "none" });
   }
@@ -237,21 +427,28 @@ test("useFileSize clears size on path change and probe failure", async () => {
 });
 
 test("changing the workspace file never probes its previous signed URL as the new file", async () => {
-  const probe = mock.method(globalThis, "fetch", async (url: string) => new Response(null, {
-    headers: { "Content-Length": url.endsWith("-1") ? "1024" : "2048" },
-  }));
+  const probe = mock.method(
+    globalThis,
+    "fetch",
+    async (url: string) =>
+      new Response(null, {
+        headers: { "Content-Length": url.endsWith("-1") ? "1024" : "2048" },
+      }),
+  );
   function Sizer({ path }: { path: string }) {
     const url = useWorkspaceAssetUrl(path);
     return h("div", { "data-size": useFileSize(path, url) ?? "none" });
   }
 
   const context = { ...workspace, threadId: "size-signing-thread" };
-  const show = (path: string) =>
-    render(h(WorkspaceFileContext, { value: context }, h(Sizer, { path })));
+  const show = (path: string) => render(h(WorkspaceFileContext, { value: context }, h(Sizer, { path })));
   const size = () => host.querySelector("[data-size]")?.getAttribute("data-size");
   await show("before.pdf");
   assert.equal(size(), "1024");
   await show("after.pdf");
   assert.equal(size(), "2048");
-  assert.deepEqual(probe.mock.calls.map((call) => call.arguments[0]), ["/t3/assets/signed-1", "/t3/assets/signed-2"]);
+  assert.deepEqual(
+    probe.mock.calls.map((call) => call.arguments[0]),
+    ["/t3/assets/signed-1", "/t3/assets/signed-2"],
+  );
 });

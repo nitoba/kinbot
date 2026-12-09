@@ -1,20 +1,56 @@
 import { isCustomColor } from "../../../shared/avatar-color.mts";
-import { effectiveRuntimeMode, globalRuntimeMode } from "../../../shared/access-level.mts"; // fork
-import { modeUnderRules } from "../../../shared/fork-approval-rules.mts"; // fork
-import { rulesOf, useApprovalRules } from "../lib/fork/approvalRules"; // fork
+import { effectiveRuntimeMode, globalRuntimeMode } from "../../../shared/access-level.mts";
+import { modeUnderRules } from "../../../shared/approval-rules.mts";
+import { rulesOf, useApprovalRules } from "../lib/kinbot/approvalRules";
 import { api } from "../lib/api";
-import { DRAWING_OPTIONS, drawingModel, drawingPrompt, drawingResult, drawingTitle, fixPrompt, type DrawingOption } from "../lib/avatarDrawing";
+import {
+  DRAWING_OPTIONS,
+  drawingModel,
+  drawingPrompt,
+  drawingResult,
+  drawingTitle,
+  fixPrompt,
+  type DrawingOption,
+} from "../lib/avatarDrawing";
 import { rememberColor } from "../lib/recentColors";
 import { availableSections } from "../lib/sections";
-import { loadRoutineAlerts, loadRoutineRuns, saveRoutineAlerts, type RoutineRecord, type RoutineRunRef } from "../lib/routineAlerts";
+import {
+  loadRoutineAlerts,
+  loadRoutineRuns,
+  saveRoutineAlerts,
+  type RoutineRecord,
+  type RoutineRunRef,
+} from "../lib/routineAlerts";
 import { keepTasksOf, mergeTasks } from "../lib/remoteTasks";
 import { environmentT3, t3, threadClient, threadKey, threadTarget, uuid, type StreamHandle } from "../lib/t3";
-import type { Bot, Machine, ModelSelection, ProjectShell, Run, ScheduledTask, Settings, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
-import { deadline, GATEWAY_PATIENCE_MS, get, keepBoot, PREVIEWS_KEY, set, storeShared, useApp, type BotStatus, type State } from "./context";
+import type {
+  Bot,
+  Machine,
+  ModelSelection,
+  ProjectShell,
+  Run,
+  ScheduledTask,
+  Settings,
+  ThreadPreview,
+  ThreadShell,
+  TurnItem,
+} from "../lib/types";
+import {
+  deadline,
+  GATEWAY_PATIENCE_MS,
+  get,
+  keepBoot,
+  PREVIEWS_KEY,
+  set,
+  storeShared,
+  useApp,
+  type BotStatus,
+  type State,
+} from "./context";
 import { signedOut } from "./authSlice";
-import { refreshChatPreviews } from "../lib/fork/chatPreviews"; // fork
-import { providerStates } from "../lib/fork/providers"; // fork: which providers can run a bot
-import { confirmedRuns, runs } from "../lib/fork/providersModel"; // fork
+import { refreshChatPreviews } from "../lib/kinbot/chatPreviews";
+import { providerStates } from "../lib/kinbot/providers"; // Which providers can run a bot
+import { confirmedRuns, runs } from "../lib/kinbot/providersModel";
 import { forgetThreadCopy, interrupt, sendMessage, threadArrives } from "./threadsSlice";
 import { select } from "./uiSlice";
 
@@ -26,7 +62,10 @@ export async function refreshRoutineAlerts(): Promise<void> {
 }
 
 /** Writes one routine's record and keeps the store in step with what the gateway stored. */
-export async function updateRoutineAlerts(taskId: string, patch: { bot?: string | null; alerts?: Partial<Record<"finished" | "failed" | "waiting", boolean>> }): Promise<RoutineRecord> {
+export async function updateRoutineAlerts(
+  taskId: string,
+  patch: { bot?: string | null; alerts?: Partial<Record<"finished" | "failed" | "waiting", boolean>> },
+): Promise<RoutineRecord> {
   const task = await saveRoutineAlerts(taskId, patch);
   set((s) => ({ routineAlerts: { ...s.routineAlerts, [taskId]: task } }));
   return task;
@@ -46,23 +85,25 @@ export async function refreshRoutineRuns(taskIds: string[]): Promise<void> {
   const chunks: string[][] = [];
   for (let index = 0; index < ids.length; index += 20) chunks.push(ids.slice(index, index + 20));
   read = Promise.all(chunks.map((chunk) => loadRoutineRuns(chunk)))
-    .then((results) => set((current) => {
-      const routineRuns = { ...current.routineRuns };
-      const routineRunsStale = { ...current.routineRunsStale };
-      const returned = Object.assign({}, ...results) as Record<string, RoutineRunRef>;
-      for (const id of ids) {
-        const run = returned[id];
-        const lastRunAt = current.tasks.find((task) => task.id === id)?.lastRunAt;
-        const since = lastRunAt ? Date.parse(lastRunAt) - 5_000 : null;
-        if (run && (since === null || Date.parse(run.at) >= since)) {
-          if (!routineRuns[id] || run.at >= routineRuns[id].at) routineRuns[id] = run;
-          delete routineRunsStale[id];
-        } else if (routineRuns[id]) {
-          routineRunsStale[id] = true;
+    .then((results) =>
+      set((current) => {
+        const routineRuns = { ...current.routineRuns };
+        const routineRunsStale = { ...current.routineRunsStale };
+        const returned = Object.assign({}, ...results) as Record<string, RoutineRunRef>;
+        for (const id of ids) {
+          const run = returned[id];
+          const lastRunAt = current.tasks.find((task) => task.id === id)?.lastRunAt;
+          const since = lastRunAt ? Date.parse(lastRunAt) - 5_000 : null;
+          if (run && (since === null || Date.parse(run.at) >= since)) {
+            if (!routineRuns[id] || run.at >= routineRuns[id].at) routineRuns[id] = run;
+            delete routineRunsStale[id];
+          } else if (routineRuns[id]) {
+            routineRunsStale[id] = true;
+          }
         }
-      }
-      return { routineRuns, routineRunsStale };
-    }))
+        return { routineRuns, routineRunsStale };
+      }),
+    )
     .catch(() => {
       set((current) => {
         const routineRunsStale = { ...current.routineRunsStale };
@@ -70,14 +111,19 @@ export async function refreshRoutineRuns(taskIds: string[]): Promise<void> {
         return { routineRunsStale };
       });
     })
-    .finally(() => { if (routineRunReads.get(key) === read) routineRunReads.delete(key); });
+    .finally(() => {
+      if (routineRunReads.get(key) === read) routineRunReads.delete(key);
+    });
   routineRunReads.set(key, read);
   return read;
 }
 
 export async function refreshBots() {
   const revision = storeShared.botsRevision;
-  const [bots, historical] = await Promise.all([api.bots(deadline(GATEWAY_PATIENCE_MS)).catch(() => null), api.botIdentities(deadline(GATEWAY_PATIENCE_MS)).catch(() => null)]);
+  const [bots, historical] = await Promise.all([
+    api.bots(deadline(GATEWAY_PATIENCE_MS)).catch(() => null),
+    api.botIdentities(deadline(GATEWAY_PATIENCE_MS)).catch(() => null),
+  ]);
   if (!bots) {
     const session = await api.session().catch(() => null);
     if (session && !session.authenticated) signedOut(session);
@@ -86,7 +132,13 @@ export async function refreshBots() {
   if (revision !== storeShared.botsRevision || storeShared.pendingBotMutations) return;
   set({ bots: Object.fromEntries(bots.map((b) => [b.slug, b])) });
   if (historical) set({ historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
-  keepBoot({ botsRoot: get().botsRoot, executorUrl: get().executorUrl, settings: get().settings, bots, historical: historical ?? Object.values(get().historicalBots) });
+  keepBoot({
+    botsRoot: get().botsRoot,
+    executorUrl: get().executorUrl,
+    settings: get().settings,
+    bots,
+    historical: historical ?? Object.values(get().historicalBots),
+  });
 }
 
 // ---------- roster previews & tasks ----------
@@ -97,34 +149,45 @@ export function schedulePreviews() {
 }
 
 export async function refreshPreviews() {
-  void refreshChatPreviews(); // fork: every bot chat's last message, not only the main conversations'
+  void refreshChatPreviews(); // Every bot chat's last message, not only the main conversations'
   const { bots, threads } = get();
-  const stamps = Object.fromEntries(Object.values(bots).flatMap((bot) => {
-    const thread = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
-    return thread ? [[thread.id, thread.updatedAt]] : [];
-  }));
+  const stamps = Object.fromEntries(
+    Object.values(bots).flatMap((bot) => {
+      const thread = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
+      return thread ? [[thread.id, thread.updatedAt]] : [];
+    }),
+  );
   if (!Object.keys(stamps).length) return {};
   const previews = await api.threadPreviews(stamps).catch(() => null);
   if (!previews) return {};
-  const current = Object.fromEntries(Object.entries(previews).filter(([id]) => get().threads[id]?.updatedAt === stamps[id]));
+  const current = Object.fromEntries(
+    Object.entries(previews).filter(([id]) => get().threads[id]?.updatedAt === stamps[id]),
+  );
   set((s) => ({ previews: { ...s.previews, ...current } }));
-  try { localStorage.setItem(PREVIEWS_KEY, JSON.stringify(get().previews)); }
-  catch { /* The cache only speeds up the next launch. */ }
+  try {
+    localStorage.setItem(PREVIEWS_KEY, JSON.stringify(get().previews));
+  } catch {
+    /* The cache only speeds up the next launch. */
+  }
   return current;
 }
 
 const focusedPreviewReads = new Map<string, Promise<ThreadPreview | null>>();
 export async function previewForThread(thread: ThreadShell): Promise<ThreadPreview | null> {
-  const stamp = thread.updatedAt || thread.latestRunCompletedAt || thread.latestRunStartedAt || new Date().toISOString();
+  const stamp =
+    thread.updatedAt || thread.latestRunCompletedAt || thread.latestRunStartedAt || new Date().toISOString();
   if (!thread.id) return null;
   const key = `${thread.id}:${stamp}`;
   const pending = focusedPreviewReads.get(key);
   if (pending) return pending;
   let read!: Promise<ThreadPreview | null>;
-  read = api.threadPreviews({ [thread.id]: stamp })
+  read = api
+    .threadPreviews({ [thread.id]: stamp })
     .then((previews) => previews[thread.id] ?? null)
     .catch(() => null)
-    .finally(() => { if (focusedPreviewReads.get(key) === read) focusedPreviewReads.delete(key); });
+    .finally(() => {
+      if (focusedPreviewReads.get(key) === read) focusedPreviewReads.delete(key);
+    });
   focusedPreviewReads.set(key, read);
   return read;
 }
@@ -133,9 +196,13 @@ let taskSub: StreamHandle | null = null;
 /** This machine's routines. The ones paired machines sent stay in the list (syncRemoteTasks keeps those). */
 export function subscribeTasks() {
   taskSub?.cancel();
-  // fork: tasksLoaded, tasksTimeZone
+  // tasksLoaded, tasksTimeZone
   taskSub = t3.stream("scheduledTasks.subscribe", {}, (it) =>
-    set((s) => ({ tasks: mergeTasks(s.tasks, undefined, it.tasks ?? []), tasksLoaded: true, tasksTimeZone: typeof it.timeZone === "string" ? it.timeZone : null })),
+    set((s) => ({
+      tasks: mergeTasks(s.tasks, undefined, it.tasks ?? []),
+      tasksLoaded: true,
+      tasksTimeZone: typeof it.timeZone === "string" ? it.timeZone : null,
+    })),
   );
 }
 
@@ -148,7 +215,9 @@ const remoteTaskSubs = new Map<string, RemoteTaskSub>();
  */
 export function syncRemoteTasks(machines: Machine[] | null | undefined) {
   const direct = (machines ?? []).filter((machine) => !machine.local && machine.route === "direct");
-  const online = new Set(direct.filter((machine) => machine.status === "online").map((machine) => machine.environmentId));
+  const online = new Set(
+    direct.filter((machine) => machine.status === "online").map((machine) => machine.environmentId),
+  );
   for (const [envId, sub] of remoteTaskSubs) {
     if (online.has(envId)) continue;
     remoteTaskSubs.delete(envId);
@@ -168,14 +237,20 @@ export function syncRemoteTasks(machines: Machine[] | null | undefined) {
       });
     };
     // The first connect already sends the stream below; only a socket that replaced it needs a new one.
-    const sub: RemoteTaskSub = { handle: null, cleanup: client.onReconnect(() => { if (remoteTaskSubs.get(envId) === sub && !sub.handle?.live()) open(); }) };
+    const sub: RemoteTaskSub = {
+      handle: null,
+      cleanup: client.onReconnect(() => {
+        if (remoteTaskSubs.get(envId) === sub && !sub.handle?.live()) open();
+      }),
+    };
     remoteTaskSubs.set(envId, sub);
     open();
   }
 }
 
 /** The T3 that owns a routine: a paired machine's routine never goes to this machine's T3. */
-const taskClient = (id: string) => environmentT3(get().tasks.find((task: ScheduledTask) => task.id === id)?.environmentId);
+const taskClient = (id: string) =>
+  environmentT3(get().tasks.find((task: ScheduledTask) => task.id === id)?.environmentId);
 
 export async function setTaskEnabled(id: string, enabled: boolean) {
   await taskClient(id).call("scheduledTasks.setEnabled", { id, enabled });
@@ -191,7 +266,9 @@ export async function deleteTask(id: string) {
 
 // ---------- selectors ----------
 /** The active thread key for a Bot, scoped to its active environment when hosted on another machine. */
-export function botMainThreadKey(bot: Pick<Bot, "mainThreadId" | "environmentId" | "activeEnvironmentId">): string | null {
+export function botMainThreadKey(
+  bot: Pick<Bot, "mainThreadId" | "environmentId" | "activeEnvironmentId">,
+): string | null {
   if (!bot.mainThreadId) return null;
   const env = bot.activeEnvironmentId ?? bot.environmentId;
   return env && env !== "local" ? threadKey({ environmentId: env, threadId: bot.mainThreadId }) : bot.mainThreadId;
@@ -200,7 +277,8 @@ export function botMainThreadKey(bot: Pick<Bot, "mainThreadId" | "environmentId"
 export function botProject(bot: Bot, s = get()) {
   if (!bot.projectId) return undefined;
   const env = bot.activeEnvironmentId ?? bot.environmentId;
-  const scoped = env && env !== "local" ? s.projects[threadKey({ environmentId: env, threadId: bot.projectId })] : undefined;
+  const scoped =
+    env && env !== "local" ? s.projects[threadKey({ environmentId: env, threadId: bot.projectId })] : undefined;
   return scoped ?? s.projects[bot.projectId];
 }
 
@@ -214,8 +292,12 @@ export function botReferenceKey(bot: Bot) {
   return get().bots[bot.slug]?.mainThreadId === bot.mainThreadId ? bot.slug : `archived:${bot.mainThreadId}`;
 }
 
-export function isSnoozed(thread: ThreadShell | undefined, now = Date.now()) { return !!thread?.snoozedUntil && Date.parse(thread.snoozedUntil) > now; }
-export function isSettled(thread: ThreadShell | undefined) { return thread?.settledOverride === "settled" || (thread?.settledOverride !== "active" && !!thread?.settledAt); }
+export function isSnoozed(thread: ThreadShell | undefined, now = Date.now()) {
+  return !!thread?.snoozedUntil && Date.parse(thread.snoozedUntil) > now;
+}
+export function isSettled(thread: ThreadShell | undefined) {
+  return thread?.settledOverride === "settled" || (thread?.settledOverride !== "active" && !!thread?.settledAt);
+}
 
 /**
  * A routine run that ended with a quiet (pass) must not paint the Bot unread. The notifier records
@@ -226,17 +308,28 @@ export function quietRoutinePass(thread: ThreadShell, s: Pick<State, "quietRuns"
   if (thread.status === "failed" || thread.lastErrorClass) return false;
   if (s.quietRuns[thread.id] && s.quietRuns[thread.id] === thread.latestRunId) return true;
   const preview = s.previews[thread.id];
-  return preview?.role === "assistant" && preview.pass === true && !!preview.routine?.runId && preview.routine.runId === thread.latestRunId;
+  return (
+    preview?.role === "assistant" &&
+    preview.pass === true &&
+    !!preview.routine?.runId &&
+    preview.routine.runId === thread.latestRunId
+  );
 }
 
 export function botStatus(bot: Bot, s = get()): BotStatus {
   const t = mainThread(bot, s);
   if (!t) return "new";
   if (t.pendingRuntimeRequest) return "waiting";
-  if (["preparing", "queued", "starting", "running", "waiting"].includes(t.activityRunStatus ?? t.status)) return "working";
+  if (["preparing", "queued", "starting", "running", "waiting"].includes(t.activityRunStatus ?? t.status))
+    return "working";
   if (quietRoutinePass(t, s)) return "idle";
   const last = t.latestVisibleMessage;
-  const unreadAt = t.latestRunCompletedAt === undefined ? (last?.role === "assistant" ? last.updatedAt : null) : t.latestRunCompletedAt;
+  const unreadAt =
+    t.latestRunCompletedAt === undefined
+      ? last?.role === "assistant"
+        ? last.updatedAt
+        : null
+      : t.latestRunCompletedAt;
   if (unreadAt && (!t.lastVisitedAt || unreadAt > t.lastVisitedAt) && s.selected !== bot.slug) return "unread";
   if (isSettled(t) && s.settings?.beta?.settleBotThreads !== true) return t.status === "failed" ? "failed" : "done";
   if (t.status === "failed" || t.lastErrorClass) return "failed";
@@ -244,10 +337,14 @@ export function botStatus(bot: Bot, s = get()): BotStatus {
 }
 
 // The user's T3 defaults: Claude Opus 5.5 at medium effort, then GPT-6.1 Sol.
-const PREFERRED_MODEL: ModelSelection = { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "medium" }] };
+const PREFERRED_MODEL: ModelSelection = {
+  instanceId: "claudeAgent",
+  model: "claude-opus-5-5",
+  options: [{ id: "effort", value: "medium" }],
+};
 const FALLBACK_MODEL: ModelSelection = { instanceId: "codex", model: "gpt-6.1-sol" };
 
-// fork: a model only counts when its provider can run it (signed in, installed, on). Until the gateway has said who
+// a model only counts when its provider can run it (signed in, installed, on). Until the gateway has said who
 // can, nothing is ruled out, as before. With nothing able to run there is no default (null) and "New bot" says to sign in.
 export function defaultModel(s = get()): ModelSelection | null {
   const states = providerStates();
@@ -259,17 +356,23 @@ export function defaultModel(s = get()): ModelSelection | null {
     return [PREFERRED_MODEL, FALLBACK_MODEL].find((selection) => confirmedRuns(states, selection.instanceId)) ?? null;
   }
   const usable = s.providers.filter((p) => runs(states, p.instanceId));
-  const available = (sel: ModelSelection) => usable.some((p) => p.instanceId === sel.instanceId && p.models.some((m) => m.slug === sel.model));
+  const available = (sel: ModelSelection) =>
+    usable.some((p) => p.instanceId === sel.instanceId && p.models.some((m) => m.slug === sel.model));
   if (available(PREFERRED_MODEL)) return PREFERRED_MODEL;
   if (available(FALLBACK_MODEL)) return FALLBACK_MODEL;
   const first = usable.find((p) => p.models.length > 0);
-  return first ? { instanceId: first.instanceId, model: (first.models.find((m) => m.isDefault) ?? first.models[0]).slug } : null;
+  return first
+    ? { instanceId: first.instanceId, model: (first.models.find((m) => m.isDefault) ?? first.models[0]).slug }
+    : null;
 }
 
-// fork: the bot's own access level wins; without one this is the global Settings → Permissions mode, as before.
-// fork: and a bot with a Never rule runs where T3 asks (shared/fork-approval-rules.mts), so the gateway can decline what the rule covers.
+// The bot's own access level wins; without one this is the global Settings → Permissions mode, as before.
+// And a bot with a Never rule runs where T3 asks (shared/approval-rules.mts), so the gateway can decline what the rule covers.
 export function runtimeMode(s = get(), bot?: Pick<Bot, "accessLevel"> & { slug?: string }) {
-  return modeUnderRules(effectiveRuntimeMode(bot?.accessLevel, globalRuntimeMode(s.settings)), rulesOf(useApprovalRules.getState(), bot?.slug));
+  return modeUnderRules(
+    effectiveRuntimeMode(bot?.accessLevel, globalRuntimeMode(s.settings)),
+    rulesOf(useApprovalRules.getState(), bot?.slug),
+  );
 }
 
 export function archivedInT3(bot: Bot, projects: Record<string, ProjectShell>) {
@@ -278,8 +381,16 @@ export function archivedInT3(bot: Bot, projects: Record<string, ProjectShell>) {
 
 export async function unarchiveBotProject(bot: Bot) {
   if (!bot.projectId) return;
-  await t3.call("projects.mutate", { type: "project.update", commandId: uuid(), projectId: bot.projectId, archived: false });
-  set((s) => { const project = bot.projectId ? s.projects[bot.projectId] : undefined; return project ? { projects: { ...s.projects, [project.id]: { ...project, archivedAt: null } } } : {}; });
+  await t3.call("projects.mutate", {
+    type: "project.update",
+    commandId: uuid(),
+    projectId: bot.projectId,
+    archived: false,
+  });
+  set((s) => {
+    const project = bot.projectId ? s.projects[bot.projectId] : undefined;
+    return project ? { projects: { ...s.projects, [project.id]: { ...project, archivedAt: null } } } : {};
+  });
 }
 
 // ---------- bot mutations ----------
@@ -290,22 +401,46 @@ function publishBots(bots: Bot[]) {
 function mutateBots<T>(operation: () => Promise<T>): Promise<T> {
   storeShared.botsRevision++;
   storeShared.pendingBotMutations++;
-  const result = botMutations.then(operation).finally(() => { storeShared.pendingBotMutations--; storeShared.botsRevision++; });
+  const result = botMutations.then(operation).finally(() => {
+    storeShared.pendingBotMutations--;
+    storeShared.botsRevision++;
+  });
   botMutations = result.catch(() => {});
   return result;
 }
 
 /** `environmentId`: the machine to host the Bot on; absent (or "local") is this one. */
-export async function createBot(input: { requestId?: string; name: string; label?: string; instructions?: string; shape: string; color: string; material?: Bot["material"]; avatarImage?: string | null; avatarDefinition?: unknown; model?: ModelSelection | null; section?: string | null; primary?: boolean; environmentId?: string | null }) { // fork: requestId
+export async function createBot(input: {
+  requestId?: string;
+  name: string;
+  label?: string;
+  instructions?: string;
+  shape: string;
+  color: string;
+  material?: Bot["material"];
+  avatarImage?: string | null;
+  avatarDefinition?: unknown;
+  model?: ModelSelection | null;
+  section?: string | null;
+  primary?: boolean;
+  environmentId?: string | null;
+}) {
+  // requestId
   const model = input.model ?? defaultModel();
   if (!model) throw new Error("No agent provider is ready on T3");
   const bot = await mutateBots(async () => {
     const { environmentId, ...rest } = input;
-    const created = await api.createBot({ ...rest, section: input.section ?? null, model, ...(environmentId && environmentId !== "local" ? { environmentId } : {}) });
+    const created = await api.createBot({
+      ...rest,
+      section: input.section ?? null,
+      model,
+      ...(environmentId && environmentId !== "local" ? { environmentId } : {}),
+    });
     if (isCustomColor(input.color)) rememberColor(input.color);
     publishBots(await api.bots());
-    // fork: the error carries the bot the gateway made, so a caller can keep it by its slug.
-    if (!created.mainThreadId) throw Object.assign(new Error("The Bot was created but T3 didn't start its conversation"), { bot: created });
+    // The error carries the bot the gateway made, so a caller can keep it by its slug.
+    if (!created.mainThreadId)
+      throw Object.assign(new Error("The Bot was created but T3 didn't start its conversation"), { bot: created });
     return created;
   });
   select(bot.slug);
@@ -327,20 +462,43 @@ export function updateBot(slug: string, patch: Partial<Bot>) {
     if (isCustomColor(patch.color)) rememberColor(patch.color);
     publishBots(await api.bots());
     if (patch.name && bot.projectId && !bot.adopted) {
-      await t3.call("projects.mutate", { type: "project.update", commandId: uuid(), projectId: bot.projectId, title: patch.name }).catch(() => {});
+      await t3
+        .call("projects.mutate", {
+          type: "project.update",
+          commandId: uuid(),
+          projectId: bot.projectId,
+          title: patch.name,
+        })
+        .catch(() => {});
     }
   });
 }
 
 /** `environmentId`: the machine the project is on; absent (or "local") is this one. */
-export async function adoptProject(input: { projectId: string; threadId: string | null; name: string; shape: string; color: string; material?: Bot["material"]; avatarImage?: string | null; avatarDefinition?: unknown; primary?: boolean; environmentId?: string | null }) {
+export async function adoptProject(input: {
+  projectId: string;
+  threadId: string | null;
+  name: string;
+  shape: string;
+  color: string;
+  material?: Bot["material"];
+  avatarImage?: string | null;
+  avatarDefinition?: unknown;
+  primary?: boolean;
+  environmentId?: string | null;
+}) {
   const model = defaultModel();
-  // fork: a new conversation starts on this model, and without one the gateway would pick its own (maybe a provider that can't
+  // a new conversation starts on this model, and without one the gateway would pick its own (maybe a provider that can't
   // run). An existing thread keeps the model it has, so it needs none.
   if (!model && !input.threadId) throw new Error("Sign in to a provider first, so this Bot has a model to think with.");
   const bot = await mutateBots(async () => {
     const { environmentId, ...rest } = input;
-    const created = await api.adoptProject({ ...rest, section: null, model, ...(environmentId && environmentId !== "local" ? { environmentId } : {}) });
+    const created = await api.adoptProject({
+      ...rest,
+      section: null,
+      model,
+      ...(environmentId && environmentId !== "local" ? { environmentId } : {}),
+    });
     if (isCustomColor(input.color)) rememberColor(input.color);
     publishBots(await api.bots());
     if (!created.mainThreadId) throw new Error("The Bot was made but T3 didn't start its conversation");
@@ -354,7 +512,11 @@ export function releaseBot(slug: string) {
   return mutateBots(async () => {
     const { bots, archive } = await api.releaseBot(slug);
     publishBots(bots);
-    set((s) => ({ selected: s.selected === slug ? null : s.selected, selectedThreadId: s.selected === slug ? null : s.selectedThreadId, exchangeBotSlug: s.exchangeBotSlug === slug ? null : s.exchangeBotSlug }));
+    set((s) => ({
+      selected: s.selected === slug ? null : s.selected,
+      selectedThreadId: s.selected === slug ? null : s.selectedThreadId,
+      exchangeBotSlug: s.exchangeBotSlug === slug ? null : s.exchangeBotSlug,
+    }));
     return archive;
   });
 }
@@ -366,20 +528,57 @@ export function deleteBot(slug: string) {
     if (bot.adopted) throw new Error("This Bot was made from a project. Turn it back into a plain project instead.");
     const { bots } = await api.deleteBot(slug);
     publishBots(bots);
-    keepBoot({ botsRoot: get().botsRoot, executorUrl: get().executorUrl, settings: get().settings, bots, historical: Object.values(get().historicalBots) });
-    forgetThreadCopy(Object.values(get().threads).filter((thread) => thread.id === bot.mainThreadId || (bot.projectId && thread.projectId === bot.projectId)).map((thread) => thread.id).concat(bot.mainThreadId ? [bot.mainThreadId] : []));
-    set((s) => ({ selected: s.selected === slug ? null : s.selected, selectedThreadId: s.selected === slug ? null : s.selectedThreadId, exchangeBotSlug: s.exchangeBotSlug === slug ? null : s.exchangeBotSlug }));
-    if (bot.mainThreadId) set((s) => ({ historicalBots: { ...s.historicalBots, [`archived:${bot.mainThreadId}`]: { ...bot, hidden: true, pinned: false, primary: false, creator: false, notifications: false } } }));
+    keepBoot({
+      botsRoot: get().botsRoot,
+      executorUrl: get().executorUrl,
+      settings: get().settings,
+      bots,
+      historical: Object.values(get().historicalBots),
+    });
+    forgetThreadCopy(
+      Object.values(get().threads)
+        .filter((thread) => thread.id === bot.mainThreadId || (bot.projectId && thread.projectId === bot.projectId))
+        .map((thread) => thread.id)
+        .concat(bot.mainThreadId ? [bot.mainThreadId] : []),
+    );
+    set((s) => ({
+      selected: s.selected === slug ? null : s.selected,
+      selectedThreadId: s.selected === slug ? null : s.selectedThreadId,
+      exchangeBotSlug: s.exchangeBotSlug === slug ? null : s.exchangeBotSlug,
+    }));
+    if (bot.mainThreadId)
+      set((s) => ({
+        historicalBots: {
+          ...s.historicalBots,
+          [`archived:${bot.mainThreadId}`]: {
+            ...bot,
+            hidden: true,
+            pinned: false,
+            primary: false,
+            creator: false,
+            notifications: false,
+          },
+        },
+      }));
     if (bot.mainThreadId) await t3.dispatch({ type: "thread.stop", threadId: bot.mainThreadId }).catch(() => {});
-    if (bot.projectId) await t3.call("projects.mutate", { type: "project.delete", commandId: uuid(), projectId: bot.projectId, force: true }).catch((e) => console.warn(e));
+    if (bot.projectId)
+      await t3
+        .call("projects.mutate", { type: "project.delete", commandId: uuid(), projectId: bot.projectId, force: true })
+        .catch((e) => console.warn(e));
   });
 }
 
 export async function setBotModel(slug: string, model: ModelSelection) {
   const bot = get().bots[slug];
   if (!bot?.projectId) return;
-  await t3.call("projects.mutate", { type: "project.update", commandId: uuid(), projectId: bot.projectId, defaultModelSelection: model });
-  if (bot.mainThreadId) await t3.dispatch({ type: "thread.model-selection.set", threadId: bot.mainThreadId, modelSelection: model });
+  await t3.call("projects.mutate", {
+    type: "project.update",
+    commandId: uuid(),
+    projectId: bot.projectId,
+    defaultModelSelection: model,
+  });
+  if (bot.mainThreadId)
+    await t3.dispatch({ type: "thread.model-selection.set", threadId: bot.mainThreadId, modelSelection: model });
 }
 
 // ---------- avatar drawing & model helpers ----------
@@ -387,13 +586,21 @@ const DRAWING_JOB_TITLE_CONST = "Avatar drawing";
 void DRAWING_JOB_TITLE_CONST;
 
 export function avatarDrawingModel(bot: Bot, s = get()) {
-  const own = (bot.mainThreadId ? s.threads[bot.mainThreadId]?.modelSelection : null) ?? (bot.projectId ? s.projects[bot.projectId]?.defaultModelSelection : null) ?? defaultModel(s);
+  const own =
+    (bot.mainThreadId ? s.threads[bot.mainThreadId]?.modelSelection : null) ??
+    (bot.projectId ? s.projects[bot.projectId]?.defaultModelSelection : null) ??
+    defaultModel(s);
   return drawingModel(s.providers, s.settings?.avatarDrawingModel, own ?? null);
 }
 
 export async function startAvatarDrawing(bot: Bot, description: string, options = DRAWING_OPTIONS) {
   const main = bot.mainThreadId ? get().threads[bot.mainThreadId] : undefined;
-  if (!get().runtimeFeatures.sideChats || !bot.projectId || (main?.archivedAt || main?.lineage.relationshipToParent === "subagent")) {
+  if (
+    !get().runtimeFeatures.sideChats ||
+    !bot.projectId ||
+    main?.archivedAt ||
+    main?.lineage.relationshipToParent === "subagent"
+  ) {
     throw new Error("Drawing needs a newer T3 Code, with side chats.");
   }
   const model = avatarDrawingModel(bot);
@@ -403,21 +610,48 @@ export async function startAvatarDrawing(bot: Bot, description: string, options 
   const jobId = uuid();
   const actor = { createdBy: "user", creationSource: "web" };
   try {
-    await t3.dispatch({ type: "thread.create", ...actor, threadId: jobId, projectId: bot.projectId, title: DRAWING_JOB_TITLE, modelSelection: model, runtimeMode: runtimeMode(get(), bot), interactionMode: "default", branch: null, worktreePath: null }, { timeoutMs: 30_000 });
+    await t3.dispatch(
+      {
+        type: "thread.create",
+        ...actor,
+        threadId: jobId,
+        projectId: bot.projectId,
+        title: DRAWING_JOB_TITLE,
+        modelSelection: model,
+        runtimeMode: runtimeMode(get(), bot),
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      },
+      { timeoutMs: 30_000 },
+    );
     await t3.dispatch({ type: "thread.archive", threadId: jobId });
-    const started = await Promise.allSettled(Array.from({ length: options }, async (_, index) => {
-      const threadId = uuid();
-      await t3.dispatch({ type: "thread.fork", ...actor, sourceThreadId: jobId, targetThreadId: threadId, sourcePoint: { type: "latest_stable" }, sideChat: true, title: drawingTitle(description) }, { timeoutMs: 30_000 });
-      try {
-        if (!await threadArrives(threadId)) throw new Error("The drawing didn't reach this device. Try again.");
-        await sendMessage(bot.slug, drawingPrompt(description, index + 1, options), [], threadId);
-      } catch (error) {
-        await t3.dispatch({ type: "thread.delete", threadId }).catch(() => {});
-        throw error;
-      }
-      return threadId;
-    }));
-    const running = started.flatMap((result) => result.status === "fulfilled" ? [result.value] : []);
+    const started = await Promise.allSettled(
+      Array.from({ length: options }, async (_, index) => {
+        const threadId = uuid();
+        await t3.dispatch(
+          {
+            type: "thread.fork",
+            ...actor,
+            sourceThreadId: jobId,
+            targetThreadId: threadId,
+            sourcePoint: { type: "latest_stable" },
+            sideChat: true,
+            title: drawingTitle(description),
+          },
+          { timeoutMs: 30_000 },
+        );
+        try {
+          if (!(await threadArrives(threadId))) throw new Error("The drawing didn't reach this device. Try again.");
+          await sendMessage(bot.slug, drawingPrompt(description, index + 1, options), [], threadId);
+        } catch (error) {
+          await t3.dispatch({ type: "thread.delete", threadId }).catch(() => {});
+          throw error;
+        }
+        return threadId;
+      }),
+    );
+    const running = started.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
     if (!running.length) throw (started[0] as PromiseRejectedResult).reason;
     superviseDrawing(running);
   } catch (error) {
@@ -427,13 +661,17 @@ export async function startAvatarDrawing(bot: Bot, description: string, options 
 }
 
 const drawingReads = new Map<string, Promise<DrawingOption>>();
-const drawingReadKey = (thread: ThreadShell) => `${thread.id}:${thread.latestRunId}:${thread.latestRunCompletedAt ?? ""}`;
+const drawingReadKey = (thread: ThreadShell) =>
+  `${thread.id}:${thread.latestRunId}:${thread.latestRunCompletedAt ?? ""}`;
 
 export function readDrawingOption(thread: ThreadShell): Promise<DrawingOption> {
   const key = drawingReadKey(thread);
   const known = drawingReads.get(key);
   if (known) return known;
-  const read = threadClient(thread.id).call<{ turnItems: TurnItem[]; runs?: Run[] }>("orchestration.getThreadProjection", { threadId: threadTarget(thread.id).threadId })
+  const read = threadClient(thread.id)
+    .call<{ turnItems: TurnItem[]; runs?: Run[] }>("orchestration.getThreadProjection", {
+      threadId: threadTarget(thread.id).threadId,
+    })
     .then(async (projection): Promise<DrawingOption> => {
       const { retry, ...result } = drawingResult(thread, projection.turnItems ?? [], projection.runs ?? []);
       if (retry === undefined) return result;
@@ -442,7 +680,10 @@ export function readDrawingOption(thread: ThreadShell): Promise<DrawingOption> {
       await sendMessage(bot.slug, fixPrompt(retry), [], thread.id);
       return result;
     })
-    .catch((): DrawingOption => { drawingReads.delete(key); return { status: "failed", thread, error: "Couldn't read the drawing. Try again." }; });
+    .catch((): DrawingOption => {
+      drawingReads.delete(key);
+      return { status: "failed", thread, error: "Couldn't read the drawing. Try again." };
+    });
   drawingReads.set(key, read);
   return read;
 }
@@ -453,16 +694,32 @@ function superviseDrawing(threadIds: string[]) {
   const check = (state: State) => {
     for (const id of threadIds) {
       const thread = state.threads[id];
-      if (!thread) { settled.add(id); continue; }
-      if (settled.has(id) || !(thread.status === "running" || thread.status === "starting" || thread.status === "queued" || thread.status === "preparing")) {
+      if (!thread) {
+        settled.add(id);
+        continue;
+      }
+      if (
+        settled.has(id) ||
+        !(
+          thread.status === "running" ||
+          thread.status === "starting" ||
+          thread.status === "queued" ||
+          thread.status === "preparing"
+        )
+      ) {
         const key = drawingReadKey(thread);
         if (!seen.has(key)) {
           seen.add(key);
-          void readDrawingOption(thread).then((option) => { if (option.status !== "fixing") settled.add(id); });
+          void readDrawingOption(thread).then((option) => {
+            if (option.status !== "fixing") settled.add(id);
+          });
         }
       }
     }
-    if (threadIds.every((id) => settled.has(id))) { clearTimeout(timer); stop(); }
+    if (threadIds.every((id) => settled.has(id))) {
+      clearTimeout(timer);
+      stop();
+    }
   };
   const stop = useApp.subscribe(check);
   const timer = setTimeout(stop, 10 * 60_000);
@@ -470,11 +727,15 @@ function superviseDrawing(threadIds: string[]) {
 
 export async function discardAvatarDrawing(options: ThreadShell[]) {
   const mains = new Set(Object.values(get().bots).map((bot) => bot.mainThreadId));
-  const jobs = new Set(options.map((thread) => thread.lineage.parentThreadId).filter((id): id is string => !!id && !mains.has(id)));
-  await Promise.all(options.map(async (thread) => {
-    if (get().threads[thread.id]?.activeRunId) await interrupt(thread.id).catch(() => {});
-    await t3.dispatch({ type: "thread.delete", threadId: thread.id });
-  }));
+  const jobs = new Set(
+    options.map((thread) => thread.lineage.parentThreadId).filter((id): id is string => !!id && !mains.has(id)),
+  );
+  await Promise.all(
+    options.map(async (thread) => {
+      if (get().threads[thread.id]?.activeRunId) await interrupt(thread.id).catch(() => {});
+      await t3.dispatch({ type: "thread.delete", threadId: thread.id });
+    }),
+  );
   for (const job of jobs) await t3.dispatch({ type: "thread.delete", threadId: job }).catch(() => {});
   const gone = new Set(options.map((thread) => thread.id));
   set((s) => ({ threads: Object.fromEntries(Object.entries(s.threads).filter(([id]) => !gone.has(id))) }));
@@ -489,11 +750,22 @@ export function resolvedSnoozes(presets = get().snoozePresets, now = new Date())
   return presets.flatMap((preset) => {
     const date = new Date(now);
     let label: string;
-    if (preset.kind === "after") { date.setMinutes(date.getMinutes() + preset.minutes); label = preset.minutes < 60 ? `For ${preset.minutes} minutes` : preset.minutes === 60 ? "For 1 hour" : `For ${preset.minutes / 60} hours`; }
-    else {
-      const [hours, minutes] = preset.time.split(":").map(Number); date.setHours(hours, minutes, 0, 0);
+    if (preset.kind === "after") {
+      date.setMinutes(date.getMinutes() + preset.minutes);
+      label =
+        preset.minutes < 60
+          ? `For ${preset.minutes} minutes`
+          : preset.minutes === 60
+            ? "For 1 hour"
+            : `For ${preset.minutes / 60} hours`;
+    } else {
+      const [hours, minutes] = preset.time.split(":").map(Number);
+      date.setHours(hours, minutes, 0, 0);
       if (preset.day === "tomorrow") date.setDate(date.getDate() + 1);
-      else if (preset.day !== "today") { const day = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(preset.day); date.setDate(date.getDate() + ((day - date.getDay() + 7) % 7 || 7)); }
+      else if (preset.day !== "today") {
+        const day = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(preset.day);
+        date.setDate(date.getDate() + ((day - date.getDay() + 7) % 7 || 7));
+      }
       label = `${preset.day[0].toUpperCase()}${preset.day.slice(1)} at ${preset.time}`;
     }
     return date > now ? [{ label, snoozedUntil: date.toISOString() }] : [];
@@ -511,7 +783,7 @@ export function saveSettings(patch: Partial<Settings>) {
   return queueSettingsSave(() => persistSettings(patch));
 }
 
-/** fork: a settings change worked out from the settings as they are once every earlier save has landed; null saves nothing. */
+/** a settings change worked out from the settings as they are once every earlier save has landed; null saves nothing. */
 export function changeSettings(change: (settings: Settings | null) => Partial<Settings> | null) {
   return queueSettingsSave(async () => {
     const patch = change(get().settings);
@@ -536,12 +808,13 @@ export function ensureBotSection(name: string) {
 
 async function persistSettings(patch: Partial<Settings>) {
   let next: Settings;
-  try { next = await api.saveSettings(patch); }
-  catch (error) {
+  try {
+    next = await api.saveSettings(patch);
+  } catch (error) {
     const confirmed = await api.settings().catch(() => null);
     if (confirmed) set({ settings: confirmed });
     throw error;
   }
   set({ settings: next });
-  // fork: the gateway moves every thread of the bots that follow the default when this changes (a bot with its own level keeps it).
+  // The gateway moves every thread of the bots that follow the default when this changes (a bot with its own level keeps it).
 }

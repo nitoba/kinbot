@@ -8,6 +8,7 @@ export const COLUMN_LIMITS = {
 export type Column = keyof typeof COLUMN_LIMITS;
 export function columnWidth(column: Column, value: unknown) {
   const limits = COLUMN_LIMITS[column];
-  const width = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : limits.initial;
+  const width =
+    typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : limits.initial;
   return Number.isFinite(width) ? Math.round(Math.max(limits.min, Math.min(limits.max, width))) : limits.initial;
 }

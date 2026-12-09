@@ -7,7 +7,13 @@ export function cutoutEyes(svg: SVGSVGElement, { body, eyes }: CharacterParts) {
   const document = svg.ownerDocument;
   const mask = document.createElementNS(ns, "mask");
   mask.id = `${svg.querySelector("clipPath")!.id}-eyes`;
-  for (const [name, value] of Object.entries({ maskUnits: "userSpaceOnUse", x: -1000, y: -1000, width: 3000, height: 3000 })) {
+  for (const [name, value] of Object.entries({
+    maskUnits: "userSpaceOnUse",
+    x: -1000,
+    y: -1000,
+    width: 3000,
+    height: 3000,
+  })) {
     mask.setAttribute(name, String(value));
   }
   const background = document.createElementNS(ns, "rect");

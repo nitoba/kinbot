@@ -9,32 +9,112 @@ import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 
 const channels = [];
-globalThis.MessageChannel = class extends MessageChannel { constructor() { super(); channels.push(this); } };
+globalThis.MessageChannel = class extends MessageChannel {
+  constructor() {
+    super();
+    channels.push(this);
+  }
+};
 const window = domWindow(new Window({ url: "http://localhost" }));
-for (const key of ["window", "document", "navigator", "HTMLElement", "Element", "Node", "Event", "MouseEvent", "KeyboardEvent", "DOMException"]) Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
+for (const key of [
+  "window",
+  "document",
+  "navigator",
+  "HTMLElement",
+  "Element",
+  "Node",
+  "Event",
+  "MouseEvent",
+  "KeyboardEvent",
+  "DOMException",
+])
+  Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 globalThis.getComputedStyle = (element) => window.getComputedStyle(element);
 const src = fileURLToPath(new URL("../src/", import.meta.url));
-const bundle = await buildOnce({ configFile: false, logLevel: "silent", define: { "process.env.NODE_ENV": '"development"' }, plugins: [{ name: "entry", resolveId: (id) => id.replaceAll("\\", "/").endsWith("virtual:dev-servers") ? "\0dev-servers" : undefined, load: (id) => id === "\0dev-servers" ? `export { createElement, act } from "react"; export { createRoot } from "react-dom/client"; export * from ${JSON.stringify(`${src}components/DevServers.tsx`)};` : undefined }], ssr: { noExternal: true }, build: { ssr: "virtual:dev-servers", write: false } });
+const bundle = await buildOnce({
+  configFile: false,
+  logLevel: "silent",
+  define: { "process.env.NODE_ENV": '"development"' },
+  plugins: [
+    {
+      name: "entry",
+      resolveId: (id) => (id.replaceAll("\\", "/").endsWith("virtual:dev-servers") ? "\0dev-servers" : undefined),
+      load: (id) =>
+        id === "\0dev-servers"
+          ? `export { createElement, act } from "react"; export { createRoot } from "react-dom/client"; export * from ${JSON.stringify(`${src}components/DevServers.tsx`)};`
+          : undefined,
+    },
+  ],
+  ssr: { noExternal: true },
+  build: { ssr: "virtual:dev-servers", write: false },
+});
 const dir = await mkdtemp(join(tmpdir(), "dev-servers-test-"));
-const file = join(dir, "entry.mjs"); await writeFile(file, entryChunk(bundle).code);
-const { createElement: h, act, createRoot, DevServerPill, DevServersRow, DevServersSheet } = await import(pathToFileURL(file).href);
-after(async () => { for (const channel of channels) { channel.port1.close(); channel.port2.close(); } await window.happyDOM.close(); await rm(dir, { recursive: true, force: true }); });
+const file = join(dir, "entry.mjs");
+await writeFile(file, entryChunk(bundle).code);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  DevServerPill,
+  DevServersRow,
+  DevServersSheet,
+} = await import(pathToFileURL(file).href);
+after(async () => {
+  for (const channel of channels) {
+    channel.port1.close();
+    channel.port2.close();
+  }
+  await window.happyDOM.close();
+  await rm(dir, { recursive: true, force: true });
+});
 
 const bot = { slug: "lab" };
-const server = { id: "a", bot: "lab", project: "Lab", machine: "This machine", port: 3000, status: "running", urls: [{ kind: "localhost", url: "http://127.0.0.1:3000" }], logs: null };
+const server = {
+  id: "a",
+  bot: "lab",
+  project: "Lab",
+  machine: "This machine",
+  port: 3000,
+  status: "running",
+  urls: [{ kind: "localhost", url: "http://127.0.0.1:3000" }],
+  logs: null,
+};
 const other = { ...server, id: "b", port: 4000, urls: [{ kind: "localhost", url: "http://127.0.0.1:4000" }] };
 let payload = { status: "available", servers: [server] };
-let calls = 0, copied = "", root, host;
-globalThis.fetch = (async () => { calls += 1; return new Response(JSON.stringify(payload), { status: 200 }); }) as typeof fetch;
+let calls = 0,
+  copied = "",
+  root,
+  host;
+globalThis.fetch = (async () => {
+  calls += 1;
+  return new Response(JSON.stringify(payload), { status: 200 });
+}) as typeof fetch;
 beforeEach(() => {
-  calls = 0; payload = { status: "available", servers: [server] };
+  calls = 0;
+  payload = { status: "available", servers: [server] };
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
-  host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); document.body.replaceChildren(); });
-const render = async (element: unknown) => { await act(async () => { root.render(element); await new Promise((resolve) => setTimeout(resolve, 50)); }); };
-const click = async (element: HTMLElement) => { await act(async () => { element.click(); await new Promise((resolve) => setTimeout(resolve, 10)); }); };
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  document.body.replaceChildren();
+});
+const render = async (element: unknown) => {
+  await act(async () => {
+    root.render(element);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+};
+const click = async (element: HTMLElement) => {
+  await act(async () => {
+    element.click();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+};
 
 test("the pill and the row open an accessible status dialog and Escape restores focus", async () => {
   await render(h("div", {}, h(DevServerPill, { bot }), h(DevServersRow, { bot })));
@@ -46,7 +126,8 @@ test("the pill and the row open an accessible status dialog and Escape restores 
   assert.equal(pill.textContent, ":3000");
   assert.ok(pill.getAttribute("aria-label")!.startsWith(pill.textContent!));
   assert.ok(!host.querySelector('[aria-label="Development server on port 3000, open status"]'));
-  pill.focus(); await click(pill);
+  pill.focus();
+  await click(pill);
   const dialog = document.querySelector('[role="dialog"]');
   assert.ok(dialog);
   assert.match(document.body.textContent, /Port 3000 · running/);
@@ -61,9 +142,12 @@ test("the pill and the row open an accessible status dialog and Escape restores 
   assert.equal(open.textContent, "Open");
   assert.ok(dialog.querySelector('[aria-label="Copy localhost http://127.0.0.1:3000"]'));
   await act(async () => window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" })));
-  assert.ok(!document.querySelector('[role="dialog"]')); assert.equal(document.activeElement, pill);
-  const row = [...host.querySelectorAll("button")].find((button) => button.textContent.includes("Dev servers")); assert.ok(row);
-  await click(row!); assert.ok(document.querySelector('[role="dialog"]'));
+  assert.ok(!document.querySelector('[role="dialog"]'));
+  assert.equal(document.activeElement, pill);
+  const row = [...host.querySelectorAll("button")].find((button) => button.textContent.includes("Dev servers"));
+  assert.ok(row);
+  await click(row!);
+  assert.ok(document.querySelector('[role="dialog"]'));
 });
 
 test("two servers keep the visible count at the start of the pill name", async () => {
@@ -80,13 +164,22 @@ test("a hidden tab pauses discovery and a visible one refreshes at once", async 
   await render(h(DevServerPill, { bot }));
   assert.equal(calls, 0, "no request while the page is hidden");
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
-  await act(async () => { document.dispatchEvent(new window.Event("visibilitychange")); await new Promise((resolve) => setTimeout(resolve, 50)); });
+  await act(async () => {
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
   assert.equal(calls, 1, "becoming visible refreshes without waiting for the interval");
   assert.equal(host.querySelector("button")?.textContent, ":3000");
 });
 
 test("stopped servers never count as running, never get a pill, a row, or an Open link", async () => {
-  const stopped = { status: "available", servers: [{ ...server, status: "stopped" }, { ...other, status: "stopped" }] };
+  const stopped = {
+    status: "available",
+    servers: [
+      { ...server, status: "stopped" },
+      { ...other, status: "stopped" },
+    ],
+  };
   payload = stopped;
   await render(h("div", {}, h(DevServerPill, { bot }), h(DevServersRow, { bot })));
   assert.ok(!host.querySelector("button"), "nothing is offered while nothing runs");
@@ -99,14 +192,24 @@ test("stopped servers never count as running, never get a pill, a row, or an Ope
 
 test("a copied address confirmation clears itself", async () => {
   Object.defineProperty(globalThis.window, "isSecureContext", { configurable: true, value: true });
-  Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => { copied = text; } } });
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: {
+      writeText: async (text: string) => {
+        copied = text;
+      },
+    },
+  });
   await render(h(DevServersSheet, { state: { status: "available", servers: [server] }, onClose() {} }));
   const copy = document.querySelector<HTMLButtonElement>('[aria-label="Copy localhost http://127.0.0.1:3000"]');
-  assert.ok(copy); await click(copy);
+  assert.ok(copy);
+  await click(copy);
   assert.equal(copied, "http://127.0.0.1:3000");
   const status = document.querySelector('[role="status"]');
   assert.equal(status?.textContent, "Address copied.");
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 2100)); });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 2100));
+  });
   assert.equal(document.querySelector('[role="status"]')?.textContent, "", "the note does not linger");
 });
 
@@ -115,11 +218,16 @@ test("copy works on a plain-HTTP LAN address, where the async clipboard is unava
   Object.defineProperty(globalThis.navigator, "clipboard", { configurable: true, value: undefined });
   let commanded = "";
   const original = document.execCommand;
-  document.execCommand = ((command: string) => { commanded = `${command}:${(document.activeElement as HTMLTextAreaElement | null)?.value ?? ""}`; return true; }) as typeof document.execCommand;
+  document.execCommand = ((command: string) => {
+    commanded = `${command}:${(document.activeElement as HTMLTextAreaElement | null)?.value ?? ""}`;
+    return true;
+  }) as typeof document.execCommand;
   try {
     await render(h(DevServersSheet, { state: { status: "available", servers: [server] }, onClose() {} }));
     await click(document.querySelector('[aria-label="Copy localhost http://127.0.0.1:3000"]'));
     assert.equal(commanded, "copy:http://127.0.0.1:3000");
     assert.equal(document.querySelector('[role="status"]')?.textContent, "Address copied.");
-  } finally { document.execCommand = original; }
+  } finally {
+    document.execCommand = original;
+  }
 });

@@ -2,7 +2,7 @@
 #
 #   powershell -ExecutionPolicy Bypass -File windows\build-bundle.ps1
 #
-# fork: the bundle carries Bun by default (runtime\bun.exe); -Runtime node ships runtime\node.exe instead, the bundle it
+# The bundle carries Bun by default (runtime\bun.exe); -Runtime node ships runtime\node.exe instead, the bundle it
 # always was (docs/design/BUN.md, slices 6 and 7). The launcher runs whichever one the bundle has.
 #
 # Output: dist\windows\Kinbot-<version>-win64\ and Kinbot-<version>-win64.zip
@@ -10,7 +10,7 @@ param(
   [string]$OutDir = (Join-Path (Split-Path -Parent $PSScriptRoot) "dist\windows"),
   [string]$NodeExe = "",
   [switch]$SkipZip,
-  # fork: the runtime the bundle carries, and where its bun.exe is (default: bun.exe on PATH).
+  # The runtime the bundle carries, and where its bun.exe is (default: bun.exe on PATH).
   [ValidateSet("node", "bun")][string]$Runtime = "bun",
   [string]$BunExe = ""
 )
@@ -25,7 +25,7 @@ if (-not (Test-Path (Join-Path $repo "web\dist\index.html"))) {
   throw "web\dist is missing. Build the web app first: bun install --cwd web; bun run --cwd web build"
 }
 
-# fork: the Node lookup only applies to a Node bundle; a Bun bundle needs no node.exe to build.
+# The Node lookup only applies to a Node bundle; a Bun bundle needs no node.exe to build.
 if ($Runtime -eq "bun" -and $NodeExe) { throw "-NodeExe does not apply to -Runtime bun; pass -BunExe <path>" }
 if ($Runtime -eq "node" -and $BunExe) { throw "-BunExe only applies to -Runtime bun" }
 if ($Runtime -eq "bun" -and -not $BunExe) {
@@ -67,7 +67,7 @@ Set-Content -Path (Join-Path $bundle "app\VERSION") -Value $version -NoNewline
 
 # The runtime and the launcher.
 if ($Runtime -eq "bun") {
-  # fork: only bun.exe goes in runtime\; the launcher picks the runtime from what is there.
+  # Only bun.exe goes in runtime\; the launcher picks the runtime from what is there.
   if (-not (Test-Path $BunExe)) { throw "bun.exe not found at $BunExe" }
   Copy-Item $BunExe (Join-Path $bundle "runtime\bun.exe") -Force
   Write-Host "runtime: bun $(& $BunExe --version)"
@@ -80,7 +80,7 @@ Copy-Item (Join-Path $PSScriptRoot "launcher\kinbot.ico") (Join-Path $bundle "ki
 if (Test-Path (Join-Path $PSScriptRoot "README.txt")) {
   Copy-Item (Join-Path $PSScriptRoot "README.txt") (Join-Path $bundle "README.txt") -Force
   if ($Runtime -eq "bun") {
-    # fork: README.txt is written for the Node bundle. A Bun bundle says bun.exe, and its commands carry the
+    # README.txt is written for the Node bundle. A Bun bundle says bun.exe, and its commands carry the
     # flag the launcher passes, so the three sentences that name the runtime are checked before they are swapped.
     $readme = Join-Path $bundle "README.txt"
     $text = [System.IO.File]::ReadAllText($readme)

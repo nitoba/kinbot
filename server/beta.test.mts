@@ -18,10 +18,19 @@ async function dir() {
 
 test("a new install starts with the Projects board off", async () => {
   const { file, done } = await dir();
-  assert.deepEqual(await settleBetaDefaults(undefined, { projectsFile: file }), { beta: { projects: false, settleBotThreads: false, profiles: false } });
-  assert.deepEqual(await settleBetaDefaults({ userName: "Sam" }, { projectsFile: file }), { userName: "Sam", beta: { projects: false, settleBotThreads: false, profiles: false } });
+  assert.deepEqual(await settleBetaDefaults(undefined, { projectsFile: file }), {
+    beta: { projects: false, settleBotThreads: false, profiles: false },
+  });
+  assert.deepEqual(await settleBetaDefaults({ userName: "Sam" }, { projectsFile: file }), {
+    userName: "Sam",
+    beta: { projects: false, settleBotThreads: false, profiles: false },
+  });
   await writeFile(file, JSON.stringify({ version: 3, items: {} }));
-  assert.equal((await settleBetaDefaults({}, { projectsFile: file }))!.beta.projects, false, "an empty board doesn't count");
+  assert.equal(
+    (await settleBetaDefaults({}, { projectsFile: file }))!.beta.projects,
+    false,
+    "an empty board doesn't count",
+  );
   await done();
 });
 
@@ -31,7 +40,11 @@ test("an existing install with a non-empty board keeps it on", async () => {
   await store.save([{ kind: "task", title: "Renew the domain" }], { type: "user" });
   assert.equal(await boardHasItems(file), true);
   const settled = await settleBetaDefaults({ userName: "Sam", theme: "dark" }, { projectsFile: file });
-  assert.deepEqual(settled, { userName: "Sam", theme: "dark", beta: { projects: true, settleBotThreads: false, profiles: false } });
+  assert.deepEqual(settled, {
+    userName: "Sam",
+    theme: "dark",
+    beta: { projects: true, settleBotThreads: false, profiles: false },
+  });
   // A damaged board is not hidden.
   await writeFile(file, "{ not json");
   assert.equal(await boardHasItems(file), true);
@@ -54,10 +67,23 @@ test("the toggle round-trips and refuses anything but known booleans", () => {
   assert.deepEqual(betaSettings(saved), { projects: true, settleBotThreads: false, profiles: false });
   saved = patchBeta(saved, { projects: false });
   assert.deepEqual(betaSettings(saved), { projects: false, settleBotThreads: false, profiles: false });
-  assert.deepEqual(betaSettings({ projects: "yes", other: true }), { projects: false, settleBotThreads: false, profiles: false });
-  assert.throws(() => patchBeta(saved, { projects: "on" }), (e: { status?: number }) => e.status === 400);
-  assert.throws(() => patchBeta(saved, { nope: true }), (e: { status?: number }) => e.status === 400);
-  assert.throws(() => patchBeta(saved, null), (e: { status?: number }) => e.status === 400);
+  assert.deepEqual(betaSettings({ projects: "yes", other: true }), {
+    projects: false,
+    settleBotThreads: false,
+    profiles: false,
+  });
+  assert.throws(
+    () => patchBeta(saved, { projects: "on" }),
+    (e: { status?: number }) => e.status === 400,
+  );
+  assert.throws(
+    () => patchBeta(saved, { nope: true }),
+    (e: { status?: number }) => e.status === 400,
+  );
+  assert.throws(
+    () => patchBeta(saved, null),
+    (e: { status?: number }) => e.status === 400,
+  );
 });
 
 type FakeResponse = {
@@ -73,21 +99,49 @@ type FakeRequest = { method: string; headers: IncomingHttpHeaders; body: unknown
 function fakeResponse() {
   // The methods are added just below.
   const res = { status: 0, chunks: [] as string[], ended: false } as FakeResponse;
-  res.writeHead = (status) => { res.status = status; };
-  res.write = (chunk) => { res.chunks.push(String(chunk)); return true; };
-  res.end = (body) => { if (body !== undefined) res.chunks.push(String(body)); res.ended = true; };
+  res.writeHead = (status) => {
+    res.status = status;
+  };
+  res.write = (chunk) => {
+    res.chunks.push(String(chunk));
+    return true;
+  };
+  res.end = (body) => {
+    if (body !== undefined) res.chunks.push(String(body));
+    res.ended = true;
+  };
   res.on = () => {};
   return res;
 }
-const send = (res: FakeResponse, status: number, body: unknown) => { res.writeHead(status); res.end(JSON.stringify(body)); };
-const fakeRequest = ({ method = "GET", body }: { method?: string; body?: unknown } = {}): FakeRequest => ({ method, headers: { host: "bot.example", origin: "https://bot.example" }, body, on: () => {} });
+const send = (res: FakeResponse, status: number, body: unknown) => {
+  res.writeHead(status);
+  res.end(JSON.stringify(body));
+};
+const fakeRequest = ({ method = "GET", body }: { method?: string; body?: unknown } = {}): FakeRequest => ({
+  method,
+  headers: { host: "bot.example", origin: "https://bot.example" },
+  body,
+  on: () => {},
+});
 
 test("switched off, every /api/projects route is a 404; on, they work again without a restart", async () => {
   const { file, done } = await dir();
   let on = false;
-  const routes = createProjectRoutes({ projects: createProjects({ file }), send, readBody: async (r: FakeRequest) => r.body, requireJson: () => {}, heartbeatMs: 60_000, enabled: async () => on });
+  const routes = createProjectRoutes({
+    projects: createProjects({ file }),
+    send,
+    readBody: async (r: FakeRequest) => r.body,
+    requireJson: () => {},
+    heartbeatMs: 60_000,
+    enabled: async () => on,
+  });
   const url = (p: string) => new URL(`http://x${p}`);
-  for (const [method, p, body] of [["GET", "/api/projects"], ["GET", "/api/projects/events"], ["POST", "/api/projects/items", { items: [{ kind: "task", title: "x" }] }], ["POST", "/api/projects/delete", { ids: [] }]] as [string, string, unknown?][]) {
+  for (const [method, p, body] of [
+    ["GET", "/api/projects"],
+    ["GET", "/api/projects/events"],
+    ["POST", "/api/projects/items", { items: [{ kind: "task", title: "x" }] }],
+    ["POST", "/api/projects/delete", { ids: [] }],
+  ] as [string, string, unknown?][]) {
     const res = fakeResponse();
     assert.equal(await routes.handle(fakeRequest({ method, body }), res, url(p)), true);
     assert.equal(res.status, 404, `${method} ${p}`);
@@ -110,12 +164,33 @@ test("switched off, projects_* tools are neither listed nor callable; the Vault 
   const { file, done } = await dir();
   let on = false;
   const store = createProjects({ file });
-  const extra = { tools: PROJECT_TOOLS, call: createProjectTools({ projects: store, appUrl: "https://bot.example" }), instructions: "Projects too." };
-  const vault = { list: async () => [{ id: "c1", type: "contact", name: "Sam" }] } as unknown as Parameters<typeof createBotTools>[0]["vault"];
-  const tools = createBotTools({ vault, findBotByThread: async () => ({ slug: "ops", name: "Ops", mainThreadId: "t" }), listTabs: async () => [], typeIntoTab: async () => {}, extra: async () => (on ? extra : null) });
-  const names = async () => ((await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: { name: string }[] }).tools.map((t) => t.name);
-  const call = (name: string, args: Record<string, unknown> = {}) => tools.handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
-  const init = async () => ((await tools.handleRpc({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }))!.result as { instructions: string }).instructions;
+  const extra = {
+    tools: PROJECT_TOOLS,
+    call: createProjectTools({ projects: store, appUrl: "https://bot.example" }),
+    instructions: "Projects too.",
+  };
+  const vault = { list: async () => [{ id: "c1", type: "contact", name: "Sam" }] } as unknown as Parameters<
+    typeof createBotTools
+  >[0]["vault"];
+  const tools = createBotTools({
+    vault,
+    findBotByThread: async () => ({ slug: "ops", name: "Ops", mainThreadId: "t" }),
+    listTabs: async () => [],
+    typeIntoTab: async () => {},
+    extra: async () => (on ? extra : null),
+  });
+  const names = async () =>
+    (
+      (await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: { name: string }[] }
+    ).tools.map((t) => t.name);
+  const call = (name: string, args: Record<string, unknown> = {}) =>
+    tools.handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
+  const init = async () =>
+    (
+      (await tools.handleRpc({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }))!.result as {
+        instructions: string;
+      }
+    ).instructions;
 
   assert.ok(!(await names()).some((n) => n.startsWith("projects_")));
   assert.ok((await names()).includes("vault_list"));
@@ -135,7 +210,12 @@ test("switched off, projects_* tools are neither listed nor callable; the Vault 
 });
 
 test("the Bot instructions carry the Projects board section only while the beta is on", () => {
-  const render = (beta?: { projects: boolean }) => renderAgentsMd({ bot: { name: "Ops", slug: "ops", projectId: "p", mainThreadId: "t" }, settings: { userName: "Sam", beta }, botsRoot: "/bots" });
+  const render = (beta?: { projects: boolean }) =>
+    renderAgentsMd({
+      bot: { name: "Ops", slug: "ops", projectId: "p", mainThreadId: "t" },
+      settings: { userName: "Sam", beta },
+      botsRoot: "/bots",
+    });
   const off = render({ projects: false });
   assert.doesNotMatch(off, /Projects board|projects_|the board/i);
   assert.match(off, /## Running other threads[\s\S]*\n\n## Other Bots/, "sections stay separated by one blank line");
@@ -143,5 +223,8 @@ test("the Bot instructions carry the Projects board section only while the beta 
   const on = render({ projects: true });
   assert.match(on, /## Projects board\n- Sam's Projects page is a live board/);
   assert.match(on, /Keep it true without being asked/);
-  assert.match(on, /\n\n## Projects board[\s\S]*Don't put secrets on the board; they belong in the Vault\.\n\n## Other Bots/);
+  assert.match(
+    on,
+    /\n\n## Projects board[\s\S]*Don't put secrets on the board; they belong in the Vault\.\n\n## Other Bots/,
+  );
 });

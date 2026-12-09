@@ -10,20 +10,25 @@ const t3Url = fileURLToPath(new URL("../src/lib/t3.ts", import.meta.url));
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
-  plugins: [{
-    name: "send-message-test-entry",
-    resolveId: (id) => id.endsWith("virtual:send-message-test") ? "\0send-message-test" : undefined,
-    load: (id) => id === "\0send-message-test"
-      ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { t3 } from ${JSON.stringify(t3Url)};`
-      : undefined,
-  }],
+  plugins: [
+    {
+      name: "send-message-test-entry",
+      resolveId: (id) => (id.endsWith("virtual:send-message-test") ? "\0send-message-test" : undefined),
+      load: (id) =>
+        id === "\0send-message-test"
+          ? `export { sendMessage, useApp } from ${JSON.stringify(storeUrl)}; export { flushPendingOutbox } from ${JSON.stringify(threadsUrl)}; export { t3 } from ${JSON.stringify(t3Url)};`
+          : undefined,
+    },
+  ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:send-message-test", write: false },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} } as unknown as Storage;
-const { sendMessage, flushPendingOutbox, useApp, t3 } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+const { sendMessage, flushPendingOutbox, useApp, t3 } = await import(
+  `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`
+);
 
 beforeEach(() => {
   mock.restoreAll();
@@ -71,10 +76,12 @@ test("steering intent also covers a run that starts before the browser shell upd
 for (const activeRunId of ["run-child", null]) {
   test(`explicit subagent target sends to the child (${activeRunId ? "active" : "idle"})`, async () => {
     const childId = "thread:delegated-task:child";
-    useApp.setState({ threads: {
-      main: { activeRunId: "run-main", modelSelection: { options: [{ id: "effort", value: "ultrathink" }] } },
-      [childId]: { activeRunId, modelSelection: { options: [] } },
-    } });
+    useApp.setState({
+      threads: {
+        main: { activeRunId: "run-main", modelSelection: { options: [{ id: "effort", value: "ultrathink" }] } },
+        [childId]: { activeRunId, modelSelection: { options: [] } },
+      },
+    });
     const dispatch = captureDispatch();
     await sendMessage("roka", "Focus on this", [], childId);
     assertSteeringCommand(dispatch, childId, "Focus on this");
@@ -82,7 +89,11 @@ for (const activeRunId of ["run-child", null]) {
 }
 
 test("attachment-only steering preserves wire attachments and the target's Ultrathink setting", async () => {
-  useApp.setState({ threads: { main: { activeRunId: "run-main", modelSelection: { options: [{ id: "effort", value: "ultrathink" }] } } } });
+  useApp.setState({
+    threads: {
+      main: { activeRunId: "run-main", modelSelection: { options: [{ id: "effort", value: "ultrathink" }] } },
+    },
+  });
   const attachment = { type: "image", id: "upload-1", name: "screen.png", mimeType: "image/png", sizeBytes: 123 };
   const dispatch = captureDispatch();
   await sendMessage("roka", "", [{ ...attachment, previewUrl: "blob:local-preview" }]);
@@ -96,17 +107,27 @@ test("text steering retains Ultrathink", async () => {
   assertSteeringCommand(dispatch, "main", "Ultrathink: Think through this");
 });
 
-
 test("a reconnect delivers queued messages once, including messages queued during a send", async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
-  Object.defineProperty(globalThis, "window", { configurable: true, value: { setTimeout: () => 0, clearTimeout: () => {} } });
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { setTimeout: () => 0, clearTimeout: () => {} },
+  });
   const saved = new Map<string, string>();
   mock.method(localStorage, "getItem", (key: string) => saved.get(key) ?? null);
-  mock.method(localStorage, "setItem", (key: string, value: string) => { saved.set(key, value); });
-  mock.method(localStorage, "removeItem", (key: string) => { saved.delete(key); });
-  // fork: a replayed message to a bot's thread asks the gateway to put it at the bot's level first.
+  mock.method(localStorage, "setItem", (key: string, value: string) => {
+    saved.set(key, value);
+  });
+  mock.method(localStorage, "removeItem", (key: string) => {
+    saved.delete(key);
+  });
+  // a replayed message to a bot's thread asks the gateway to put it at the bot's level first.
   const ensured: string[] = [];
-  mock.method(globalThis, "fetch", async (url: string) => (ensured.push(url), Response.json({ ok: true, runtimeMode: "auto" })));
+  mock.method(
+    globalThis,
+    "fetch",
+    async (url: string) => (ensured.push(url), Response.json({ ok: true, runtimeMode: "auto" })),
+  );
   const dispatch = mock.method(t3, "dispatch", async ({ text }: { commandId: string; text: string }) => {
     if (text === "first") {
       useApp.setState({ offline: true });
@@ -121,9 +142,19 @@ test("a reconnect delivers queued messages once, including messages queued durin
   assert.equal(dispatch.mock.callCount(), 0);
   useApp.setState({ offline: false, connection: "open" });
   await Promise.all([flushPendingOutbox(), flushPendingOutbox()]);
-  assert.deepEqual(dispatch.mock.calls.map(({ arguments: [command] }) => [command.commandId, command.text]), [["message-1", "first"], ["message-2", "second"]]);
+  assert.deepEqual(
+    dispatch.mock.calls.map(({ arguments: [command] }) => [command.commandId, command.text]),
+    [
+      ["message-1", "first"],
+      ["message-2", "second"],
+    ],
+  );
   assert.equal(await flushPendingOutbox(), 0);
-  assert.deepEqual(ensured, ["/api/bots/roka/chats/main/ensure", "/api/bots/roka/chats/main/ensure"], "each replayed message was put at the bot's level first");
+  assert.deepEqual(
+    ensured,
+    ["/api/bots/roka/chats/main/ensure", "/api/bots/roka/chats/main/ensure"],
+    "each replayed message was put at the bot's level first",
+  );
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
 });

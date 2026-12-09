@@ -1,7 +1,7 @@
 // Machine, remote thread, T3 ThreadHandoff, Bot failover, and Kinbot cluster routes:
 // /api/machines*, /api/thread-link, /api/handoff/*, /api/bots/:slug/(failover|snapshot), /api/cluster/*.
 import { randomUUID } from "node:crypto";
-import { PRODUCT_NAME } from "../../shared/brand.mts"; // fork
+import { PRODUCT_NAME } from "../../shared/brand.mts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createRouter, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
@@ -48,7 +48,7 @@ export function createMachineRoutes({
   requireJson,
   mask = { item: (value) => value, read: (value) => value },
 }: {
-  /** fork (#67): masks a secret in the items of a linked thread (what a bot printed there): the stream and the read. The person's own messages keep their text. */
+  /** (#67) Masks a secret in the items of a linked thread (what a bot printed there): the stream and the read. The person's own messages keep their text. */
   mask?: { item: <T>(value: T) => T; read: <T>(value: T) => T };
   machines: {
     list: (opts?: { maxAge?: number }) => Promise<{ machines: Machine[]; linksSupported: boolean }>;
@@ -59,7 +59,11 @@ export function createMachineRoutes({
   };
   machineFor: (environmentId: string) => Promise<Machine>;
   readLinkedThread: (environmentId: string, threadId: string, after: number | null) => Promise<unknown>;
-  streamLinkedThread?: (environmentId: string, threadId: string, onItem: (item: unknown) => void) => Promise<T3StreamHandle | null>;
+  streamLinkedThread?: (
+    environmentId: string,
+    threadId: string,
+    onItem: (item: unknown) => void,
+  ) => Promise<T3StreamHandle | null>;
   t3McpCall: (tool: string, args: Record<string, unknown>) => Promise<unknown>;
   resolveEnvironment: (environmentId: string) => Promise<EnvironmentTarget>;
   resolveThreadLink: (ref: { environmentId: string; threadId: string }) => Promise<string>;
@@ -77,7 +81,9 @@ export function createMachineRoutes({
   const router = createRouter();
 
   router.get("/api/machines", async ({ res, url }) => {
-    const { machines: list, linksSupported } = await machines.list({ maxAge: url.searchParams.get("fresh") === "1" ? 0 : 15_000 });
+    const { machines: list, linksSupported } = await machines.list({
+      maxAge: url.searchParams.get("fresh") === "1" ? 0 : 15_000,
+    });
     return send(res, 200, { machines: list, linksSupported }, { "cache-control": "no-store" });
   });
 
@@ -99,7 +105,11 @@ export function createMachineRoutes({
   router.post(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/pair$/, async ({ req, res, match }) => {
     requireJson(req);
     const body = await readBody(req, 8192);
-    const paired = await machines.pair(match![1], body?.code, typeof body?.url === "string" && body.url ? body.url : undefined);
+    const paired = await machines.pair(
+      match![1],
+      body?.code,
+      typeof body?.url === "string" && body.url ? body.url : undefined,
+    );
     console.log(`machines: paired ${match![1]} directly at ${new URL(paired.baseUrl).host}`);
     events.emit("machines", { action: "paired", environmentId: match![1] });
     return send(res, 200, paired);
@@ -112,60 +122,125 @@ export function createMachineRoutes({
   });
 
   // Live SSE stream for a linked thread via T3's native `peerLinks.subscribeThread` (`linkThreadStream`).
-  router.get(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:%.-]{1,900})\/stream$/, async ({ req, res, match }) => {
-    const [, environmentId, rawThreadId] = match!;
-    const threadId = threadIdFromPath(rawThreadId);
-    if (!threadId) return send(res, 400, { error: "Invalid thread id" });
-    const machine = await machineFor(environmentId);
-    if (machine.route === "none") return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
-    if (!streamLinkedThread) return send(res, 409, { error: "Live linked thread streaming is not available on this T3 Code." });
-    let closed = false;
-    let handle: T3StreamHandle | null = null;
-    try {
-      handle = await streamLinkedThread(environmentId, threadId, (item) => {
-        if (!closed) res.write(`event: item\ndata: ${JSON.stringify(mask.item(item))}\n\n`);
+  router.get(
+    /^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:%.-]{1,900})\/stream$/,
+    async ({ req, res, match }) => {
+      const [, environmentId, rawThreadId] = match!;
+      const threadId = threadIdFromPath(rawThreadId);
+      if (!threadId) return send(res, 400, { error: "Invalid thread id" });
+      const machine = await machineFor(environmentId);
+      if (machine.route === "none")
+        return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
+      if (!streamLinkedThread)
+        return send(res, 409, { error: "Live linked thread streaming is not available on this T3 Code." });
+      let closed = false;
+      let handle: T3StreamHandle | null = null;
+      try {
+        handle = await streamLinkedThread(environmentId, threadId, (item) => {
+          if (!closed) res.write(`event: item\ndata: ${JSON.stringify(mask.item(item))}\n\n`);
+        });
+      } catch (error) {
+        return send(res, machine.status === "online" ? 502 : 503, {
+          error: (error as Error).message || "Couldn't open linked thread stream.",
+        });
+      }
+      if (!handle) return send(res, 409, { error: "Live linked thread streaming is not supported by this T3 Code." });
+      res.writeHead(200, {
+        "content-type": "text/event-stream",
+        "cache-control": "no-cache, no-transform",
+        connection: "keep-alive",
+        "x-accel-buffering": "no",
       });
-    } catch (error) {
-      return send(res, machine.status === "online" ? 502 : 503, { error: (error as Error).message || "Couldn't open linked thread stream." });
-    }
-    if (!handle) return send(res, 409, { error: "Live linked thread streaming is not supported by this T3 Code." });
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" });
-    res.write(`event: hello\ndata: ${JSON.stringify({ environmentId, threadId, machine })}\n\n`);
-    const heartbeat = setInterval(() => { if (!closed) res.write(": keepalive\n\n"); }, 20_000);
-    const cleanup = () => {
-      if (closed) return;
-      closed = true;
-      clearInterval(heartbeat);
-      try { handle?.cancel(); } catch {}
-    };
-    req.on("close", cleanup);
-    handle.done.then(() => { if (!closed) { res.write("event: end\ndata: {}\n\n"); res.end(); cleanup(); } })
-      .catch((error) => { if (!closed) { res.write(`event: error\ndata: ${JSON.stringify({ error: (error as Error)?.message ?? "Stream ended" })}\n\n`); res.end(); cleanup(); } });
-  });
+      res.write(`event: hello\ndata: ${JSON.stringify({ environmentId, threadId, machine })}\n\n`);
+      const heartbeat = setInterval(() => {
+        if (!closed) res.write(": keepalive\n\n");
+      }, 20_000);
+      const cleanup = () => {
+        if (closed) return;
+        closed = true;
+        clearInterval(heartbeat);
+        try {
+          handle?.cancel();
+        } catch {}
+      };
+      req.on("close", cleanup);
+      handle.done
+        .then(() => {
+          if (!closed) {
+            res.write("event: end\ndata: {}\n\n");
+            res.end();
+            cleanup();
+          }
+        })
+        .catch((error) => {
+          if (!closed) {
+            res.write(
+              `event: error\ndata: ${JSON.stringify({ error: (error as Error)?.message ?? "Stream ended" })}\n\n`,
+            );
+            res.end();
+            cleanup();
+          }
+        });
+    },
+  );
 
-  router.any(/^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:%.-]{1,900})(\/messages)?$/, async ({ req, res, url, match }) => {
-    const [, environmentId, rawThreadId, messages] = match!;
-    const threadId = threadIdFromPath(rawThreadId);
-    if (!threadId) return send(res, 400, { error: "Invalid thread id" });
-    const machine = await machineFor(environmentId);
-    if (machine.route === "none") return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
-    try {
-      if (!messages && req.method === "GET") {
-        const after = url.searchParams.get("after");
-        return send(res, 200, { machine, read: mask.read(await readLinkedThread(environmentId, threadId, after !== null && /^\d{1,9}$/.test(after) ? Number(after) : null)) }, { "cache-control": "no-store" });
+  router.any(
+    /^\/api\/machines\/([a-zA-Z0-9_-]{1,128})\/threads\/([\w:%.-]{1,900})(\/messages)?$/,
+    async ({ req, res, url, match }) => {
+      const [, environmentId, rawThreadId, messages] = match!;
+      const threadId = threadIdFromPath(rawThreadId);
+      if (!threadId) return send(res, 400, { error: "Invalid thread id" });
+      const machine = await machineFor(environmentId);
+      if (machine.route === "none")
+        return send(res, 409, { error: `The link to ${machine.label} has expired. Link it again in T3 Code.` });
+      try {
+        if (!messages && req.method === "GET") {
+          const after = url.searchParams.get("after");
+          return send(
+            res,
+            200,
+            {
+              machine,
+              read: mask.read(
+                await readLinkedThread(
+                  environmentId,
+                  threadId,
+                  after !== null && /^\d{1,9}$/.test(after) ? Number(after) : null,
+                ),
+              ),
+            },
+            { "cache-control": "no-store" },
+          );
+        }
+        if (messages && req.method === "POST") {
+          requireJson(req);
+          const text = String((await readBody(req, 256 * 1024))?.text ?? "").trim();
+          if (!text) return send(res, 400, { error: "Write a message first" });
+          return send(
+            res,
+            200,
+            await t3McpCall("t3_thread_send", {
+              environmentId,
+              threadId,
+              message: text,
+              mode: "auto",
+              clientRequestId: randomUUID(),
+            }),
+          );
+        }
+      } catch (error) {
+        if (error instanceof T3ToolError)
+          return send(res, machine.status === "online" ? error.status : 503, {
+            error:
+              machine.status === "online"
+                ? error.message
+                : `${machine.label} isn't reachable right now${machine.status === "asleep" ? " (it's asleep)" : ""}.`,
+          });
+        throw error;
       }
-      if (messages && req.method === "POST") {
-        requireJson(req);
-        const text = String((await readBody(req, 256 * 1024))?.text ?? "").trim();
-        if (!text) return send(res, 400, { error: "Write a message first" });
-        return send(res, 200, await t3McpCall("t3_thread_send", { environmentId, threadId, message: text, mode: "auto", clientRequestId: randomUUID() }));
-      }
-    } catch (error) {
-      if (error instanceof T3ToolError) return send(res, machine.status === "online" ? error.status : 503, { error: machine.status === "online" ? error.message : `${machine.label} isn't reachable right now${machine.status === "asleep" ? " (it's asleep)" : ""}.` });
-      throw error;
-    }
-    return send(res, 405, { error: "method not allowed" });
-  });
+      return send(res, 405, { error: "method not allowed" });
+    },
+  );
 
   // ---------- Native T3 ThreadHandoff (move a thread or Bot across linked machines) ----------
   router.get("/api/handoff/options", async ({ res, url }) => {
@@ -189,7 +264,13 @@ export function createMachineRoutes({
       botSlug: typeof body?.botSlug === "string" ? body.botSlug : undefined,
     };
     const result = await handoff.start(input);
-    recordAudit?.({ action: "handoff.start", botSlug: input.botSlug, threadId: input.threadId, target: input.targetEnvironmentId, details: { state: result.handoff.state } });
+    recordAudit?.({
+      action: "handoff.start",
+      botSlug: input.botSlug,
+      threadId: input.threadId,
+      target: input.targetEnvironmentId,
+      details: { state: result.handoff.state },
+    });
     if (result.bot) events.emit("bots", { action: "moved", slug: result.bot.slug });
     return send(res, 200, result, { "cache-control": "no-store" });
   });
@@ -198,21 +279,29 @@ export function createMachineRoutes({
     if (!handoff) return send(res, 409, { error: "Thread handoff is not available." });
     requireJson(req);
     const body = await readBody(req, 8192);
-    return send(res, 200, await handoff.cancel({
-      environmentId: typeof body?.environmentId === "string" ? body.environmentId : undefined,
-      threadId: String(body?.threadId ?? ""),
-      turnItemId: typeof body?.turnItemId === "string" ? body.turnItemId : undefined,
-    }));
+    return send(
+      res,
+      200,
+      await handoff.cancel({
+        environmentId: typeof body?.environmentId === "string" ? body.environmentId : undefined,
+        threadId: String(body?.threadId ?? ""),
+        turnItemId: typeof body?.turnItemId === "string" ? body.turnItemId : undefined,
+      }),
+    );
   });
 
   router.post("/api/handoff/adopt", async ({ req, res }) => {
     if (!handoff) return send(res, 409, { error: "Thread handoff is not available." });
     requireJson(req);
     const body = await readBody(req, 8192);
-    return send(res, 200, await handoff.adopt({
-      environmentId: typeof body?.environmentId === "string" ? body.environmentId : undefined,
-      threadId: String(body?.threadId ?? ""),
-    }));
+    return send(
+      res,
+      200,
+      await handoff.adopt({
+        environmentId: typeof body?.environmentId === "string" ? body.environmentId : undefined,
+        threadId: String(body?.threadId ?? ""),
+      }),
+    );
   });
 
   // ---------- Unplanned Bot failover & portable context snapshot ----------
@@ -277,13 +366,24 @@ export function createMachineRoutes({
   router.get("/api/thread-link", async ({ res, url }) => {
     const environmentId = url.searchParams.get("environmentId") ?? "";
     const threadId = url.searchParams.get("threadId") ?? "";
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(environmentId) || !/^[\w:%.-]{1,1024}$/.test(threadId)) return send(res, 400, { error: "Invalid thread reference" });
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(environmentId) || !/^[\w:%.-]{1,1024}$/.test(threadId))
+      return send(res, 400, { error: "Invalid thread reference" });
     // Machines the gateway can reach (paired, configured, or linked in T3) stay inside the app;
     // anything else keeps the existing T3 handoff.
-    const reachable = url.searchParams.get("handoff") !== "t3" && (await resolveEnvironment(environmentId).then(() => true, () => false)
-      || (await machines.list().catch(() => null))?.machines.some((machine) => machine.environmentId === environmentId && !machine.local && machine.route !== "none"));
+    const reachable =
+      url.searchParams.get("handoff") !== "t3" &&
+      ((await resolveEnvironment(environmentId).then(
+        () => true,
+        () => false,
+      )) ||
+        (await machines.list().catch(() => null))?.machines.some(
+          (machine) => machine.environmentId === environmentId && !machine.local && machine.route !== "none",
+        ));
     if (reachable) {
-      res.writeHead(302, { location: `/?environment=${encodeURIComponent(environmentId)}&thread=${encodeURIComponent(threadId)}`, "cache-control": "no-store" });
+      res.writeHead(302, {
+        location: `/?environment=${encodeURIComponent(environmentId)}&thread=${encodeURIComponent(threadId)}`,
+        "cache-control": "no-store",
+      });
       return res.end();
     }
     const href = await resolveThreadLink({ environmentId, threadId });
@@ -327,27 +427,39 @@ export function createClusterPeerRoutes({
       label: String(body?.label ?? ""),
       url: String(body?.url ?? ""),
     });
-    recordAudit?.({ action: "cluster.join", target: String(body?.id || body?.label || "peer"), details: { clusterId: redeemed.clusterId } });
-    const me = await selfLabel().catch(() => ({ id: "local", label: PRODUCT_NAME })); // fork
+    recordAudit?.({
+      action: "cluster.join",
+      target: String(body?.id || body?.label || "peer"),
+      details: { clusterId: redeemed.clusterId },
+    });
+    const me = await selfLabel().catch(() => ({ id: "local", label: PRODUCT_NAME }));
     return send(res, 200, { ...redeemed, peerId: me.id, peerLabel: me.label }, { "cache-control": "no-store" });
   });
 
   router.get("/api/cluster/manifest", async ({ req, res }) => {
-    if (!(await nodeSync.verifyBearer(req.headers.authorization))) return send(res, 401, { error: "invalid cluster token" });
+    if (!(await nodeSync.verifyBearer(req.headers.authorization)))
+      return send(res, 401, { error: "invalid cluster token" });
     return send(res, 200, { files: await nodeSync.manifest() }, { "cache-control": "no-store" });
   });
 
   router.get("/api/cluster/file", async ({ req, res, url }) => {
-    if (!(await nodeSync.verifyBearer(req.headers.authorization))) return send(res, 401, { error: "invalid cluster token" });
+    if (!(await nodeSync.verifyBearer(req.headers.authorization)))
+      return send(res, 401, { error: "invalid cluster token" });
     const rel = url.searchParams.get("path") ?? "";
     const file = await nodeSync.readSyncFile(rel);
     if (!file) return send(res, 404, { error: "not found" });
-    res.writeHead(200, { "content-type": "application/octet-stream", "x-sync-sha256": file.sha256, "x-sync-mtime": String(file.mtimeMs), "cache-control": "no-store" });
+    res.writeHead(200, {
+      "content-type": "application/octet-stream",
+      "x-sync-sha256": file.sha256,
+      "x-sync-mtime": String(file.mtimeMs),
+      "cache-control": "no-store",
+    });
     res.end(file.bytes);
   });
 
   router.put("/api/cluster/file", async ({ req, res }) => {
-    if (!(await nodeSync.verifyBearer(req.headers.authorization))) return send(res, 401, { error: "invalid cluster token" });
+    if (!(await nodeSync.verifyBearer(req.headers.authorization)))
+      return send(res, 401, { error: "invalid cluster token" });
     requireJson(req);
     const body = await readBody(req, 15 * 1024 * 1024);
     const rel = String(body?.path ?? "");

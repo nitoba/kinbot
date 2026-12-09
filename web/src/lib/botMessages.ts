@@ -1,4 +1,4 @@
-import type { TurnItem } from "./types.ts"; // fork (#64): the gateway's type check reaches this file through the "What I did" fixture test
+import type { TurnItem } from "./types.ts"; // (#64) The gateway's type check reaches this file through the "What I did" fixture test
 
 export function shortToolName(name: string) {
   return name.split(/__|\./).at(-1) ?? name;
@@ -6,9 +6,15 @@ export function shortToolName(name: string) {
 
 function object(value: unknown): Record<string, unknown> | null {
   if (typeof value === "string") {
-    try { return object(JSON.parse(value)); } catch { return null; }
+    try {
+      return object(JSON.parse(value));
+    } catch {
+      return null;
+    }
   }
-  return value !== null && typeof value === "object" && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : null;
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : null;
 }
 
 export function resultObject(value: unknown): Record<string, unknown> | null {
@@ -39,10 +45,22 @@ export type BotDelivery = {
 
 /** Only a successful runtime result proves a message was sent. */
 export function botDelivery(item: TurnItem): BotDelivery | null {
-  if (item.type !== "dynamic_tool" || item.status !== "completed" || shortToolName(String(item.toolName ?? "")) !== "t3_thread_send") return null;
+  if (
+    item.type !== "dynamic_tool" ||
+    item.status !== "completed" ||
+    shortToolName(String(item.toolName ?? "")) !== "t3_thread_send"
+  )
+    return null;
   const input = object(item.input);
   const output = resultObject(item.output);
-  if (!input || !output || typeof input.threadId !== "string" || typeof input.message !== "string" || output.threadId !== input.threadId) return null;
+  if (
+    !input ||
+    !output ||
+    typeof input.threadId !== "string" ||
+    typeof input.message !== "string" ||
+    output.threadId !== input.threadId
+  )
+    return null;
   return {
     id: typeof output.messageId === "string" ? output.messageId : item.id,
     itemId: item.id,
@@ -64,33 +82,56 @@ export function botExchange(items: TurnItem[], left: string, right: string): Bot
   const pair = (a: string, b: string) => (a === left && b === right) || (a === right && b === left);
   // Prefer the recipient's message: it retains the dispatch messageId and authoritative timestamp.
   for (const item of items) {
-    if (item.type !== "user_message" || typeof item.senderThreadId !== "string" || typeof item.text !== "string" || !pair(item.senderThreadId, item.threadId)) continue;
+    if (
+      item.type !== "user_message" ||
+      typeof item.senderThreadId !== "string" ||
+      typeof item.text !== "string" ||
+      !pair(item.senderThreadId, item.threadId)
+    )
+      continue;
     const id = typeof item.messageId === "string" ? item.messageId : item.id;
-    messages.set(id, { id, itemId: item.id, senderThreadId: item.senderThreadId, recipientThreadId: item.threadId, text: stripSender(item.text), at: item.startedAt ?? item.updatedAt, runId: item.runId });
+    messages.set(id, {
+      id,
+      itemId: item.id,
+      senderThreadId: item.senderThreadId,
+      recipientThreadId: item.threadId,
+      text: stripSender(item.text),
+      at: item.startedAt ?? item.updatedAt,
+      runId: item.runId,
+    });
   }
   for (const item of items) {
     const delivery = botDelivery(item);
-    if (delivery && pair(delivery.senderThreadId, delivery.recipientThreadId) && !messages.has(delivery.id)) messages.set(delivery.id, { ...delivery, text: stripSender(delivery.text) });
+    if (delivery && pair(delivery.senderThreadId, delivery.recipientThreadId) && !messages.has(delivery.id))
+      messages.set(delivery.id, { ...delivery, text: stripSender(delivery.text) });
   }
   return [...messages.values()].sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 }
 
 /** A conservative streak in the available history. A Bot's own summary between sends keeps it going; a human message, a card or an error breaks it. */
 export function observedPeerStreak(items: TurnItem[], left: string, right: string): number {
-  const ordered = [...items].sort((a, b) => (Date.parse(a.startedAt ?? a.updatedAt) || 0) - (Date.parse(b.startedAt ?? b.updatedAt) || 0) || a.ordinal - b.ordinal);
+  const ordered = [...items].sort(
+    (a, b) =>
+      (Date.parse(a.startedAt ?? a.updatedAt) || 0) - (Date.parse(b.startedAt ?? b.updatedAt) || 0) ||
+      a.ordinal - b.ordinal,
+  );
   const seen = new Set<string>();
   let count = 0;
   for (const item of ordered) {
     const outgoing = botDelivery(item);
-    const incoming = item.type === 'user_message' && typeof item.senderThreadId === 'string' && typeof item.text === 'string'
-      ? { id: item.messageId || item.id, senderThreadId: item.senderThreadId, recipientThreadId: item.threadId } : null;
+    const incoming =
+      item.type === "user_message" && typeof item.senderThreadId === "string" && typeof item.text === "string"
+        ? { id: item.messageId || item.id, senderThreadId: item.senderThreadId, recipientThreadId: item.threadId }
+        : null;
     const message = outgoing ?? incoming;
     if (message) {
       if (seen.has(message.id)) continue;
       seen.add(message.id);
-      const pair = (message.senderThreadId === left && message.recipientThreadId === right) || (message.senderThreadId === right && message.recipientThreadId === left);
+      const pair =
+        (message.senderThreadId === left && message.recipientThreadId === right) ||
+        (message.senderThreadId === right && message.recipientThreadId === left);
       count = pair ? count + 1 : 0;
-    } else if (['user_message', 'approval_request', 'user_input_request', 'error'].includes(item.type)) count = 0;
+    } else if (["user_message", "approval_request", "user_input_request", "error"].includes(item.type)) count = 0;
   }
   return count;
 }
@@ -104,5 +145,7 @@ export function parseThreadLink(href: string): { threadId: string; environmentId
   if (!match) return null;
   try {
     return { threadId: match[3] ?? match[1], environmentId: match[2] ? decodeURIComponent(match[2]) : null };
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }

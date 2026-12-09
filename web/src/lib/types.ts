@@ -1,5 +1,5 @@
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
-import type { AccessLevel } from "../../../shared/access-level.mts"; // fork
+import type { AccessLevel } from "../../../shared/access-level.mts";
 
 export type DetailsTab = "details" | "instructions" | "library" | "computer" | "memory" | "access";
 
@@ -11,7 +11,7 @@ export type Bot = {
   shape: string;
   color: string;
   material?: AvatarMaterialName;
-  /** fork: how much the Bot may do before it asks; absent follows Settings → Permissions; null in a patch clears it. */
+  /** How much the Bot may do before it asks; absent follows Settings → Permissions; null in a patch clears it. */
   accessLevel?: AccessLevel | null;
   /** The saved level hasn't reached all of the bot's threads yet; the gateway keeps retrying. */
   accessPending?: boolean;
@@ -39,7 +39,10 @@ export type Bot = {
   activeEnvironmentId?: string;
   fallbackOrder?: string[];
   placementEpoch?: number;
-  placements?: Record<string, { environmentId: string; projectId: string; mainThreadId: string; role: string; updatedAt: string }>;
+  placements?: Record<
+    string,
+    { environmentId: string; projectId: string; mainThreadId: string; role: string; updatedAt: string }
+  >;
   /** This Bot's own "Where coding work runs"; absent or null uses the global setting. */
   codingWork?: CodingWork | null;
   /** The T3 routine that tidies this Bot's memory; absent means it has never been set up here. */
@@ -50,13 +53,17 @@ export type Bot = {
 
 /** A T3 project on this machine that could become a Bot. */
 export type AdoptableProject = {
-  id: string; title: string; workspaceRoot: string;
+  id: string;
+  title: string;
+  workspaceRoot: string;
   /** "local", or the T3 environmentId of the machine the project is on. */
   environmentId: string;
   /** The machine's name, for a project on another machine. */
   machineLabel?: string;
-  archived: boolean; exists: boolean; git: boolean;
-  /** fork (#84): why it can't become a Bot, for a project whose folder Kinbot can't read (macOS without Full Disk Access): listed, not picked. */
+  archived: boolean;
+  exists: boolean;
+  git: boolean;
+  /** (#84) Why it can't become a Bot, for a project whose folder Kinbot can't read (macOS without Full Disk Access): listed, not picked. */
   blocked?: string;
   /** A project on another machine: the threads it could keep as its main conversation. */
   threads?: Array<{ id: string; title: string; updatedAt: string | null }>;
@@ -64,10 +71,18 @@ export type AdoptableProject = {
 
 /** A machine as Settings → Machines lists it (server/machines.mts). */
 export type Machine = {
-  environmentId: string; label: string; local: boolean; status: "online" | "asleep" | "unreachable" | "expired"; lastSeenAt: string | null;
-  t3Version: string | null; kinbotVersion: string | null; laptop: boolean;
+  environmentId: string;
+  label: string;
+  local: boolean;
+  status: "online" | "asleep" | "unreachable" | "expired";
+  lastSeenAt: string | null;
+  t3Version: string | null;
+  kinbotVersion: string | null;
+  laptop: boolean;
   /** local: this machine. direct: a session there (live threads and files). linked: through T3's link. none: link expired. */
-  route: "local" | "direct" | "linked" | "none"; paired: boolean; lastError: string | null;
+  route: "local" | "direct" | "linked" | "none";
+  paired: boolean;
+  lastError: string | null;
   alwaysOn?: boolean;
   access?: string | null;
   canAutoPair?: boolean;
@@ -81,7 +96,16 @@ export type CodingMachine = { environmentId: string; label: string };
 export type CodingWork = { preferred: CodingMachine | null; fallback: CodingMachine | null };
 
 /** The roster line for a conversation, which T3's shell stream leaves empty. */
-export type ThreadPreview = { kind: "text" | "attachment" | "question" | "sent"; role: "user" | "assistant"; text: string; at: string | null; routine?: { taskId: string; runId: string }; routineOrigin?: { taskId: string; runId: string }; remoteWork?: { kind: "active" } | { kind: "done"; at: string }; pass?: true };
+export type ThreadPreview = {
+  kind: "text" | "attachment" | "question" | "sent";
+  role: "user" | "assistant";
+  text: string;
+  at: string | null;
+  routine?: { taskId: string; runId: string };
+  routineOrigin?: { taskId: string; runId: string };
+  remoteWork?: { kind: "active" } | { kind: "done"; at: string };
+  pass?: true;
+};
 
 export type ThreadMeta = { reactions: Record<string, string[]>; voiceCalls: { at: string; seconds: number }[] };
 
@@ -94,7 +118,7 @@ export type Settings = {
   theme: "system" | "light" | "dark";
   palette: "kinbot" | "amoled" | "graphite" | "midnight" | "t3" | "t3-chat" | "grove" | "ocean" | "ember" | "iris";
   accent: "bot" | "black";
-  /** fork: one of your own themes ("" = the preset in `palette`), and the look every device shares (#118). */
+  /** One of your own themes ("" = the preset in `palette`), and the look every device shares (#118). */
   themeId?: string;
   corners?: "sharp" | "soft" | "round";
   font?: "geist" | "inter" | "system";
@@ -157,10 +181,22 @@ export type ThreadShell = {
   runtimeMode: string;
   /** Optional: older shells omit it. */
   interactionMode?: string;
-  pendingRuntimeRequest: { id: string; kind: string; blocking: boolean; /** fork: a question only the person can answer (a secret); any other question of a helper goes to the bot that started it. */ userOnly?: boolean; expiresAt?: string | null } | null;
+  pendingRuntimeRequest: {
+    id: string;
+    kind: string;
+    blocking: boolean;
+    /** a question only the person can answer (a secret); any other question of a helper goes to the bot that started it. */ userOnly?: boolean;
+    expiresAt?: string | null;
+  } | null;
   latestVisibleMessage: { id: string; role: string; text: string; updatedAt: string } | null;
   latestUserMessageAt: string | null;
-  lineage: { parentThreadId: string | null; relationshipToParent: string | null; rootThreadId: string; sideChat?: boolean; workflowStep?: boolean };
+  lineage: {
+    parentThreadId: string | null;
+    relationshipToParent: string | null;
+    rootThreadId: string;
+    sideChat?: boolean;
+    workflowStep?: boolean;
+  };
   delegatedFrom?: { environmentId: string; threadId: string };
   /** Set when the thread works in its own git worktree instead of the project's folder. */
   worktreePath?: string | null;
@@ -179,7 +215,7 @@ export type ThreadShell = {
   environmentId?: string;
   lastVisitedAt: string | null;
   lastError?: string | null;
-  /** fork: T3's thread tags; Kinbot marks its chats with "kinbot:chat". Absent on older servers. */
+  /** T3's thread tags; Kinbot marks its chats with "kinbot:chat". Absent on older servers. */
   tags?: string[];
   createdAt: string;
   updatedAt: string;
@@ -246,7 +282,7 @@ export type RuntimeRequest = {
   kind: string;
   status: "pending" | "resolved" | "expired" | "cancelled";
   responseCapability?: { type: string };
-  /** fork: when T3 raised the request (an old one is offered Dismiss). */
+  /** When T3 raised the request (an old one is offered Dismiss). */
   createdAt?: string;
 };
 
@@ -323,5 +359,21 @@ export type ScheduledTask = {
   blockedByPolicy?: string;
 };
 
-export type SnoozePreset = { kind: "after"; minutes: number } | { kind: "at"; day: "today" | "tomorrow" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday"; time: string };
-export type RuntimeFeatures = { shellOlderSettled: boolean; threadFind: boolean; threadResumeCompletionMarker: boolean; sideChats: boolean; threadForceStop: boolean; voiceTranscription: boolean; freshContext: boolean; scheduledTaskThreadModes: boolean; linkThreadStream?: boolean };
+export type SnoozePreset =
+  | { kind: "after"; minutes: number }
+  | {
+      kind: "at";
+      day: "today" | "tomorrow" | "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+      time: string;
+    };
+export type RuntimeFeatures = {
+  shellOlderSettled: boolean;
+  threadFind: boolean;
+  threadResumeCompletionMarker: boolean;
+  sideChats: boolean;
+  threadForceStop: boolean;
+  voiceTranscription: boolean;
+  freshContext: boolean;
+  scheduledTaskThreadModes: boolean;
+  linkThreadStream?: boolean;
+};

@@ -1,0 +1,230 @@
+// Settings as a page (delivery 8; "07 · Settings" in docs/design), in place of Kinbot's modal. A side navigation
+// of four groups and a search on a wide screen; on a phone the list of sections, then the one you picked with Back.
+// Every control saves where it stands, so the page has no Save button. `lib/kinbot/settingsModel.ts` is the data shape.
+import { clsx } from "clsx";
+import { ArrowLeft, ChevronLeft, WifiOff } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { globalRuntimeMode, effectiveAccessLevel } from "../../../../shared/access-level.mts";
+import { api } from "../../lib/api";
+import { fullscreenSupported } from "../../lib/fullscreen";
+import {
+  firstMatch,
+  searchSettings,
+  searchSummary,
+  sectionOf,
+  sectionValue,
+  type Env,
+  type SectionId,
+} from "../../lib/kinbot/settingsModel";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { useRouterView } from "../../lib/kinbot/routerStore";
+import { useApp } from "../../store";
+import { useThemeUi } from "../../lib/kinbot/themeUi"; // The theme editor widens the column
+import { onOtherProfile } from "../SettingsDialog";
+import { Spinner } from "../ui";
+import { SectionBody } from "./SettingsSections";
+import { SearchBox, SectionList, SideNav } from "./SettingsNav";
+import { SettingsView } from "./SettingRows";
+import { CloudState, useCloudTranscription } from "./SettingsYou";
+import type { CloudTranscription } from "../../lib/cloudSpeech";
+
+const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection });
+
+function useEnv(cloud: CloudTranscription | null): Env {
+  const t3 = useApp((state) => state.runtimeFeatures.voiceTranscription);
+  // The key and model rows show once the gateway names a provider, so a search offers them only then.
+  const provider = !!cloud?.provider;
+  const router = !!useRouterView().view?.provider; // the daily limit row exists once a decision model is set up
+  return useMemo(
+    () => ({
+      fullscreen: fullscreenSupported(),
+      "t3-transcription": !!t3,
+      "main-profile": !onOtherProfile(),
+      "cloud-provider": provider,
+      "cloud-model": provider,
+      router,
+    }),
+    [t3, provider, router],
+  );
+}
+
+/** The way in that is on ("Tailscale"), for the phone's list. Asks the gateway only while that list is showing. */
+function useRemoteWay(wanted: boolean) {
+  const [way, setWay] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let live = true;
+    api
+      .access()
+      .then((state) => {
+        if (!live) return;
+        setWay(
+          state.tailscale.enabled || state.tailscale.fromEnv
+            ? "Tailscale"
+            : state.tunnel.enabled
+              ? "Cloudflare"
+              : state.cloudflareAccess
+                ? "Own domain"
+                : null,
+        );
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [wanted]);
+  return way;
+}
+
+function Head({ title, subtitle }: { title: string; subtitle: string }) {
+  return (
+    <header className="mb-6">
+      <h1 className="font-display text-[22px] leading-7 font-semibold">{title}</h1>
+      <p className="mt-0.5 text-[13.5px] text-text-subtle">{subtitle}</p>
+    </header>
+  );
+}
+
+function Empty({ query }: { query: string }) {
+  return (
+    <div role="status" className="px-2 py-10 text-center">
+      <div className="text-[14px] font-medium">Nothing matches “{query.trim()}”</div>
+      <div className="mt-1 text-[12.5px] text-text-subtle">Try fewer words, or look through the sections.</div>
+    </div>
+  );
+}
+
+export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
+  const settings = useApp((state) => state.settings);
+  const picked = useApp((state) => state.settingsSection);
+  const connection = useApp((state) => state.connection);
+  const editingTheme = useThemeUi((state) => state.editing) && picked === "appearance";
+  const bots = useApp((state) => state.bots);
+  const cloud = useCloudTranscription();
+  const env = useEnv(cloud.state);
+  const [query, setQuery] = useState("");
+  const result = useMemo(() => searchSettings(query, env), [query, env]);
+  const open = sectionOf(picked);
+  // On a wide screen a section is always open: the one picked, else the first the search leaves.
+  const shown = narrow
+    ? open
+    : result.sections.some((section) => section.id === open?.id)
+      ? open
+      : (result.sections[0] ?? null);
+  const hits = shown ? result.rows.get(shown.id) : undefined;
+  const target = shown && query.trim() ? firstMatch(result, shown.id, env) : null;
+  useEffect(() => {
+    if (target) document.querySelector(`[data-setting="${target}"]`)?.scrollIntoView?.({ block: "center" });
+  }, [target]);
+
+  // The page wears the lead bot's colour for its primary buttons and selections (the boards' green), unless Accent is Neutral.
+  const lead = useMemo(() => Object.values(bots).find((bot) => bot.primary), [bots]);
+  const tint = settings?.accent === "black" || !lead ? undefined : botTokens(lead.color);
+
+  const full = useMemo(() => {
+    const own = globalRuntimeMode(settings);
+    return Object.values(bots).filter(
+      (bot) => !bot.hidden && effectiveAccessLevel(bot.accessLevel, own) === "full-access",
+    ).length;
+  }, [bots, settings]);
+  const remoteWay = useRemoteWay(narrow && !picked);
+  const valueOf = (id: SectionId) => sectionValue(id, { fullAccessBots: full, remoteWay });
+
+  const search = <SearchBox query={query} onChange={setQuery} wide={!narrow} summary={searchSummary(query, result)} />;
+  const offline = connection !== "open";
+  const body = !settings ? (
+    <div role="status" className="grid h-40 place-items-center">
+      <Spinner />
+    </div>
+  ) : shown ? (
+    <SettingsView.Provider value={{ query: query.trim(), hits }}>
+      <CloudState.Provider value={cloud}>
+        <fieldset disabled={offline} className="m-0 min-w-0 border-0 p-0">
+          <SectionBody id={shown.id} settings={settings} narrow={narrow} />
+        </fieldset>
+      </CloudState.Provider>
+    </SettingsView.Provider>
+  ) : (
+    <Empty query={query} />
+  );
+  const banner = offline && (
+    <div
+      role="status"
+      className="kin-swap mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
+    >
+      <WifiOff size={14} aria-hidden="true" className="shrink-0" />
+      Offline · settings are read-only
+    </div>
+  );
+
+  if (narrow) {
+    return (
+      <div
+        data-page="settings"
+        data-kin-trusted=""
+        style={tint}
+        className="kin-settings flex min-w-0 flex-1 flex-col bg-chat"
+      >
+        {shown && editingTheme ? null : shown ? (
+          <header className="shrink-0 px-4 pt-2 pb-1">
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={onBack}
+              className="-ml-1.5 flex h-11 items-center gap-0.5 pr-3 pl-1 text-[15px] text-bot-text"
+            >
+              <ChevronLeft size={20} aria-hidden="true" /> Settings
+            </button>
+            <h1 className="font-display text-[28px] leading-9 font-semibold">{shown.label}</h1>
+          </header>
+        ) : (
+          <header className="flex shrink-0 items-center gap-1.5 px-3 pt-3 pb-2">
+            <button
+              type="button"
+              aria-label="Back"
+              onClick={onBack}
+              className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
+            >
+              <ArrowLeft size={20} aria-hidden="true" />
+            </button>
+            <h1 className="min-w-0 flex-1 truncate font-display text-[28px] leading-9 font-semibold">Settings</h1>
+          </header>
+        )}
+        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-10">
+          {banner}
+          {shown ? (
+            <>
+              {!editingTheme && <p className="mb-5 text-[13.5px] text-text-subtle">{shown.subtitle}</p>}
+              {body}
+            </>
+          ) : (
+            <>
+              <div className="mb-4">{search}</div>
+              {result.sections.length === 0 ? (
+                <Empty query={query} />
+              ) : (
+                <SectionList sections={result.sections} onPick={choose} value={valueOf} />
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div data-page="settings" data-kin-trusted="" style={tint} className="kin-settings flex min-w-0 flex-1 bg-chat">
+      <SideNav sections={result.sections} active={shown?.id ?? null} onPick={choose} search={search} />
+      <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
+        {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
+        <div className={clsx("mx-auto w-full px-10 py-8", editingTheme ? "max-w-[1180px]" : "max-w-[800px]")}>
+          {banner}
+          {/* A section arrives with the page's usual fade-up each time another is picked. */}
+          <div key={shown?.id ?? "none"} className="fade-up">
+            {shown && !editingTheme && <Head title={shown.label} subtitle={shown.subtitle} />}
+            {body}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

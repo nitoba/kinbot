@@ -36,14 +36,26 @@ function drain() {
       worker.onmessage = (event: MessageEvent<unknown>) => {
         if (worker !== owner) return;
         const reply = event.data;
-        if (!active || !reply || typeof reply !== "object" || !("id" in reply) || reply.id !== active.job.request.id || !("tokens" in reply)) {
+        if (
+          !active ||
+          !reply ||
+          typeof reply !== "object" ||
+          !("id" in reply) ||
+          reply.id !== active.job.request.id ||
+          !("tokens" in reply)
+        ) {
           failed();
           return;
         }
         finish(readTokens(reply.tokens, active.job.request.source));
       };
-      worker.onerror = (event) => { event.preventDefault(); if (worker === owner) failed(); };
-      worker.onmessageerror = () => { if (worker === owner) failed(); };
+      worker.onerror = (event) => {
+        event.preventDefault();
+        if (worker === owner) failed();
+      };
+      worker.onmessageerror = () => {
+        if (worker === owner) failed();
+      };
     }
     worker.postMessage(job.request);
   } catch {
@@ -57,8 +69,12 @@ export function highlightCode(source: string, tag: string, signal?: AbortSignal)
   if (!language || !boundedCode(source) || signal?.aborted || queue.length >= 32) return Promise.resolve(null);
   return new Promise((resolve) => {
     const job: Job = {
-      request: { id: ++nextId, source, language }, cancelled: false,
-      settle(tokens) { signal?.removeEventListener("abort", cancel); resolve(tokens); },
+      request: { id: ++nextId, source, language },
+      cancelled: false,
+      settle(tokens) {
+        signal?.removeEventListener("abort", cancel);
+        resolve(tokens);
+      },
     };
     function cancel() {
       job.cancelled = true;

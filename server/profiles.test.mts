@@ -26,7 +26,10 @@ const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
 async function reservePort() {
   const server = createServer().listen(0, "127.0.0.1");
   await once(server, "listening");
-  return { port: (server.address() as AddressInfo).port, close: () => new Promise<void>(resolve => server.close(() => resolve())) };
+  return {
+    port: (server.address() as AddressInfo).port,
+    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+  };
 }
 
 async function stop(child: ChildProcess | undefined) {
@@ -40,16 +43,34 @@ function http(url: string, method = "GET", body?: object, headers: Record<string
   const target = new URL(url);
   return new Promise<{ status: number; body: any; cookie?: string }>((resolve, reject) => {
     // A connection of its own each time: a kept-alive one may belong to a gateway that has since been replaced.
-    const req = request({ hostname: "127.0.0.1", port: target.port, path: target.pathname, method, agent: false,
-      headers: { host: target.host, ...(body ? { "content-type": "application/json" } : {}), ...headers } }, res => {
-      let data = "";
-      res.setEncoding("utf8");
-      res.on("data", (chunk: string) => { data += chunk; });
-      res.on("end", () => {
-        try { resolve({ status: res.statusCode!, body: JSON.parse(data), cookie: res.headers["set-cookie"]?.[0]?.split(";")[0] }); }
-        catch (error) { reject(error); }
-      });
-    });
+    const req = request(
+      {
+        hostname: "127.0.0.1",
+        port: target.port,
+        path: target.pathname,
+        method,
+        agent: false,
+        headers: { host: target.host, ...(body ? { "content-type": "application/json" } : {}), ...headers },
+      },
+      (res) => {
+        let data = "";
+        res.setEncoding("utf8");
+        res.on("data", (chunk: string) => {
+          data += chunk;
+        });
+        res.on("end", () => {
+          try {
+            resolve({
+              status: res.statusCode!,
+              body: JSON.parse(data),
+              cookie: res.headers["set-cookie"]?.[0]?.split(";")[0],
+            });
+          } catch (error) {
+            reject(error);
+          }
+        });
+      },
+    );
     req.on("error", reject);
     req.setTimeout(2000, () => req.destroy(new Error("Gateway request timed out")));
     req.end(body ? JSON.stringify(body) : undefined);
@@ -64,20 +85,22 @@ async function waitFor(check: () => Promise<boolean>, message: string) {
   throw new Error(message);
 }
 
-test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 connections, and login", async t => {
+test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 connections, and login", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-profiles-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   // Personal's token is its own, so any request carrying it to another environment is a leak.
   const PERSONAL_TOKEN = "fixture-personal";
   const seenByOthers: string[] = [];
-  const watch = (request: { authorization?: string }) => { if (request.authorization) seenByOthers.push(request.authorization); };
+  const watch = (request: { authorization?: string }) => {
+    if (request.authorization) seenByOthers.push(request.authorization);
+  };
   const t3Personal = await startFakeT3(root, 0, { environmentId: "test-personal", tokens: [PERSONAL_TOKEN] });
   let t3Work = await startFakeT3(root, 0, { environmentId: "test-work", observeRequest: watch });
   let personalOnline = true;
   const t3Lab = await startFakeT3(root, 0, { environmentId: "test-lab", observeRequest: watch });
   // Ports come out in order here; Work can't be Personal's next one, which Tailscale keeps.
   const reserved = await Promise.all([reservePort(), reservePort(), reservePort()]);
-  await Promise.all(reserved.map(port => port.close()));
+  await Promise.all(reserved.map((port) => port.close()));
   // Three distinct ports in order: the lowest and highest are at least two apart.
   const [personal, , work] = reserved.sort((a, b) => a.port - b.port);
   const personalUrl = `http://127.0.0.1:${personal.port}`;
@@ -85,9 +108,14 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
   const tokenPath = path.join(root, "input-token");
   await writeFile(tokenPath, "fixture-only\n");
   const env = {
-    PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT,
-    HOME: root, USERPROFILE: root, KINBOT_HOME: root, PORT: String(personal.port),
-    T3_URL: `http://127.0.0.1:${t3Personal.port}`, T3_TOKEN: PERSONAL_TOKEN,
+    PATH: process.env.PATH,
+    SYSTEMROOT: process.env.SYSTEMROOT,
+    HOME: root,
+    USERPROFILE: root,
+    KINBOT_HOME: root,
+    PORT: String(personal.port),
+    T3_URL: `http://127.0.0.1:${t3Personal.port}`,
+    T3_TOKEN: PERSONAL_TOKEN,
     KINBOT_TELEMETRY_URL: "http://127.0.0.1:9/v1/ping",
   };
   let gateway: ChildProcess | undefined;
@@ -95,8 +123,12 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
   async function command(...args: string[]) {
     const child = spawn(process.execPath, [cli, ...args], { env, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
-    child.stdout.on("data", chunk => { output += String(chunk); });
-    child.stderr.on("data", chunk => { output += String(chunk); });
+    child.stdout.on("data", (chunk) => {
+      output += String(chunk);
+    });
+    child.stderr.on("data", (chunk) => {
+      output += String(chunk);
+    });
     const [code] = await once(child, "close");
     return { code, output };
   }
@@ -111,18 +143,47 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     const url = profiles ? workUrl : personalUrl;
     const before = starts(url);
     gateway = spawn(process.execPath, [cli, "serve"], { env, stdio: ["ignore", "pipe", "pipe"] });
-    gateway.stdout?.on("data", chunk => { logs += String(chunk); });
-    gateway.stderr?.on("data", chunk => { logs += String(chunk); });
+    gateway.stdout?.on("data", (chunk) => {
+      logs += String(chunk);
+    });
+    gateway.stderr?.on("data", (chunk) => {
+      logs += String(chunk);
+    });
     await waitForStart(url, before, profiles ? "Work failed to start" : "Personal failed to start");
   }
 
   try {
-    const add = (url: string) => command("profile", "add", "work", "--name", "Work", "--port", String(work.port), "--t3-url", url, "--t3-token-file", tokenPath);
+    const add = (url: string) =>
+      command(
+        "profile",
+        "add",
+        "work",
+        "--name",
+        "Work",
+        "--port",
+        String(work.port),
+        "--t3-url",
+        url,
+        "--t3-token-file",
+        tokenPath,
+      );
     const sameEnvironment = await add(env.T3_URL);
     assert.equal(sameEnvironment.code, 1);
     assert.match(sameEnvironment.output, /different T3 Code environment/);
     // Personal's Tailscale listener defaults to the next port, so a profile can't take it.
-    const tailnetPort = await command("profile", "add", "work", "--name", "Work", "--port", String(personal.port + 1), "--t3-url", `http://127.0.0.1:${t3Work.port}`, "--t3-token-file", tokenPath);
+    const tailnetPort = await command(
+      "profile",
+      "add",
+      "work",
+      "--name",
+      "Work",
+      "--port",
+      String(personal.port + 1),
+      "--t3-url",
+      `http://127.0.0.1:${t3Work.port}`,
+      "--t3-token-file",
+      tokenPath,
+    );
     assert.equal(tailnetPort.code, 1);
     assert.match(tailnetPort.output, /unused profile port/);
     const added = await add(`http://127.0.0.1:${t3Work.port}`);
@@ -132,14 +193,23 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.ok(!manifest.includes("fixture-only"));
     const listed = await command("profile", "list", "--json");
     const entries = JSON.parse(listed.output);
-    assert.deepEqual(entries.map((p: { name: string }) => p.name), ["Personal", "Work"]);
+    assert.deepEqual(
+      entries.map((p: { name: string }) => p.name),
+      ["Personal", "Work"],
+    );
 
     // Settings → Beta → User profiles starts off: the default profile ignores profiles.json entirely.
     await start({ profiles: false });
     assert.equal((await http(personalUrl + "/api/settings")).body.beta.profiles, false);
     assert.equal((await http(personalUrl + "/api/profiles")).body, null);
-    assert.equal((await http(personalUrl + "/api/profiles", "POST", { name: "Lab" }, { origin: personalUrl })).status, 404);
-    assert.equal((await http(personalUrl + "/api/profiles/personal", "PATCH", { name: "Home" }, { origin: personalUrl })).status, 404);
+    assert.equal(
+      (await http(personalUrl + "/api/profiles", "POST", { name: "Lab" }, { origin: personalUrl })).status,
+      404,
+    );
+    assert.equal(
+      (await http(personalUrl + "/api/profiles/personal", "PATCH", { name: "Home" }, { origin: personalUrl })).status,
+      404,
+    );
     assert.equal((await http(personalUrl + "/api/profile-connections")).status, 404);
     await delay(1000);
     assert.equal(await http(workUrl + "/api/health").catch(() => null), null, "Work started with the beta switch off");
@@ -150,42 +220,90 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     await waitForStart(workUrl, 0, "Work didn't start when the beta switch went on");
     const personalProfiles = (await http(personalUrl + "/api/profiles")).body;
     assert.equal(personalProfiles.current, "personal");
-    assert.deepEqual(personalProfiles.entries.map((p: { id: string; port?: number; t3Url?: string }) => ({ id: p.id, port: p.port, t3Url: p.t3Url })), [
-      { id: "personal", port: personal.port, t3Url: undefined },
-      { id: "work", port: work.port, t3Url: `http://127.0.0.1:${t3Work.port}` },
-    ]);
+    assert.deepEqual(
+      personalProfiles.entries.map((p: { id: string; port?: number; t3Url?: string }) => ({
+        id: p.id,
+        port: p.port,
+        t3Url: p.t3Url,
+      })),
+      [
+        { id: "personal", port: personal.port, t3Url: undefined },
+        { id: "work", port: work.port, t3Url: `http://127.0.0.1:${t3Work.port}` },
+      ],
+    );
     assert.deepEqual((await http(workUrl + "/api/profiles")).body, { current: "work", entries });
-    assert.equal((await http(personalUrl + "/api/profiles", "GET", undefined, { "x-forwarded-for": "192.0.2.2" })).body, null);
+    assert.equal(
+      (await http(personalUrl + "/api/profiles", "GET", undefined, { "x-forwarded-for": "192.0.2.2" })).body,
+      null,
+    );
     assert.equal((await http(`http://127.0.0.1:${work.port}/api/profiles`)).status, 403);
     assert.equal((await http(`http://127.0.0.1:${work.port}/mcp/bot`, "POST", {})).status, 401);
     assert.equal((await http(workUrl + "/api/access/tunnel", "POST", { on: true })).status, 403);
-    assert.equal((await http(workUrl + "/api/settings", "PUT", { userName: "Unexpected" }, { origin: personalUrl })).status, 403);
+    assert.equal(
+      (await http(workUrl + "/api/settings", "PUT", { userName: "Unexpected" }, { origin: personalUrl })).status,
+      403,
+    );
     assert.equal((await http(personalUrl + "/t3/.well-known/t3/environment")).body.environmentId, "test-personal");
     assert.equal((await http(workUrl + "/t3/.well-known/t3/environment")).body.environmentId, "test-work");
     // There is no shared mode: a profile without its own T3 Code environment is refused.
-    assert.equal((await http(personalUrl + "/api/profiles", "POST", { name: "Research" }, { origin: personalUrl })).status, 400);
+    assert.equal(
+      (await http(personalUrl + "/api/profiles", "POST", { name: "Research" }, { origin: personalUrl })).status,
+      400,
+    );
     assert.equal(readProfiles(root, personal.port).length, 1);
 
     const labSecretsDir = path.join(root, "lab-secrets");
-    const labSettings = { name: "Lab", color: "purple", avatar: "code", t3Url: `http://127.0.0.1:${t3Lab.port}`, token: "fixture-only", t3SecretsDir: labSecretsDir };
+    const labSettings = {
+      name: "Lab",
+      color: "purple",
+      avatar: "code",
+      t3Url: `http://127.0.0.1:${t3Lab.port}`,
+      token: "fixture-only",
+      t3SecretsDir: labSecretsDir,
+    };
     assert.equal((await http(personalUrl + "/api/profiles", "POST", labSettings, { origin: workUrl })).status, 403);
-    assert.equal((await http(personalUrl + "/api/profiles", "POST", labSettings, { origin: "http://localhost:9999" })).status, 403);
+    assert.equal(
+      (await http(personalUrl + "/api/profiles", "POST", labSettings, { origin: "http://localhost:9999" })).status,
+      403,
+    );
     assert.equal((await http(workUrl + "/api/profiles", "POST", labSettings)).status, 403);
-    assert.equal((await http(personalUrl + "/api/profiles", "POST", { ...labSettings, t3SecretsDir: "relative/secrets" })).status, 400);
-    assert.equal((await http(personalUrl + "/api/profiles", "POST", { ...labSettings, t3Url: env.T3_URL })).status, 400);
+    assert.equal(
+      (await http(personalUrl + "/api/profiles", "POST", { ...labSettings, t3SecretsDir: "relative/secrets" })).status,
+      400,
+    );
+    assert.equal(
+      (await http(personalUrl + "/api/profiles", "POST", { ...labSettings, t3Url: env.T3_URL })).status,
+      400,
+    );
     // Personal's T3 Code leaves secret-card values in ~/.t3/userdata/secrets/files (HOME is root here).
     const personalSecrets = path.join(root, ".t3", "userdata", "secrets", "files");
     // The same folder through a symlink is the same folder.
     await mkdir(personalSecrets, { recursive: true });
     const linkedSecrets = path.join(root, "linked-secrets");
     await symlink(personalSecrets, linkedSecrets);
-    for (const t3SecretsDir of [personalSecrets, path.join(personalSecrets, "nested"), path.join(root, ".t3"), linkedSecrets, path.join(linkedSecrets, "nested")]) {
-      const refused = await http(personalUrl + "/api/profiles", "POST", { ...labSettings, t3SecretsDir }, { origin: personalUrl });
+    for (const t3SecretsDir of [
+      personalSecrets,
+      path.join(personalSecrets, "nested"),
+      path.join(root, ".t3"),
+      linkedSecrets,
+      path.join(linkedSecrets, "nested"),
+    ]) {
+      const refused = await http(
+        personalUrl + "/api/profiles",
+        "POST",
+        { ...labSettings, t3SecretsDir },
+        { origin: personalUrl },
+      );
       assert.equal(refused.status, 400);
       assert.match(refused.body.error, /own T3 Code environment/);
     }
     // Pasting Personal's own token is refused before it's sent anywhere.
-    const reused = await http(personalUrl + "/api/profiles", "POST", { ...labSettings, token: PERSONAL_TOKEN }, { origin: personalUrl });
+    const reused = await http(
+      personalUrl + "/api/profiles",
+      "POST",
+      { ...labSettings, token: PERSONAL_TOKEN },
+      { origin: personalUrl },
+    );
     assert.equal(reused.status, 400);
     assert.match(reused.body.error, /own T3 Code environment/);
     const lab = await http(personalUrl + "/api/profiles", "POST", labSettings, { origin: personalUrl });
@@ -193,20 +311,24 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     const labEntry = lab.body.entries.find((p: { id: string }) => p.id === lab.body.created);
     assert.equal(labEntry.avatar, "code");
     assert.equal(labEntry.color, "purple");
-    assert.equal(readProfiles(root, personal.port).find(p => p.id === "lab")?.t3SecretsDir, labSecretsDir);
+    assert.equal(readProfiles(root, personal.port).find((p) => p.id === "lab")?.t3SecretsDir, labSecretsDir);
     const labPort = Number(new URL(labEntry.url).port);
-    assert.ok((labPort > personal.port + 1 && labPort <= personal.port + 205) || (personal.port > 65335 && labPort >= 3781));
+    assert.ok(
+      (labPort > personal.port + 1 && labPort <= personal.port + 205) || (personal.port > 65335 && labPort >= 3781),
+    );
     // The picked port stays bound from the moment it's picked until the new gateway listens on it.
     const squatter = createServer();
     const squatted = await new Promise<boolean>((resolve, reject) => {
-      squatter.once("error", (error: NodeJS.ErrnoException) => error.code === "EADDRINUSE" ? resolve(false) : reject(error));
+      squatter.once("error", (error: NodeJS.ErrnoException) =>
+        error.code === "EADDRINUSE" ? resolve(false) : reject(error),
+      );
       squatter.listen(labPort, "127.0.0.1", () => resolve(true));
     });
-    if (squatted) await new Promise(resolve => squatter.close(resolve));
-    // fork: held on every platform until the gateway is spawned, then inherited by it (fork-port-hold.mts, #89).
+    if (squatted) await new Promise((resolve) => squatter.close(resolve));
+    // Held on every platform until the gateway is spawned, then inherited by it (port-hold.mts, #89).
     assert.equal(squatted, false, "another process could take the new profile's port before its gateway listened");
-    // fork: "an early request is answered or refused, never left hanging" depended on when the gateway happened to bind. It is
-    // proven without the race in fork-port-hold.test.mts (a connection before the HTTP server is ready is refused at once).
+    // "an early request is answered or refused, never left hanging" depended on when the gateway happened to bind. It is
+    // proven without the race in port-hold.test.mts (a connection before the HTTP server is ready is refused at once).
     await waitForStart(labEntry.url, 0, "New profile did not start");
     assert.equal((await http(labEntry.url + "/t3/.well-known/t3/environment")).body.environmentId, "test-lab");
     assert.equal((await http(labEntry.url + "/api/settings", "PUT", { userName: "Lab owner" })).status, 200);
@@ -219,17 +341,35 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.ok(!JSON.stringify(details.body).includes("fixture-only"));
     assert.ok(!JSON.stringify(details.body).includes(PERSONAL_TOKEN));
     assert.deepEqual(Object.keys((await http(labEntry.url + "/api/profile-connections")).body.connections), ["lab"]);
-    assert.equal((await http(personalUrl + "/api/profile-connections", "GET", undefined, { "x-forwarded-for": "192.0.2.2" })).status, 403);
-    const mismatched = await profileConnections({ home: root, profiles: [{ ...readProfiles(root, personal.port).find(p => p.id === "lab")!, t3Url: labSettings.t3Url, environmentId: "different" }],
-      current: "personal", t3Url: env.T3_URL, token: env.T3_TOKEN });
+    assert.equal(
+      (await http(personalUrl + "/api/profile-connections", "GET", undefined, { "x-forwarded-for": "192.0.2.2" }))
+        .status,
+      403,
+    );
+    const mismatched = await profileConnections({
+      home: root,
+      profiles: [
+        {
+          ...readProfiles(root, personal.port).find((p) => p.id === "lab")!,
+          t3Url: labSettings.t3Url,
+          environmentId: "different",
+        },
+      ],
+      current: "personal",
+      t3Url: env.T3_URL,
+      token: env.T3_TOKEN,
+    });
     assert.equal(mismatched.lab?.status, "different-environment");
     const unused = await reservePort();
     await unused.close();
-    const missingGateway = await profileConnections({ home: root,
-      profiles: [{ ...readProfiles(root, personal.port).find(p => p.id === "lab")!, port: unused.port }],
-      current: "personal", t3Url: env.T3_URL, token: env.T3_TOKEN });
+    const missingGateway = await profileConnections({
+      home: root,
+      profiles: [{ ...readProfiles(root, personal.port).find((p) => p.id === "lab")!, port: unused.port }],
+      current: "personal",
+      t3Url: env.T3_URL,
+      token: env.T3_TOKEN,
+    });
     assert.deepEqual([missingGateway.lab?.status, missingGateway.lab?.gateway], ["connected", "unavailable"]);
-
 
     assert.equal((await http(personalUrl + "/api/profiles/lab", "PATCH", { t3Token: "rejected" })).status, 400);
     assert.equal((await http(personalUrl + "/api/profiles/lab", "PATCH", { t3Token: PERSONAL_TOKEN })).status, 400);
@@ -240,20 +380,44 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.equal((await http(personalUrl + "/api/profiles/lab", "PATCH", { t3Token: "fixture-renewed" })).status, 200);
     assert.equal((await readFile(labTokenPath, "utf8")).trim(), "fixture-renewed");
     await waitForStart(labEntry.url, labStarts, "Profile did not restart on its renewed token");
-    await waitFor(async () => (await http(labEntry.url + "/api/settings")).body.userName === "Lab owner", "Profile did not reconnect with its existing settings");
+    await waitFor(
+      async () => (await http(labEntry.url + "/api/settings")).body.userName === "Lab owner",
+      "Profile did not reconnect with its existing settings",
+    );
     assert.equal((await http(workUrl + "/api/health")).status, 200);
 
-    assert.equal((await http(personalUrl + "/api/profiles/lab", "PATCH", { name: "Research", color: "green", avatar: "star" })).status, 200);
-    assert.equal((await http(labEntry.url + "/api/profiles")).body.entries.find((p: { id: string }) => p.id === "lab").name, "Research");
+    assert.equal(
+      (await http(personalUrl + "/api/profiles/lab", "PATCH", { name: "Research", color: "green", avatar: "star" }))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await http(labEntry.url + "/api/profiles")).body.entries.find((p: { id: string }) => p.id === "lab").name,
+      "Research",
+    );
     const labRenewals = starts(labEntry.url);
-    const editWithToken = await http(personalUrl + "/api/profiles/lab", "PATCH", { name: "Research Two", t3Token: "fixture-renewed-2" });
+    const editWithToken = await http(personalUrl + "/api/profiles/lab", "PATCH", {
+      name: "Research Two",
+      t3Token: "fixture-renewed-2",
+    });
     assert.equal(editWithToken.status, 200);
     assert.equal((await readFile(labTokenPath, "utf8")).trim(), "fixture-renewed-2");
     await waitForStart(labEntry.url, labRenewals, "Lab did not restart after combined name+t3Token edit");
-    await waitFor(async () => (await http(labEntry.url + "/api/profiles")).body.entries.find((p: { id: string }) => p.id === "lab").name === "Research Two", "Lab did not reload after combined name+t3Token edit");
+    await waitFor(
+      async () =>
+        (await http(labEntry.url + "/api/profiles")).body.entries.find((p: { id: string }) => p.id === "lab").name ===
+        "Research Two",
+      "Lab did not reload after combined name+t3Token edit",
+    );
     assert.equal((await http(personalUrl + "/api/profiles/lab", "PATCH", { archived: true })).status, 200);
-    await waitFor(async () => !(await http(labEntry.url + "/api/health").catch(() => null)), "Archived profile stayed open");
-    assert.equal((await http(workUrl + "/api/profiles")).body.entries.find((p: { id: string }) => p.id === "lab").archived, true);
+    await waitFor(
+      async () => !(await http(labEntry.url + "/api/health").catch(() => null)),
+      "Archived profile stayed open",
+    );
+    assert.equal(
+      (await http(workUrl + "/api/profiles")).body.entries.find((p: { id: string }) => p.id === "lab").archived,
+      true,
+    );
     assert.equal((await http(personalUrl + "/api/profile-connections")).body.connections.lab.status, "archived");
     const labRestores = starts(labEntry.url);
     assert.equal((await http(personalUrl + "/api/profiles/lab", "PATCH", { archived: false })).status, 200);
@@ -283,18 +447,28 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.equal((await http(workUrl + "/api/settings", "PUT", { userName: "Work owner" })).status, 200);
     assert.equal((await http(personalUrl + "/api/bots", "POST", { name: "Personal Bot" })).status, 200);
     assert.equal((await http(workUrl + "/api/bots", "POST", { name: "Work Bot" })).status, 200);
-    assert.deepEqual((await http(personalUrl + "/api/bots")).body.bots.map((b: { name: string }) => b.name), ["Personal Bot"]);
-    assert.deepEqual((await http(workUrl + "/api/bots")).body.bots.map((b: { name: string }) => b.name), ["Work Bot"]);
+    assert.deepEqual(
+      (await http(personalUrl + "/api/bots")).body.bots.map((b: { name: string }) => b.name),
+      ["Personal Bot"],
+    );
+    assert.deepEqual(
+      (await http(workUrl + "/api/bots")).body.bots.map((b: { name: string }) => b.name),
+      ["Work Bot"],
+    );
 
     assert.equal((await http(workUrl + "/api/bots", "POST", { name: "Work Helper" })).status, 200);
     const workBots = (await http(workUrl + "/api/bots")).body.bots;
     const newRoom = await http(workUrl + "/api/rooms", "POST", {
-      name: "Work Room", members: workBots.map((b: { slug: string }) => b.slug),
+      name: "Work Room",
+      members: workBots.map((b: { slug: string }) => b.slug),
     });
     assert.equal(newRoom.status, 201);
     assert.equal((await http(workUrl + "/api/rooms")).body.rooms[0]?.name, "Work Room");
     assert.deepEqual((await http(personalUrl + "/api/rooms")).body.rooms, []);
-    assert.equal((await http(workUrl + "/api/vault", "POST", { type: "contact", title: "Work Contact", name: "Fixture" })).status, 200);
+    assert.equal(
+      (await http(workUrl + "/api/vault", "POST", { type: "contact", title: "Work Contact", name: "Fixture" })).status,
+      200,
+    );
     assert.equal((await http(workUrl + "/api/vault")).body.items[0]?.title, "Work Contact");
     assert.deepEqual((await http(personalUrl + "/api/vault")).body.items, []);
 
@@ -307,7 +481,10 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
 
     // Switching the beta off stops every other profile and keeps their data for later.
     assert.equal((await http(personalUrl + "/api/settings", "PUT", { beta: { profiles: false } })).status, 200);
-    await waitFor(async () => !(await http(workUrl + "/api/health").catch(() => null)), "Work kept running with the beta switch off");
+    await waitFor(
+      async () => !(await http(workUrl + "/api/health").catch(() => null)),
+      "Work kept running with the beta switch off",
+    );
     assert.equal((await http(personalUrl + "/api/profiles")).body, null);
     const workReturns = starts(workUrl);
     assert.equal((await http(personalUrl + "/api/settings", "PUT", { beta: { profiles: true } })).status, 200);
@@ -317,15 +494,30 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.equal((await http(personalUrl + "/api/settings", "PUT", { beta: { profiles: false } })).status, 200);
     assert.equal((await http(personalUrl + "/api/settings", "PUT", { beta: { profiles: true } })).status, 200);
     await waitForStart(workUrl, workStarts, "Work didn't survive a quick off and on");
-    assert.equal((await http(workUrl + "/api/settings", "GET", undefined, { cookie: password.cookie })).body.userName, "Work owner");
+    assert.equal(
+      (await http(workUrl + "/api/settings", "GET", undefined, { cookie: password.cookie })).body.userName,
+      "Work owner",
+    );
 
     await stop(gateway);
-    await waitFor(async () => !(await http(workUrl + "/api/health").catch(() => null)), "Work survived the main gateway shutdown");
+    await waitFor(
+      async () => !(await http(workUrl + "/api/health").catch(() => null)),
+      "Work survived the main gateway shutdown",
+    );
     await start();
     assert.equal((await http(personalUrl + "/api/settings")).body.userName, "Personal owner");
-    assert.equal((await http(workUrl + "/api/settings", "GET", undefined, { cookie: password.cookie })).body.userName, "Work owner");
-    assert.equal((await http(workUrl + "/api/rooms", "GET", undefined, { cookie: password.cookie })).body.rooms[0]?.name, "Work Room");
-    assert.equal((await http(workUrl + "/api/vault", "GET", undefined, { cookie: password.cookie })).body.items[0]?.title, "Work Contact");
+    assert.equal(
+      (await http(workUrl + "/api/settings", "GET", undefined, { cookie: password.cookie })).body.userName,
+      "Work owner",
+    );
+    assert.equal(
+      (await http(workUrl + "/api/rooms", "GET", undefined, { cookie: password.cookie })).body.rooms[0]?.name,
+      "Work Room",
+    );
+    assert.equal(
+      (await http(workUrl + "/api/vault", "GET", undefined, { cookie: password.cookie })).body.items[0]?.title,
+      "Work Contact",
+    );
 
     // Regression: restart all gateways with the default T3 server down. Work still uses its own T3.
     await stop(gateway);
@@ -336,13 +528,19 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.equal(availability.personal.status, "offline");
     assert.deepEqual([availability.work.status, availability.work.gateway], ["connected", "available"]);
     const workHeaders = { cookie: password.cookie };
-    assert.equal((await http(workUrl + "/t3/.well-known/t3/environment", "GET", undefined, workHeaders)).body.environmentId, "test-work");
+    assert.equal(
+      (await http(workUrl + "/t3/.well-known/t3/environment", "GET", undefined, workHeaders)).body.environmentId,
+      "test-work",
+    );
 
     // Regression: another environment appears at Work's address while its gateway stays running.
     const workPort = t3Work.port;
     await t3Work.close();
     const replacement: { path: string; credentialed: boolean }[] = [];
-    t3Work = await startFakeT3(root, workPort, { environmentId: "replacement", observeRequest: request => replacement.push(request) });
+    t3Work = await startFakeT3(root, workPort, {
+      environmentId: "replacement",
+      observeRequest: (request) => replacement.push(request),
+    });
     const status = (await http(personalUrl + "/api/profile-connections")).body.connections.work;
     assert.equal(status.status, "different-environment");
     assert.equal(status.gateway, "available");
@@ -350,29 +548,51 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.equal((await http(workUrl + "/t3/api/auth/websocket-ticket/rpc", "POST", {}, workHeaders)).status, 409);
     assert.equal((await http(workUrl + "/api/adoptable-projects", "GET", undefined, workHeaders)).status, 409);
     const wsStatus = await new Promise<number>((resolve, reject) => {
-      const ws = new WebSocket(`ws://127.0.0.1:${work.port}/t3/ws`, { headers: { ...workHeaders, host: new URL(workUrl).host } });
+      const ws = new WebSocket(`ws://127.0.0.1:${work.port}/t3/ws`, {
+        headers: { ...workHeaders, host: new URL(workUrl).host },
+      });
       ws.once("error", reject);
-      ws.once("unexpected-response", (_, response) => { response.resume(); resolve(response.statusCode!); });
-      ws.once("open", () => { ws.close(); reject(new Error("Replacement environment accepted a WebSocket")); });
+      ws.once("unexpected-response", (_, response) => {
+        response.resume();
+        resolve(response.statusCode!);
+      });
+      ws.once("open", () => {
+        ws.close();
+        reject(new Error("Replacement environment accepted a WebSocket"));
+      });
     });
     assert.equal(wsStatus, 409);
     assert.ok(replacement.length > 0);
-    assert.deepEqual(replacement.filter(entry => entry.credentialed), []);
-    assert.deepEqual([...new Set(replacement.map(entry => entry.path))], ["/.well-known/t3/environment"]);
+    assert.deepEqual(
+      replacement.filter((entry) => entry.credentialed),
+      [],
+    );
+    assert.deepEqual([...new Set(replacement.map((entry) => entry.path))], ["/.well-known/t3/environment"]);
 
     await t3Work.close();
     t3Work = await startFakeT3(root, workPort, { environmentId: "test-work", observeRequest: watch });
-    assert.equal((await http(workUrl + "/t3/api/auth/session", "GET", undefined, workHeaders)).body.authenticated, true);
+    assert.equal(
+      (await http(workUrl + "/t3/api/auth/session", "GET", undefined, workHeaders)).body.authenticated,
+      true,
+    );
     assert.ok(seenByOthers.length > 0, "the other environments saw no credentialed requests");
-    assert.ok(!seenByOthers.some(value => value.includes(PERSONAL_TOKEN)), "Personal's T3 token reached another profile's T3 Code");
+    assert.ok(
+      !seenByOthers.some((value) => value.includes(PERSONAL_TOKEN)),
+      "Personal's T3 token reached another profile's T3 Code",
+    );
 
     // Mutual t3SecretsDir overlap guard across additional profiles (cannot overlap Lab's secrets dir).
-    const overlapExtra = await http(personalUrl + "/api/profiles", "POST", {
-      name: "Overlap",
-      t3Url: `http://127.0.0.1:${t3Lab.port}`,
-      token: "fixture-only",
-      t3SecretsDir: path.join(labSecretsDir, "nested"),
-    }, { origin: personalUrl });
+    const overlapExtra = await http(
+      personalUrl + "/api/profiles",
+      "POST",
+      {
+        name: "Overlap",
+        t3Url: `http://127.0.0.1:${t3Lab.port}`,
+        token: "fixture-only",
+        t3SecretsDir: path.join(labSecretsDir, "nested"),
+      },
+      { origin: personalUrl },
+    );
     assert.equal(overlapExtra.status, 400);
     assert.match(overlapExtra.body.error, /overlap/i);
 
@@ -380,10 +600,15 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     const nextLabPortReserve = await reservePort();
     await nextLabPortReserve.close();
     const newLabSecretsDir = path.join(root, "lab-secrets-2");
-    const editedLab = await http(personalUrl + "/api/profiles/lab", "PATCH", {
-      port: nextLabPortReserve.port,
-      t3SecretsDir: newLabSecretsDir,
-    }, { origin: personalUrl });
+    const editedLab = await http(
+      personalUrl + "/api/profiles/lab",
+      "PATCH",
+      {
+        port: nextLabPortReserve.port,
+        t3SecretsDir: newLabSecretsDir,
+      },
+      { origin: personalUrl },
+    );
     assert.equal(editedLab.status, 200);
     const updatedLabEntry = editedLab.body.entries.find((p: { id: string }) => p.id === "lab");
     assert.equal(updatedLabEntry.port, nextLabPortReserve.port);
@@ -396,13 +621,25 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     await waitForStart(updatedLabEntry.url, labRestarts, "Lab did not come back after manual restart");
 
     // Non-archived profile cannot be deleted.
-    assert.equal((await http(personalUrl + "/api/profiles/lab", "DELETE", undefined, { origin: personalUrl })).status, 400);
+    assert.equal(
+      (await http(personalUrl + "/api/profiles/lab", "DELETE", undefined, { origin: personalUrl })).status,
+      400,
+    );
     // Archive then permanently delete.
-    assert.equal((await http(personalUrl + "/api/profiles/lab", "PATCH", { archived: true }, { origin: personalUrl })).status, 200);
-    await waitFor(async () => !(await http(updatedLabEntry.url + "/api/health").catch(() => null)), "Archived Lab stayed open");
+    assert.equal(
+      (await http(personalUrl + "/api/profiles/lab", "PATCH", { archived: true }, { origin: personalUrl })).status,
+      200,
+    );
+    await waitFor(
+      async () => !(await http(updatedLabEntry.url + "/api/health").catch(() => null)),
+      "Archived Lab stayed open",
+    );
     const deletedLab = await http(personalUrl + "/api/profiles/lab", "DELETE", undefined, { origin: personalUrl });
     assert.equal(deletedLab.status, 200);
-    assert.equal(deletedLab.body.entries.some((p: { id: string }) => p.id === "lab"), false);
+    assert.equal(
+      deletedLab.body.entries.some((p: { id: string }) => p.id === "lab"),
+      false,
+    );
     assert.equal(existsSync(path.join(root, "profiles", "lab")), false);
 
     // CLI subcommands (status, archive, restore, renew-token, remove) with SIGHUP hot reload.
@@ -429,12 +666,18 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     // Windows has no SIGHUP: the CLI says to restart, and here the API's sync stands in for that restart.
     const applyOnWindows = async (archived: boolean) => {
       if (process.platform !== "win32") return;
-      assert.equal((await http(personalUrl + "/api/profiles/work", "PATCH", { archived }, { origin: personalUrl })).status, 200);
+      assert.equal(
+        (await http(personalUrl + "/api/profiles/work", "PATCH", { archived }, { origin: personalUrl })).status,
+        200,
+      );
     };
     const cliArchive = await command("profile", "archive", "work");
     assert.equal(cliArchive.code, 0, cliArchive.output);
     await applyOnWindows(true);
-    await waitFor(async () => !(await http(workUrl + "/api/health").catch(() => null)), "CLI archive did not stop Work");
+    await waitFor(
+      async () => !(await http(workUrl + "/api/health").catch(() => null)),
+      "CLI archive did not stop Work",
+    );
     const workRestores = starts(workUrl);
     const cliRestore = await command("profile", "restore", "work");
     assert.equal(cliRestore.code, 0, cliRestore.output);
@@ -448,16 +691,21 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
 
     assert.equal((await command("profile", "archive", "work")).code, 0);
     await applyOnWindows(true);
-    await waitFor(async () => !(await http(workUrl + "/api/health").catch(() => null)), "CLI re-archive did not stop Work");
+    await waitFor(
+      async () => !(await http(workUrl + "/api/health").catch(() => null)),
+      "CLI re-archive did not stop Work",
+    );
     // Only a running gateway can wait for Work's to stop, so while it runs the CLI defers to the app.
     const cliRemove = await command("profile", "remove", "work");
     assert.equal(cliRemove.code, 1);
     assert.match(cliRemove.output, /Manage profiles/);
     assert.ok(existsSync(path.join(root, "profiles", "work")));
-    assert.equal((await http(personalUrl + "/api/profiles/work", "DELETE", undefined, { origin: personalUrl })).status, 200);
+    assert.equal(
+      (await http(personalUrl + "/api/profiles/work", "DELETE", undefined, { origin: personalUrl })).status,
+      200,
+    );
     assert.equal(readProfiles(root, personal.port).length, 0);
     assert.equal(existsSync(path.join(root, "profiles", "work")), false);
-
   } catch (error) {
     t.diagnostic(logs);
     throw error;
@@ -467,17 +715,21 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
   }
 });
 
-test("editProfile updates t3Token alongside name, supports t3Url changes, and enforces secrets isolation", async t => {
+test("editProfile updates t3Token alongside name, supports t3Url changes, and enforces secrets isolation", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-edit-token-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
   const t3Primary = await startFakeT3(root, 0, { environmentId: "env-p", tokens: ["tok-p"] });
   const t3Work = await startFakeT3(root, 0, { environmentId: "env-w", tokens: ["tok-old", "tok-new"] });
   const t3Alt = await startFakeT3(root, 0, { environmentId: "env-alt", tokens: ["tok-alt"] });
-  t.after(async () => { await Promise.all([t3Primary.close(), t3Work.close(), t3Alt.close()]); });
+  t.after(async () => {
+    await Promise.all([t3Primary.close(), t3Work.close(), t3Alt.close()]);
+  });
 
   // editProfile never binds these; they only need to differ (primary + 1 is the reserved tailnet port).
-  const primaryPort = 41_000, workPort = 41_010, otherPort = 41_020;
+  const primaryPort = 41_000,
+    workPort = 41_010,
+    otherPort = 41_020;
 
   const otherSecrets = path.join(root, "other-secrets");
   await addProfile({
@@ -518,13 +770,20 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
 
   // A new T3 URL needs that environment's own token: the old one is never sent there.
   const seenByNext: string[] = [];
-  const t3Next = await startFakeT3(root, 0, { environmentId: "env-next", tokens: ["tok-next", "tok-next-2"], observeRequest: request => {
-    if (request.authorization) seenByNext.push(request.authorization);
-  } });
+  const t3Next = await startFakeT3(root, 0, {
+    environmentId: "env-next",
+    tokens: ["tok-next", "tok-next-2"],
+    observeRequest: (request) => {
+      if (request.authorization) seenByNext.push(request.authorization);
+    },
+  });
   t.after(() => t3Next.close());
   const nextUrl = `http://127.0.0.1:${t3Next.port}`;
   const edit = { primaryT3Url: `http://127.0.0.1:${t3Primary.port}`, primaryToken: "tok-p" };
-  await assert.rejects(editProfile(root, primaryPort, "work", { t3Url: nextUrl }, edit), /access token to change its URL/);
+  await assert.rejects(
+    editProfile(root, primaryPort, "work", { t3Url: nextUrl }, edit),
+    /access token to change its URL/,
+  );
   assert.equal(seenByNext.length, 0);
   // The same address is no connection change and needs no token.
   await editProfile(root, primaryPort, "work", { t3Url: `http://127.0.0.1:${t3Work.port}/` }, edit);
@@ -532,7 +791,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
   assert.equal(moved?.t3Url, nextUrl);
   assert.equal(moved?.environmentId, "env-next");
   assert.equal((await readFile(path.join(root, "profiles", "work", "t3-token"), "utf8")).trim(), "tok-next");
-  assert.ok(!seenByNext.some(value => value.includes("tok-new")), "the old token reached the new environment");
+  assert.ok(!seenByNext.some((value) => value.includes("tok-new")), "the old token reached the new environment");
 
   // Cannot edit connection settings on personal profile.
   await assert.rejects(
@@ -551,15 +810,31 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
     /overlap/,
   );
   // A rejected edit keeps the token it had: the new one is written only with the rest.
-  await assert.rejects(editProfile(root, primaryPort, "work", { name: "", t3Token: "tok-next-2" }, edit), /names must be/);
+  await assert.rejects(
+    editProfile(root, primaryPort, "work", { name: "", t3Token: "tok-next-2" }, edit),
+    /names must be/,
+  );
   assert.equal((await readFile(path.join(root, "profiles", "work", "t3-token"), "utf8")).trim(), "tok-next");
   // Another profile's environment is refused before anything is sent to it.
   const seenByAlt: string[] = [];
-  const t3AltWatched = await startFakeT3(root, 0, { environmentId: "env-alt", tokens: ["tok-alt"], observeRequest: request => {
-    if (request.authorization) seenByAlt.push(request.authorization);
-  } });
+  const t3AltWatched = await startFakeT3(root, 0, {
+    environmentId: "env-alt",
+    tokens: ["tok-alt"],
+    observeRequest: (request) => {
+      if (request.authorization) seenByAlt.push(request.authorization);
+    },
+  });
   t.after(() => t3AltWatched.close());
-  await assert.rejects(editProfile(root, primaryPort, "work", { t3Url: `http://127.0.0.1:${t3AltWatched.port}`, t3Token: "tok-alt" }, edit), /different T3 Code environment/);
+  await assert.rejects(
+    editProfile(
+      root,
+      primaryPort,
+      "work",
+      { t3Url: `http://127.0.0.1:${t3AltWatched.port}`, t3Token: "tok-alt" },
+      edit,
+    ),
+    /different T3 Code environment/,
+  );
   assert.deepEqual(seenByAlt, []);
 
   // Cannot remove non-archived profile.
@@ -571,12 +846,15 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
   await mkdir(otherSecrets, { recursive: true });
   assert.ok(existsSync(path.join(root, "profiles", "other")));
   assert.ok(existsSync(otherSecrets));
-  assert.deepEqual((await readdir(path.join(root, "profiles"))).filter(name => name.startsWith(".removed-")), []);
+  assert.deepEqual(
+    (await readdir(path.join(root, "profiles"))).filter((name) => name.startsWith(".removed-")),
+    [],
+  );
   await assert.rejects(removeProfile(root, primaryPort, "personal"), /default profile cannot be removed/);
   await assert.rejects(removeProfile(root, primaryPort, "../other"), /Profile not found/);
 });
 
-test("startProfileGateways records backoff crash diagnostics, supports restart, and resolves stopAndWait cleanly", async t => {
+test("startProfileGateways records backoff crash diagnostics, supports restart, and resolves stopAndWait cleanly", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-gw-diag-"));
   t.after(() => rm(root, { recursive: true, force: true }));
 
@@ -595,13 +873,15 @@ test("startProfileGateways records backoff crash diagnostics, supports restart, 
 
   const mgr = startProfileGateways({
     home: root,
-    profiles: [{
-      id: "broken",
-      name: "Broken",
-      port: profPort,
-      t3Url: sameT3Url,
-      environmentId: "env-broken",
-    }],
+    profiles: [
+      {
+        id: "broken",
+        name: "Broken",
+        port: profPort,
+        t3Url: sameT3Url,
+        environmentId: "env-broken",
+      },
+    ],
     primaryPort,
     primaryT3Url: sameT3Url,
     staticDir: root,
@@ -615,13 +895,15 @@ test("startProfileGateways records backoff crash diagnostics, supports restart, 
 
   const conns = await profileConnections({
     home: root,
-    profiles: [{
-      id: "broken",
-      name: "Broken",
-      port: profPort,
-      t3Url: sameT3Url,
-      environmentId: "env-broken",
-    }],
+    profiles: [
+      {
+        id: "broken",
+        name: "Broken",
+        port: profPort,
+        t3Url: sameT3Url,
+        environmentId: "env-broken",
+      },
+    ],
     current: "personal",
     t3Url: sameT3Url,
     token: "",
@@ -632,7 +914,10 @@ test("startProfileGateways records backoff crash diagnostics, supports restart, 
   assert.ok(typeof conns.broken?.retryInMs === "number");
 
   mgr.restart("broken");
-  await waitFor(async () => Boolean(mgr.status().broken?.gatewayError), "Gateway diagnostic did not re-populate after restart");
+  await waitFor(
+    async () => Boolean(mgr.status().broken?.gatewayError),
+    "Gateway diagnostic did not re-populate after restart",
+  );
 
   await mgr.stopAndWait("broken");
   assert.equal(mgr.status().broken, undefined);

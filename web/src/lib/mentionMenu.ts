@@ -18,7 +18,10 @@ export type MentionQuery = {
 /** Lowercase without Latin accents, so "mon" finds "Mónica". Only the combining accents block is dropped,
  * so kana voicing marks and other scripts keep telling names apart. */
 function foldDiacritics(value: string): string {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
 }
 
 /**
@@ -85,16 +88,26 @@ export function activeMentionQuery(text: string, cursor: number, bots: MentionBo
  * word that is already in the value, so take the later end and step over the composed text when it
  * sits right after that caret rather than right before it.
  */
-export function mentionCaret(value: string, start: number | null, end: number | null, composing: string | null): number | null {
+export function mentionCaret(
+  value: string,
+  start: number | null,
+  end: number | null,
+  composing: string | null,
+): number | null {
   if (composing === null) return start;
   if (start === null && end === null) return null;
   const caret = Math.max(start ?? 0, end ?? 0);
-  if (composing && !value.endsWith(composing, caret) && value.startsWith(composing, caret)) return caret + composing.length;
+  if (composing && !value.endsWith(composing, caret) && value.startsWith(composing, caret))
+    return caret + composing.length;
   return caret;
 }
 
 /** The edit that puts `@Name ` in place of the query before `cursor` (and one space after it). */
-export function mentionEdit(draft: string, cursor: number, bot: MentionBot): { from: number; to: number; insert: string } {
+export function mentionEdit(
+  draft: string,
+  cursor: number,
+  bot: MentionBot,
+): { from: number; to: number; insert: string } {
   const q = mentionQueryAt(draft, cursor);
   return { from: q ? q.start : cursor, to: draft[cursor] === " " ? cursor + 1 : cursor, insert: `@${bot.name} ` };
 }

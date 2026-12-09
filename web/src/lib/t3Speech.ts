@@ -12,7 +12,15 @@ export const MAX_SPEECH_SECONDS = 5 * 60;
 export type DictationEngine = "browser" | "t3";
 
 /** T3 when chosen, or when the browser can't recognise speech; otherwise the browser. */
-export function dictationEngine({ browser, t3, preferT3 }: { browser: boolean; t3: boolean; preferT3: boolean }): DictationEngine | null {
+export function dictationEngine({
+  browser,
+  t3,
+  preferT3,
+}: {
+  browser: boolean;
+  t3: boolean;
+  preferT3: boolean;
+}): DictationEngine | null {
   if (t3 && (preferT3 || !browser)) return "t3";
   return browser ? "browser" : null;
 }
@@ -53,7 +61,13 @@ export function speechStatus(signal?: AbortSignal) {
 
 /** The request body T3 decodes: options length, options JSON, then raw PCM. */
 export function encodeTranscription(pcm: Float32Array, language: string): Uint8Array<ArrayBuffer> {
-  const options = { speechLanguage: language, speechTranslateToEnglish: false, speechCustomWords: [], speechRemoveFillerWords: true, speechSilenceFiltering: true };
+  const options = {
+    speechLanguage: language,
+    speechTranslateToEnglish: false,
+    speechCustomWords: [],
+    speechRemoveFillerWords: true,
+    speechSilenceFiltering: true,
+  };
   const metadata = new TextEncoder().encode(JSON.stringify(options));
   const body = new Uint8Array(4 + metadata.byteLength + pcm.byteLength);
   new DataView(body.buffer).setUint32(0, metadata.byteLength, true);
@@ -68,7 +82,8 @@ export function transcriptionError(status: number, body: unknown) {
   if (reason === "speech_unavailable") return "T3 Code can't transcribe on this server.";
   if (reason === "invalid_audio") return "T3 Code couldn't read that recording.";
   if (reason === "invalid_command") return `T3 Code has no speech model yet. ${SETUP}`;
-  if (reason === "scope_not_granted" || status === 403) return "The gateway's T3 token can't transcribe (it needs the orchestration:operate scope).";
+  if (reason === "scope_not_granted" || status === 403)
+    return "The gateway's T3 token can't transcribe (it needs the orchestration:operate scope).";
   return `T3 Code couldn't transcribe that (HTTP ${status}).`;
 }
 
@@ -81,7 +96,8 @@ export async function transcribe(pcm: Float32Array, language: string, signal?: A
   });
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) throw new Error(transcriptionError(res.status, body));
-  if (!body || typeof body !== "object" || !("text" in body) || typeof body.text !== "string") throw new Error("T3 Code returned no transcript.");
+  if (!body || typeof body !== "object" || !("text" in body) || typeof body.text !== "string")
+    throw new Error("T3 Code returned no transcript.");
   return body.text.trim();
 }
 
@@ -89,13 +105,23 @@ export type Recording = { stop: () => Promise<Float32Array>; cancel: () => void 
 
 /** Records the microphone until stopped. `onLimit` fires shortly before T3's five-minute cap. */
 export async function startRecording(onLimit: () => void): Promise<Recording> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
+  });
   let recorder: MediaRecorder;
-  try { recorder = new MediaRecorder(stream); }
-  catch (error) { for (const track of stream.getTracks()) track.stop(); throw error; }
+  try {
+    recorder = new MediaRecorder(stream);
+  } catch (error) {
+    for (const track of stream.getTracks()) track.stop();
+    throw error;
+  }
   const chunks: Blob[] = [];
-  recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
-  const stopped = new Promise<void>((resolve) => { recorder.onstop = () => resolve(); });
+  recorder.ondataavailable = (event) => {
+    if (event.data.size) chunks.push(event.data);
+  };
+  const stopped = new Promise<void>((resolve) => {
+    recorder.onstop = () => resolve();
+  });
   const limit = setTimeout(onLimit, (MAX_SPEECH_SECONDS - 5) * 1000);
   const release = () => {
     clearTimeout(limit);
@@ -116,11 +142,15 @@ export async function startRecording(onLimit: () => void): Promise<Recording> {
 /** Decodes whatever the browser recorded (WebM, Ogg or MP4) to 16 kHz mono Float32. */
 async function toSpeechPcm(blob: Blob) {
   if (!blob.size) return new Float32Array(0);
-  const Context = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const Context =
+    window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   const context = new Context();
   let decoded: AudioBuffer;
-  try { decoded = await context.decodeAudioData(await blob.arrayBuffer()); }
-  finally { void context.close(); }
+  try {
+    decoded = await context.decodeAudioData(await blob.arrayBuffer());
+  } finally {
+    void context.close();
+  }
   const frames = Math.min(Math.ceil(decoded.duration * SPEECH_SAMPLE_RATE), SPEECH_SAMPLE_RATE * MAX_SPEECH_SECONDS);
   if (!frames) return new Float32Array(0);
   // Rendering offline at 16 kHz resamples and mixes down to one channel.

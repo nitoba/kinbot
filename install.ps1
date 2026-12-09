@@ -8,9 +8,9 @@ $BinDir = if ($env:KINBOT_INSTALL_BIN_DIR) { $env:KINBOT_INSTALL_BIN_DIR } else 
 $BaseUrl = if ($env:KINBOT_RELEASE_BASE_URL) { $env:KINBOT_RELEASE_BASE_URL } else { "https://github.com/$Repo/releases/download" }
 
 function Say($msg) { Write-Host $msg }
-function Die($msg) { Write-Error "kinbot install: $msg"; exit 1 } # fork
+function Die($msg) { Write-Error "kinbot install: $msg"; exit 1 }
 
-# fork: the runtime that runs Kinbot: KINBOT_RUNTIME (`$env:KINBOT_RUNTIME = "node"; irm <url> | iex`), then the one an
+# The runtime that runs Kinbot: KINBOT_RUNTIME (`$env:KINBOT_RUNTIME = "node"; irm <url> | iex`), then the one an
 # earlier install chose on purpose (%KINBOT_HOME%\runtime-choice, so running this again keeps it), else bun
 # (docs/design/BUN.md, slices 5 and 7).
 $Runtime = "$env:KINBOT_RUNTIME".Trim().ToLower()
@@ -21,11 +21,11 @@ if (-not $Runtime) {
   $chosen = if (Test-Path $ChoiceFile) { (Get-Content -Raw $ChoiceFile).Trim().ToLower() } else { "" }
   $Runtime = if ($chosen -eq "node") { "node" } else { "bun" }
 }
-# fork: with Bun as the runtime Node isn't needed at all, and Bun has to be one Kinbot was measured on.
+# With Bun as the runtime Node isn't needed at all, and Bun has to be one Kinbot was measured on.
 if ($Runtime -eq "bun") {
   if (-not (Get-Command bun -ErrorAction SilentlyContinue)) { Die "Bun 1.4.4 or newer is required to run Kinbot: https://bun.sh" }
   $bunVer = (bun --version).Trim()
-  # fork: a prerelease of 1.4.4 (1.4.4-canary) comes before 1.4.4, as install.sh counts it.
+  # a prerelease of 1.4.4 (1.4.4-canary) comes before 1.4.4, as install.sh counts it.
   $bunBase = [version]($bunVer -replace '[-+].*$', '')
   if ($bunBase -lt [version]"1.4.4" -or ($bunBase -eq [version]"1.4.4" -and $bunVer -match '^[^+]*-')) { Die "Bun 1.4.4 or newer is required to run Kinbot; this is $bunVer" }
 }
@@ -42,7 +42,7 @@ if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required
 
 $Version = $env:KINBOT_VERSION
 $tmp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP "kinbot-install-$(Get-Random)")
-$HadKinbot = Test-Path (Join-Path $HomeDir "runtime\current") # fork: a Kinbot was installed here before this run
+$HadKinbot = Test-Path (Join-Path $HomeDir "runtime\current") # a Kinbot was installed here before this run
 try {
   if (-not $Version) {
     $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
@@ -51,7 +51,7 @@ try {
   if (-not $Version) { Die "couldn't read the latest release" }
   $Version = $Version.TrimStart("v")
   $archive = "kinbot-$Version.tar.gz"
-  Say "Downloading Kinbot $Version" # fork
+  Say "Downloading Kinbot $Version"
   Invoke-WebRequest -Uri "$BaseUrl/v$Version/$archive" -OutFile (Join-Path $tmp $archive) -UseBasicParsing
   Invoke-WebRequest -Uri "$BaseUrl/v$Version/SHA256SUMS" -OutFile (Join-Path $tmp "SHA256SUMS") -UseBasicParsing
 
@@ -93,21 +93,21 @@ try {
   cmd /c "mklink /J `"$current`" `"$target`"" | Out-Null
 
   New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-  # fork: a runtime asked for on purpose is written down where the service reads it, so the move to Bun never undoes it
+  # a runtime asked for on purpose is written down where the service reads it, so the move to Bun never undoes it
   # (Bun is only written over an earlier choice).
   if ($RuntimeAsked -and ($Runtime -eq "node" -or (Test-Path $ChoiceFile))) {
     New-Item -ItemType Directory -Force -Path $HomeDir | Out-Null
     Set-Content -Path $ChoiceFile -Value $Runtime -Encoding ASCII
   }
-  # fork: an install that ran on Node before gets Bun now: say so, and how to stay.
+  # An install that ran on Node before gets Bun now: say so, and how to stay.
   $earlier = Join-Path $BinDir "kinbot.cmd"
   $MovedToBun = ($Runtime -eq "bun") -and (Test-Path $earlier) -and -not (Select-String -Path $earlier -Pattern "--no-env-file" -SimpleMatch -Quiet)
-  # fork: the runtime's own PATH entry, never the versioned folder it resolves to.
+  # The runtime's own PATH entry, never the versioned folder it resolves to.
   if ($Runtime -eq "bun") { $bunExe = (Get-Command bun).Source } else { $nodeExe = (Get-Command node).Source }
-  # fork: `kinbot` is the command.
+  # `kinbot` is the command.
   foreach ($cmd in @("kinbot")) {
     $launcher = Join-Path $BinDir "$cmd.cmd"
-    # fork: Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
+    # Bun gets --no-env-file (it would read the .env files of whatever folder the command runs in; Node never did).
     # No KINBOT_RUNTIME: Bun is the default anyway, and setting it would beat a Node chosen in .env or runtime-choice.
     if ($Runtime -eq "bun") {
       @"
@@ -129,9 +129,9 @@ set KINBOT_HOME=$HomeDir
   }
   if (($env:Path -split ';') -notcontains $BinDir) { $env:Path = "$BinDir;$env:Path" }
   Say ""
-  Say "Kinbot $Version is installed." # fork
-  if ($MovedToBun) { Say "It ran on Node.js before and runs on Bun now. To stay on Node.js: `$env:KINBOT_RUNTIME = `"node`", then run this again." } # fork
-  # fork: another program on the app's port (a Threebot, say) is said now, not after `kinbot up`. An earlier Kinbot answers with no `product` yet.
+  Say "Kinbot $Version is installed."
+  if ($MovedToBun) { Say "It ran on Node.js before and runs on Bun now. To stay on Node.js: `$env:KINBOT_RUNTIME = `"node`", then run this again." }
+  # Another program on the app's port (a Threebot, say) is said now, not after `kinbot up`. An earlier Kinbot answers with no `product` yet.
   $port = 3780
   $envFile = Join-Path $HomeDir ".env"
   if (Test-Path $envFile) { $found = Select-String -Path $envFile -Pattern '^\s*PORT\s*=\s*(\d+)' | Select-Object -First 1; if ($found) { $port = [int]$found.Matches[0].Groups[1].Value } }
@@ -143,7 +143,7 @@ set KINBOT_HOME=$HomeDir
   if ((($answer -and $answer.product -ne "kinbot") -or (-not $answer -and $listening)) -and -not $HadKinbot) {
     Write-Host "Warning: port $port is already used by another program (a Threebot, maybe). Kinbot won't fight it for the port: put PORT=$($port + 10) in $envFile before you run ``kinbot up``."
   }
-  Say "Next: run `kinbot up` to connect it to T3 Code and start it in the background." # fork
+  Say "Next: run `kinbot up` to connect it to T3 Code and start it in the background."
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }

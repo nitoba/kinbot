@@ -1,0 +1,571 @@
+/* The tool call rows of a bot's work log (issue #117; boards `Guide · Tool call` and `12 · Tool calls · …`).
+ * One row per call: a node, the verb, the target in a chip, time or +N −M, a chevron; the whole row is the button that opens
+ * it. Motion is the storyboard's: a row arrives in 160 ms with a 4 px rise, the running label shimmers and its node pulses
+ * (1.6 s), the node pops once when the call is done (160 ms), the body unfolds with kin-fold (200 ms) and folds in 140 ms,
+ * output and diff lines cascade (80 ms each, the first 12), and a failure shakes its node 2 px while the error line slides
+ * in (220 ms). Only transform and opacity move, and none of it runs under reduced motion. */
+
+/* ---- The row ---- */
+.kin-steps .kin-step {
+  position: relative;
+}
+.kin-call-row {
+  display: flex;
+  width: 100%;
+  min-height: 30px;
+  align-items: center;
+  gap: 12px;
+  border-radius: 8px;
+  text-align: left;
+  color: inherit;
+}
+.kin-call-button {
+  cursor: pointer;
+}
+.kin-call-button:hover {
+  background: var(--bg-hover);
+}
+.kin-call-button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.kin-call-label {
+  flex: 0 0 auto;
+  max-width: 60%;
+}
+.kin-call-chips {
+  display: flex;
+  min-width: 0;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+}
+.kin-call-meta {
+  margin-left: auto;
+  flex-shrink: 0;
+  padding-left: 8px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+.kin-call-caret {
+  flex-shrink: 0;
+  color: var(--fg-faint);
+}
+.kin-call-row[aria-expanded="true"] .kin-call-caret {
+  rotate: 90deg;
+}
+/* A row with no chevron keeps its right edge where the others have theirs. */
+.kin-call-row:not(.kin-call-button) {
+  padding-right: 22px;
+}
+
+/* The node, by state. */
+.kin-step[data-state="failed"] > .kin-call-row .kin-step-node,
+.kin-step[data-state="failed"] > .kin-call-button .kin-step-node {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-step[data-state="running"] > .kin-call-row .kin-step-node,
+.kin-step[data-state="running"] > .kin-call-button .kin-step-node {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+.kin-step[data-state="waiting"] > .kin-call-row .kin-step-node {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-step[data-state="stopped"] > .kin-call-row {
+  opacity: 0.8;
+}
+.kin-step[data-state="stopped"] .kin-call-label {
+  text-decoration: line-through;
+  text-decoration-color: var(--fg-faint);
+}
+.kin-step[data-nested][data-state="done"] > .kin-call-row .kin-step-node {
+  background: var(--fill-2);
+}
+.kin-step-node {
+  position: relative;
+}
+.kin-step[data-state="running"] > .kin-call-row .kin-step-node::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--bot-ring);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* A failed call shows its first error line under the row, in mono and in danger, aligned under the label. */
+.kin-call-error {
+  margin: 0 0 4px;
+  padding-left: 32px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger-text);
+  overflow-wrap: anywhere;
+}
+
+/* A call waiting on an approval whose card is in the transcript: it stays closed and says "See below". */
+.kin-call {
+  position: relative;
+}
+.kin-call-see {
+  position: absolute;
+  top: 4px;
+  right: 28px;
+  min-height: 22px;
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--warn-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.kin-call-see:hover {
+  background: var(--warn-bg);
+}
+.kin-call-see:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.kin-call-meta-see {
+  margin-right: 74px;
+}
+
+/* ---- The opened body ---- */
+.kin-call-body {
+  padding: 2px 0 8px 32px;
+}
+.kin-call-children {
+  display: flex;
+  list-style: none;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+.kin-call-content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+.kin-call-section {
+  min-width: 0;
+}
+.kin-call-head {
+  display: flex;
+  min-height: 24px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.kin-call-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  white-space: nowrap;
+}
+.kin-call-path {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.kin-call-actions {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+}
+.kin-call-below {
+  margin-top: 4px;
+  justify-content: flex-end;
+  width: 100%;
+}
+.kin-call-action {
+  display: inline-flex;
+  min-height: 24px;
+  align-items: center;
+  gap: 4px;
+  border-radius: 6px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--fg-muted);
+}
+.kin-call-action:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-call-action:active {
+  scale: 0.97;
+}
+.kin-call-action:focus-visible,
+.kin-call-more-lines:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.kin-call-more-lines {
+  margin-top: 6px;
+  min-height: 24px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--success-text);
+}
+.kin-call-more-lines:hover {
+  text-decoration: underline;
+}
+.kin-call-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+
+/* Mono blocks: a long line scrolls inside its block, never the page. */
+.kin-call-pre {
+  max-height: 320px;
+  margin: 0;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card-inner);
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--fg);
+  white-space: pre;
+}
+.kin-call-pre:focus-visible,
+.kin-diff:focus-visible,
+.kin-table:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.kin-call-command {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.kin-call-prompt {
+  color: var(--fg-faint);
+  user-select: none;
+}
+
+/* Arguments as pairs. */
+.kin-kv {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card-inner);
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.kin-kv-row {
+  display: grid;
+  grid-template-columns: minmax(64px, max-content) 1fr;
+  gap: 16px;
+}
+.kin-kv dt {
+  color: var(--text-subtle);
+}
+.kin-kv dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* A result of rows. */
+.kin-table {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card-inner);
+  padding: 6px 10px;
+}
+.kin-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.kin-table th {
+  padding: 0 12px 2px 0;
+  text-align: left;
+  font-weight: 400;
+  color: var(--text-subtle);
+}
+.kin-table td {
+  padding: 0 12px 0 0;
+  white-space: nowrap;
+}
+.kin-table td[data-number],
+.kin-table th:last-child {
+  text-align: right;
+}
+.kin-table th:last-child,
+.kin-table td:last-child {
+  padding-right: 0;
+}
+
+/* The diff: a +/− margin, the line number and the code; the changed lines tinted. */
+.kin-diff {
+  /* The row fill is a soft alpha tint (the design's green-a3 and red-a3); the marks and the numbers carry the strong colour. */
+  --diff-add: color-mix(in srgb, var(--success) 12%, transparent);
+  --diff-del: color-mix(in srgb, var(--danger) 12%, transparent);
+  display: grid;
+  grid-template-columns: minmax(100%, max-content);
+  align-content: start;
+  max-height: 360px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card-inner);
+  padding: 6px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.kin-diff-line {
+  display: grid;
+  grid-template-columns: 22px var(--kin-gutter, 2ch) 1fr;
+  gap: 8px;
+  padding-right: 12px;
+  white-space: pre;
+}
+.kin-diff-mark {
+  text-align: center;
+  color: var(--fg-faint);
+  user-select: none;
+}
+.kin-diff-no {
+  text-align: right;
+  color: var(--fg-faint);
+  user-select: none;
+}
+.kin-diff-line[data-type="add"] {
+  background: var(--diff-add);
+}
+.kin-diff-line[data-type="add"] .kin-diff-mark {
+  color: var(--success-text);
+}
+.kin-diff-line[data-type="del"] {
+  background: var(--diff-del);
+}
+.kin-diff-line[data-type="del"] .kin-diff-mark,
+.kin-diff-line[data-type="del"] .kin-diff-no {
+  color: var(--danger-text);
+}
+.kin-diff-gap {
+  padding: 0 0 0 30px;
+  color: var(--fg-faint);
+  user-select: none;
+}
+.kin-diff .code-token {
+  color: var(--code-light, inherit);
+}
+.dark .kin-diff .code-token {
+  color: var(--code-dark, inherit);
+}
+
+/* ---- A phone: the chip goes under the label, the row is 44 px, the body takes the whole width ---- */
+.kin-steps[data-phone] .kin-call-row {
+  display: grid;
+  min-height: 44px;
+  grid-template-columns: 20px minmax(0, 1fr) auto auto;
+  align-content: center;
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  padding-block: 4px;
+}
+.kin-steps[data-phone] .kin-call-row:not(.kin-call-button) {
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  padding-right: 0;
+}
+.kin-steps[data-phone] .kin-call-label {
+  max-width: none;
+}
+.kin-steps[data-phone] .kin-call-chips {
+  grid-column: 2 / 4;
+  grid-row: 2;
+  justify-self: start;
+  max-width: 100%;
+}
+.kin-steps[data-phone] .kin-call-meta {
+  grid-column: 3;
+  grid-row: 1;
+}
+.kin-steps[data-phone] .kin-call-caret {
+  grid-column: 4;
+  grid-row: 1;
+}
+.kin-steps[data-phone] .kin-call-body {
+  padding-left: 0;
+}
+.kin-steps[data-phone] .kin-call-error {
+  padding-left: 32px;
+}
+.kin-steps[data-phone] .kin-call-children {
+  padding-left: 0;
+}
+.kin-steps[data-phone] .kin-call-action,
+.kin-steps[data-phone] .kin-call-more-lines {
+  min-height: 44px;
+  padding-inline: 10px;
+}
+.kin-steps[data-phone] .kin-call[data-see] {
+  padding-bottom: 8px;
+}
+.kin-steps[data-phone] .kin-call-see {
+  top: 24px;
+  right: 8px;
+  min-height: 40px;
+  padding-inline: 10px;
+}
+.kin-steps[data-phone] .kin-call-meta-see {
+  margin-right: 0;
+}
+.kin-steps[data-phone] .kin-call[data-see] .kin-call-chips {
+  max-width: calc(100% - 100px);
+}
+.kin-steps[data-phone] .kin-call-head {
+  min-height: 44px;
+}
+
+/* ---- Motion ---- */
+@keyframes kin-call-in {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes kin-call-pulse {
+  from {
+    opacity: 0.9;
+    scale: 1;
+  }
+  to {
+    opacity: 0;
+    scale: 1.45;
+  }
+}
+@keyframes kin-call-pop {
+  50% {
+    scale: 1.12;
+  }
+}
+@keyframes kin-call-shake {
+  20%,
+  60% {
+    translate: -2px 0;
+  }
+  40%,
+  80% {
+    translate: 2px 0;
+  }
+}
+@keyframes kin-call-error-in {
+  from {
+    opacity: 0;
+    translate: 0 -4px;
+  }
+}
+@keyframes kin-approval-pulse {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 55%, transparent);
+  }
+  to {
+    box-shadow: 0 0 0 10px transparent;
+  }
+}
+@keyframes kin-call-line-in {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-step {
+    animation: kin-call-in 160ms ease-out backwards;
+    animation-delay: calc(var(--kin-step-i, 0) * 45ms);
+  }
+  .kin-step[data-state="running"] > .kin-call-row .kin-step-node::after {
+    animation: kin-call-pulse 1600ms ease-out infinite;
+  }
+  .kin-step[data-settled] > .kin-call-row .kin-step-node {
+    animation: kin-call-pop 160ms ease-out;
+  }
+  .kin-step[data-state="failed"] > .kin-call-row .kin-step-node {
+    animation: kin-call-shake 220ms ease-out;
+  }
+  .kin-call-error {
+    animation: kin-call-error-in 220ms ease-out;
+  }
+  .kin-step-node {
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out;
+  }
+  /* The body unfolds with kin-fold (conversation.css): 200 ms to open, 140 ms to close. */
+  .kin-call-body.kin-fold {
+    animation-duration: 200ms;
+  }
+  .kin-call-body.kin-fold[data-leaving] {
+    animation-duration: 140ms;
+  }
+  .kin-call-caret {
+    transition: rotate 140ms ease-out;
+  }
+  .kin-call-action {
+    transition:
+      background-color 140ms ease-out,
+      color 140ms ease-out,
+      scale 140ms ease-out;
+  }
+  .kin-call-see {
+    transition: background-color 140ms ease-out;
+  }
+  /* "See below" pulses the approval card once: a ring that grows and fades. */
+  .kin-approval[data-pulse] {
+    animation: kin-approval-pulse 800ms ease-out;
+  }
+  .kin-call-line[data-cascade],
+  .kin-diff-line[data-cascade] {
+    animation: kin-call-line-in 160ms ease-out backwards;
+    animation-delay: calc(min(var(--kin-line-i, 0), 12) * 80ms);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-step,
+  .kin-step-node,
+  .kin-call-error,
+  .kin-step[data-state="running"] > .kin-call-row .kin-step-node::after,
+  .kin-call-line,
+  .kin-diff-line {
+    animation: none;
+  }
+  .kin-call-caret,
+  .kin-call-action {
+    transition: none;
+  }
+}

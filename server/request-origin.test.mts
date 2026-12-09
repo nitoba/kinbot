@@ -9,7 +9,14 @@ test("the app's own pages are allowed", () => {
 });
 
 test("other websites are refused, including lookalikes and opaque origins", () => {
-  for (const origin of ["https://example.com", "https://bot.swk.tools.evil.example", "https://evil.example/bot.swk.tools", "null", "file://", ""]) {
+  for (const origin of [
+    "https://example.com",
+    "https://bot.swk.tools.evil.example",
+    "https://evil.example/bot.swk.tools",
+    "null",
+    "file://",
+    "",
+  ]) {
     assert.equal(sameOriginRequest(request({ origin })), false, origin);
   }
 });

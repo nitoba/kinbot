@@ -9,29 +9,57 @@ const src = fileURLToPath(new URL("../src/", import.meta.url));
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
-  plugins: [{
-    name: "thread-reports-test-entry",
-    resolveId: (id) => id.endsWith("virtual:thread-reports-test") ? "\0thread-reports-test" : undefined,
-    load: (id) => id === "\0thread-reports-test" ? `export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};` : undefined,
-  }],
+  plugins: [
+    {
+      name: "thread-reports-test-entry",
+      resolveId: (id) => (id.endsWith("virtual:thread-reports-test") ? "\0thread-reports-test" : undefined),
+      load: (id) =>
+        id === "\0thread-reports-test"
+          ? `export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};`
+          : undefined,
+    },
+  ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:thread-reports-test", write: false },
 });
 const entry = entryChunk(bundle);
 assert.ok(entry, "test bundle has an entry point");
-const { buildEntries: build } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
+const { buildEntries: build } = await import(
+  `data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`
+);
 
 // Leave out the day divider each list starts with.
-const buildEntries = (items: unknown[], context: unknown) => build(items, context).filter((e: { kind: string }) => e.kind !== "date");
+const buildEntries = (items: unknown[], context: unknown) =>
+  build(items, context).filter((e: { kind: string }) => e.kind !== "date");
 const beta = { slug: "beta", name: "Beta", mainThreadId: "thread-beta" };
-const ctx = { bot: { name: "Main", workspaceRoot: "/w" }, botsByThread: new Map([["thread-beta", beta]]), tasks: [], requests: {} };
+const ctx = {
+  bot: { name: "Main", workspaceRoot: "/w" },
+  botsByThread: new Map([["thread-beta", beta]]),
+  tasks: [],
+  requests: {},
+};
 let ordinal = 0;
 const message = (text: string, extra: Record<string, unknown> = {}) => ({
-  id: `item-${++ordinal}`, threadId: "thread-main", runId: "run-1", ordinal, status: "completed", title: null, type: "user_message",
-  messageId: `message-${ordinal}`, startedAt: "2026-12-06T10:00:00.000Z", completedAt: null, updatedAt: "2026-12-06T10:00:00.000Z",
-  parentItemId: null, attachments: [], createdBy: "agent", creationSource: "mcp", text, ...extra,
+  id: `item-${++ordinal}`,
+  threadId: "thread-main",
+  runId: "run-1",
+  ordinal,
+  status: "completed",
+  title: null,
+  type: "user_message",
+  messageId: `message-${ordinal}`,
+  startedAt: "2026-12-06T10:00:00.000Z",
+  completedAt: null,
+  updatedAt: "2026-12-06T10:00:00.000Z",
+  parentItemId: null,
+  attachments: [],
+  createdBy: "agent",
+  creationSource: "mcp",
+  text,
+  ...extra,
 });
-const report = "From api open-conversations: MERGED\n\nPR #12 merged as abc123.\n\n- tests pass\n- screenshots attached";
+const report =
+  "From api open-conversations: MERGED\n\nPR #12 merged as abc123.\n\n- tests pass\n- screenshots attached";
 const kinds = (entries: { kind: string }[]) => entries.map((e) => e.kind);
 
 test("a Bot's message stays a compact Bot event", () => {
@@ -50,7 +78,10 @@ test("a launched thread's report collapses to one line that opens the full messa
 });
 
 test("without a From prefix, a local sender is named by its thread title", () => {
-  const entries = buildEntries([message("**Done.** All checks green.", { senderThreadId: "mcp:launch:abc" })], { ...ctx, threadTitle: (id: string) => id === "mcp:launch:abc" ? "Fix login" : undefined });
+  const entries = buildEntries([message("**Done.** All checks green.", { senderThreadId: "mcp:launch:abc" })], {
+    ...ctx,
+    threadTitle: (id: string) => (id === "mcp:launch:abc" ? "Fix login" : undefined),
+  });
   assert.equal(entries[0].kind, "thread-report");
   assert.equal(entries[0].title, "Fix login");
   assert.equal(entries[0].summary, "Done. All checks green.");
@@ -58,7 +89,10 @@ test("without a From prefix, a local sender is named by its thread title", () =>
 
 test("a thread on another machine reports with its machine, title and thread", () => {
   const linkedSender = { environmentId: "env-air", threadId: "mcp:launch:remote", title: "kinbot maintainer" };
-  const entries = buildEntries([message("From kinbot maintainer. **FULL SEND.** Fix the bug.\n\nDetails follow.", { linkedSender })], ctx);
+  const entries = buildEntries(
+    [message("From kinbot maintainer. **FULL SEND.** Fix the bug.\n\nDetails follow.", { linkedSender })],
+    ctx,
+  );
   assert.deepEqual(kinds(entries), ["thread-report"]);
   assert.equal(entries[0].title, "kinbot maintainer");
   assert.equal(entries[0].summary, "FULL SEND. Fix the bug.");
@@ -84,10 +118,16 @@ test("the user's own messages stay bubbles", () => {
 
 test("a known title wins over a colon later in the first line, and the summary keeps identifiers", () => {
   const linkedSender = { environmentId: "env-air", threadId: "mcp:launch:remote", title: "Sample review" };
-  const entries = buildEntries([message("From Sample review. Status: PR #12 fixes fix_auth in `web`.", { linkedSender })], ctx);
+  const entries = buildEntries(
+    [message("From Sample review. Status: PR #12 fixes fix_auth in `web`.", { linkedSender })],
+    ctx,
+  );
   assert.equal(entries[0].title, "Sample review");
   assert.equal(entries[0].summary, "Status: PR #12 fixes fix_auth in web.");
-  const titled = buildEntries([message("## Report from TrueNAS: done", { senderThreadId: "mcp:launch:abc" })], { ...ctx, threadTitle: () => "Truenas" });
+  const titled = buildEntries([message("## Report from TrueNAS: done", { senderThreadId: "mcp:launch:abc" })], {
+    ...ctx,
+    threadTitle: () => "Truenas",
+  });
   assert.equal(titled[0].title, "Truenas");
   assert.equal(titled[0].summary, "Report from TrueNAS: done");
 });

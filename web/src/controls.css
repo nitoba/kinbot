@@ -1,0 +1,582 @@
+/* The app's own form controls, written once (components/kinbot/Checkbox, Select, Slider, NumberField, DateField and
+ * Popup). They replace the browser's checkbox, radio, select, range, number, date and time controls, whose looks are
+ * the operating system's. Everything is drawn from the tokens (foundations.css, index.css), so a theme, a palette or the
+ * square-corners setting reaches them with no rule of their own.
+ *
+ * "Interface viva" (docs/design/DESIGN.md): each control moves on hover, press, focus and every change of state, 140 to
+ * 200 ms, with transform and opacity where it can. `--motion-*` are 0 s under `prefers-reduced-motion`, so a reduced-motion
+ * person gets the same states with no movement. The focus ring is the app's: 2 px, `--focus`, from the keyboard only. */
+
+:root {
+  /* The edge of a control at rest: strong enough to see on both a light and a dark surface, from the text colour. */
+  --control-line: color-mix(in srgb, var(--fg) 38%, transparent);
+}
+
+/* ---- Search and password fields: the browser's own clear and reveal buttons are hidden (the app draws its own). ---- */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration {
+  appearance: none;
+  display: none;
+}
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
+}
+
+/* ---- Checkbox and radio: a real input, invisible, over the drawn box. ---- */
+.kin-check {
+  position: relative;
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+.kin-check > input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.kin-check > input:focus-visible {
+  outline: none; /* the box draws the ring: this input is invisible, and an outline would be too */
+}
+.kin-check-box {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 1.5px solid var(--control-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--pill-fg);
+  transition:
+    background-color var(--motion-fast) var(--ease-kin),
+    border-color var(--motion-fast) var(--ease-kin),
+    scale var(--motion-fast) var(--ease-kin),
+    box-shadow var(--motion-fast) var(--ease-kin);
+}
+.kin-check-box svg {
+  stroke-dasharray: 18;
+  stroke-dashoffset: 18;
+  opacity: 0;
+  transition:
+    stroke-dashoffset var(--motion-in) var(--ease-kin),
+    opacity var(--motion-fast) ease-out;
+}
+.kin-check > input:checked + .kin-check-box {
+  border-color: var(--pill);
+  background: var(--pill);
+}
+.kin-check > input:checked + .kin-check-box svg {
+  stroke-dashoffset: 0;
+  opacity: 1;
+}
+.kin-check > input:not(:disabled):hover + .kin-check-box {
+  border-color: var(--fg-muted);
+  background: var(--bg-hover);
+}
+.kin-check > input:not(:disabled):checked:hover + .kin-check-box {
+  background: var(--pill);
+  box-shadow: 0 0 0 4px var(--bg-hover);
+}
+.kin-check > input:not(:disabled):active + .kin-check-box {
+  scale: 0.9;
+}
+.kin-check > input:focus-visible + .kin-check-box {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-check:has(> input:disabled) {
+  opacity: 0.45;
+}
+.kin-check > input:disabled {
+  cursor: not-allowed;
+}
+/* A radio is round, and its mark is a dot that grows. */
+.kin-radio .kin-check-box {
+  border-radius: 999px;
+  background: transparent;
+}
+.kin-radio .kin-check-box::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--pill-fg);
+  scale: 0;
+  transition: scale var(--motion-in) var(--ease-kin);
+}
+.kin-radio > input:checked + .kin-check-box::after {
+  scale: 1;
+}
+@media (max-width: 640px) {
+  /* A finger needs more than 18 px: the invisible input grows around the box, the box does not. */
+  .kin-check > input {
+    inset: -10px;
+    width: calc(100% + 20px);
+    height: calc(100% + 20px);
+  }
+}
+
+/* ---- Select: the trigger (its box comes from the caller) and the list. ---- */
+.kin-select {
+  cursor: pointer;
+}
+.kin-select:disabled {
+  cursor: not-allowed;
+}
+.kin-select:not(:disabled):hover {
+  background-color: var(--bg-hover);
+}
+.kin-select:not(:disabled):active {
+  scale: 0.99;
+}
+.kin-select[aria-expanded="true"],
+.kin-select:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+}
+.kin-select[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.kin-select-chevron {
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.kin-select-chevron[data-open] {
+  transform: rotate(180deg);
+}
+.kin-popup {
+  /* On a short screen the calendar or the time lists scroll inside the room the placement left. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+  color: var(--fg);
+}
+.kin-select-pop {
+  padding: 4px;
+}
+.kin-select-list {
+  /* The popup's room less its padding and border, so the list scrolls and the popup never does. */
+  max-height: calc(var(--kin-popup-room, 320px) - 10px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.kin-select-option {
+  display: flex;
+  min-height: 34px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-kin);
+}
+.kin-select-option[data-active] {
+  background: var(--bg-hover);
+}
+.kin-select-option:active {
+  background: var(--bg-press);
+}
+.kin-select-option[aria-selected="true"] {
+  font-weight: 500;
+}
+.kin-select-option[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.kin-select-check {
+  animation: kin-select-check var(--motion-in) var(--ease-kin);
+}
+@keyframes kin-select-check {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+@media (max-width: 640px) {
+  .kin-select-option {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}
+
+/* ---- Slider: the real range input, drawn from the tokens. `--kin-fill` is how much of the track is filled. ---- */
+.kin-range {
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+  --kin-track: 4px;
+  --kin-thumb: 16px;
+}
+.kin-range:disabled {
+  cursor: not-allowed;
+}
+.kin-range::-webkit-slider-runnable-track {
+  height: var(--kin-track);
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--pill) var(--kin-fill), var(--bg-active) var(--kin-fill));
+}
+.kin-range::-moz-range-track {
+  height: var(--kin-track);
+  border-radius: 999px;
+  background: var(--bg-active);
+}
+.kin-range::-moz-range-progress {
+  height: var(--kin-track);
+  border-radius: 999px;
+  background: var(--pill);
+}
+.kin-range::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--kin-thumb);
+  height: var(--kin-thumb);
+  margin-top: calc((var(--kin-track) - var(--kin-thumb)) / 2);
+  border: 2px solid var(--pill);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition:
+    scale var(--motion-fast) var(--ease-kin),
+    box-shadow var(--motion-fast) var(--ease-kin);
+}
+.kin-range::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--kin-thumb);
+  height: var(--kin-thumb);
+  border: 2px solid var(--pill);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  transition:
+    scale var(--motion-fast) var(--ease-kin),
+    box-shadow var(--motion-fast) var(--ease-kin);
+}
+.kin-range:not(:disabled):hover::-webkit-slider-thumb {
+  scale: 1.12;
+  box-shadow: 0 0 0 5px var(--bg-hover);
+}
+.kin-range:not(:disabled):hover::-moz-range-thumb {
+  scale: 1.12;
+  box-shadow: 0 0 0 5px var(--bg-hover);
+}
+.kin-range:not(:disabled):active::-webkit-slider-thumb {
+  scale: 0.94;
+  box-shadow: 0 0 0 7px var(--bg-active);
+}
+.kin-range:not(:disabled):active::-moz-range-thumb {
+  scale: 0.94;
+  box-shadow: 0 0 0 7px var(--bg-active);
+}
+.kin-range:focus-visible {
+  outline: none;
+}
+.kin-range:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-range:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-range:disabled {
+  opacity: 0.45;
+}
+
+/* ---- Number field: the browser's spin arrows are gone, two buttons of ours step it. ---- */
+.kin-number {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+}
+.kin-number-input {
+  appearance: textfield;
+  -moz-appearance: textfield;
+  width: 100%;
+  padding-right: 60px;
+}
+.kin-number-input::-webkit-inner-spin-button,
+.kin-number-input::-webkit-outer-spin-button {
+  appearance: none;
+  margin: 0;
+}
+.kin-number-step {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  translate: 0 -50%;
+}
+.kin-number-step:first-of-type {
+  right: 31px;
+}
+.kin-number-step:last-of-type {
+  right: 4px;
+}
+.kin-number-step:not(:disabled):hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-number-step:not(:disabled):active {
+  background: var(--bg-press);
+  scale: 0.9;
+}
+
+/* ---- Time field: the typed field and the clock that opens the hours and minutes. ---- */
+.kin-time-button {
+  position: absolute;
+  top: 50%;
+  left: 6px;
+  z-index: 1;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  translate: 0 -50%;
+}
+.kin-time-button:not(:disabled):hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-time-button:not(:disabled):active {
+  scale: 0.9;
+}
+.kin-time-pop {
+  padding: 6px;
+}
+.kin-time-columns {
+  display: flex;
+  gap: 6px;
+}
+.kin-time-column {
+  display: flex;
+  width: 64px;
+  max-height: 208px;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.kin-time-option {
+  display: grid;
+  min-height: 32px;
+  place-items: center;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+}
+.kin-time-option:hover {
+  background: var(--bg-hover);
+}
+.kin-time-option[aria-selected="true"] {
+  background: var(--pill);
+  color: var(--pill-fg);
+}
+.kin-time-done {
+  width: 100%;
+  margin-top: 6px;
+}
+
+/* ---- Calendar: a month of days; the day under the cursor is the one in the tab order. ---- */
+.kin-calendar-pop {
+  padding: 10px;
+}
+.kin-calendar {
+  /* The popup is at least as wide as its field; the calendar fills it, the days spread over the width. */
+  width: 100%;
+  min-width: 252px;
+}
+.kin-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+.kin-calendar-title {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.kin-calendar-nav {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-muted);
+}
+.kin-calendar-nav:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-calendar-nav:active {
+  background: var(--bg-press);
+  scale: 0.92;
+}
+.kin-calendar-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+}
+.kin-calendar-weekday {
+  display: grid;
+  height: 28px;
+  place-items: center;
+  color: var(--fg-faint);
+  font-size: 11.5px;
+}
+.kin-calendar-week > [role="gridcell"] {
+  display: grid;
+  place-items: center;
+}
+.kin-calendar-day {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.kin-calendar-day[data-outside] {
+  color: var(--fg-faint);
+}
+.kin-calendar-day[data-today] {
+  box-shadow: inset 0 0 0 1.5px var(--control-line);
+}
+.kin-calendar-day:hover {
+  background: var(--bg-hover);
+}
+.kin-calendar-day:active {
+  background: var(--bg-press);
+  scale: 0.92;
+}
+.kin-calendar-day[data-selected] {
+  background: var(--pill);
+  color: var(--pill-fg);
+  animation: kin-select-check var(--motion-in) var(--ease-kin);
+}
+.kin-calendar-foot {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.kin-calendar-link {
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-calendar-link:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.kin-calendar-link:active {
+  background: var(--bg-press);
+  scale: 0.97;
+}
+@media (max-width: 640px) {
+  .kin-calendar {
+    min-width: 294px;
+  }
+  .kin-calendar-day {
+    width: 40px;
+    height: 40px;
+    font-size: 15px;
+  }
+  .kin-time-option {
+    min-height: 40px;
+  }
+  .kin-calendar-nav {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+/* ---- Disclosure: <details> with a chevron of ours in place of the browser's triangle. ---- */
+details.kin-disclosure > summary {
+  display: flex;
+  min-height: 28px;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+}
+details.kin-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+details.kin-disclosure > summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-right: 1.5px solid var(--fg-faint);
+  border-bottom: 1.5px solid var(--fg-faint);
+  rotate: -45deg;
+  transition: rotate var(--motion-fast) var(--ease-kin);
+}
+details.kin-disclosure[open] > summary::before {
+  rotate: 45deg;
+}
+details.kin-disclosure > summary:hover {
+  color: var(--fg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  details.kin-disclosure[open] > :not(summary) {
+    animation: kin-fade-in var(--motion-in) ease-out;
+  }
+}
+
+/* A task list in a bot's message ("- [x] done") renders read-only checkboxes: drawn like the app's Checkbox, not the
+   browser's. */
+.md input[type="checkbox"] {
+  display: inline-grid;
+  width: 15px;
+  height: 15px;
+  margin: 0 6px 0 0;
+  border: 1.5px solid var(--control-line);
+  border-radius: 4px;
+  appearance: none;
+  background: transparent;
+  place-content: center;
+  vertical-align: -2px;
+}
+.md input[type="checkbox"]:checked {
+  border-color: var(--pill);
+  background: var(--pill);
+}
+.md input[type="checkbox"]:checked::after {
+  width: 8px;
+  height: 4px;
+  border: 2px solid var(--pill-fg);
+  border-top: 0;
+  border-right: 0;
+  content: "";
+  transform: translate(0, -1px) rotate(-45deg);
+}
+/* The box is the item's marker: no bullet beside it. */
+.md li:has(> input[type="checkbox"]) {
+  list-style: none;
+}

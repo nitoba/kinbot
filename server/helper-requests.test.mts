@@ -7,11 +7,24 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createHelperRequests, summarize } from "./helper-requests.mts";
 
-function world(t: TestContext, over: { create?: (input: any, origin: any) => Promise<{ slug: string; name: string }>; notify?: (slug: string, text: string) => Promise<void>; creator?: boolean } = {}) {
+function world(
+  t: TestContext,
+  over: {
+    create?: (input: any, origin: any) => Promise<{ slug: string; name: string }>;
+    notify?: (slug: string, text: string) => Promise<void>;
+    creator?: boolean;
+  } = {},
+) {
   const dir = mkdtempSync(path.join(tmpdir(), "helper-requests-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "helper-requests.json");
-  const log = { made: [] as { input: any; origin: any }[], told: [] as { slug: string; text: string }[], audit: [] as any[], changes: 0, lines: [] as string[] };
+  const log = {
+    made: [] as { input: any; origin: any }[],
+    told: [] as { slug: string; text: string }[],
+    audit: [] as any[],
+    changes: 0,
+    lines: [] as string[],
+  };
   let ids = 0;
   const requests = createHelperRequests({
     file,
@@ -54,7 +67,10 @@ test("a request waits in a file the gateway writes, with who asked and what", as
   assert.equal(await requests.used("alpha", () => 2), 3, "made ones and waiting ones add up");
   assert.equal(JSON.parse(readFileSync(file, "utf8")).requests.length, 1, "kept on disk, so a restart doesn't lose it");
   assert.equal(log.made.length, 0, "nothing is made until the owner answers");
-  assert.deepEqual(log.audit.map((row) => [row.action, row.status]), [["bot_create_asked", "ok"]]);
+  assert.deepEqual(
+    log.audit.map((row) => [row.action, row.status]),
+    [["bot_create_asked", "ok"]],
+  );
   assert.equal(log.changes, 1);
 });
 
@@ -65,8 +81,19 @@ test("Approve: the bot is made the owner's way, the request is gone, and the bot
   assert.deepEqual(made, { slug: "helper-1", name: "Invoices" });
   assert.deepEqual(log.made, [{ input, origin: { createdBy: "Alpha (bot alpha)", brief: "Start with March" } }]);
   assert.deepEqual(await requests.pending(), []);
-  assert.deepEqual(log.told, [{ slug: "alpha", text: 'Kinbot: your owner approved the helper bot "Invoices". It is ready as bot helper-1 and has your brief.' }]);
-  assert.deepEqual(log.audit.at(-1), { botSlug: "alpha", action: "bot_create", target: "helper-1", status: "ok", details: { id, approved: true, name: "Invoices" } });
+  assert.deepEqual(log.told, [
+    {
+      slug: "alpha",
+      text: 'Kinbot: your owner approved the helper bot "Invoices". It is ready as bot helper-1 and has your brief.',
+    },
+  ]);
+  assert.deepEqual(log.audit.at(-1), {
+    botSlug: "alpha",
+    action: "bot_create",
+    target: "helper-1",
+    status: "ok",
+    details: { id, approved: true, name: "Invoices" },
+  });
   assert.equal(log.changes, 2);
 });
 
@@ -78,14 +105,23 @@ test("Decline: nothing is made, the request is gone, and the bot is told", async
   assert.deepEqual(await requests.pending(), []);
   assert.equal(log.told.length, 1);
   assert.match(log.told[0]!.text, /your owner declined the helper bot "Invoices"/);
-  assert.deepEqual(log.audit.at(-1), { botSlug: "alpha", action: "bot_create_declined", target: "Invoices", status: "denied", details: { id } });
+  assert.deepEqual(log.audit.at(-1), {
+    botSlug: "alpha",
+    action: "bot_create_declined",
+    target: "Invoices",
+    status: "denied",
+    details: { id },
+  });
 });
 
 test("an answered request can't be answered again, even by two answers at once", async (t) => {
   const { requests, log } = world(t);
   const { id } = await requests.ask(alpha, input);
   const answers = await Promise.allSettled([requests.approve(id), requests.approve(id), requests.decline(id)]);
-  assert.deepEqual(answers.map((answer) => answer.status), ["fulfilled", "rejected", "rejected"]);
+  assert.deepEqual(
+    answers.map((answer) => answer.status),
+    ["fulfilled", "rejected", "rejected"],
+  );
   assert.match((answers[1] as PromiseRejectedResult).reason.message, /already answered/);
   assert.equal((answers[1] as PromiseRejectedResult).reason.status, 404);
   assert.equal(log.made.length, 1, "one bot, not two");
@@ -114,7 +150,11 @@ test("a bot that can't be made is cleared, the bot is told why, and the owner se
 });
 
 test("a bot that can't be told doesn't undo the answer", async (t) => {
-  const { requests, log } = world(t, { notify: async () => { throw new Error("T3 is not answering"); } });
+  const { requests, log } = world(t, {
+    notify: async () => {
+      throw new Error("T3 is not answering");
+    },
+  });
   const { id } = await requests.ask(alpha, input);
   const made = await requests.approve(id);
   assert.equal(made.slug, "helper-1");

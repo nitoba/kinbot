@@ -7,7 +7,10 @@ import type { BotRef } from "./vault-mcp.mts";
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 type ToolArgs = Record<string, unknown>;
 
-const threadIdProp = { type: "string", description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json)." };
+const threadIdProp = {
+  type: "string",
+  description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json).",
+};
 const routineIdProp = { type: "string", description: "The routine's id from T3's list_scheduled_tasks." };
 
 /** The progress tools, listed beside the Vault and Projects tools on the same server. */
@@ -17,7 +20,11 @@ export const ROUTINE_PROGRESS_TOOLS = [
     title: "Read a routine's progress note",
     description:
       "Read the one progress note a routine keeps between runs: where its work stands and what is left. Read it at the start of a routine run before doing the work again. Returns null until a run saves one.",
-    inputSchema: { type: "object", properties: { routineId: routineIdProp, threadId: threadIdProp }, required: ["routineId", "threadId"] },
+    inputSchema: {
+      type: "object",
+      properties: { routineId: routineIdProp, threadId: threadIdProp },
+      required: ["routineId", "threadId"],
+    },
     annotations: { readOnlyHint: true },
   },
   {
@@ -28,7 +35,10 @@ export const ROUTINE_PROGRESS_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        content: { type: "string", description: `The whole note, Markdown, at most ${ROUTINE_PROGRESS_MAX_BYTES} bytes; an empty string clears it.` },
+        content: {
+          type: "string",
+          description: `The whole note, Markdown, at most ${ROUTINE_PROGRESS_MAX_BYTES} bytes; an empty string clears it.`,
+        },
         routineId: routineIdProp,
         threadId: threadIdProp,
       },
@@ -55,7 +65,11 @@ export function createRoutineProgressTools({ log = (_line: string) => {} }: { lo
         case "routine_progress_read":
           return toolJson(await readRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId }));
         case "routine_progress_save": {
-          const saved = await saveRoutineProgress({ botDir: bot.workspaceRoot, routineId: args.routineId, content: args.content });
+          const saved = await saveRoutineProgress({
+            botDir: bot.workspaceRoot,
+            routineId: args.routineId,
+            content: args.content,
+          });
           log(`routine: ${bot.slug} saved a progress note (${saved.bytes} bytes)`);
           return toolJson(saved);
         }

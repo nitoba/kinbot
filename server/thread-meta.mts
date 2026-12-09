@@ -2,14 +2,15 @@
 // projection always nulls, plus reactions and the voice call log.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { roomMessageWords } from "./fork-room-preamble.mts"; // fork
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
+import { roomMessageWords } from "./room-preamble.mts";
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
-import { didWork, fromPerson } from "../shared/fork-turn.mts"; // fork: what the latest turn was and did (#57)
+import { didWork, fromPerson } from "../shared/turn.mts"; // What the latest turn was and did (#57)
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
-const EMOJI = /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}])[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Component}‍️]{1,16}$/u;
+const EMOJI =
+  /^(?=.*[\p{Extended_Pictographic}\p{Regional_Indicator}])[\p{Extended_Pictographic}\p{Regional_Indicator}\p{Emoji_Component}‍️]{1,16}$/u;
 const MAX_STAMPS = 200;
 
 /** One turn item of T3's thread projection, as far as the preview reads it. */
@@ -25,7 +26,7 @@ export type TurnItem = {
   attachments?: unknown[] | null;
   questions?: unknown;
   input?: unknown;
-  /** fork: what the turn item says about who wrote a message and which run it belongs to. */
+  /** What the turn item says about who wrote a message and which run it belongs to. */
   runId?: string | null;
   messageId?: string | null;
   createdBy?: string | null;
@@ -40,7 +41,14 @@ export type ThreadProjection = {
   /** The message rows carry the routine that sent them; newer projections only. */
   messages?: ProjectionMessage[] | null;
   runs?: ProjectionRun[] | null;
-  subagents?: { status?: unknown; completedAt?: string | null; updatedAt?: string; remoteChild?: { stoppedThere?: boolean } | null }[] | null;
+  subagents?:
+    | {
+        status?: unknown;
+        completedAt?: string | null;
+        updatedAt?: string;
+        remoteChild?: { stoppedThere?: boolean } | null;
+      }[]
+    | null;
 };
 type ProjectionRow = (Partial<TurnItem> & { item?: TurnItem | null }) | null | undefined;
 type ProjectionMessage = { id?: unknown; runId?: unknown; scheduledTaskId?: unknown };
@@ -57,28 +65,35 @@ export type Preview = {
   remoteWork?: { kind: "active" } | { kind: "done"; at: string };
   /** The full assistant reply was a quiet "(pass)"; `text` is shortened and flattened, so it can't tell. */
   pass?: true;
-  /** fork (#57): about the newest run, for "finished without replying": whose message it answered and whether the bot did anything. */
+  /** (#57) About the newest run, for "finished without replying": whose message it answered and whether the bot did anything. */
   turn?: { fromPerson: boolean; worked: boolean };
 };
 export type NameFor = (threadId: string) => string | null | undefined;
 type VoiceCall = { at: string; seconds: number };
 type ThreadState = { reactions: Record<string, string[]>; voiceCalls: VoiceCall[] };
 
-const toolName = (item: TurnItem) => String(item.toolName ?? "").split(/__|\./).at(-1);
+const toolName = (item: TurnItem) =>
+  String(item.toolName ?? "")
+    .split(/__|\./)
+    .at(-1);
 // Tool inputs and questions are T3's JSON, read loosely.
 function parsed(value: unknown): any {
   if (typeof value !== "string") return value ?? {};
-  try { return JSON.parse(value); } catch { return {}; }
+  try {
+    return JSON.parse(value);
+  } catch {
+    return {};
+  }
 }
 
-/** fork (#65): the first message of "Start fresh with a link back", the block and nothing after it (web: continuation.ts). */
+/** (#65) The first message of "Start fresh with a link back", the block and nothing after it (web: continuation.ts). */
 const CONTINUED = /^<continued-from thread="[\w:%.-]{1,300}" title="([^"\n]*)">\n[\s\S]*?\n<\/continued-from>\s*/;
 
 /** One line of Markdown as it reads, without its syntax or T3's hidden context. */
 export function previewText(value: unknown): string {
   return String(value ?? "")
     .replace(/^Ultrathink:\s*/i, "")
-    .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // fork: @conversation chips
+    .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // @conversation chips
     .replace(/^<reply-context(?:\s[^>]*)?>[\s\S]*?<\/reply-context>\s*/, "")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\s*<t3-thread:[^>]*>/g, "")
@@ -94,50 +109,110 @@ export function previewText(value: unknown): string {
 
 function routineForRun(projection: ThreadProjection | null | undefined, run: ProjectionRun | undefined) {
   if (typeof run?.id !== "string" || !run.id) return null;
-  const message = (projection?.messages ?? []).find((item) => item &&
-    (item.runId === run.id || (typeof run.userMessageId === "string" && item.id === run.userMessageId)) &&
-    typeof item.scheduledTaskId === "string" && item.scheduledTaskId,
+  const message = (projection?.messages ?? []).find(
+    (item) =>
+      item &&
+      (item.runId === run.id || (typeof run.userMessageId === "string" && item.id === run.userMessageId)) &&
+      typeof item.scheduledTaskId === "string" &&
+      item.scheduledTaskId,
   );
   return typeof message?.scheduledTaskId === "string" ? { taskId: message.scheduledTaskId, runId: run.id } : null;
 }
 
 /**
  * The newest thing a person would recognize in this conversation, or null when it has none. `room`: a room member's
- * thread, whose user messages are the room's framed prompts (fork).
+ * thread, whose user messages are the room's framed prompts.
  */
-export function latestPreview(projection: ThreadProjection | null | undefined, nameFor: NameFor = () => null, room = false): Preview | null {
+export function latestPreview(
+  projection: ThreadProjection | null | undefined,
+  nameFor: NameFor = () => null,
+  room = false,
+): Preview | null {
   const rows = projection?.visibleTurnItems ?? projection?.turnItems ?? [];
-  const items = (rows.map((row) => row?.item ?? row).filter(Boolean) as TurnItem[]).sort((a, b) => b.ordinal - a.ordinal);
-  const runs = (projection?.runs ?? []).filter((run) => typeof run?.id === "string" && run.id)
+  const items = (rows.map((row) => row?.item ?? row).filter(Boolean) as TurnItem[]).sort(
+    (a, b) => b.ordinal - a.ordinal,
+  );
+  const runs = (projection?.runs ?? [])
+    .filter((run) => typeof run?.id === "string" && run.id)
     .sort((a, b) => String(a.requestedAt ?? "").localeCompare(String(b.requestedAt ?? "")));
   const routine = routineForRun(projection, runs.at(-1));
   const routineOrigin = routineForRun(projection, runs[0]);
-  const remoteAgents = routineOrigin ? projection?.subagents?.filter((agent) => agent?.remoteChild) ?? [] : [];
-  const active = remoteAgents.some((agent) => !agent.remoteChild?.stoppedThere &&
-    typeof agent.status === "string" && ["pending", "preparing", "queued", "starting", "running", "waiting"].includes(agent.status));
-  const latestFinish = remoteAgents.flatMap((agent) => {
-    if (typeof agent.status !== "string" || !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(agent.status)) return [];
-    const at = agent.completedAt ?? agent.updatedAt;
-    return at && Number.isFinite(Date.parse(at)) ? [at] : [];
-  }).sort().at(-1);
-  const remoteWork: Preview["remoteWork"] = active ? { kind: "active" } : latestFinish ? { kind: "done", at: latestFinish } : undefined;
-  // fork: the newest run, as the person sees it. A room's prompts are framed by the room, never typed by the person.
+  const remoteAgents = routineOrigin ? (projection?.subagents?.filter((agent) => agent?.remoteChild) ?? []) : [];
+  const active = remoteAgents.some(
+    (agent) =>
+      !agent.remoteChild?.stoppedThere &&
+      typeof agent.status === "string" &&
+      ["pending", "preparing", "queued", "starting", "running", "waiting"].includes(agent.status),
+  );
+  const latestFinish = remoteAgents
+    .flatMap((agent) => {
+      if (
+        typeof agent.status !== "string" ||
+        !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(agent.status)
+      )
+        return [];
+      const at = agent.completedAt ?? agent.updatedAt;
+      return at && Number.isFinite(Date.parse(at)) ? [at] : [];
+    })
+    .sort()
+    .at(-1);
+  const remoteWork: Preview["remoteWork"] = active
+    ? { kind: "active" }
+    : latestFinish
+      ? { kind: "done", at: latestFinish }
+      : undefined;
+  // The newest run, as the person sees it. A room's prompts are framed by the room, never typed by the person.
   const latestRun = runs.at(-1);
-  const everything = ((projection?.turnItems ?? projection?.visibleTurnItems ?? []).map((row) => row?.item ?? row).filter(Boolean) as TurnItem[]).sort((a, b) => b.ordinal - a.ordinal);
-  const started = latestRun ? everything.find((item) => item.type === "user_message" && (item.runId === latestRun.id || (typeof latestRun.userMessageId === "string" && item.messageId === latestRun.userMessageId))) : undefined;
-  const turn = latestRun && typeof latestRun.id === "string" ? { fromPerson: !room && !!started && fromPerson(started) && !routine, worked: didWork(everything, latestRun.id) } : undefined;
+  const everything = (
+    (projection?.turnItems ?? projection?.visibleTurnItems ?? [])
+      .map((row) => row?.item ?? row)
+      .filter(Boolean) as TurnItem[]
+  ).sort((a, b) => b.ordinal - a.ordinal);
+  const started = latestRun
+    ? everything.find(
+        (item) =>
+          item.type === "user_message" &&
+          (item.runId === latestRun.id ||
+            (typeof latestRun.userMessageId === "string" && item.messageId === latestRun.userMessageId)),
+      )
+    : undefined;
+  const turn =
+    latestRun && typeof latestRun.id === "string"
+      ? { fromPerson: !room && !!started && fromPerson(started) && !routine, worked: didWork(everything, latestRun.id) }
+      : undefined;
   const withRoutine = (preview: Preview): Preview => ({
-    ...preview, ...(routine ? { routine } : {}), ...(routineOrigin ? { routineOrigin } : {}), ...(remoteWork ? { remoteWork } : {}), ...(turn ? { turn } : {}),
+    ...preview,
+    ...(routine ? { routine } : {}),
+    ...(routineOrigin ? { routineOrigin } : {}),
+    ...(remoteWork ? { remoteWork } : {}),
+    ...(turn ? { turn } : {}),
   });
   for (const item of items) {
     const at = item.completedAt ?? item.startedAt ?? item.updatedAt ?? null;
-    if (item.type === "user_message" && String(item.text ?? "").trim().toLowerCase() === "/compact" && !item.attachments?.length) continue; // fork (#65): a summary request is no message to preview
-    const continued = item.type === "user_message" && fromPerson(item) ? CONTINUED.exec(String(item.text ?? "")) : null; // fork (#65): only the person's own block, alone
-    if (continued && continued[0].length === String(item.text).length) return withRoutine({ kind: "text", role: "user", text: `Continued from ${continued[1]}`.slice(0, 200), at });
+    if (
+      item.type === "user_message" &&
+      String(item.text ?? "")
+        .trim()
+        .toLowerCase() === "/compact" &&
+      !item.attachments?.length
+    )
+      continue; // (#65) a summary request is no message to preview
+    const continued = item.type === "user_message" && fromPerson(item) ? CONTINUED.exec(String(item.text ?? "")) : null; // (#65) Only the person's own block, alone
+    if (continued && continued[0].length === String(item.text).length)
+      return withRoutine({ kind: "text", role: "user", text: `Continued from ${continued[1]}`.slice(0, 200), at });
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
-      const text = previewText(room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text); // fork
-      if (text) return withRoutine({ kind: "text", role, text, at, ...(role === "assistant" && typeof item.text === "string" && isSilentRoutinePass(item.text) ? { pass: true as const } : {}) });
+      const text = previewText(room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text);
+      if (text)
+        return withRoutine({
+          kind: "text",
+          role,
+          text,
+          at,
+          ...(role === "assistant" && typeof item.text === "string" && isSilentRoutinePass(item.text)
+            ? { pass: true as const }
+            : {}),
+        });
       if (item.attachments?.length) return withRoutine({ kind: "attachment", role, text: "Attachment", at });
     } else if (item.type === "user_input_request") {
       const text = previewText(parsed(item.questions)?.[0]?.question);
@@ -145,19 +220,31 @@ export function latestPreview(projection: ThreadProjection | null | undefined, n
     } else if (item.type === "dynamic_tool" && item.status === "completed" && toolName(item) === "t3_thread_send") {
       const input = parsed(item.input);
       const text = previewText(input.message);
-      if (text) return withRoutine({ kind: "sent", role: "assistant", text: `Messaged ${nameFor(input.threadId) ?? "a Bot"}: ${text}`, at });
+      if (text)
+        return withRoutine({
+          kind: "sent",
+          role: "assistant",
+          text: `Messaged ${nameFor(input.threadId) ?? "a Bot"}: ${text}`,
+          at,
+        });
     }
   }
   return null;
 }
 
 /** Previews are recomputed only for threads whose `updatedAt` stamp moved. */
-export function createThreadPreviews({ projection, nameFor, roomThreads = async () => new Set(), concurrency = 4, mask = (value) => value }: {
-  /** fork (#67): what a preview may say: a secret a bot printed comes out as a mark (`createMasker().maskValue`). The cache keeps the text as read, so a secret saved later is masked at once. */
+export function createThreadPreviews({
+  projection,
+  nameFor,
+  roomThreads = async () => new Set(),
+  concurrency = 4,
+  mask = (value) => value,
+}: {
+  /** (#67) What a preview may say: a secret a bot printed comes out as a mark (`createMasker().maskValue`). The cache keeps the text as read, so a secret saved later is masked at once. */
   mask?: <T>(value: T) => T;
   projection: (threadId: string) => Promise<ThreadProjection | null | undefined>;
   nameFor: () => Promise<NameFor>;
-  /** fork: the room member threads (fork-room-preamble.mts `roomThreadIds`). */
+  /** The room member threads (room-preamble.mts `roomThreadIds`). */
   roomThreads?: () => Promise<ReadonlySet<string>>;
   concurrency?: number;
 }): (stamps: unknown) => Promise<Record<string, Preview>> {
@@ -167,24 +254,35 @@ export function createThreadPreviews({ projection, nameFor, roomThreads = async 
     cache.set(threadId, { stamp, preview });
   };
   return async (stamps: unknown) => {
-    if (!stamps || typeof stamps !== "object" || Array.isArray(stamps)) throw Object.assign(new Error("stamps must be an object"), { status: 400 });
+    if (!stamps || typeof stamps !== "object" || Array.isArray(stamps))
+      throw Object.assign(new Error("stamps must be an object"), { status: 400 });
     const entries = Object.entries(stamps);
-    if (entries.length > MAX_STAMPS || entries.some(([id, stamp]) => !THREAD_ID.test(id) || typeof stamp !== "string")) throw Object.assign(new Error("invalid stamps"), { status: 400 });
+    if (entries.length > MAX_STAMPS || entries.some(([id, stamp]) => !THREAD_ID.test(id) || typeof stamp !== "string"))
+      throw Object.assign(new Error("invalid stamps"), { status: 400 });
     const stale = entries.filter(([id, stamp]) => cache.get(id)?.stamp !== stamp);
     let next = 0;
-    await Promise.all(Array.from({ length: Math.min(concurrency, stale.length) }, async () => {
-      while (next < stale.length) {
-        const [id, stamp] = stale[next++];
-        // A failed thread keeps its earlier preview and is retried with the next request.
-        await load(id, stamp).catch(() => {});
-      }
-    }));
-    return mask(Object.fromEntries(entries.flatMap(([id, stamp]) => cache.get(id)?.stamp === stamp && cache.get(id)?.preview ? [[id, cache.get(id)!.preview!]] : [])));
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, stale.length) }, async () => {
+        while (next < stale.length) {
+          const [id, stamp] = stale[next++];
+          // A failed thread keeps its earlier preview and is retried with the next request.
+          await load(id, stamp).catch(() => {});
+        }
+      }),
+    );
+    return mask(
+      Object.fromEntries(
+        entries.flatMap(([id, stamp]) =>
+          cache.get(id)?.stamp === stamp && cache.get(id)?.preview ? [[id, cache.get(id)!.preview!]] : [],
+        ),
+      ),
+    );
   };
 }
 
 function checked(value: unknown, pattern: RegExp, label: string): string {
-  if (typeof value !== "string" || !pattern.test(value)) throw Object.assign(new Error(`invalid ${label}`), { status: 400 });
+  if (typeof value !== "string" || !pattern.test(value))
+    throw Object.assign(new Error(`invalid ${label}`), { status: 400 });
   return value;
 }
 
@@ -193,20 +291,31 @@ export function createThreadMeta({ file, now = () => new Date().toISOString() }:
   let writes = Promise.resolve();
   const read = async () => {
     if (state) return state;
-    try { state = JSON.parse(await fs.readFile(file, "utf8")); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; state = {}; }
+    try {
+      state = JSON.parse(await fs.readFile(file, "utf8"));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      state = {};
+    }
     return state;
   };
   const save = () => {
     const text = JSON.stringify(state, null, 2) + "\n";
-    writes = writes.catch(() => {}).then(async () => {
-      await fs.mkdir(path.dirname(file), { recursive: true });
-      await replaceFile(file, text); // fork
-    });
+    writes = writes
+      .catch(() => {})
+      .then(async () => {
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await replaceFile(file, text);
+      });
     return writes;
   };
   // Only called after read(), so `state` is loaded.
-  const view = (threadId: string) => ({ reactions: state![threadId]?.reactions ?? {}, voiceCalls: (state![threadId]?.voiceCalls ?? []).filter((call) => Number.isFinite(call.seconds) && call.seconds >= 10) });
+  const view = (threadId: string) => ({
+    reactions: state![threadId]?.reactions ?? {},
+    voiceCalls: (state![threadId]?.voiceCalls ?? []).filter(
+      (call) => Number.isFinite(call.seconds) && call.seconds >= 10,
+    ),
+  });
   const thread = (threadId: string) => (state![threadId] ??= { reactions: {}, voiceCalls: [] });
   return {
     async get(threadId: string) {
@@ -214,18 +323,22 @@ export function createThreadMeta({ file, now = () => new Date().toISOString() }:
       return view(checked(threadId, THREAD_ID, "thread"));
     },
     async toggleReaction({ threadId, itemId, emoji }: { threadId: string; itemId: string; emoji: string }) {
-      checked(threadId, THREAD_ID, "thread"); checked(itemId, ITEM_ID, "message"); checked(emoji, EMOJI, "reaction");
+      checked(threadId, THREAD_ID, "thread");
+      checked(itemId, ITEM_ID, "message");
+      checked(emoji, EMOJI, "reaction");
       await read();
       const { reactions } = thread(threadId);
       const current = reactions[itemId] ?? [];
       const next = current.includes(emoji) ? current.filter((value) => value !== emoji) : [...current, emoji];
-      if (next.length) reactions[itemId] = next; else delete reactions[itemId];
+      if (next.length) reactions[itemId] = next;
+      else delete reactions[itemId];
       await save();
       return view(threadId);
     },
     async addVoiceCall({ threadId, seconds }: { threadId: string; seconds: number }) {
       checked(threadId, THREAD_ID, "thread");
-      if (!Number.isFinite(seconds) || seconds < 0 || seconds > 86_400) throw Object.assign(new Error("invalid duration"), { status: 400 });
+      if (!Number.isFinite(seconds) || seconds < 0 || seconds > 86_400)
+        throw Object.assign(new Error("invalid duration"), { status: 400 });
       await read();
       thread(threadId).voiceCalls.push({ at: now(), seconds: Math.round(seconds) });
       await save();

@@ -3,7 +3,12 @@
 // as a `sensitive` value (T3 moves it to its secret store), and every answer shows it only as `{ stored }`.
 // See docs/mcp.md for the T3 contract this follows.
 
-import { McpVerifyError, verifyMcpServer as probeMcpServer, type VerifyServer, type VerifyValue } from "./mcp-verify.mts";
+import {
+  McpVerifyError,
+  verifyMcpServer as probeMcpServer,
+  type VerifyServer,
+  type VerifyValue,
+} from "./mcp-verify.mts";
 
 /** A value as the app sees it: plain text, or a secret it can only know is there. */
 export type McpValue = string | { stored: boolean };
@@ -12,20 +17,33 @@ export type McpValueInput = string | { secret: string } | { stored: true };
 
 export type McpServerView = {
   enabled: boolean;
-  command?: string; args?: string[]; env?: Record<string, McpValue>;
-  url?: string; headers?: Record<string, McpValue>; oauth?: { clientId: string; clientSecret?: McpValue };
+  command?: string;
+  args?: string[];
+  env?: Record<string, McpValue>;
+  url?: string;
+  headers?: Record<string, McpValue>;
+  oauth?: { clientId: string; clientSecret?: McpValue };
 };
 export type McpServerInput = {
   enabled?: boolean;
-  command?: string; args?: string[]; env?: Record<string, McpValueInput>;
-  url?: string; headers?: Record<string, McpValueInput>; oauth?: { clientId: string; clientSecret?: McpValueInput };
+  command?: string;
+  args?: string[];
+  env?: Record<string, McpValueInput>;
+  url?: string;
+  headers?: Record<string, McpValueInput>;
+  oauth?: { clientId: string; clientSecret?: McpValueInput };
 };
 
 // T3's settings shapes (packages/contracts/src/agentTools.ts).
 type T3Variable = { name: string; value: string; sensitive?: boolean; valueRedacted?: boolean };
 type T3Transport =
   | { type: "stdio"; command: string; args?: string[]; env?: T3Variable[] }
-  | { type: "http"; url: string; headers?: T3Variable[]; oauth?: { clientId: string; clientSecret?: Omit<T3Variable, "name"> } };
+  | {
+      type: "http";
+      url: string;
+      headers?: T3Variable[];
+      oauth?: { clientId: string; clientSecret?: Omit<T3Variable, "name"> };
+    };
 type T3Entry = { enabled?: boolean; transport?: T3Transport };
 type T3Servers = Record<string, T3Entry>;
 
@@ -37,26 +55,47 @@ export function validServerName(name: string) {
 }
 function checkName(name: string) {
   if (name === "t3-code" || name === "t3-code-direct") throw failure(`"${name}" is reserved for T3 Code.`);
-  if (!validServerName(name)) throw failure("Use lowercase letters, digits, - and _, starting with a letter (up to 48).");
+  if (!validServerName(name))
+    throw failure("Use lowercase letters, digits, - and _, starting with a letter (up to 48).");
 }
-const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
 const isSecret = (variable: Omit<T3Variable, "name">) => variable.sensitive === true || variable.valueRedacted === true;
 const viewValue = (variable: Omit<T3Variable, "name">): McpValue =>
   isSecret(variable) ? { stored: variable.valueRedacted === true || variable.value !== "" } : variable.value;
-const viewValues = (variables: T3Variable[] = []) => Object.fromEntries(variables.map((variable) => [variable.name, viewValue(variable)]));
+const viewValues = (variables: T3Variable[] = []) =>
+  Object.fromEntries(variables.map((variable) => [variable.name, viewValue(variable)]));
 
 /** One server as the app shows it, the same shape T3's `t3_mcp_servers_read` gives. Never carries a secret. */
 export function viewServer({ enabled = true, transport }: T3Entry): McpServerView {
   if (!transport) return { enabled };
-  if (transport.type === "stdio") return { enabled, command: transport.command, args: [...(transport.args ?? [])], env: viewValues(transport.env) };
+  if (transport.type === "stdio")
+    return { enabled, command: transport.command, args: [...(transport.args ?? [])], env: viewValues(transport.env) };
   return {
-    enabled, url: transport.url, headers: viewValues(transport.headers),
+    enabled,
+    url: transport.url,
+    headers: viewValues(transport.headers),
     // A client secret is a secret even when it was typed into settings.json as plain text.
-    ...(transport.oauth ? { oauth: { clientId: transport.oauth.clientId, ...(transport.oauth.clientSecret ? { clientSecret: { stored: transport.oauth.clientSecret.valueRedacted === true || transport.oauth.clientSecret.value !== "" } } : {}) } } : {}),
+    ...(transport.oauth
+      ? {
+          oauth: {
+            clientId: transport.oauth.clientId,
+            ...(transport.oauth.clientSecret
+              ? {
+                  clientSecret: {
+                    stored:
+                      transport.oauth.clientSecret.valueRedacted === true || transport.oauth.clientSecret.value !== "",
+                  },
+                }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
-export const viewServers = (servers: T3Servers = {}) => Object.fromEntries(Object.entries(servers).map(([name, entry]) => [name, viewServer(entry)]));
+export const viewServers = (servers: T3Servers = {}) =>
+  Object.fromEntries(Object.entries(servers).map(([name, entry]) => [name, viewServer(entry)]));
 
 // A value typed into another machine's settings.json in plain text can still be a key. One whose name says it's a
 // credential is shown as stored, unless it only names an environment variable (`${GITHUB_TOKEN}`).
@@ -67,31 +106,71 @@ const UNPARSEABLE_ADDRESS = "http://[";
 
 /** A linked machine's answer from `t3_mcp_servers_read`, re-checked so nothing but `{ stored }` passes for a secret. */
 export function sanitizeView(servers: unknown): Record<string, McpServerView> {
-  const values = (record: unknown) => Object.fromEntries(Object.entries(record && typeof record === "object" ? record : {})
-    .map(([name, value]) => [name, typeof value === "string" && (!CREDENTIAL_NAME.test(name) || !value || /^\$\{[^}]+\}$/.test(value.trim()))
-      ? value
-      : { stored: typeof value === "string" ? true : Boolean((value as { stored?: unknown })?.stored) }]));
-  return Object.fromEntries(Object.entries(servers && typeof servers === "object" ? servers : {}).filter(([name]) => validServerName(name)).map(([name, raw]) => {
-    const server = (raw ?? {}) as Record<string, any>;
-    const view: McpServerView = { enabled: server.enabled !== false };
-    if (typeof server.command === "string") Object.assign(view, { command: server.command, args: Array.isArray(server.args) ? server.args.map(String) : [], env: values(server.env) });
-    else if (typeof server.url === "string") {
-      Object.assign(view, { url: server.url, headers: values(server.headers) });
-      if (typeof server.oauth?.clientId === "string") view.oauth = { clientId: server.oauth.clientId, ...(server.oauth.clientSecret !== undefined ? { clientSecret: { stored: typeof server.oauth.clientSecret === "string" ? server.oauth.clientSecret !== "" : Boolean(server.oauth.clientSecret?.stored) } } : {}) };
-    }
-    return [name, view];
-  }));
+  const values = (record: unknown) =>
+    Object.fromEntries(
+      Object.entries(record && typeof record === "object" ? record : {}).map(([name, value]) => [
+        name,
+        typeof value === "string" && (!CREDENTIAL_NAME.test(name) || !value || /^\$\{[^}]+\}$/.test(value.trim()))
+          ? value
+          : { stored: typeof value === "string" ? true : Boolean((value as { stored?: unknown })?.stored) },
+      ]),
+    );
+  return Object.fromEntries(
+    Object.entries(servers && typeof servers === "object" ? servers : {})
+      .filter(([name]) => validServerName(name))
+      .map(([name, raw]) => {
+        const server = (raw ?? {}) as Record<string, any>;
+        const view: McpServerView = { enabled: server.enabled !== false };
+        if (typeof server.command === "string")
+          Object.assign(view, {
+            command: server.command,
+            args: Array.isArray(server.args) ? server.args.map(String) : [],
+            env: values(server.env),
+          });
+        else if (typeof server.url === "string") {
+          Object.assign(view, { url: server.url, headers: values(server.headers) });
+          if (typeof server.oauth?.clientId === "string")
+            view.oauth = {
+              clientId: server.oauth.clientId,
+              ...(server.oauth.clientSecret !== undefined
+                ? {
+                    clientSecret: {
+                      stored:
+                        typeof server.oauth.clientSecret === "string"
+                          ? server.oauth.clientSecret !== ""
+                          : Boolean(server.oauth.clientSecret?.stored),
+                    },
+                  }
+                : {}),
+            };
+        }
+        return [name, view];
+      }),
+  );
 }
 
 /** Every secret an input carries, so an error that echoes one can be cleaned. */
 export function secretsIn(input: McpServerInput | null | undefined): string[] {
-  const all = [...Object.values(input?.env ?? {}), ...Object.values(input?.headers ?? {}), ...(input?.oauth?.clientSecret !== undefined ? [input.oauth.clientSecret] : [])];
-  return all.flatMap((value) => (typeof value === "string" ? (value && value === input?.oauth?.clientSecret ? [value] : []) : value && typeof value === "object" && "secret" in value && value.secret ? [value.secret] : []));
+  const all = [
+    ...Object.values(input?.env ?? {}),
+    ...Object.values(input?.headers ?? {}),
+    ...(input?.oauth?.clientSecret !== undefined ? [input.oauth.clientSecret] : []),
+  ];
+  return all.flatMap((value) =>
+    typeof value === "string"
+      ? value && value === input?.oauth?.clientSecret
+        ? [value]
+        : []
+      : value && typeof value === "object" && "secret" in value && value.secret
+        ? [value.secret]
+        : [],
+  );
 }
 
 function toVariable(name: string, value: McpValueInput, stored: Set<string>): T3Variable {
   if (typeof value === "string") return { name, value, sensitive: false };
-  if (value && typeof value === "object" && "secret" in value && typeof value.secret === "string" && value.secret) return { name, value: value.secret, sensitive: true };
+  if (value && typeof value === "object" && "secret" in value && typeof value.secret === "string" && value.secret)
+    return { name, value: value.secret, sensitive: true };
   if (value && typeof value === "object" && "stored" in value && value.stored === true) {
     if (!stored.has(name)) throw failure(`No secret is stored for ${name}. Enter it again.`);
     return { name, value: "", sensitive: true, valueRedacted: true };
@@ -102,8 +181,11 @@ function toVariable(name: string, value: McpValueInput, stored: Set<string>): T3
 /** The T3 settings entry for an input, checked as T3 checks it. `existing` says which secrets are stored. */
 export function toT3Entry(input: McpServerInput, existing?: T3Entry): T3Entry {
   if (!isRecord(input)) throw failure("Give the server's command or URL.");
-  if (input.args !== undefined && (!Array.isArray(input.args) || input.args.some((arg) => typeof arg !== "string"))) throw failure("Arguments must be a list of text.");
-  for (const field of ["env", "headers"] as const) if (input[field] !== undefined && !isRecord(input[field])) throw failure(`${field === "env" ? "Environment variables" : "Headers"} must be name and value pairs.`);
+  if (input.args !== undefined && (!Array.isArray(input.args) || input.args.some((arg) => typeof arg !== "string")))
+    throw failure("Arguments must be a list of text.");
+  for (const field of ["env", "headers"] as const)
+    if (input[field] !== undefined && !isRecord(input[field]))
+      throw failure(`${field === "env" ? "Environment variables" : "Headers"} must be name and value pairs.`);
   const command = typeof input.command === "string" ? input.command.trim() : "";
   const url = typeof input.url === "string" ? input.url.trim() : "";
   if (Boolean(command) === Boolean(url)) throw failure("Give either a command or a URL.");
@@ -112,8 +194,12 @@ export function toT3Entry(input: McpServerInput, existing?: T3Entry): T3Entry {
   if (url && !/^https?:\/\//i.test(url)) throw failure("The URL must start with http:// or https://.");
   const old = existing?.transport;
   const sameKind = old && (old.type === "stdio") === Boolean(command);
-  const oldVariables = !sameKind ? [] : old.type === "stdio" ? old.env ?? [] : old.headers ?? [];
-  const stored = new Set(oldVariables.filter((variable) => isSecret(variable) && (variable.valueRedacted || variable.value)).map((variable) => variable.name));
+  const oldVariables = !sameKind ? [] : old.type === "stdio" ? (old.env ?? []) : (old.headers ?? []);
+  const stored = new Set(
+    oldVariables
+      .filter((variable) => isSecret(variable) && (variable.valueRedacted || variable.value))
+      .map((variable) => variable.name),
+  );
   const variables = Object.entries((command ? input.env : input.headers) ?? {}).map(([name, value]) => {
     if (!name.trim()) throw failure("A variable or header needs a name.");
     return toVariable(name.trim(), value, stored);
@@ -126,10 +212,34 @@ export function toT3Entry(input: McpServerInput, existing?: T3Entry): T3Entry {
     if (!clientId) throw failure("The OAuth client needs its client ID.");
     const oldSecret = sameKind && old.type === "http" ? old.oauth?.clientSecret : undefined;
     // Typed plain, a client secret still goes to the secret store.
-    const given = typeof input.oauth.clientSecret === "string" ? (input.oauth.clientSecret ? { secret: input.oauth.clientSecret } : undefined) : input.oauth.clientSecret;
-    const secret = given === undefined ? undefined
-      : toVariable("clientSecret", given, new Set(oldSecret && isSecret(oldSecret) && (oldSecret.valueRedacted || oldSecret.value) ? ["clientSecret"] : []));
-    oauth = { clientId, ...(secret ? { clientSecret: { value: secret.value, sensitive: secret.sensitive, ...(secret.valueRedacted ? { valueRedacted: true } : {}) } } : {}) };
+    const given =
+      typeof input.oauth.clientSecret === "string"
+        ? input.oauth.clientSecret
+          ? { secret: input.oauth.clientSecret }
+          : undefined
+        : input.oauth.clientSecret;
+    const secret =
+      given === undefined
+        ? undefined
+        : toVariable(
+            "clientSecret",
+            given,
+            new Set(
+              oldSecret && isSecret(oldSecret) && (oldSecret.valueRedacted || oldSecret.value) ? ["clientSecret"] : [],
+            ),
+          );
+    oauth = {
+      clientId,
+      ...(secret
+        ? {
+            clientSecret: {
+              value: secret.value,
+              sensitive: secret.sensitive,
+              ...(secret.valueRedacted ? { valueRedacted: true } : {}),
+            },
+          }
+        : {}),
+    };
   }
   return { enabled, transport: { type: "http", url, headers: variables, ...(oauth ? { oauth } : {}) } };
 }
@@ -143,68 +253,110 @@ function cleanError(error: unknown, secrets: string[], fallback: string) {
   if (secrets.length) return failure(`${fallback}.`, 502);
   let message = String((error as Error)?.message ?? "");
   if (message.startsWith("defect:")) return failure(`${fallback}.`, 502);
-  try { const parsed = JSON.parse(message); message = String(parsed?.message ?? parsed?.detail ?? ""); } catch { /* T3's text as it came */ }
+  try {
+    const parsed = JSON.parse(message);
+    message = String(parsed?.message ?? parsed?.detail ?? "");
+  } catch {
+    /* T3's text as it came */
+  }
   return failure(message && message.length < 400 ? `${fallback}: ${message}` : `${fallback}.`, 502);
 }
 
 /** A T3 transport as the verifier takes it. A redacted secret stays `{ stored }`, never a value. */
 function verifyTransport(transport: T3Transport): VerifyServer {
-  const values = (variables: T3Variable[] = []) => Object.fromEntries(variables.map((variable): [string, VerifyValue] => [variable.name,
-    isSecret(variable) ? (variable.valueRedacted || !variable.value ? { stored: true } : { secret: variable.value }) : variable.value]));
-  if (transport.type === "stdio") return { command: transport.command, args: [...(transport.args ?? [])], env: values(transport.env) };
+  const values = (variables: T3Variable[] = []) =>
+    Object.fromEntries(
+      variables.map((variable): [string, VerifyValue] => [
+        variable.name,
+        isSecret(variable)
+          ? variable.valueRedacted || !variable.value
+            ? { stored: true }
+            : { secret: variable.value }
+          : variable.value,
+      ]),
+    );
+  if (transport.type === "stdio")
+    return { command: transport.command, args: [...(transport.args ?? [])], env: values(transport.env) };
   return { url: transport.url, headers: values(transport.headers) };
 }
 
-export function createMcpServers({ rpc, envRpc, mcpTool, directMachines }: {
+export function createMcpServers({
+  rpc,
+  envRpc,
+  mcpTool,
+  directMachines,
+}: {
   rpc: Rpc;
   /** Optional multi-environment RPC router (EnvironmentPool.call) so MCP settings & Labs MCP Gateway work on any paired machine. */
   envRpc?: (environmentId: string | null | undefined, tag: string, payload: object) => Promise<any>;
   mcpTool: McpTool;
-  directMachines?: () => Promise<Array<{ environmentId: string; label: string; local: boolean; route: string; status: string }>>;
+  directMachines?: () => Promise<
+    Array<{ environmentId: string; label: string; local: boolean; route: string; status: string }>
+  >;
 }) {
   const callRpc = (environmentId: string | null | undefined, tag: string, payload: object) =>
     environmentId && environmentId !== "local" && envRpc ? envRpc(environmentId, tag, payload) : rpc(tag, payload);
 
   async function settings(environmentId?: string | null) {
-    const value = await callRpc(environmentId, "server.getSettings", {}).catch(() => null) ?? (await callRpc(environmentId, "server.getConfig", {}).catch(() => null))?.settings;
+    const value =
+      (await callRpc(environmentId, "server.getSettings", {}).catch(() => null)) ??
+      (await callRpc(environmentId, "server.getConfig", {}).catch(() => null))?.settings;
     if (!value) throw failure("T3 Code didn't answer. Try again in a moment.", 503);
     return value;
   }
   // T3 Code before MCP server settings (late 2026) has no `mcpServers`; the app then shows nothing to manage.
   const supported = (value: any) => Boolean(value && typeof value.mcpServers === "object" && value.mcpServers);
 
-const isInternalBotMcp = (name: string, entry: T3Entry | undefined) =>
-  name === "bot" && entry?.transport?.type === "http" && typeof entry.transport.url === "string" && entry.transport.url.endsWith("/mcp/bot");
-const viewProjectServers = (servers: T3Servers = {}) =>
-  viewServers(Object.fromEntries(Object.entries(servers).filter(([name, entry]) => !isInternalBotMcp(name, entry))));
+  const isInternalBotMcp = (name: string, entry: T3Entry | undefined) =>
+    name === "bot" &&
+    entry?.transport?.type === "http" &&
+    typeof entry.transport.url === "string" &&
+    entry.transport.url.endsWith("/mcp/bot");
+  const viewProjectServers = (servers: T3Servers = {}) =>
+    viewServers(Object.fromEntries(Object.entries(servers).filter(([name, entry]) => !isInternalBotMcp(name, entry))));
 
   async function list(environmentId?: string | null) {
     const value = await settings(environmentId);
     if (!supported(value)) return { supported: false, servers: {}, projects: {} };
-    const projects = Object.fromEntries(Object.entries(value.projectSettingsOverrides ?? {})
-      .flatMap(([id, entry]: [string, any]) => {
+    const projects = Object.fromEntries(
+      Object.entries(value.projectSettingsOverrides ?? {}).flatMap(([id, entry]: [string, any]) => {
         const filtered = entry?.mcpServers ? viewProjectServers(entry.mcpServers) : {};
         return Object.keys(filtered).length ? [[id, filtered]] : [];
-      }));
+      }),
+    );
     const gateway = await gatewayServers(environmentId).catch(() => null);
-    return { supported: true, servers: viewServers(value.mcpServers), projects, ...(gateway?.supported ? { gateway } : {}) };
+    return {
+      supported: true,
+      servers: viewServers(value.mcpServers),
+      projects,
+      ...(gateway?.supported ? { gateway } : {}),
+    };
   }
 
   // Writes read, change and send back whole entries, so one at a time keeps two saves from undoing each other.
   let writing: Promise<unknown> = Promise.resolve();
-  const serial = <T,>(work: () => Promise<T>): Promise<T> => { const next = writing.then(work, work); writing = next.catch(() => {}); return next; };
-  const own = (record: any, name: string): any => (isRecord(record) && Object.hasOwn(record, name) ? record[name] : undefined);
+  const serial = <T,>(work: () => Promise<T>): Promise<T> => {
+    const next = writing.then(work, work);
+    writing = next.catch(() => {});
+    return next;
+  };
+  const own = (record: any, name: string): any =>
+    isRecord(record) && Object.hasOwn(record, name) ? record[name] : undefined;
 
-  const save = (name: string, input: McpServerInput | null, environmentId?: string | null) => serial(async () => {
-    checkName(name);
-    const value = await settings(environmentId);
-    if (!supported(value)) throw failure("This T3 Code can't manage MCP servers. Update T3 Code first.", 409);
-    const entry = input === null ? null : toT3Entry(input, own(value.mcpServers, name));
-    let saved;
-    try { saved = await callRpc(environmentId, "server.updateSettings", { patch: { mcpServers: { [name]: entry } } }); }
-    catch (error) { throw cleanError(error, secretsIn(input), `T3 Code didn't save ${name}`); }
-    return { supported: true, servers: viewServers(saved?.mcpServers ?? {}) };
-  });
+  const save = (name: string, input: McpServerInput | null, environmentId?: string | null) =>
+    serial(async () => {
+      checkName(name);
+      const value = await settings(environmentId);
+      if (!supported(value)) throw failure("This T3 Code can't manage MCP servers. Update T3 Code first.", 409);
+      const entry = input === null ? null : toT3Entry(input, own(value.mcpServers, name));
+      let saved;
+      try {
+        saved = await callRpc(environmentId, "server.updateSettings", { patch: { mcpServers: { [name]: entry } } });
+      } catch (error) {
+        throw cleanError(error, secretsIn(input), `T3 Code didn't save ${name}`);
+      }
+      return { supported: true, servers: viewServers(saved?.mcpServers ?? {}) };
+    });
 
   /**
    * Check a proposed entry without saving it. A disabled server needs no handshake. The answer
@@ -217,15 +369,31 @@ const viewProjectServers = (servers: T3Servers = {}) =>
     const value = await settings(environmentId);
     if (!supported(value)) throw failure("This T3 Code can't manage MCP servers. Update T3 Code first.", 409);
     // Switching a server off is not a connection change: nothing to start.
-    if (input.enabled === false && input.command === undefined && input.url === undefined) return { supported: true, skipped: true, status: "skipped" as const, transport: "none" as const, toolCount: 0 };
+    if (input.enabled === false && input.command === undefined && input.url === undefined)
+      return { supported: true, skipped: true, status: "skipped" as const, transport: "none" as const, toolCount: 0 };
     // The handshake runs here, so a server for another machine (its own commands, its own network) isn't checked from this one.
-    if (environmentId && environmentId !== "local" && !(await directMachines?.().catch(() => []))?.some((m) => m.environmentId === environmentId && m.local)) {
-      toT3Entry(input, own(projectId ? own(value.projectSettingsOverrides, projectId)?.mcpServers : value.mcpServers, name));
-      return { supported: true, skipped: true, status: "skipped" as const, transport: "none" as const, toolCount: 0, message: "This server runs on another machine, so it wasn't checked from here." };
+    if (
+      environmentId &&
+      environmentId !== "local" &&
+      !(await directMachines?.().catch(() => []))?.some((m) => m.environmentId === environmentId && m.local)
+    ) {
+      toT3Entry(
+        input,
+        own(projectId ? own(value.projectSettingsOverrides, projectId)?.mcpServers : value.mcpServers, name),
+      );
+      return {
+        supported: true,
+        skipped: true,
+        status: "skipped" as const,
+        transport: "none" as const,
+        toolCount: 0,
+        message: "This server runs on another machine, so it wasn't checked from here.",
+      };
     }
     const current = projectId ? own(value.projectSettingsOverrides, projectId)?.mcpServers : value.mcpServers;
     const entry = toT3Entry(input, own(current, name));
-    if (entry.enabled === false) return { supported: true, skipped: true, status: "skipped" as const, transport: "none" as const, toolCount: 0 };
+    if (entry.enabled === false)
+      return { supported: true, skipped: true, status: "skipped" as const, transport: "none" as const, toolCount: 0 };
     try {
       const report = await probeMcpServer(verifyTransport(entry.transport!));
       return { supported: true, skipped: false, ...report };
@@ -236,37 +404,61 @@ const viewProjectServers = (servers: T3Servers = {}) =>
   };
 
   /** A project's entry: its own server (`command`/`url`), only `{ enabled }` to switch the environment's, or null to inherit. */
-  const saveProject = (projectId: string, name: string, input: McpServerInput | null, environmentId?: string | null) => serial(async () => {
-    checkName(name);
-    if (!/^[\w:.-]{1,256}$/.test(projectId)) throw failure("Invalid project.");
-    const value = await settings(environmentId);
-    if (!supported(value)) throw failure("This T3 Code can't manage MCP servers. Update T3 Code first.", 409);
-    const current = own(value.projectSettingsOverrides, projectId) ?? {};
-    let entry: T3Entry | null = null;
-    if (input && (input.command !== undefined || input.url !== undefined)) entry = toT3Entry(input, own(current.mcpServers, name));
-    else if (input) {
-      if (input.args !== undefined || input.env !== undefined || input.headers !== undefined || input.oauth !== undefined) throw failure("Give a command or URL, or only enabled to switch the global server.");
-      if (!own(value.mcpServers, name)) throw failure("There's no server by that name to switch.");
-      entry = { enabled: input.enabled !== false };
-    }
-    const servers = { ...(current.mcpServers ?? {}) };
-    if (entry) servers[name] = entry; else delete servers[name];
-    // T3 replaces a project's whole entry, so the rest of it goes back as read (secrets stay redacted, which keeps them).
-    let saved;
-    try { saved = await callRpc(environmentId, "server.updateSettings", { patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } } }); }
-    catch (error) { throw cleanError(error, secretsIn(input), `T3 Code didn't save ${name}`); }
-    return { supported: true, servers: viewProjectServers(saved?.projectSettingsOverrides?.[projectId]?.mcpServers ?? {}) };
-  });
+  const saveProject = (projectId: string, name: string, input: McpServerInput | null, environmentId?: string | null) =>
+    serial(async () => {
+      checkName(name);
+      if (!/^[\w:.-]{1,256}$/.test(projectId)) throw failure("Invalid project.");
+      const value = await settings(environmentId);
+      if (!supported(value)) throw failure("This T3 Code can't manage MCP servers. Update T3 Code first.", 409);
+      const current = own(value.projectSettingsOverrides, projectId) ?? {};
+      let entry: T3Entry | null = null;
+      if (input && (input.command !== undefined || input.url !== undefined))
+        entry = toT3Entry(input, own(current.mcpServers, name));
+      else if (input) {
+        if (
+          input.args !== undefined ||
+          input.env !== undefined ||
+          input.headers !== undefined ||
+          input.oauth !== undefined
+        )
+          throw failure("Give a command or URL, or only enabled to switch the global server.");
+        if (!own(value.mcpServers, name)) throw failure("There's no server by that name to switch.");
+        entry = { enabled: input.enabled !== false };
+      }
+      const servers = { ...(current.mcpServers ?? {}) };
+      if (entry) servers[name] = entry;
+      else delete servers[name];
+      // T3 replaces a project's whole entry, so the rest of it goes back as read (secrets stay redacted, which keeps them).
+      let saved;
+      try {
+        saved = await callRpc(environmentId, "server.updateSettings", {
+          patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } },
+        });
+      } catch (error) {
+        throw cleanError(error, secretsIn(input), `T3 Code didn't save ${name}`);
+      }
+      return {
+        supported: true,
+        servers: viewProjectServers(saved?.projectSettingsOverrides?.[projectId]?.mcpServers ?? {}),
+      };
+    });
 
   /** What a project's (or thread's) sessions get. Null when this T3 Code can't say (`tools.list` is newer). */
   async function effective(target: { projectId?: string; threadId?: string }, environmentId?: string | null) {
     try {
       const value = await callRpc(environmentId, "tools.list", target);
-      return Array.isArray(value?.mcpServers) ? value.mcpServers.map((server: any) => ({
-        name: String(server.name), summary: String(server.summary ?? ""), definedBy: server.definedBy === "project" ? "project" : "settings",
-        settingsEnabled: server.settingsEnabled !== false, enabled: server.enabled !== false,
-      })) : null;
-    } catch { return null; }
+      return Array.isArray(value?.mcpServers)
+        ? value.mcpServers.map((server: any) => ({
+            name: String(server.name),
+            summary: String(server.summary ?? ""),
+            definedBy: server.definedBy === "project" ? "project" : "settings",
+            settingsEnabled: server.settingsEnabled !== false,
+            enabled: server.enabled !== false,
+          }))
+        : null;
+    } catch {
+      return null;
+    }
   }
 
   /** Read T3 Code's Labs MCP Gateway server sign-in states (`mcpGateway.servers`). */
@@ -281,13 +473,19 @@ const viewProjectServers = (servers: T3Servers = {}) =>
   }
 
   /** Sign in or out of an HTTP MCP server centrally through T3 Code's Labs MCP Gateway. */
-  async function gatewaySignIn(step: "start" | "complete" | "signOut", input: { name?: unknown; callbackUrl?: unknown; environmentId?: string | null }) {
+  async function gatewaySignIn(
+    step: "start" | "complete" | "signOut",
+    input: { name?: unknown; callbackUrl?: unknown; environmentId?: string | null },
+  ) {
     const serverName = String(input?.name ?? "");
     checkName(serverName);
     const envId = input?.environmentId;
     if (step === "start") {
       const res = await callRpc(envId, "mcpGateway.signIn.start", { name: serverName });
-      return { authorizationUrl: typeof res?.authorizationUrl === "string" ? res.authorizationUrl : null, signedInAt: res?.signedInAt ?? null };
+      return {
+        authorizationUrl: typeof res?.authorizationUrl === "string" ? res.authorizationUrl : null,
+        signedInAt: res?.signedInAt ?? null,
+      };
     }
     if (step === "complete") {
       const callbackUrl = String(input?.callbackUrl ?? "").trim();
@@ -332,26 +530,42 @@ const viewProjectServers = (servers: T3Servers = {}) =>
    * directly paired machines via each machine's `server.updateSettings`. Preserves existing stored
    * secrets on target machines; flags servers whose secrets must be entered on a target.
    */
-  async function syncToFleet(input: { names?: string[]; sourceEnvironmentId?: string | null; targetEnvironmentIds?: string[] } = {}) {
+  async function syncToFleet(
+    input: { names?: string[]; sourceEnvironmentId?: string | null; targetEnvironmentIds?: string[] } = {},
+  ) {
     if (!envRpc || !directMachines) throw failure("Multi-machine MCP sync is not configured.", 409);
     const source = await settings(input.sourceEnvironmentId);
     if (!supported(source)) throw failure("The source T3 Code can't manage MCP servers.", 409);
     const allSource = (source.mcpServers ?? {}) as T3Servers;
-    const selectedNames = (Array.isArray(input.names) && input.names.length ? input.names : Object.keys(allSource))
-      .filter((n) => validServerName(n) && Object.hasOwn(allSource, n));
-    const fleet = (await directMachines()).filter((m) =>
-      m.status === "online"
-      && (m.route === "direct" || m.route === "local")
-      && m.environmentId !== (input.sourceEnvironmentId ?? "local")
-      && !( (!input.sourceEnvironmentId || input.sourceEnvironmentId === "local") && m.local )
-      && (!input.targetEnvironmentIds?.length || input.targetEnvironmentIds.includes(m.environmentId)),
+    const selectedNames = (
+      Array.isArray(input.names) && input.names.length ? input.names : Object.keys(allSource)
+    ).filter((n) => validServerName(n) && Object.hasOwn(allSource, n));
+    const fleet = (await directMachines()).filter(
+      (m) =>
+        m.status === "online" &&
+        (m.route === "direct" || m.route === "local") &&
+        m.environmentId !== (input.sourceEnvironmentId ?? "local") &&
+        !((!input.sourceEnvironmentId || input.sourceEnvironmentId === "local") && m.local) &&
+        (!input.targetEnvironmentIds?.length || input.targetEnvironmentIds.includes(m.environmentId)),
     );
-    const results: Array<{ environmentId: string; label: string; synced: string[]; needsSecrets: string[]; error?: string }> = [];
+    const results: Array<{
+      environmentId: string;
+      label: string;
+      synced: string[];
+      needsSecrets: string[];
+      error?: string;
+    }> = [];
     for (const target of fleet) {
       try {
         const targetSettings = await settings(target.environmentId);
         if (!supported(targetSettings)) {
-          results.push({ environmentId: target.environmentId, label: target.label, synced: [], needsSecrets: [], error: "T3 Code on this machine can't manage MCP servers." });
+          results.push({
+            environmentId: target.environmentId,
+            label: target.label,
+            synced: [],
+            needsSecrets: [],
+            error: "T3 Code on this machine can't manage MCP servers.",
+          });
           continue;
         }
         const targetExisting = (targetSettings.mcpServers ?? {}) as T3Servers;
@@ -362,31 +576,57 @@ const viewProjectServers = (servers: T3Servers = {}) =>
           const srcEntry = allSource[name];
           if (!srcEntry?.transport) continue;
           const prevTarget = own(targetExisting, name) as T3Entry | undefined;
-          const prevVars = prevTarget?.transport?.type === srcEntry.transport.type
-            ? (prevTarget.transport.type === "stdio" ? prevTarget.transport.env ?? [] : prevTarget.transport.headers ?? [])
-            : [];
-          const prevStored = new Set(prevVars.filter((v) => isSecret(v) && (v.valueRedacted || v.value)).map((v) => v.name));
+          const prevVars =
+            prevTarget?.transport?.type === srcEntry.transport.type
+              ? prevTarget.transport.type === "stdio"
+                ? (prevTarget.transport.env ?? [])
+                : (prevTarget.transport.headers ?? [])
+              : [];
+          const prevStored = new Set(
+            prevVars.filter((v) => isSecret(v) && (v.valueRedacted || v.value)).map((v) => v.name),
+          );
           let missingSecret = false;
-          const mapVars = (vars: T3Variable[] = []): T3Variable[] => vars.flatMap((v): T3Variable[] => {
-            if (!isSecret(v)) return [{ name: v.name, value: v.value, sensitive: false }];
-            if (prevStored.has(v.name)) return [{ name: v.name, value: "", sensitive: true, valueRedacted: true }];
-            missingSecret = true;
-            return [];
-          });
+          const mapVars = (vars: T3Variable[] = []): T3Variable[] =>
+            vars.flatMap((v): T3Variable[] => {
+              if (!isSecret(v)) return [{ name: v.name, value: v.value, sensitive: false }];
+              if (prevStored.has(v.name)) return [{ name: v.name, value: "", sensitive: true, valueRedacted: true }];
+              missingSecret = true;
+              return [];
+            });
           if (srcEntry.transport.type === "stdio") {
-            patch[name] = { enabled: srcEntry.enabled !== false, transport: { type: "stdio", command: srcEntry.transport.command, args: [...(srcEntry.transport.args ?? [])], env: mapVars(srcEntry.transport.env) } };
+            patch[name] = {
+              enabled: srcEntry.enabled !== false,
+              transport: {
+                type: "stdio",
+                command: srcEntry.transport.command,
+                args: [...(srcEntry.transport.args ?? [])],
+                env: mapVars(srcEntry.transport.env),
+              },
+            };
           } else {
-            const prevOauthSecret = prevTarget?.transport?.type === "http" ? prevTarget.transport.oauth?.clientSecret : undefined;
+            const prevOauthSecret =
+              prevTarget?.transport?.type === "http" ? prevTarget.transport.oauth?.clientSecret : undefined;
             let oauth: { clientId: string; clientSecret?: Omit<T3Variable, "name"> } | undefined;
             if (srcEntry.transport.oauth) {
               if (srcEntry.transport.oauth.clientSecret && prevOauthSecret && isSecret(prevOauthSecret)) {
-                oauth = { clientId: srcEntry.transport.oauth.clientId, clientSecret: { value: "", sensitive: true, valueRedacted: true } };
+                oauth = {
+                  clientId: srcEntry.transport.oauth.clientId,
+                  clientSecret: { value: "", sensitive: true, valueRedacted: true },
+                };
               } else {
                 if (srcEntry.transport.oauth.clientSecret) missingSecret = true;
                 oauth = { clientId: srcEntry.transport.oauth.clientId };
               }
             }
-            patch[name] = { enabled: srcEntry.enabled !== false, transport: { type: "http", url: srcEntry.transport.url, headers: mapVars(srcEntry.transport.headers), ...(oauth ? { oauth } : {}) } };
+            patch[name] = {
+              enabled: srcEntry.enabled !== false,
+              transport: {
+                type: "http",
+                url: srcEntry.transport.url,
+                headers: mapVars(srcEntry.transport.headers),
+                ...(oauth ? { oauth } : {}),
+              },
+            };
           }
           synced.push(name);
           if (missingSecret) needsSecrets.push(name);
@@ -396,7 +636,13 @@ const viewProjectServers = (servers: T3Servers = {}) =>
         }
         results.push({ environmentId: target.environmentId, label: target.label, synced, needsSecrets });
       } catch (error) {
-        results.push({ environmentId: target.environmentId, label: target.label, synced: [], needsSecrets: [], error: String((error as Error)?.message ?? "Sync failed") });
+        results.push({
+          environmentId: target.environmentId,
+          label: target.label,
+          synced: [],
+          needsSecrets: [],
+          error: String((error as Error)?.message ?? "Sync failed"),
+        });
       }
     }
     return { results };
@@ -408,9 +654,26 @@ const viewProjectServers = (servers: T3Servers = {}) =>
    * agent's machine): T3's complete returns at once when it has, and otherwise refuses an address
    * that doesn't parse before it reaches the agent, so the check never disturbs a sign-in.
    */
-  async function signIn(step: "start" | "complete" | "check", input: { threadId?: unknown; providerThreadId?: unknown; server?: unknown; callbackUrl?: unknown; environmentId?: string | null }) {
-    const threadId = String(input?.threadId ?? ""), providerThreadId = String(input?.providerThreadId ?? ""), server = String(input?.server ?? "");
-    if (!/^[\w:.-]{1,256}$/.test(threadId) || !/^[\w:.-]{1,256}$/.test(providerThreadId) || !server || server.length > 256) throw failure("Invalid sign-in.");
+  async function signIn(
+    step: "start" | "complete" | "check",
+    input: {
+      threadId?: unknown;
+      providerThreadId?: unknown;
+      server?: unknown;
+      callbackUrl?: unknown;
+      environmentId?: string | null;
+    },
+  ) {
+    const threadId = String(input?.threadId ?? ""),
+      providerThreadId = String(input?.providerThreadId ?? ""),
+      server = String(input?.server ?? "");
+    if (
+      !/^[\w:.-]{1,256}$/.test(threadId) ||
+      !/^[\w:.-]{1,256}$/.test(providerThreadId) ||
+      !server ||
+      server.length > 256
+    )
+      throw failure("Invalid sign-in.");
     const envId = input?.environmentId;
     const payload: Record<string, string> = { threadId, providerThreadId, server };
     if (step === "complete") {
@@ -420,18 +683,37 @@ const viewProjectServers = (servers: T3Servers = {}) =>
     }
     if (step === "check") {
       try {
-        const result = await callRpc(envId, "provider.mcpSignIn.complete", { ...payload, callbackUrl: UNPARSEABLE_ADDRESS });
+        const result = await callRpc(envId, "provider.mcpSignIn.complete", {
+          ...payload,
+          callbackUrl: UNPARSEABLE_ADDRESS,
+        });
         return { signedIn: true, signedInAt: result?.signedInAt ?? null };
-      } catch { return { signedIn: false, signedInAt: null }; }
+      } catch {
+        return { signedIn: false, signedInAt: null };
+      }
     }
     try {
       const result = await callRpc(envId, `provider.mcpSignIn.${step}`, payload);
-      return step === "start" ? { authorizationUrl: typeof result?.authorizationUrl === "string" ? result.authorizationUrl : null, signedInAt: result?.signedInAt ?? null } : { signedInAt: result?.signedInAt ?? null };
+      return step === "start"
+        ? {
+            authorizationUrl: typeof result?.authorizationUrl === "string" ? result.authorizationUrl : null,
+            signedInAt: result?.signedInAt ?? null,
+          }
+        : { signedInAt: result?.signedInAt ?? null };
     } catch (error) {
       // T3's own message never carries the callback URL, codes or tokens; anything else stays generic.
       let detail = "";
-      try { const parsed = JSON.parse(String((error as Error)?.message ?? "")); if (parsed?._tag === "ProviderMcpSignInError") detail = String(parsed.detail ?? ""); } catch { /* not T3's sign-in error */ }
-      throw failure(detail || (step === "start" ? `Couldn't start the sign-in to ${server}.` : `Couldn't finish the sign-in to ${server}.`), 502);
+      try {
+        const parsed = JSON.parse(String((error as Error)?.message ?? ""));
+        if (parsed?._tag === "ProviderMcpSignInError") detail = String(parsed.detail ?? "");
+      } catch {
+        /* not T3's sign-in error */
+      }
+      throw failure(
+        detail ||
+          (step === "start" ? `Couldn't start the sign-in to ${server}.` : `Couldn't finish the sign-in to ${server}.`),
+        502,
+      );
     }
   }
 

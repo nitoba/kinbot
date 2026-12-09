@@ -7,7 +7,7 @@
 //
 // The engine only needs a handful of DOM calls, so a tiny DOM stands in for a browser (no Chromium, no linkedom).
 // Look = the app's: body fill from the palette, inner shading (rim darkens to the bottom right, soft highlight at the
-// top left, web/src/lib/fork/faceShade.ts) and a halo of the bot's colour under it (web/src/fork.css, dark theme).
+// top left, web/src/lib/kinbot/faceShade.ts) and a halo of the bot's colour under it (web/src/foundations.css, dark theme).
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -25,7 +25,7 @@ export const SHAPES = {
   tablet: { engine: 'tablet', color: '#9159FE' },
 };
 
-// the engine state a mood is drawn with (web/src/lib/fork/faceMotion.ts: a failed bot sits sad, a waiting one glances)
+// the engine state a mood is drawn with (web/src/lib/kinbot/faceMotion.ts: a failed bot sits sad, a waiting one glances)
 export const MOODS = {
   idle: 'idle', working: 'working', thinking: 'thinking', waiting: 'curious', happy: 'happy', failed: 'sad',
   sleeping: 'sleeping', excited: 'excited', confused: 'confused', drowsy: 'drowsy', curious: 'curious',

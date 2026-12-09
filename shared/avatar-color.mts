@@ -7,7 +7,10 @@ import config from "./avatar-config.json" with { type: "json" };
 export type Rgb = [number, number, number];
 
 /** Palette names with their fills. Picker ids (yellow, violet...) sit beside the older names. */
-export const NAMED_COLORS: Record<string, string> = { ...config.colors, ...Object.fromEntries(config.pickerColors.filter(c => c.id !== "black").map(c => [c.id, c.value])) };
+export const NAMED_COLORS: Record<string, string> = {
+  ...config.colors,
+  ...Object.fromEntries(config.pickerColors.filter((c) => c.id !== "black").map((c) => [c.id, c.value])),
+};
 export const DEFAULT_COLOR = "teal";
 const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
 
@@ -15,23 +18,29 @@ const HEX = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i;
 export function normalizeHex(value: unknown): string | null {
   const match = typeof value === "string" ? HEX.exec(value.trim()) : null;
   if (!match) return null;
-  const digits = match[1].length === 3 ? [...match[1]].map(d => d + d).join("") : match[1];
+  const digits = match[1].length === 3 ? [...match[1]].map((d) => d + d).join("") : match[1];
   return `#${digits.toLowerCase()}`;
 }
 
-export const isNamedColor = (value: unknown): value is string => typeof value === "string" && Object.hasOwn(NAMED_COLORS, value);
+export const isNamedColor = (value: unknown): value is string =>
+  typeof value === "string" && Object.hasOwn(NAMED_COLORS, value);
 /** What bot.json may hold: a palette name or "#rrggbb". */
-export const isAvatarColor = (value: unknown): value is string => isNamedColor(value) || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
+export const isAvatarColor = (value: unknown): value is string =>
+  isNamedColor(value) || (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value));
 
 /** A custom colour: "#rrggbb" (any case, or "#rgb") rather than a palette name. */
-export const isCustomColor = (value: unknown): value is string => !isNamedColor(value) && typeof value === "string" && value.startsWith("#") && !!normalizeHex(value);
+export const isCustomColor = (value: unknown): value is string =>
+  !isNamedColor(value) && typeof value === "string" && value.startsWith("#") && !!normalizeHex(value);
 
 /** The colour a request asks to store: a name as is, any hex spelling as "#rrggbb". Throws a 400 otherwise. */
 export function avatarColorPatch(value: unknown): string {
   if (isNamedColor(value)) return value;
   const hex = normalizeHex(value);
   if (hex && typeof value === "string" && value.trim().startsWith("#")) return hex;
-  throw Object.assign(new Error(`Invalid colour: use one of ${Object.keys(NAMED_COLORS).join(", ")}, or a hex colour like #3fa7d6`), { status: 400 });
+  throw Object.assign(
+    new Error(`Invalid colour: use one of ${Object.keys(NAMED_COLORS).join(", ")}, or a hex colour like #3fa7d6`),
+    { status: 400 },
+  );
 }
 
 /** The fill for a stored colour. Anything unknown falls back to teal, as it always has. */
@@ -40,13 +49,26 @@ export function colorHex(value: unknown): string {
   return (typeof value === "string" && value.startsWith("#") && normalizeHex(value)) || NAMED_COLORS[DEFAULT_COLOR];
 }
 
-export const parseHex = (hex: string): Rgb => { const h = normalizeHex(hex) ?? "#000000"; return [1, 3, 5].map(i => Number.parseInt(h.slice(i, i + 2), 16)) as Rgb; };
-export const toHex = (rgb: Rgb) => `#${rgb.map(c => Math.round(Math.max(0, Math.min(255, c))).toString(16).padStart(2, "0")).join("")}`;
-const mix = (a: Rgb, b: Rgb, t: number): Rgb => [0, 1, 2].map(i => a[i] + (b[i] - a[i]) * t) as Rgb;
+export const parseHex = (hex: string): Rgb => {
+  const h = normalizeHex(hex) ?? "#000000";
+  return [1, 3, 5].map((i) => Number.parseInt(h.slice(i, i + 2), 16)) as Rgb;
+};
+export const toHex = (rgb: Rgb) =>
+  `#${rgb
+    .map((c) =>
+      Math.round(Math.max(0, Math.min(255, c)))
+        .toString(16)
+        .padStart(2, "0"),
+    )
+    .join("")}`;
+const mix = (a: Rgb, b: Rgb, t: number): Rgb => [0, 1, 2].map((i) => a[i] + (b[i] - a[i]) * t) as Rgb;
 
 /** WCAG relative luminance, 0 (black) to 1 (white). */
 export function luminance(hex: string) {
-  const [r, g, b] = parseHex(hex).map(c => { const s = c / 255; return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; });
+  const [r, g, b] = parseHex(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 /** WCAG contrast ratio, 1 to 21. */
@@ -64,7 +86,8 @@ const EDGE = 2.4;
 
 /** The fill pushed toward black (light theme) or white (dark theme) until it stands off the page. */
 function standOff(fill: string, theme: Theme, target: number) {
-  const base = parseHex(fill), toward: Rgb = theme === "light" ? [16, 16, 24] : [255, 255, 255];
+  const base = parseHex(fill),
+    toward: Rgb = theme === "light" ? [16, 16, 24] : [255, 255, 255];
   for (let t = 0.1; t < 1; t += 0.05) {
     const candidate = toHex(mix(base, toward, t));
     if (contrast(candidate, SURFACES[theme]) >= target) return candidate;
@@ -75,7 +98,8 @@ function standOff(fill: string, theme: Theme, target: number) {
 /** Painted eyes: a near-black or near-white ink tinted with the fill, whichever reads better on it. */
 export function eyeInk(fill: string) {
   const base = parseHex(fill);
-  const dark = toHex(mix(base, [12, 12, 18], 0.86)), light = toHex(mix(base, [255, 255, 255], 0.9));
+  const dark = toHex(mix(base, [12, 12, 18], 0.86)),
+    light = toHex(mix(base, [255, 255, 255], 0.9));
   return contrast(dark, fill) >= contrast(light, fill) ? dark : light;
 }
 
@@ -107,12 +131,16 @@ export function textInk(fill: string, theme: Theme) {
 
 // HSV for the picker: hue 0-360, saturation and value 0-1.
 export function hexToHsv(hex: string) {
-  const [r, g, b] = parseHex(hex).map(c => c / 255);
-  const max = Math.max(r, g, b), d = max - Math.min(r, g, b);
+  const [r, g, b] = parseHex(hex).map((c) => c / 255);
+  const max = Math.max(r, g, b),
+    d = max - Math.min(r, g, b);
   const h = d === 0 ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return { h: h * 60, s: max === 0 ? 0 : d / max, v: max };
 }
 export function hsvToHex({ h, s, v }: { h: number; s: number; v: number }) {
-  const f = (n: number) => { const k = (n + h / 60) % 6; return (v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255; };
+  const f = (n: number) => {
+    const k = (n + h / 60) % 6;
+    return (v - v * s * Math.max(0, Math.min(k, 4 - k, 1))) * 255;
+  };
   return toHex([f(5), f(3), f(1)]);
 }

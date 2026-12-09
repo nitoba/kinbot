@@ -21,13 +21,10 @@ test("availableSections keeps saved order and appends sections inferred from Bot
 });
 
 test("availableSections trims values and skips empty or missing entries", () => {
-  const sections = availableSections(
-    undefined,
-    {
-      a: { section: "  " },
-      b: { section: " Design " },
-      c: { section: null },
-    },
-  );
+  const sections = availableSections(undefined, {
+    a: { section: "  " },
+    b: { section: " Design " },
+    c: { section: null },
+  });
   assert.deepEqual(sections, ["Design"]);
 });

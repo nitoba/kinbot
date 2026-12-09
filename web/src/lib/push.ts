@@ -1,6 +1,6 @@
 // Browser side of Web Push. The service worker shows the notification when the app is closed;
 // when the app is open, the page's own notification logic remains in charge.
-import { clientId, deviceKind, isActive, watchInput } from "./fork/activity.ts"; // fork: quiet while a desktop is active
+import { clientId, deviceKind, isActive, watchInput } from "./kinbot/activity.ts"; // Quiet while a desktop is active
 function keyBytes(value: string): ArrayBuffer {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0)).buffer;
@@ -28,10 +28,19 @@ let resendPresence = () => {};
 // subscribe it again while the browser's permission is still "granted". Settings › Notifications clears it.
 const PUSH_OFF = "kinbot.push.off";
 export function pushTurnedOff(): boolean {
-  try { return localStorage.getItem(PUSH_OFF) === "1"; } catch { return false; }
+  try {
+    return localStorage.getItem(PUSH_OFF) === "1";
+  } catch {
+    return false;
+  }
 }
 function setPushOff(off: boolean) {
-  try { if (off) localStorage.setItem(PUSH_OFF, "1"); else localStorage.removeItem(PUSH_OFF); } catch { /* Storage may be unavailable; the gateway already knows. */ }
+  try {
+    if (off) localStorage.setItem(PUSH_OFF, "1");
+    else localStorage.removeItem(PUSH_OFF);
+  } catch {
+    /* Storage may be unavailable; the gateway already knows. */
+  }
 }
 
 /**
@@ -40,7 +49,7 @@ function setPushOff(off: boolean) {
  */
 function exclusive<T>(work: () => Promise<T>): Promise<T> {
   const locks = typeof navigator === "undefined" ? undefined : (navigator as Navigator & { locks?: LockManager }).locks;
-  return locks?.request ? locks.request("kinbot.push", work) as Promise<T> : work();
+  return locks?.request ? (locks.request("kinbot.push", work) as Promise<T>) : work();
 }
 
 /** A subscription made for another server key cannot receive this gateway's pushes. */
@@ -71,9 +80,11 @@ export function ensurePushSubscription(): Promise<PushResult> {
     try {
       const registration = await navigator.serviceWorker.ready;
       const response = await fetch("/api/push/key", { cache: "no-store" });
-      if (!response.ok) return { ok: false, reason: `The gateway did not provide a push key (HTTP ${response.status}).` };
-      const { publicKey } = await response.json() as { publicKey?: unknown };
-      if (typeof publicKey !== "string" || !publicKey) return { ok: false, reason: "The gateway returned an empty push key." };
+      if (!response.ok)
+        return { ok: false, reason: `The gateway did not provide a push key (HTTP ${response.status}).` };
+      const { publicKey } = (await response.json()) as { publicKey?: unknown };
+      if (typeof publicKey !== "string" || !publicKey)
+        return { ok: false, reason: "The gateway returned an empty push key." };
       let subscription = await registration.pushManager.getSubscription();
       if (subscription && !sameKey(subscription, publicKey)) {
         // The gateway's VAPID key changed: the old endpoint is useless here.
@@ -89,11 +100,17 @@ export function ensurePushSubscription(): Promise<PushResult> {
       const saved = await fetch("/api/push/subscribe", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ subscription: subscription.toJSON(), device: deviceKind() }), // fork: the gateway keeps a phone quiet while a desktop is active
+        body: JSON.stringify({ subscription: subscription.toJSON(), device: deviceKind() }), // The gateway keeps a phone quiet while a desktop is active
       });
       if (!saved.ok) {
-        const body = await saved.json().catch(() => null) as { error?: unknown } | null;
-        return { ok: false, reason: typeof body?.error === "string" ? body.error : `The gateway refused the subscription (HTTP ${saved.status}).` };
+        const body = (await saved.json().catch(() => null)) as { error?: unknown } | null;
+        return {
+          ok: false,
+          reason:
+            typeof body?.error === "string"
+              ? body.error
+              : `The gateway refused the subscription (HTTP ${saved.status}).`,
+        };
       }
       // The gateway only now knows this device, so anything said before this was not heard.
       resendPresence();
@@ -102,14 +119,21 @@ export function ensurePushSubscription(): Promise<PushResult> {
       console.error("[push] subscription failed", error);
       return { ok: false, reason: reason(error) };
     }
-  }).finally(() => { pending = null; });
+  }).finally(() => {
+    pending = null;
+  });
   return pending;
 }
 
 /** What this browser can do right now: permission, support and whether it has a subscription. */
 export async function pushDeviceStatus(): Promise<PushDeviceStatus> {
-  const supported = typeof navigator !== "undefined" && "serviceWorker" in navigator && "PushManager" in window && typeof Notification !== "undefined";
-  const permission: PushDeviceStatus["permission"] = typeof Notification === "undefined" ? "unsupported" : Notification.permission;
+  const supported =
+    typeof navigator !== "undefined" &&
+    "serviceWorker" in navigator &&
+    "PushManager" in window &&
+    typeof Notification !== "undefined";
+  const permission: PushDeviceStatus["permission"] =
+    typeof Notification === "undefined" ? "unsupported" : Notification.permission;
   let subscribed = false;
   let endpoint: string | undefined;
   let endpointHost: string | undefined;
@@ -120,11 +144,24 @@ export async function pushDeviceStatus(): Promise<PushDeviceStatus> {
       subscribed = Boolean(subscription) && !pushTurnedOff();
       if (subscription) {
         endpoint = subscription.endpoint;
-        try { endpointHost = new URL(subscription.endpoint).host; } catch { /* A malformed endpoint still counts as subscribed. */ }
+        try {
+          endpointHost = new URL(subscription.endpoint).host;
+        } catch {
+          /* A malformed endpoint still counts as subscribed. */
+        }
       }
-    } catch { /* A registration that cannot be read means no usable subscription yet. */ }
+    } catch {
+      /* A registration that cannot be read means no usable subscription yet. */
+    }
   }
-  return { supported, secure: typeof isSecureContext === "boolean" ? isSecureContext : true, permission, subscribed, endpoint, endpointHost };
+  return {
+    supported,
+    secure: typeof isSecureContext === "boolean" ? isSecureContext : true,
+    permission,
+    subscribed,
+    endpoint,
+    endpointHost,
+  };
 }
 
 /**
@@ -184,11 +221,17 @@ export type PushView = { bot: string | null; room: string | null; thread?: strin
  */
 export function startPushPresence(watching: () => PushView, onChange: (listener: () => void) => void): void {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
-  // fork: said with every report, subscribed or not: a desktop that never turned push on is still the one the person is using.
+  // Said with every report, subscribed or not: a desktop that never turned push on is still the one the person is using.
   const id = clientId();
   const device = deviceKind();
   const input = watchInput(window, Date.now, () => sync());
-  const active = () => isActive({ visible: document.visibilityState === "visible", focused: document.hasFocus(), lastInputAt: input.lastInputAt(), now: Date.now() });
+  const active = () =>
+    isActive({
+      visible: document.visibilityState === "visible",
+      focused: document.hasFocus(),
+      lastInputAt: input.lastInputAt(),
+      now: Date.now(),
+    });
   // undefined: nothing has reached the gateway yet.
   let reported: string | undefined;
   let reportedAt = 0;
@@ -204,12 +247,21 @@ export function startPushPresence(watching: () => PushView, onChange: (listener:
     reported = key;
     reportedAt = Date.now();
     void (async () => {
-      const subscription = "PushManager" in window ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription() : undefined;
+      const subscription =
+        "PushManager" in window
+          ? await (await navigator.serviceWorker.getRegistration())?.pushManager.getSubscription()
+          : undefined;
       // keepalive lets the "looked away" report finish while the page is being hidden or closed.
       await fetch("/api/push/presence", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ endpoint: subscription?.endpoint, bot, room, thread: thread ?? null, client: { id, device, active: here } }),
+        body: JSON.stringify({
+          endpoint: subscription?.endpoint,
+          bot,
+          room,
+          thread: thread ?? null,
+          client: { id, device, active: here },
+        }),
         keepalive: true,
       });
     })().catch(() => {});
@@ -227,7 +279,8 @@ export function startPushPresence(watching: () => PushView, onChange: (listener:
 
 /** Ask for notification permission and, if granted, register the push subscription. */
 export function enablePushNotifications(): Promise<PushResult> {
-  if (typeof Notification === "undefined") return Promise.resolve({ ok: false, reason: "Notifications are not available in this app." });
+  if (typeof Notification === "undefined")
+    return Promise.resolve({ ok: false, reason: "Notifications are not available in this app." });
   // Without the Push API (the Mac app's web view), granted permission still turns on the page's own
   // notifications, so it counts as enabled.
   const subscribe = () => {
@@ -236,9 +289,14 @@ export function enablePushNotifications(): Promise<PushResult> {
   };
   if (Notification.permission === "granted") return subscribe();
   if (Notification.permission === "denied") {
-    return Promise.resolve({ ok: false, reason: "Notifications are blocked for this site. Allow them in the browser's site settings and try again." });
+    return Promise.resolve({
+      ok: false,
+      reason: "Notifications are blocked for this site. Allow them in the browser's site settings and try again.",
+    });
   }
   return Notification.requestPermission()
-    .then((permission) => permission === "granted" ? subscribe() : { ok: false, reason: "Notification permission was not granted." })
+    .then((permission) =>
+      permission === "granted" ? subscribe() : { ok: false, reason: "Notification permission was not granted." },
+    )
     .catch(() => ({ ok: false, reason: "The browser could not ask for notification permission." }));
 }

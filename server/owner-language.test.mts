@@ -2,13 +2,13 @@
 // chose in Settings, else the one their browser said the first time; English when neither says.
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { describeScope } from "../shared/fork-approval-rules.mts";
+import { describeScope } from "../shared/approval-rules.mts";
 import { waitingBody } from "../shared/waiting-words.mts";
-import { createExpiryWarner } from "./fork-approval-expiry.mts";
-import { failedBody, silentBody, stuckBody } from "./fork-never-silent.mts";
-import { restartNotice, t3LinkNotice } from "./fork-notices.mts";
+import { createExpiryWarner } from "./approval-expiry.mts";
+import { failedBody, silentBody, stuckBody } from "./never-silent.mts";
+import { restartNotice, t3LinkNotice } from "./notices.mts";
 import { ownerLocale, setOwnerLanguage } from "./owner-language.mts";
-import { spendPush } from "./fork-spend-notice.mts";
+import { spendPush } from "./spend-notice.mts";
 import type { PushPayload } from "./push.mts";
 
 afterEach(() => void setOwnerLanguage({ language: "auto", detectedLanguage: "" }));

@@ -8,7 +8,12 @@ export type ComposerAttachments = ReturnType<typeof usePendingAttachments>;
 /** Some clipboards (Windows among them) hand over a picture with no type; its name still says what it is. T3 takes these four. */
 export function typedFile(file: File): File {
   const extension = file.type ? undefined : /\.(png|jpe?g|gif|webp)$/i.exec(file.name)?.[1].toLowerCase();
-  return extension ? new File([file], file.name, { type: `image/${extension === "jpg" ? "jpeg" : extension}`, lastModified: file.lastModified }) : file;
+  return extension
+    ? new File([file], file.name, {
+        type: `image/${extension === "jpg" ? "jpeg" : extension}`,
+        lastModified: file.lastModified,
+      })
+    : file;
 }
 
 function release(attachment: Attachment) {
@@ -21,11 +26,16 @@ function release(attachment: Attachment) {
  * are already uploaded and only carry their metadata.
  */
 export function usePendingAttachments(initial: Attachment[] = []) {
-  const [items, setItems] = useState<PendingAttachment[]>(() => initial.map((attachment) => ({ state: "ready" as const, attachment })));
+  const [items, setItems] = useState<PendingAttachment[]>(() =>
+    initial.map((attachment) => ({ state: "ready" as const, attachment })),
+  );
   const current = useRef(items);
   const mounted = useRef(false);
   current.current = items;
-  const update = (next: PendingAttachment[]) => { current.current = next; setItems(next); };
+  const update = (next: PendingAttachment[]) => {
+    current.current = next;
+    setItems(next);
+  };
 
   const remove = (id: string) => {
     const item = current.current.find((candidate) => candidate.attachment.id === id);
@@ -50,22 +60,39 @@ export function usePendingAttachments(initial: Attachment[] = []) {
   const isPending = (id: string) => mounted.current && current.current.some((item) => item.attachment.id === id);
 
   const addFiles = async (files: FileList | File[]) => {
-    const selected = Array.from(files, typedFile).map((file) => ({ file, attachment: {
-      type: file.type.startsWith("image/") ? "image" as const : "file" as const,
-      id: uuid(), name: file.name, mimeType: file.type || "application/octet-stream", sizeBytes: file.size,
-      previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
-    } satisfies Attachment }));
+    const selected = Array.from(files, typedFile).map((file) => ({
+      file,
+      attachment: {
+        type: file.type.startsWith("image/") ? ("image" as const) : ("file" as const),
+        id: uuid(),
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        sizeBytes: file.size,
+        previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : undefined,
+      } satisfies Attachment,
+    }));
     // Reserve the whole selection before awaiting, so a slow upload cannot be overtaken by a removal.
-    update([...current.current, ...selected.map(({ attachment }): PendingAttachment => ({ state: "uploading", attachment }))]);
+    update([
+      ...current.current,
+      ...selected.map(({ attachment }): PendingAttachment => ({ state: "uploading", attachment })),
+    ]);
     for (const { file, attachment } of selected) {
       if (!isPending(attachment.id)) continue;
       try {
         const uploaded = await uploadAttachment(file, undefined, (progress) => {
           const item = current.current.find((candidate) => candidate.attachment.id === attachment.id);
-          if (item && item.state === "uploading" && Math.abs((item.progress ?? 0) - progress) >= 0.01) update(current.current.map((candidate) => candidate === item ? { ...item, progress } : candidate));
+          if (item && item.state === "uploading" && Math.abs((item.progress ?? 0) - progress) >= 0.01)
+            update(current.current.map((candidate) => (candidate === item ? { ...item, progress } : candidate)));
         });
-        if (!isPending(attachment.id)) { release(uploaded); continue; }
-        update(current.current.map((item) => item.attachment.id === attachment.id ? { state: "ready", attachment: uploaded } : item));
+        if (!isPending(attachment.id)) {
+          release(uploaded);
+          continue;
+        }
+        update(
+          current.current.map((item) =>
+            item.attachment.id === attachment.id ? { state: "ready", attachment: uploaded } : item,
+          ),
+        );
         release(attachment);
       } catch {
         if (!isPending(attachment.id)) continue;

@@ -47,11 +47,16 @@ export async function requestMicrophone() {
     const name = error instanceof Error ? error.name : "";
     const message = error instanceof Error ? error.message : String(error);
     // The browser's own reason is what separates a system block from a site block.
-    const state = await navigator.permissions?.query({ name: "microphone" as PermissionName }).then((status) => status.state, () => "unknown") ?? "unknown";
+    const state =
+      (await navigator.permissions?.query({ name: "microphone" as PermissionName }).then(
+        (status) => status.state,
+        () => "unknown",
+      )) ?? "unknown";
     const detail = `(${name || "Error"}: ${message}; site permission: ${state})`;
     if (name === "NotAllowedError" || name === "SecurityError") {
       if (/system/i.test(message)) return `Your phone is blocking the microphone for this browser. ${detail}`;
-      if (state === "denied") return `The browser has blocked the microphone for this site. Open the site's settings from the address bar and allow or reset Microphone. ${detail}`;
+      if (state === "denied")
+        return `The browser has blocked the microphone for this site. Open the site's settings from the address bar and allow or reset Microphone. ${detail}`;
       return `Microphone access is blocked and the browser gave no prompt. ${detail}`;
     }
     if (name === "NotFoundError") return `No microphone was found on this device. ${detail}`;
@@ -83,7 +88,13 @@ export function speechChunks(text: string, limit = 180) {
     if (last !== undefined && last.length + sentence.length <= limit) chunks[chunks.length - 1] = last + sentence;
     else chunks.push(sentence);
   }
-  return chunks.flatMap((chunk) => chunk.length <= limit ? [chunk.trim()] : chunk.match(new RegExp(`.{1,${limit}}(\\s|$)`, "g"))?.map((part) => part.trim()) ?? []).filter(Boolean);
+  return chunks
+    .flatMap((chunk) =>
+      chunk.length <= limit
+        ? [chunk.trim()]
+        : (chunk.match(new RegExp(`.{1,${limit}}(\\s|$)`, "g"))?.map((part) => part.trim()) ?? []),
+    )
+    .filter(Boolean);
 }
 
 export class VoiceSession {
@@ -106,7 +117,9 @@ export class VoiceSession {
     this.deps.onChange(this.state);
   }
 
-  private get ended() { return this.state.phase === "ended"; }
+  private get ended() {
+    return this.state.phase === "ended";
+  }
 
   setLang(lang: string) {
     if (lang === this.deps.lang) return;
@@ -139,27 +152,62 @@ export class VoiceSession {
     recognition.lang = this.deps.lang || defaultVoiceLang();
     recognition.onresult = (event) => {
       const results = Array.from(event.results);
-      finalText = results.filter((result) => result.isFinal).map((result) => result[0].transcript).join(" ").trim();
+      finalText = results
+        .filter((result) => result.isFinal)
+        .map((result) => result[0].transcript)
+        .join(" ")
+        .trim();
       if (finalText) this.spoke = true;
-      this.update({ heard: results.map((result) => result[0].transcript).join(" ").trim() });
+      this.update({
+        heard: results
+          .map((result) => result[0].transcript)
+          .join(" ")
+          .trim(),
+      });
     };
     recognition.onerror = (event) => {
       if (event.error === "no-speech" || event.error === "aborted") return;
       failed = true;
-      this.update({ phase: "error", error: BLOCKED.has(event.error) ? "Allow microphone access to use voice chat." : event.error === "audio-capture" ? "The microphone isn't available. Hang up and try again." : `Voice error: ${event.error}. Hang up and try again.` });
+      this.update({
+        phase: "error",
+        error: BLOCKED.has(event.error)
+          ? "Allow microphone access to use voice chat."
+          : event.error === "audio-capture"
+            ? "The microphone isn't available. Hang up and try again."
+            : `Voice error: ${event.error}. Hang up and try again.`,
+      });
     };
     recognition.onend = () => {
       if (this.recognition !== recognition) return;
       this.recognition = null;
       if (failed || this.ended || this.state.phase !== "listening") return;
-      if (finalText) { this.quickEnds = 0; void this.submit(finalText); return; }
+      if (finalText) {
+        this.quickEnds = 0;
+        void this.submit(finalText);
+        return;
+      }
       // Without this, a recognizer that stops at once would look like it's listening.
       this.quickEnds = Date.now() - opened < QUICK_END_MS ? this.quickEnds + 1 : 0;
-      if (this.quickEnds >= MAX_QUICK_ENDS) this.update({ phase: "error", error: "Voice recognition isn't responding on this device. Hang up and try again." });
-      else (this.deps.schedule ?? ((run, ms) => { setTimeout(run, ms); }))(() => { if (this.state.phase === "listening" && !this.recognition) this.listen(); }, 250);
+      if (this.quickEnds >= MAX_QUICK_ENDS)
+        this.update({
+          phase: "error",
+          error: "Voice recognition isn't responding on this device. Hang up and try again.",
+        });
+      else
+        (
+          this.deps.schedule ??
+          ((run, ms) => {
+            setTimeout(run, ms);
+          })
+        )(() => {
+          if (this.state.phase === "listening" && !this.recognition) this.listen();
+        }, 250);
     };
-    try { recognition.start(); }
-    catch { this.update({ phase: "error", error: "Voice recognition stopped. Hang up and try again." }); }
+    try {
+      recognition.start();
+    } catch {
+      this.update({ phase: "error", error: "Voice recognition stopped. Hang up and try again." });
+    }
   }
 
   private async submit(text: string) {
@@ -181,7 +229,10 @@ export class VoiceSession {
     if (this.state.phase !== "thinking") return;
     if (working) this.sawWork = true;
     if (waiting) {
-      if (!this.announced) { this.announced = true; this.say(NEEDS_INPUT, false); }
+      if (!this.announced) {
+        this.announced = true;
+        this.say(NEEDS_INPUT, false);
+      }
       return;
     }
     if (working) return;
@@ -264,7 +315,9 @@ export function readVoiceSettings(): VoiceSettings {
         t3: t3 === true,
       };
     }
-  } catch { /* Storage may be unavailable or hold an older value. */ }
+  } catch {
+    /* Storage may be unavailable or hold an older value. */
+  }
   return { voice: null, rate: 1, lang: "", t3: false };
 }
 
@@ -276,7 +329,9 @@ export function saveVoiceSettings(patch: Partial<VoiceSettings>): VoiceSettings 
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(VOICE_SETTINGS_EVENT, { detail: next }));
     }
-  } catch { /* Storage may be unavailable */ }
+  } catch {
+    /* Storage may be unavailable */
+  }
   return next;
 }
 
@@ -288,11 +343,13 @@ export function pickVoice<T extends VoiceLike>(voices: readonly T[], saved: stri
   const want = tag(lang);
   const base = want.split("-")[0];
   const sameBase = (voice: T) => tag(voice.lang).split("-")[0] === base;
-  return voices.find((voice) => voice.voiceURI === saved)
-    ?? voices.find((voice) => voice.default && sameBase(voice) && (tag(voice.lang) === want || !want.includes("-")))
-    ?? voices.find((voice) => tag(voice.lang) === want)
-    ?? voices.find(sameBase)
-    ?? null;
+  return (
+    voices.find((voice) => voice.voiceURI === saved) ??
+    voices.find((voice) => voice.default && sameBase(voice) && (tag(voice.lang) === want || !want.includes("-"))) ??
+    voices.find((voice) => tag(voice.lang) === want) ??
+    voices.find(sameBase) ??
+    null
+  );
 }
 
 export function browserSpeak(settings: () => VoiceSettings, text: string, done: () => void) {
@@ -313,5 +370,8 @@ export function browserSpeak(settings: () => VoiceSettings, text: string, done: 
     synth.speak(utterance);
   };
   next();
-  return () => { cancelled = true; synth.cancel(); };
+  return () => {
+    cancelled = true;
+    synth.cancel();
+  };
 }

@@ -1,6 +1,6 @@
 import type { CloudTranscription, CloudTranscriptionPatch } from "./cloudSpeech";
 import type { AdoptableProject, Bot, Machine, Settings, ThreadMeta, ThreadPreview } from "./types";
-import type { AccessLevel } from "../../../shared/access-level.mts"; // fork
+import type { AccessLevel } from "../../../shared/access-level.mts";
 
 type Session = { authenticated: boolean; passwordRequired: boolean; accessLogin: boolean };
 
@@ -11,12 +11,29 @@ async function session(): Promise<Session> {
     const response = await fetch("/api/session", { signal: controller.signal, redirect: "manual", cache: "no-store" });
     // Cloudflare Access answers an ended session with a redirect to its login host.
     if (response.type === "opaqueredirect") return { authenticated: false, passwordRequired: false, accessLogin: true };
-    if (!response.ok || response.redirected || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") throw new Error("Couldn't verify your session.");
+    if (
+      !response.ok ||
+      response.redirected ||
+      response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json"
+    )
+      throw new Error("Couldn't verify your session.");
     const value: unknown = await response.json();
-    if (!value || typeof value !== "object" || !("authenticated" in value) || typeof value.authenticated !== "boolean"
-      || !("passwordRequired" in value) || typeof value.passwordRequired !== "boolean"
-      || !("accessLogin" in value) || typeof value.accessLogin !== "boolean") throw new Error("Couldn't verify your session.");
-    return { authenticated: value.authenticated, passwordRequired: value.passwordRequired, accessLogin: value.accessLogin };
+    if (
+      !value ||
+      typeof value !== "object" ||
+      !("authenticated" in value) ||
+      typeof value.authenticated !== "boolean" ||
+      !("passwordRequired" in value) ||
+      typeof value.passwordRequired !== "boolean" ||
+      !("accessLogin" in value) ||
+      typeof value.accessLogin !== "boolean"
+    )
+      throw new Error("Couldn't verify your session.");
+    return {
+      authenticated: value.authenticated,
+      passwordRequired: value.passwordRequired,
+      accessLogin: value.accessLogin,
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -28,26 +45,82 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: init.body ? { "content-type": "application/json", ...(init.headers ?? {}) } : init.headers,
   });
   const body = await res.json().catch(() => ({}));
-  // fork: the gateway's machine-readable `code` rides along, so a caller can tell one 409 from another.
-  if (!res.ok) throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), { status: res.status, ...(typeof body.code === "string" ? { code: body.code } : {}), ...(typeof body.threadId === "string" ? { threadId: body.threadId } : {}) });
+  // The gateway's machine-readable `code` rides along, so a caller can tell one 409 from another.
+  if (!res.ok)
+    throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), {
+      status: res.status,
+      ...(typeof body.code === "string" ? { code: body.code } : {}),
+      ...(typeof body.threadId === "string" ? { threadId: body.threadId } : {}),
+    });
   return body as T;
 }
 
 /** What the last automatic update did, until the app has shown it once. */
-// fork: `deferred` is an update held back for T3 Code; `reason` says why a rolled-back, failed or held-back one was.
-export type UpdateNotice = { kind: "updated" | "rolledBack" | "failed" | "waited" | "deferred"; version: string; from: string; url: string; at: string; reason?: string };
-/** fork: the guarded update's last run (phase, versions, why it ended), kept in update-run.json. */
-export type LastUpdate = { phase: string; from: string; to: string; at: string; reason: string | null; restored: boolean | null; code?: string | null }; // `code` says why a held-back one was held back
+// `deferred` is an update held back for T3 Code; `reason` says why a rolled-back, failed or held-back one was.
+export type UpdateNotice = {
+  kind: "updated" | "rolledBack" | "failed" | "waited" | "deferred";
+  version: string;
+  from: string;
+  url: string;
+  at: string;
+  reason?: string;
+};
+/** The guarded update's last run (phase, versions, why it ended), kept in update-run.json. */
+export type LastUpdate = {
+  phase: string;
+  from: string;
+  to: string;
+  at: string;
+  reason: string | null;
+  restored: boolean | null;
+  code?: string | null;
+}; // `code` says why a held-back one was held back
 /** A release as the gateway passes it on; `notes` is the raw GitHub body, parsed by lib/releaseNotes. */
 export type ReleaseInfo = { version: string; url: string; notes: string; publishedAt: string | null };
-export type SystemInfo = { version: string; installed: boolean; service: boolean; latest: ReleaseInfo | null; current?: ReleaseInfo | null; updateAvailable: boolean; error: string | null; checkedAt: string | null;
-  auto: boolean; waiting: { version: string; since: number } | null; notice: UpdateNotice | null;
-  runtime?: "node" | "bun"; runtimeNote?: string | null; lastUpdate?: LastUpdate | null }; // fork: the runtime the gateway runs on, and a sentence when it stays on Node or went back to it
+export type SystemInfo = {
+  version: string;
+  installed: boolean;
+  service: boolean;
+  latest: ReleaseInfo | null;
+  current?: ReleaseInfo | null;
+  updateAvailable: boolean;
+  error: string | null;
+  checkedAt: string | null;
+  auto: boolean;
+  waiting: { version: string; since: number } | null;
+  notice: UpdateNotice | null;
+  runtime?: "node" | "bun";
+  runtimeNote?: string | null;
+  lastUpdate?: LastUpdate | null;
+}; // The runtime the gateway runs on, and a sentence when it stays on Node or went back to it
 /** The shared failover URL: a Tailscale Service (`svc:kinbot`) this machine can host next to its own link. */
-export type TailscaleServiceState = { enabled: boolean; name: string; url: string | null; serving: boolean; approved: boolean; tagged: boolean; supported: boolean };
-export type TailscaleState = { installed: boolean; running?: boolean; needsLogin?: boolean; state?: string; authUrl: string | null; dnsName?: string | null; https?: boolean; login?: string | null; enabled: boolean; fromEnv: boolean; users: string[]; url?: string; serving?: boolean; error?: string;
+export type TailscaleServiceState = {
+  enabled: boolean;
+  name: string;
+  url: string | null;
+  serving: boolean;
+  approved: boolean;
+  tagged: boolean;
+  supported: boolean;
+};
+export type TailscaleState = {
+  installed: boolean;
+  running?: boolean;
+  needsLogin?: boolean;
+  state?: string;
+  authUrl: string | null;
+  dnsName?: string | null;
+  https?: boolean;
+  login?: string | null;
+  enabled: boolean;
+  fromEnv: boolean;
+  users: string[];
+  url?: string;
+  serving?: boolean;
+  error?: string;
   /** Absent on a gateway from before the shared URL. */
-  service?: TailscaleServiceState };
+  service?: TailscaleServiceState;
+};
 export type AccessState = {
   password: { set: boolean; fromEnv: boolean };
   tailscale: TailscaleState;
@@ -58,14 +131,42 @@ export type AccessState = {
 };
 
 /** Settings → Usage stats. `choice` is null until the user has answered the one-time question. */
-export type TelemetryStatus = { enabled: boolean; choice: boolean | null; asked: boolean; blockedBy: "DO_NOT_TRACK" | "KINBOT_TELEMETRY" | null;
-  installId: string; lastSentAt: string | null; lastAttemptAt: string | null; lastError: string | null; endpoint: boolean };
+export type TelemetryStatus = {
+  enabled: boolean;
+  choice: boolean | null;
+  asked: boolean;
+  blockedBy: "DO_NOT_TRACK" | "KINBOT_TELEMETRY" | null;
+  installId: string;
+  lastSentAt: string | null;
+  lastAttemptAt: string | null;
+  lastError: string | null;
+  endpoint: boolean;
+};
 
 /** One message of a thread on another machine, as T3's t3_thread_read returns it. */
-export type RemoteItem = { position: number; itemId: string; type: string; createdBy?: string; text?: string | null; textTruncated?: boolean; updatedAt?: string; status?: string };
+export type RemoteItem = {
+  position: number;
+  itemId: string;
+  type: string;
+  createdBy?: string;
+  text?: string | null;
+  textTruncated?: boolean;
+  updatedAt?: string;
+  status?: string;
+};
 export type RemoteRead = {
-  thread: { threadId: string; title: string; status: string; itemCount: number; activeRunId: string | null; pendingRequestCount?: number; updatedAt: string } | null;
-  items: RemoteItem[]; nextPosition: number | null; hasMore: boolean;
+  thread: {
+    threadId: string;
+    title: string;
+    status: string;
+    itemCount: number;
+    activeRunId: string | null;
+    pendingRequestCount?: number;
+    updatedAt: string;
+  } | null;
+  items: RemoteItem[];
+  nextPosition: number | null;
+  hasMore: boolean;
 };
 
 export type AuditEntry = {
@@ -95,7 +196,9 @@ export type UserProfile = {
 };
 export type ProfileDirectory = { current: string; entries: UserProfile[] };
 export type ProfileConnection = {
-  url: string; label?: string | null; version?: string | null;
+  url: string;
+  label?: string | null;
+  version?: string | null;
   status: "connected" | "offline" | "different-environment" | "token-required" | "unchecked" | "archived";
   gateway?: "available" | "unavailable" | "archived";
   gatewayError?: string | null;
@@ -118,64 +221,134 @@ export const api = {
   profiles: (signal?: AbortSignal) => req<ProfileDirectory | null>("/api/profiles", { signal, cache: "no-store" }),
   profileConnections: (signal?: AbortSignal) =>
     req<{ connections: Record<string, ProfileConnection> }>("/api/profile-connections", { signal, cache: "no-store" }),
-  addProfile: (input: { name: string; color: ProfileColor; avatar: ProfileAvatar; t3Url: string; token: string; t3SecretsDir?: string }) =>
-    req<ProfileDirectory & { created: string }>("/api/profiles", { method: "POST", body: JSON.stringify(input) }),
+  addProfile: (input: {
+    name: string;
+    color: ProfileColor;
+    avatar: ProfileAvatar;
+    t3Url: string;
+    token: string;
+    t3SecretsDir?: string;
+  }) => req<ProfileDirectory & { created: string }>("/api/profiles", { method: "POST", body: JSON.stringify(input) }),
   editProfile: (id: string, patch: EditProfilePatch) =>
     req<ProfileDirectory>(`/api/profiles/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) }),
-  deleteProfile: (id: string) =>
-    req<ProfileDirectory>(`/api/profiles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  deleteProfile: (id: string) => req<ProfileDirectory>(`/api/profiles/${encodeURIComponent(id)}`, { method: "DELETE" }),
   restartProfile: (id: string) =>
     req<ProfileDirectory>(`/api/profiles/${encodeURIComponent(id)}/restart`, { method: "POST", body: "{}" }),
   botMap: (signal?: AbortSignal) => req<{ edges: BotMapEdge[]; unread: string[] }>("/api/bot-map", { signal }),
-  machines: (fresh = false) => req<{ machines: Machine[]; linksSupported: boolean }>(`/api/machines${fresh ? "?fresh=1" : ""}`),
-  pairMachine: (environmentId: string, code: string, url?: string) => req<{ environmentId: string; baseUrl: string }>(`/api/machines/${encodeURIComponent(environmentId)}/pair`, { method: "POST", body: JSON.stringify({ code, ...(url ? { url } : {}) }) }),
-  unpairMachine: (environmentId: string) => req<unknown>(`/api/machines/${encodeURIComponent(environmentId)}/pair`, { method: "DELETE" }),
-  remoteThread: (environmentId: string, threadId: string, after: number | null) => req<{ machine: Machine; read: RemoteRead }>(`/api/machines/${encodeURIComponent(environmentId)}/threads/${encodeURIComponent(threadId)}${after === null ? "" : `?after=${after}`}`),
-  sendRemote: (environmentId: string, threadId: string, text: string) => req<{ delivery?: string }>(`/api/machines/${encodeURIComponent(environmentId)}/threads/${encodeURIComponent(threadId)}/messages`, { method: "POST", body: JSON.stringify({ text }) }),
+  machines: (fresh = false) =>
+    req<{ machines: Machine[]; linksSupported: boolean }>(`/api/machines${fresh ? "?fresh=1" : ""}`),
+  pairMachine: (environmentId: string, code: string, url?: string) =>
+    req<{ environmentId: string; baseUrl: string }>(`/api/machines/${encodeURIComponent(environmentId)}/pair`, {
+      method: "POST",
+      body: JSON.stringify({ code, ...(url ? { url } : {}) }),
+    }),
+  unpairMachine: (environmentId: string) =>
+    req<unknown>(`/api/machines/${encodeURIComponent(environmentId)}/pair`, { method: "DELETE" }),
+  remoteThread: (environmentId: string, threadId: string, after: number | null) =>
+    req<{ machine: Machine; read: RemoteRead }>(
+      `/api/machines/${encodeURIComponent(environmentId)}/threads/${encodeURIComponent(threadId)}${after === null ? "" : `?after=${after}`}`,
+    ),
+  sendRemote: (environmentId: string, threadId: string, text: string) =>
+    req<{ delivery?: string }>(
+      `/api/machines/${encodeURIComponent(environmentId)}/threads/${encodeURIComponent(threadId)}/messages`,
+      { method: "POST", body: JSON.stringify({ text }) },
+    ),
   telemetry: () => req<TelemetryStatus>("/api/telemetry"),
-  setTelemetry: (enabled: boolean) => req<TelemetryStatus>("/api/telemetry", { method: "PUT", body: JSON.stringify({ enabled }) }),
+  setTelemetry: (enabled: boolean) =>
+    req<TelemetryStatus>("/api/telemetry", { method: "PUT", body: JSON.stringify({ enabled }) }),
   telemetryPreview: () => req<Record<string, unknown>>("/api/telemetry/preview"),
   resetTelemetryId: () => req<TelemetryStatus>("/api/telemetry/reset-id", { method: "POST", body: "{}" }),
   session,
   system: (check = false) => req<SystemInfo>(`/api/system${check ? "?check=1" : ""}`),
-  setAutoUpdate: (auto: boolean) => req<Pick<SystemInfo, "auto" | "waiting" | "notice">>("/api/system/auto-update", { method: "PUT", body: JSON.stringify({ auto }) }),
-  dismissUpdateNotice: (at: string) => req<unknown>(`/api/system/update-notice?at=${encodeURIComponent(at)}`, { method: "DELETE" }),
+  setAutoUpdate: (auto: boolean) =>
+    req<Pick<SystemInfo, "auto" | "waiting" | "notice">>("/api/system/auto-update", {
+      method: "PUT",
+      body: JSON.stringify({ auto }),
+    }),
+  dismissUpdateNotice: (at: string) =>
+    req<unknown>(`/api/system/update-notice?at=${encodeURIComponent(at)}`, { method: "DELETE" }),
   startUpdate: () => req<{ started: boolean; version: string }>("/api/system/update", { method: "POST", body: "{}" }),
   health: () => req<{ ok: boolean; version: string }>("/api/health"),
   access: () => req<AccessState>("/api/access"),
-  setPassword: (password: string | null) => req<AccessState>("/api/access/password", { method: "PUT", body: JSON.stringify({ password }) }),
-  tailscale: (on: boolean) => req<AccessState>("/api/access/tailscale", { method: "POST", body: JSON.stringify({ on }) }),
-  tailscaleService: (on: boolean) => req<AccessState>("/api/access/tailscale/service", on ? { method: "POST", body: "{}" } : { method: "DELETE" }),
+  setPassword: (password: string | null) =>
+    req<AccessState>("/api/access/password", { method: "PUT", body: JSON.stringify({ password }) }),
+  tailscale: (on: boolean) =>
+    req<AccessState>("/api/access/tailscale", { method: "POST", body: JSON.stringify({ on }) }),
+  tailscaleService: (on: boolean) =>
+    req<AccessState>("/api/access/tailscale/service", on ? { method: "POST", body: "{}" } : { method: "DELETE" }),
   tunnel: (on: boolean) => req<AccessState>("/api/access/tunnel", { method: "POST", body: JSON.stringify({ on }) }),
   login: (password: string) => req("/api/login", { method: "POST", body: JSON.stringify({ password }) }),
   logout: () => req("/api/logout"),
-  config: (signal?: AbortSignal) => req<{ botsRoot: string; accessLogout?: boolean; executorUrl?: string | null }>("/api/config", { signal }),
+  config: (signal?: AbortSignal) =>
+    req<{ botsRoot: string; accessLogout?: boolean; executorUrl?: string | null }>("/api/config", { signal }),
   settings: (signal?: AbortSignal) => req<Settings>("/api/settings", { signal }),
-  // fork: your own themes, as T3 Code theme files (server/fork-themes.mts)
-  themes: () => req<{ themes: { id: string; updatedAt: number; file: Record<string, unknown> }[] }>("/api/themes", { cache: "no-store" }),
-  putTheme: (id: string, file: Record<string, unknown>) => req<{ id: string; updatedAt: number; file: Record<string, unknown> }>(`/api/themes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(file) }),
+  // Your own themes, as T3 Code theme files (server/themes.mts)
+  themes: () =>
+    req<{ themes: { id: string; updatedAt: number; file: Record<string, unknown> }[] }>("/api/themes", {
+      cache: "no-store",
+    }),
+  putTheme: (id: string, file: Record<string, unknown>) =>
+    req<{ id: string; updatedAt: number; file: Record<string, unknown> }>(`/api/themes/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(file),
+    }),
   deleteTheme: (id: string) => req<{ removed: string }>(`/api/themes/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  saveSettings: (patch: Partial<Settings>) => req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  saveSettings: (patch: Partial<Settings>) =>
+    req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
   cloudTranscription: () => req<CloudTranscription>("/api/voice/cloud", { cache: "no-store" }),
-  saveCloudTranscription: (patch: CloudTranscriptionPatch) => req<CloudTranscription>("/api/voice/cloud", { method: "PUT", body: JSON.stringify(patch) }),
+  saveCloudTranscription: (patch: CloudTranscriptionPatch) =>
+    req<CloudTranscription>("/api/voice/cloud", { method: "PUT", body: JSON.stringify(patch) }),
   bots: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bots", { signal }).then((r) => r.bots),
   botIdentities: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bot-identities", { signal }).then((r) => r.bots),
-  createBot: (input: Partial<Bot> & { label?: string; instructions?: string; requestId?: string }) => req<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) }), // fork: requestId, the form's key: a repeat answers the bot already made
-  saveBot: (slug: string, patch: Partial<Bot>) => req<Bot>(`/api/bots/${slug}`, { method: "PUT", body: JSON.stringify(patch) }),
-  setBotAccess: (slug: string, level: AccessLevel | null, confirmFullAccess = false) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access`, { method: "PUT", body: JSON.stringify({ level, ...(confirmFullAccess ? { confirmFullAccess: true } : {}) }) }), // fork
-  createBotChat: (slug: string, modelSelection: unknown, threadId?: string) => req<{ threadId: string }>(`/api/bots/${encodeURIComponent(slug)}/chats`, { method: "POST", body: JSON.stringify({ modelSelection: modelSelection ?? null, ...(threadId ? { threadId } : {}) }) }), // fork: the gateway creates the chat at the bot's mode; the same threadId on a retry finds the chat instead of creating another
-  reopenBotChat: (slug: string, threadId: string) => req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/chats/${encodeURIComponent(threadId)}/reopen`, { method: "POST" }), // fork: the gateway sets the bot's mode, then unarchives
-  ensureBotThread: (slug: string, threadId: string, signal?: AbortSignal) => req<{ ok: true; runtimeMode: string }>(`/api/bots/${encodeURIComponent(slug)}/chats/${encodeURIComponent(threadId)}/ensure`, { method: "POST", signal }), // fork: the gateway puts the thread at the bot's mode before the app sends to it
-  ensureThreadAccess: (threadId: string, signal?: AbortSignal) => req<{ ok: true; runtimeMode: string | null }>(`/api/access/threads/${encodeURIComponent(threadId)}/ensure`, { method: "POST", signal }), // fork: the same for a thread named by its id alone; null when it is no bot's
-  setMainBot: (slug: string) => req<{ bots: Bot[] }>("/api/main-bot", { method: "PUT", body: JSON.stringify({ slug }) }),
+  createBot: (input: Partial<Bot> & { label?: string; instructions?: string; requestId?: string }) =>
+    req<Bot>("/api/bots", { method: "POST", body: JSON.stringify(input) }), // requestId, the form's key: a repeat answers the bot already made
+  saveBot: (slug: string, patch: Partial<Bot>) =>
+    req<Bot>(`/api/bots/${slug}`, { method: "PUT", body: JSON.stringify(patch) }),
+  setBotAccess: (slug: string, level: AccessLevel | null, confirmFullAccess = false) =>
+    req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/access`, {
+      method: "PUT",
+      body: JSON.stringify({ level, ...(confirmFullAccess ? { confirmFullAccess: true } : {}) }),
+    }),
+  createBotChat: (slug: string, modelSelection: unknown, threadId?: string) =>
+    req<{ threadId: string }>(`/api/bots/${encodeURIComponent(slug)}/chats`, {
+      method: "POST",
+      body: JSON.stringify({ modelSelection: modelSelection ?? null, ...(threadId ? { threadId } : {}) }),
+    }), // The gateway creates the chat at the bot's mode; the same threadId on a retry finds the chat instead of creating another
+  reopenBotChat: (slug: string, threadId: string) =>
+    req<{ ok: true }>(`/api/bots/${encodeURIComponent(slug)}/chats/${encodeURIComponent(threadId)}/reopen`, {
+      method: "POST",
+    }), // The gateway sets the bot's mode, then unarchives
+  ensureBotThread: (slug: string, threadId: string, signal?: AbortSignal) =>
+    req<{ ok: true; runtimeMode: string }>(
+      `/api/bots/${encodeURIComponent(slug)}/chats/${encodeURIComponent(threadId)}/ensure`,
+      { method: "POST", signal },
+    ), // The gateway puts the thread at the bot's mode before the app sends to it
+  ensureThreadAccess: (threadId: string, signal?: AbortSignal) =>
+    req<{ ok: true; runtimeMode: string | null }>(`/api/access/threads/${encodeURIComponent(threadId)}/ensure`, {
+      method: "POST",
+      signal,
+    }), // The same for a thread named by its id alone; null when it is no bot's
+  setMainBot: (slug: string) =>
+    req<{ bots: Bot[] }>("/api/main-bot", { method: "PUT", body: JSON.stringify({ slug }) }),
   deleteBot: (slug: string) => req<{ ok: true; bots: Bot[] }>(`/api/bots/${slug}`, { method: "DELETE" }),
   adoptableProjects: () => req<{ projects: AdoptableProject[] }>("/api/adoptable-projects").then((r) => r.projects),
-  adoptProject: (input: Partial<Bot> & { projectId: string; threadId: string | null }) => req<Bot>("/api/bots/adopt", { method: "POST", body: JSON.stringify(input) }),
-  releaseBot: (slug: string) => req<{ bots: Bot[]; archive: string | null }>(`/api/bots/${slug}/release`, { method: "POST", body: "{}" }),
-  threadPreviews: (stamps: Record<string, string>) => req<{ previews: Record<string, ThreadPreview> }>("/api/thread-previews", { method: "POST", body: JSON.stringify({ stamps }) }).then((r) => r.previews),
+  adoptProject: (input: Partial<Bot> & { projectId: string; threadId: string | null }) =>
+    req<Bot>("/api/bots/adopt", { method: "POST", body: JSON.stringify(input) }),
+  releaseBot: (slug: string) =>
+    req<{ bots: Bot[]; archive: string | null }>(`/api/bots/${slug}/release`, { method: "POST", body: "{}" }),
+  threadPreviews: (stamps: Record<string, string>) =>
+    req<{ previews: Record<string, ThreadPreview> }>("/api/thread-previews", {
+      method: "POST",
+      body: JSON.stringify({ stamps }),
+    }).then((r) => r.previews),
   threadMeta: (threadId: string) => req<ThreadMeta>(`/api/thread-meta?thread=${encodeURIComponent(threadId)}`),
-  toggleReaction: (threadId: string, itemId: string, emoji: string) => req<ThreadMeta>("/api/thread-meta/reactions", { method: "POST", body: JSON.stringify({ threadId, itemId, emoji }) }),
-  addVoiceCall: (threadId: string, seconds: number) => req<ThreadMeta>("/api/thread-meta/voice-calls", { method: "POST", body: JSON.stringify({ threadId, seconds }) }),
+  toggleReaction: (threadId: string, itemId: string, emoji: string) =>
+    req<ThreadMeta>("/api/thread-meta/reactions", {
+      method: "POST",
+      body: JSON.stringify({ threadId, itemId, emoji }),
+    }),
+  addVoiceCall: (threadId: string, seconds: number) =>
+    req<ThreadMeta>("/api/thread-meta/voice-calls", { method: "POST", body: JSON.stringify({ threadId, seconds }) }),
   audit: (bot?: string, limit = 50, beforeId?: number) => {
     const params = new URLSearchParams();
     if (bot) params.set("bot", bot);
@@ -183,29 +356,94 @@ export const api = {
     if (typeof beforeId === "number") params.set("beforeId", String(beforeId));
     return req<{ entries: AuditEntry[] }>(`/api/audit?${params.toString()}`).then((r) => r.entries);
   },
-  revokeMcpToken: (slug: string) => req<{ ok: boolean; revoked: number }>(`/api/bots/${encodeURIComponent(slug)}/mcp-token/revoke`, { method: "POST", body: "{}" }),
-  autoPairMachine: (environmentId: string) => req<{ environmentId: string; baseUrl: string }>(`/api/machines/${encodeURIComponent(environmentId)}/auto-pair`, { method: "POST", body: "{}" }),
-  autoPairAllMachines: () => req<{ paired: Array<{ environmentId: string; baseUrl: string }> }>("/api/machines/auto-pair", { method: "POST", body: "{}" }),
+  revokeMcpToken: (slug: string) =>
+    req<{ ok: boolean; revoked: number }>(`/api/bots/${encodeURIComponent(slug)}/mcp-token/revoke`, {
+      method: "POST",
+      body: "{}",
+    }),
+  autoPairMachine: (environmentId: string) =>
+    req<{ environmentId: string; baseUrl: string }>(`/api/machines/${encodeURIComponent(environmentId)}/auto-pair`, {
+      method: "POST",
+      body: "{}",
+    }),
+  autoPairAllMachines: () =>
+    req<{ paired: Array<{ environmentId: string; baseUrl: string }> }>("/api/machines/auto-pair", {
+      method: "POST",
+      body: "{}",
+    }),
   handoffOptions: (threadId: string, environmentId?: string) => {
     const params = new URLSearchParams({ threadId });
     if (environmentId) params.set("environmentId", environmentId);
-    return req<{ supported: boolean; options: Array<{ environmentId: string; label: string; reachable?: boolean; projects?: Array<{ id: string; title: string; workspaceRoot?: string; matching?: boolean }> }> }>(`/api/handoff/options?${params.toString()}`, { cache: "no-store" });
+    return req<{
+      supported: boolean;
+      options: Array<{
+        environmentId: string;
+        label: string;
+        reachable?: boolean;
+        projects?: Array<{ id: string; title: string; workspaceRoot?: string; matching?: boolean }>;
+      }>;
+    }>(`/api/handoff/options?${params.toString()}`, { cache: "no-store" });
   },
-  handoffStart: (input: { sourceEnvironmentId?: string; threadId: string; targetEnvironmentId: string; projectId?: string; turnItemId?: string; botSlug?: string }) =>
-    req<{ handoff: { state: string; targetEnvironmentId?: string; targetProjectId?: string; targetThreadId?: string; error?: string | null }; bot?: Bot }>("/api/handoff/start", { method: "POST", body: JSON.stringify(input) }),
+  handoffStart: (input: {
+    sourceEnvironmentId?: string;
+    threadId: string;
+    targetEnvironmentId: string;
+    projectId?: string;
+    turnItemId?: string;
+    botSlug?: string;
+  }) =>
+    req<{
+      handoff: {
+        state: string;
+        targetEnvironmentId?: string;
+        targetProjectId?: string;
+        targetThreadId?: string;
+        error?: string | null;
+      };
+      bot?: Bot;
+    }>("/api/handoff/start", { method: "POST", body: JSON.stringify(input) }),
   handoffCancel: (input: { environmentId?: string; threadId: string; turnItemId?: string }) =>
     req("/api/handoff/cancel", { method: "POST", body: JSON.stringify(input) }),
   handoffAdopt: (input: { environmentId?: string; threadId: string }) =>
     req("/api/handoff/adopt", { method: "POST", body: JSON.stringify(input) }),
   failoverBot: (slug: string, input: { targetEnvironmentId?: string; userMessage?: string } = {}) =>
-    req<{ bot: Bot; threadId: string; projectId: string; target: { environmentId: string; label: string } }>(`/api/bots/${encodeURIComponent(slug)}/failover`, { method: "POST", body: JSON.stringify(input) }),
+    req<{ bot: Bot; threadId: string; projectId: string; target: { environmentId: string; label: string } }>(
+      `/api/bots/${encodeURIComponent(slug)}/failover`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
   snapshotBot: (slug: string) =>
-    req<{ ok: boolean; bytes?: number; reason?: string }>(`/api/bots/${encodeURIComponent(slug)}/snapshot`, { method: "POST", body: "{}" }),
-  clusterStatus: () => req<{ enabled: boolean; clusterId?: string; peers: Array<{ id: string; label: string; url: string; lastSyncedAt: string | null; lastError: string | null }>; activeJoinCode?: { expiresAt: string } | null }>("/api/cluster/status", { cache: "no-store" }),
-  clusterCreateJoinCode: () => req<{ code: string; expiresAt: string; clusterId: string }>("/api/cluster/join-code", { method: "POST", body: "{}" }),
-  clusterJoin: (peerUrl: string, code: string) => req<{ clusterId: string; peer: { id: string; label: string; url: string }; synced: { pulled: number; pushed: number; error?: string } }>("/api/cluster/join", { method: "POST", body: JSON.stringify({ peerUrl, code }) }),
-  clusterSync: () => req<{ results: Array<{ peer: string; pulled: number; pushed: number; error?: string }> }>("/api/cluster/sync", { method: "POST", body: "{}" }),
-  clusterRemovePeer: (peer: string) => req<{ peers: Array<{ id: string; label: string; url: string }> }>("/api/cluster/peers", { method: "DELETE", body: JSON.stringify({ peer }) }),
+    req<{ ok: boolean; bytes?: number; reason?: string }>(`/api/bots/${encodeURIComponent(slug)}/snapshot`, {
+      method: "POST",
+      body: "{}",
+    }),
+  clusterStatus: () =>
+    req<{
+      enabled: boolean;
+      clusterId?: string;
+      peers: Array<{ id: string; label: string; url: string; lastSyncedAt: string | null; lastError: string | null }>;
+      activeJoinCode?: { expiresAt: string } | null;
+    }>("/api/cluster/status", { cache: "no-store" }),
+  clusterCreateJoinCode: () =>
+    req<{ code: string; expiresAt: string; clusterId: string }>("/api/cluster/join-code", {
+      method: "POST",
+      body: "{}",
+    }),
+  clusterJoin: (peerUrl: string, code: string) =>
+    req<{
+      clusterId: string;
+      peer: { id: string; label: string; url: string };
+      synced: { pulled: number; pushed: number; error?: string };
+    }>("/api/cluster/join", { method: "POST", body: JSON.stringify({ peerUrl, code }) }),
+  clusterSync: () =>
+    req<{ results: Array<{ peer: string; pulled: number; pushed: number; error?: string }> }>("/api/cluster/sync", {
+      method: "POST",
+      body: "{}",
+    }),
+  clusterRemovePeer: (peer: string) =>
+    req<{ peers: Array<{ id: string; label: string; url: string }> }>("/api/cluster/peers", {
+      method: "DELETE",
+      body: JSON.stringify({ peer }),
+    }),
 };
 
 /** The JSON request helper `api` uses, shared with modules that own their own routes. */
@@ -213,5 +451,9 @@ export { req as apiRequest };
 
 /** Behind Cloudflare Access, signing out means ending the Access session too. Ask before the local session goes. */
 export async function signOutTarget() {
-  try { return (await api.config()).accessLogout ? "/cdn-cgi/access/logout" : "/"; } catch { return "/"; }
+  try {
+    return (await api.config()).accessLogout ? "/cdn-cgi/access/logout" : "/";
+  } catch {
+    return "/";
+  }
 }

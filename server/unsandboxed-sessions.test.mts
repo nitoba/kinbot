@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
-import { testDir } from "./fork-testdirs.mts";
+import { testDir } from "./testdirs.mts";
 import { programOf, unsandboxedSessions } from "./unsandboxed-sessions.mts";
 
 const UID = 1000;

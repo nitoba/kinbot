@@ -3,16 +3,48 @@ import type { Duplex } from "node:stream";
 import { WebSocketServer, WebSocket, type RawData } from "ws";
 import { environmentPath, type EnvironmentTarget } from "./environment-routes.mts";
 import { encodeBody, isCompressible, pickEncoding } from "./static-compression.mts";
-import { createPendingQueue, MAX_CLIENT_BUFFERED_BYTES, MAX_UPSTREAM_BUFFERED_BYTES, MAX_WS_PAYLOAD, messageBytes, sendWithin } from "./ws-limits.mts";
+import {
+  createPendingQueue,
+  MAX_CLIENT_BUFFERED_BYTES,
+  MAX_UPSTREAM_BUFFERED_BYTES,
+  MAX_WS_PAYLOAD,
+  messageBytes,
+  sendWithin,
+} from "./ws-limits.mts";
 import type { HttpError } from "./routes/router.mts";
-import { CLOSE_BUSY, clearProfileRequests, mayForward, PREVIEW_CONTROL_PATH, PREVIEW_STREAM_PATH, previewRequest, RECHECK_MS, refuse, streamKey, type PreviewGate, type PreviewRequest, type StreamRegistry } from "./fork-preview-gate.mts"; // fork
+import {
+  CLOSE_BUSY,
+  clearProfileRequests,
+  mayForward,
+  PREVIEW_CONTROL_PATH,
+  PREVIEW_STREAM_PATH,
+  previewRequest,
+  RECHECK_MS,
+  refuse,
+  streamKey,
+  type PreviewGate,
+  type PreviewRequest,
+  type StreamRegistry,
+} from "./preview-gate.mts";
 
-/** fork (#67): what the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
+/** (#67) What the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
 export type TextMask = { maskBody: (body: Buffer) => Buffer; maskJsonText: (raw: string) => string };
 
 // ---------- T3 HTTP proxy ----------
-export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path: string, target: EnvironmentTarget, { maxBytes, mask }: { /** fork: stop a response that grows past this (a stream download). */ maxBytes?: number; /** fork (#67): masks a secret in a page of chat history. */ mask?: TextMask } = {}) {
-  const abort = new AbortController(); // fork: a page that left stops the read from T3
+export async function proxyT3(
+  req: IncomingMessage,
+  res: ServerResponse,
+  t3Path: string,
+  target: EnvironmentTarget,
+  {
+    maxBytes,
+    mask,
+  }: {
+    /** Stop a response that grows past this (a stream download). */ maxBytes?: number;
+    /** (#67) Masks a secret in a page of chat history. */ mask?: TextMask;
+  } = {},
+) {
+  const abort = new AbortController(); // a page that left stops the read from T3
   res.once("close", () => abort.abort());
   const headers = { ...req.headers };
   delete headers.host;
@@ -31,16 +63,27 @@ export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path:
   } as RequestInit);
   const out: Record<string, string> = {};
   upstream.headers.forEach((v, k) => {
-    if (!["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"].includes(k)) out[k] = v;
+    if (!["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"].includes(k))
+      out[k] = v;
   });
   // A page of chat history is about 800 kB of JSON, and nothing between here and a phone compresses it.
-  if (req.method === "GET" && t3Path.startsWith("/api/orchestration/") && upstream.status === 200 && /^application\/json(;|$)/.test(out["content-type"] ?? "")) {
+  if (
+    req.method === "GET" &&
+    t3Path.startsWith("/api/orchestration/") &&
+    upstream.status === 200 &&
+    /^application\/json(;|$)/.test(out["content-type"] ?? "")
+  ) {
     const received = Buffer.from(await upstream.arrayBuffer());
-    const raw = mask ? mask.maskBody(received) : received; // fork (#67): a secret in the history reaches the page masked
+    const raw = mask ? mask.maskBody(received) : received; // (#67) a secret in the history reaches the page masked
     const encoding = isCompressible(".json", raw.length) ? pickEncoding(req.headers["accept-encoding"]) : "identity";
     const encoded = encoding === "br" || encoding === "gzip";
     const body = encoded ? await encodeBody(raw, encoding) : raw;
-    res.writeHead(200, { ...out, vary: [out.vary, "Accept-Encoding"].filter(Boolean).join(", "), ...(encoded ? { "content-encoding": encoding } : {}), "content-length": body.length });
+    res.writeHead(200, {
+      ...out,
+      vary: [out.vary, "Accept-Encoding"].filter(Boolean).join(", "),
+      ...(encoded ? { "content-encoding": encoding } : {}),
+      "content-length": body.length,
+    });
     return res.end(body);
   }
   res.writeHead(upstream.status, out);
@@ -49,9 +92,21 @@ export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path:
     try {
       for await (const chunk of upstream.body) {
         sent += chunk.length;
-        if (maxBytes !== undefined && sent > maxBytes) { res.destroy(); return; } // fork: the cap
-        // fork: a slow page makes T3 wait, instead of this process holding what it hasn't taken.
-        if (!res.write(chunk)) await new Promise<void>((resolve) => { const done = () => { res.off("drain", done); res.off("close", done); resolve(); }; res.on("drain", done); res.on("close", done); });
+        if (maxBytes !== undefined && sent > maxBytes) {
+          res.destroy();
+          return;
+        } // The cap
+        // a slow page makes T3 wait, instead of this process holding what it hasn't taken.
+        if (!res.write(chunk))
+          await new Promise<void>((resolve) => {
+            const done = () => {
+              res.off("drain", done);
+              res.off("close", done);
+              resolve();
+            };
+            res.on("drain", done);
+            res.on("close", done);
+          });
         if (res.destroyed) return;
       }
     } catch (error) {
@@ -63,8 +118,20 @@ export async function proxyT3(req: IncomingMessage, res: ServerResponse, t3Path:
 }
 
 // ---------- T3 browser stream (the Bots' computer screen) ----------
-// fork: a Bot's own thread and tab only, read-only except on the control route, quality capped per use (server/fork-preview-gate.mts, #119).
-function proxyPreviewStream(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, environment: EnvironmentTarget, request: PreviewRequest | null, environmentId: string | null, gate: PreviewGate, registry: StreamRegistry, recheckMs: number, session: string) {
+// a Bot's own thread and tab only, read-only except on the control route, quality capped per use (server/preview-gate.mts, #119).
+function proxyPreviewStream(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  url: URL,
+  environment: EnvironmentTarget,
+  request: PreviewRequest | null,
+  environmentId: string | null,
+  gate: PreviewGate,
+  registry: StreamRegistry,
+  recheckMs: number,
+  session: string,
+) {
   wss.handleUpgrade(req, socket, head, (client) => {
     const queue = createPendingQueue<{ data: RawData; binary: boolean }>(MAX_UPSTREAM_BUFFERED_BYTES);
     let upstream: WebSocket | null = null;
@@ -77,40 +144,75 @@ function proxyPreviewStream(req: IncomingMessage, socket: Duplex, head: Buffer, 
     };
     const close = (code: number, reason?: unknown) => {
       leave();
-      try { client.close(code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1011, String(reason ?? "")); } catch {}
-      try { upstream?.close(); } catch {}
+      try {
+        client.close(code >= 1000 && code < 5000 && code !== 1005 && code !== 1006 ? code : 1011, String(reason ?? ""));
+      } catch {}
+      try {
+        upstream?.close();
+      } catch {}
     };
     client.on("message", (data, isBinary) => {
       if (!request || !mayForward(request.use, data, isBinary)) return;
-      if (upstream?.readyState === WebSocket.OPEN) sendWithin(upstream, data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: isBinary });
-      else if (!upstream || upstream.readyState === WebSocket.CONNECTING) { if (!queue.push({ data, binary: isBinary }, messageBytes(data))) client.terminate(); }
+      if (upstream?.readyState === WebSocket.OPEN)
+        sendWithin(upstream, data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: isBinary });
+      else if (!upstream || upstream.readyState === WebSocket.CONNECTING) {
+        if (!queue.push({ data, binary: isBinary }, messageBytes(data))) client.terminate();
+      }
     });
-    client.on("close", () => { leave(); try { upstream?.close(); } catch {} });
-    client.on("error", () => { leave(); try { upstream?.close(); } catch {} });
+    client.on("close", () => {
+      leave();
+      try {
+        upstream?.close();
+      } catch {}
+    });
+    client.on("error", () => {
+      leave();
+      try {
+        upstream?.close();
+      } catch {}
+    });
     void (async () => {
       if (!request) return close(4403, "Name a thread and a tab.");
       const verdict = await gate(environmentId, request);
       if (!verdict.ok) return refuse(client, verdict);
       if (client.readyState !== WebSocket.OPEN) return;
-      // fork: a tab has a few viewers at most; each is an encode on the host.
+      // a tab has a few viewers at most; each is an encode on the host.
       const key = streamKey(environment.baseUrl, request);
       const id = registry.open(key);
       if (id === null) return close(CLOSE_BUSY, "Too many devices are watching this browser.");
       slot = { key, id };
-      // fork: the verdict holds for as long as the stream does: a thread that stopped being a Bot's, or a tab that closed, ends it.
-      recheck = setInterval(() => { void gate(environmentId, request).then((again) => { if (!again.ok) { leave(); refuse(client, again); try { upstream?.close(); } catch {} } }); }, recheckMs);
+      // The verdict holds for as long as the stream does: a thread that stopped being a Bot's, or a tab that closed, ends it.
+      recheck = setInterval(() => {
+        void gate(environmentId, request).then((again) => {
+          if (!again.ok) {
+            leave();
+            refuse(client, again);
+            try {
+              upstream?.close();
+            } catch {}
+          }
+        });
+      }, recheckMs);
       recheck.unref?.();
       const target = new URL(environment.baseUrl.replace(/^http/, "ws") + PREVIEW_STREAM_PATH);
       for (const [k, v] of request.query) target.searchParams.set(k, v);
       const next = new WebSocket(target, { headers: { authorization: `Bearer ${environment.token}` } });
       upstream = next;
-      next.on("open", () => { for (const m of queue.drain()) sendWithin(next, m.data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: m.binary }); });
+      next.on("open", () => {
+        for (const m of queue.drain()) sendWithin(next, m.data, MAX_UPSTREAM_BUFFERED_BYTES, { binary: m.binary });
+      });
       next.on("message", (data, isBinary) => {
-        // fork: who holds control, as T3 says it (an upload is taken only while a person holds it).
+        // Who holds control, as T3 says it (an upload is taken only while a person holds it).
         if (!isBinary && request.use === "control" && slot) {
           const text = data.toString();
           if (text.includes('"control"')) {
-            try { const message = JSON.parse(text) as { type?: unknown; controller?: unknown }; if (message.type === "control") { if (message.controller === "you") registry.hold(slot.key, slot.id, session); else registry.release(slot.key, slot.id); } } catch {}
+            try {
+              const message = JSON.parse(text) as { type?: unknown; controller?: unknown };
+              if (message.type === "control") {
+                if (message.controller === "you") registry.hold(slot.key, slot.id, session);
+                else registry.release(slot.key, slot.id);
+              }
+            } catch {}
           }
         }
         sendWithin(client, data, MAX_CLIENT_BUFFERED_BYTES, { binary: isBinary });
@@ -125,34 +227,73 @@ function proxyPreviewStream(req: IncomingMessage, socket: Duplex, head: Buffer, 
 // ---------- T3 WebSocket proxy ----------
 const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD });
 /** Chats are text and shrink about 7×. Without context takeover, short messages go out as they are. */
-const chatWss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_PAYLOAD, perMessageDeflate: { serverNoContextTakeover: true, clientNoContextTakeover: true } });
+const chatWss = new WebSocketServer({
+  noServer: true,
+  maxPayload: MAX_WS_PAYLOAD,
+  perMessageDeflate: { serverNoContextTakeover: true, clientNoContextTakeover: true },
+});
 
-export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buffer, url: URL, { authed, resolveEnvironment, previewGate, streams, recheckMs = RECHECK_MS, sessionOf = () => "none", mask }: {
-  /** fork (#67): masks a secret in a frame T3 sends to the page. */
-  mask?: TextMask;
-  authed: (req: IncomingMessage) => Promise<boolean>;
-  resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
-  /** fork: which tabs a stream may show (a Bot's own). */
-  previewGate: PreviewGate;
-  /** fork: viewers per tab, and who holds control. */
-  streams: StreamRegistry;
-  /** fork: how often an open stream is checked against the gate again. */
-  recheckMs?: number;
-  /** fork: who the request is (a hash of its session), so control and an upload belong to one session. */
-  sessionOf?: (req: IncomingMessage) => string;
-}) {
+export async function upgradeT3(
+  req: IncomingMessage,
+  socket: Duplex,
+  head: Buffer,
+  url: URL,
+  {
+    authed,
+    resolveEnvironment,
+    previewGate,
+    streams,
+    recheckMs = RECHECK_MS,
+    sessionOf = () => "none",
+    mask,
+  }: {
+    /** (#67) Masks a secret in a frame T3 sends to the page. */
+    mask?: TextMask;
+    authed: (req: IncomingMessage) => Promise<boolean>;
+    resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
+    /** Which tabs a stream may show (a Bot's own). */
+    previewGate: PreviewGate;
+    /** Viewers per tab, and who holds control. */
+    streams: StreamRegistry;
+    /** How often an open stream is checked against the gate again. */
+    recheckMs?: number;
+    /** Who the request is (a hash of its session), so control and an upload belong to one session. */
+    sessionOf?: (req: IncomingMessage) => string;
+  },
+) {
   let route;
-  try { route = environmentPath(url.pathname); } catch { socket.end("HTTP/1.1 400 Bad Request\r\n\r\n"); return; }
+  try {
+    route = environmentPath(url.pathname);
+  } catch {
+    socket.end("HTTP/1.1 400 Bad Request\r\n\r\n");
+    return;
+  }
   const isPreview = route.path === PREVIEW_STREAM_PATH || route.path === PREVIEW_CONTROL_PATH;
   if ((route.path !== "/ws" && !isPreview) || !(await authed(req).catch(() => false))) {
     socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
     return socket.destroy();
   }
   let environment: EnvironmentTarget;
-  try { environment = await resolveEnvironment(route.environmentId); } catch (error) {
-    socket.end(`HTTP/1.1 ${(error as HttpError).status ?? 502} Environment unavailable\r\nConnection: close\r\n\r\n`); return;
+  try {
+    environment = await resolveEnvironment(route.environmentId);
+  } catch (error) {
+    socket.end(`HTTP/1.1 ${(error as HttpError).status ?? 502} Environment unavailable\r\nConnection: close\r\n\r\n`);
+    return;
   }
-  if (isPreview) return proxyPreviewStream(req, socket, head, url, environment, previewRequest(url.searchParams, route.path === PREVIEW_CONTROL_PATH), route.environmentId, previewGate, streams, recheckMs, sessionOf(req));
+  if (isPreview)
+    return proxyPreviewStream(
+      req,
+      socket,
+      head,
+      url,
+      environment,
+      previewRequest(url.searchParams, route.path === PREVIEW_CONTROL_PATH),
+      route.environmentId,
+      previewGate,
+      streams,
+      recheckMs,
+      sessionOf(req),
+    );
   chatWss.handleUpgrade(req, socket, head, (client) => {
     const target = new URL(environment.baseUrl.replace(/^http/, "ws") + "/ws");
     target.searchParams.set("orchestrationProtocol", "2");
@@ -160,25 +301,61 @@ export async function upgradeT3(req: IncomingMessage, socket: Duplex, head: Buff
     target.searchParams.set("clientAppVersion", "bot-0.1.0");
     const upstream = new WebSocket(target, { headers: { authorization: `Bearer ${environment.token}` } });
     const queue = createPendingQueue<RawData | string>(MAX_UPSTREAM_BUFFERED_BYTES);
-    upstream.on("open", () => { for (const m of queue.drain()) sendWithin(upstream, m, MAX_UPSTREAM_BUFFERED_BYTES); });
+    upstream.on("open", () => {
+      for (const m of queue.drain()) sendWithin(upstream, m, MAX_UPSTREAM_BUFFERED_BYTES);
+    });
     client.on("message", (data, isBinary) => {
       const msg = isBinary ? data : data.toString();
-      // fork: T3's `preview.clearProfile` deletes a profile's whole folder, which every tab and bot on it shares. Kinbot's own
+      // T3's `preview.clearProfile` deletes a profile's whole folder, which every tab and bot on it shares. Kinbot's own
       // clear goes through the gateway's route, which asks for a confirmation token; the raw socket never carries it.
       // A binary frame is read the same, and a batch (an array of requests) is read whole: one clear in it refuses the frame.
-      const asText = typeof msg === "string" ? msg : (Array.isArray(msg) ? Buffer.concat(msg) : Buffer.from(msg as ArrayBuffer)).toString("utf8");
+      const asText =
+        typeof msg === "string"
+          ? msg
+          : (Array.isArray(msg) ? Buffer.concat(msg) : Buffer.from(msg as ArrayBuffer)).toString("utf8");
       const refused = clearProfileRequests(asText);
       if (refused) {
-        for (const id of refused) client.send(JSON.stringify({ _tag: "Exit", requestId: id, exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { message: "Clearing a browser profile goes through Kinbot's confirmation." } }] } }));
+        for (const id of refused)
+          client.send(
+            JSON.stringify({
+              _tag: "Exit",
+              requestId: id,
+              exit: {
+                _tag: "Failure",
+                cause: [
+                  {
+                    _tag: "Fail",
+                    error: { message: "Clearing a browser profile goes through Kinbot's confirmation." },
+                  },
+                ],
+              },
+            }),
+          );
         return;
       }
       if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, msg, MAX_UPSTREAM_BUFFERED_BYTES);
       else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(msg, messageBytes(msg))) client.terminate();
     });
-    upstream.on("message", (data, isBinary) => sendWithin(client, isBinary ? data : mask ? mask.maskJsonText(data.toString()) : data.toString(), MAX_CLIENT_BUFFERED_BYTES)); // fork (#67)
-    const closeBoth = () => { try { client.close(); } catch {} try { upstream.close(); } catch {} };
+    upstream.on("message", (data, isBinary) =>
+      sendWithin(
+        client,
+        isBinary ? data : mask ? mask.maskJsonText(data.toString()) : data.toString(),
+        MAX_CLIENT_BUFFERED_BYTES,
+      ),
+    );
+    const closeBoth = () => {
+      try {
+        client.close();
+      } catch {}
+      try {
+        upstream.close();
+      } catch {}
+    };
     upstream.on("close", closeBoth);
-    upstream.on("error", (e) => { console.error("upstream ws error", e.message); closeBoth(); });
+    upstream.on("error", (e) => {
+      console.error("upstream ws error", e.message);
+      closeBoth();
+    });
     client.on("close", closeBoth);
     client.on("error", closeBoth);
   });

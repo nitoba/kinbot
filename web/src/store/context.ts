@@ -4,11 +4,26 @@ import { writeBoot, type CachedBoot } from "../lib/threadCache";
 import type { RoomSummary, RoomView } from "../lib/rooms";
 import type { RoutineRecord, RoutineRunRef } from "../lib/routineAlerts";
 import type { VaultItem } from "../lib/vault";
-import type { UsageFacts } from "../lib/fork/contextUsage"; // fork: the context meter's facts
+import type { UsageFacts } from "../lib/kinbot/contextUsage"; // The context meter's facts
 import type {
-  Bot, DetailsTab, Machine, ModelSelection, ProjectShell, Provider, ProviderModelPreferences,
-  Run, RuntimeFeatures, RuntimeRequest, ScheduledTask, Settings, SnoozePreset, Subagent,
-  ThreadMeta, ThreadPreview, ThreadShell, TurnItem,
+  Bot,
+  DetailsTab,
+  Machine,
+  ModelSelection,
+  ProjectShell,
+  Provider,
+  ProviderModelPreferences,
+  Run,
+  RuntimeFeatures,
+  RuntimeRequest,
+  ScheduledTask,
+  Settings,
+  SnoozePreset,
+  Subagent,
+  ThreadMeta,
+  ThreadPreview,
+  ThreadShell,
+  TurnItem,
 } from "../lib/types";
 
 export type ThreadData = {
@@ -24,30 +39,54 @@ export type ThreadData = {
   /** Bounded snapshots hold only recent rows; older ones load page by page from this cursor. */
   historyCursor?: string | null;
   hasMoreHistory?: boolean;
-  /** fork: T3 did not answer for this conversation; the page says so with a Retry instead of an empty chat. */
+  /** T3 did not answer for this conversation; the page says so with a Retry instead of an empty chat. */
   loadError?: string;
-  /** fork: the usage T3 reported for this chat (the context meter, #65); kept apart from `items` so a snapshot can't drop it. */
+  /** The usage T3 reported for this chat (the context meter, #65); kept apart from `items` so a snapshot can't drop it. */
   usage?: UsageFacts;
 };
 
 export type MainBotIntent = { kind: "replace" } | { kind: "hide"; slug: string } | { kind: "delete"; slug: string };
-export type Dialog = null | "new-bot" | "settings" | "search" | "connect-apps" | { kind: "connect-apps"; url: string } | { kind: "delete-bot"; slug: string } | "adopt-project" | { kind: "rename-bot"; slug: string } | { kind: "computer"; slug: string } | { kind: "main-bot"; intent: MainBotIntent; initialSlug?: string } | { kind: "room"; id?: string } | "mobile" | { kind: "whats-new" } | { kind: "share"; id: string }; // fork: the release notes dialog
+export type Dialog =
+  | null
+  | "new-bot"
+  | "settings"
+  | "search"
+  | "connect-apps"
+  | { kind: "connect-apps"; url: string }
+  | { kind: "delete-bot"; slug: string }
+  | "adopt-project"
+  | { kind: "rename-bot"; slug: string }
+  | { kind: "computer"; slug: string }
+  | { kind: "main-bot"; intent: MainBotIntent; initialSlug?: string }
+  | { kind: "room"; id?: string }
+  | "mobile"
+  | { kind: "whats-new" }
+  | { kind: "share"; id: string }; // The release notes dialog
 
 export type SearchFilter = "All" | "Messages" | "Bots" | "Rooms" | "Routines" | "Files" | "Apps";
 export type SearchSession = { query: string; filter: SearchFilter; index: number; scrollTop: number };
 export type ToastLink = { href: string; label: string; open?: () => void };
 export type BotStatus = "idle" | "working" | "waiting" | "failed" | "unread" | "new" | "done";
-export type Attachment = { type: "image" | "file"; id: string; name: string; mimeType: string; sizeBytes: number; previewUrl?: string; environmentId?: string };
+export type Attachment = {
+  type: "image" | "file";
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  previewUrl?: string;
+  environmentId?: string;
+};
 
 export const PREVIEWS_KEY = "bot.previews";
 /** A request to this gateway that has not answered in this long is not going to. */
 export const GATEWAY_PATIENCE_MS = 8_000;
-export const deadline = (ms: number) => (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined);
+export const deadline = (ms: number) =>
+  typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
 
 function loadPreviews(): Record<string, ThreadPreview> {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(PREVIEWS_KEY) ?? "{}");
-    return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, ThreadPreview> : {};
+    return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, ThreadPreview>) : {};
   } catch {
     return {};
   }
@@ -56,8 +95,10 @@ function loadPreviews(): Record<string, ThreadPreview> {
 function readRoomSeen(): Record<string, string> {
   try {
     const parsed: unknown = JSON.parse(localStorage.getItem("kinbot.rooms.seen") ?? "{}");
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed as Record<string, string> : {};
-  } catch { return {}; }
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
 }
 
 export type State = {
@@ -89,7 +130,7 @@ export type State = {
   historicalBots: Record<string, Bot>;
   projects: Record<string, ProjectShell>;
   threads: Record<string, ThreadShell>;
-  /** fork: the app is open but T3's first shell snapshot has not landed: what a face shows says nothing about now yet. */
+  /** The app is open but T3's first shell snapshot has not landed: what a face shows says nothing about now yet. */
   shellPending: boolean;
   /** Roster lines from the gateway, cached here so home paints before it answers. */
   previews: Record<string, ThreadPreview>;
@@ -99,9 +140,9 @@ export type State = {
   providerModelPreferences: ProviderModelPreferences;
   /** Model picker favorites, kept in this browser. */
   tasks: ScheduledTask[];
-  /** fork: T3 has answered about scheduled tasks at least once, so an empty list means none. */
+  /** T3 has answered about scheduled tasks at least once, so an empty list means none. */
   tasksLoaded: boolean;
-  /** fork: the T3 server's time zone, the one fixed-time routines run on (`scheduledTasks.subscribe`); null until said. */
+  /** The T3 server's time zone, the one fixed-time routines run on (`scheduledTasks.subscribe`); null until said. */
   tasksTimeZone: string | null;
   /** Per-routine ownership and alert choices, shared by every device through the gateway. */
   routineAlerts: Record<string, RoutineRecord>;
@@ -127,10 +168,22 @@ export type State = {
   toast: string | null;
   /** A link shown after the toast's text, such as release notes. `open` handles it in the app instead. */
   toastLink: ToastLink | null;
-  page: "projects" | "map" | "room" | "work" | "needs" | "health" | "chats" | "home" | "routines" | "settings" | "memory" | null; // fork: needs, health, chats, home, routines, settings, memory (#66)
-  /** fork: the Settings section that is open (a SectionId), or null: General on a wide screen, the list of sections on a phone. */
+  page:
+    | "projects"
+    | "map"
+    | "room"
+    | "work"
+    | "needs"
+    | "health"
+    | "chats"
+    | "home"
+    | "routines"
+    | "settings"
+    | "memory"
+    | null; // Needs, health, chats, home, routines, settings, memory (#66)
+  /** The Settings section that is open (a SectionId), or null: General on a wide screen, the list of sections on a phone. */
   settingsSection: string | null;
-  /** fork: the routine the Routines page opens on, when another page sent the person to one. */
+  /** The routine the Routines page opens on, when another page sent the person to one. */
   routineFocus: string | null;
   projectItemId: string | null;
   /** Rooms: summaries for the sidebar, and the open room view. */
@@ -147,7 +200,16 @@ export type State = {
 };
 
 export const useApp = create<State>(() => ({
-  runtimeFeatures: { shellOlderSettled: false, threadFind: false, threadResumeCompletionMarker: false, sideChats: false, threadForceStop: false, voiceTranscription: false, freshContext: false, scheduledTaskThreadModes: false },
+  runtimeFeatures: {
+    shellOlderSettled: false,
+    threadFind: false,
+    threadResumeCompletionMarker: false,
+    sideChats: false,
+    threadForceStop: false,
+    voiceTranscription: false,
+    freshContext: false,
+    scheduledTaskThreadModes: false,
+  },
   snoozePresets: [],
   fallbackModel: null,
   sideChat: null,
@@ -168,14 +230,14 @@ export const useApp = create<State>(() => ({
   historicalBots: {},
   projects: {},
   threads: {},
-  shellPending: false, // fork
+  shellPending: false,
   previews: loadPreviews(),
   threadMeta: {},
   providers: [],
   providerModelPreferences: {},
   tasks: [],
-  tasksLoaded: false, // fork
-  tasksTimeZone: null, // fork
+  tasksLoaded: false,
+  tasksTimeZone: null,
   routineAlerts: {},
   routineRuns: {},
   routineRunsStale: {},
@@ -184,7 +246,7 @@ export const useApp = create<State>(() => ({
   selected: localStorage.getItem("bot.selected"),
   selectedThreadId: null,
   exchangeBotSlug: null,
-  detailsOpen: localStorage.getItem("bot.details") === "1", // fork: closed until the user opens it (frame 01)
+  detailsOpen: localStorage.getItem("bot.details") === "1", // Closed until the user opens it (frame 01)
   sidebarCompact: localStorage.getItem("bot.sidebar.compact") === "1",
   sidebarWidth: columnWidth("sidebar", localStorage.getItem("bot.sidebar.width")),
   detailsWidth: columnWidth("details", localStorage.getItem("bot.details.width")),
@@ -193,11 +255,11 @@ export const useApp = create<State>(() => ({
   searchSession: { query: "", filter: "All", index: 0, scrollTop: 0 },
   searchResultRevision: 0,
   settingsPane: "general",
-  settingsSection: null, // fork
+  settingsSection: null,
   toast: null,
   toastLink: null,
   page: null,
-  routineFocus: null, // fork
+  routineFocus: null,
   projectItemId: null,
   rooms: {},
   roomView: null,

@@ -1,5 +1,5 @@
 import { apiRequest } from "./api";
-import type { DiscussionSummary, JoinSummary } from "./fork/roomDiscussions"; // fork
+import type { DiscussionSummary, JoinSummary } from "./kinbot/roomDiscussions";
 import type { ModelSelection } from "./types";
 
 /** A room member as the API reports it: a Bot plus the thread created for this room. */
@@ -32,9 +32,9 @@ export type RoomRun = {
   status?: "replied" | "passed" | "no-reply" | "failed" | "timeout" | "stopped";
   error?: string;
   at?: string;
-  /** fork: brought in by another bot (a cross-mention wave): nobody waited for it. */
+  /** Brought in by another bot (a cross-mention wave): nobody waited for it. */
   viaBot?: boolean;
-  /** fork: a reply that still reaches the person: it @mentions them, or it closes a turn they asked for. */
+  /** a reply that still reaches the person: it @mentions them, or it closes a turn they asked for. */
   toUser?: boolean;
 };
 /** A file the user sent with a room message: the room keeps this much, T3 keeps the bytes. */
@@ -52,7 +52,7 @@ export type RoomTurn = {
 
 export type RoomMode = "panel" | "roundtable";
 export type RoomMentionPolicy = "anywhere" | "leading";
-export type RoomDefaultResponder = "lead" | "everyone" | "mentions" | "router"; // fork (#125): "router" lets a decision model pick the bot
+export type RoomDefaultResponder = "lead" | "everyone" | "mentions" | "router"; // (#125) "router" lets a decision model pick the bot
 
 export type RoomSettings = {
   mode: RoomMode;
@@ -79,16 +79,16 @@ export type RoomSummary = {
   lastTurnAt: string | null;
   /** The newest user message or member reply; used for ordering and the unread dot. */
   lastActivityAt: string | null;
-  /** fork: the last moment something was for the person; bots answering each other leaves it alone. Absent in a copy saved before it existed. */
+  /** The last moment something was for the person; bots answering each other leaves it alone. Absent in a copy saved before it existed. */
   lastAttentionAt?: string | null;
   /** A one-line preview of the last user message (or the room's description). */
   lastText: string;
   queued: number;
   running: boolean;
-  /** fork: the channel's discussions and the joins that can still be undone; the list hides discussion rooms themselves. */
+  /** The channel's discussions and the joins that can still be undone; the list hides discussion rooms themselves. */
   discussions?: DiscussionSummary[];
   joins?: JoinSummary[];
-  /** fork: every thread holding this room's prompts (former members and discussions too); absent in an older copy. */
+  /** Every thread holding this room's prompts (former members and discussions too); absent in an older copy. */
   threadIds?: string[];
 };
 
@@ -100,13 +100,13 @@ export type RoomView = {
   section: string | null;
   pinned: boolean;
   createdAt: string;
-  /** fork: set on a discussion's room, the channel it belongs to. */
+  /** Set on a discussion's room, the channel it belongs to. */
   parentId?: string | null;
   settings: RoomSettings;
   members: MemberView[];
   formerMembers: MemberView[];
   turns: RoomTurn[];
-  /** fork (#125): what each member is good at, in the person's words; the room router reads these. */
+  /** (#125) What each member is good at, in the person's words; the room router reads these. */
   routing?: Record<string, string>;
 };
 
@@ -144,7 +144,7 @@ export type UpdateRoomInput = {
   pinned?: boolean;
   members?: string[];
   settings?: Partial<RoomSettings>;
-  /** fork (#125): the lines of "What each bot is good at". */
+  /** (#125) The lines of "What each bot is good at". */
   routing?: Record<string, string>;
 };
 
@@ -171,11 +171,15 @@ export function fetchRoom(id: string, signal?: AbortSignal): Promise<RoomView> {
 }
 
 export function createRoom(input: CreateRoomInput): Promise<RoomView> {
-  return apiRequest<{ room: RoomView }>("/api/rooms", { method: "POST", body: JSON.stringify(input) }).then((body) => body.room);
+  return apiRequest<{ room: RoomView }>("/api/rooms", { method: "POST", body: JSON.stringify(input) }).then(
+    (body) => body.room,
+  );
 }
 
 export function updateRoom(id: string, input: UpdateRoomInput): Promise<RoomView> {
-  return apiRequest<{ room: RoomView }>(roomPath(id), { method: "PATCH", body: JSON.stringify(input) }).then((body) => body.room);
+  return apiRequest<{ room: RoomView }>(roomPath(id), { method: "PATCH", body: JSON.stringify(input) }).then(
+    (body) => body.room,
+  );
 }
 
 export function deleteRoom(id: string): Promise<DeleteRoomResult> {
@@ -183,11 +187,16 @@ export function deleteRoom(id: string): Promise<DeleteRoomResult> {
 }
 
 export function resetRoom(id: string): Promise<RoomView> {
-  return apiRequest<{ room: RoomView }>(`${roomPath(id)}/reset`, { method: "POST", body: "{}" }).then((body) => body.room);
+  return apiRequest<{ room: RoomView }>(`${roomPath(id)}/reset`, { method: "POST", body: "{}" }).then(
+    (body) => body.room,
+  );
 }
 
 export function sendRoomMessage(id: string, input: SendRoomMessageInput): Promise<RoomTurn> {
-  return apiRequest<{ turn: RoomTurn }>(`${roomPath(id)}/messages`, { method: "POST", body: JSON.stringify(input) }).then((body) => body.turn);
+  return apiRequest<{ turn: RoomTurn }>(`${roomPath(id)}/messages`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  }).then((body) => body.turn);
 }
 
 export function stopRoom(id: string): Promise<{ ok: true }> {

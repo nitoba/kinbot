@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -23,11 +32,27 @@ import {
 } from "./release.mts";
 
 // A Buffer stands in for the ArrayBuffer a real response gives: download() copies either with Buffer.from.
-const json = (value: unknown) => ({ ok: true, status: 200, json: async () => value, arrayBuffer: async () => Buffer.from(JSON.stringify(value)) as unknown as ArrayBuffer });
-const release = (tag: string, extra: Record<string, unknown> = {}) => ({ tag_name: tag, draft: false, prerelease: false, body: `notes ${tag}`, html_url: `https://example.test/${tag}`, assets: [
-  { name: `kinbot-${tag.slice(1)}.tar.gz`, browser_download_url: `https://dl.test/${tag}/kinbot-${tag.slice(1)}.tar.gz` },
-  { name: "SHA256SUMS", browser_download_url: `https://dl.test/${tag}/SHA256SUMS` },
-], ...extra });
+const json = (value: unknown) => ({
+  ok: true,
+  status: 200,
+  json: async () => value,
+  arrayBuffer: async () => Buffer.from(JSON.stringify(value)) as unknown as ArrayBuffer,
+});
+const release = (tag: string, extra: Record<string, unknown> = {}) => ({
+  tag_name: tag,
+  draft: false,
+  prerelease: false,
+  body: `notes ${tag}`,
+  html_url: `https://example.test/${tag}`,
+  assets: [
+    {
+      name: `kinbot-${tag.slice(1)}.tar.gz`,
+      browser_download_url: `https://dl.test/${tag}/kinbot-${tag.slice(1)}.tar.gz`,
+    },
+    { name: "SHA256SUMS", browser_download_url: `https://dl.test/${tag}/SHA256SUMS` },
+  ],
+  ...extra,
+});
 
 test("versions compare by number, and a preview comes before its release", () => {
   assert.ok(compareVersions("0.10.0", "0.9.9") > 0);
@@ -38,7 +63,12 @@ test("versions compare by number, and a preview comes before its release", () =>
 });
 
 test("the newest stable release is picked, previews only on the preview channel", async () => {
-  const list = [release("v0.2.0-preview.1", { prerelease: true }), release("v0.1.10"), release("v0.1.9"), release("v0.3.0", { draft: true })];
+  const list = [
+    release("v0.2.0-preview.1", { prerelease: true }),
+    release("v0.1.10"),
+    release("v0.1.9"),
+    release("v0.3.0", { draft: true }),
+  ];
   const fetchImpl = async () => json(list);
   assert.equal((await findRelease({ fetchImpl, env: {} }))!.version, "0.1.10");
   assert.equal((await findRelease({ fetchImpl, env: {}, channel: "preview" }))!.version, "0.2.0-preview.1");
@@ -63,20 +93,34 @@ function fakeArchive(version: string) {
   writeFileSync(path.join(root, "package.json"), JSON.stringify({ name: "kinbot", version }));
   writeFileSync(path.join(root, "server", "package.json"), JSON.stringify({ name: "bot-gateway", version }));
   const file = path.join(dir, "a.tar.gz");
-  assert.equal(spawnSync("tar", ["-czf", file, "-C", dir, `kinbot-${version}`], { env: { ...process.env, COPYFILE_DISABLE: "1" } }).status, 0);
+  assert.equal(
+    spawnSync("tar", ["-czf", file, "-C", dir, `kinbot-${version}`], { env: { ...process.env, COPYFILE_DISABLE: "1" } })
+      .status,
+    0,
+  );
   return readFileSync(file);
 }
-const serveFiles = (files: Record<string, Buffer>): FetchBytes => async (url) => {
-  const body = files[url];
-  return body ? { ok: true, status: 200, arrayBuffer: async () => body as unknown as ArrayBuffer } : { ok: false, status: 404 };
-};
+const serveFiles =
+  (files: Record<string, Buffer>): FetchBytes =>
+  async (url) => {
+    const body = files[url];
+    return body
+      ? { ok: true, status: 200, arrayBuffer: async () => body as unknown as ArrayBuffer }
+      : { ok: false, status: 404 };
+  };
 
 test("a release installs only when its checksum matches, then activates, rolls back and prunes", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "tb-home-"));
   const make = (version: string, tamper = false) => {
     const archive = fakeArchive(version);
     const sum = createHash("sha256").update(archive).digest("hex");
-    return { release: { version, archive: `https://dl.test/${version}.tgz`, sums: `https://dl.test/${version}.sums` }, files: { [`https://dl.test/${version}.tgz`]: tamper ? Buffer.concat([archive, Buffer.from("x")]) : archive, [`https://dl.test/${version}.sums`]: Buffer.from(`${sum}  kinbot-${version}.tar.gz\n`) } };
+    return {
+      release: { version, archive: `https://dl.test/${version}.tgz`, sums: `https://dl.test/${version}.sums` },
+      files: {
+        [`https://dl.test/${version}.tgz`]: tamper ? Buffer.concat([archive, Buffer.from("x")]) : archive,
+        [`https://dl.test/${version}.sums`]: Buffer.from(`${sum}  kinbot-${version}.tar.gz\n`),
+      },
+    };
   };
   // A no-op stand-in for bun: installRelease runs `bun install`, which we don't need here.
   const bun = path.join(tmpdir(), `noop-bun-${process.pid}${process.platform === "win32" ? ".cmd" : ""}`);
@@ -84,7 +128,10 @@ test("a release installs only when its checksum matches, then activates, rolls b
   if (process.platform !== "win32") chmodSync(bun, 0o755);
 
   const bad = make("1.0.1", true);
-  await assert.rejects(installRelease(bad.release, { home, fetchImpl: serveFiles(bad.files), bun }), /Checksum mismatch/);
+  await assert.rejects(
+    installRelease(bad.release, { home, fetchImpl: serveFiles(bad.files), bun }),
+    /Checksum mismatch/,
+  );
   assert.equal(existsSync(path.join(runtimePaths(home).versions, "1.0.1")), false, "nothing is left behind");
 
   const paths = runtimePaths(home);
@@ -116,7 +163,14 @@ test("an installed copy is recognised through linked folders such as /tmp on mac
 
 test("the update check caches its answer and reports a failure instead of throwing", async () => {
   let calls = 0;
-  const check = createUpdateChecker({ env: {}, version: "0.1.0", fetchImpl: async () => { calls++; return json([release("v0.2.0")]); } });
+  const check = createUpdateChecker({
+    env: {},
+    version: "0.1.0",
+    fetchImpl: async () => {
+      calls++;
+      return json([release("v0.2.0")]);
+    },
+  });
   assert.equal((await check()).updateAvailable, true);
   await check();
   assert.equal(calls, 1);
@@ -127,28 +181,55 @@ test("the update check caches its answer and reports a failure instead of throwi
 });
 
 test("the stored answer serves every tab until a check is due, and failures back off keeping the last answer", async () => {
-  let t = 0, calls = 0, fail = false;
+  let t = 0,
+    calls = 0,
+    fail = false;
   const minute = 60 * 1000;
-  const check = createUpdateChecker({ env: {}, version: "0.1.0", now: () => t, fetchImpl: async () => { calls++; return fail ? { ok: false, status: 403 } : json([release("v0.1.2")]); } });
+  const check = createUpdateChecker({
+    env: {},
+    version: "0.1.0",
+    now: () => t,
+    fetchImpl: async () => {
+      calls++;
+      return fail ? { ok: false, status: 403 } : json([release("v0.1.2")]);
+    },
+  });
   await Promise.all([check(), check(), check()]);
   assert.equal(calls, 1);
   for (t = 0; t < 60 * minute; t += minute) await check();
   assert.equal(calls, 4); // one call each 15 minutes over the hour
-  t = 60 * minute; fail = true;
+  t = 60 * minute;
+  fail = true;
   const failed = await check();
-  assert.deepEqual([failed.updateAvailable, failed.latest?.version, failed.checkedAt], [true, "0.1.2", new Date(t).toISOString()]);
+  assert.deepEqual(
+    [failed.updateAvailable, failed.latest?.version, failed.checkedAt],
+    [true, "0.1.2", new Date(t).toISOString()],
+  );
   assert.match(failed.error!, /403/);
-  t += 14 * minute; await check(); assert.equal(calls, 5); // waits the full period after the first failure
-  t += minute; await check(); assert.equal(calls, 6);
-  t += 29 * minute; await check(); assert.equal(calls, 6); // then twice as long
-  t += minute; fail = false; assert.equal((await check()).error, null);
+  t += 14 * minute;
+  await check();
+  assert.equal(calls, 5); // waits the full period after the first failure
+  t += minute;
+  await check();
+  assert.equal(calls, 6);
+  t += 29 * minute;
+  await check();
+  assert.equal(calls, 6); // then twice as long
+  t += minute;
+  fail = false;
+  assert.equal((await check()).error, null);
   assert.equal(calls, 7);
 });
 
 test("background checks look straight away, then on every tick until stopped", async (t) => {
   t.mock.timers.enable({ apis: ["setInterval"] });
   let looks = 0;
-  const stop = startUpdateChecks(async () => { looks++; }, { everyMs: 1000 });
+  const stop = startUpdateChecks(
+    async () => {
+      looks++;
+    },
+    { everyMs: 1000 },
+  );
   assert.equal(looks, 1);
   t.mock.timers.tick(3000);
   assert.equal(looks, 4);
@@ -167,12 +248,22 @@ test("a preview install is offered newer previews, a stable install only stable 
 
 test("the update check also carries the running release's notes, whole, for what changed after an update", async () => {
   const long = "x".repeat(20_000);
-  const list = async () => json([release("v0.1.7", { body: `notes v0.1.7 ${long}` }), release("v0.1.6", { assets: [] })]);
+  const list = async () =>
+    json([release("v0.1.7", { body: `notes v0.1.7 ${long}` }), release("v0.1.6", { assets: [] })]);
   const status = await createUpdateChecker({ env: {}, version: "0.1.6", fetchImpl: list })();
   assert.equal(status.latest?.version, "0.1.7");
-  assert.equal(status.latest?.notes.length, `notes v0.1.7 ${long}`.length, "a full changelog isn't cut at 4,000 characters");
+  assert.equal(
+    status.latest?.notes.length,
+    `notes v0.1.7 ${long}`.length,
+    "a full changelog isn't cut at 4,000 characters",
+  );
   // The running release needs no download assets to show its notes.
-  assert.deepEqual(status.current, { version: "0.1.6", url: "https://example.test/v0.1.6", notes: "notes v0.1.6", publishedAt: null });
+  assert.deepEqual(status.current, {
+    version: "0.1.6",
+    url: "https://example.test/v0.1.6",
+    notes: "notes v0.1.6",
+    publishedAt: null,
+  });
   const dev = await createUpdateChecker({ env: {}, version: "0.1.8", fetchImpl: list })();
   assert.equal(dev.current, null);
 });
@@ -242,7 +333,10 @@ test("createUpdateChecker reports rate limit reset time on HTTP 403 with x-ratel
   assert.match(status.error!, /resets at/i);
 
   // A 403 with requests left is some other refusal, not the rate limit.
-  const forbidden = await createUpdateChecker({ env: {}, fetchImpl: async () => ({ ok: false, status: 403, headers: { "x-ratelimit-remaining": "42" } }) })();
+  const forbidden = await createUpdateChecker({
+    env: {},
+    fetchImpl: async () => ({ ok: false, status: 403, headers: { "x-ratelimit-remaining": "42" } }),
+  })();
   assert.equal(forbidden.error, "Couldn't list releases (HTTP 403)");
 });
 
@@ -251,9 +345,16 @@ test("createUpdateChecker applies jitter within the jitterRatio bounds", async (
   const minute = 60 * 1000;
   let minCalls = 0;
   const minCheck = createUpdateChecker({
-    env: {}, version: "0.1.0", now: () => t,
-    ttlMs: 15 * minute, jitterRatio: 0.15, random: () => 0,
-    fetchImpl: async () => { minCalls++; return json([release("v0.1.2")]); },
+    env: {},
+    version: "0.1.0",
+    now: () => t,
+    ttlMs: 15 * minute,
+    jitterRatio: 0.15,
+    random: () => 0,
+    fetchImpl: async () => {
+      minCalls++;
+      return json([release("v0.1.2")]);
+    },
   });
   await minCheck();
   t = 764 * 1000;
@@ -266,9 +367,16 @@ test("createUpdateChecker applies jitter within the jitterRatio bounds", async (
   let maxCalls = 0;
   t = 0;
   const maxCheck = createUpdateChecker({
-    env: {}, version: "0.1.0", now: () => t,
-    ttlMs: 15 * minute, jitterRatio: 0.15, random: () => 1,
-    fetchImpl: async () => { maxCalls++; return json([release("v0.1.2")]); },
+    env: {},
+    version: "0.1.0",
+    now: () => t,
+    ttlMs: 15 * minute,
+    jitterRatio: 0.15,
+    random: () => 1,
+    fetchImpl: async () => {
+      maxCalls++;
+      return json([release("v0.1.2")]);
+    },
   });
   await maxCheck();
   t = 1034 * 1000;
@@ -285,9 +393,12 @@ test("a forced check waits out a background conditional check instead of taking 
   const mockFetch: FetchJson = async (_url, init) => {
     const conditional = (init?.headers as Record<string, string>)["if-none-match"];
     sent.push(conditional);
-    if (sent.length === 1) return { ok: true, status: 200, headers: { etag: '"v1"' }, json: async () => [release("v0.2.0")] };
+    if (sent.length === 1)
+      return { ok: true, status: 200, headers: { etag: '"v1"' }, json: async () => [release("v0.2.0")] };
     if (conditional) {
-      await new Promise<void>((resolve) => { release304 = resolve; });
+      await new Promise<void>((resolve) => {
+        release304 = resolve;
+      });
       return { ok: false, status: 304, headers: {} };
     }
     return { ok: true, status: 200, headers: { etag: '"v2"' }, json: async () => [release("v0.3.0")] };
@@ -307,7 +418,7 @@ test("a forced check waits out a background conditional check instead of taking 
   assert.deepEqual(sent, [undefined, '"v1"', undefined]);
 });
 
-test("fork: updates come from Kinbot's own releases", async () => {
+test("Updates come from Kinbot's own releases", async () => {
   const { REPO } = await import("./release.mts");
   assert.equal(REPO, "nitoba/kinbot");
   const install = readFileSync(new URL("../install.sh", import.meta.url), "utf8");

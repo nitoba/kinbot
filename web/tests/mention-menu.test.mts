@@ -44,7 +44,10 @@ test("mentionSuggestions caps at 8 and sorts alphabetically", () => {
 // Apply the edit the composer makes when a Bot is picked.
 const pick = (draft: string, cursor: number, bot: MentionBot) => {
   const edit = mentionEdit(draft, cursor, bot);
-  return { value: draft.slice(0, edit.from) + edit.insert + draft.slice(edit.to), cursor: edit.from + edit.insert.length };
+  return {
+    value: draft.slice(0, edit.from) + edit.insert + draft.slice(edit.to),
+    cursor: edit.from + edit.insert.length,
+  };
 };
 
 test("picking keeps the text around the query, adds one space and puts the caret after it", () => {
@@ -72,7 +75,11 @@ test("activeMentionQuery closes once the mention is complete and prose follows",
     { slug: "max-power", name: "Max Power", label: "" },
   ];
   assert.deepEqual(activeMentionQuery("@Max P", 6, bots), { start: 0, query: "Max P" });
-  assert.deepEqual(activeMentionQuery("@Max ", 5, bots), { start: 0, query: "Max " }, "the space after Max keeps Max Power on offer");
+  assert.deepEqual(
+    activeMentionQuery("@Max ", 5, bots),
+    { start: 0, query: "Max " },
+    "the space after Max keeps Max Power on offer",
+  );
 });
 
 test("mentionSuggestions matches names regardless of diacritics", () => {
@@ -80,14 +87,29 @@ test("mentionSuggestions matches names regardless of diacritics", () => {
     { slug: "sofia", name: "Sofía", label: "Design" },
     { slug: "monica", name: "Mónica", label: "Ops" },
   ];
-  assert.deepEqual(mentionSuggestions("sof", bots).map((b) => b.slug), ["sofia"]);
-  assert.deepEqual(mentionSuggestions("món", bots).map((b) => b.slug), ["monica"]);
-  assert.deepEqual(mentionSuggestions("mon", bots).map((b) => b.slug), ["monica"]);
+  assert.deepEqual(
+    mentionSuggestions("sof", bots).map((b) => b.slug),
+    ["sofia"],
+  );
+  assert.deepEqual(
+    mentionSuggestions("món", bots).map((b) => b.slug),
+    ["monica"],
+  );
+  assert.deepEqual(
+    mentionSuggestions("mon", bots).map((b) => b.slug),
+    ["monica"],
+  );
 });
 
 test("mentionSuggestions keeps kana voicing marks apart", () => {
-  const bots: MentionBot[] = [{ slug: "ka", name: "カナ", label: "" }, { slug: "ga", name: "ガナ", label: "" }];
-  assert.deepEqual(mentionSuggestions("ガ", bots).map((b) => b.slug), ["ga"]);
+  const bots: MentionBot[] = [
+    { slug: "ka", name: "カナ", label: "" },
+    { slug: "ga", name: "ガナ", label: "" },
+  ];
+  assert.deepEqual(
+    mentionSuggestions("ガ", bots).map((b) => b.slug),
+    ["ga"],
+  );
 });
 
 test("mentionCaret reads selectionStart outside composition and the composed word's end inside it", () => {

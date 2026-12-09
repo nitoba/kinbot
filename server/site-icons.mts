@@ -5,31 +5,44 @@ import { lookup } from "node:dns/promises";
 import { mkdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a link a bot put at a fixed name
-import { isPublicAddress } from "../shared/fork-ip-address.mts"; // fork
+import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
+import { isPublicAddress } from "../shared/ip-address.mts";
 
 const DOMAIN = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const MAX_PAGE = 512 * 1024, MAX_ICON = 1024 * 1024, MAX_HOPS = 3, TIMEOUT = 8000;
-const FOUND_FOR = 30 * 864e5, MISSING_FOR = 864e5;
-const RASTER = /^image\/(png|jpeg|webp|gif|avif)\b/, ICO = /^image\/(x-icon|vnd\.microsoft\.icon)\b/, SVG = /^image\/svg\+xml\b/;
+const MAX_PAGE = 512 * 1024,
+  MAX_ICON = 1024 * 1024,
+  MAX_HOPS = 3,
+  TIMEOUT = 8000;
+const FOUND_FOR = 30 * 864e5,
+  MISSING_FOR = 864e5;
+const RASTER = /^image\/(png|jpeg|webp|gif|avif)\b/,
+  ICO = /^image\/(x-icon|vnd\.microsoft\.icon)\b/,
+  SVG = /^image\/svg\+xml\b/;
 
 export const normalizeDomain = (value: unknown) => {
-  const domain = String(value ?? "").trim().toLowerCase().replace(/\.$/, "");
+  const domain = String(value ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/\.$/, "");
   return DOMAIN.test(domain) ? domain : null;
 };
 
 /** Only public addresses: a saved login must never make the gateway probe the local network. */
-export { isPublicAddress }; // fork: the one shared check (shared/fork-ip-address.mts), which also reads the IPv4 inside an IPv6 spelling
+export { isPublicAddress }; // The one shared check (shared/ip-address.mts), which also reads the IPv4 inside an IPv6 spelling
 
 async function readLimited(response: Response, limit: number) {
   const reader = response.body?.getReader();
   if (!reader) return Buffer.alloc(0);
-  const chunks: Uint8Array[] = []; let size = 0;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     size += value.length;
-    if (size > limit) { await reader.cancel().catch(() => {}); break; }
+    if (size > limit) {
+      await reader.cancel().catch(() => {});
+      break;
+    }
     chunks.push(value);
   }
   return Buffer.concat(chunks);
@@ -44,16 +57,31 @@ export function iconLinks(html: string, base: string | URL) {
     if (!href || !/\bicon\b|apple-touch-icon/.test(rel)) continue;
     const sizes = /\bsizes\s*=\s*["']?(\d+)/i.exec(tag)?.[1];
     const score = /\.svg(\?|$)/i.test(href) ? 512 : sizes ? Number(sizes) : rel.includes("apple-touch-icon") ? 180 : 32;
-    try { found.push({ url: new URL(href.replaceAll("&amp;", "&"), base), score }); } catch { /* a broken link is not a logo */ }
+    try {
+      found.push({ url: new URL(href.replaceAll("&amp;", "&"), base), score });
+    } catch {
+      /* a broken link is not a logo */
+    }
   }
   return found.sort((a, b) => b.score - a.score).map((item) => item.url);
 }
 
-export interface SiteIcon { type: string; bytes: Buffer }
+export interface SiteIcon {
+  type: string;
+  bytes: Buffer;
+}
 type Fetcher = (url: URL, init: RequestInit) => Promise<Response>;
 type Resolver = (hostname: string, options: { all: true }) => Promise<{ address: string }[]>;
 
-export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { dir: string; fetcher?: Fetcher; resolve?: Resolver }) {
+export function createSiteIcons({
+  dir,
+  fetcher = fetch,
+  resolve = lookup,
+}: {
+  dir: string;
+  fetcher?: Fetcher;
+  resolve?: Resolver;
+}) {
   const running = new Map<string, Promise<SiteIcon | null>>();
 
   async function fetchPublic(start: string | URL, limit: number) {
@@ -62,7 +90,11 @@ export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { di
       if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) return null;
       const addresses = await resolve(url.hostname, { all: true }).catch(() => []);
       if (!addresses.length || !addresses.every(({ address }) => isPublicAddress(address))) return null;
-      const response = await fetcher(url, { redirect: "manual", signal: AbortSignal.timeout(TIMEOUT), headers: { accept: "text/html,image/*;q=0.9,*/*;q=0.5", "user-agent": "Kinbot (site icon)" } });
+      const response = await fetcher(url, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(TIMEOUT),
+        headers: { accept: "text/html,image/*;q=0.9,*/*;q=0.5", "user-agent": "Kinbot (site icon)" },
+      });
       if (response.status >= 300 && response.status < 400) {
         const next = response.headers.get("location");
         if (!next) return null;
@@ -70,7 +102,11 @@ export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { di
         continue;
       }
       if (!response.ok) return null;
-      return { url, type: (response.headers.get("content-type") ?? "").toLowerCase(), bytes: await readLimited(response, limit) };
+      return {
+        url,
+        type: (response.headers.get("content-type") ?? "").toLowerCase(),
+        bytes: await readLimited(response, limit),
+      };
     }
     return null;
   }
@@ -80,14 +116,22 @@ export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { di
     if (ICO.test(type)) return { type: "image/x-icon", bytes };
     if (!RASTER.test(type) && !SVG.test(type)) return null;
     // Re-encoding means nothing from the site reaches the browser, including SVG scripts.
-    const png = await sharp(bytes, { limitInputPixels: 16e6 }).resize(96, 96, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer().catch(() => null);
+    const png = await sharp(bytes, { limitInputPixels: 16e6 })
+      .resize(96, 96, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
+      .png()
+      .toBuffer()
+      .catch(() => null);
     return png && { type: "image/png", bytes: png };
   }
 
   async function find(domain: string): Promise<{ icon?: SiteIcon; unsure?: boolean }> {
     // A slow or unreachable site isn't a site without a logo, so only an answer gets remembered.
     let unsure = false;
-    const attempt = <T,>(run: () => Promise<T>) => run().catch(() => { unsure = true; return null; });
+    const attempt = <T,>(run: () => Promise<T>) =>
+      run().catch(() => {
+        unsure = true;
+        return null;
+      });
     const page = await attempt(() => fetchPublic(`https://${domain}/`, MAX_PAGE));
     const links = page && /html/.test(page.type) ? iconLinks(page.bytes.toString("utf8"), page.url) : [];
     for (const url of [...links.slice(0, 4), new URL("/favicon.ico", page?.url ?? `https://${domain}/`)]) {
@@ -100,14 +144,16 @@ export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { di
   async function load(domain: string): Promise<SiteIcon | null> {
     const key = createHash("sha256").update(domain).digest("hex").slice(0, 32);
     const file = path.join(dir, `${key}.json`);
-    const cached = await stat(file).then(async (info) => ({ info, entry: JSON.parse(await readFile(file, "utf8")) })).catch(() => null);
+    const cached = await stat(file)
+      .then(async (info) => ({ info, entry: JSON.parse(await readFile(file, "utf8")) }))
+      .catch(() => null);
     if (cached && Date.now() - cached.info.mtimeMs < (cached.entry.type ? FOUND_FOR : MISSING_FOR)) {
       return cached.entry.type ? { type: cached.entry.type, bytes: Buffer.from(cached.entry.data, "base64") } : null;
     }
     const { icon = null, unsure } = await find(domain);
     if (icon || !unsure) {
       await mkdir(dir, { recursive: true });
-      await replaceFile(file, JSON.stringify(icon ? { type: icon.type, data: icon.bytes.toString("base64") } : {})); // fork
+      await replaceFile(file, JSON.stringify(icon ? { type: icon.type, data: icon.bytes.toString("base64") } : {}));
     }
     return icon;
   }
@@ -116,7 +162,11 @@ export function createSiteIcons({ dir, fetcher = fetch, resolve = lookup }: { di
     get(value: unknown): Promise<SiteIcon | null> {
       const domain = normalizeDomain(value);
       if (!domain) return Promise.resolve(null);
-      if (!running.has(domain)) running.set(domain, load(domain).finally(() => running.delete(domain)));
+      if (!running.has(domain))
+        running.set(
+          domain,
+          load(domain).finally(() => running.delete(domain)),
+        );
       return running.get(domain)!;
     },
   };

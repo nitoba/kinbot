@@ -18,13 +18,21 @@ export type Question = {
 export type RequestStatus = RuntimeRequest["status"] | "unavailable";
 
 function record(value: unknown): Record<string, unknown> | undefined {
-  return typeof value === "object" && value !== null && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : undefined;
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value))
+    : undefined;
 }
 
 function decision(value: unknown): ApprovalDecision | undefined {
   switch (value) {
-    case "accept": case "acceptForSession": case "acceptAlways": case "decline": case "cancel": return value;
-    default: return undefined;
+    case "accept":
+    case "acceptForSession":
+    case "acceptAlways":
+    case "decline":
+    case "cancel":
+      return value;
+    default:
+      return undefined;
   }
 }
 
@@ -58,7 +66,7 @@ const DEFAULT_OPTIONS: ApprovalOption[] = [
  * and its later requests then never reach the gateway, so a Never rule could not decline them. "Always allow" is Kinbot's own
  * rule, with a scope the card shows. This holds for every bot, with or without rules, so a bot's rules mean the same everywhere.
  *
- * fork (#63): a card never has none. T3 may send options that are empty, or only ones this app can't read (or only the session-wide
+ * (#63) a card never has none. T3 may send options that are empty, or only ones this app can't read (or only the session-wide
  * ones); a card with no way to say yes is a dead end, so it gets the same "Allow once" and "Deny" it has when T3 sends no options.
  * A set T3 did send is otherwise left as it is (a yes with no no is T3's own choice, and a button T3 didn't offer may be refused).
  */
@@ -72,7 +80,13 @@ export function approvalOptions(value: unknown): ApprovalOption[] {
       parsedDecision !== "acceptAlways" &&
       parsedDecision !== "acceptForSession" &&
       typeof option.label === "string"
-      ? [{ decision: parsedDecision, label: option.label, warning: typeof option.warning === "string" ? option.warning : undefined }]
+      ? [
+          {
+            decision: parsedDecision,
+            label: option.label,
+            warning: typeof option.warning === "string" ? option.warning : undefined,
+          },
+        ]
       : [];
   });
   if (!parsed.length) return DEFAULT_OPTIONS;
@@ -86,13 +100,27 @@ export function requestQuestions(value: unknown): Question[] {
     if (!q || typeof q.id !== "string" || typeof q.question !== "string" || !Array.isArray(q.options)) return [];
     const options = q.options.flatMap((value: unknown) => {
       const option = record(value);
-      return option && typeof option.label === "string" ? [{
-        label: option.label,
-        description: typeof option.description === "string" ? option.description : undefined,
-        value: typeof option.value === "string" ? option.value : undefined,
-      }] : [];
+      return option && typeof option.label === "string"
+        ? [
+            {
+              label: option.label,
+              description: typeof option.description === "string" ? option.description : undefined,
+              value: typeof option.value === "string" ? option.value : undefined,
+            },
+          ]
+        : [];
     });
-    return [{ id: q.id, question: q.question, options, header: typeof q.header === "string" ? q.header : undefined, multiSelect: q.multiSelect === true, allowCustomAnswer: q.allowCustomAnswer !== false, initialAnswer: typeof q.initialAnswer === "string" ? q.initialAnswer : undefined }];
+    return [
+      {
+        id: q.id,
+        question: q.question,
+        options,
+        header: typeof q.header === "string" ? q.header : undefined,
+        multiSelect: q.multiSelect === true,
+        allowCustomAnswer: q.allowCustomAnswer !== false,
+        initialAnswer: typeof q.initialAnswer === "string" ? q.initialAnswer : undefined,
+      },
+    ];
   });
 }
 
@@ -104,11 +132,14 @@ export function customQuestionAnswer(question: Question, text: string): string |
 
 export function questionAnswers(item: TurnItem, request?: RuntimeRequest): QuestionAnswers {
   const answers = record(record(request)?.answers) ?? record(record(item.questionAnswer)?.answers) ?? {};
-  return Object.fromEntries(Object.entries(answers).flatMap<[string, QuestionAnswer]>(([id, answer]) => {
-    if (typeof answer === "string") return [[id, answer]];
-    if (Array.isArray(answer) && answer.every((value: unknown): value is string => typeof value === "string")) return [[id, answer]];
-    return [];
-  }));
+  return Object.fromEntries(
+    Object.entries(answers).flatMap<[string, QuestionAnswer]>(([id, answer]) => {
+      if (typeof answer === "string") return [[id, answer]];
+      if (Array.isArray(answer) && answer.every((value: unknown): value is string => typeof value === "string"))
+        return [[id, answer]];
+      return [];
+    }),
+  );
 }
 
 /** The matching turn answer owns the selection shown in the transcript. */
@@ -123,7 +154,9 @@ function webPage(value: string): URL | null {
   try {
     const url = new URL(value);
     return (url.protocol === "https:" || url.protocol === "http:") && url.host !== "" ? url : null;
-  } catch { return null; }
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -135,7 +168,7 @@ export function secretLink(item: TurnItem): { href: string; host: string } | nul
     const url = webPage(item.url.trim());
     return url && { href: url.href, host: url.host };
   }
-  const found = typeof item.reason === "string" ? item.reason.match(/https?:\/\/[^\s<>"'`[\]()]+/g) ?? [] : [];
+  const found = typeof item.reason === "string" ? (item.reason.match(/https?:\/\/[^\s<>"'`[\]()]+/g) ?? []) : [];
   const pages = new Map<string, URL>();
   for (const raw of found) {
     const url = webPage(raw.replace(/[.,;:!?*]+$/, ""));
@@ -155,18 +188,27 @@ export type SecretInput = { key: string; label: string; placeholder: string; sec
  */
 export function secretInputs(item: TurnItem): { multiple: boolean; inputs: SecretInput[] } {
   if (Array.isArray(item.fields) && item.fields.length > 0) {
-    return { multiple: true, inputs: item.fields.map((field: Record<string, unknown>) => ({
-      key: String(field.name),
-      label: typeof field.label === "string" ? field.label : String(field.name),
-      placeholder: typeof field.placeholder === "string" ? field.placeholder : "",
-      secret: field.secret !== false,
-    })) };
+    return {
+      multiple: true,
+      inputs: item.fields.map((field: Record<string, unknown>) => ({
+        key: String(field.name),
+        label: typeof field.label === "string" ? field.label : String(field.name),
+        placeholder: typeof field.placeholder === "string" ? field.placeholder : "",
+        secret: field.secret !== false,
+      })),
+    };
   }
-  return { multiple: false, inputs: [{ key: "", label: item.label || "Secret", placeholder: item.placeholder || "Paste it here", secret: true }] };
+  return {
+    multiple: false,
+    inputs: [
+      { key: "", label: item.label || "Secret", placeholder: item.placeholder || "Paste it here", secret: true },
+    ],
+  };
 }
 
 export function secretStatus(item: TurnItem): RequestStatus | "saved" | "declined" {
-  if (item.secretStatus === "saved" || item.secretStatus === "declined" || item.secretStatus === "cancelled") return item.secretStatus;
+  if (item.secretStatus === "saved" || item.secretStatus === "declined" || item.secretStatus === "cancelled")
+    return item.secretStatus;
   // Secrets have no RuntimeRequest record; cancellation is on the turn item.
   return item.secretStatus === "pending" ? requestStatus(item) : "unavailable";
 }

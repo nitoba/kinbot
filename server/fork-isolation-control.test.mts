@@ -1,7 +1,17 @@
 // fork: the isolation switch against a fake T3: which settings calls it makes, what it keeps for the way back, and
 // what it does when T3 or bubblewrap fails. No real T3, no real bwrap, and nothing outside a temp folder.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -541,4 +551,88 @@ test("a T3 connection that never opens fails the change in time too", async (t) 
   });
   assert.match((await isolation.enable()).error ?? "", /didn't answer in time/);
   assert.equal(await isolation.exclusive(async () => "next"), "next");
+});
+
+// ---- after `~/.threebot` became `~/.kinbot` ----
+
+/** An install that had the switch on before the rename: T3 and the saved state both name the wrapper through ~/.threebot. */
+async function wasOnBeforeTheRename(t: TestContext) {
+  const s = setup(t);
+  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" } });
+  const isolation = s.make(t3);
+  await isolation.enable();
+  const link = path.join(s.paths.home, ".threebot");
+  symlinkSync(".kinbot", link);
+  const old = path.join(link, "bin", path.basename(s.wrapper));
+  t3.providerInstances.claudeAgent.config.binaryPath = old;
+  const state = JSON.parse(readFileSync(s.stateFile, "utf8"));
+  state.wrappers.claudeAgent.wrapper = old;
+  writeFileSync(s.stateFile, JSON.stringify(state));
+  t3.calls.length = 0;
+  return { ...s, t3, isolation, old };
+}
+
+test("with the switch on and T3 naming the wrapper through ~/.threebot, turning it on again doesn't wrap the wrapper", async (t) => {
+  const s = await wasOnBeforeTheRename(t);
+  await s.isolation.enable();
+  const script = readFileSync(s.wrapper, "utf8");
+  assert.match(
+    script,
+    new RegExp(`CLAUDE='${s.claude.replaceAll("/", "\\/")}'`),
+    "it runs the real Claude, not itself",
+  );
+  assert.doesNotMatch(script, /CLAUDE='[^']*kinbot-claude/);
+  assert.equal(
+    JSON.parse(readFileSync(s.stateFile, "utf8")).previous.claudeAgent,
+    null,
+    "what the first run remembered is kept",
+  );
+});
+
+test("after the move, T3's binary path and the saved state are rewritten to the folder's real path, once", async (t) => {
+  const s = await wasOnBeforeTheRename(t);
+  assert.equal((await s.isolation.status()).active, true, "through the link it is still the same file");
+  assert.equal(await s.isolation.relocate(), "moved");
+  assert.equal(s.t3.updates().length, 1);
+  assert.equal(s.t3.providerInstances.claudeAgent.config.binaryPath, s.wrapper);
+  assert.equal(JSON.parse(readFileSync(s.stateFile, "utf8")).wrappers.claudeAgent.wrapper, s.wrapper);
+  assert.equal((await s.isolation.status()).active, true);
+  assert.equal(await s.isolation.relocate(), "nothing");
+  assert.equal(s.t3.updates().length, 1, "and not again");
+  // Turning it off still puts back what T3 had.
+  await s.isolation.disable();
+  assert.equal(s.t3.providerInstances.claudeAgent.config?.binaryPath, undefined);
+});
+
+test("an instance the person changed meanwhile stays theirs when the paths move, and a T3 that doesn't answer leaves both as they were", async (t) => {
+  const s = await wasOnBeforeTheRename(t);
+  s.t3.providerInstances.claudeAgent.config.binaryPath = "/my/own/claude";
+  assert.equal(await s.isolation.relocate(), "moved");
+  assert.equal(s.t3.updates().length, 0, "theirs is not touched");
+  assert.equal(s.t3.providerInstances.claudeAgent.config.binaryPath, "/my/own/claude");
+
+  const down = await wasOnBeforeTheRename(t);
+  const broken = createIsolation({
+    paths: down.paths,
+    rpc: async () => {
+      throw new Error("T3 is down");
+    },
+    platform: "linux",
+    claudeSearchPath: path.join(down.paths.home, ".local", "bin"),
+    checkBwrap: () => ({ ok: true, bwrap: "/usr/bin/bwrap" }),
+    callTimeoutMs: 200,
+  });
+  await assert.rejects(broken.relocate(), /T3 is down/);
+  assert.equal(
+    JSON.parse(readFileSync(down.stateFile, "utf8")).wrappers.claudeAgent.wrapper,
+    down.old,
+    "state still agrees with T3",
+  );
+});
+
+test("with the switch off there is nothing to move", async (t) => {
+  const s = setup(t);
+  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent" } });
+  assert.equal(await s.make(t3).relocate(), "nothing");
+  assert.equal(t3.calls.length, 0);
 });

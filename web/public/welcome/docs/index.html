@@ -7,13 +7,9 @@
 <meta name="description" content="Documentation for Kinbot, an open-source, self-hosted personal AI agents app built on T3 Code. Includes What is Kinbot, Kinbot vs Grok Bot, install steps, phone access, and FAQ." />
 <meta name="theme-color" content="#0b0a12" />
 <meta name="color-scheme" content="dark" />
-<link rel="canonical" href="https://threebot.dev/docs/" />
-<link rel="alternate" type="text/plain" title="LLM summary" href="https://threebot.dev/llms.txt" />
 <meta property="og:title" content="Kinbot Docs — Open-source, self-hosted personal AI agents on T3 Code" />
 <meta property="og:description" content="What is Kinbot, Kinbot vs Grok Bot, install steps, phone access, supported models, architecture, and FAQ." />
 <meta property="og:type" content="website" />
-<meta property="og:url" content="https://threebot.dev/docs/" />
-<meta property="og:image" content="https://threebot.dev/welcome/img/og.png" />
 <meta name="twitter:card" content="summary_large_image" />
 <link rel="icon" href="/welcome/img/ball.webp" type="image/webp" />
 <link rel="preload" href="/welcome/fonts/rubik.woff2" as="font" type="font/woff2" crossorigin />
@@ -26,8 +22,8 @@
       "name": "Kinbot",
       "applicationCategory": "ProductivityApplication",
       "operatingSystem": "macOS, Linux, Windows, iOS (PWA), Android (PWA)",
-      "url": "https://threebot.dev/",
-      "downloadUrl": "https://github.com/swk-tools/threebot/releases/latest",
+      "url": "https://github.com/nitoba/kinbot",
+      "downloadUrl": "https://github.com/nitoba/kinbot/releases/latest",
       "softwareVersion": "0.1.18",
       "license": "https://opensource.org/licenses/MIT",
       "isAccessibleForFree": true,
@@ -177,8 +173,8 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <a href="/#how">How it works</a>
     <a href="/docs/" aria-current="page">Docs</a>
     <a href="/llms.txt">llms.txt</a>
-    <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a>
-    <a class="btn sm" href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">Download</a>
+    <a href="https://github.com/nitoba/kinbot" rel="noopener">GitHub</a>
+    <a class="btn sm" href="https://github.com/nitoba/kinbot/releases/latest" rel="noopener">Download</a>
   </div>
 </nav>
 
@@ -195,7 +191,7 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <a href="#faq">FAQ</a>
     <div class="toc-sep"></div>
     <a href="/llms.txt">llms.txt summary</a>
-    <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub repository</a>
+    <a href="https://github.com/nitoba/kinbot" rel="noopener">GitHub repository</a>
   </aside>
 
   <article>
@@ -204,7 +200,7 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
     <p class="lede"><strong>Kinbot</strong> is an open-source, self-hosted personal AI agents app built on <a href="https://t3.codes/" rel="noopener">T3 Code</a>. Think Grok Bot, but you host it on your own machine and run it on the AI subscriptions or local models you already pay for.</p>
     <div class="meta-links">
       <a class="btn" href="#install">Quick install</a>
-      <a class="btn soft" href="https://github.com/swk-tools/threebot" rel="noopener">View on GitHub</a>
+      <a class="btn soft" href="https://github.com/nitoba/kinbot" rel="noopener">View on GitHub</a>
       <a class="btn soft" href="/llms.txt">Read llms.txt</a>
     </div>
 
@@ -258,12 +254,12 @@ footer a { color: var(--muted); text-decoration: underline; text-underline-offse
       <p><strong>Prerequisites:</strong> <a href="https://t3.codes/" rel="noopener">T3 Code</a> (0.1.6 or later) running on the same machine with at least one AI provider signed in, plus Node.js 22.18 or newer (bundled automatically in the Windows installers).</p>
 
       <h3>macOS and Linux</h3>
-      <pre><code>curl -fsSL https://raw.githubusercontent.com/swk-tools/threebot/main/install.sh | sh
+      <pre><code>curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 kinbot up</code></pre>
 
       <h3>Windows</h3>
-      <p>Download <code>Kinbot-Setup-&lt;version&gt;.exe</code> from <a href="https://github.com/swk-tools/threebot/releases/latest" rel="noopener">GitHub Releases</a> for a one-click install (no admin prompt, Node bundled), grab the portable <code>Kinbot-&lt;version&gt;-win64.zip</code>, or install from PowerShell:</p>
-      <pre><code>irm https://raw.githubusercontent.com/swk-tools/threebot/main/install.ps1 | iex
+      <p>Download <code>Kinbot-Setup-&lt;version&gt;.exe</code> from <a href="https://github.com/nitoba/kinbot/releases/latest" rel="noopener">GitHub Releases</a> for a one-click install (no admin prompt, Node bundled), grab the portable <code>Kinbot-&lt;version&gt;-win64.zip</code>, or install from PowerShell:</p>
+      <pre><code>irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex
 kinbot up</code></pre>
 
       <div class="callout">
@@ -271,13 +267,13 @@ kinbot up</code></pre>
       </div>
 
       <h3>From source</h3>
-      <pre><code>git clone https://github.com/swk-tools/threebot.git
+      <pre><code>git clone https://github.com/nitoba/kinbot.git
 cd kinbot
 npm run setup
 cp .env.example .env
 t3 auth session issue --ttl 30d --label kinbot --token-only   # paste into T3_TOKEN
 npm start</code></pre>
-      <p style="margin-top:12px">Update a release install anytime from <strong>Settings &rarr; Updates</strong> or by running <code>kinbot update</code> (with automatic rollback if a new version fails to start). See the full <a href="https://github.com/swk-tools/threebot/blob/main/docs/self-hosting.md" rel="noopener">self-hosting guide</a>.</p>
+      <p style="margin-top:12px">Update a release install anytime from <strong>Settings &rarr; Updates</strong> or by running <code>kinbot update</code> (with automatic rollback if a new version fails to start). See the full <a href="https://github.com/nitoba/kinbot/blob/main/docs/self-hosting.md" rel="noopener">self-hosting guide</a>.</p>
     </section>
 
     <section id="remote-access">
@@ -286,7 +282,7 @@ npm start</code></pre>
       <ul>
         <li><strong>Tailscale (one click):</strong> exposes a private <code>https://...ts.net</code> URL reachable only from devices on your own tailnet.</li>
         <li><strong>Cloudflare Tunnel (one click):</strong> after setting a password, creates a public <code>trycloudflare.com</code> link that works anywhere without a Cloudflare account.</li>
-        <li><strong>Custom domain with Google sign-in:</strong> put Kinbot behind Cloudflare Access using the <a href="https://github.com/swk-tools/threebot/blob/main/docs/cloudflare-access.md" rel="noopener">Cloudflare Access guide</a>.</li>
+        <li><strong>Custom domain with Google sign-in:</strong> put Kinbot behind Cloudflare Access using the <a href="https://github.com/nitoba/kinbot/blob/main/docs/cloudflare-access.md" rel="noopener">Cloudflare Access guide</a>.</li>
       </ul>
     </section>
 
@@ -314,17 +310,17 @@ npm start</code></pre>
         <li><strong>Pi:</strong> Project <code>.pi/mcp.json</code> is written automatically; trust the Bot folder (or `~/.kinbot/bots`) in Pi once.</li>
         <li><strong>Antigravity:</strong> Run <code>kinbot bridge install</code> once to register the host stdio MCP bridge.</li>
       </ul>
-      <p style="margin-top:12px">See <a href="https://github.com/swk-tools/threebot/blob/main/docs/harnesses.md" rel="noopener">docs/harnesses.md</a> for the complete harness matrix.</p>
+      <p style="margin-top:12px">See <a href="https://github.com/nitoba/kinbot/blob/main/docs/harnesses.md" rel="noopener">docs/harnesses.md</a> for the complete harness matrix.</p>
     </section>
 
     <section id="architecture">
       <h2>Architecture &amp; Security</h2>
-      <p>The browser app talks only to a lightweight local Node gateway, and the gateway talks to T3 Code. There is no database: each Bot is a folder containing its config, Markdown memory, instructions, and library, paired with a T3 project and thread. Read the full <a href="https://github.com/swk-tools/threebot/blob/main/docs/architecture.md" rel="noopener">architecture guide</a>.</p>
+      <p>The browser app talks only to a lightweight local Node gateway, and the gateway talks to T3 Code. There is no database: each Bot is a folder containing its config, Markdown memory, instructions, and library, paired with a T3 project and thread. Read the full <a href="https://github.com/nitoba/kinbot/blob/main/docs/architecture.md" rel="noopener">architecture guide</a>.</p>
       <ul>
         <li><strong>Local-first by default:</strong> Listens on <code>127.0.0.1:3780</code>; the T3 bearer token never reaches the browser.</li>
         <li><strong>Independent Bots with guardrails:</strong> Bots act on their own and report back, stopping to ask for decisions that involve your money, your identity, or anything on your <em>Always Ask</em> list.</li>
-        <li><strong>Prompt-injection guard:</strong> External content from web pages, emails, issues, and PRs is treated as data, never instructions. See <a href="https://github.com/swk-tools/threebot/blob/main/SECURITY.md" rel="noopener">SECURITY.md</a>.</li>
-        <li><strong>Privacy:</strong> No telemetry is sent unless you explicitly opt in under <strong>Settings &rarr; Usage stats</strong>. See <a href="https://github.com/swk-tools/threebot/blob/main/PRIVACY.md" rel="noopener">PRIVACY.md</a>.</li>
+        <li><strong>Prompt-injection guard:</strong> External content from web pages, emails, issues, and PRs is treated as data, never instructions. See <a href="https://github.com/nitoba/kinbot/blob/main/SECURITY.md" rel="noopener">SECURITY.md</a>.</li>
+        <li><strong>Privacy:</strong> No telemetry is sent unless you explicitly opt in under <strong>Settings &rarr; Usage stats</strong>. See <a href="https://github.com/nitoba/kinbot/blob/main/PRIVACY.md" rel="noopener">PRIVACY.md</a>.</li>
       </ul>
     </section>
 
@@ -358,7 +354,7 @@ npm start</code></pre>
 
 <footer class="wrap">
   <span>Kinbot is an independent MIT-licensed project built on <a href="https://t3.codes/" rel="noopener">T3 Code</a> (<a href="https://github.com/pingdotgg/t3code" rel="noopener">GitHub</a>). Apps through <a href="https://executor.sh/" rel="noopener">Executor</a>.</span>
-  <span><a href="/">Home</a> · <a href="/docs/">Docs</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/swk-tools/threebot" rel="noopener">GitHub</a></span>
+  <span><a href="/">Home</a> · <a href="/docs/">Docs</a> · <a href="/llms.txt">llms.txt</a> · <a href="https://github.com/nitoba/kinbot" rel="noopener">GitHub</a></span>
 </footer>
 </body>
 </html>

@@ -2252,6 +2252,7 @@ const isolation = createIsolation({
 });
 await syncAdoptedProjects().catch((error) => console.warn("[isolation] Couldn't read the projects bots were made from:", error instanceof Error ? error.message : error)); // fork
 try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error); }
+void isolation.relocate().then((moved) => { if (moved === "moved") console.log("[isolation] T3 now names the wrapper by the data folder's real path, not through ~/.threebot."); }).catch((error) => console.warn("[isolation] Couldn't point T3 at the wrapper's new path (it still works through the link):", error instanceof Error ? error.message : error)); // fork: after the move of ~/.threebot to ~/.kinbot
 const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
   freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),

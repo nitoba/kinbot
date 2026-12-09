@@ -11,6 +11,10 @@ import (
 	"path/filepath"
 )
 
+// MovingMark is written in the old folder before it is renamed, so it is in the new one after: the proof that a new folder with
+// no old one beside it is a move that was cut (it gets its link), not a fresh install or one whose link the person deleted.
+const MovingMark = ".moving-from-threebot"
+
 // Link makes `link` point at `target`. On Windows it is a junction (no administrator rights); tests pass their own.
 type Link func(target, link string) error
 
@@ -54,8 +58,12 @@ func MoveHome(legacy, target string, link Link) (Outcome, error) {
 	case !from && !to:
 		return None, nil
 	case from && sameFolder(legacy, target) && isLink(legacy):
+		_ = os.Remove(filepath.Join(target, MovingMark)) // every step the launcher does is done: the gateway finishes the rest and clears it
 		return Done, nil
 	case !from && to:
+		if !exists(filepath.Join(target, MovingMark)) {
+			return None, nil // a fresh install, or the link was deleted: nothing to link
+		}
 		if err := link(target, legacy); err != nil {
 			return Kept, err
 		}
@@ -69,11 +77,16 @@ func MoveHome(legacy, target string, link Link) (Outcome, error) {
 			return Kept, err
 		}
 	}
+	if err := os.WriteFile(filepath.Join(legacy, MovingMark), []byte("moving\n"), 0o644); err != nil {
+		return Kept, err
+	}
 	if err := os.Rename(legacy, target); err != nil {
+		_ = os.Remove(filepath.Join(legacy, MovingMark))
 		return Kept, err
 	}
 	if err := link(target, legacy); err != nil {
 		_ = os.Rename(target, legacy) // no link, no move: the stored paths would not resolve
+		_ = os.Remove(filepath.Join(legacy, MovingMark))
 		return Kept, err
 	}
 	return Moved, nil

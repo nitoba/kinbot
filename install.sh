@@ -66,6 +66,8 @@ if [ "$HOME_DIR" = "$HOME/.kinbot" ]; then
   if [ -d "$HOME/.threebot" ] && [ ! -L "$HOME/.threebot" ]; then
     if [ ! -e "$HOME/.kinbot" ] || { [ -d "$HOME/.kinbot" ] && dir_is_empty "$HOME/.kinbot"; }; then
       [ ! -d "$HOME/.kinbot" ] || rmdir "$HOME/.kinbot"
+      # The mark goes in first, so it is inside the new folder: it is what tells a cut move (which gets its link) from a fresh install.
+      : > "$HOME/.threebot/.moving-from-threebot" || die "não consegui escrever em ~/.threebot, então ele fica onde está."
       mv "$HOME/.threebot" "$HOME/.kinbot" || die "não consegui renomear ~/.threebot para ~/.kinbot. Nada foi copiado nem apagado."
       ln -s .kinbot "$HOME/.threebot" || die "renomeei ~/.threebot para ~/.kinbot, mas não consegui criar o link ~/.threebot. Rode: ln -s .kinbot ~/.threebot"
       say "Mudei a pasta de dados de ~/.threebot para ~/.kinbot (e deixei ~/.threebot como atalho)."
@@ -73,6 +75,7 @@ if [ "$HOME_DIR" = "$HOME/.kinbot" ]; then
       die "existem dados em ~/.threebot e em ~/.kinbot. Não vou escolher por você nem juntar as duas. Para ficar com ~/.kinbot: mv ~/.threebot ~/.threebot.old. Para ficar com ~/.threebot: mv ~/.kinbot ~/.kinbot.old e rode com KINBOT_HOME=\$HOME/.threebot."
     fi
   elif [ ! -e "$HOME/.kinbot" ] && [ -L "$HOME/.threebot" ]; then
+    : > "$HOME/.threebot/.moving-from-threebot" || die "não consegui escrever em ~/.threebot, então ele fica onde está."
     mv "$HOME/.threebot" "$HOME/.kinbot" && ln -s .kinbot "$HOME/.threebot" || die "não consegui mudar ~/.threebot para ~/.kinbot"
   fi
 fi

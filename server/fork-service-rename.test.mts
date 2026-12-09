@@ -11,12 +11,19 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { readdirSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { test } from "node:test";
 import {
   convertUnit,
   considerRename,
   installedSpec,
+  HOME_PIN_FILE,
+  parseEnvironmentLine,
+  pinLegacyServiceHome,
+  renamePending,
   legacyServiceFiles,
   legacyServiceText,
   readRenameState,
@@ -25,8 +32,10 @@ import {
   retireLegacyService,
 } from "./fork-service-rename.mts";
 import { serviceSpec, systemdUnit } from "./service.mts";
+import { isolationTrustProblem } from "./fork-app-keys.mts";
 import { testDir } from "./fork-testdirs.mts";
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 const OLD_HOME = "/home/u/.threebot";
 const NEW_HOME = "/home/u/.kinbot";
 
@@ -421,3 +430,151 @@ test("the service to ask about is the new one, or the old one while the move has
     else process.env.XDG_CONFIG_HOME = previous;
   }
 });
+
+// ---- B6: a line that holds one of ours and the owner's ----
+
+test("an Environment= line is read the way systemd reads it: bare, double-quoted and single-quoted assignments", () => {
+  assert.deepEqual(parseEnvironmentLine(`A=1 "B=two words" 'C=3 4' D="x" E=`), [
+    ["A", "1"],
+    ["B", "two words"],
+    ["C", "3 4"],
+    ["D", `"x"`],
+    ["E", ""],
+  ]);
+  assert.deepEqual(parseEnvironmentLine(String.raw`"Q=say \"hi\""`), [["Q", 'say "hi"']]);
+  assert.deepEqual(parseEnvironmentLine("   "), []);
+});
+
+test("an assignment of the owner's that shares a line with THREEBOT_HOME is kept", () => {
+  const text = `[Service]\nExecStart=/b/bun x serve\nEnvironment=THREEBOT_HOME=${OLD_HOME} OWNER_SECRET_SETTING=keepme "SPACED=a b" THREEBOT_SERVICE=1\nEnvironment="THREEBOT_HOME=${OLD_HOME}"\nRestart=always\n\n[Install]\nWantedBy=default.target\n`;
+  const unit = convertUnit(text, { oldHome: OLD_HOME, newHome: NEW_HOME });
+  assert.match(unit, /^Environment=OWNER_SECRET_SETTING=keepme "SPACED=a b"$/m);
+  assert.equal((unit.match(/^Environment=KINBOT_HOME=/gm) ?? []).length, 1);
+  assert.equal((unit.match(/THREEBOT_HOME=/g) ?? []).length, 1, "ours once, on the new path");
+  assert.match(unit, new RegExp(`^Environment=THREEBOT_HOME=${NEW_HOME}$`, "m"));
+  assert.equal(convertUnit(unit, { oldHome: OLD_HOME, newHome: NEW_HOME }), unit);
+});
+
+// ---- B2: a rollback to 0.2.0 must find the real folder ----
+
+/** What THREEBOT_HOME is for a service that starts from this unit: the last assignment, the drop-ins (in name order) after the unit. */
+function effectiveThreebotHome(units: string, name = "threebot.service") {
+  const texts = [readFileSync(path.join(units, name), "utf8")];
+  const dir = path.join(units, `${name}.d`);
+  if (existsSync(dir))
+    for (const file of readdirSync(dir)
+      .filter((f) => f.endsWith(".conf"))
+      .toSorted())
+      texts.push(readFileSync(path.join(dir, file), "utf8"));
+  return texts
+    .flatMap((text) => [...text.matchAll(/^Environment=(.*)$/gm)].flatMap((m) => parseEnvironmentLine(m[1])))
+    .findLast(([key]) => key === "THREEBOT_HOME")?.[1];
+}
+
+/** The folder as a migrated install has it: ~/.kinbot real, ~/.threebot a link to it, and the unit 0.2.0 wrote, naming the link. */
+function migrated() {
+  const w = world();
+  const osHome = realpathSync(path.dirname(w.home));
+  const link = path.join(osHome, ".threebot");
+  symlinkSync(".kinbot", link);
+  mkdirSync(path.join(osHome, ".config", "kinbot", "keys"), { recursive: true });
+  writeFileSync(path.join(w.unitDir, "threebot.service"), OLD_UNIT.replaceAll(OLD_HOME, link));
+  return { ...w, osHome, link, env: { ...process.env, HOME: osHome, XDG_CONFIG_HOME: w.config } as NodeJS.ProcessEnv };
+}
+
+test("0.2.0 comes back on the old unit and finds the real folder: the link is not on the way to THREEBOT_HOME", () => {
+  const m = migrated();
+  // Before: what 0.2.0's own check says of the unit as it stands. Isolated bots, a link on the way: the API answers 503.
+  const before = effectiveThreebotHome(m.unitDir)!;
+  assert.equal(before, m.link);
+  assert.match(isolationTrustProblem(m.osHome, before) ?? "", /\.threebot is a link/);
+  let reloads = 0;
+  const pinned = pinLegacyServiceHome({ platform: "linux", home: m.home, env: m.env, reload: () => void reloads++ });
+  assert.equal(pinned, "pinned");
+  assert.equal(reloads, 1, "systemd is told to read it");
+  const after = effectiveThreebotHome(m.unitDir)!;
+  assert.equal(after, realpathSync(m.home));
+  assert.equal(isolationTrustProblem(m.osHome, after), null, "no link on the way: the gateway trusts its folder");
+  // The unit itself is untouched: only a drop-in was added, and the owner's own drop-in is still read.
+  assert.equal(readFileSync(path.join(m.unitDir, "threebot.service"), "utf8"), OLD_UNIT.replaceAll(OLD_HOME, m.link));
+  assert.ok(existsSync(path.join(m.unitDir, "threebot.service.d", HOME_PIN_FILE)));
+  assert.equal(
+    pinLegacyServiceHome({ platform: "linux", home: m.home, env: m.env, reload: () => assert.fail("nothing changed") }),
+    "already",
+  );
+  assert.equal(pinLegacyServiceHome({ platform: "darwin", home: m.home, env: m.env }), "none", "isolation is Linux's");
+});
+
+test("a rename that falls back leaves the old unit on the real folder too", async () => {
+  const m = migrated();
+  // The drop-in an owner has of their own is there too, and sorts first.
+  mkdirSync(path.join(m.unitDir, "threebot.service.d"), { recursive: true });
+  writeFileSync(path.join(m.unitDir, "threebot.service.d", "override.conf"), "[Service]\nNice=5\n");
+  assert.equal(pinLegacyServiceHome({ platform: "linux", home: m.home, env: m.env, reload: () => {} }), "pinned");
+  m.active.add("threebot.service");
+  m.setAnswering(false);
+  const result = await renameService({
+    home: m.home,
+    oldHome: m.link,
+    version: "0.3.0",
+    platform: "linux",
+    exec: m.exec as never,
+    cli: "/x/cli.mjs",
+    answers: m.answers,
+    log: () => {},
+    env: m.env,
+    timeoutMs: { new: 1, old: 1 },
+  });
+  assert.equal(result, "fell-back");
+  const home = effectiveThreebotHome(m.unitDir)!;
+  assert.equal(home, realpathSync(m.home));
+  assert.equal(isolationTrustProblem(m.osHome, home), null);
+  assert.equal(
+    readFileSync(path.join(m.unitDir, "threebot.service.d", "override.conf"), "utf8"),
+    "[Service]\nNice=5\n",
+  );
+});
+
+test("a unit that names the real folder already, or no Threebot unit at all, gets no drop-in", () => {
+  const m = migrated();
+  writeFileSync(path.join(m.unitDir, "threebot.service"), OLD_UNIT.replaceAll(OLD_HOME, realpathSync(m.home)));
+  assert.equal(
+    pinLegacyServiceHome({ platform: "linux", home: m.home, env: m.env, reload: () => assert.fail("no") }),
+    "already",
+  );
+  rmSync(path.join(m.unitDir, "threebot.service"));
+  assert.equal(
+    pinLegacyServiceHome({ platform: "linux", home: m.home, env: m.env, reload: () => assert.fail("no") }),
+    "none",
+  );
+  assert.equal(renamePending("linux", m.home, m.env), false);
+});
+
+// The same, with the code 0.2.0 really runs: its own `isolationTrustProblem` and `swappableLink`, read from the release's commit
+// (bcdd51ea, the merge of 0.2.0). Skipped where that commit isn't in the clone (a shallow checkout).
+const release020 = (file: string) =>
+  spawnSync("git", ["show", `bcdd51ea:server/${file}`], { cwd: here, encoding: "utf8" });
+test(
+  "0.2.0's own trust check accepts the migrated layout once the unit names the real folder, and refuses it before",
+  { skip: release020("fork-app-keys.mts").status !== 0 && "release 0.2.0 isn't in this clone" },
+  async () => {
+    const dir = testDir("kb-020-");
+    for (const file of ["fork-app-keys.mts", "fork-safe-write.mts"])
+      writeFileSync(path.join(dir, file), release020(file).stdout);
+    const old = (await import(path.join(dir, "fork-app-keys.mts"))) as {
+      isolationTrustProblem: (home: string, threebotHome: string) => string | null;
+    };
+    const m = migrated();
+    assert.match(
+      old.isolationTrustProblem(m.osHome, effectiveThreebotHome(m.unitDir)!) ?? "",
+      /is a link/,
+      "0.2.0 refuses the unit as it stands",
+    );
+    pinLegacyServiceHome({ platform: "linux", home: m.home, env: m.env, reload: () => {} });
+    assert.equal(
+      old.isolationTrustProblem(m.osHome, effectiveThreebotHome(m.unitDir)!),
+      null,
+      "and trusts it with the drop-in",
+    );
+  },
+);

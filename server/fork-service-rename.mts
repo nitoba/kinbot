@@ -14,12 +14,14 @@
 // `After=`, a drop-in folder (`threebot.service.d`) all come along. The new unit also answers to the old name (`Alias=`), so a
 // unit of their own that says `After=threebot.service` or `Requires=threebot.service` keeps working; those units are never
 // edited. Stopping a unit stops the ones that `Requires=` it, so the helper starts again those that were running.
+import { execFileSync } from "node:child_process";
 import {
   copyFileSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -135,18 +137,67 @@ const quoteUnit = (value: string) =>
   /[\s"\\]/.test(value) ? `"${value.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : value;
 
 /**
+ * The assignments of one `Environment=` line, as systemd reads them: separated by white space, each one either bare or
+ * wrapped whole in double or single quotes (`Environment="A=1 2" B=3 'C=4'`). Inside double quotes `\"` and `\\` are escapes.
+ */
+export function parseEnvironmentLine(value: string): [string, string][] {
+  const out: [string, string][] = [];
+  let i = 0;
+  while (i < value.length) {
+    while (i < value.length && /\s/.test(value[i])) i++;
+    if (i >= value.length) break;
+    let token = "";
+    const quote = value[i] === '"' || value[i] === "'" ? value[i] : "";
+    if (quote) i++;
+    while (i < value.length && (quote ? value[i] !== quote : !/\s/.test(value[i]))) {
+      if (quote === '"' && value[i] === "\\" && i + 1 < value.length) i++;
+      token += value[i++];
+    }
+    if (quote) i++; // the closing quote
+    const eq = token.indexOf("=");
+    if (eq > 0) out.push([token.slice(0, eq), token.slice(eq + 1)]);
+  }
+  return out;
+}
+
+/** The settings Kinbot writes into every unit itself: what an installed unit says about them is replaced, never carried over. */
+const OWN_ENV = new Set(["PATH", "KINBOT_HOME", "KINBOT_SERVICE", "THREEBOT_HOME", "THREEBOT_SERVICE"]);
+
+/** What the person put in the installed unit that a regenerated one has to keep: their own `Environment=` assignments. */
+export function ownerEnvironment(text: string): [string, string][] {
+  const found: [string, string][] = [];
+  for (const line of text.split("\n")) {
+    const m = /^Environment=(.*)$/.exec(line);
+    if (m) for (const pair of parseEnvironmentLine(m[1])) if (!OWN_ENV.has(pair[0])) found.push(pair);
+  }
+  return found;
+}
+
+/** Whether the installed unit took over from a Threebot one (it answers to the old name, or carries the old variables). */
+export const hasLegacyMarks = (text: string) => /^Alias=threebot\.service$|THREEBOT_SERVICE\b/m.test(text);
+
+/**
  * The unit as it would be had it always been Kinbot's: the data folder's path, the variables and `Alias=` changed, and
- * nothing else. Environment lines of the person's own stay where they are.
+ * nothing else. The person's own assignments stay, even on a line that also holds one of ours.
  */
 export function convertUnit(text: string, { oldHome, newHome }: { oldHome: string; newHome: string }): string {
   const out: string[] = [];
   let inserted = false;
   const mine = `Environment=${quoteUnit(`KINBOT_HOME=${newHome}`)}\nEnvironment=KINBOT_SERVICE=1\nEnvironment=${quoteUnit(`THREEBOT_HOME=${newHome}`)}\nEnvironment=THREEBOT_SERVICE=1`;
-  const ours = /^Environment=("?)(KINBOT|THREEBOT)_(HOME|SERVICE)=/;
+  const ours = new Set(["KINBOT_HOME", "KINBOT_SERVICE", "THREEBOT_HOME", "THREEBOT_SERVICE"]);
   for (const line of text.split("\n")) {
-    if (ours.test(line)) {
-      if (!inserted) out.push(mine);
-      inserted = true;
+    const env = /^Environment=(.*)$/.exec(line);
+    if (env) {
+      const pairs = parseEnvironmentLine(env[1]);
+      const keep = pairs.filter(([key]) => !ours.has(key));
+      if (keep.length < pairs.length && !inserted) {
+        out.push(mine);
+        inserted = true;
+      }
+      if (keep.length)
+        out.push(
+          `Environment=${keep.map(([key, value]) => quoteUnit(`${key}=${value.split(oldHome).join(newHome)}`)).join(" ")}`,
+        );
       continue;
     }
     out.push(line.split(oldHome).join(newHome));
@@ -445,4 +496,52 @@ export function installedSpec(
   if (platform === "win32" || serviceInstalled(spec, platform) || legacyServiceText(platform, spec.home, env) === null)
     return spec;
   return { ...spec, unit: LEGACY_SYSTEMD_UNIT, label: LEGACY_LAUNCHD_LABEL };
+}
+
+/** True while the service still has its Threebot name: the move to the new one comes first, and nothing else rewrites the service until it has. */
+export const renamePending = (platform: NodeJS.Platform, home: string, env: NodeJS.ProcessEnv = process.env) =>
+  legacyServiceText(platform, home, env) !== null;
+
+/** The drop-in that holds the old unit's THREEBOT_HOME on the real folder: it sorts after the person's own drop-ins. */
+export const HOME_PIN_FILE = "zz-kinbot-home.conf";
+
+/**
+ * Release 0.2.0 refuses to trust a data folder with a link on the way to it while bots are isolated (its whole API answers 503 and
+ * every bot's session is refused). An old unit says `THREEBOT_HOME=~/.threebot`, which is that link now, and 0.2.0 comes back
+ * on that unit whenever an update is rolled back before the move of the service has run, or the move fell back. So until the unit
+ * is rewritten, a drop-in gives it the real folder: `Environment=THREEBOT_HOME=<~/.kinbot>`, and systemd is told to read it. Linux
+ * only (isolation is). A unit that already names the real folder, or no Threebot unit, is left alone.
+ */
+export function pinLegacyServiceHome({
+  platform = process.platform,
+  home,
+  env = process.env,
+  reload = () =>
+    void execFileSync(binary("systemctl"), ["--user", "daemon-reload"], { stdio: "ignore", timeout: 15_000 }),
+}: {
+  platform?: NodeJS.Platform;
+  home: string;
+  env?: NodeJS.ProcessEnv;
+  reload?: () => void;
+}): "pinned" | "already" | "none" {
+  if (platform !== "linux") return "none";
+  const text = legacyServiceText(platform, home, env);
+  const files = legacyServiceFiles(platform, home, env);
+  if (text === null || !files) return "none";
+  const realHome = realpathSync(home);
+  const named = [...text.matchAll(/^Environment=(.*)$/gm)]
+    .flatMap((m) => parseEnvironmentLine(m[1]))
+    .findLast(([key]) => key === "THREEBOT_HOME")?.[1];
+  const pin = path.join(files.extra[0], HOME_PIN_FILE);
+  const wanted = `[Service]\nEnvironment=${quoteUnit(`THREEBOT_HOME=${realHome}`)}\n`;
+  if (readTextOrNull(pin) === wanted) return "already";
+  if (named === realHome) return "already"; // the unit itself names the real folder (a unit the move wrote)
+  mkdirSync(files.extra[0], { recursive: true });
+  writeFileSync(pin, wanted);
+  try {
+    reload();
+  } catch {
+    /* the drop-in is read at the next daemon-reload (any restart by the person does one) */
+  }
+  return "pinned";
 }

@@ -77,6 +77,12 @@ const isEmptyDir = (dir: string) => {
 
 /** The marker `ensureHome` leaves in the new folder once every step has run. */
 export const MIGRATED_MARK = ".migrated-from-threebot";
+/**
+ * Written inside the old folder before it is renamed, so it is inside the new one after: the proof that a `~/.kinbot` with no
+ * `~/.threebot` beside it is a folder a move was cut in the middle of, and not a fresh install (or one whose link the person
+ * deleted), which never gets a link. `ensureHome` takes it away when every step has run.
+ */
+export const MOVING_MARK = ".moving-from-threebot";
 
 /** Why both folders can't be kept, and the two ways out. */
 export function refusalMessage(legacy: string, target: string, why: string): string {
@@ -114,6 +120,8 @@ export function moveHome({
   if (!from && !to) return { outcome: "none" };
   if (from && linksTo(legacy, target)) return { outcome: "done" };
   if (!from && to) {
+    // Only a move that was cut gets its link: a fresh install, or one whose link the person deleted, has none to make.
+    if (!lstatOrNull(path.join(target, MOVING_MARK))) return { outcome: "none" };
     if (!to.isDirectory() && !to.isSymbolicLink()) return { outcome: "refused", reason: `${target} isn't a folder.` };
     try {
       makeLink(legacy, target, platform);
@@ -138,9 +146,18 @@ export function moveHome({
       };
   }
   try {
+    writeFileSync(path.join(legacy, MOVING_MARK), `${new Date().toISOString()}\n`);
+  } catch (error) {
+    return {
+      outcome: "kept-legacy",
+      reason: `${legacy} can't be written to (${(error as Error).message}), so it stays where it is`,
+    };
+  }
+  try {
     renameSync(legacy, target);
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
+    rmSync(path.join(legacy, MOVING_MARK), { force: true });
     if (code === "EXDEV" || code === "EBUSY" || code === "EPERM" || code === "EACCES")
       return { outcome: "kept-legacy", reason: `${legacy} can't be renamed (${code}), so it stays where it is` };
     throw error;
@@ -149,6 +166,7 @@ export function moveHome({
     makeLink(legacy, target, platform);
   } catch (error) {
     renameSync(target, legacy); // no link, no move: the stored paths would not resolve
+    rmSync(path.join(legacy, MOVING_MARK), { force: true });
     return { outcome: "kept-legacy", reason: `couldn't make the link ${legacy} (${(error as Error).message})` };
   }
   return { outcome: "moved" };
@@ -222,17 +240,22 @@ export function moveKeys({
 export const claudeFolderName = (cwd: string) => cwd.replace(/[^A-Za-z0-9]/g, "-");
 
 /**
- * The transcript folders (`<claude>/projects/<name of the folder it started in>`) under the old path take the new
- * one's name, so `--resume` still finds them. A name that is taken is left alone.
+ * The transcript folders (`<claude>/projects/<name of the folder it started in>`) of the data folder and of what is in it take
+ * the new path's name, so `--resume` still finds them. A name that is taken is left alone. Only the exact name of the folder, or
+ * that name and then a path that really is in it (`children` are its entries): another folder whose name merely starts the same
+ * way (`~/.threebot-bak`, `~/.threebot.old`) is not Kinbot's.
  */
 export function moveClaudeTranscripts({
   claudeDir,
   oldReal,
   newReal,
+  children,
 }: {
   claudeDir: string;
   oldReal: string;
   newReal: string;
+  /** The names in the data folder (its real entries): a transcript folder is only moved when its path goes through one. */
+  children: string[];
 }): { moved: string[]; skipped: string[] } {
   const moved: string[] = [];
   const skipped: string[] = [];
@@ -246,8 +269,11 @@ export function moveClaudeTranscripts({
   } catch {
     return { moved, skipped };
   }
+  const roots = children.map((child) => `${oldName}-${claudeFolderName(child)}`);
+  const inside = (name: string) =>
+    name === oldName || roots.some((root) => name === root || name.startsWith(`${root}-`));
   for (const name of names) {
-    if (name !== oldName && !name.startsWith(`${oldName}-`)) continue;
+    if (!inside(name)) continue;
     const to = newName + name.slice(oldName.length);
     if (lstatOrNull(path.join(projects, to))) {
       skipped.push(name);
@@ -328,12 +354,13 @@ export function ensureHome(options: EnsureHomeOptions = {}): HomeResult {
     if (keys === "both")
       notes.push(`The keys' folder for ${target} already exists, so the one for ${legacy} was left where it is.`);
     const claudeDir = options.claudeDir ?? (env.CLAUDE_CONFIG_DIR?.trim() || path.join(osHome, ".claude"));
-    const transcripts = moveClaudeTranscripts({ claudeDir, oldReal, newReal });
+    const transcripts = moveClaudeTranscripts({ claudeDir, oldReal, newReal, children: readdirSync(target) });
     if (transcripts.moved.length)
       notes.push(`Renamed ${transcripts.moved.length} Claude transcript folder(s) to the new path's name.`);
     if (transcripts.skipped.length)
       notes.push(`${transcripts.skipped.length} Claude transcript folder(s) kept their old name: the new one exists.`);
     mkdirSync(target, { recursive: true });
+    rmSync(path.join(target, MOVING_MARK), { force: true }); // the move is over: from now on a missing link is the person's doing
     writeFileSync(
       mark,
       JSON.stringify(

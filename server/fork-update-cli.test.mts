@@ -47,7 +47,9 @@ function archive(version: string, t3?: { min: string; before: string }) {
     }).status,
     0,
   );
-  return readFileSync(file);
+  const bytes = readFileSync(file);
+  rmSync(dir, { recursive: true, force: true }); // the bytes are all that is kept: a run must not leave a folder per archive
+  return bytes;
 }
 
 /** An install of 0.1.0 with a database, a service unit and a systemctl that records its calls; and the gateway on a port. */
@@ -57,6 +59,8 @@ async function install(
   t3Version = "0.1.14",
 ) {
   const home = mkdtempSync(path.join(tmpdir(), "tb-cli-home-"));
+  // About 2,500 files (a copy of server/node_modules) per install: gone when the test ends, or a run leaves tens of thousands.
+  t.after(() => rmSync(home, { recursive: true, force: true }));
   const versions = path.join(home, "runtime", "versions");
   const installed = path.join(versions, "0.3.0");
   mkdirSync(path.join(installed, "server"), { recursive: true });

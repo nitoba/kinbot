@@ -18,7 +18,7 @@ export const SYSTEMD_UNIT = "kinbot.service";
 const xml = (value: string) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 /** Everything a service needs to know: what to run, with which environment, and where logs go. */
-export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, platform = process.platform, legacy = false }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string; platform?: NodeJS.Platform; legacy?: boolean }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`; `platform`, so macOS gets Homebrew's folder
+export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(runtime), cli, home, pathEnv = process.env.PATH ?? "", label = LAUNCHD_LABEL, unit = SYSTEMD_UNIT, platform = process.platform, legacy = false, extraEnv = [] }: { runtime?: RuntimeName; bin?: string; cli: string; home: string; pathEnv?: string; label?: string; unit?: string; platform?: NodeJS.Platform; legacy?: boolean; /** The person's own `Environment=` assignments, taken from the unit that is installed. */ extraEnv?: [string, string][] }) { // fork: `runtime` (Bun unless asked) and `bin`, the runtime's path, replace `node`; `platform`, so macOS gets Homebrew's folder
   // A service starts with a bare PATH; keep the user's, so `t3`, `tailscale` and `cloudflared` are found.
   // fork: on a Mac, Homebrew (Apple Silicon) keeps its programs in /opt/homebrew/bin, which a launchd job's bare PATH lacks.
   const baseDirs = platform === "win32" ? [] : platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] : ["/usr/local/bin", "/usr/bin", "/bin"];
@@ -26,14 +26,14 @@ export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(run
   // `legacy`: a service that took over from a Threebot one. It also answers to the old unit name (`Alias=`, so units that name
   // threebot.service keep working) and carries the old variables, so a rollback to a Threebot release finds what it reads.
   const env: Record<string, string> = { PATH: dirs.join(path.delimiter), KINBOT_HOME: home, KINBOT_SERVICE: "1", ...(legacy ? { THREEBOT_HOME: home, THREEBOT_SERVICE: "1" } : {}) };
-  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, legacy, env, log: path.join(home, "logs", "gateway.log") };
+  return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, legacy, env, extraEnv, log: path.join(home, "logs", "gateway.log") };
 }
 
 export type ServiceSpec = ReturnType<typeof serviceSpec>;
 type ServiceOptions = { platform?: NodeJS.Platform; exec?: typeof run; /** The user's home, when it isn't `os.homedir()` (a test's temp HOME). */ osHome?: string };
 
 export function launchdPlist(spec: ServiceSpec): string {
-  const env = Object.entries(spec.env).map(([k, v]) => `      <key>${xml(k)}</key><string>${xml(v)}</string>`).join("\n");
+  const env = [...Object.entries(spec.env), ...spec.extraEnv].map(([k, v]) => `      <key>${xml(k)}</key><string>${xml(v)}</string>`).join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -68,7 +68,7 @@ After=network-online.target
 [Service]
 ExecStart=${[spec.bin, ...spec.args, spec.cli, "serve"].map(quoteUnit).join(" ")}
 WorkingDirectory=${quoteUnit(spec.home)}
-${Object.entries(spec.env).map(([k, v]) => `Environment=${quoteUnit(`${k}=${v}`)}`).join("\n")}
+${[...Object.entries(spec.env), ...spec.extraEnv].map(([k, v]) => `Environment=${quoteUnit(`${k}=${v}`)}`).join("\n")}
 Restart=always
 RestartSec=5
 StandardOutput=append:${spec.log}
@@ -101,7 +101,7 @@ export function windowsRunnerPath(spec: ServiceSpec): string {
 }
 
 export function windowsRunnerScript(spec: ServiceSpec): string {
-  const env = Object.entries(spec.env).map(([k, v]) => `set "${k}=${v}"`);
+  const env = [...Object.entries(spec.env), ...spec.extraEnv].map(([k, v]) => `set "${k}=${v}"`);
   return ["@echo off", "setlocal", ...env,
     `"${spec.bin}"${spec.args.map((arg) => ` "${arg}"`).join("")} "${spec.cli}" serve >> "${spec.log}" 2>&1`,
     "endlocal", ""].join("\r\n");

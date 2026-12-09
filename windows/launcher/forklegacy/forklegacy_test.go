@@ -43,6 +43,7 @@ func TestMoveHomeFinishesARunCutBeforeTheLink(t *testing.T) {
 	root := t.TempDir()
 	legacy, target := filepath.Join(root, ".threebot"), filepath.Join(root, ".kinbot")
 	write(t, filepath.Join(target, ".env"), "PORT=3790")
+	write(t, filepath.Join(target, MovingMark), "moving")
 	if out, err := MoveHome(legacy, target, symlink); err != nil || out != Linked {
 		t.Fatalf("got %v, %v", out, err)
 	}
@@ -119,5 +120,19 @@ func TestMoveInstallAndStaleFiles(t *testing.T) {
 	write(t, filepath.Join(legacy, "keep"), "keep")
 	if moved, _ := MoveInstall(legacy, target); moved {
 		t.Fatal("merged two folders")
+	}
+}
+
+func TestMoveHomeMakesNoLinkForAFreshInstallOrADeletedLink(t *testing.T) {
+	root := t.TempDir()
+	legacy, target := filepath.Join(root, ".threebot"), filepath.Join(root, ".kinbot")
+	write(t, filepath.Join(target, ".env"), "PORT=3790")
+	for i := 0; i < 2; i++ {
+		if out, err := MoveHome(legacy, target, symlink); err != nil || out != None {
+			t.Fatalf("run %d: got %v, %v", i+1, out, err)
+		}
+		if exists(legacy) {
+			t.Fatal("a link appeared on a folder that was never Threebot's")
+		}
 	}
 }

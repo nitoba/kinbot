@@ -7,7 +7,7 @@ import { startHome } from "./fork-home-start.mts"; // fork
 import { legacyHomeLinkOf } from "./fork-home-migration.mts"; // fork
 import { adoptMoreLegacyEnv } from "./fork-legacy-env.mts"; // fork
 import { DB_FILE, usesLegacyLayout } from "./fork-legacy.mts"; // fork
-import { considerRename, installedSpec, legacyHomeOf, legacyServiceText, renameService, retireLegacyService } from "./fork-service-rename.mts"; // fork
+import { considerRename, hasLegacyMarks, installedSpec, legacyHomeOf, legacyServiceText, ownerEnvironment, renamePending, renameService, retireLegacyService } from "./fork-service-rename.mts"; // fork
 import { resolveHome } from "./fork-legacy.mts"; // fork
 import { databaseFile, restoreLegacyDatabase } from "./fork-db-migration.mts"; // fork
 import { existsSync, readFileSync } from "node:fs";
@@ -187,7 +187,12 @@ function installSpec() { // fork: a Node the installed service already runs stay
   const runtime = askedRuntime() ?? installedServiceRuntime() ?? DEFAULT_RUNTIME;
   const text = installedServiceText();
   const kept = runtime === "node" && text ? keptNode(text) : undefined;
-  return serviceSpec({ cli: serviceCli(), home, runtime, ...(kept ? { bin: kept } : {}), legacy: Boolean(text && /THREEBOT_SERVICE|^Alias=threebot\.service/m.test(text)) }); // fork: a service that took over from a Threebot one keeps answering to its name
+  return serviceSpec({ cli: serviceCli(), home, runtime, ...(kept ? { bin: kept } : {}), ...keptFromInstalled() });
+}
+/** What a service written again keeps of the one installed: its answer to the old name and old variables, and the person's own `Environment=`. */ // fork
+function keptFromInstalled() { // fork
+  const text = installedServiceText();
+  return text ? { legacy: hasLegacyMarks(text), extraEnv: ownerEnvironment(text) } : {};
 }
 /** A runtime asked for on purpose is written down, so the move to Bun never undoes it. Bun is only written over an earlier choice. */ // fork
 function rememberRuntime() { // fork
@@ -324,7 +329,8 @@ async function renameLegacyService(): Promise<"done" | "fell-back" | "nothing"> 
 async function serve() {
   process.env.KINBOT_HOME ??= home;
   try { const fixed = repairWindowsRunner(spec); if (fixed) say(`Rewrote ${fixed} for ${currentRuntime()}: the runtime it named is gone.`); } catch (error) { console.error("Could not repair the gateway runner:", error); } // fork
-  void considerMigration({ home, version: currentVersion(), serviceFile: installedServiceFile(), cli: path.join(here, "cli.mjs"), log: updateLogger(home) }).catch((error) => console.error("Could not look at moving the service to Bun:", error)); // fork: a service still on Node moves to Bun once, after the gateway below listens (docs/design/BUN.md, slice 7)
+  // fork: while the service still has its Threebot name, the move to the new name goes first and the Bun move waits for the next start: both writing a unit at once left two gateways fighting for the port.
+  if (!renamePending(process.platform, home)) void considerMigration({ home, version: currentVersion(), serviceFile: installedServiceFile(), cli: path.join(here, "cli.mjs"), log: updateLogger(home) }).catch((error) => console.error("Could not look at moving the service to Bun:", error)); // fork: a service still on Node moves to Bun once, after the gateway below listens (docs/design/BUN.md, slice 7)
   // fork: a service that still has its Threebot name (an update from a Threebot release restarts the old unit) moves to the new name once the gateway listens and no update is in flight
   if (process.env.KINBOT_SERVICE === "1") void considerRename({ home, version: currentVersion(), cli: serviceCli(), log: updateLogger(home), ready: () => gatewayListening(home), updateBusy: () => isActive(readRun(home, () => {})) }).catch((error) => console.error("Could not look at renaming the service:", error));
   // fork: an update whose updater died (a reboot, a kill) is finished from here too, before the gateway starts: a version that crash-loops never gets its gateway up to look. The lock makes looking twice (the gateway does, every minute) harmless.
@@ -612,15 +618,16 @@ async function serviceCommand([action = "status"]: string[]) {
 /** Moves the installed service from Node to Bun, and back to Node when Bun never answers. The gateway starts this on its own, once; this runs it by hand. */ // fork
 async function migrateCommand() { // fork
   if (!serviceSupported() || !serviceInstalled(spec())) fail(`No background service is installed. Run \`${CLI_NAME} up\`.`);
+  if (renamePending(process.platform, home)) fail(`The service still has its old name (threebot). Run \`${CLI_NAME} service rename\` first; moving it to Bun comes after.`); // fork
   if (installedServiceRuntime() === "bun") return say("The service already runs on Bun.");
   const bunSpec = () => {
     const bun = findBun();
     if (!bun) throw new Error("Bun wasn't found. Install it from https://bun.sh.");
     if (!bunIsNewEnough(bun.version)) throw new Error(`Bun ${bun.version} is older than ${MIN_BUN.join(".")}. Run \`bun upgrade\`.`);
-    return serviceSpec({ cli: serviceCli(), home, runtime: "bun", bin: bun.path });
+    return serviceSpec({ cli: serviceCli(), home, runtime: "bun", bin: bun.path, ...keptFromInstalled() });
   };
   const result = await migrateService({
-    home, version: currentVersion(), bunSpec, nodeSpec: () => serviceSpec({ cli: serviceCli(), home, runtime: "node" }),
+    home, version: currentVersion(), bunSpec, nodeSpec: () => { const text = installedServiceText(); const kept = text ? keptNode(text) : undefined; return serviceSpec({ cli: serviceCli(), home, runtime: "node", ...(kept ? { bin: kept } : {}), ...keptFromInstalled() }); }, // the way back is the Node the unit runs now
     serviceFile: installedServiceFile(), apply: (next) => applyService(next), reload: () => reloadService(spec()), answers: (runtime, timeoutMs) => gatewayAnswers(portOf(), runtime, timeoutMs),
     log: updateLogger(home), gatewayLog: path.join(home, "logs", "gateway.log"),
   });

@@ -3,7 +3,7 @@
 // in this browser too, so a failed save still keeps it away here.
 import type { Bot, Settings, ThreadPreview, ThreadShell } from "./types";
 
-export const STAR_URL = "https://github.com/swk-tools/threebot";
+export const STAR_URL = "https://github.com/nitoba/kinbot";
 export const STAR_DISMISSED_KEY = "bot.starReminder.dismissed";
 
 /**

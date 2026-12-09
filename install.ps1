@@ -31,6 +31,8 @@ if ($HomeDir -eq $DefaultHome -and (Test-Path $LegacyHome) -and -not ((Get-Item 
   $newEmpty = (-not (Test-Path $DefaultHome)) -or (-not (Get-ChildItem -Force $DefaultHome | Select-Object -First 1))
   if (-not $newEmpty) { Die "There is data in $LegacyHome and in $DefaultHome. Kinbot won't choose between them or merge them. To keep $DefaultHome rename $LegacyHome; to keep $LegacyHome rename $DefaultHome and set KINBOT_HOME=$LegacyHome." }
   if (Test-Path $DefaultHome) { Remove-Item $DefaultHome }
+  # The mark goes in first, so it is inside the new folder: it tells a cut move (which gets its junction) from a fresh install.
+  Set-Content -Path (Join-Path $LegacyHome ".moving-from-threebot") -Value (Get-Date).ToString("o") -Encoding ASCII
   Rename-Item $LegacyHome ".kinbot"
   cmd /c "mklink /J `"$LegacyHome`" `"$DefaultHome`"" | Out-Null
   Say "Moved $LegacyHome to $DefaultHome (and left $LegacyHome as a junction to it)."

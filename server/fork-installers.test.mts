@@ -1735,6 +1735,10 @@ test(
     assert.equal(lstatSync(legacy).isSymbolicLink(), true);
     assert.equal(readFileSync(path.join(legacy, "bots", "alpha", "AGENTS.md"), "utf8"), "alpha\n");
     assert.ok(
+      existsSync(path.join(m.home, ".kinbot", ".moving-from-threebot")),
+      "the mark that tells a cut move from a fresh install is in the new folder",
+    );
+    assert.ok(
       m.fetched().some((url) => url.includes(":4001/api/health")),
       "the port in the old .env is the one it looked at",
     );
@@ -1744,6 +1748,15 @@ test(
     assert.equal(statSync(path.join(m.home, ".kinbot")).ino, inode);
   },
 );
+
+test("a machine that was never Threebot's gets no ~/.threebot, however often the installer runs", posix, (t) => {
+  const m = machine({ node: false });
+  if (!m.hasBun) return t.skip("needs bun on PATH");
+  assert.equal(m.run().status, 0);
+  assert.equal(m.run().status, 0);
+  assert.equal(existsSync(path.join(m.home, ".threebot")), false);
+  assert.equal(existsSync(path.join(m.home, ".kinbot", ".moving-from-threebot")), false);
+});
 
 test("data in both ~/.threebot and ~/.kinbot: the installer stops before touching either", posix, (t) => {
   const m = machine({ node: false });

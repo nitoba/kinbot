@@ -9,6 +9,7 @@ import {
   readFileSync,
   readdirSync,
   readlinkSync,
+  rmSync,
   realpathSync,
   renameSync,
   symlinkSync,
@@ -17,7 +18,14 @@ import {
 import path from "node:path";
 import { test } from "node:test";
 import { keysRootOf } from "./fork-app-keys.mts";
-import { claudeFolderName, ensureHome, legacyHomeLinkOf, MIGRATED_MARK, moveHome } from "./fork-home-migration.mts";
+import {
+  claudeFolderName,
+  ensureHome,
+  legacyHomeLinkOf,
+  MIGRATED_MARK,
+  MOVING_MARK,
+  moveHome,
+} from "./fork-home-migration.mts";
 import { adoptLegacyEnv, noteLegacyEnv, resolveHome, sameFolder } from "./fork-legacy.mts";
 import { testDir } from "./fork-testdirs.mts";
 
@@ -128,7 +136,8 @@ test("run twice, the second changes nothing", () => {
 
 test("a run cut after the rename and before the link is finished by the next", () => {
   const l = oldInstall();
-  renameSync(l.legacy, l.target); // what the first half did
+  writeFileSync(path.join(l.legacy, MOVING_MARK), "x\n"); // what the first half did: the mark, then the rename
+  renameSync(l.legacy, l.target);
   assert.equal(existsSync(l.legacy), false);
   const result = run(l);
   assert.equal(result.outcome, "linked");
@@ -188,6 +197,33 @@ test("an empty ~/.kinbot is replaced, never merged", () => {
   assert.ok(existsSync(path.join(l.target, "bots", "alpha", "AGENTS.md")));
 });
 
+test("a ~/.kinbot with no ~/.threebot beside it gets no link: not on a fresh install, and not when the person deleted it", () => {
+  // A fresh install that was never Threebot.
+  const osHome = realpathSync(testDir("kb-nolink-"));
+  mkdirSync(path.join(osHome, ".kinbot", "bots"), { recursive: true });
+  writeFileSync(path.join(osHome, ".kinbot", ".env"), "PORT=3780\n");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const result = ensureHome({ env: { HOME: osHome }, osHome, setEnv: false });
+    assert.equal(result.outcome, "none");
+    assert.equal(result.home, path.join(osHome, ".kinbot"));
+    assert.equal(existsSync(path.join(osHome, ".threebot")), false, `no link (run ${attempt + 1})`);
+  }
+  assert.equal(existsSync(path.join(osHome, ".kinbot", MIGRATED_MARK)), false, "and nothing to record");
+
+  // One that was migrated, whose link the person then removed: it stays removed.
+  const l = oldInstall();
+  assert.equal(run(l).outcome, "moved");
+  rmSync(l.legacy);
+  assert.equal(run(l).outcome, "none");
+  assert.equal(run(l).outcome, "none");
+  assert.equal(existsSync(l.legacy), false);
+  assert.equal(
+    existsSync(path.join(l.target, MOVING_MARK)),
+    false,
+    "the mark of a move in progress is gone once it is over",
+  );
+});
+
 test("a fresh machine has nothing to move", () => {
   const osHome = realpathSync(testDir("kb-fresh-"));
   const result = ensureHome({ env: { HOME: osHome }, osHome, setEnv: false });
@@ -245,6 +281,23 @@ test("Claude transcripts whose new name is taken stay where they are", () => {
   const result = run(l);
   assert.match(result.notes.join("\n"), /kept their old name/);
   assert.ok(existsSync(path.join(l.claude, "projects", claudeFolderName(path.join(l.legacy, "bots", "alpha")))));
+});
+
+test("only the folder's own transcripts move, not those of a neighbour whose name starts the same way", () => {
+  const l = oldInstall();
+  const projects = path.join(l.claude, "projects");
+  const own = [claudeFolderName(path.join(l.legacy, "bots", "alpha")), claudeFolderName(l.legacy)];
+  // `~/.threebot-bak/...` and `~/.threebot.old/...` encode to names that start like `~/.threebot/...`.
+  const bak = claudeFolderName(path.join(l.osHome, ".threebot-bak", "bots", "x"));
+  const old = claudeFolderName(path.join(l.osHome, ".threebot.old"));
+  const dashes = claudeFolderName(`${l.legacy}-old`);
+  for (const name of [bak, old, dashes]) mkdirSync(path.join(projects, name), { recursive: true });
+  run(l);
+  const names = readdirSync(projects);
+  for (const name of [bak, old, dashes]) assert.ok(names.includes(name), `${name} was not Kinbot's and stays`);
+  for (const name of own) assert.ok(!names.includes(name), `${name} moved`);
+  assert.ok(names.includes(claudeFolderName(path.join(l.target, "bots", "alpha"))));
+  assert.ok(names.includes(claudeFolderName(l.target)));
 });
 
 test("the settings that still carry the Threebot name are read as Kinbot's, and said once", () => {

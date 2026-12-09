@@ -3,7 +3,8 @@
 // picker, the access level is the fork's per-bot level (set once the bot exists) and the instructions its
 // standing instructions.
 import { clsx } from "clsx";
-import { BookOpen, Code, House, NotebookText, Pencil, Wallet, type LucideIcon } from "lucide-react";
+import { BookOpen, Check, Code, House, Laptop, Monitor, NotebookText, Pencil, Server, Wallet, type LucideIcon } from "lucide-react";
+import { useRef, type KeyboardEvent } from "react";
 import { ACCESS_DESCRIPTION, ACCESS_LABEL, ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
 import { ModelPicker } from "../ModelPicker";
 import { ProviderNeeds } from "./ProviderNeeds";
@@ -17,10 +18,10 @@ import {
   roleLabel,
   type NewBotDraft,
 } from "../../lib/fork/newBot";
-import type { ModelSelection } from "../../lib/types";
+import type { Machine, ModelSelection } from "../../lib/types";
 import { PreviewCard } from "./NewBotFace";
 
-export function RolePreview({ draft }: { draft: NewBotDraft }) {
+export function RolePreview({ draft, host = null }: { draft: NewBotDraft; host?: Machine | null }) {
   const label = roleLabel(draft);
   return (
     <PreviewCard draft={draft}>
@@ -28,6 +29,17 @@ export function RolePreview({ draft }: { draft: NewBotDraft }) {
         <span className="max-w-full truncate rounded-full bg-card px-2.5 py-1 text-[12px] text-bot-text">{label}</span>
       ) : (
         <span className="text-[12px] text-faint">No role yet</span>
+      )}
+      {host && (
+        // Keyed by the machine, so the chip pops in again when another one is picked.
+        <span
+          key={host.environmentId}
+          data-host-chip
+          className="pop-in flex max-w-full items-center gap-1.5 truncate rounded-full bg-card px-2.5 py-1 text-[12px] text-muted"
+        >
+          {host.laptop ? <Laptop size={12} aria-hidden="true" /> : <Server size={12} aria-hidden="true" />}
+          On {host.label}
+        </span>
       )}
     </PreviewCard>
   );
@@ -51,12 +63,15 @@ export function RoleStep({
   setDraft,
   onAccess,
   disabled,
+  hosts = [],
 }: {
   draft: NewBotDraft;
   setDraft: (patch: Partial<NewBotDraft>) => void;
   /** A choice of access level: Full access is confirmed before it is taken. */
   onAccess: (level: AccessLevel) => void;
   disabled: boolean;
+  /** The other machines the bot can be made on; with none the machine isn't asked. */
+  hosts?: readonly Machine[];
 }) {
   const tooLong = instructionsTooLong(draft);
   return (
@@ -75,6 +90,14 @@ export function RoleStep({
         </div>
         {!draft.model && <ProviderNeeds />}
       </div>
+      {hosts.length > 0 && (
+        <HostField
+          hosts={hosts}
+          value={draft.environmentId}
+          onChange={(environmentId) => setDraft({ environmentId })}
+          disabled={disabled}
+        />
+      )}
       <div className={field}>
         <div className="text-[12.5px] text-muted" id="kin-new-bot-access">
           Access
@@ -128,6 +151,83 @@ export function RoleStep({
             {draft.instructions.length.toLocaleString()} / {BOT_INSTRUCTIONS_MAX.toLocaleString()}
           </p>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Where a tile's machine lives: a laptop, another computer or a server that is always on. */
+const hostIcon = (machine: Machine | null): LucideIcon =>
+  !machine ? Monitor : machine.laptop ? Laptop : Server;
+
+/**
+ * "Runs on": this machine or one of the other machines that can host a bot (upstream's host picker, drawn as the role chips
+ * are). One choice, so it is a radio group with arrow keys; the picked tile carries a check that pops in. The machines are
+ * ones that are online and paired directly, so what is offered can be made right now.
+ */
+export function HostField({
+  hosts,
+  value,
+  onChange,
+  disabled,
+}: {
+  hosts: readonly Machine[];
+  /** The machine's environment id, or null for this one. */
+  value: string | null;
+  onChange: (environmentId: string | null) => void;
+  disabled: boolean;
+}) {
+  const choices: { id: string | null; label: string; machine: Machine | null }[] = [
+    { id: null, label: "This machine", machine: null },
+    ...hosts.map((machine) => ({ id: machine.environmentId, label: machine.label, machine })),
+  ];
+  const group = useRef<HTMLDivElement>(null);
+  // Arrow keys move the choice and the focus together, as a radio group does.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
+    if (!step || disabled) return;
+    event.preventDefault();
+    const at = Math.max(0, choices.findIndex((choice) => choice.id === value));
+    const next = choices[(at + step + choices.length) % choices.length];
+    onChange(next.id);
+    group.current?.querySelector<HTMLElement>(`[data-host="${next.id ?? ""}"]`)?.focus();
+  };
+  return (
+    <div className={field} data-host-field>
+      <div className="text-[12.5px] text-muted" id="kin-new-bot-host">
+        Runs on
+      </div>
+      <div
+        ref={group}
+        role="radiogroup"
+        aria-labelledby="kin-new-bot-host"
+        onKeyDown={onKeyDown}
+        className="grid grid-cols-2 gap-2 max-md:grid-cols-1"
+      >
+        {choices.map((choice) => {
+          const on = (value ?? null) === choice.id;
+          const Icon = hostIcon(choice.machine);
+          return (
+            <button
+              key={choice.id ?? "here"}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-host={choice.id ?? ""}
+              tabIndex={on ? 0 : -1}
+              disabled={disabled}
+              onClick={() => onChange(choice.id)}
+              className={clsx(
+                "flex min-h-10 items-center gap-2 rounded-xl border px-3 text-left text-[13px] max-md:min-h-11",
+                on ? "border-bot-ring bg-bot-bg text-fg" : "border-line bg-card text-muted hover:bg-hover",
+              )}
+            >
+              <Icon size={14} aria-hidden="true" className="shrink-0" />
+              <span className="min-w-0 flex-1 truncate">{choice.label}</span>
+              {on && <Check size={14} aria-hidden="true" className="pop-in shrink-0 text-bot-text" />}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

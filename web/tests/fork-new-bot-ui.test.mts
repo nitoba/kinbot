@@ -818,3 +818,80 @@ test("instructions past the limit stop the Create button and say so", async () =
   assert.match(sheet().querySelector('[role="alert"]')!.textContent!, /12,001 \/ 12,000/);
   assert.ok(byText(/Create Casa/)!.disabled);
 });
+
+// fork (#89): the host picker. Another machine that is online and paired directly can host the new bot.
+const machine = (environmentId: string, label: string, extra: Record<string, unknown> = {}) => ({
+  environmentId,
+  label,
+  local: false,
+  status: "online",
+  lastSeenAt: null,
+  t3Version: null,
+  kinbotVersion: null,
+  laptop: false,
+  route: "direct",
+  paired: true,
+  lastError: null,
+  ...extra,
+});
+const here = machine("env-here", "Studio", { local: true, route: "local" });
+const hostTile = (id: string) => sheet().querySelector<HTMLButtonElement>(`[data-host="${id}"]`);
+const hostChecked = (id: string) => hostTile(id)?.getAttribute("aria-checked") === "true";
+
+test("with no other machine that can host, the dialog doesn't ask where", async () => {
+  useApp.setState({
+    machines: [here, machine("env-gone", "Old NAS", { status: "asleep" }), machine("env-link", "Linked", { route: "linked" })],
+  });
+  await render();
+  await goToStepTwo("Casa");
+  assert.ok(!sheet().querySelector("[data-host-field]"), "no picker");
+  assert.ok(!/Runs on/.test(text()));
+  await clickText(/Create Casa/);
+  assert.equal("environmentId" in created()[0].body, false, "made here, as before");
+});
+
+test("another online machine is offered, picked with the keys, shown in the preview and sent with the create", async () => {
+  useApp.setState({ machines: [here, machine("env-nas", "NAS"), machine("env-air", "Air M5", { laptop: true })] });
+  await render();
+  await goToStepTwo("Casa");
+  assert.match(text(), /Runs on/);
+  const tiles = [...sheet().querySelectorAll("[data-host]")].map((el) => el.textContent);
+  assert.deepEqual(tiles, ["This machine", "NAS", "Air M5"]);
+  assert.ok(hostChecked(""), "this machine is the start");
+  assert.equal(hostTile("")!.tabIndex, 0, "only the chosen tile is a tab stop");
+  assert.equal(hostTile("env-nas")!.tabIndex, -1);
+  assert.ok(!sheet().querySelector("[data-host-chip]"), "nothing to say about this machine");
+  await click(hostTile("env-nas"));
+  assert.ok(hostChecked("env-nas") && !hostChecked(""));
+  assert.match(sheet().querySelector("[data-host-chip]")!.textContent!, /On NAS/);
+  await key(hostTile("env-nas"), "ArrowRight");
+  assert.ok(hostChecked("env-air"), "the arrow keys move the choice");
+  assert.equal(document.activeElement, hostTile("env-air"), "and the focus with it");
+  await key(hostTile("env-air"), "ArrowRight");
+  assert.ok(hostChecked(""), "round to this machine");
+  await key(hostTile(""), "ArrowLeft");
+  assert.ok(hostChecked("env-air"));
+  await click(hostTile("env-nas"));
+  await clickText(/Create Casa/);
+  assert.equal(created().length, 1);
+  assert.equal(created()[0].body.environmentId, "env-nas");
+  assert.deepEqual(
+    accessCalls().map((call) => call.body),
+    [{ level: "auto-review" }],
+    "the level is set on the bot there, as on any other",
+  );
+});
+
+test("a machine picked and then lost falls back to this one, and picking one counts as something typed", async () => {
+  useApp.setState({ machines: [here, machine("env-nas", "NAS")] });
+  await render();
+  await goToStepTwo("Casa");
+  await click(hostTile("env-nas"));
+  await act(async () => {
+    useApp.setState({ machines: [here, machine("env-nas", "NAS", { status: "asleep" })] });
+    await flush();
+  });
+  assert.ok(!sheet().querySelector("[data-host-field]"), "it can't host any more, so no picker");
+  await clickText(/Create Casa/);
+  assert.equal("environmentId" in created()[0].body, false, "made here");
+});

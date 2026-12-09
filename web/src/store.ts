@@ -82,6 +82,7 @@ export {
   loadThreadFamily,
   uploadAttachment,
   sendMessage,
+  compactThread, // fork: summarize and continue (#65)
   interrupt,
   canStartFresh,
   forceStopThread,

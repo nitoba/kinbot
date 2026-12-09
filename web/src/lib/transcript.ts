@@ -9,6 +9,9 @@ import { parseRedo } from "./fork/redo"; // fork (#64)
 import { startsDay } from "./messageTime";
 import type { McpSignInNotice } from "./mcp";
 import { isBrowserItem } from "./fork/browserActions"; // fork
+import { isCompactMessage, isIdleCompaction } from "./fork/contextUsage"; // fork
+import { parseContinued } from "./fork/continuation"; // fork
+import { fromPerson } from "../../../shared/fork-turn.mts"; // fork
 
 // Turns T3 turn items into chat entries: bubbles, cards and
 // a few centered event lines. Raw tool activity stays hidden.
@@ -34,6 +37,8 @@ export type Entry =
   | { kind: "page"; id: string; attachmentId: string; artifactPath?: string; title: string; heights: [number, number][]; height: number }
   | { kind: "error"; id: string; message: string }
   | { kind: "model-switch"; id: string; at: string; text: string }
+  | { kind: "continuation"; id: string; at: string; threadId: string; title: string } // fork: "Continued from Production server" (#65)
+  | { kind: "compaction"; id: string; at: string; before: number | null; after: number | null; summary: string | null } // fork: "Summarized here · 168k → 12k" (#65)
   | { kind: "automated"; id: string; at: string; fromBot: Bot | null; message: AutomatedMessage };
 
 /** The thread a report came from: `environmentId` is set when it ran on another machine. */
@@ -170,8 +175,31 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
 
   for (const i of sorted) {
     switch (i.type) {
+      case "compaction": {
+        // fork: T3's own compaction turn leaves this item; the divider replaces the `/compact` message, all history stays above it
+        if (i.status !== "completed") break;
+        const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null);
+        out.push({ kind: "compaction", id: i.id, at: i.completedAt ?? i.startedAt ?? i.updatedAt, before: num(i.beforeTokenCount), after: num(i.afterTokenCount), summary: typeof i.summary === "string" && i.summary.trim() ? i.summary.trim() : null });
+        break;
+      }
       case "user_message": {
         if (answeredMessages.has(i.messageId)) break;
+        // fork (#65): the person's own `/compact` and T3's idle compaction are the divider, not a bubble. Anyone else's
+        // (another bot, a routine) compacts the chat too, so it says who asked.
+        if (isCompactMessage(i)) {
+          if (fromPerson(i) || isIdleCompaction(i)) break;
+          const task = i.scheduledTaskId ? ctx.tasks.find((t) => t.id === i.scheduledTaskId) : undefined;
+          const asker = i.senderThreadId ? ctx.botsByThread.get(i.senderThreadId) ?? null : null;
+          out.push({ kind: "event", id: i.id, at: i.startedAt ?? i.updatedAt, text: "Summary requested by", strong: asker?.name ?? task?.title ?? (i.scheduledTaskId ? "a routine" : "another sender"), bot: asker });
+          break;
+        }
+        // fork (#65): the first message of "Start fresh with a link back" is a row, not a bubble. Only the person's own
+        // message, and only the block alone: anyone else's, or words after it, show as they are, never hidden behind a row.
+        const continued = fromPerson(i) && !automatedMessage(i) ? parseContinued(i.text ?? "") : null;
+        if (continued && !continued.rest.trim()) {
+          out.push({ kind: "continuation", id: i.id, at: i.startedAt ?? i.updatedAt, threadId: continued.threadId, title: continued.title });
+          break;
+        }
         if (!i.text && !(i.attachments?.length > 0)) break;
         const at = i.startedAt ?? i.updatedAt;
         const switched = ctx.modelSwitches?.get(i.messageId);

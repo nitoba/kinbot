@@ -8,10 +8,13 @@ import { crc32, deflateRawSync } from 'node:zlib';
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
 import { seedDid } from './fork-fixture-did.mts'; // fork (#64): "What I did", a chat for each state of the board
+import { CONTEXT_SAMPLES, seedContext } from './fork-fixture-context.mts'; // fork (#65): the context meter's states
 import { seedNeverSilent } from './fork-fixture-silent.mts'; // fork: a stuck run, a turn with no reply (#57)
 import { mirrorRealShells } from './fork-fixture-shells.mts'; // fork: shells as the real T3 sends them
 import { PROVIDERS_SCENARIO, createProviderFixture } from './fork-fixture-providers.mts'; // fork: the providers scenario's states and RPCs
 import { seedSpend } from './fork-fixture-spend.mts'; // fork
+import { SKILLS_PROVIDER_SKILLS, SKILLS_SAMPLES } from './fork-fixture-skills.mts'; // fork (#120)
+
 import { BROWSER_SCENARIO, createBrowserFixture, seedBrowser } from './fork-fixture-browser.mts'; // fork: a Bot's browser and its stream (#119)
 import { ACTIVITY_SAMPLES, AVATAR_PROVIDERS, AVATAR_SAMPLES, LANDING_SAMPLES, fixtureReleases, landingData, seedActivity, seedAvatars, seedInteractions, seedLatestT3, seedWork, seedNeedsYou, seedAllChats, seedHome, seedMcp, ACCESS_SAMPLES, ACCESS_MODES, ROUTINES_SAMPLES, seedRoutines, validateScenario, FIXTURE_SPEECH_MAX_BODY } from './fixture-scenarios.mts';
 import type { FixtureInteractions, FixtureItem, FixtureModel, FixtureProject, FixtureRequest, FixtureRun, FixtureSample, FixtureThread } from './fixture-scenarios.mts';
@@ -96,7 +99,7 @@ export const SAMPLE_DOCX = sampleZip([
     ['list', 'Review the sample budget'], ['list', 'Share the sample memo'], ['', 'Örnek Türkçe satır: ılık, şişe, İğne.'],
   ].map(([style, text]) => `<w:p>${style === 'list' ? '<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>' : style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ''}<w:r><w:t>${text}</w:t></w:r></w:p>`).join('')}<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Owner</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Sample Bot</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>`],
 ]);
-export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'approval-rules' /* fork */ || scenario === 'room-discussions' ? ACCESS_SAMPLES : scenario === 'home-first-time' || scenario === 'fresh-install' /* fork */ ? [] : scenario === 'bot-map' ? BOT_MAP_SAMPLES /* fork */ : scenario === 'routines' || scenario === 'spend' ? ROUTINES_SAMPLES : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+export const samplesFor = (scenario: string): FixtureSample[] => scenario === 'landing' ? LANDING_SAMPLES : scenario === 'avatars' ? AVATAR_SAMPLES : scenario === 'activity' ? ACTIVITY_SAMPLES : scenario === 'per-bot-access' || scenario === 'approval-rules' /* fork */ || scenario === 'room-discussions' ? ACCESS_SAMPLES : scenario === 'home-first-time' || scenario === 'fresh-install' /* fork */ ? [] : scenario === 'bot-map' ? BOT_MAP_SAMPLES /* fork */ : scenario === 'routines' || scenario === 'spend' ? ROUTINES_SAMPLES : scenario === 'skills' ? SKILLS_SAMPLES /* fork (#120) */ : scenario === 'context' ? CONTEXT_SAMPLES /* fork */ : SAMPLES; // fork: per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -122,7 +125,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   tokens?: string[];
 } = {}) {
   validateScenario(scenario);
-  const roomsLike = scenario === 'rooms' || scenario === 'room-discussions'; // fork
+  const roomsLike = scenario === 'rooms' || scenario === 'room-discussions' || scenario === 'context'; // fork
   const providerFx = scenario === PROVIDERS_SCENARIO || scenario === 'fresh-install' || scenario === 'health' ? createProviderFixture() : null; // fork: provider states, sign-in and install flows
   const samples = samplesFor(scenario);
   const landing = scenario === 'landing' ? landingData() : null;
@@ -277,6 +280,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const routines = spend ?? routinesBase;
   const conversation = scenario === 'conversation' || scenario === 'memory-review' ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === 'memory-review' }) : null; // fork: the Conversation screen
   const did = scenario === 'what-i-did' ? seedDid({ threads, items, runs, model: MODEL }) : null; // fork (#64): "What I did"
+  const contextFx = scenario === 'context' ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // fork (#65): the context meter's chats
   const neverSilent = scenario === 'never-silent' ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // fork: a stuck run, a turn with no reply (#57)
   const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
   if (scenario === BROWSER_SCENARIO) seedBrowser({ threads, items, runs, model: MODEL }); // fork: Alpha is using the browser (#119)
@@ -295,12 +299,12 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
     title: task.title, prompt: task.title, childThreadId: null, createdAt: STAMP, updatedAt: task.startedAt ?? STAMP, startedAt: task.startedAt ?? STAMP, completedAt: null, ...(task.progress ? { progress: task.progress } : {}),
     remoteChild: { environmentId: link.environmentId, threadId: task.threadId, label: link.label, title: task.title },
   })));
-  const serverConfig = () => ({ providers: [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(latest ? { usageLimits: latest.usageLimits } : spend ? { usageLimits: spend.usageLimits } : {}) }, ...(avatars ? AVATAR_PROVIDERS : []), ...(spend?.providers ?? []), ...(providerFx?.config() ?? [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: { providerModelPreferences: {}, ...(spend ? { usagePriceOverrides: spend.priceOverrides } : {}), snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] } });
+  const serverConfig = () => ({ providers: [landing ? { instanceId: 'fixture', driver: 'fixture', displayName: 'Claude Code', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Opus 5.5', isDefault: true }] } : { instanceId: 'fixture', driver: 'fixture', displayName: scenario === 'skills' ? 'Claude Code' : 'Fixture provider (no inference)', enabled: true, status: 'ready', models: [{ slug: MODEL.model, name: 'Fixture idle model', isDefault: true }], ...(scenario === 'skills' ? { skills: SKILLS_PROVIDER_SKILLS } : {}), ...(latest ? { usageLimits: latest.usageLimits } : spend ? { usageLimits: spend.usageLimits } : {}) }, ...(avatars ? AVATAR_PROVIDERS : []), ...(spend?.providers ?? []), ...(providerFx?.config() ?? [])], shellOlderSettled: true, threadFind: true, threadResumeCompletionMarker: true, ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests)) ? { environment: { capabilities: { linkThreadStream: true } } } : {}), ...(latest ?? avatars ? { environment: { capabilities: (latest ?? avatars)!.capabilities, ...(latest ? { serverVersion: latest.serverVersion } : {}) } } : {}), settings: { providerModelPreferences: {}, ...(spend ? { usagePriceOverrides: spend.priceOverrides } : {}), snoozePresets: [{ kind: "after", minutes: 60 }, { kind: "after", minutes: 180 }, { kind: "at", day: "tomorrow", time: "09:00" }] } });
   const subagents = (threadId: string) => [...remoteTasks(threadId), ...(work?.subagents.get(threadId) ?? [])];
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
   const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // fork: what the fake T3 was told, in order
-  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? did?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? {}) });
+  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? did?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? contextFx?.usage(threadId) ?? {}) });
   const chunk = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Chunk', requestId: id, values: [value] }));
   const exit = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Success', value } }));
   const fail = (ws: FixtureSocket, id: string, message: string, tag?: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,
@@ -576,7 +580,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           return exit(ws, id, { sequence: ++sequence });
         }
         // fork: chats — the commands Kinbot's chat list sends.
-        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'approval-rules' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation' || scenario === 'memory-review') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
+        if ((scenario === 'chats' || scenario === 'per-bot-access' || scenario === 'approval-rules' || scenario === 'all-chats' || scenario === 'home' || scenario === 'conversation' || scenario === 'context' /* fork */ || scenario === 'memory-review') && tag === 'orchestration.dispatchCommand' && ['thread.create', 'thread.tag.set', 'thread.metadata.update', 'thread.pin', 'thread.unpin', 'thread.delete'].includes(payload.type)) {
           const now = new Date().toISOString();
           if (payload.type === 'thread.create') {
             if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, 'Unknown fixture project');
@@ -637,6 +641,12 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
           const threadRuns = runs.get(thread.id)!;
           if (payload.type === 'message.dispatch') {
             if (typeof payload.text !== 'string' || typeof payload.messageId !== 'string') return fail(ws, id, 'Unavailable in local fixture: a scripted message requires an explicit message ID. No real T3 or model is connected.');
+            if (contextFx && payload.dispatchMode?.type === 'queue_after_active' && threadRuns.some((r) => r.status === 'running')) { // fork (#65): a message sent during a summary waits its turn, as T3 queues it
+              contextFx.queueAfter(thread, payload, { publish });
+              const queuedReceipt = { sequence: ++sequence };
+              receipts.set(payload.commandId, queuedReceipt);
+              return exit(ws, id, queuedReceipt);
+            }
             let run = threadRuns.find(run => run.status === 'running');
             if (!run) {
               run = { id: `fixture-run-${threadRuns.length + 1}-${thread.id}`, userMessageId: payload.messageId, ordinal: threadRuns.length + 1, status: 'running', requestedAt: now, startedAt: now, completedAt: null, modelSelection: MODEL };
@@ -646,6 +656,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
             entries.push(item(thread.id, entries.length + 1, 'user_message', { messageId: payload.messageId, text: payload.text, runId: run.id, createdBy: payload.createdBy === 'agent' ? 'agent' : 'user', creationSource: payload.creationSource === 'server' ? 'server' : 'web', attachments: payload.attachments ?? [], ...(payload.freshContext === true ? { freshContext: true } : {}), updatedAt: now }));
             Object.assign(thread, { status: 'running', activityRunStatus: 'running', activeRunId: run.id, latestRunId: run.id, latestRunStartedAt: now, latestUserMessageAt: now }); // fork: latestUserMessageAt, as T3 sets it
             avatars?.afterMessage(thread, payload.text, publish);
+            if (contextFx) { if (contextFx.isCompact(payload.text)) contextFx.compact(thread, run.id, { publish }); else contextFx.answer(thread, run.id, { publish }); } // fork (#65): a summary is a turn of its own, a message gets a scripted answer
             // A room thread answers with a scripted line a moment later, so a room conversation can be seen.
             if (roomsLike && thread.title.startsWith('#')) {
               const answered = run;

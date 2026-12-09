@@ -31,6 +31,9 @@ import { ChatMessageActions } from "./ChatMessageActions";
 import { ChatAttachmentList } from "./ChatAttachments";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBanners } from "./ChatBanners";
+import { ContextStrip } from "./fork/ContextStrip"; // fork (#65): the quiet strip above the composer
+import { ContextDivider, ContinuedFromRow, ContinuedInRow } from "./fork/ContextDivider"; // fork (#65)
+import { useChatContext } from "../lib/fork/useChatContext"; // fork (#65)
 import { MessageImages } from "./ImageViewer";
 import { ExecutorConnectCard } from "./ExecutorConnectCard";
 import { VoiceDock, voiceChatSupported } from "./VoiceDock";
@@ -201,6 +204,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
   }, [working]);
   const phrases = working ? workingPhrases(items, activeRun?.id ?? null) : [];
   const phrase = activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
+  const summarizingNow = useChatContext(threadId).summarizing.state === "running"; // fork (#65)
   const frame = useConversationFrame({ bot, threadId, embedded, shell, data, activeRunId: activeRun?.id ?? null }); // fork: the Conversation screen's header, states and queue
   const status = isChild && threadId ? conversationStatus(threadId) : botStatus(bot);
   // A page that is not live says so where the Bot's status goes. "Offline" is only claimed when the
@@ -332,6 +336,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
         onTouchStartCapture={onUserScrollIntent}
         onKeyDownCapture={onUserScrollIntent}
         className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
+        data-summarizing={summarizingNow ? "" : undefined} /* fork (#65): the chat dims while the summary is written */
       >
         <WorkspaceFileContext value={workspace}>
         <div className={clsx("chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4", embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16")}>{/* fork: kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
@@ -361,6 +366,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
               {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />}{/* fork (#66): "Remembered 1 thing · See" under the turn's last answer */}
             </div>
           ))}
+          {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}{/* fork (#65): "Continued in …" */}
           {threadId && !embedded && <OutboxBubbles threadId={threadId} />}{/* fork: what waits for the connection */}
           {threadId && <ConversationWork threadId={threadId} readOnly={archived} queueDrawn={frame.frame} loadDrawn={frame.loadFailed && frame.frame} />}{/* fork */}
           {threadId && frame.frame && !working && !archived && <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />}{/* fork: "finished without replying", with Try again */}
@@ -397,6 +403,7 @@ export function Chat({ bot, threadId = botMainThreadKey(bot), onBack, embedded =
 
       {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
       {voiceChat && threadId && <VoiceDock bot={identity === bot ? bot : { ...bot, ...identity }} threadId={threadId} observation={voiceObservation} onEnd={() => setVoiceChat(false)} />}
+      {threadId && !embedded && !archived && !frame.archived && <ContextStrip bot={bot} threadId={threadId} />}{/* fork (#65) */}
       {archived ? <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">Archived Bot · This conversation is read-only.</div> : frame.archived && threadId ? <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} /> : <ChatComposer key={threadId ?? bot.slug} placeholder={frame.frame ? frame.composerHint : undefined} bot={bot} threadId={threadId} citeTo={citeTo} working={working} embedded={embedded} offline={offline} inVoiceChat={voiceChat} onVoiceChat={async () => {
         if (!threadId || !voiceChatSupported()) return;
         const problem = await requestMicrophone();
@@ -483,6 +490,10 @@ function EntryView({ entry, prev, bot, identity, threadId, onOpenFile, onReply, 
       return <AutomatedCard entry={entry} />;
     case "model-switch":
       return <p className="chat-model-switch">{entry.text}</p>;
+    case "compaction":
+      return <ContextDivider before={entry.before} after={entry.after} summary={entry.summary} />; // fork (#65)
+    case "continuation":
+      return <ContinuedFromRow bot={bot} threadId={entry.threadId} title={entry.title} />; // fork (#65)
     case "voice-call":
       return <p className="chat-voice-call"><AudioLines size={16} aria-hidden="true" />Voice chat <span>· {duration(entry.seconds)}</span></p>;
     case "bot-event":

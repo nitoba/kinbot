@@ -26,6 +26,7 @@ import type { Bot } from "../../lib/types";
 import { MachineBadge } from "../MachineBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { ChatSwitcher } from "./ChatSwitcher";
+import { ChatContextMeter } from "./ContextMeter"; // #65
 import { ShimmerText, Spinner } from "./Shimmer";
 
 /** A chip that arrives and leaves with the thread's facts; `children` change in place when its text does. */
@@ -132,6 +133,7 @@ export function ConversationHeader({
             {subagentLabel(shownSubagents)}
           </span>
         </Chip>
+        <ChatContextMeter bot={bot} threadId={threadId} />
         <button
           type="button"
           title="Open computer"
@@ -256,6 +258,7 @@ export function PhoneHeader({
           )}
         </span>
       </button>
+      <ChatContextMeter bot={bot} threadId={threadId} />
       <button
         type="button"
         aria-label="New chat"

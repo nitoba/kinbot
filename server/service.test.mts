@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { stableRuntime } from "./fork-runtime.mts"; // fork: stableNode moved here
-import { launchdPlist, serviceRunning, serviceSpec, startService, stopService, stopWindowsGateway, systemdUnit } from "./service.mts";
+import { launchdPlist, restartService, serviceRunning, serviceSpec, startService, stopService, stopWindowsGateway, systemdUnit } from "./service.mts";
 
 const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/home/me/.kinbot/runtime/current/server/cli.mjs", home: "/home/me/.kinbot", pathEnv: "/opt/bin:/usr/bin" });
 
@@ -98,4 +98,23 @@ test("running means the gateway process runs now: an active unit, a launchd job 
   assert.equal(await serviceRunning(service, { platform: "win32" }), false, "no pid file");
   writeFileSync(path.join(home, "gateway.pid"), String(process.pid));
   assert.equal(await serviceRunning(service, { platform: "win32" }), true);
+});
+
+test("restart on macOS after `service stop` loads the job again and then kickstarts it; a loaded job is only kickstarted", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-mac-"));
+  const plist = path.join(home, "Library", "LaunchAgents", "tools.kinbot.gateway.plist");
+  let loaded = false;
+  const mac = recorder(({ args }) => {
+    if (args[0] === "print" && !loaded) throw new Error("Could not find service");
+    if (args[0] === "bootstrap") loaded = true;
+    return "";
+  });
+  await restartService(spec, { platform: "darwin", exec: mac.exec, osHome: home });
+  const verbs = mac.calls.map(({ args }) => args[0]);
+  assert.ok(verbs.indexOf("bootstrap") >= 0 && verbs.indexOf("bootstrap") < verbs.indexOf("kickstart"), verbs.join(" "));
+  assert.deepEqual(mac.calls.find(({ args }) => args[0] === "bootstrap")?.args.slice(2), [plist]);
+  assert.deepEqual(mac.calls.at(-1)?.args.slice(0, 2), ["kickstart", "-k"]);
+  mac.calls.length = 0;
+  await restartService(spec, { platform: "darwin", exec: mac.exec, osHome: home });
+  assert.deepEqual(mac.calls.map(({ args }) => args[0]), ["print", "kickstart"]);
 });

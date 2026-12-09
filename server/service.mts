@@ -204,8 +204,14 @@ export async function uninstallService(spec: ServiceSpec, { platform = process.p
   if (platform === "linux") await exec(binary("systemctl") /* fork */, ["--user", "daemon-reload"]).catch(() => {});
 }
 
-export async function restartService(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<string> {
-  if (platform === "darwin") return exec("launchctl", ["kickstart", "-k", `${domain()}/${spec.label}`]);
+export async function restartService(spec: ServiceSpec, { platform = process.platform, exec = run, osHome }: ServiceOptions = {}): Promise<string> {
+  if (platform === "darwin") {
+    const target = `${domain()}/${spec.label}`;
+    // After `service stop` the job is unloaded, and kickstart can't find it: load it again first, as `start` does.
+    const loaded = await exec("launchctl", ["print", target]).then(() => true, () => false);
+    if (!loaded) await loadLaunchAgent({ domain: domain(), label: spec.label, file: serviceFile(spec, platform, osHome)!, exec });
+    return exec("launchctl", ["kickstart", "-k", target]);
+  }
   if (platform === "linux") return exec(binary("systemctl") /* fork */, ["--user", "restart", spec.unit]);
   if (platform === "win32") {
     await stopWindowsGateway(spec, exec);

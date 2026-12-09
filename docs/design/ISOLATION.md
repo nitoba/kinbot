@@ -235,6 +235,15 @@ A busca de memória dos bots roda numa instância do ai-memory que é do Kinbot,
 
 Detalhes e medidas: `docs/design/MEMORY.md`.
 
+## O link `~/.threebot` (renomeação do Threebot para Kinbot)
+
+Até a 0.2.0 a pasta de dados era `~/.threebot`. A versão seguinte a renomeia para `~/.kinbot` e deixa `~/.threebot` como **link** para ela, porque o T3 Code guarda cada projeto de bot como `~/.threebot/bots/<bot>` (e os arquivos `.git` dos worktrees que ele criou apontam para lá), e o Kinbot não reescreve o que é do T3.
+
+- **O wrapper decide "sessão de bot" pelo caminho real.** Ele resolve o `$PWD` com `readlink -f` e compara com o `botsRoot` real; uma sessão que começa pelo link resolve para o mesmo lugar e continua sendo de bot (teste com bubblewrap de verdade em `server/fork-isolation.test.mts`: pelo link e por um worktree cujo `.git` nomeia o caminho antigo).
+- **O risco novo:** um bot grava em `$HOME` e poderia trocar o link por um que aponta para uma pasta dele. A sessão do próximo bot cairia ali, não resolveria para dentro de `botsRoot`, e as restrições só de bot (o ai-memory do dono escondido, o `~/.claude/settings.json` do dono lido como `{}`, os arquivos dos outros bots vazios) não valeriam.
+- **O fechamento:** o plano ganhou `legacyHomeLinks`, e o wrapper recusa começar (saída 126, com o comando que recoloca o link) quando `~/.threebot` existe e não resolve para a pasta de dados. Um link apagado não é recusado: nada resolve por ele. O plano só leva o link quando ele existe e aponta para a pasta de dados.
+- **O que não muda:** `noSwappableLinks` e `required` continuam a olhar o caminho real (`~/.kinbot`); o link nunca está no caminho das chaves nem do `.env`.
+
 ## O que não está coberto
 
 O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`; renomear as pastas acima de um segredo; criar um arquivo de inicialização que não existia, trocar um link de config e gravar pelo link do `claude`; o glob que perdia `..x`; o `claude` errado numa segunda instância; ligar e desligar ao mesmo tempo. O que continua aberto:

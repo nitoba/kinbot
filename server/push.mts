@@ -15,7 +15,8 @@ import { replaceFile } from "./fork-safe-write.mts"; // fork: never through a li
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork: a bot's own chats notify like its main conversation
 import { t3LinkNotice } from "./fork-notices.mts"; // fork: T3 lost and back
 import { waitingBody } from "../shared/waiting-words.mts"; // fork
-import { SILENT_BODY, createBotNotices, failedTag, failureOver, finishedWithoutReply, justEnded } from "./fork-never-silent.mts"; // fork: failed, silent and stuck turns (#57)
+import { ownerLocale, tr } from "./owner-language.mts"; // the owner's language
+import { silentBody, createBotNotices, failedTag, failureOver, finishedWithoutReply, justEnded } from "./fork-never-silent.mts"; // fork: failed, silent and stuck turns (#57)
 import { classifyPushError, createActivity, isDeviceKind, parseClientReport, type DeviceKind, type PushFailure } from "./fork-push-quiet.mts"; // fork: quiet while a desktop is active, and why a send failed
 
 const MAX_SUBSCRIPTIONS = 20;
@@ -273,16 +274,16 @@ export function createPushStore({
      */
     async subscribe(value: unknown, origin?: unknown, replaces?: string, device?: unknown): Promise<{ ok: true; subscriptions: number } | { ok: false; message: string; off?: true }> {
       const item = record(value);
-      if (!item) return { ok: false, message: "The push subscription is invalid." };
+      if (!item) return { ok: false, message: tr("push.err.subscription") };
       const current = await load();
       if (replaces !== undefined && !current.subscriptions.some((subscription) => subscription.endpoint === replaces)) {
-        return { ok: false, message: "Push is off on this device.", off: true };
+        return { ok: false, message: tr("push.err.off"), off: true };
       }
       const from = usableSubject(origin);
       if (from) current.origin = from;
       const others = current.subscriptions.filter((subscription) => subscription.endpoint !== item.endpoint && subscription.endpoint !== replaces);
       if (others.length >= MAX_SUBSCRIPTIONS) {
-        return { ok: false, message: "This install already has the maximum number of push devices." };
+        return { ok: false, message: tr("push.err.max") };
       }
       if (replaces !== undefined && replaces !== item.endpoint) { watching.delete(replaces); activity.forget(replaces); } // fork
       if (isDeviceKind(device)) activity.learn(item.endpoint, device); // fork: what kind of device this subscription is
@@ -312,10 +313,10 @@ export function createPushStore({
      */
     async presence(endpoint: unknown, bot: unknown, room: unknown = null, thread: unknown = null, client?: unknown): Promise<{ ok: true; watching: boolean } | { ok: false; message: string }> {
       const view = viewKey(bot, room, thread);
-      if (view === undefined) return { ok: false, message: "bot, room and thread must be a Bot reference, a room id, a conversation or null." };
+      if (view === undefined) return { ok: false, message: tr("push.err.view") };
       // fork: the heartbeat of a page that may have no subscription at all: a desktop with push off is still the one the person is using.
       const report = parseClientReport(client);
-      if (report === null) return { ok: false, message: "client must be { id, device: \"phone\" | \"desktop\", active: boolean }." };
+      if (report === null) return { ok: false, message: tr("push.err.client", { shape: '{ id, device: "phone" | "desktop", active: boolean }' }) };
       const current = await load();
       const known = typeof endpoint === "string" && current.subscriptions.some((subscription) => subscription.endpoint === endpoint);
       if (report) {
@@ -699,7 +700,7 @@ export function createPushNotifier({
   async function sendRoutine(routine: RoutineMatch, thread: ShellThread, kind: "finished" | "waiting" | "failed", value?: PushPreview | null): Promise<void> {
     if (routine.bot.notifications === false) return;
     const waiting = kind === "waiting";
-    const body = waiting ? "Needs attention" : kind === "failed" ? "The run failed" : completionBody(thread, value ?? null) ?? "Finished";
+    const body = waiting ? tr("push.needsAttention") : kind === "failed" ? tr("push.runFailed") : completionBody(thread, value ?? null) ?? tr("push.finished");
     routineThreads.set(thread.id, { bot: routine.bot.slug, title: routine.task.title });
     if (routineThreads.size > 200) routineThreads.delete(routineThreads.keys().next().value!);
     // Presence names a conversation. A run in the Bot's chat is the Bot's own view, not a thread key.
@@ -761,7 +762,7 @@ export function createPushNotifier({
     const threadView = task.threadId && task.threadId !== owner.mainThreadId ? task.threadId : undefined;
     await send({
       title: `${owner.name} · ${task.title}`,
-      body: "The run could not be dispatched.",
+      body: tr("push.dispatchFailed"),
       tag: routineTag(task.id),
       url: `/?bot=${encodeURIComponent(owner.slug)}${task.threadId ? `&thread=${encodeURIComponent(task.threadId)}` : ""}`,
       bot: owner.slug,
@@ -793,9 +794,9 @@ export function createPushNotifier({
     if (!owner) return;
     // fork: the run completed and the bot wrote nothing to read, to a person who was waiting: a problem, not "Finished" (#57).
     const silent = kind === "finished" && !completionBody(thread, value) && finishedWithoutReply(thread, value);
-    const body = silent ? SILENT_BODY : kind === "finished"
-      ? completionBody(thread, value) ?? "Finished"
-      : sideChat(thread) ? "A side chat is waiting for you" : waitingBody(thread.pendingRuntimeRequest);
+    const body = silent ? silentBody() : kind === "finished"
+      ? completionBody(thread, value) ?? tr("push.finished")
+      : sideChat(thread) ? tr("push.sideChat") : waitingBody(thread.pendingRuntimeRequest, ownerLocale());
     const waiting = kind === "waiting";
     // fork: a chat other than the Bot's main conversation is its own notice, link and presence key.
     const chat = (sideChat(thread) ? thread.lineage?.parentThreadId : thread.id) !== owner.mainThreadId;
@@ -863,7 +864,7 @@ export function createPushNotifier({
     await send({
       // An older worker shows this instead of closing it, so it still reads correctly.
       title: routineTitle ? `${owner.name} · ${routineTitle}` : owner.name,
-      body: "Answered",
+      body: tr("push.answered"),
       tag: waitingTag(owner.slug, thread.id),
       url: `/?bot=${encodeURIComponent(owner.slug)}&thread=${encodeURIComponent(thread.id)}`,
       bot: owner.slug,

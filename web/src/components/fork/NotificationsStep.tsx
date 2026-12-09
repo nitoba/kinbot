@@ -2,6 +2,7 @@
 // "Send a test" button, so nobody has to wait for a real approval to find out it works. Settings › Notifications, the
 // Home card and the onboarding (R6) all mount this; `onStage` tells the host where the device stands (the onboarding
 // marks the step done on "on").
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { Bell, BellOff, BellRing } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -49,7 +50,7 @@ export function useNotifySetup(onStage?: (stage: NotifyStage) => void) {
     setProblem("");
     setTest(null);
     const result = await action();
-    if (!result.ok) setProblem(result.reason ?? "Couldn't change notifications.");
+    if (!result.ok) setProblem(result.reason ?? t("notify.errChange"));
     await refresh();
     if (live.current) setBusy(null);
   };
@@ -99,15 +100,13 @@ export function NotificationsStep({
   }, [stage, onDone]);
   if (!state)
     return (
-      <div role="status" aria-label="Checking notifications" className="grid h-24 place-items-center">
+      <div role="status" aria-label={t("notify.checking")} className="grid h-24 place-items-center">
         <Spinner />
       </div>
     );
   const copy = notifyCopy(stage);
   const Icon = ICON[stage];
-  const permission = { granted: "Allowed", denied: "Blocked", default: "Not asked yet", unsupported: "Not available" }[
-    state.permission
-  ];
+  const permission = t(`notify.perm.${state.permission}`);
   return (
     <div
       data-notify-stage={stage}
@@ -140,7 +139,7 @@ export function NotificationsStep({
         <div className="flex flex-wrap items-center gap-2">
           {stage === "off" && (
             <Pill loading={busy === "on"} disabled={busy !== null} onClick={() => void setup.turnOn()}>
-              Turn on notifications
+              {t("notify.turnOn")}
             </Pill>
           )}
           {stage === "on" && (
@@ -151,21 +150,21 @@ export function NotificationsStep({
                 disabled={busy !== null}
                 onClick={() => void setup.sendTest()}
               >
-                Send a test
+                {t("notify.sendTest")}
               </Pill>
               {!details && (
                 <Pill variant="ghost" disabled={busy !== null} onClick={() => void setup.turnOff()}>
-                  Turn off
+                  {t("notify.turnOff")}
                 </Pill>
               )}
             </>
           )}
           {stage === "blocked" && (
             <Pill variant="soft" disabled={busy !== null} onClick={() => void setup.refresh()}>
-              Check again
+              {t("notify.checkAgain")}
             </Pill>
           )}
-          {stage === "off" && <span className="text-[12px] text-text-subtle">Your browser will ask once.</span>}
+          {stage === "off" && <span className="text-[12px] text-text-subtle">{t("notify.askOnce")}</span>}
         </div>
         {test && (
           <p
@@ -181,16 +180,16 @@ export function NotificationsStep({
         {details && (
           <div className="flex flex-col gap-2 border-t border-line pt-2.5">
             <div className="flex items-center justify-between gap-3 text-[13px]">
-              <span>This device</span>
+              <span>{t("notify.thisDevice")}</span>
               <Switch
                 checked={stage === "on"}
                 disabled={busy !== null || (stage !== "on" && stage !== "off")}
                 onChange={(on) => void (on ? setup.turnOn() : setup.turnOff())}
-                label="Push notifications on this device"
+                label={t("notify.pushLabel")}
               />
             </div>
             <p className="text-[12px] text-text-subtle">
-              Browser permission: {permission} · Devices that get notifications: {state.devices ?? "—"}
+              {t("notify.details", { permission, devices: state.devices ?? "—" })}
             </p>
           </div>
         )}

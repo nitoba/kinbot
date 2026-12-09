@@ -3,6 +3,7 @@
 // nothing else: a typed item whose `column` is a small state machine, built by pure functions from the Work overview's
 // rows (`WorkRow`), what each row's own shell and subagent said (`RowFacts`) and the machines list. Nothing here reads
 // the store or the clock; the page hands both in.
+import { t } from "../i18n.ts";
 import type { ModelSelection, Bot, Machine, Subagent, ThreadShell } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import type { Dismissed } from "./needsDismissed.ts";
@@ -256,10 +257,10 @@ export function elapsedText(ms: number) {
 /** How long a finished run took: "<1 min", "17 min", "1 h 4 min". */
 export function durationText(ms: number) {
   const minutes = Math.round(ms / MIN);
-  if (minutes < 1) return "<1 min";
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 1) return t("time.lessThanMin");
+  if (minutes < 60) return t("time.min", { n: minutes });
   const rest = minutes % 60;
-  return rest ? `${Math.floor(minutes / 60)} h ${rest} min` : `${Math.floor(minutes / 60)} h`;
+  return rest ? t("time.hMin", { h: Math.floor(minutes / 60), m: rest }) : t("time.h", { h: Math.floor(minutes / 60) });
 }
 
 /** When a card finished: the clock time today, the weekday within a week, the date after that. */

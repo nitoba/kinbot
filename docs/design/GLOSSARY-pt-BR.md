@@ -1,0 +1,107 @@
+# Glossário pt-BR do Kinbot
+
+Os termos do produto em português do Brasil, para o dono revisar (issue #68). A regra geral: nomes de recursos viram português natural, nomes de marca ficam como são, e o texto fala com a pessoa de "você", sem formalidade e sem tradução literal.
+
+Os textos ficam em `shared/i18n/en/*.mts` (inglês, a fonte) e `shared/i18n/pt-BR/*.mts` (português). Trocar um termo aqui significa trocar nesses arquivos.
+
+## Termos em que fiquei em dúvida
+
+Escolhi o primeiro de cada linha. Diga se prefere outro e eu troco em todas as telas.
+
+| Termo | Escolhi | Alternativas | Por que a dúvida |
+| --- | --- | --- | --- |
+| Bot | **bot** (o bot, os bots) | assistente, agente | "Bot" é curto e o produto já se chama assim. "Assistente" soa mais amigável para quem não é técnico, mas confunde com o "assistente de instalação". |
+| Needs you | **Precisa de você** | Para você, Pendências, Aguardando você | É o nome da tela e aparece em barras e botões. "Precisa de você" mantém o tom do inglês. |
+| Vault | **Cofre** | Senhas, Cofre de senhas | Guarda logins e chaves. "Cofre" é curto e claro; "Senhas" esconderia que também guarda chaves. |
+| Bot map | **Mapa dos bots** | Mapa de bots | Só ajuste de preposição. |
+| Routine | **Rotina** | Tarefa agendada, Automação | Rotina roda sozinha em horário marcado. "Automação" é mais comum nos concorrentes, mas "rotina" combina com "Rotinas" do T3 Code. |
+| Connectors | **Conectores** | Integrações, Apps conectados | "Integrações" é a palavra mais usada no Brasil. Ficou "Conectores" por ser o nome do menu hoje. |
+| Home | **Início** | Home, Página inicial | "Home" já é usado por muita gente, mas "Início" é o padrão dos apps em português. |
+| Approve / Decline | **Aprovar / Recusar** | Permitir / Negar | O T3 Code manda "Deny"; o Kinbot mostra "Recusar". "Negar" soa duro. |
+| Always allow / Never allow | **Sempre permitir / Nunca permitir** | | Sem dúvida, só registrando. |
+| Full access | **Acesso total** | Acesso completo | |
+| Provider / AI account | **provedor** (no sistema) e **conta de IA** (para a pessoa) | | Na tela de onboarding só aparece "conta de IA". "Provedor" fica nos detalhes técnicos. |
+| Crew | **turma** | equipe, grupo | É a turma de rostinhos que acompanha o onboarding. Tom informal de propósito. |
+| Skip | **Pular** | Ignorar, Agora não | "Agora não" é usado onde o passo é opcional ("Not now"). |
+| Notifications | **Notificações** | Avisos | |
+| Stuck | **Travado** | Preso, Parado | Para um bot que parou de avançar. |
+| Run | **execução** (a execução falhou) | rodada, tentativa | Para uma vez que o bot (ou a rotina) trabalha. |
+| Sign in | **Entrar** | Fazer login, Conectar | "Entrar" para contas; "Conectar" para conectar um serviço. |
+| Model | **Modelo** | | |
+
+## Nomes de marca (não traduzir)
+
+Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailscale, Cloudflare, Gmail, Slack, Chromium, Edge, Brave, Firefox, Chrome, iPhone, Android. Eu mantive também **bot** e **MCP** (termo técnico).
+
+## Telas e recursos
+
+| Inglês | Português |
+| --- | --- |
+| Needs you | Precisa de você |
+| Home | Início |
+| Settings | Configurações |
+| General | Geral |
+| Vault | Cofre |
+| Bot map | Mapa dos bots |
+| Routines | Rotinas |
+| Connectors | Conectores |
+| Notifications | Notificações |
+| Health | Saúde |
+| Permissions | Permissões |
+| Models | Modelos |
+| Set up Kinbot | Configurar o Kinbot |
+| Set up again | Configurar de novo |
+| New bot | Novo bot |
+| Resolved today | Resolvido hoje |
+
+## Aprovações e pedidos
+
+| Inglês | Português |
+| --- | --- |
+| Wants your approval | Quer a sua aprovação |
+| Has a question | Tem uma pergunta |
+| Run failed | A execução falhou |
+| May be stuck | Pode estar travado |
+| Run missed | Execução perdida |
+| Approve and run | Aprovar e executar |
+| Decline | Recusar |
+| Run a command | Executar um comando |
+| Change files | Alterar arquivos |
+| Read files | Ler arquivos |
+| Use a tool | Usar uma ferramenta |
+| Use a connected app | Usar um aplicativo conectado |
+| Blocked by your Never rule | Bloqueado pela sua regra Nunca |
+| Allowed by your rule | Permitido pela sua regra |
+| Waiting for you | Esperando por você |
+| Expired | Expirou |
+| Dismiss | Dispensar |
+| Reply instead | Responder em vez disso |
+| Retry / Try again | Tentar de novo |
+
+## Onboarding
+
+| Inglês | Português |
+| --- | --- |
+| Connect to T3 Code | Conectar ao T3 Code |
+| Connect an AI account | Conectar uma conta de IA |
+| Meet your first bot | Conheça seu primeiro bot |
+| Connect your apps | Conectar seus aplicativos |
+| Install the app | Instalar o aplicativo |
+| Turn on notifications | Ativar as notificações |
+| You're ready | Tudo pronto |
+| Say hi to {name} | Dizer oi para {name} |
+| Skip setup for now | Pular a configuração por agora |
+
+## Estilo
+
+- **Você**, nunca "tu" nem "o senhor". Frases curtas, voz ativa, sem gíria pesada.
+- Verbos no infinitivo nos botões ("Salvar com segurança", "Enviar resposta"); no imperativo só em instruções ao leitor ("Escolha", "Abra").
+- **Gênero**: "o bot", "a conta de IA", "a rotina". Evito "(a)" e "@" para marcar gênero; quando a frase precisa, uso a forma neutra do contexto.
+- **Números**: ponto no milhar e vírgula nos decimais (1.500,50). **Dinheiro**: `R$ 50,00` com espaço sem quebra (`Intl.NumberFormat`). **Datas**: "9 de dez. de 2026". **Hora**: 24 horas (15:30).
+- **Plural**: sempre pelo ICU (`{count, plural, one {...} other {...}}`). Em português, 0 conta como singular, então "nenhum" usa `=0` quando faz diferença.
+- **Reticências** ("Carregando…") sempre com o caractere único `…`.
+- **Atalhos de teclado** (J, K, ↵, Esc) ficam como estão.
+
+## O que ainda falta traduzir
+
+As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Work, Bot map, Routines, Memory, Skills, Settings (menos a linha de idioma), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.

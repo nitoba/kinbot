@@ -2,6 +2,7 @@
 // takes the place of the whole app: a rail of the six steps on the left (a top bar with a progress bar on a phone), the step in
 // a rounded panel on the right, Kinbot hosting and the crew watching above it. The guide's state is lib/fork/onboarding.ts;
 // what is true now (T3, providers, the app, notifications) is read live and never kept; the faces are the crew reducer's.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { Check, Lock, Minus, WifiOff } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
@@ -16,6 +17,7 @@ import { useOnboardingLive } from "../../lib/fork/useOnboardingLive";
 import { useApp } from "../../store";
 import { Pill } from "../ui";
 import { KinbotMark } from "./KinbotMark";
+import { LanguagePicker } from "../LanguagePicker";
 import { OnboardingCrew } from "./OnboardingCrew";
 import { ConnectStep } from "./OnboardingConnect";
 import { FirstBotStep } from "./OnboardingFirstBot";
@@ -157,8 +159,8 @@ function Guide({
             <div className="kin-ob-offline" role="status">
               <WifiOff size={15} aria-hidden="true" />
               <div>
-                <b>You're offline</b>
-                <span>Kinbot keeps your progress and picks up when the connection is back.</span>
+                <b>{t("onboarding.offline.title")}</b>
+                <span>{t("onboarding.offline.text")}</span>
               </div>
             </div>
           )}
@@ -199,13 +201,13 @@ function Elsewhere() {
     <section className="kin-ob-step" aria-labelledby="kin-ob-title">
       <div className="kin-ob-body">
         <h1 id="kin-ob-title" className="kin-ob-title">
-          Setup is done
+          {t("onboarding.done.title")}
         </h1>
         <div className="kin-ob-card" data-tone="good">
           <div className="kin-ob-card-main">
-            <p className="kin-ob-card-title">You finished it on another device a moment ago.</p>
+            <p className="kin-ob-card-title">{t("onboarding.done.text")}</p>
             <Pill className="kin-ob-light" onClick={acknowledgeElsewhere}>
-              Go to Home
+              {t("onboarding.done.home")}
             </Pill>
           </div>
         </div>
@@ -228,13 +230,14 @@ function Rail({
   onSkip?: () => void;
 }) {
   return (
-    <aside className="kin-ob-rail" aria-label="Setup steps">
+    <aside className="kin-ob-rail" aria-label={t("onboarding.rail.label")}>
       <div className="kin-ob-brand">
         <KinbotMark size={28} />
         <span>Kinbot</span>
       </div>
-      <h2 className="kin-ob-rail-title">Set up Kinbot</h2>
-      <p className="kin-ob-rail-sub">About five minutes. Every step can wait.</p>
+      <LanguagePicker className="kin-ob-language" />
+      <h2 className="kin-ob-rail-title">{t("onboarding.rail.title")}</h2>
+      <p className="kin-ob-rail-sub">{t("onboarding.rail.sub")}</p>
       <ol className="kin-ob-steps">
         {items.map((item) => {
           const Icon =
@@ -279,9 +282,9 @@ function Rail({
       {onSkip && (
         <div className="kin-ob-rail-foot">
           <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
-            Skip setup for now
+            {t("onboarding.rail.skip")}
           </button>
-          <p>Finish it later from Home or Settings.</p>
+          <p>{t("onboarding.rail.later")}</p>
         </div>
       )}
     </aside>
@@ -294,17 +297,18 @@ function TopBar({ state, onSkip }: { state: Parameters<typeof progressOf>[0]; on
     <header className="kin-ob-top">
       <div className="kin-ob-top-row">
         <KinbotMark size={26} />
-        <span className="kin-ob-top-title">Set up Kinbot</span>
+        <span className="kin-ob-top-title">{t("onboarding.rail.title")}</span>
+        <LanguagePicker className="kin-ob-language" short />
         {onSkip && (
           <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
-            Skip
+            {t("onboarding.top.skip")}
           </button>
         )}
       </div>
       <div
         className="kin-ob-progress"
         role="progressbar"
-        aria-label="Setup progress"
+        aria-label={t("onboarding.top.progress")}
         aria-valuemin={1}
         aria-valuemax={total}
         aria-valuenow={at}
@@ -314,9 +318,7 @@ function TopBar({ state, onSkip }: { state: Parameters<typeof progressOf>[0]; on
             <span key={id} data-state={index + 1 < at ? "done" : index + 1 === at ? "current" : "next"} />
           ))}
         </div>
-        <span className="kin-ob-count">
-          {at} of {total}
-        </span>
+        <span className="kin-ob-count">{t("onboarding.top.count", { at, total })}</span>
       </div>
     </header>
   );

@@ -19,6 +19,8 @@ import { AccessNotApplied, ensureAccessBeforeSend, holdBack } from "../lib/fork/
 import { pageShowsLoadError } from "../lib/fork/loadError"; // fork
 import { isTaggedBotChat } from "../../../shared/bot-chat.mts"; // fork: a bot's own chats notify too
 import { waitingBody } from "../../../shared/waiting-words.mts"; // fork
+import { LOCALES, translate } from "../../../shared/i18n/index.mts";
+import { getLocale, t } from "../lib/i18n.ts";
 import type { Bot, Machine, ProjectShell, Run, RuntimeRequest, ScheduledTask, Subagent, ThreadPreview, ThreadShell, TurnItem } from "../lib/types";
 import { factsFromProjection, factsWithEvent, parseFacts, summarizingOf } from "../lib/fork/contextUsage"; // fork: the context meter's usage (#65)
 import { isActiveRun } from "../lib/transcript"; // fork (#65)
@@ -281,11 +283,11 @@ async function waitingNotification(thread: ThreadShell) {
     if (routine.bot.notifications === false) return;
     const alerts = effectiveAlerts(get().routineAlerts[routine.task.id], routinePlace(routine.task, routine.bot));
     if (!alerts.waiting || watchingThread(routine.bot, thread.id)) return;
-    return notifyRoutine(routine.bot, routine.task, "waiting", thread.id, "Needs attention");
+    return notifyRoutine(routine.bot, routine.task, "waiting", thread.id, t("push.needsAttention"));
   }
   const owner = botByThread(thread);
   if (!owner || owner.notifications === false || owner.hidden || watchingThread(owner, thread.id)) return;
-  return notify(owner, isSideChat(thread) ? "A side chat is waiting for you" : waitingBody(thread.pendingRuntimeRequest), "waiting", thread.id);
+  return notify(owner, isSideChat(thread) ? t("push.sideChat") : waitingBody(thread.pendingRuntimeRequest, getLocale()), "waiting", thread.id);
 }
 
 function closeAnsweredNotifications() {
@@ -299,7 +301,8 @@ function closeAnsweredNotifications() {
     return !Object.values(threads).some((thread) => waits(thread) && (thread.id === bot.mainThreadId || (isSideChat(thread) && thread.lineage.parentThreadId === bot.mainThreadId)));
   });
 }
-const LEGACY_WAITING = new Set(["Waiting for you", "A side chat is waiting for you"]);
+// The words an older worker shows for a waiting notice it was told to close, in every language it could have been written in.
+const LEGACY_WAITING = new Set(LOCALES.flatMap((locale) => [translate(locale, "push.waiting.other"), translate(locale, "push.sideChat")]));
 
 export async function completionNotification(completed: ThreadShell) {
   const isMain = Object.values(get().bots).some((bot) => bot.mainThreadId === completed.id);
@@ -320,12 +323,12 @@ export async function completionNotification(completed: ThreadShell) {
     if ((failed && !alerts.failed) || (!failed && !alerts.finished)) return;
     if (quiet) return;
     if (watchingThread(routine.bot, completed.id)) return;
-    const body = failed ? "The run failed" : fresh ? preview.text.slice(0, 140) : "Finished";
+    const body = failed ? t("push.runFailed") : fresh ? preview.text.slice(0, 140) : t("push.finished");
     return notifyRoutine(routine.bot, routine.task, failed ? "failed" : "finished", completed.id, body);
   }
   const bot = botByThread(completed);
   if (!bot || failed || bot.notifications === false || bot.hidden || watchingThread(bot, completed.id)) return;
-  return notify(bot, fresh ? preview.text.slice(0, 140) : "Finished", "finished", completed.id);
+  return notify(bot, fresh ? preview.text.slice(0, 140) : t("push.finished"), "finished", completed.id);
 }
 
 async function notify(bot: Bot, body: string, kind: "finished" | "waiting", threadId: string) {

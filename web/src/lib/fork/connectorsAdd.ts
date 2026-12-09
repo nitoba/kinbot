@@ -2,6 +2,7 @@
 // saves what the person picks (`/api/mcp/import`); this file is the app's side of that, the per-bot choice for an MCP server (T3's own
 // per-project switch, planned here as the fewest writes) and for Executor (the gateway's list of the bots that don't get it), and
 // the words the add dialog uses. Pure functions are tested without a page; the calls go through the same `fetch` as the rest.
+import { t } from "../i18n.ts";
 import type { Bot } from "../types";
 import { asInput, mcpApi, type McpList, type McpServer } from "../mcp.ts";
 import { botsLabel } from "./connectors.ts";
@@ -102,7 +103,7 @@ export const importable = (source: FoundSource) => source.servers.filter((server
 /** "2 keys" or "1 key", for a server whose credentials stay behind unless the person copies them. */
 export const keysLine = (server: FoundServer) => {
   const keys = server.variables.filter((variable) => variable.secret).length;
-  return keys === 0 ? null : keys === 1 ? "1 key" : `${keys} keys`;
+  return keys === 0 ? null : t("connect.key", { count: keys });
 };
 
 // ---------- does it ask for a sign-in? ----------

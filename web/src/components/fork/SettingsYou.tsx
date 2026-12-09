@@ -18,6 +18,9 @@ import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
 import { Pill, Switch } from "../ui";
 import { onboard } from "../../lib/fork/onboarding";
+import { LANGUAGE_NAMES, type Locale } from "../../../../shared/i18n/index.mts";
+import { t } from "../../lib/i18n";
+import { chooseLanguage } from "../LanguagePicker";
 import { Setting, SelectSetting, SettingsCard, SwitchSetting, TextSetting } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
 
@@ -34,6 +37,7 @@ export function GeneralSection({ settings }: { settings: Settings }) {
           placeholder="Enter your name"
           save={(userName) => saveSettings({ userName })}
         />
+        <LanguageSetting settings={settings} />
         <TimeZoneSetting settings={settings} />
       </SettingsCard>
       <SettingsCard title="Voice">
@@ -55,6 +59,23 @@ export function GeneralSection({ settings }: { settings: Settings }) {
         <SignOutSetting />
       </SettingsCard>
     </>
+  );
+}
+
+function LanguageSetting({ settings }: { settings: Settings }) {
+  const options: readonly (readonly ["auto" | Locale, string])[] = [
+    ["auto", t("language.auto")],
+    ["pt-BR", LANGUAGE_NAMES["pt-BR"]],
+    ["en", LANGUAGE_NAMES.en],
+  ];
+  return (
+    <SelectSetting
+      id="general.language"
+      label={t("language.label")}
+      value={settings.language ?? "auto"}
+      options={options}
+      save={chooseLanguage}
+    />
   );
 }
 

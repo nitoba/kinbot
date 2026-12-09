@@ -8,7 +8,7 @@ import { forkEnv } from "./fork-harness.mts";
 const env = await forkEnv("install", (path) =>
   [
     `export { createInstallStore, isFirefoxOnLinux, isInstalledWindow, watchInstall, ACCEPTED_MS } from ${path("lib/fork/install.ts")};`,
-    `export { InstallApp, InstallView, FIREFOX_NOTE } from ${path("components/fork/InstallApp.tsx")};`,
+    `export { InstallApp, InstallView, firefoxNote } from ${path("components/fork/InstallApp.tsx")};`,
   ].join("\n"),
 );
 const { h, click, mount, unmount, buttonNamed, flush, act } = env;
@@ -20,7 +20,7 @@ const {
   ACCEPTED_MS,
   InstallApp,
   InstallView,
-  FIREFOX_NOTE,
+  firefoxNote,
 } = env.mod as any;
 after(() => env.close());
 
@@ -199,8 +199,8 @@ test("Firefox's row explains instead of installing, and the rail shows nothing",
   await mount(h(InstallView, { variant: "row", kind: "firefox", step: "idle", onInstall: () => (pressed += 1) }));
   assert.ok(!document.querySelector("[role=note]"), "the note waits for the click");
   await click(buttonNamed(/^Install app/));
-  assert.ok(document.querySelector("[role=note]")?.textContent === FIREFOX_NOTE);
-  assert.ok(/Chromium, Edge or Brave/.test(FIREFOX_NOTE));
+  assert.ok(document.querySelector("[role=note]")?.textContent === firefoxNote());
+  assert.ok(/Chromium, Edge or Brave/.test(firefoxNote()));
   assert.ok(pressed === 0, "there is nothing to install in Firefox");
   assert.ok(buttonNamed(/^Install app/)?.getAttribute("aria-expanded") === "true");
   await click(buttonNamed(/^Install app/));

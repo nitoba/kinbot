@@ -5,6 +5,8 @@
 @import "@fontsource-variable/geist/wght.css";
 @import "@fontsource-variable/geist-mono/wght.css";
 @import "@fontsource-variable/bricolage-grotesque/wght.css";
+@import "@fontsource-variable/inter/wght.css"; /* Settings › Appearance › Shape and type › Font (#118) */
+@import "./fork-themes.css"; /* the theme engine: gallery, editor, import and export, and the look switches */
 @import "./fork-motion.css"; /* interaction feel and motion, written once */
 @import "./fork-conversation.css"; /* the Conversation screen: rows, header, chips, details slide */
 @import "./fork-tools.css"; /* the work log's tool call rows: they open, group, wrap on a phone */
@@ -15,7 +17,9 @@
 @import "./fork-controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./fork-screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./fork-settings.css"; /* issue #92 front 4: the designed Settings pages */
+@import "./fork-browser.css"; /* the Browser view: T3's browser, streamed, in four places (#119) */
 @import "./fork-spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
+@import "./fork-router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
 @import "./fork-memory.css"; /* the Memory tab's search (issue #112) */
 @import "./fork-context.css"; /* the context meter (issue #65) */
 @import "./fork-onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */

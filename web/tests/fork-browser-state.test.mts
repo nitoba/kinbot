@@ -14,14 +14,15 @@ import {
 
 const base = {
   link: "live" as StreamLink,
-  control: { canOperate: true, controller: "agent" as const },
+  control: { controller: "agent" as const },
   paused: false,
   working: true,
   ended: false,
   recording: null,
   name: "Atlas",
 };
-const status = (extra: Partial<Parameters<typeof browserStatus>[0]> = {}) => browserStatus({ ...base, ...extra });
+const status = (extra: Partial<Parameters<typeof browserStatus>[0]> = {}) =>
+  browserStatus({ ...base, ...extra } as Parameters<typeof browserStatus>[0]);
 const words = (extra: Partial<Parameters<typeof browserStatus>[0]> = {}) => {
   const { pill, chip, overlay } = status(extra);
   return [pill?.label ?? null, chip.label, overlay];
@@ -31,22 +32,18 @@ test("every state of the sheet says the same thing in the pill, the chip and ove
   assert.deepEqual(words({ link: "connecting", control: null }), ["Connecting", "Connecting…", "connecting"]);
   assert.deepEqual(words({ link: "reconnecting" }), ["Reconnecting", "Reconnecting", "reconnecting"]);
   assert.deepEqual(words({ paused: true }), ["Paused", "Atlas has control", "paused"]);
-  assert.deepEqual(words({ working: false, ended: true, control: { canOperate: true, controller: "unclaimed" } }), [
+  assert.deepEqual(words({ working: false, ended: true, control: { controller: "unclaimed" } }), [
     "Done",
     "Atlas finished",
     null,
   ]);
-  assert.deepEqual(words({ control: { canOperate: true, controller: "you" } }), [
-    "You’re in control",
-    "You have control",
-    null,
-  ]);
-  assert.deepEqual(words({ control: { canOperate: true, controller: "another-viewer" } }), [
+  assert.deepEqual(words({ control: { controller: "you" } }), ["You’re in control", "You have control", null]);
+  assert.deepEqual(words({ control: { controller: "another-viewer" } }), [
     "Watching",
     "Another viewer has control",
     null,
   ]);
-  assert.deepEqual(words({ control: { canOperate: false, controller: "agent" } }), ["Live", "Read-only", null]);
+  assert.deepEqual(words({ readOnly: true }), ["Live", "Read-only", null]);
   assert.deepEqual(words({ link: "gone", control: null }), ["Closed", "No tab", "closed"]);
   assert.deepEqual(words({ link: "unavailable", control: null }), [null, "Not available", "unavailable"]);
   assert.deepEqual(words({ link: "failed", control: null }), [null, "Not connected", "failed"]);
@@ -55,10 +52,7 @@ test("every state of the sheet says the same thing in the pill, the chip and ove
 
 test("a recording turns the Live pill into a red timer; control still wins over everything else", () => {
   assert.deepEqual(status({ recording: "01:42" }).pill, { label: "Rec 01:42", tone: "danger" });
-  assert.equal(
-    status({ control: { canOperate: true, controller: "you" }, paused: true }).pill?.label,
-    "You’re in control",
-  );
+  assert.equal(status({ control: { controller: "you" }, paused: true }).pill?.label, "You’re in control");
   assert.equal(recTimer("2026-12-08T10:00:00.000Z", Date.parse("2026-12-08T10:01:42.900Z")), "01:42");
   assert.equal(recTimer(null, 0), null);
 });

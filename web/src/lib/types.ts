@@ -88,6 +88,11 @@ export type Settings = {
   theme: "system" | "light" | "dark";
   palette: "kinbot" | "amoled" | "graphite" | "midnight" | "t3" | "t3-chat" | "grove" | "ocean" | "ember" | "iris";
   accent: "bot" | "black";
+  /** fork: one of your own themes ("" = the preset in `palette`), and the look every device shares (#118). */
+  themeId?: string;
+  corners?: "sharp" | "soft" | "round";
+  font?: "geist" | "inter" | "system";
+  uiScale?: 90 | 100 | 110 | 125;
   timezone: string;
   autoReview: boolean;
   /** Requests relayed from the user's other chats and Bots carry their permission. */

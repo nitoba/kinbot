@@ -3,6 +3,7 @@ import type { SectionId } from "../../lib/fork/settingsModel";
 import type { Settings } from "../../lib/types";
 import { BotsSection } from "./SettingsBotsPage";
 import { ModelsSection, PermissionsSection } from "./SettingsBots";
+import { RouterSection } from "./RouterSection";
 import { ConnectorsSection } from "./ConnectorsSection";
 import { ComputerSection } from "./SettingsAccess";
 import { MachinesSection } from "./SettingsMachines";
@@ -10,7 +11,8 @@ import { RemoteAccessSection } from "./SettingsRemote";
 import { VaultSection } from "./SettingsVault";
 import { BetaSection, UpdatesSection, UsageStatsSection } from "./SettingsSystem";
 import { NotificationsSection } from "./SettingsNotifications";
-import { AppearanceSection, GeneralSection } from "./SettingsYou";
+import { AppearanceSection } from "./SettingsAppearance";
+import { GeneralSection } from "./SettingsYou";
 
 export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
   switch (id) {
@@ -26,6 +28,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <PermissionsSection settings={settings} narrow={narrow} />;
     case "models":
       return <ModelsSection settings={settings} />;
+    case "room-router":
+      return <RouterSection />;
     case "connectors":
       return <ConnectorsSection />;
     case "vault":

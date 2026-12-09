@@ -5,6 +5,7 @@
 import type { IncomingHttpHeaders } from "node:http";
 import { MAX_MEMBERS, RoomsError, validateMembers, type BotIdentity, type Room, type RoomsStore } from "./rooms.mts";
 import type { RoomBotView } from "./rooms-routes.mts";
+import { seedRouting } from "./fork-room-router.mts"; // fork (#125)
 import { launchRoomThread, type LaunchDefaults, type RoomBot, type RoomRpc } from "./rooms-threads.mts";
 import type { RoomEngine, RoomMessage } from "./room-turn.mts";
 import {
@@ -132,7 +133,7 @@ export function createRoomDiscussionFlow({
       const roster = await bots();
       const members = validateMembers([...here, ...outsiders], roster);
       const before = room.members.map(identity);
-      const updated = await rooms.update(roomId, { members });
+      const updated = await seedRouting(rooms, await rooms.update(roomId, { members }), roster); // fork (#125): a bot brought in by an @mention gets its "good at" line too
       try {
         await launchMembers(updated, roster, outsiders);
         const delivered = await deliver(message);

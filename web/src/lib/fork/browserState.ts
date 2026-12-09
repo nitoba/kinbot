@@ -17,6 +17,7 @@ export type BrowserStatus = {
 export function browserStatus({
   link,
   control,
+  readOnly,
   paused,
   working,
   ended,
@@ -24,7 +25,9 @@ export function browserStatus({
   name,
 }: {
   link: StreamLink;
-  control: { canOperate: boolean; controller: Controller } | null;
+  control: { controller: Controller } | null;
+  /** This device may not act: T3 told a control stream `canOperate: false` (a view stream always says so, so it proves nothing). */
+  readOnly: boolean;
   paused: boolean;
   /** The Bot is working on something right now. */
   working: boolean;
@@ -34,10 +37,10 @@ export function browserStatus({
   recording: string | null;
   name: string;
 }): BrowserStatus {
-  const holder: Holder = !control
-    ? "nobody"
-    : !control.canOperate
-      ? "readonly"
+  const holder: Holder = readOnly
+    ? "readonly"
+    : !control
+      ? "nobody"
       : control.controller === "you"
         ? "you"
         : control.controller === "agent"

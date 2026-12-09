@@ -10,13 +10,27 @@ import type { ApprovalRule } from "./approvalRules";
 import { ruleFor } from "./approvalRules";
 
 /**
+ * What the request would do, as one string: the facts the rules read (the command, the tool, the app), and for every kind
+ * that has no command (a file change, a file read, an MCP elicitation) the prompt itself, because the prompt is what names
+ * the files or the question. A request with no readable facts at all is compared by its kind and prompt.
+ */
+function action(item: unknown): string {
+  const entry = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+  const facts = factsOf(item);
+  const prompt = typeof entry.prompt === "string" ? entry.prompt.trim() : "";
+  const detail = facts?.kind === "command" ? "" : prompt;
+  const kind = typeof entry.requestKind === "string" ? entry.requestKind : "";
+  return JSON.stringify([fingerprint(facts), detail, facts ? "" : kind]);
+}
+
+/**
  * Whether the request is still the one the person is looking at. T3 may update an approval's item while the card is on
  * screen; the answer that goes out names the request by id only, so a button pressed on a request that now asks for
  * something else would approve the new action. The card compares what it drew with what the store holds now (the command, the
- * tool, the app; not the wording) and refuses to send when they differ.
+ * tool, the app, the files; not the title) and refuses to send when they differ.
  */
 export function sameApproval(shown: unknown, live: unknown): boolean {
-  return live === undefined || fingerprint(factsOf(shown)) === fingerprint(factsOf(live));
+  return live === undefined || action(shown) === action(live);
 }
 
 export type RuleOffer = {

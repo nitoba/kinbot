@@ -24,18 +24,18 @@ const EVERYTHING: Env = {
   "cloud-model": true,
 };
 
-test("fourteen sections in the design's four groups, in its order", () => {
+test("fifteen sections in the design's four groups, in its order", () => {
   assert.deepEqual(
     GROUPS.map((group) => [group.label, SECTIONS.filter((section) => section.group === group.id).map((s) => s.label)]),
     [
       ["You", ["General", "Appearance", "Notifications"]],
-      ["Bots", ["Bots", "Permissions", "Models"]],
+      ["Bots", ["Bots", "Permissions", "Models", "Room router"]],
       ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
       ["System", ["Updates", "Usage stats", "Beta"]],
     ],
   );
-  assert.equal(SECTION_IDS.length, 14);
-  assert.equal(new Set(SECTION_IDS).size, 14);
+  assert.equal(SECTION_IDS.length, 15);
+  assert.equal(new Set(SECTION_IDS).size, 15);
 });
 
 test("every section says what it is, and every row has a label and a helper and an id of its own", () => {
@@ -99,7 +99,7 @@ test("rows that need something are there only when the device or server has it",
 
 test("search keeps the sections with a matching row or name, and says which rows match", () => {
   const none = searchSettings("", EVERYTHING);
-  assert.equal(none.sections.length, 14);
+  assert.equal(none.sections.length, 15);
   assert.equal(none.rows.size, 0);
 
   const theme = searchSettings("theme", EVERYTHING);
@@ -107,7 +107,7 @@ test("search keeps the sections with a matching row or name, and says which rows
     theme.sections.map((section) => section.id),
     ["appearance"],
   );
-  assert.deepEqual([...theme.rows.get("appearance")!], ["appearance.theme"]);
+  assert.deepEqual([...theme.rows.get("appearance")!], ["appearance.theme", "appearance.themes"]);
 
   // The helper counts, not only the label: "after a tap" is in no label, only in Full screen's helper.
   assert.deepEqual([...searchSettings("after a tap", EVERYTHING).rows.get("appearance")!], ["appearance.fullscreen"]);

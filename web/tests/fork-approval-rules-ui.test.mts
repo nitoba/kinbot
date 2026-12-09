@@ -567,7 +567,10 @@ test("a helper's question its own bot answers is not Needs you, and is listed ap
   assert.match(document.querySelector("header")!.textContent!, /1 thing is waiting on you/, "and not in the count");
   const section = document.querySelector('section[aria-label="Waiting on other bots"]')!;
   assert.match(section.textContent!, /Compare the two deploy tools/);
-  assert.match(section.textContent!, /A helper asked Atlas a question\. It reaches you only if Atlas can't answer/);
+  assert.match(
+    section.textContent!,
+    /A helper asked Atlas a question\. It comes to you if Atlas can't answer, or hasn't in 10 minutes/,
+  );
 });
 
 test("only a helper's question T3 says is the bot's to answer waits on another bot: an approval, a secret, a chat's own question and one that doesn't say wait on you", () => {

@@ -414,7 +414,7 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
   members: MemberView[];
   mentionPolicy: "anywhere" | "leading";
   lead: string;
-  defaultResponder: "lead" | "everyone" | "mentions";
+  defaultResponder: "lead" | "everyone" | "mentions" | "router";
   running: boolean;
   stopping: boolean;
   onStop: () => void;
@@ -517,7 +517,9 @@ function RoomComposer({ roomId, roomName = "room", members, mentionPolicy, lead,
     ? "No @mention: every Bot answers"
     : defaultResponder === "mentions"
       ? "No @mention: nobody answers"
-      : `No @mention: ${leadName} answers`;
+      : defaultResponder === "router"
+        ? "No @mention: the router picks" // fork (#125)
+        : `No @mention: ${leadName} answers`;
 
   const recompute = (value: string, cursor: number | null) => {
     if (cursor === null || dismissed.current === value) { setMention(null); return; }

@@ -2,7 +2,7 @@
 // the gateway writes around a fake `claude` that tries what a hostile bot would, in a temp HOME. They need bubblewrap
 // and skip where it can't start. Nothing here touches the real ~/.threebot or T3's settings.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -429,7 +429,6 @@ async function run(
     ...extraEnv,
   };
   // spawn, not spawnSync: this process also runs the servers the fake bot connects to.
-  const { spawn } = await import("node:child_process");
   // Claude starts where T3 starts it: here, an adopted bot's project outside the bots' folder.
   const child = spawn(wrapper, args, {
     env,
@@ -1617,7 +1616,7 @@ test(
     for (const tamper of tampered) {
       tamper();
       assert.equal(session(botTree)[files[0]], "aim_root_token_116", "control: the .git file alone is no proof");
-      await writeBotWorktrees(plan, [botTree]);
+      await writeBotWorktrees(plan, new Map([[botTree, l.botDir]]));
       const seen = session(botTree);
       assert.equal(seen[files[0]], "", "listed by the gateway: the store reads as empty");
       assert.equal(seen[files[1]], "{}");
@@ -1675,6 +1674,10 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
         "mcp__ai-memory",
         `Edit(${ruleAbsolute(path.join(botDir, ".git"))}/**)`,
         `Edit(${ruleAbsolute(l.paths.botsRoot)}/*/.git/**)`,
+        ...[".mcp.json", ".codex/config.toml", ".pi/mcp.json"].map(
+          (name) => `Read(${ruleAbsolute(l.paths.botsRoot)}/*/${name})`,
+        ),
+        `Read(${ruleAbsolute(l.paths.botsRoot)}/*/.git/**)`,
         `Edit(${ruleAbsolute(path.join(l.paths.home, ".t3", "worktrees"))}/**/.git)`,
         `Edit(${ruleAbsolute(path.join(l.paths.home, ".t3", "worktrees"))}/**/.git/**)`,
       ],
@@ -1715,6 +1718,80 @@ test("the ai-memory part goes in every bot with isolation off, comes out only wh
   );
 });
 
+// fork (#101 review): a bot's tool config holds its bearer for the gateway's tools (`/mcp/bot`, `/mcp/executor`), and its history
+// may hold it too (earlier versions committed `.mcp.json`). In a bot's session, wrapped, the other bots' read as empty; its own, and
+// the owner's own sessions, keep theirs.
+test(
+  "in a bot's session the other bots' tool config and history read as empty, its own stay",
+  needsBwrap,
+  async (t) => {
+    const l = layout(t);
+    const beta = path.join(l.paths.botsRoot, "beta");
+    const secrets = [
+      ".mcp.json",
+      path.join(".codex", "config.toml"),
+      path.join(".pi", "mcp.json"),
+      path.join(".git", "HEAD"),
+    ];
+    for (const [bot, name] of [
+      [l.botDir, "alpha"],
+      [beta, "beta"],
+    ] as const) {
+      git(path.dirname(bot), "init", "-q", "-b", "main", bot);
+      git(bot, "commit", "-q", "--allow-empty", "-m", "first");
+      for (const file of secrets.slice(0, 3)) {
+        mkdirSync(path.dirname(path.join(bot, file)), { recursive: true });
+        writeFileSync(path.join(bot, file), `${name}-token`);
+      }
+    }
+    const worktree = path.join(l.paths.home, ".t3", "worktrees", "alpha-wt");
+    git(l.botDir, "worktree", "add", "-q", worktree, "-b", "wt");
+    const plan = isolationPlan(l.paths);
+    await writeBotWorktrees(plan, new Map([[worktree, l.botDir]]));
+    writeFileSync(
+      l.fake,
+      `#!/bin/sh\nfor f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null | head -c 40)"; done\ngit status --short >/dev/null 2>&1 && echo git=ok; true\n`,
+    );
+    chmodSync(l.fake, 0o755);
+    const wrapper = installWrapper({
+      binDir: path.join(l.paths.threebotHome, "bin"),
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+    });
+    const files = [
+      ...secrets.map((file) => path.join(beta, file)),
+      ...secrets.slice(0, 3).map((file) => path.join(l.botDir, file)),
+    ];
+    const session = (cwd: string) => {
+      const result = spawnSync(wrapper, files, {
+        cwd,
+        env: { PATH: process.env.PATH!, HOME: l.paths.home },
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr + result.stdout);
+      return result.stdout;
+    };
+    for (const cwd of [l.botDir, path.join(l.botDir, ".codex"), worktree]) {
+      const seen = session(cwd);
+      for (const file of secrets)
+        assert.ok(
+          seen.includes(`${path.join(beta, file)}=\n`),
+          `${file} of another bot reads as empty (${cwd}): ${seen}`,
+        );
+      for (const file of secrets.slice(0, 3))
+        assert.ok(seen.includes(`${path.join(l.botDir, file)}=alpha-token`), `its own ${file} stays (${cwd})`);
+      assert.match(seen, /git=ok/, `git still works in the bot's own folder or worktree (${cwd})`);
+    }
+    const owner = path.join(l.root, "own-project");
+    mkdirSync(owner);
+    const seen = session(owner);
+    assert.ok(
+      seen.includes(`${path.join(beta, ".mcp.json")}=beta-token`),
+      "the owner's own session keeps every bot's files",
+    );
+    assert.ok(seen.includes(`${path.join(beta, ".git", "HEAD")}=ref: refs/heads/main`));
+  },
+);
+
 // fork (#116 review, round 2): a bot wrote its owner's home into `.git/worktrees/x/gitdir`; `git worktree list` put `$HOME` on the
 // wrapper's list, kept for good, and every owner session under it ran as a bot's (probe `wt`).
 test("the worktree list takes only folders inside T3's worktrees or the bots' folder, and drops an old entry that isn't", async (t) => {
@@ -1737,8 +1814,130 @@ test("the worktree list takes only folders inside T3's worktrees or the bots' fo
   // A link inside T3's worktrees that leads to the home folder is the home folder.
   symlinkSync(l.paths.home, path.join(t3Worktrees, "kinbot", "sneaky"));
   assert.equal(botWorktreeAllowed(plan, path.join(t3Worktrees, "kinbot", "sneaky")), false);
-  // The list is written whole from T3's record each time (round 3): what isn't allowed never makes it.
-  const written = await writeBotWorktrees(plan, [l.paths.home, good]);
-  assert.deepEqual(written, [realpathSync(good)]);
-  assert.equal(readFileSync(plan.botWorktrees, "utf8"), `${realpathSync(good)}\n`);
+  // The list is written whole from T3's record each time (round 3): what isn't allowed never makes it, and a bot's folder
+  // outside the bots' folder neither.
+  mkdirSync(l.botDir, { recursive: true });
+  const bot = realpathSync(l.botDir);
+  const written = await writeBotWorktrees(
+    plan,
+    new Map([
+      [l.paths.home, bot],
+      [good, bot],
+      [`${good}2`, l.paths.home],
+    ]),
+  );
+  assert.deepEqual(written, [`${realpathSync(good)}\t${bot}`]);
+  assert.equal(readFileSync(plan.botWorktrees, "utf8"), `${realpathSync(good)}\t${bot}\n`);
 });
+
+// fork (#101 review, round 2): T3's database and logs keep every thread's transcript, and per-bot bearers were found there (a thread
+// had read a bot's `.mcp.json`; measured on hashes, no value printed). Round 3: a `/dev/null` bound over `statev2.sqlite-wal` was
+// undone when SQLite made the file again, and `-journal` was covered only if it was there when the session started. So a bot's
+// session sees T3's `userdata` and `~/.codex` as empty folders (`attachments` and `secrets/files` put back), and of Claude's
+// transcripts only its own; files the host makes, rewrites or renames in while the session runs stay out. The owner's keeps them.
+test(
+  "in a bot's session T3's data, Codex's and other sessions' transcripts read as empty, even made while it runs",
+  needsBwrap,
+  async (t) => {
+    const l = layout(t);
+    const userdata = l.paths.t3Userdata!;
+    const claudeProjects = path.join(l.paths.home, ".claude", "projects");
+    mkdirSync(l.botDir, { recursive: true });
+    const own = path.join(claudeProjects, realpathSync(l.botDir).replace(/[^A-Za-z0-9]/g, "-"));
+    const files = {
+      db: path.join(userdata, "statev2.sqlite"),
+      wal: path.join(userdata, "statev2.sqlite-wal"),
+      journal: path.join(userdata, "statev2.sqlite-journal"),
+      log: path.join(userdata, "logs", "provider", "events.log"),
+      provider: path.join(userdata, "providers", "antigravity", "conversation.json"),
+      capture: path.join(userdata, "browser-artifacts", "shot.png"),
+      codex: path.join(l.paths.home, ".codex", "sessions", "rollout.jsonl"),
+      other: path.join(claudeProjects, "-home-owner-project", "session.jsonl"),
+      attachment: path.join(userdata, "attachments", "thread-a.txt"),
+      secretFile: path.join(userdata, "secrets", "files", "token"),
+      ownTranscript: path.join(own, "earlier.jsonl"),
+    };
+    for (const [name, file] of Object.entries(files)) {
+      mkdirSync(path.dirname(file), { recursive: true });
+      const kept = ["attachment", "secretFile", "ownTranscript"].includes(name);
+      writeFileSync(file, kept ? `${name}: kept` : `${name}: Bearer sibling-bot-token`);
+    }
+    rmSync(files.journal); // not there when the session starts
+    const plan = isolationPlan(l.paths);
+    // The fake `claude` says it is ready, waits for the host to change T3's files, then reads everything and writes where it may.
+    const ready = path.join(l.botDir, "ready");
+    const go = path.join(l.botDir, "go");
+    const made = {
+      attachment: path.join(userdata, "attachments", "from-bot.txt"),
+      transcript: path.join(own, "new.jsonl"),
+    };
+    writeFileSync(
+      l.fake,
+      `#!/bin/sh
+: > "${ready}"; i=0; while [ ! -e "${go}" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done
+for f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null)"; done
+for f in "${made.attachment}" "${made.transcript}"; do if echo made > "$f" 2>/dev/null; then echo "$f=wrote"; fi; done
+`,
+    );
+    chmodSync(l.fake, 0o755);
+    const wrapper = installWrapper({
+      binDir: path.join(l.paths.threebotHome, "bin"),
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),
+    });
+    writeFileSync(plan.botUserSettings, "{}");
+    const session = async (cwd: string, race: boolean) => {
+      rmSync(ready, { force: true });
+      rmSync(go, { force: true });
+      const child = spawn(wrapper, Object.values(files), { cwd, env: { PATH: process.env.PATH!, HOME: l.paths.home } });
+      let out = "";
+      let err = "";
+      child.stdout.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
+      child.stderr.setEncoding("utf8").on("data", (chunk: string) => (err += chunk));
+      const closed = new Promise<number | null>((resolve) => child.on("close", resolve));
+      for (let i = 0; i < 200 && !existsSync(ready); i++) await new Promise((resolve) => setTimeout(resolve, 25));
+      if (race) {
+        // What SQLite does while the session runs: a journal made, the WAL made again, a new database renamed over the old.
+        writeFileSync(files.journal, "journal: Bearer made-later");
+        rmSync(files.wal);
+        writeFileSync(files.wal, "wal: Bearer made-later");
+        writeFileSync(`${files.db}.new`, "db: Bearer renamed-in");
+        renameSync(`${files.db}.new`, files.db);
+        writeFileSync(path.join(userdata, "providers", "made-later.json"), "Bearer made-later");
+      }
+      writeFileSync(go, "");
+      assert.equal(await closed, 0, err);
+      return out;
+    };
+    const seen = await session(l.botDir, true);
+    for (const name of ["db", "wal", "journal", "log", "provider", "capture", "codex", "other"] as const)
+      assert.ok(seen.includes(`${files[name]}=\n`), `${name} reads as empty in a bot's session: ${seen}`);
+    assert.ok(!seen.includes("Bearer"), `no token of anyone's in a bot's session: ${seen}`);
+    // What the bot's session needs stays: its own transcript, the attachments (written too) and the files the user gave it.
+    assert.ok(seen.includes(`${files.ownTranscript}=ownTranscript:`), "its own transcript is there");
+    for (const name of ["attachment", "secretFile"] as const)
+      assert.ok(seen.includes(`${files[name]}=${name}:`), `${name} is there`);
+    for (const file of Object.values(made)) {
+      assert.ok(seen.includes(`${file}=wrote`), `${file} written`);
+      assert.equal(readFileSync(file, "utf8"), "made\n", "and it reaches the host");
+    }
+    // The owner's own session keeps all of it.
+    const owner = path.join(l.root, "own-project");
+    mkdirSync(owner);
+    const theirs = await session(owner, false);
+    for (const name of ["db", "journal", "provider", "codex", "other"] as const)
+      assert.ok(
+        theirs.includes(`${files[name]}=`) && !theirs.includes(`${files[name]}=\n`),
+        `${name} in the owner's session`,
+      );
+    // Claude's own sandbox and Read rules name them too, privacy option or not.
+    const hardening = JSON.stringify(
+      applyClaudeHardening({}, { plan, botDir: l.botDir, guard: "guard", privacy: false }),
+    );
+    for (const rule of [
+      `Read(${ruleAbsolute(files.db)})`,
+      `Read(${ruleAbsolute(path.join(userdata, "providers"))}/**)`,
+      `Read(${ruleAbsolute(path.join(l.paths.home, ".codex"))}/**)`,
+    ])
+      assert.ok(hardening.includes(rule), rule);
+  },
+);

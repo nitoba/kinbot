@@ -57,7 +57,9 @@ async function until<T>(read: () => T | Promise<T>, done: (value: T) => boolean)
 }
 const SLUGS = ["alpha", "beta", "gamma"];
 /** Executor as a server of the bot (the comment in Codex's file that names it is not that). */
-const HOLDS_EXECUTOR = /mcp_servers\.executor|"executor"|acme-home|mcp\.executor\.sh|fixture-only/;
+const HOLDS_EXECUTOR = /mcp_servers\.executor|"executor"|mcp\/executor|acme-home|mcp\.executor\.sh|fixture-only/;
+/** Executor's own address, organization and token: none of it is ever in a bot's folder or in T3's settings (#101). */
+const EXECUTORS_OWN = /acme-home|mcp\.executor\.sh|fixture-only/;
 
 test(
   "Test & save keeps the token private, tells the bots, survives a restart and Disconnect removes it everywhere",
@@ -135,19 +137,35 @@ test(
         () => botConfig(fixture.root, "alpha").executor,
         (value) => Boolean(value),
       );
-      assert.equal(executor?.url, "https://mcp.executor.sh/org/acme-home/mcp");
+      // The bot's tools point at the gateway, with the bot's own token; Executor's address, organization and token stay in the gateway (#101).
+      assert.equal(executor?.url, `${fixture.url}/mcp/executor`);
+      assert.deepEqual(Object.keys(executor.headers), ["Authorization"]);
+      assert.notEqual(executor.headers.Authorization, `Bearer ${TOKEN}`);
       for (const slug of SLUGS) {
         const files = await until(
           () => folderFiles(fixture.root, slug),
-          (value) => Object.values(value).every((text) => text.includes("acme-home")),
+          (value) => Object.values(value).every((text) => text.includes("/mcp/executor")),
         );
-        for (const [name, text] of Object.entries(files))
-          assert.match(text, /acme-home/, `${slug}: ${name} holds Executor`);
+        for (const [name, text] of Object.entries(files)) {
+          assert.match(text, /\/mcp\/executor/, `${slug}: ${name} holds Executor's door`);
+          assert.doesNotMatch(text, EXECUTORS_OWN, `${slug}: ${name} holds nothing of Executor's own`);
+        }
         const t3 = await until(
           () => t3Servers(fixture, slug),
-          (value) => /acme-home/.test(value),
+          (value) => /\/mcp\/executor/.test(value),
         );
-        assert.match(t3, /mcp\.executor\.sh\/org\/acme-home/, `${slug}: T3's settings hold Executor`);
+        assert.match(t3, /\/mcp\/executor/, `${slug}: T3's settings hold Executor's door`);
+        assert.doesNotMatch(t3, EXECUTORS_OWN, `${slug}: T3's settings hold nothing of Executor's own`);
+        // What the fake T3 holds for the project: the gateway's address, and the bot's own token, marked
+        // sensitive so a real T3 moves it to its secret store. Not measured against a real T3 (docs/design/ISOLATION.md).
+        const entry = JSON.parse(t3).executor;
+        assert.equal(entry.enabled, true);
+        assert.equal(entry.transport.url, `${fixture.url}/mcp/executor`);
+        assert.deepEqual(
+          entry.transport.headers.map((header: Json) => [header.name, header.sensitive]),
+          [["Authorization", true]],
+        );
+        assert.ok(!entry.transport.headers[0].value, "and read back redacted, as T3 answers a stored secret");
       }
 
       // A restart keeps it.
@@ -304,6 +322,55 @@ test(
         origin: fixture.url,
       });
       assert.equal(mine.status, 200, mine.text);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+// fork (#101 review): the reviewer's probe. A bot's tool config went into its repository (the first commit, then every handoff), so
+// its history held Executor's own token (before #101), and a T3 worktree checked out a `.mcp.json` that went to Executor directly.
+// Now none of the tool files is versioned, and a fresh worktree gets no Executor entry and no token.
+test(
+  "a new bot's repository holds none of its tool config, and a fresh worktree gets no token",
+  { timeout: 60_000 },
+  async () => {
+    const { execFileSync, spawnSync } = await import("node:child_process");
+    const fixture = await createFixture({ scenario: "connectors" });
+    try {
+      const saved = await fixture.request("/api/executor/settings", "PUT", { backend: "cloud", token: TOKEN });
+      assert.equal(saved.status, 200, JSON.stringify(saved.body));
+      const created = await fixture.request("/api/bots", "POST", { name: "Leaky", shape: "sphere", color: "teal" });
+      assert.equal(created.status, 200, JSON.stringify(created.body));
+      const dir = created.body.workspaceRoot as string;
+      const git = (...args: string[]) =>
+        execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {
+          encoding: "utf8",
+          env: { PATH: process.env.PATH, HOME: path.join(fixture.root, "home"), GIT_CONFIG_NOSYSTEM: "1" },
+        });
+      for (let tries = 0; tries < 100; tries++) {
+        if (readText(path.join(dir, ".mcp.json")).includes("executor") && readText(path.join(dir, ".git", "HEAD")))
+          break;
+        await sleep(100);
+      }
+      assert.match(
+        readText(path.join(dir, ".mcp.json")),
+        /\/mcp\/executor/,
+        "the bot has Executor, through the gateway",
+      );
+      assert.equal(
+        git("ls-files", ".mcp.json", ".codex/config.toml", ".pi/mcp.json"),
+        "",
+        "none of the tool files is versioned",
+      );
+      assert.equal(git("log", "-p", "--all").includes(TOKEN), false, "Executor's token is nowhere in the history");
+      const tree = path.join(fixture.root, "worktree");
+      git("worktree", "add", "-q", tree, "-b", "wt");
+      assert.equal(readText(path.join(tree, ".mcp.json")), "", "a worktree checks out no .mcp.json");
+      for (const file of [".codex/config.toml", ".pi/mcp.json"])
+        assert.equal(readText(path.join(tree, file)), "", file);
+      const found = spawnSync("grep", ["-rl", "--exclude=.git", TOKEN, tree], { encoding: "utf8" });
+      assert.equal(found.status, 1, `and no token anywhere in it: ${found.stdout}`);
     } finally {
       await fixture.close();
     }

@@ -244,7 +244,7 @@ test("Executor goes only to the bots chosen, and a bot made later gets it", { ti
     for (const slug of ["alpha", "beta", "gamma"])
       await until(
         () => mcpOf(slug),
-        (value) => value.includes("acme-home"),
+        (value) => value.includes("/mcp/executor"),
       );
     assert.deepEqual((await fixture.request("/api/connectors/bots")).body.executor, { except: [] });
 
@@ -258,17 +258,17 @@ test("Executor goes only to the bots chosen, and a bot made later gets it", { ti
     ];
     const betaFree = await until(
       () => files("beta"),
-      (value) => value.every((file) => !/acme-home/.test(file)),
+      (value) => value.every((file) => !/\/mcp\/executor/.test(file)),
     );
     for (const file of betaFree)
       assert.doesNotMatch(
         file,
-        /acme-home|mcp\.executor\.sh/,
+        /\/mcp\/executor|acme-home|mcp\.executor\.sh/,
         "Beta's tool config no longer holds Executor, or its token",
       );
     assert.ok(betaFree[0].includes('"bot"'), "Beta keeps its own tools");
     for (const slug of ["alpha", "gamma"])
-      for (const file of files(slug)) assert.match(file, /acme-home/, `${slug} still has it`);
+      for (const file of files(slug)) assert.match(file, /\/mcp\/executor/, `${slug} still has it`);
     const t3 = (slug: string, state: Json) =>
       JSON.stringify(state.settings.projectSettingsOverrides?.[`project-${slug}`]?.mcpServers ?? {});
     const afterChange = await until(
@@ -296,9 +296,9 @@ test("Executor goes only to the bots chosen, and a bot made later gets it", { ti
     assert.match(
       await until(
         () => mcpOf("beta"),
-        (value) => value.includes("acme-home"),
+        (value) => value.includes("/mcp/executor"),
       ),
-      /acme-home/,
+      /\/mcp\/executor/,
     );
   } finally {
     await fixture.close();
@@ -333,8 +333,8 @@ test(
       ];
       const t3 = (state: Json) =>
         JSON.stringify(state.settings.projectSettingsOverrides?.["project-app"]?.mcpServers ?? {});
-      await until(files, (value) => value.every((file) => /acme-home/.test(file)));
-      for (const file of files()) assert.match(file, /acme-home/, "the adopted bot has Executor to begin with");
+      await until(files, (value) => value.every((file) => /\/mcp\/executor/.test(file)));
+      for (const file of files()) assert.match(file, /\/mcp\/executor/, "the adopted bot has Executor to begin with");
       await until(
         () => inspect(fixture),
         (state) => /executor/.test(t3(state)),
@@ -344,8 +344,11 @@ test(
         (await fixture.request("/api/connectors/executor-bots", "PUT", { except: ["app-keeper"] })).status,
         200,
       );
-      const left = await until(files, (value) => value.every((file) => !/acme-home|mcp\.executor\.sh/.test(file)));
-      for (const file of left) assert.doesNotMatch(file, /acme-home|mcp\.executor\.sh/, "no Executor, no token");
+      const left = await until(files, (value) =>
+        value.every((file) => !/\/mcp\/executor|acme-home|mcp\.executor\.sh/.test(file)),
+      );
+      for (const file of left)
+        assert.doesNotMatch(file, /\/mcp\/executor|acme-home|mcp\.executor\.sh/, "no Executor, no token");
       assert.match(left[0], /"bot"/, "its own tools stay");
       assert.doesNotMatch(
         t3(
@@ -358,15 +361,15 @@ test(
         "nor does T3's setting for its project",
       );
       // The bridge config the adopted bot keeps for Antigravity holds no Executor either.
-      assert.doesNotMatch(text(path.join(repo, ".bot", "mcp.json")), /acme-home|executor/);
+      assert.doesNotMatch(text(path.join(repo, ".bot", "mcp.json")), /mcp\/executor|acme-home|executor/);
 
       // After a restart the list still holds, and putting the bot back restores it.
       await fixture.restart();
       assert.deepEqual((await fixture.request("/api/connectors/bots")).body.executor, { except: ["app-keeper"] });
-      for (const file of files()) assert.doesNotMatch(file, /acme-home/);
+      for (const file of files()) assert.doesNotMatch(file, /\/mcp\/executor/);
       assert.equal((await fixture.request("/api/connectors/executor-bots", "PUT", { except: [] })).status, 200);
-      const back = await until(files, (value) => value.every((file) => /acme-home/.test(file)));
-      for (const file of back) assert.match(file, /acme-home/);
+      const back = await until(files, (value) => value.every((file) => /\/mcp\/executor/.test(file)));
+      for (const file of back) assert.match(file, /\/mcp\/executor/);
     } finally {
       await fixture.close();
     }
@@ -390,7 +393,7 @@ test(
       assert.equal((await fixture.request("/api/connectors/executor-bots", "PUT", { except: ["beta"] })).status, 200);
       await until(
         () => mcpOf("beta"),
-        (value) => !value.includes("acme-home"),
+        (value) => !value.includes("/mcp/executor"),
       );
       const keys = path.join(fixture.root, "home", ".config", "kinbot", "keys");
       const file = readdirSync(keys)
@@ -405,9 +408,9 @@ test(
         assert.doesNotMatch(
           await until(
             () => mcpOf(slug),
-            (value) => !value.includes("acme-home"),
+            (value) => !value.includes("/mcp/executor"),
           ),
-          /acme-home/,
+          /\/mcp\/executor/,
           `${slug} is not handed Executor on a guess`,
         );
       assert.match(fixture.logs, /per-bot choice file is not a private file/);
@@ -417,9 +420,9 @@ test(
       assert.match(
         await until(
           () => mcpOf("alpha"),
-          (value) => value.includes("acme-home"),
+          (value) => value.includes("/mcp/executor"),
         ),
-        /acme-home/,
+        /\/mcp\/executor/,
       );
     } finally {
       await fixture.close();

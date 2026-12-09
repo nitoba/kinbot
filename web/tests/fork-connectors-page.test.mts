@@ -653,28 +653,28 @@ test("a server that differs for some bots says so beside its name, as the old pa
 
 // ---------- what the page tells about the token ----------
 
-test("the page says plainly that bots use the token, and to make it for one organization", async () => {
+test("the page says plainly that Kinbot holds the token for the bots, and to make it for one organization", async () => {
   await mount();
   assert.match(
     text($("[data-executor-setup]")),
-    /Make it for one organization, not Full account: your bots use it to reach your apps\./,
+    /Make it for one organization, not Full account: Kinbot uses it to reach your apps for your bots, and bots never see it\./,
   );
   await click($$("[role=tab]")[1]);
   assert.match(
     text($("[data-executor-setup]")),
-    /Your bots use this token to reach your apps\. Create one for a single organization, not Full account\./,
+    /Kinbot uses this token to reach your apps for your bots; bots never see it\. Create one for a single organization, not Full account\./,
   );
   assert.ok(!/out of reach of your bots/.test(text($("[data-executor-setup]"))), "the old, untrue sentence is gone");
 });
 
-test("Disconnect says to revoke the token in Executor, that running chats keep it, and that .env applies again", async () => {
+test("Disconnect says to revoke the token in Executor, that running chats lose their apps at once, and that .env applies again", async () => {
   gateway.settings = CONNECTED;
   await mount();
   await click(button("Manage"));
   await click(button("Disconnect"));
   const disconnectText = text($("[role=group][aria-label='Disconnect Executor']"));
   assert.match(disconnectText, /Revoke it in Executor too \(app\.executor\.sh\/account\/tokens\)/);
-  assert.match(disconnectText, /A chat that is running keeps using it until it restarts\./);
+  assert.match(disconnectText, /A chat that is running loses its apps at once, with no restart\./);
   assert.match(disconnectText, /If your \.env has EXECUTOR_\* settings, they apply again\./);
 });
 

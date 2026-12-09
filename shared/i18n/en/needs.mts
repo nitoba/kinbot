@@ -11,6 +11,7 @@ export const EN_NEEDS = {
   "needs.filter.missed": "Missed",
   "needs.group.today": "Today",
   "needs.group.earlier": "Earlier",
+  "needs.group.undated": "No time",
   "needs.key.next": "next",
   "needs.key.previous": "previous",
   "needs.key.approve": "approve",
@@ -40,6 +41,7 @@ export const EN_NEEDS = {
   "needs.answered": "Answered",
   "needs.declined": "Declined",
   "needs.approved": "Approved",
+  "needs.closed": "Resolved",
   "needs.waitedHours": "{count, plural, one {# hour} other {# hours}}",
   "needs.waitedDays": "{count, plural, one {# day} other {# days}}",
   "needs.staleDead":
@@ -119,6 +121,7 @@ export const EN_NEEDS = {
   "needs.empty.failed": "No failed waiting",
   "needs.empty.stuck": "No stuck waiting",
   "needs.empty.missed": "No missed waiting",
+  "needs.showAll": "See all",
   "needs.stillNeed": "{count, plural, one {# thing still needs you} other {# things still need you}}",
   "needs.stuck.title": "{bot} may be stuck",
   "needs.stuck.text": "Try again stops this turn and sends your last message once more.",

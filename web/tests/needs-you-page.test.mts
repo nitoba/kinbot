@@ -285,7 +285,7 @@ test("the filters are one segmented row with the counts, and choosing one filter
   assert.deepEqual(optionIds(), ["needs-backups"]);
 });
 
-test("a row says the kind on the bot's face, the bot in its colour and the command in mono", async () => {
+test("a row says the kind on the bot's face, the bot in its colour with no fourth line", async () => {
   await mountPage();
   const kinds = [...document.querySelectorAll('[role="option"]')].map((el) =>
     el.querySelector(".kin-kind-badge")?.getAttribute("data-kind"),
@@ -295,8 +295,7 @@ test("a row says the kind on the bot's face, the bot in its colour and the comma
   assert.ok(prod.querySelector(".text-bot-text")!.textContent === "Atlas", "the name carries the bot's colour");
   assert.ok(!prod.textContent!.includes("Approval Approval"), "the kind is not a coloured word beside the badge");
   assert.ok(prod.querySelector(".sr-only")!.textContent!.startsWith("Approval"), "a screen reader still hears it");
-  const mono = [...prod.querySelectorAll(".font-mono")].map((el) => el.textContent);
-  assert.deepEqual(mono, ["git revert a3f9c21 --no-edit && deploy --hot prod"]);
+  assert.ok(!prod.textContent!.includes("git revert"), "the command is in the card, whole, not cut in the row");
 });
 
 test("the detail has the context, the bot's last message, the amber approval card and the reply box", async () => {
@@ -562,14 +561,14 @@ test("the all-clear page lists what the bots do in their colour, with how long e
   assert.ok(/8 min/.test(item.textContent!), `the time it has been at it: ${item.textContent}`);
 });
 
-test("on a phone the detail has back, the hand, '1 of 3' and the arrows, and the context opens the chat", async () => {
+test("on a phone the detail has back, the bot's face, the chat with '1 of 3' and when it asked, and the way to the chat", async () => {
   await mountPage(true);
   await env.click(document.getElementById("needs-prod"));
   const pane = document.querySelector('section[aria-label="Selected request"]')!;
-  assert.ok(pane.querySelector(".kin-hand-tile"));
-  assert.match(pane.textContent!, /Needs you\s*1 of 3/);
+  assert.ok(pane.querySelector("header .kin-face"), "the bot that asks");
+  assert.match(pane.querySelector("header")!.textContent!, /^Production server1 of 3 · asked 1m ago$/);
   assert.ok(pane.querySelector("button[aria-label='Back to the list']"));
-  assert.ok(pane.querySelector("button[aria-label^='Open chat']"), "the context bar is the way to the chat");
+  assert.ok(pane.querySelector("button[aria-label^='Open chat']"), "the arrow is the way to the chat");
   assert.ok(!pane.querySelector(".kin-approval-key"), "no key hints on a phone");
   assert.ok(!pane.querySelector("textarea"), "the phone frame has no reply box");
 });
@@ -855,7 +854,7 @@ test("a missed run has Run now, Open and Dismiss; Run now is the same T3 call as
   assert.ok(env.buttonNamed("Dismiss", pane), "Dismiss");
   assert.ok(!env.buttonNamed(/^Try again/, pane), "it never started, so it is not 'again'");
   assert.ok(!pane.querySelector("textarea"), "there is no chat to reply in");
-  assert.ok(env.buttonNamed(/^Run now/, pane)!.className.includes("rich-primary"), "the card's one main button");
+  assert.ok(env.buttonNamed(/^Run now/, pane)!.className.includes("rich-go"), "the card's one main button, green");
   assert.equal(
     pane.querySelector("[data-need-card]")?.getAttribute("data-need-card"),
     "missed",
@@ -1023,4 +1022,76 @@ test("a missed run, a stuck run (#57) and a failed run (#96) wait together, each
   assert.equal(document.getElementById("needs-missed:task-brief"), null);
   assert.match(document.querySelector("header")!.textContent!, /3 things are waiting on you/);
   assert.ok(document.getElementById("needs-login") && document.getElementById("needs-backups"));
+});
+
+/** A thread whose one request waits on approval. */
+const ask = (id: string) => ({
+  ...prodData,
+  items: {
+    [`${id}-item`]: { ...prodData.items["prod-item"], id: `${id}-item`, threadId: id, requestId: `${id}-request` },
+  },
+  requests: { [`${id}-request`]: { ...prodData.requests["prod-request"], id: `${id}-request` } },
+});
+const accept = () => document.querySelector<HTMLElement>('[data-decision="accept"]')!;
+
+test("a press that lands as the next request takes the answered one's place answers nothing", async () => {
+  const list = [rows[0], needs("second", "Second", dev, "approval", 5)];
+  mod.useApp.setState({ threadData: { prod: ask("prod"), second: ask("second") } });
+  const page = (value: unknown[]) =>
+    h(mod.WorkRows.Provider, { value }, h(mod.NeedsYouPage, { narrow: false, onBack: () => {} }));
+  await mountPage(false, list);
+  const raw = () =>
+    env.mod.act(async () => {
+      accept().click();
+      await env.flush();
+    });
+  await raw();
+  assert.equal(dispatched.length, 0, "nor does the press that opened the page");
+  await env.click(accept());
+  assert.deepEqual(
+    dispatched.map((sent) => sent.threadId),
+    ["prod"],
+  );
+  await env.render(page([list[1]]));
+  await raw();
+  assert.equal(dispatched.length, 1, "the second press of a double click lands on the next card and is dropped");
+  await env.click(accept());
+  assert.deepEqual(
+    dispatched.map((sent) => sent.threadId),
+    ["prod", "second"],
+  );
+});
+
+test("the same chat asking again starts the wait again", async () => {
+  await mountPage(false, [rows[0]]);
+  await env.click(document.getElementById("needs-prod"));
+  const again = {
+    ...prodData,
+    items: { ...prodData.items, "prod-item": { ...prodData.items["prod-item"], requestId: "again" } },
+    requests: { again: { ...prodData.requests["prod-request"], id: "again" } },
+  };
+  mod.useApp.setState({ threadData: { prod: again } });
+  await env.render(
+    h(
+      mod.WorkRows.Provider,
+      { value: [{ ...rows[0], request: { kind: "inline", id: "again" } }] },
+      h(mod.NeedsYouPage, { narrow: false, onBack: () => {} }),
+    ),
+  );
+  await env.mod.act(async () => {
+    document.querySelector<HTMLElement>('[data-decision="accept"]')!.click();
+    await env.flush();
+  });
+  assert.equal(dispatched.length, 0);
+});
+
+test("on a phone the list opens on the request Home named, and on the list when it was answered meanwhile", async () => {
+  mod.useApp.setState({ needsFocus: "login" });
+  await mountPage(true);
+  assert.match(document.querySelector('section[aria-label="Selected request"] header')!.textContent!, /Login refactor/);
+  await env.unmount();
+  mod.useApp.setState({ needsFocus: "answered-elsewhere" });
+  await mountPage(true);
+  assert.ok(!document.querySelector('section[aria-label="Selected request"]'), "no other request opens in its place");
+  assert.equal(optionIds().length, 3);
 });

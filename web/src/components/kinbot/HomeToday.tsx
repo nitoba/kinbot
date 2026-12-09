@@ -2,28 +2,32 @@
 // A wide page draws the line across; a phone draws it down. Each routine is a real one (`todaysRoutines`): nothing here
 // is invented, and a day with none is a short invitation, not an empty line.
 import { clsx } from "clsx";
-import { CheckIcon, ClockIcon, XIcon, CalendarClockIcon } from "../../icons";
+import {
+  CalendarClockIcon,
+  CheckIcon,
+  ClockIcon,
+  HandIcon,
+  RotateCwIcon,
+  XIcon,
+  type IconComponent,
+} from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
-import type { HomeModel, HomeRoutine, RoutineStatus } from "../../lib/kinbot/home";
+import { type HomeModel, type HomeRoutine, isBehind, type RoutineStatus } from "../../lib/kinbot/home";
 import { NEW_ROUTINE, openRoutines } from "../../store";
 import { botName, Panel, SeeAll } from "./HomeParts";
 import { ZoneHint } from "./ZoneHint";
 
-const STATUS_ICON = { done: CheckIcon, failed: XIcon, next: ClockIcon, later: ClockIcon } as const;
-const STATUS_TEXT: Record<RoutineStatus, string> = {
-  get done() {
-    return t("home.today.done");
-  },
-  get failed() {
-    return t("home.today.failed");
-  },
-  get next() {
-    return t("home.today.later");
-  },
-  get later() {
-    return t("home.today.later");
-  },
+const STATUS_ICON: Record<RoutineStatus, IconComponent> = {
+  done: CheckIcon,
+  failed: XIcon,
+  cancelled: XIcon,
+  missed: XIcon,
+  running: RotateCwIcon,
+  waiting: HandIcon,
+  started: ClockIcon,
+  next: ClockIcon,
+  later: ClockIcon,
 };
 
 function Dot({ status }: { status: RoutineStatus }) {
@@ -40,7 +44,7 @@ function Line({ row }: { row: HomeRoutine }) {
     <>
       {botName(row.bot)} ·{" "}
       <span className="home-tl-status" data-status={row.status}>
-        {row.status === "next" && row.until ? t("home.today.in", { time: row.until }) : STATUS_TEXT[row.status]}
+        {row.status === "next" && row.until ? t("home.today.in", { time: row.until }) : t(`home.today.${row.status}`)}
       </span>
     </>
   );
@@ -58,7 +62,7 @@ function Now() {
 
 export function TodayPanel({ routines, narrow }: { routines: HomeModel["routines"]; narrow: boolean }) {
   const { rows } = routines;
-  const behind = rows.filter((row) => row.status === "done" || row.status === "failed").length;
+  const behind = rows.filter((row) => isBehind(row.status)).length;
   const hint = routines.zoneNote ? <ZoneHint note={t("home.today.zone", { zone: routines.zoneNote })} /> : null;
   return (
     <Panel
@@ -74,7 +78,7 @@ export function TodayPanel({ routines, narrow }: { routines: HomeModel["routines
     >
       {rows.length === 0 ? (
         <div className="home-today-empty">
-          <span aria-hidden="true" className="home-row-tile">
+          <span aria-hidden="true" className="home-row-tile" data-tone="success">
             <CalendarClockIcon size={18} />
           </span>
           <span className="min-w-0 flex-1">
@@ -101,16 +105,25 @@ function TimelineEntry({ row, before }: { row: HomeRoutine; before: React.ReactN
   return (
     <>
       {before}
-      <li style={botTokens(row.bot.color)} data-routine={row.status} className="home-tl-item">
-        <span className="home-tl-top">
-          <Dot status={row.status} />
-          <span className="home-tl-time tabular">{row.time}</span>
-          <span aria-hidden="true" className="home-tl-line" />
-        </span>
-        <span className="home-tl-title">{row.title}</span>
-        <span className="home-tl-sub">
-          <Line row={row} />
-        </span>
+      <li style={botTokens(row.bot.color)} data-routine={row.status}>
+        <button
+          type="button"
+          onClick={() => openRoutines(row.id)}
+          aria-label={t("home.today.open", { title: row.title, status: t(`home.today.status.${row.status}`) })}
+          className="home-tl-item"
+        >
+          <span className="home-tl-top">
+            <Dot status={row.status} />
+            <span className="home-tl-time tabular">{row.time}</span>
+            <span aria-hidden="true" className="home-tl-line" />
+          </span>
+          <span className="home-tl-title" title={row.title}>
+            {row.title}
+          </span>
+          <span className="home-tl-sub">
+            <Line row={row} />
+          </span>
+        </button>
       </li>
     </>
   );

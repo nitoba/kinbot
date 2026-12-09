@@ -2,7 +2,7 @@
 // with the reason and "Continue anyway"; and one per cap that has reached 80% of its limit and that the person hasn't seen
 // yet, with "Raise limit" and "Dismiss". Both are derived from the spend view, never stored, and both count toward Needs you.
 import { t } from "../../lib/i18n";
-import { PauseIcon, TriangleAlertIcon } from "../../icons";
+import { GaugeIcon, PauseIcon } from "../../icons";
 import { useState } from "react";
 import { useApp } from "../../store";
 import { capStanding } from "../../lib/kinbot/spend";
@@ -51,7 +51,7 @@ export function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string 
   const money = standing.text.split(" · ").at(-1);
   const state = cap.state;
   const paused = need.kind === "paused" && state.phase === "paused";
-  const Icon = paused ? PauseIcon : TriangleAlertIcon;
+  const Icon = paused ? PauseIcon : GaugeIcon;
   const title = paused
     ? `${name} · ${pauseReason(state.cause)}`
     : t("needs.percentOfLimit", { name, percent: standing.percent });
@@ -62,7 +62,7 @@ export function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string 
       variant="soft"
       onClick={() => setRaising((open) => !open)}
       aria-expanded={raising}
-      className={variant === "primary" ? "rich-primary px-4 font-semibold" : "rich-outline px-4"}
+      className={variant === "primary" ? "rich-go px-4 font-semibold" : "rich-outline px-4"}
     >
       {t("needs.raiseLimit")}
     </Pill>
@@ -105,7 +105,7 @@ export function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string 
             <Pill
               loading={action.pending}
               onClick={() => action.run(() => continueAnyway(need.key))}
-              className="rich-primary px-4 font-semibold"
+              className="rich-go px-4 font-semibold"
             >
               {action.pending ? t("needs.continuing") : t("needs.continueAnyway")}
             </Pill>

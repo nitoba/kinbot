@@ -3,6 +3,7 @@
 // that stops reporting is never mistaken for an account that vanished.
 import { useEffect, useState } from "react";
 import { fmt, getLocale, t } from "../../lib/i18n";
+import { clock } from "../../lib/kinbot/home";
 import { QUOTA_WARN_PERCENT, type QuotaRing, type QuotaRow } from "../../lib/kinbot/quota";
 import { Panel } from "./HomeParts";
 import { useQuotaRows } from "./QuotaRings";
@@ -15,9 +16,11 @@ export function renewalText(iso: string | null, now: number) {
   if (Number.isNaN(at)) return t("home.usage.noReset");
   if (at <= now) return t("home.usage.renewsSoon");
   const apart = Math.round((startOfDay(at) - startOfDay(now)) / 86_400_000);
-  const time = fmt.date(at, "time");
+  const time = clock(at, Intl.DateTimeFormat().resolvedOptions().timeZone);
   if (apart <= 0) return t("home.usage.renewsToday", { time });
   if (apart === 1) return t("home.usage.renewsTomorrow", { time });
+  // A week or more away a weekday alone would name the wrong one.
+  if (apart >= 7) return t("home.usage.renewsDate", { date: fmt.date(at, "monthDay"), time });
   return t("home.usage.renewsDay", { day: new Intl.DateTimeFormat(getLocale(), { weekday: "long" }).format(at), time });
 }
 
@@ -70,7 +73,11 @@ function Window({
   return (
     <li className="home-usage-row" data-provider={row.id} data-warn={warn || undefined}>
       <div className="flex items-baseline gap-2">
-        <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{name}</span>
+        {/* A long name is what gets cut, never which window the bar is of. */}
+        <span className="flex min-w-0 flex-1 items-baseline text-[15px] font-medium" title={name}>
+          <span className="truncate">{row.name}</span>
+          {many && <span className="shrink-0 whitespace-pre"> · {windowName(ring)}</span>}
+        </span>
         {first && row.externalUrl && (
           <a
             href={row.externalUrl}
@@ -98,7 +105,8 @@ function NoData({ row }: { row: QuotaRow }) {
         <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{row.name}</span>
         <span className="shrink-0 text-[14px] text-muted">{t("home.usage.noData")}</span>
       </div>
-      <UsageBar left={0} warn={false} label={`${row.name}: ${t("home.usage.noData")}`} />
+      {/* No number, so no meter: an empty one would say the account is used up. */}
+      <span aria-hidden="true" className="home-bar" />
       <p className="text-[12.5px] text-muted">
         {row.lastKnown
           ? t("home.usage.noDataSeen", { name: row.name, percent: row.lastKnown.percent })
@@ -126,7 +134,7 @@ export function AccountUsage() {
       ) : rows.length === 0 ? (
         <p className="text-[13px] text-muted">{t("home.usage.none")}</p>
       ) : (
-        <ul className="flex flex-col gap-4">
+        <ul className="home-usage flex flex-col gap-4">
           {rows.flatMap((row) =>
             row.noData
               ? [<NoData key={row.id} row={row} />]

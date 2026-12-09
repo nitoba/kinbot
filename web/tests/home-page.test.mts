@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { after, afterEach, beforeEach, test, mock } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
+import { buildOnce, domWindow, entryChunk, isModule, passTime } from "./support.mts";
 
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel {
@@ -73,6 +73,9 @@ const bundle = await buildOnce({
              export { useApp, forgetDeviceCopy } from ${JSON.stringify(`${src}store.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
              export { useHomeBox } from ${JSON.stringify(`${src}lib/kinbot/homeBox.ts`)};
+             export { renewalText } from ${JSON.stringify(`${src}components/kinbot/HomeUsage.tsx`)};
+             export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};
+             export { resetResolvedForTest } from ${JSON.stringify(`${src}lib/kinbot/resolvedToday.ts`)};
              export { botColor } from ${JSON.stringify(`${src}lib/character.ts`)};`
           : undefined,
       transform: (code, id) =>
@@ -96,6 +99,9 @@ const {
   t3,
   useHomeBox,
   botColor,
+  resetResolvedForTest,
+  renewalText,
+  setLocale,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -177,6 +183,7 @@ beforeEach(() => {
   history.replaceState(null, "", "/");
   creations = [];
   dispatched = [];
+  resetResolvedForTest();
   useHomeBox.setState({ text: "", files: [] });
   t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
   t3.call = async (tag: string) => {
@@ -257,6 +264,7 @@ const page = () => {
 const buttons = (scope: ParentNode) => [...scope.querySelectorAll("button")];
 const click = async (el: Element | null | undefined) => {
   assert.ok(el, "the control exists");
+  passTime(1_000); // someone who has read the page: a card drops the presses that land as it appears
   await act(async () => {
     (el as HTMLElement).click();
     await flush();
@@ -339,7 +347,7 @@ test("every block is drawn from the bots' state", async () => {
   const routines = [...page().querySelectorAll("[data-routine]")].map((row) => row.textContent);
   assert.equal(routines.length, 2);
   assert.match(routines[0]!, /Daily brief/);
-  assert.match(routines[1]!, /Afternoon inbox sweepAlpha|Afternoon inbox sweepAtlas · in (37|38) min/);
+  assert.match(routines[1]!, /Afternoon inbox sweepAtlas · in (37|38) min/);
   assert.match(page().querySelector('[data-bot="atlas"]')!.textContent, /AtlasWants your approval/);
   assert.match(page().querySelector('[data-bot="dev"]')!.textContent, /DevWaits on your answer/);
 });
@@ -851,7 +859,7 @@ test("an answered request stays a receipt for a moment on Home, and the next one
   await render();
   // The request is answered elsewhere: it leaves Needs you, and its thread says how it ended.
   const done = approvalData();
-  done.requests.r1.status = "resolved";
+  Object.assign(done.requests.r1, { status: "resolved", decision: "accept" });
   (done.items["prod-item"] as Record<string, unknown>).status = "completed";
   await update({
     threadData: { prod: done },
@@ -861,6 +869,215 @@ test("an answered request stays a receipt for a moment on Home, and the next one
   assert.ok(receipt, "the answered card is a receipt row");
   assert.match(receipt!.textContent!, /Approved/);
   assert.ok(!needsPanel().querySelector("[data-home-featured]"), "the next request is a row while the receipt shows");
+});
+
+const FEATURE_WAIT = 700;
+const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+const featuredId = () => needsPanel().querySelector("[data-home-featured]")?.getAttribute("data-home-featured") ?? null;
+const acceptButton = () => needsPanel().querySelector<HTMLElement>('[data-home-featured] [data-decision="accept"]');
+const rawClick = (el: Element) =>
+  act(async () => {
+    (el as HTMLElement).click();
+    await flush();
+  });
+/** A thread with a command waiting on approval, and its data. */
+const asking = (id: string, projectId: string, requestId: string, minutes = 0) => {
+  const data = approvalData();
+  return {
+    thread: thread(id, projectId, `Chat ${id}`, minutes, { pendingRuntimeRequest: { id: requestId, kind: "command" } }),
+    data: {
+      ...data,
+      items: { [`${id}-item`]: { ...data.items["prod-item"], id: `${id}-item`, threadId: id, requestId } },
+      requests: { [requestId]: { ...data.requests.r1, id: requestId } },
+    },
+  };
+};
+/** prod's request, answered: its thread says how, and the list no longer has it. */
+const answered = (decision?: string, status = "resolved", extra: Record<string, unknown> = {}) => {
+  const done = approvalData();
+  Object.assign(done.requests.r1, { status, ...(decision ? { decision } : {}) });
+  return {
+    threadData: { prod: done, ...(extra.threadData as object | undefined) },
+    threads: {
+      ...busy(),
+      prod: thread("prod", "p-atlas", "Production server", 1),
+      ...(extra.threads as object | undefined),
+    },
+  };
+};
+const enter = (type: "over" | "out", el: Element) =>
+  act(async () => {
+    el.dispatchEvent(
+      new window.PointerEvent(`pointer${type}`, { bubbles: true, pointerType: "mouse", relatedTarget: document.body }),
+    );
+    await flush();
+  });
+
+test("another bot's newer request becomes a row: the card under the pointer stays the one that was read", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  assert.equal(featuredId(), "prod");
+  const other = asking("fresh", "p-dev", "r9");
+  await update({
+    threads: { ...busy(), fresh: other.thread },
+    threadData: { prod: approvalData(), fresh: other.data },
+  });
+  assert.equal(featuredId(), "prod", "the pinned request keeps the card");
+  assert.ok(needsPanel().querySelector('[data-need-row="approval"]'), "the newer one is a row");
+  await click(acceptButton());
+  assert.deepEqual(
+    dispatched.map((sent) => sent.threadId),
+    ["prod"],
+  );
+});
+
+test("the same chat asking again is another request: it doesn't slide under the pointer, and its first moment answers nothing", async () => {
+  useApp.setState({ threads: { ...mains(), prod: busy().prod }, threadData: { prod: approvalData() } });
+  await render();
+  await enter("over", acceptButton()!);
+  const again = asking("prod", "p-atlas", "r2b");
+  await update({ threads: { ...mains(), prod: again.thread }, threadData: { prod: again.data } });
+  assert.equal(featuredId(), null, "the pointer is in the panel: the new request waits as a row");
+  await wait(FEATURE_WAIT);
+  assert.equal(featuredId(), null, "for as long as it is there");
+  await enter("out", needsPanel());
+  await wait(FEATURE_WAIT);
+  assert.equal(featuredId(), "prod", "once it left, the card rises");
+  await rawClick(acceptButton()!);
+  assert.equal(dispatched.length, 0, "a press in its first moment answers nothing");
+  await click(acceptButton());
+  assert.equal(dispatched.length, 1, "a press after that does");
+});
+
+test("after the receipt the next request rises, and a double click on Approve never answers it", async () => {
+  const other = asking("next", "p-dev", "r7", 30);
+  const two = { prod: busy().prod, next: other.thread };
+  useApp.setState({ threads: { ...mains(), ...two }, threadData: { prod: approvalData(), next: other.data } });
+  await render();
+  const approve = acceptButton()!;
+  await click(approve);
+  await rawClick(approve);
+  assert.equal(dispatched.length, 1, "the second press of a double click sends nothing");
+  const gone = answered("accept");
+  await update({
+    threads: { ...mains(), prod: gone.threads.prod, next: other.thread },
+    threadData: { prod: gone.threadData.prod, next: other.data },
+  });
+  assert.match(needsPanel().querySelector("[data-home-receipt]")!.textContent!, /Approved/);
+  assert.equal(featuredId(), null, "the receipt has the place; the next one is a row");
+  await wait(5_100);
+  await wait(500);
+  assert.ok(!needsPanel().querySelector("[data-home-receipt]"));
+  assert.equal(featuredId(), "next");
+  await rawClick(acceptButton()!);
+  assert.equal(dispatched.length, 1, "the press that lands as the card rises answers nothing");
+});
+
+test("another request's receipt leaves the card, and the focus in it, where they are", async () => {
+  const other = asking("side", "p-dev", "r8", 30);
+  useApp.setState({
+    threads: { ...mains(), prod: busy().prod, side: other.thread },
+    threadData: { prod: approvalData(), side: other.data },
+  });
+  await render();
+  acceptButton()!.focus();
+  const before = acceptButton();
+  Object.assign(other.data.requests.r8!, { status: "resolved", decision: "decline" });
+  await update({
+    threads: { ...mains(), prod: busy().prod, side: thread("side", "p-dev", "Chat side", 30) },
+    threadData: { prod: approvalData(), side: { ...other.data, requests: { ...other.data.requests } } },
+  });
+  assert.match(needsPanel().querySelector("[data-home-receipt]")!.textContent!, /Declined/);
+  assert.equal(featuredId(), "prod", "the card that waits stays");
+  assert.ok(document.activeElement === before && before === acceptButton(), "and so does the focus in it");
+  const order = needsPanel().querySelector("[data-home-featured]")!;
+  assert.ok(
+    order.compareDocumentPosition(needsPanel().querySelector("[data-home-receipt]")!) &
+      window.Node.DOCUMENT_POSITION_FOLLOWING,
+    "the receipt is under the card, so it moves no button",
+  );
+});
+
+test("only an accept is Approved: an expired or cancelled request, or one nobody says the end of, is not green", async () => {
+  for (const [status, decision, words] of [
+    ["expired", undefined, /Expired/],
+    ["cancelled", undefined, /Cancelled/],
+    ["resolved", undefined, /Resolved/],
+    ["resolved", "decline", /Declined/],
+  ] as const) {
+    useApp.setState({ threads: busy(), threadData: { prod: approvalData() } });
+    await render();
+    await update(answered(decision, status));
+    const receipt = needsPanel().querySelector("[data-home-receipt]")!;
+    assert.match(receipt.textContent!, words);
+    assert.doesNotMatch(receipt.textContent!, /Approved/);
+    assert.equal(receipt.querySelector(".rich-tile")?.getAttribute("data-tint"), "neutral");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    resetResolvedForTest();
+  }
+});
+
+test("a request whose thread still calls it pending has no receipt until the thread says how it ended", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  const { threads, threadData } = answered("accept");
+  await update({ threads });
+  assert.ok(!needsPanel().querySelector("[data-home-receipt]"), "nothing is claimed yet");
+  await update({ threadData });
+  assert.match(needsPanel().querySelector("[data-home-receipt]")!.textContent!, /Approved/);
+});
+
+test("the full card is the first request that can be answered, not a newer failure", async () => {
+  useApp.setState({
+    threads: {
+      ...mains(),
+      prod: busy().prod,
+      broke: thread("broke", "p-dev", "Broken", 0, {
+        status: "failed",
+        latestRunId: "x",
+        latestRunCompletedAt: ago(0),
+        activityRunStatus: "failed",
+      }),
+    },
+    threadData: { prod: approvalData() },
+  });
+  await render();
+  assert.ok(needsPanel().querySelector('[data-need-row="failed"]'), "the failure is listed");
+  assert.equal(featuredId(), "prod");
+});
+
+test("a routine of Today opens that routine", async () => {
+  useApp.setState({
+    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 600_000).toISOString() })],
+  });
+  await render();
+  await click(page().querySelector("[data-routine] button"));
+  assert.equal(useApp.getState().page, "routines");
+  assert.ok(host.querySelector('section[aria-label*="Inbox sweep"]') || /Inbox sweep/.test(host.textContent!));
+});
+
+test("on a phone a request's row of Home opens that request, not the list", async () => {
+  phone = true;
+  window.happyDOM.setViewport({ width: 390, height: 844 });
+  try {
+    useApp.setState({ page: "home" });
+    await render();
+    await click(needsPanel().querySelector('[data-need-row="question"] button'));
+    assert.equal(useApp.getState().page, "needs");
+    const pane = host.querySelector('section[aria-label="Selected request"]');
+    assert.ok(pane, "the request is on screen");
+    assert.match(pane!.textContent!, /Login refactor/);
+  } finally {
+    window.happyDOM.setViewport({ width: 1440, height: 900 });
+  }
+});
+
+test("a bot at work that also waits on you shows its work in Working now, with no badge of the wait", async () => {
+  await render();
+  const row = workingPanel().querySelector('[data-working="atlas"]')!;
+  assert.equal(row.querySelector("[data-avatar-state]")?.getAttribute("data-avatar-state"), "working");
+  assert.equal(badgeKind(row), null);
 });
 
 test("first time: no bot yet, and the way to make one", async () => {
@@ -934,4 +1151,24 @@ test("the time zone is a hint beside See all, not two lines inside the card", as
   await act(async () => hint!.focus());
   assert.ok(document.querySelector('[role="tooltip"]'), "focus opens it too");
   assert.ok(!todays().querySelector("p[data-zone]"), "no paragraph of its own");
+});
+
+const dayAt = (days: number, hour: number) => {
+  const when = new Date(now);
+  when.setDate(when.getDate() + days);
+  when.setHours(hour, 30, 0, 0);
+  return when;
+};
+
+test("when an account renews follows the glossary's clock, and names the date once a weekday would mislead", async () => {
+  await act(async () => setLocale("pt-BR"));
+  try {
+    assert.equal(renewalText(dayAt(0, 17).toISOString(), now), "Renova hoje às 17:30");
+    assert.equal(renewalText(dayAt(1, 7).toISOString(), now), "Renova amanhã às 7:30", "no leading zero");
+    const far = dayAt(9, 7);
+    const date = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" }).format(far);
+    assert.equal(renewalText(far.toISOString(), now), `Renova em ${date} às 7:30`);
+  } finally {
+    await act(async () => setLocale("en"));
+  }
 });

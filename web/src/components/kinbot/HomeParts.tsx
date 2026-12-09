@@ -2,8 +2,8 @@
 // and the first-time welcome. The panels (HomePanels.tsx), the timeline (HomeToday.tsx) and the usage bars
 // (HomeUsage.tsx) are drawn from `HomeModel` too; none reads the store but the faces of a bot (they read its main thread).
 import { clsx } from "clsx";
-import { ChevronRightIcon, PlusIcon, SparklesIcon } from "../../icons";
-import type { ReactNode } from "react";
+import { ChevronRightIcon, PlusIcon } from "../../icons";
+import type { ReactNode, Ref } from "react";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { HomeBot, HomeChat, HomeModel, LineTone, Mood } from "../../lib/kinbot/home";
@@ -71,8 +71,10 @@ export function Panel({
   aside,
   children,
   className,
+  ref,
   ...rest
 }: {
+  ref?: Ref<HTMLElement>;
   title: string;
   /** The small pill after the title: how many. */
   count?: ReactNode;
@@ -83,11 +85,11 @@ export function Panel({
   className?: string;
 } & Omit<React.HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <section {...rest} aria-label={title} className={clsx("home-panel", className)}>
+    <section {...rest} ref={ref} aria-label={title} className={clsx("home-panel", className)}>
       <div className="home-panel-head">
         <h2 className="home-panel-title">{title}</h2>
         {count !== undefined && (
-          <span key={String(count)} className="home-count kin-count" data-tone={tone} data-count="">
+          <span key={String(count)} className="home-count kin-count" data-tone={tone}>
             {count}
           </span>
         )}
@@ -180,7 +182,7 @@ export function BotCards({
       <ul
         className={clsx(
           "grid gap-3",
-          narrow ? "grid-cols-2" : "grid-cols-[repeat(auto-fill,minmax(150px,1fr))]",
+          narrow ? "grid-cols-3 max-sm:gap-2.5" : "grid-cols-[repeat(auto-fit,minmax(150px,1fr))]",
           bots.length === 1 && "!grid-cols-2",
         )}
       >
@@ -194,10 +196,14 @@ export function BotCards({
               onClick={() => onOpen(card.bot)}
               className="home-bot kin-lift"
             >
-              <Face bot={card.bot} mood={card.mood} size={narrow ? 56 : 64} live />
+              <Face bot={card.bot} mood={card.mood} size={narrow ? 52 : 60} live />
               <span className="block max-w-full truncate text-[15px]">{botName(card.bot)}</span>
-              <span key={card.line} data-tone={card.tone} className={clsx("kin-swap text-[12.5px]", TONE[card.tone])}>
-                {card.line}
+              <span
+                key={card.line}
+                data-tone={card.tone}
+                className={clsx("kin-swap block max-w-full truncate text-[12.5px]", TONE[card.tone])}
+              >
+                {narrow ? t(`home.bot.short.${card.mood}`) : card.line}
               </span>
             </button>
           </li>
@@ -218,19 +224,17 @@ export function BotCards({
   );
 }
 
-/** The crew beside the greeting: a few faces, the biggest for the first (the one that most needs you). */
+/** The crew beside the greeting: three faces at most, the one that most needs you large in the middle. */
 export function Crew({ crew, narrow = false }: { crew: HomeModel["crew"]; narrow?: boolean }) {
   if (!crew.length) return null;
+  const faces = [crew[1], crew[0], crew[2]].filter((member) => member !== undefined);
   return (
-    <span className="home-crew flex shrink-0 items-end -space-x-3" aria-hidden="true">
-      {crew.map(({ bot, mood }, index) => (
-        <Face
-          key={bot.slug}
-          bot={bot}
-          mood={mood}
-          size={narrow ? (index === 1 ? 52 : 36) : index === 1 ? 72 : 48}
-          live
-        />
+    <span className="home-crew" aria-hidden="true">
+      {faces.map(({ bot, mood }, index) => (
+        // Each face lies over the next one, so no badge (bottom right) is ever under a face.
+        <span key={bot.slug} data-lead={bot === crew[0]!.bot || undefined} style={{ zIndex: faces.length - index }}>
+          <Face bot={bot} mood={mood} size={bot === crew[0]!.bot ? (narrow ? 52 : 68) : narrow ? 34 : 44} live />
+        </span>
       ))}
     </span>
   );
@@ -248,7 +252,7 @@ export function FirstTime({ onCreate }: { onCreate: () => void }) {
       <h1 className="font-display text-[26px] leading-tight font-semibold">{t("home.first.title")}</h1>
       <p className="max-w-[460px] text-[14.5px] text-muted">{t("home.first.text")}</p>
       <button type="button" onClick={onCreate} className="home-primary mt-1">
-        <SparklesIcon size={16} aria-hidden="true" />
+        <PlusIcon size={16} aria-hidden="true" />
         {t("home.first.create")}
       </button>
       <p className="text-[12.5px] text-muted">{t("home.first.note")}</p>

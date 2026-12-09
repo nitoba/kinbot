@@ -56,7 +56,7 @@ export function HealthCard({ check }: { check: HealthCheck }) {
             // A guide's steps are on the page, under the row.
             onGuide={openHealth}
             variant="soft"
-            className="rich-primary px-4 font-semibold"
+            className="rich-go px-4 font-semibold"
           />
         )}
         <Pill variant="ghost" onClick={openHealth} className="rich-outline px-4">

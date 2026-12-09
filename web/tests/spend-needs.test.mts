@@ -191,3 +191,26 @@ test("a budget item is a row of the Needs you list: its card opens on the right,
   assert.equal(row.getAttribute("aria-selected"), "false", "a key moved off the card");
   assert.equal(other.getAttribute("aria-selected"), "true");
 });
+
+test("an empty filter counts every other thing that waits, a limit included, and Enter claims nothing on a limit", async () => {
+  view = baseView({
+    "bot:scout": capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } }, { spentUsd: 20.4 }),
+  });
+  useSpend.setState({ view });
+  await mount([]);
+  await click(document.getElementById("needs-extra:limit:bot:scout"));
+  assert.doesNotMatch(document.querySelector("footer")!.textContent!, /↵/, "a limit has no chat to open");
+  await click([...document.querySelectorAll('[role="tab"]')].find((tab) => tab.getAttribute("data-id") === "failed"));
+  assert.match(document.body.textContent!, /Nothing failed|No failures|1 thing still needs you/);
+  assert.match(document.body.textContent!, /1 thing still needs you/);
+});
+
+test("Home's row of a limit opens the Needs you page on it", async () => {
+  view = baseView({
+    "bot:scout": capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } }, { spentUsd: 20.4 }),
+  });
+  useSpend.setState({ view });
+  await mount([approval]);
+  await click(document.querySelector('[data-need-row="limit"] button'));
+  assert.equal(useApp.getState().needsFocus, "extra:limit:bot:scout");
+});

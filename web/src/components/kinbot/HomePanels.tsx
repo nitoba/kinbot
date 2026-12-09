@@ -1,33 +1,34 @@
-// The two panels at the top of Home (board "28 · Home"): Needs you, the newest request as its full card and the next ones
-// as rows, and Working now, what each bot is doing and what finished today. Both are drawn from `HomeModel`.
+// The two panels at the top of Home (board "28 · Home"): Needs you, one request as its full card and the others as rows,
+// and Working now, what each bot is doing and what finished today. Both are drawn from `HomeModel`.
 // Answering from here is allowed: the card is the same one the chat and the Needs you page draw, with the command in
 // full view above Approve. Nothing on Home takes ↵ for Approve: this page gives no key to the card (the message box has
-// the focus), so only a press on its own button answers.
+// the focus), so only a press on its own button answers, and the card under the pointer never changes (`useFeatured`,
+// `useClickGuard`).
 import { clsx } from "clsx";
-import { BotIcon, HeartPulseIcon, KeyRoundIcon, TriangleAlertIcon, XIcon, type IconComponent } from "../../icons";
+import { useRef } from "react";
+import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, XIcon, type IconComponent } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { HomeFinished, HomeModel, HomeNeedExtra, HomeWorking, NeedExtraKind } from "../../lib/kinbot/home";
-import { requestInfo, type NeedsItem } from "../../lib/kinbot/needsYou";
+import { requestInfo, requestKey, type NeedsItem } from "../../lib/kinbot/needsYou";
+import type { Resolved } from "../../lib/kinbot/resolvedToday";
 import { timeAgo } from "../../lib/projects";
 import { openNeeds, openWork, selectThread, useApp } from "../../store";
+import { Avatar } from "../Avatar";
 import { PendingThreadCards } from "../RunControls";
 import { Face, botName, Panel, SeeAll } from "./HomeParts";
 import { DEFAULT_TITLE, KindFace } from "./NeedsParts";
 import { DrawnCheck } from "./OptionRow";
 import { Receipt } from "./Receipt";
 import { Settle } from "./RichCard";
-import { StatusFace } from "./StatusFace";
+import { useClickGuard } from "./useClickGuard";
+import { useFeatured } from "./useFeatured";
 import { useNow } from "./useNeedsYou";
 import { useRecentReceipt, useTrackResolved } from "./useResolved";
 
-/** The request that gets the full card: one this machine can answer in place. A failure or a missed run is a row. */
-const answerable = (item: NeedsItem | undefined): item is NeedsItem =>
-  !!item && !!item.requestId && item.inApp && (item.kind === "approval" || item.kind === "question");
-
 const EXTRA: Record<NeedExtraKind, { icon: IconComponent; label: () => string }> = {
-  signin: { icon: KeyRoundIcon, label: () => t("home.needs.kind.signin") },
-  limit: { icon: TriangleAlertIcon, label: () => t("home.needs.kind.limit") },
+  signin: { icon: PlugIcon, label: () => t("home.needs.kind.signin") },
+  limit: { icon: GaugeIcon, label: () => t("home.needs.kind.limit") },
   health: { icon: HeartPulseIcon, label: () => t("home.needs.kind.health") },
   helper: { icon: BotIcon, label: () => t("home.needs.kind.helper") },
 };
@@ -64,7 +65,7 @@ function ExtraRow({ extra }: { extra: HomeNeedExtra }) {
   const { icon: Icon, label } = EXTRA[extra.kind];
   return (
     <li data-need-row={extra.kind} className="home-row">
-      <button type="button" onClick={() => openNeeds()} className="home-row-main">
+      <button type="button" onClick={() => openNeeds(extra.id)} className="home-row-main">
         <span aria-hidden="true" className="home-row-tile">
           <Icon size={18} />
         </span>
@@ -73,7 +74,7 @@ function ExtraRow({ extra }: { extra: HomeNeedExtra }) {
           {extra.bot && <span className="block truncate text-[12.5px] text-muted">{botName(extra.bot)}</span>}
         </span>
       </button>
-      <button type="button" onClick={() => openNeeds()} className="home-row-action">
+      <button type="button" onClick={() => openNeeds(extra.id)} className="home-row-action">
         {t("home.needs.view")}
       </button>
     </li>
@@ -81,10 +82,8 @@ function ExtraRow({ extra }: { extra: HomeNeedExtra }) {
 }
 
 /** The card, answered, as one row for a few seconds; the next request rises under it. */
-function AnsweredReceipt() {
-  const receipt = useRecentReceipt();
-  const bot = useApp((state) => (receipt ? state.bots[receipt.botSlug] : undefined));
-  if (!receipt) return null;
+function AnsweredReceipt({ receipt }: { receipt: Resolved }) {
+  const bot = useApp((state) => state.bots[receipt.botSlug]);
   return (
     <Receipt
       key={`${receipt.id}:${receipt.at}`}
@@ -99,23 +98,52 @@ function AnsweredReceipt() {
   );
 }
 
-/** The main bot asleep: a panel with nothing in it says so with a face, not a blank. */
-function Resting({ bot, size }: { bot: HomeModel["bots"][number]["bot"] | undefined; size: number }) {
+/** A panel with nothing in it says so with the main bot's face, not a blank: happy when all is clear, asleep at rest. */
+function Resting({
+  bot,
+  size,
+  mood,
+}: {
+  bot: HomeModel["bots"][number]["bot"] | undefined;
+  size: number;
+  mood: "happy" | "sleeping";
+}) {
   if (!bot) return null;
   return (
     <span aria-hidden="true" style={botTokens(bot.color)} className="home-resting">
-      <StatusFace bot={bot} status="sleeping" size={size} badge={false} />
+      <Avatar
+        shape={bot.shape}
+        color={bot.color}
+        material={bot.material}
+        picture={bot.avatarImage}
+        state={mood}
+        size={size}
+      />
     </span>
+  );
+}
+
+/** The pinned request's full card. A click counts only once the card, and the request in it, has been there a moment. */
+function Featured({ item }: { item: NeedsItem }) {
+  const loaded = useApp((state) => !!state.threadData[item.id]?.loaded);
+  const key = requestKey(item);
+  const guard = useClickGuard(`${key}:${loaded}`);
+  return (
+    <div data-home-featured={item.id} className="home-featured" style={botTokens(item.bot.color)} {...guard}>
+      <Settle stateKey={key}>
+        <PendingThreadCards key={key} bot={item.bot} threadId={item.id} requestId={item.requestId!} />
+      </Settle>
+    </div>
   );
 }
 
 export function NeedsPanel({ model }: { model: HomeModel }) {
   useTrackResolved(model.needs);
   const receipt = useRecentReceipt();
-  const [first, ...others] = model.needs;
-  // While the answered card is a receipt, the next request is a row: the card rises when the receipt has gone.
-  const featured = answerable(first) && !receipt ? first : null;
-  const rows = featured ? others : model.needs;
+  const panel = useRef<HTMLElement>(null);
+  const receiptKey = receipt && requestKey(receipt);
+  const { featured, pinned, watch } = useFeatured(model.needs, panel, (key) => key === receiptKey);
+  const rows = featured ? model.needs.filter((item) => item !== featured) : model.needs;
   const slots = featured ? 2 : 3;
   const shown = rows.slice(0, slots);
   const room = slots - shown.length;
@@ -124,6 +152,8 @@ export function NeedsPanel({ model }: { model: HomeModel }) {
   const empty = model.needsCount === 0;
   return (
     <Panel
+      ref={panel}
+      {...watch}
       title={t("needs.title")}
       count={model.needsCount || undefined}
       tone="warn"
@@ -131,26 +161,17 @@ export function NeedsPanel({ model }: { model: HomeModel }) {
       className="home-needs"
       data-home-needs={model.needsCount}
     >
-      <AnsweredReceipt />
-      {featured && (
-        <div
-          key={featured.id}
-          data-home-featured={featured.id}
-          className="home-featured"
-          style={botTokens(featured.bot.color)}
-        >
-          <Settle stateKey={featured.id}>
-            <PendingThreadCards bot={featured.bot} threadId={featured.id} requestId={featured.requestId!} />
-          </Settle>
-        </div>
-      )}
+      {receipt && receiptKey === pinned && <AnsweredReceipt receipt={receipt} />}
+      {featured && <Featured item={featured} />}
+      {/* Another request's receipt goes under the card: above, it would push the buttons about to be pressed. */}
+      {receipt && receiptKey !== pinned && <AnsweredReceipt receipt={receipt} />}
       {(shown.length > 0 || extras.length > 0) && (
         <ul className="home-rows">
           {shown.map((item) => (
-            <NeedRow key={item.id} item={item} />
+            <NeedRow key={requestKey(item)} item={item} />
           ))}
-          {extras.map((extra, index) => (
-            <ExtraRow key={`${extra.kind}:${index}`} extra={extra} />
+          {extras.map((extra) => (
+            <ExtraRow key={extra.id} extra={extra} />
           ))}
         </ul>
       )}
@@ -161,8 +182,8 @@ export function NeedsPanel({ model }: { model: HomeModel }) {
       )}
       {empty && !receipt && (
         <div role="status" className="home-empty">
-          <Resting bot={model.bots[0]?.bot} size={56} />
-          <p className="text-[15px] font-medium">{t("home.needs.clearTitle")}</p>
+          <Resting bot={model.bots[0]?.bot} size={56} mood="happy" />
+          <p className="font-display text-[16px] font-semibold">{t("home.needs.clearTitle")}</p>
           <p className="text-[13px] text-muted">{t("home.needs.clearText")}</p>
         </div>
       )}
@@ -181,7 +202,8 @@ function WorkingRow({ entry, now }: { entry: HomeWorking; now: number }) {
         aria-label={t("home.working.open", { bot: entry.bot.name, task })}
         className="home-work"
       >
-        <Face bot={entry.bot} mood="working" size={40} live />
+        {/* This run is at work, whatever else the bot waits on: its own thread, not the bot's, picks the pose. */}
+        <Face bot={entry.bot} mood="working" size={40} threadId={entry.threadId ?? undefined} badge={false} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate">{botName(entry.bot)}</span>
@@ -230,14 +252,14 @@ export function WorkingPanel({ model }: { model: HomeModel }) {
         </ul>
       ) : (
         <div role="status" className={clsx("home-empty", model.finished.length > 0 && "home-empty-tight")}>
-          <Resting bot={model.bots[0]?.bot} size={model.finished.length > 0 ? 40 : 56} />
-          <p className="text-[15px] font-medium">{t("home.working.clearTitle")}</p>
+          <Resting bot={model.bots[0]?.bot} size={model.finished.length > 0 ? 40 : 56} mood="sleeping" />
+          <p className="font-display text-[16px] font-semibold">{t("home.working.clearTitle")}</p>
           <p className="text-[13px] text-muted">{t("home.working.clearText")}</p>
         </div>
       )}
       {model.finished.length > 0 && (
         <section aria-label={t("home.finished.title")} className="home-finished">
-          <h3 className="px-0.5 pb-1 text-[13px] font-medium text-muted">{t("home.finished.title")}</h3>
+          <h3 className="pb-1 text-[13px] font-medium text-muted">{t("home.finished.title")}</h3>
           <ul className="flex flex-col">
             {model.finished.map((entry) => (
               <FinishedRow key={entry.id} entry={entry} />

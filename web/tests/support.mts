@@ -35,3 +35,11 @@ export function entryChunk(bundle: BuildOutput) {
   assert.ok(entry?.type === "chunk", "the bundle has an entry chunk");
   return entry;
 }
+
+let passed = 0;
+const realNow = performance.now.bind(performance);
+performance.now = () => realNow() + passed;
+/** Moves the page's monotonic clock (`performance.now`) forward, so a wait it measures is over. */
+export const passTime = (ms: number) => {
+  passed += ms;
+};

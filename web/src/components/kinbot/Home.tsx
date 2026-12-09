@@ -40,7 +40,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <div
           className={clsx(
-            narrow ? "flex flex-col gap-5 px-4 py-5" : "mx-auto flex w-full max-w-[960px] flex-col gap-5 p-10",
+            narrow ? "flex flex-col gap-7 px-4 py-5" : "mx-auto flex w-full max-w-[960px] flex-col gap-7 p-10",
             // "Meet your first bot" sits in the middle of the page, as in the frame.
             firstTime && "min-h-full justify-center",
           )}
@@ -75,7 +75,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
                   {t("home.offline")}
                 </Strip>
               )}
-              <div className="home-grid">
+              <div className="home-grid home-grid-even">
                 <NeedsPanel model={model} />
                 <WorkingPanel model={model} />
               </div>

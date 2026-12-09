@@ -80,6 +80,9 @@ export type NeedsItem = {
   runId?: string | null;
 };
 
+/** The request an item is about: a thread can ask again, so its id alone doesn't say which one. */
+export const requestKey = (item: Pick<NeedsItem, "id" | "requestId">) => `${item.id}:${item.requestId ?? ""}`;
+
 /** What a dismissal of a stuck item is filed under: its thread, apart from the thread's failures (`at` is when the stuck run started). */
 export const stuckKey = (threadId: string) => `stuck:${threadId}`;
 
@@ -239,18 +242,25 @@ export function filterNeeds(items: readonly NeedsItem[], filter: NeedsFilter) {
   return filter === "all" ? [...items] : items.filter((item) => item.kind === filter);
 }
 
-export type NeedsGroup<T extends { at: string } = NeedsItem> = { id: "today" | "earlier"; label: string; items: T[] };
+export type NeedsGroup<T extends { at: string } = NeedsItem> = {
+  id: "today" | "earlier" | "undated";
+  label: string;
+  items: T[];
+};
 
-/** Today first, then everything older. Empty groups are left out. */
+/** Today first, then everything older, then what has no time. Empty groups are left out. */
 export function groupNeeds<T extends { at: string }>(items: readonly T[], now: number): NeedsGroup<T>[] {
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
+  // What has no time (a size past its limit) is neither: it goes last, so it never takes the first place from a request.
+  const undated = items.filter((item) => Number.isNaN(Date.parse(item.at)));
   const today = items.filter((item) => Date.parse(item.at) >= startOfToday.getTime());
   const earlier = items.filter((item) => Date.parse(item.at) < startOfToday.getTime());
   return (
     [
       { id: "today", label: t("needs.group.today"), items: today },
       { id: "earlier", label: t("needs.group.earlier"), items: earlier },
+      { id: "undated", label: t("needs.group.undated"), items: undated },
     ] satisfies NeedsGroup<T>[]
   ).filter((group) => group.items.length > 0);
 }
@@ -337,13 +347,18 @@ export const APPROVAL_ARM_MS = 400;
 
 /**
  * The keys the footer claims for the selected item: only ones that do something now. `decline` is the card's own word
- * for no ("Decline"), so the footer and the button agree; null when no approval takes the keys.
+ * for no ("Decline"), so the footer and the button agree; null when no approval takes the keys. `opens`: the item has a
+ * chat or a routine ↵ opens (a sign-in or a limit has none).
  */
-export function keyHints(decline: string | null): { keys: string[]; label: string }[] {
+export function keyHints(decline: string | null, opens = true): { keys: string[]; label: string }[] {
   return [
     { keys: ["J"], label: t("needs.key.next") },
     { keys: ["K"], label: t("needs.key.previous") },
-    decline ? { keys: ["↵"], label: t("needs.key.approve") } : { keys: ["↵"], label: t("needs.key.open") },
+    ...(decline
+      ? [{ keys: ["↵"], label: t("needs.key.approve") }]
+      : opens
+        ? [{ keys: ["↵"], label: t("needs.key.open") }]
+        : []),
     decline ? { keys: ["Esc"], label: decline.toLowerCase() } : { keys: ["Esc"], label: t("needs.key.back") },
   ];
 }

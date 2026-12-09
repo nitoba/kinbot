@@ -1,14 +1,14 @@
 // What waits on you on the Needs you page that is no chat's: every app waiting on a sign-in (one item), a bot or routine
 // the budget paused or warned about, a size or memory past its limit, and a helper bot a bot asked for. Each is a row in
 // the list and its card on the right, like any request. They are derived, never stored; they count with the rest.
-import { BotIcon, HeartPulseIcon, KeyRoundIcon, TriangleAlertIcon, type IconComponent } from "../../icons";
+import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, type IconComponent } from "../../icons";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
 import { pauseReason } from "../../../../shared/spend-cap.mts";
 import { fmt, t } from "../../lib/i18n";
 import { useHealthNeeds } from "../../lib/kinbot/health";
 import { loadHelperRequests, useHelperRequests } from "../../lib/kinbot/helperBots";
-import type { NeedExtraKind } from "../../lib/kinbot/home";
+import { extraId, type NeedExtraKind } from "../../lib/kinbot/home";
 import { signInDetail } from "../../lib/kinbot/signInNeeds";
 import { capStanding } from "../../lib/kinbot/spend";
 import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
@@ -33,8 +33,8 @@ export type NeedsExtra = {
 };
 
 export const EXTRA_ICON: Record<NeedExtraKind, IconComponent> = {
-  signin: KeyRoundIcon,
-  limit: TriangleAlertIcon,
+  signin: PlugIcon,
+  limit: GaugeIcon,
   health: HeartPulseIcon,
   helper: BotIcon,
 };
@@ -58,7 +58,7 @@ export function useNeedsExtras(): NeedsExtra[] {
     const extras: NeedsExtra[] = [];
     if (signIns.length)
       extras.push({
-        id: "extra:signin",
+        id: extraId("signin"),
         kind: "signin",
         title: t("needs.signins.title", { count: signIns.length }),
         subtitle:
@@ -77,7 +77,7 @@ export function useNeedsExtras(): NeedsExtra[] {
       const { state } = need.cap;
       const paused = need.kind === "paused" && state.phase === "paused";
       extras.push({
-        id: `extra:limit:${need.key}`,
+        id: extraId("limit", need.key),
         kind: "limit",
         title: paused
           ? `${name} · ${pauseReason(state.cause)}`
@@ -89,7 +89,7 @@ export function useNeedsExtras(): NeedsExtra[] {
     }
     for (const check of health)
       extras.push({
-        id: `extra:health:${check.id}`,
+        id: extraId("health", check.id),
         kind: "health",
         title: check.title,
         subtitle: check.message,
@@ -98,7 +98,7 @@ export function useNeedsExtras(): NeedsExtra[] {
       });
     for (const request of helpers)
       extras.push({
-        id: `extra:helper:${request.id}`,
+        id: extraId("helper", request.id),
         kind: "helper",
         title: HELPER_BOTS_COPY.card.title(request.creator.name, request.creator.slug),
         subtitle: request.name,

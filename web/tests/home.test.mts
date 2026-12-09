@@ -11,13 +11,12 @@ import {
   greetingText,
   homeModel,
   mentionMatches,
-  nextRoutine,
-  nextText,
   parseAsk,
   summaryText,
   todaysRoutines,
   untilText,
   type HomeInput,
+  type WorkLike,
 } from "../src/lib/kinbot/home.ts";
 import type { NeedsItem } from "../src/lib/kinbot/needsYou.ts";
 import { setLocale } from "../src/lib/i18n.ts";
@@ -99,6 +98,18 @@ const task = (id: string, title: string, b: Bot, extra: Partial<ScheduledTask> =
   lastRunAt: null,
   lastRunStatus: null,
   ...extra,
+});
+
+/** The Work row of a routine's run, as T3 labels it. */
+const run = (taskId: string, b: Bot, when: string, extra: Partial<WorkLike> = {}): WorkLike => ({
+  id: `run-${taskId}-${when}`,
+  bot: b,
+  title: "its first message",
+  group: "done",
+  status: "Completed",
+  at: when,
+  ...extra,
+  facts: { kind: "routine", progress: null, startedAt: null, taskId, ...extra.facts },
 });
 
 function input(extra: Partial<HomeInput> & { threads?: ChatShell[]; bots?: Bot[] } = {}): HomeInput {
@@ -292,7 +303,8 @@ test("today's routines are one row each: the run still to come, else the one tha
     task("held", "Held back", atlas, { blockedByPolicy: "Turned off by an administrator", nextRunAt: at(17, 30) }),
     task("tomorrow", "Tomorrow only", dev, { nextRunAt: at(7, 0, 1) }),
   ];
-  const { title, rows } = todaysRoutines(tasks, [atlas, dev, financas], NOW, LOCAL);
+  const work = [run("brief", atlas, at(7, 34)), run("backups", dev, at(3, 20))];
+  const { title, rows } = todaysRoutines(tasks, [atlas, dev, financas], NOW, LOCAL, work);
   assert.equal(title, "Today");
   assert.deepEqual(
     rows.map((r) => [r.title, r.bot.slug, r.status, r.time, r.until]),
@@ -319,21 +331,10 @@ test("the next routine is far away: it says how long, and 'all ran' names a quie
     [atlas],
     NOW,
     LOCAL,
+    [run("done", atlas, at(7, 34))],
   );
   assert.equal(ran.title, "Today · all ran");
   assert.deepEqual(todaysRoutines([], [atlas], NOW, LOCAL).rows, []);
-});
-
-test("the next routine is the soonest one of a bot the app shows, never a webhook or a held one", () => {
-  const tasks = [
-    task("far", "Later", atlas, { nextRunAt: at(7, 30, 1) }),
-    task("soon", "Soon", dev, { nextRunAt: at(15, 40) }),
-    task("hook", "Hook", atlas, { schedule: { type: "webhook" }, nextRunAt: null }),
-    task("past", "Overdue", atlas, { nextRunAt: at(10, 0) }),
-    task("orphan", "Someone else's", { ...atlas, projectId: "p-elsewhere" } as Bot),
-  ];
-  assert.equal(nextRoutine(tasks, [atlas, dev], NOW)!.task.id, "soon");
-  assert.equal(nextRoutine([], [atlas], NOW), null);
 });
 
 test("no routine today: no row is invented", () => {
@@ -356,9 +357,6 @@ test("today ends at the server's next midnight, also on a day the clocks move", 
     todaysRoutines(tasks, [atlas], now, zone).rows.map((row) => [row.id, row.time]),
     [["late", "11:30 PM"]],
   );
-  assert.equal(nextText(after, now, zone), "tomorrow 12:30 AM");
-  assert.equal(nextText(late, now, zone), "11:30 PM");
-  assert.equal(nextText(instantIn("2026-03-10T09:00", zone), now, zone), "Tue 9:00 AM");
   assert.equal(clock(instantIn("2026-03-08T03:15", zone), zone), "3:15 AM", "the hour after the jump");
 });
 
@@ -456,8 +454,8 @@ test("the crew beside the greeting puts the bots that wait first", () => {
       ["dev", "waiting"],
       ["atlas", "working"],
       ["financas", "idle"],
-      ["saude", "idle"],
     ],
+    "three faces at most",
   );
 });
 
@@ -576,8 +574,9 @@ test("what finished today: routines that ran and tasks a bot completed, never a 
     model.finished.map((entry) => [entry.title, entry.time]),
     [
       ["Release notes", clockOf(10, 5)],
-      ["Daily brief", clockOf(7, 30)],
+      ["Daily brief", clockOf(7, 31)],
     ],
+    "the time each ended",
   );
 });
 
@@ -607,17 +606,17 @@ test("what needs you and is no chat's (a sign-in, a limit, a size, a helper bot)
     input({
       needs: [need(atlas, "approval")],
       budget: [
-        { bot: null, kind: "signin" },
-        { bot: financas, kind: "limit" },
+        { id: "extra:signin", bot: null, kind: "signin" },
+        { id: "extra:limit:bot:financas", bot: financas, kind: "limit" },
       ],
     }),
   );
   assert.equal(model.needsCount, 3);
   assert.deepEqual(
-    model.extras.map((extra) => [extra.kind, extra.bot?.slug ?? null]),
+    model.extras.map((extra) => [extra.id, extra.kind, extra.bot?.slug ?? null]),
     [
-      ["signin", null],
-      ["limit", "financas"],
+      ["extra:signin", "signin", null],
+      ["extra:limit:bot:financas", "limit", "financas"],
     ],
   );
   assert.equal(model.greeting.summary, "No bot is working and 3 things need you.");
@@ -642,4 +641,94 @@ test("in Portuguese the words, the plurals and the clock follow the glossary (7:
   } finally {
     setLocale("en");
   }
+});
+
+test("a routine's outcome is its run's, not T3's word that it was sent off", () => {
+  const sent = (id: string) =>
+    task(id, id, atlas, { lastRunAt: at(9, 0), lastRunStatus: "succeeded", nextRunAt: at(9, 0, 1) });
+  const status = (work: WorkLike[], dots?: HomeInput["routineDots"]) => {
+    const { rows, allRan } = todaysRoutines([sent("r")], [atlas], NOW, LOCAL, work, dots);
+    return [rows[0]?.status, allRan];
+  };
+  assert.deepEqual(status([run("r", atlas, at(9, 4))]), ["done", true]);
+  assert.deepEqual(status([run("r", atlas, at(9, 4), { status: "Failed" })]), ["failed", false]);
+  assert.deepEqual(status([run("r", atlas, at(9, 4), { status: "Cancelled" })]), ["cancelled", false]);
+  assert.deepEqual(status([run("r", atlas, at(9, 1), { group: "working", status: "Working" })]), ["running", false]);
+  assert.deepEqual(status([run("r", atlas, at(9, 1), { group: "needs", status: "Needs you" })]), ["waiting", false]);
+  assert.deepEqual(
+    status([run("r", atlas, at(9, 1), { group: "needs", status: "Needs you", waitsOnBot: true })]),
+    ["running", false],
+    "a helper's question its own bot answers is not the person's",
+  );
+  assert.deepEqual(
+    status([run("r", atlas, at(9, 0, -1))]),
+    ["started", false],
+    "yesterday's run says nothing of today's",
+  );
+  assert.deepEqual(status([]), ["started", false], "sent off, and nothing says how it ended");
+  // A routine that answers in the bot's chat has no row of its own: the gateway's record of its runs says.
+  const dot = (state: "ok" | "failed" | "missed", when = at(9, 0)) => ({ r: [{ id: "d", at: when, state }] });
+  assert.deepEqual(status([], dot("ok")), ["done", true]);
+  assert.deepEqual(status([], dot("failed")), ["failed", false]);
+  assert.deepEqual(status([], dot("missed")), ["missed", false]);
+  assert.deepEqual(status([], dot("ok", at(8, 0))), ["started", false], "an older run's record is not this run's");
+});
+
+test("a routine running now shows that, not its next time", () => {
+  const { rows } = todaysRoutines(
+    [task("hourly", "Hourly", atlas, { lastRunAt: at(15, 0), lastRunStatus: "succeeded", nextRunAt: at(16, 0) })],
+    [atlas],
+    NOW,
+    LOCAL,
+    [run("hourly", atlas, at(15, 0), { group: "working", status: "Working" })],
+  );
+  assert.deepEqual([rows[0]!.status, rows[0]!.time, rows[0]!.until], ["running", clockOf(15), null]);
+});
+
+test("finished today keeps every run: a repeating routine's, a one-shot's and a paused one's, each once", () => {
+  const model = homeModel(
+    input({
+      tasks: [
+        task("hourly", "Hourly sweep", atlas, { lastRunAt: at(14, 0), nextRunAt: at(16, 0) }),
+        task("once", "Book the flight", dev, { enabled: false, lastRunAt: at(10, 0), nextRunAt: null }),
+      ],
+      work: [
+        run("hourly", atlas, at(14, 3)),
+        run("hourly", atlas, at(13, 2)),
+        run("once", dev, at(10, 9)),
+        run("hourly", atlas, at(12, 2), { group: "working", status: "Working", id: "still" }),
+      ],
+      // The gateway's record of the same runs never lists them again.
+      routineDots: { hourly: [{ id: "d1", at: at(14, 0), state: "ok" }] },
+    }),
+  );
+  assert.deepEqual(
+    model.finished.map((entry) => [entry.title, entry.time]),
+    [
+      ["Hourly sweep", clockOf(14, 3)],
+      ["Hourly sweep", clockOf(13, 2)],
+      ["Book the flight", clockOf(10, 9)],
+    ],
+  );
+  assert.equal(new Set(model.finished.map((entry) => entry.id)).size, 3);
+});
+
+test("a routine that answers in the bot's chat finishes by the gateway's record, and a run only sent off doesn't", () => {
+  const chat = (id: string) =>
+    task(id, id, atlas, {
+      threadId: atlas.mainThreadId,
+      threadMode: "continue",
+      lastRunAt: at(9, 0),
+      lastRunStatus: "succeeded",
+    });
+  const model = homeModel(
+    input({
+      tasks: [chat("told"), chat("silent")],
+      routineDots: { told: [{ id: "d", at: at(9, 0), state: "quiet" }] },
+    }),
+  );
+  assert.deepEqual(
+    model.finished.map((entry) => entry.title),
+    ["told"],
+  );
 });

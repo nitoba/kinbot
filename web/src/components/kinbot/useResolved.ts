@@ -1,7 +1,7 @@
 // What leaves the Needs you list while a page that shows it is open is remembered, so "Resolved today" can say how it
 // ended (Needs you) and Home can show the answered card as a receipt for a few seconds before the next request rises.
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { requestInfo, type NeedsItem } from "../../lib/kinbot/needsYou";
+import { requestInfo, requestKey, type NeedsItem } from "../../lib/kinbot/needsYou";
 import {
   noteResolved,
   resolvedOutcome,
@@ -9,31 +9,53 @@ import {
   subscribeResolved,
   type Resolved,
 } from "../../lib/kinbot/resolvedToday";
-import { useApp } from "../../store";
+import { useApp, watchThread } from "../../store";
 import { DEFAULT_TITLE } from "./NeedsParts";
 
-/** Notes each item that leaves `items` with the outcome its thread says. Mount it on a page that shows the list. */
+/** How long a request that left the list may wait for its thread to say how it ended. */
+const OUTCOME_MS = 10_000;
+
+/**
+ * Notes each request that leaves `items` with the outcome its thread says. The list can hear of the answer before the
+ * thread does, so a request its thread still calls pending is followed for a moment. Mount it on a page that shows the list.
+ */
 export function useTrackResolved(items: readonly NeedsItem[]) {
   const seen = useRef(new Map<string, NeedsItem>());
+  const [following] = useState(() => new Map<string, { release: () => void }>());
   useEffect(() => {
-    const at = new Date().getTime();
-    const left = [...seen.current.values()].filter(
-      (item) => item.requestId && !items.some((entry) => entry.id === item.id),
-    );
-    for (const item of left) {
+    const note = (item: NeedsItem) => {
       const thread = useApp.getState().threadData[item.id];
       const outcome = resolvedOutcome(thread, item.requestId!);
-      if (!outcome) continue;
+      if (!outcome) return false;
       noteResolved({
         id: item.id,
+        requestId: item.requestId!,
         botSlug: item.bot.slug,
         title: requestInfo(thread?.items, item.requestId)?.title ?? DEFAULT_TITLE[item.kind],
-        at,
+        at: Date.now(),
         ...outcome,
       });
+      return true;
+    };
+    const now = new Map(items.flatMap((item) => (item.requestId ? [[requestKey(item), item] as const] : [])));
+    // It is back in the list: it never left.
+    for (const key of now.keys()) following.get(key)?.release();
+    for (const [key, item] of seen.current) {
+      if (now.has(key) || following.has(key) || note(item)) continue;
+      const unwatch = watchThread(item.id);
+      const unsubscribe = useApp.subscribe(() => note(item) && release());
+      const timer = window.setTimeout(() => release(), OUTCOME_MS);
+      const release = () => {
+        unsubscribe();
+        window.clearTimeout(timer);
+        unwatch();
+        following.delete(key);
+      };
+      following.set(key, { release });
     }
-    seen.current = new Map(items.map((item) => [item.id, item]));
-  }, [items]);
+    seen.current = now;
+  }, [items, following]);
+  useEffect(() => () => [...following.values()].forEach(({ release }) => release()), [following]);
 }
 
 /** What was answered from this page a moment ago: the entry for `ms`, then null. */

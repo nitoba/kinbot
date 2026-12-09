@@ -410,6 +410,12 @@
     align-items: center;
     gap: 8px;
   }
+  /* A seal alone is for the phone: elsewhere its empty row would push the buttons down. */
+  @media (min-width: 640px) {
+    .rich-foot-hint:not(:has(.rich-hint)) {
+      display: none;
+    }
+  }
   .rich-hint {
     display: inline-flex;
     min-width: 0;
@@ -448,6 +454,15 @@
   font-weight: 600;
 }
 .rich-primary:hover:not(:disabled, [aria-busy="true"]) {
+  filter: brightness(1.08);
+}
+/* The way out of a problem (Try again, Run now, Continue anyway) is green whatever colour its card wears. */
+.rich-go {
+  background: var(--success-text);
+  color: var(--bg-chat);
+  font-weight: 600;
+}
+.rich-go:hover:not(:disabled, [aria-busy="true"]) {
   filter: brightness(1.08);
 }
 .rich-outline {
@@ -633,7 +648,8 @@
       order: 3;
     }
     .rich-actions[data-primary-first] > [data-primary],
-    .rich-actions[data-primary-first] > .rich-primary {
+    .rich-actions[data-primary-first] > .rich-primary,
+    .rich-actions > .rich-go {
       flex-basis: 100%;
       order: -1;
     }

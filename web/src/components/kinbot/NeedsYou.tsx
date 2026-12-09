@@ -5,7 +5,7 @@
 import { t } from "../../lib/i18n";
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRightIcon, CalendarXIcon } from "../../icons";
+import { ArrowUpRightIcon, CalendarXIcon, CircleCheckIcon } from "../../icons";
 import { openRoutines, refreshRoutineAlerts, selectThread, useApp } from "../../store";
 import {
   APPROVAL_ARM_MS,
@@ -17,6 +17,7 @@ import {
   needsKey,
   needsOrder,
   requestInfo,
+  requestKey,
   stepSelection,
   stuckKey,
   waitingOnBots,
@@ -33,6 +34,7 @@ import { useWorkRows } from "../useWorkOverview";
 import { lastBotMessage } from "../../lib/kinbot/needsDetail";
 import { durationText, factsOf } from "../../lib/kinbot/workBoard";
 import { type Resolved, resolvedSnapshot, resolvedToday, subscribeResolved } from "../../lib/kinbot/resolvedToday";
+import { useClickGuard } from "./useClickGuard";
 import { useTrackResolved } from "./useResolved";
 import { roomThreadsOf } from "../../lib/kinbot/chatSearch";
 import { ApprovalKeys, ApprovalSlot, type ApprovalHandle } from "./approvalKeys";
@@ -82,7 +84,8 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const [selectedId, setSelectedId] = useState<string | null>(() => useApp.getState().needsFocus);
   useEffect(() => useApp.setState({ needsFocus: null }), []);
   // Narrow screens show the list or one item, never both.
-  const [showItem, setShowItem] = useState(false);
+  // A row of Home opens its own request, so on a phone it opens the item, not the list.
+  const [showItem, setShowItem] = useState(() => selectedId !== null);
   const now = useNow();
   const list = useRef<HTMLDivElement>(null);
   // The approval card on screen hands over its two answers while it waits (↵ and Esc); the reply box is R's.
@@ -117,12 +120,12 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         ? extras.map((extra): Entry => ({
             type: "extra",
             id: extra.id,
-            at: extra.at ?? new Date(now).toISOString(),
+            at: extra.at ?? "", // no time of its own: last in the list
             extra,
           }))
         : []),
     ],
-    [items, filter, extras, now],
+    [items, filter, extras],
   );
   const groups = useMemo(
     () =>
@@ -138,12 +141,15 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   // When the selected item leaves (answered, or answered elsewhere) the next one takes its place.
   const previous = useRef(order);
+  const opened = useRef(false);
   useEffect(() => {
     const next = keepSelection(order, previous.current, selectedId);
     previous.current = order;
     if (next !== selectedId) setSelectedId(next);
-    if (!next) setShowItem(false);
-  }, [order, selectedId]);
+    // What Home named was answered before the page opened: the phone shows the list, not some other request.
+    if (!next || (narrow && !opened.current && next !== selectedId)) setShowItem(false);
+    opened.current = true;
+  }, [order, selectedId, narrow]);
 
   useEffect(() => {
     if (selectedId) document.getElementById(domId(selectedId))?.scrollIntoView?.({ block: "nearest" });
@@ -197,8 +203,8 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     <section
       aria-label={t("needs.title")}
       className={clsx(
-        "flex min-h-0 flex-col bg-sidebar",
-        narrow ? "min-w-0 flex-1" : "w-[360px] shrink-0 border-r border-line",
+        "needs-page flex min-h-0 flex-col bg-sidebar",
+        narrow ? "min-w-0 flex-1" : "w-[360px] min-w-0 shrink-0 overflow-hidden border-r border-line",
       )}
     >
       <PageHeader narrow={narrow} onBack={onBack} total={counts.all + budget} />
@@ -221,7 +227,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         {!order.length && (
           <FilterEmpty
             filter={filter}
-            counts={counts}
+            total={counts.all + budget}
             onShowAll={() => setFilter("all")}
             // The board's all-clear list says what was resolved instead of "Nothing needs you".
             quiet={resolved.length > 0}
@@ -247,7 +253,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                       item={entry.item}
                       now={now}
                       selected={entry.id === selectedId && (!narrow || showItem)}
-                      info={requestInfo(data[entry.id]?.items, entry.item.requestId)}
+                      title={requestInfo(data[entry.id]?.items, entry.item.requestId)?.title}
                       onPick={() => pick(entry.id)}
                     />
                   ) : (
@@ -266,12 +272,12 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         </div>
         {filter === "all" && <WaitingOnBots />}
       </div>
-      {!narrow && order.length > 0 && <KeyHints decline={decline?.label ?? null} />}
+      {!narrow && order.length > 0 && <KeyHints decline={decline?.label ?? null} opens={selected !== null} />}
     </section>
   );
 
   const detailPane = (
-    <section aria-label={t("needs.selected")} className="flex min-w-0 flex-1 flex-col bg-app">
+    <section aria-label={t("needs.selected")} className="needs-page flex min-w-0 flex-1 flex-col bg-app">
       {selectedEntry?.type === "extra" ? (
         <ExtraDetail
           extra={selectedEntry.extra}
@@ -347,11 +353,12 @@ function ExtraDetail({
   onBack: () => void;
   onStep: (key: "next" | "previous") => void;
 }) {
+  const guard = useClickGuard(extra.id);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <DetailBar narrow={narrow} position={position} total={total} onBack={onBack} onStep={onStep} onOpen={null} />
-      <div key={extra.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        <div data-extra-detail={extra.kind} className="mx-auto flex max-w-[720px] flex-col gap-4">
+      <div {...guard} key={extra.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <div data-extra-detail={extra.kind} className="needs-detail mx-auto flex max-w-[720px] flex-col gap-4">
           {extra.card}
         </div>
       </div>
@@ -361,27 +368,28 @@ function ExtraDetail({
 
 function FilterEmpty({
   filter,
-  counts,
+  total,
   onShowAll,
   quiet,
 }: {
   filter: NeedsFilter;
-  counts: ReturnType<typeof needsCounts>;
+  /** Everything that waits, the rows that are no chat's included. */
+  total: number;
   onShowAll: () => void;
   quiet: boolean;
 }) {
   if (filter === "all") return quiet ? null : <p className="px-3 pt-6 text-[13px] text-muted">{t("needs.nothing")}</p>;
   return (
-    <div className="px-3 pt-6 text-[13px]">
-      <p className="font-medium">{t(`needs.empty.${filter}`)}</p>
-      {counts.all > 0 && (
-        <button
-          type="button"
-          onClick={onShowAll}
-          className="mt-1 min-h-8 text-muted underline underline-offset-2 hover:text-fg"
-        >
-          {t("needs.stillNeed", { count: counts.all })}
-        </button>
+    <div className="kin-swap flex flex-col items-center gap-1 px-4 pt-16 text-center text-[13px] text-muted">
+      <CircleCheckIcon size={26} aria-hidden="true" className="mb-2" />
+      <p className="font-display text-[16px] font-semibold text-fg">{t(`needs.empty.${filter}`)}</p>
+      {total > 0 && (
+        <>
+          <p>{t("needs.stillNeed", { count: total })}</p>
+          <button type="button" onClick={onShowAll} className={richButton("outline", "mt-3")}>
+            {t("needs.showAll")}
+          </button>
+        </>
       )}
     </div>
   );
@@ -413,6 +421,8 @@ function ItemDetail({
   const message = lastBotMessage(data?.items, { room, moreHistory: !!data?.hasMoreHistory });
   // A question is answered in its card; a thread on another machine can't take a message from here.
   const replyable = item.inApp && item.kind !== "question" && item.kind !== "stuck" && item.kind !== "missed";
+  // The press that answered the last request, or opened this one, must not answer a card the person hasn't read.
+  const guard = useClickGuard(`${requestKey(item)}:${!!data?.loaded}`);
   // On a phone an approval's decisions sit in a bar at the bottom (frame PVCls), under the thumb.
   const [bar, setBar] = useState<HTMLElement | null>(null);
   return (
@@ -424,16 +434,19 @@ function ItemDetail({
         onBack={onBack}
         onStep={onStep}
         onOpen={() => openThread(item)}
+        item={item}
+        now={now}
         openLabel={item.kind === "missed" ? t("needs.openRoutine") : t("needs.openChat")}
       />
-      <div key={item.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        <div className="mx-auto flex max-w-[720px] flex-col gap-4 [&_.kin-approval]:max-w-none">
-          <ContextBar
-            item={item}
-            now={now}
-            earlierHidden={!!message?.earlierHidden}
-            onOpen={narrow ? () => openThread(item) : undefined}
-          />
+      {/* React's tree, not the page's: the phone's decision bar below is drawn by the card, so the guard holds it too. */}
+      <div
+        {...guard}
+        key={requestKey(item)}
+        className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5"
+      >
+        <div className="needs-detail mx-auto flex max-w-[720px] flex-col gap-4 [&_.kin-approval]:max-w-none">
+          {/* On a phone the bar at the top says all this. */}
+          {!narrow && <ContextBar item={item} now={now} earlierHidden={!!message?.earlierHidden} />}
           {message && <LastMessage item={item} text={message.text} narrow={narrow} />}
           <ApprovalSlot.Provider value={narrow ? bar : null}>
             <ItemBody item={item} />
@@ -447,7 +460,9 @@ function ItemDetail({
           className="shrink-0 border-t border-line px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] empty:hidden"
         />
       )}
-      {replyable && !narrow && <ReplyBox key={`reply:${item.id}`} item={item} inputRef={replyRef} decline={decline} />}
+      {replyable && !narrow && (
+        <ReplyBox key={`reply:${requestKey(item)}`} item={item} inputRef={replyRef} decline={decline} />
+      )}
     </div>
   );
 }
@@ -483,7 +498,7 @@ function ProblemCard({
 }
 
 const OpenButton = ({ item, primary }: { item: NeedsItem; primary?: boolean }) => (
-  <button type="button" onClick={() => openThread(item)} className={richButton(primary ? "primary" : "outline")}>
+  <button type="button" onClick={() => openThread(item)} className={richButton(primary ? "go" : "outline")}>
     {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
   </button>
 );
@@ -505,7 +520,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
         subtitle={`${item.detail ? `${item.detail}. ` : ""}${t("needs.stuck.text")}`}
       >
         {item.inApp && (
-          <TryAgainButton bot={item.bot} threadId={item.id} runId={item.runId ?? undefined} stop rich="primary" />
+          <TryAgainButton bot={item.bot} threadId={item.id} runId={item.runId ?? undefined} stop rich="go" />
         )}
         {item.inApp && <StopRunButton threadId={item.id} runId={item.runId ?? undefined} rich="outline" />}
         <OpenButton item={item} />
@@ -530,7 +545,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
         }
         subtitle={t("needs.missed.text")}
       >
-        {item.taskId && <RetryRoutine missed taskId={item.taskId} botName={item.bot.name} rich="primary" />}
+        {item.taskId && <RetryRoutine missed taskId={item.taskId} botName={item.bot.name} rich="go" />}
         <OpenButton item={item} primary={!item.taskId} />
         <DismissFailure id={item.id} at={item.at} rich="soft" />
       </ProblemCard>
@@ -546,7 +561,7 @@ function ItemBody({ item }: { item: NeedsItem }) {
         subtitle={item.taskId ? t("needs.failed.routine") : t("needs.failed.chat", { bot: item.bot.name })}
       >
         {/* A failure waits until the person has seen it: Dismiss is how the list empties (it stays in the chat). */}
-        {item.taskId && <RetryRoutine taskId={item.taskId} botName={item.bot.name} rich="primary" />}
+        {item.taskId && <RetryRoutine taskId={item.taskId} botName={item.bot.name} rich="go" />}
         <OpenButton item={item} primary={!item.taskId} />
         <DismissFailure id={item.id} at={item.at} rich="soft" />
       </ProblemCard>

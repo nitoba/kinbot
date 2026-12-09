@@ -318,6 +318,8 @@ type ShellEvent = {
   thread?: ThreadRef | null;
   threadId?: string;
 };
+/** A shell read on one machine's T3 (this one's when no environment is named). */
+type Snapshot = (environmentId?: string) => Promise<ThreadRef[]>;
 type RoomRef = {
   id: string;
   members: Array<{ slug: string; threadId: string | null; runtimeMode?: string | null }>;
@@ -420,22 +422,25 @@ export function createAccessReconciler({
   pending = new Set<string>(),
   onPendingChange = () => {},
   log = () => {},
-  isRemote,
+  environmentOf,
   rules = async () => [],
 }: {
   store: AccessLevelStore;
   bots: () => Promise<BotRef[]>;
   settings: () => Promise<{ autoReview?: boolean }>;
-  /** T3's live threads (the shell snapshot). Only used to find which threads a bot owns. */
-  threads: () => Promise<ThreadRef[]>;
-  /** One thread, archived or not (null: T3 doesn't have it). */
-  thread: (threadId: string, options: { timeoutMs: number }) => Promise<ThreadRef | null>;
+  /** T3's live threads (the shell snapshot) on one machine's T3: this one's with no id. Only used to find which threads a bot owns. */
+  threads: (environmentId?: string) => Promise<ThreadRef[]>;
+  /** One thread, archived or not (null: T3 doesn't have it), on the machine `environmentId` names (this one's when it is left out). */
+  thread: (threadId: string, options: { timeoutMs: number; environmentId?: string }) => Promise<ThreadRef | null>;
   rooms: {
     list: () => Promise<RoomRef[]>;
     setMember: (roomId: string, slug: string, patch: { runtimeMode: string }) => Promise<unknown>;
   };
-  /** `timeoutMs` is the transport's deadline: past it the call fails and the client forgets it (no pending entry is left). */
-  dispatch: (command: object, options: { timeoutMs: number }) => Promise<unknown>;
+  /**
+   * `timeoutMs` is the transport's deadline: past it the call fails and the client forgets it (no pending entry is left).
+   * `environmentId` is set for a bot on another machine: the command goes to that machine's T3 through the environment pool.
+   */
+  dispatch: (command: object, options: { timeoutMs: number; environmentId?: string }) => Promise<unknown>;
   /** fork (#71): the model a new chat of the bot starts on (its default), given what the caller asked for. Null leaves it to T3's project default. */
   chatModel?: (projectId: string, requested: unknown) => Promise<unknown>;
   newId?: () => string;
@@ -449,10 +454,11 @@ export function createAccessReconciler({
   onPendingChange?: (slug: string, pending: boolean) => void;
   log?: (line: string) => void;
   /**
-   * The bot's threads live on another machine's T3, which this reconciler can't reach: a send to it goes out at the
-   * bot's mode without a write here (that thread isn't in this T3, so the write would fail and mark the bot pending).
+   * The machine a bot's threads live on: the environment id of another machine's T3, or undefined for this one. Every
+   * read and write for the bot's threads goes there, so a level travels with the bot. A machine that doesn't answer leaves the
+   * bot `pending`, and the gateway retries it with backoff, as it does for this machine's T3.
    */
-  isRemote?: (slug: string) => Promise<boolean>;
+  environmentOf?: (slug: string) => Promise<string | undefined>;
   /**
    * The bot's approval rules (issue #62). A bot with a "Never" rule runs at T3's `approval-required` mode whatever its
    * level, because T3 asks nothing in Full access and the gateway can only decline what T3 asks about; the gateway then
@@ -494,16 +500,19 @@ export function createAccessReconciler({
     isT3Timeout(error)
       ? Object.assign(httpError(`T3 did not answer ${what} in ${callTimeoutMs} ms`, 504), { name: "TimeoutError" })
       : error;
-  const send = (command: { type: string; [key: string]: unknown }) =>
-    dispatch(command, { timeoutMs: callTimeoutMs }).catch((error) => {
+  const send = (command: { type: string; [key: string]: unknown }, environmentId?: string) =>
+    dispatch(command, { timeoutMs: callTimeoutMs, ...(environmentId ? { environmentId } : {}) }).catch((error) => {
       throw timedOut(error, command.type);
     });
   /** The thread under that id, or null when T3 has none (it answers an unknown id with a typed not-found error). */
-  const lookupThread = (threadId: string) =>
-    thread(threadId, { timeoutMs: callTimeoutMs }).catch((error) => {
+  const lookupThread = (threadId: string, environmentId?: string) =>
+    thread(threadId, { timeoutMs: callTimeoutMs, ...(environmentId ? { environmentId } : {}) }).catch((error) => {
       if (threadNotFound(error)) return null;
       throw timedOut(error, "the thread");
     });
+  /** Where the bot's threads live: another machine's environment id, or undefined for this one. */
+  const envOf = async (slug: string): Promise<string | undefined> =>
+    (await environmentOf?.(slug).catch(() => undefined)) || undefined;
   /** The mode the saved level (else the global default) gives this bot, read now. */
   const modeFor = async (slug: string) =>
     modeUnderRules(effectiveRuntimeMode(await store.get(slug), globalRuntimeMode(await settings())), await rules(slug));
@@ -516,7 +525,7 @@ export function createAccessReconciler({
   /** The bot's main thread, or one of its tagged chats. Archived or not. */
   async function ownedChat(slug: string, threadId: string) {
     const bot = await find(slug);
-    const chat = await lookupThread(threadId);
+    const chat = await lookupThread(threadId, await envOf(slug));
     if (!chat || !(chat.id === bot.mainThreadId || isTaggedBotChat(bot, chat))) {
       throw httpError("That isn't one of this bot's chats.", 404);
     }
@@ -540,7 +549,7 @@ export function createAccessReconciler({
    * can serve a pass over many bots); it can be stale, so what a thread runs is never taken from it: every owned
    * live thread is written, in this bot's queue turn. The write is idempotent.
    */
-  async function reconcile(slug: string, snapshot: () => Promise<ThreadRef[]> = threads) {
+  async function reconcile(slug: string, snapshot: Snapshot = threads) {
     try {
       await apply(slug, snapshot);
       clearPending(slug);
@@ -549,9 +558,10 @@ export function createAccessReconciler({
       throw error;
     }
   }
-  async function apply(slug: string, snapshot: () => Promise<ThreadRef[]>) {
+  async function apply(slug: string, snapshot: Snapshot) {
     const bot = (await bots()).find((candidate) => candidate.slug === slug);
     if (!bot) return;
+    const environmentId = await envOf(slug);
     const memberRooms = (await rooms.list()).filter((room) => room.members.some((member) => member.slug === slug));
     const roomThreads = new Set(
       memberRooms.flatMap((room) =>
@@ -559,7 +569,7 @@ export function createAccessReconciler({
       ),
     );
     const underRules = hasNever(await rules(slug));
-    const everything = await withDeadline(snapshot(), callTimeoutMs, "the thread list");
+    const everything = await withDeadline(snapshot(environmentId), callTimeoutMs, "the thread list");
     const byId = new Map(everything.map((candidate) => [candidate.id, candidate]));
     const live = everything.filter(
       (candidate) =>
@@ -568,7 +578,9 @@ export function createAccessReconciler({
     // Read after the awaits above: a newer change that was saved meanwhile is the level to apply.
     const runtimeMode = await modeFor(slug);
     const results = await Promise.allSettled(
-      live.map((candidate) => send({ type: "thread.runtime-mode.set", threadId: candidate.id, runtimeMode })),
+      live.map((candidate) =>
+        send({ type: "thread.runtime-mode.set", threadId: candidate.id, runtimeMode }, environmentId),
+      ),
     );
     const switched = new Set(
       live.filter((_, index) => results[index].status === "fulfilled").map((candidate) => candidate.id),
@@ -593,11 +605,21 @@ export function createAccessReconciler({
       throw httpError(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`, 502);
   }
 
-  /** Every bot, one queue each, one shell snapshot for the pass. Never throws: a failure is logged, the next run retries. */
+  /** One shell read per machine for a pass over many bots: a machine that fails fails only its own bots. */
+  function sharedSnapshot(): Snapshot {
+    const shells = new Map<string, Promise<ThreadRef[]>>();
+    return (environmentId) => {
+      const key = environmentId ?? "";
+      let shell = shells.get(key);
+      if (!shell) shells.set(key, (shell = threads(environmentId)));
+      return shell;
+    };
+  }
+
+  /** Every bot, one queue each, one shell snapshot per machine for the pass. Never throws: a failure is logged, the next run retries. */
   async function reconcileAll() {
     try {
-      let shell: Promise<ThreadRef[]> | null = null;
-      const snapshot = () => (shell ??= threads());
+      const snapshot = sharedSnapshot();
       const results = await Promise.allSettled(
         (await bots()).map((bot) => serial(bot.slug, () => reconcile(bot.slug, snapshot))),
       );
@@ -612,8 +634,7 @@ export function createAccessReconciler({
   async function retryPending() {
     const slugs = [...pending];
     if (!slugs.length) return;
-    let shell: Promise<ThreadRef[]> | null = null;
-    const snapshot = () => (shell ??= threads());
+    const snapshot = sharedSnapshot();
     await Promise.allSettled(slugs.map((slug) => serial(slug, () => reconcile(slug, snapshot))));
     if (pending.size) throw new Error("access not applied yet");
   }
@@ -625,9 +646,10 @@ export function createAccessReconciler({
    */
   async function applyMode(slug: string, threadId: string) {
     let runtimeMode = await modeFor(slug);
+    const environmentId = await envOf(slug);
     for (let writes = 1; ; writes += 1) {
       try {
-        await send({ type: "thread.runtime-mode.set", threadId, runtimeMode });
+        await send({ type: "thread.runtime-mode.set", threadId, runtimeMode }, environmentId);
       } catch (error) {
         markPending(slug);
         throw error;
@@ -647,8 +669,7 @@ export function createAccessReconciler({
   ) => {
     let sending!: Promise<T>;
     return serial(slug, async () => {
-      const remote = await isRemote?.(slug).catch(() => false); // fork
-      sending = work(remote ? await modeFor(slug) : await applyMode(slug, threadId));
+      sending = work(await applyMode(slug, threadId));
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([
         sending.catch(() => {}),
@@ -741,13 +762,6 @@ export function createAccessReconciler({
         if (!(await exists(slug))) throw httpError("Bot not found", 404);
         const globalMode = globalRuntimeMode(await settings());
         const next = effectiveRuntimeMode(level, globalMode);
-        // fork: nothing here reaches another machine's T3, so a level of its own would be saved and never applied
-        if (level && next !== globalMode && (await isRemote?.(slug)))
-          throw httpError(
-            "This Bot runs on another machine, and an access level only reaches this machine's T3 for now. Keep it at the default, or bring it back here first.",
-            409,
-            "remote-access-level",
-          );
         if (
           next === "full-access" &&
           effectiveRuntimeMode(await store.get(slug), globalMode) !== "full-access" &&
@@ -778,8 +792,14 @@ export function createAccessReconciler({
       const all = await bots();
       let owner = all.find((bot) => bot.mainThreadId === threadId);
       if (!owner) {
-        const found = await lookupThread(threadId);
-        owner = found ? all.find((bot) => isTaggedBotChat(bot, found)) : undefined;
+        // The chat may live on this machine or on the one of a bot that runs elsewhere: each is asked, a silent one skipped.
+        const places = new Set<string | undefined>([undefined]);
+        for (const bot of all) places.add(await envOf(bot.slug));
+        for (const place of places) {
+          const found = place ? await lookupThread(threadId, place).catch(() => null) : await lookupThread(threadId);
+          owner = found ? all.find((bot) => isTaggedBotChat(bot, found)) : undefined;
+          if (owner) break;
+        }
       }
       return owner ? ensureChat(owner.slug, threadId) : null;
     },
@@ -801,9 +821,10 @@ export function createAccessReconciler({
         }
         const threadId = requested ?? newId();
         const runtimeMode = await modeFor(slug);
+        const environmentId = await envOf(slug);
         // fork (#71): the chat starts on the bot's default model and effort, not on whatever the main chat is using now.
         const chosenModel = (await chatModel?.(bot.projectId, modelSelection).catch(() => null)) ?? modelSelection;
-        const lookup = () => lookupThread(threadId);
+        const lookup = () => lookupThread(threadId, environmentId);
         let existing: ThreadRef | null = null;
         if (isReserved(threadId, slug, bot.projectId)) {
           // A retry of a creation whose answer was lost: T3 may already have the thread this gateway was making.
@@ -827,7 +848,8 @@ export function createAccessReconciler({
         }
         if (!existing) {
           try {
-            await send({
+            await send(
+              {
               type: "thread.create",
               createdBy: "user",
               creationSource: "web",
@@ -839,7 +861,9 @@ export function createAccessReconciler({
               interactionMode: "default",
               branch: null,
               worktreePath: null,
-            });
+            },
+            environmentId,
+            );
           } catch (error) {
             // The answer may be the only thing that was lost: if T3 has the thread, finish it instead of failing.
             existing = await lookup().catch(() => null);
@@ -847,9 +871,9 @@ export function createAccessReconciler({
           }
         }
         try {
-          if (existing) await send({ type: "thread.runtime-mode.set", threadId, runtimeMode });
+          if (existing) await send({ type: "thread.runtime-mode.set", threadId, runtimeMode }, environmentId);
           if (!existing?.tags?.includes(CHAT_TAG)) {
-            await send({ type: "thread.tag.set", threadId, tag: CHAT_TAG, tagged: true });
+            await send({ type: "thread.tag.set", threadId, tag: CHAT_TAG, tagged: true }, environmentId);
           }
         } catch (error) {
           // The thread exists but isn't finished. It is kept, not deleted: retrying with this id finishes it.
@@ -863,7 +887,7 @@ export function createAccessReconciler({
       serial(slug, async () => {
         const chat = await ownedChat(slug, threadId);
         await applyMode(slug, threadId);
-        if (chat.archivedAt) await send({ type: "thread.unarchive", threadId });
+        if (chat.archivedAt) await send({ type: "thread.unarchive", threadId }, await envOf(slug));
       }),
     /** Runs a change to the bot's existence (delete, release) in the bot's queue, then forgets its level. */
     removeBot: <T,>(slug: string, remove: () => Promise<T>) =>

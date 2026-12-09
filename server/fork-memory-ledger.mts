@@ -43,10 +43,12 @@ import {
   replaceLine,
 } from "./fork-memory-doc.mts";
 import {
+  listMemoryNotes,
   memoryFilePath,
   memoryTextError,
   oneWriter,
   readIfExists,
+  readMemoryNote,
   readTombstones,
   writeTextAtomic,
 } from "./memory.mts";
@@ -64,11 +66,16 @@ type LedgerFile = {
   entries: MemoryEntry[];
   /** Headings, comments and fenced blocks of the file that were judged (or were there before reviews). */
   blocks: string[];
+  /**
+   * The lines and blocks the notes (`memory/notes/*.md`) already held when the ledger began: written before reviews, they stay
+   * searchable as they were. What a bot writes into a note after that is searchable only once it was a saved memory.
+   */
+  notes: string[];
   threads: Record<string, ThreadFlag>;
 };
 
-/** As read: a ledger from before blocks were judged has none (`null`), and takes the file's blocks as they are, once. */
-type StoredLedger = Omit<LedgerFile, "blocks"> & { blocks: string[] | null };
+/** As read: a ledger from before blocks (or notes) were judged has none (`null`), and takes the files as they are, once. */
+type StoredLedger = Omit<LedgerFile, "blocks" | "notes"> & { blocks: string[] | null; notes: string[] | null };
 
 /** What the shared memory file holds that no bot's ledger accounts for: what was there before reviews, and what the person saved. */
 type SharedFile = { version: 1; known: string[]; blocks: string[] };
@@ -97,6 +104,7 @@ const KEEP_GONE = 200;
 /** A line the bot moved into a note stays searchable while the ledger remembers it was judged. */
 const KEEP_MOVED = 2000;
 const KEEP_BLOCKS = 500;
+const KEEP_NOTES = 5000;
 const KEEP_THREADS = 200;
 
 const withNewline = (text: string) => (text === "" || text.endsWith("\n") ? text : `${text}\n`);
@@ -191,6 +199,16 @@ const fail = (code: LedgerFailure["code"], message: string, entry?: MemoryEntry)
 const placed = (entry: MemoryEntry, change: (text: string) => string, fileText: string) =>
   entry.scope === "shared" ? { shared: change } : { file: change(fileText) };
 
+/** Every line and block the bot's notes hold now: what the ledger takes as known the first time it opens. */
+async function notesAsTheyAre(botDir: string): Promise<string[]> {
+  const keys: string[] = [];
+  for (const name of (await listMemoryNotes(botDir).catch(() => [] as string[])).slice(0, 300)) {
+    const text = await readMemoryNote(botDir, name).catch(() => null);
+    if (text) keys.push(...memorySegments(text).map((segment) => segment.key));
+  }
+  return unique(keys).slice(-KEEP_NOTES);
+}
+
 /** What was in the shared file before reviews is known, once: nothing new is judged by being old. */
 const firstShared = (text: string): SharedFile => ({
   version: 1,
@@ -259,6 +277,7 @@ export function createMemoryLedger({
         (entry): entry is MemoryEntry => !!entry && typeof entry.id === "string" && typeof entry.text === "string",
       ),
       blocks: Array.isArray(found.blocks) ? found.blocks.filter((key): key is string => typeof key === "string") : null,
+      notes: Array.isArray(found.notes) ? found.notes.filter((key): key is string => typeof key === "string") : null,
       threads:
         found.threads && typeof found.threads === "object" && !Array.isArray(found.threads)
           ? (found.threads as Record<string, ThreadFlag>)
@@ -271,6 +290,7 @@ export function createMemoryLedger({
     ledger.revision += 1;
     ledger.entries = clean(ledger.entries);
     ledger.blocks = unique(ledger.blocks).slice(-KEEP_BLOCKS);
+    ledger.notes = unique(ledger.notes).slice(-KEEP_NOTES);
     await replaceFile(fileOf(slug), `${JSON.stringify(ledger, null, 2)}\n`, 0o600);
   }
 
@@ -286,9 +306,10 @@ export function createMemoryLedger({
       revision: existing?.revision ?? 0,
       entries: existing?.entries ?? importFile(fileText, stamp(), await modified(file)),
       blocks: existing?.blocks ?? memoryBlocks(fileText),
+      notes: existing?.notes ?? (await notesAsTheyAre(bot.botDir)),
       threads: existing?.threads ?? {},
     };
-    return { ledger, file, fileText, existed: existing?.blocks != null };
+    return { ledger, file, fileText, existed: existing?.blocks != null && existing?.notes != null };
   }
   const open = <T,>(bot: LedgerBot, work: (state: State) => Promise<T>): Promise<T> =>
     oneWriter(memoryFilePath(bot.botDir, "", "bot"), async () => work(await load(bot)));
@@ -871,10 +892,17 @@ export function createMemoryLedger({
       const saved = keys(["active"]);
       const ever = keys(["active", "removed"]);
       const by =
-        (lines: Set<string>): Judge =>
+        (lines: Set<string>, alsoKnown: ReadonlySet<string> = new Set()): Judge =>
         (text) =>
-          judgedText(text, (segment) => (segment.kind === "line" ? lines.has(segment.key) : blocks.has(segment.key)));
-      return { main: by(saved), note: by(ever) };
+          judgedText(
+            text,
+            (segment) =>
+              alsoKnown.has(segment.key) ||
+              (segment.kind === "line" ? lines.has(segment.key) : blocks.has(segment.key)),
+          );
+      // A note is read as it was before reviews; past that, only what was a saved memory (a tidy-up moves lines word for word).
+      const earlierNotes = new Set(ledger.notes ?? (await notesAsTheyAre(bot.botDir)));
+      return { main: by(saved), note: by(ever, earlierNotes) };
     },
 
     /**
@@ -891,6 +919,7 @@ export function createMemoryLedger({
         revision: 0,
         entries: [] as MemoryEntry[],
         blocks: [],
+        notes: [],
         threads: {},
       },
 

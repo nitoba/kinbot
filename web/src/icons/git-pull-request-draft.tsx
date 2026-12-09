@@ -72,4 +72,5 @@ export const GitPullRequestDraftIcon = /* @__PURE__ */ createIcon(
       />
     </>
   ),
+  [0, -0.5],
 );

@@ -122,7 +122,7 @@ export async function requestAuthed(facts: AuthFacts): Promise<boolean> {
 
 const failure = (message: string) => Object.assign(new Error(message), { status: 502 });
 
-function withBinaryPath(existing: Instance | undefined, binaryPath: string | null): Instance {
+export function withBinaryPath(existing: Instance | undefined, binaryPath: string | null): Instance {
   const instance: Instance = { ...existing, driver: existing?.driver ?? CLAUDE_DRIVER };
   // A value T3 hides can't be sent back: the write replaces the whole instance and would blank it.
   const hidden = (instance.environment ?? []).some(
@@ -153,7 +153,10 @@ function within<T>(promise: Promise<T>, ms: number): Promise<T> {
 }
 
 /** The claudeAgent instances T3 has, by id, plus the default one when T3 has not written it out. */
-async function claudeInstances(client: Rpc, ms = CALL_TIMEOUT_MS): Promise<Record<string, Instance | undefined>> {
+export async function claudeInstances(
+  client: Rpc,
+  ms = CALL_TIMEOUT_MS,
+): Promise<Record<string, Instance | undefined>> {
   const settings = await within(client.call("server.getSettings", {}, { timeoutMs: ms }), ms);
   const all: Record<string, Instance> = settings?.providerInstances ?? {};
   const found: Record<string, Instance | undefined> = {};
@@ -162,7 +165,7 @@ async function claudeInstances(client: Rpc, ms = CALL_TIMEOUT_MS): Promise<Recor
   return found;
 }
 
-const upsert = (client: Rpc, instanceId: string, instance: Instance, ms: number) =>
+export const upsert = (client: Rpc, instanceId: string, instance: Instance, ms: number) =>
   within(
     client.call(
       "server.updateSettings",

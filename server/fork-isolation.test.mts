@@ -799,10 +799,7 @@ test(
     assert.equal(stdout, "", "the bot never ran");
     const { kinbotHome, home } = l.paths;
     await assert.rejects(
-      prepareAppKeys(
-        { home, kinbotHome, appDir: path.join(kinbotHome, "bots", ".botapp"), isolated: true },
-        () => {},
-      ),
+      prepareAppKeys({ home, kinbotHome, appDir: path.join(kinbotHome, "bots", ".botapp"), isolated: true }, () => {}),
       /point KINBOT_HOME at the real folder/,
     );
   },
@@ -894,10 +891,7 @@ test("the wrapper hides the process list and the user bus, and creates nothing i
   assert.equal(seen["host-pid-visible"], "no", "/proc/<pid>/root would walk around every hidden file");
   assert.equal(seen.bus, "ECONNREFUSED", "the bus socket reads as an empty file");
   assert.equal(seen["missing-secret-created"], "no");
-  assert.ok(
-    !existsSync(path.join(l.paths.kinbotHome, "transcription.json")),
-    "a path that was not there is not made",
-  );
+  assert.ok(!existsSync(path.join(l.paths.kinbotHome, "transcription.json")), "a path that was not there is not made");
 });
 
 test("the wrapper passes the arguments and the exit code through", needsBwrap, async (t) => {

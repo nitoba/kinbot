@@ -123,10 +123,7 @@ export function backupDatabase({
   const last = backupNames(dir).at(-1);
   const taken = now();
   const lastAt = last ? stampDate(parseBackupName(last)!.stamp).getTime() : -Infinity;
-  const target = path.join(
-    dir,
-    `kinbot-${from}-${stamp(taken.getTime() > lastAt ? taken : new Date(lastAt + 1))}.db`,
-  );
+  const target = path.join(dir, `kinbot-${from}-${stamp(taken.getTime() > lastAt ? taken : new Date(lastAt + 1))}.db`);
   const partial = `${target}.partial`;
   try {
     rmSync(target, { force: true }); // VACUUM INTO refuses a file that exists

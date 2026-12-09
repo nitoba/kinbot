@@ -29,6 +29,7 @@ import { isolationPlan, type IsolationPaths } from "./fork-isolation.mts"; // fo
 import { binary, guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
+import { runImportCommand } from "./fork-import-cli.mts"; // fork
 import { portBusyMessage } from "./fork-port-busy.mts"; // fork
 import { ownerEnvironment } from "./fork-unit-env.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
@@ -88,6 +89,10 @@ Usage: ${CLI_NAME} <command> [options]
                        working. \`remove\` takes away only ${PRODUCT_NAME}'s own names and, when it started the proxy and nothing
                        else uses it, what its setup changed. // fork
   doctor [--json]    Check ${PRODUCT_NAME} end to end and say what is wrong in plain words, address included. // fork
+  import-threebot   For an old ${PRODUCT_NAME} whose data is still in ~/.threebot (built before the rename): move it to ~/.kinbot, once.
+                       Refuses a real Threebot and anything it can't tell. Backs up first, undoes itself if the new one fails.
+                       --yes            Don't ask
+                       --rollback       Put back what a stopped or cut run changed
   uninstall          Remove the background service, the \`${CLI_NAME}\` command and the installed versions. Your data stays.
                        --purge          Also delete the data in KINBOT_HOME (asks first)
                        --yes            Don't ask
@@ -604,6 +609,11 @@ async function migrateCommand() { // fork
 }
 
 /** Takes Kinbot off the machine and keeps the data; `--purge` deletes it too, after asking. */ // fork
+async function importCommand(flags: Flags) { // fork: the one-time move of an old Kinbot from ~/.threebot (fork-import-threebot.mts)
+  const result = await runImportCommand({ confirm: (question) => confirm(question, flags.yes), say, rollbackOnly: Boolean(flags.rollback) });
+  if (result.code) process.exitCode = result.code;
+}
+
 async function uninstallCommand(flags: Flags) { // fork
   if (process.platform === "win32") fail("No Windows, desinstale pelo menu Aplicativos do sistema.");
   const binDir = process.env.KINBOT_INSTALL_BIN_DIR || path.join(homedir(), ".local", "bin");
@@ -926,6 +936,7 @@ try {
   else if (!command || flags.help || command === "help") say(HELP);
   else if (command === "up") await up(flags);
   else if (command === "serve") await serve();
+  else if (command === "import-threebot") await importCommand(flags); // fork
   else if (command === "profile") await profilesCommand(args, flags);
   else if (command === "status") await status(flags);
   else if (command === "update") await update(flags, args);

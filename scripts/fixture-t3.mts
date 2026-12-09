@@ -573,6 +573,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         // Settings › Usage watches provider limits: a snapshot, then pushes T3 never sends here.
         if (tag === 'subscribeServerConfig') { subs.set(id, { tag }); return chunk(ws, id, { type: 'snapshot', config: serverConfig() }); }
         if (tag === 'orchestration.getThreadFamily') return exit(ws, id, { threads: threads.filter((thread) => thread.lineage.rootThreadId === threads.find((t) => t.id === payload.threadId)?.lineage.rootThreadId) });
+        if (tag === 'orchestration.getShellSnapshot') return exit(ws, id, shellSnapshot(false)); // fork: the one-shot read `kinbot import-threebot` uses
         if (tag === 'orchestration.getArchivedShellSnapshot') return exit(ws, id, { snapshotSequence: sequence, projects, threads: threads.filter((t) => t.archivedAt) });
         if (tag === 'orchestration.getOlderSettledThreads') return exit(ws, id, { snapshotSequence: sequence, threads: threads.filter((t) => t.settledAt && !t.archivedAt && (t.settledAt < payload.before.settledAt || (t.settledAt === payload.before.settledAt && t.id > (payload.before.threadId ?? '\uffff')))).sort((a,b) => b.settledAt!.localeCompare(a.settledAt!) || a.id.localeCompare(b.id)).slice(0, payload.limit), counts: [] });
         if (tag === 'orchestration.searchThreads') return exit(ws, id, { matches: threads.flatMap((t) => (items.get(t.id) ?? []).filter((item) => /^(user|assistant)_message$/.test(item.type) && item.text!.toLowerCase().includes(payload.query.toLowerCase())).slice(0, scenario === 'all-chats' ? 5 : 1).map((item) => ({ threadId: t.id, projectId: t.projectId, messageId: item.id, snippet: item.text!.slice(0,240), source: item.type === 'user_message' ? 'user' : 'assistant', messageCreatedAt: item.updatedAt }))).slice(0, payload.limit) });
@@ -633,7 +634,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (tag === 'projects.mutate' && payload.type === 'project.update') {
           const project = projects.find((p) => p.id === payload.projectId);
           if (!project) return fail(ws, id, 'Unknown fixture project');
-          for (const key of ['title', 'faviconPath', 'projectIcon', 'defaultModelSelection'] as const) if (key in payload) project[key] = payload[key];
+          for (const key of ['title', 'faviconPath', 'projectIcon', 'defaultModelSelection', 'workspaceRoot'] as const) if (key in payload) project[key] = payload[key]; // fork: workspaceRoot too: `kinbot import-threebot` repoints a project when its folder is renamed
           if (typeof payload.archived === 'boolean') project.archivedAt = payload.archived ? (project.archivedAt ?? new Date().toISOString()) : null;
           publish();
           return exit(ws, id, { sequence: ++sequence });

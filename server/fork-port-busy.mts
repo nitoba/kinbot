@@ -13,4 +13,5 @@ export function portBusyMessage(port: number, home: string): string {
 }
 
 /** Whether a listen error is "something else holds the port". */
-export const isPortBusy = (error: unknown): boolean => (error as NodeJS.ErrnoException | undefined)?.code === "EADDRINUSE";
+export const isPortBusy = (error: unknown): boolean =>
+  (error as NodeJS.ErrnoException | undefined)?.code === "EADDRINUSE";

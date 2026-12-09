@@ -1,3 +1,4 @@
+import { t } from "./i18n";
 import { environmentT3, uuid } from "./t3";
 import { tagTask } from "./remoteTasks";
 import { pinRoutineModel } from "./kinbot/routineModels";
@@ -573,11 +574,7 @@ export async function routineHistory(
 ): Promise<{ rows: RoutineHistoryRow[]; observingSince: string; incomplete: boolean; observing: boolean }> {
   const response = await fetch(`/api/routine-history?task=${encodeURIComponent(id)}`, { signal, cache: "no-store" });
   if (!response.ok)
-    throw new Error(
-      response.status === 404
-        ? "Recorded history is not available on this gateway yet."
-        : "Couldn't read recorded history",
-    );
+    throw new Error(response.status === 404 ? t("routines.history.unsupported") : t("routines.history.error"));
   const r = record(await response.json());
   if (!Array.isArray(r.rows) || typeof r.incomplete !== "boolean") throw new Error("Invalid routine history");
   return {

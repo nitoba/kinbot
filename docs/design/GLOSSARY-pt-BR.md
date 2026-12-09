@@ -25,7 +25,7 @@ Escolhi o primeiro de cada linha. Diga se prefere outro e eu troco em todas as t
 | Skip | **Pular** | Ignorar, Agora não | "Agora não" é usado onde o passo é opcional ("Not now"). |
 | Notifications | **Notificações** | Avisos | |
 | Stuck | **Travado** | Preso, Parado | Para um bot que parou de avançar. |
-| Run | **execução** (a execução falhou) | rodada, tentativa | Para uma vez que o bot (ou a rotina) trabalha. |
+| Run | **execução** (a execução falhou); o verbo é **executar**, nunca "rodar" | rodada, tentativa | Para uma vez que o bot (ou a rotina) trabalha. |
 | Sign in | **Entrar** | Fazer login, Conectar | "Entrar" para contas; "Conectar" para conectar um serviço. |
 | Model | **Modelo** | | |
 
@@ -53,6 +53,12 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | Set up again | Configurar de novo |
 | New bot | Novo bot |
 | Resolved today | Resolvido hoje |
+| Work | Trabalho |
+| Working / Done (colunas) | Trabalhando / Terminados (no celular: Espera / Trabalhando / Prontos) |
+| This week | Esta semana |
+| More options | Mais opções |
+| Run now | Executar |
+| Ask for something | Pedir algo |
 
 ## Aprovações e pedidos
 
@@ -77,6 +83,9 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | Dismiss | Dispensar |
 | Reply instead | Responder em vez disso |
 | Retry / Try again | Tentar de novo |
+| Subagent | ajudante (nunca "subagente") |
+| Delegated thread | pedido de outro bot |
+| Worktree | cópia do projeto |
 
 ## Onboarding
 
@@ -104,4 +113,4 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 
 ## O que ainda falta traduzir
 
-As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Work, Bot map, Routines, Memory, Skills, Settings (menos a linha de idioma), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.
+As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Bot map, Memory, Skills, Settings (menos a linha de idioma), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.

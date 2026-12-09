@@ -1,7 +1,10 @@
-// The Routines list ("Routine List" in docs/design): groups by how often a routine runs, and one row each with the
-// bot's face, the routine's name, when it runs, its state, when it runs next and a switch in the bot's colour.
+// The Routines list ("30 · Routines" in docs/design): groups by how often a routine runs, and one row each with the
+// bot's face, the routine's name and when it runs, its last seven runs as dots, when it runs next (in the colour of its
+// state) and a switch in the bot's colour. The state is the colour and the words of that last column, and it is said
+// to a screen reader too (`sr-only`); there is no chip.
 import { clsx } from "clsx";
 import { ClockIcon, RepeatIcon, WebhookIcon, type IconComponent } from "../../icons";
+import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/kinbot/routines";
 import { ROW_COLUMNS, TITLE_MIN_PX, type RoutinesLayout } from "../../lib/kinbot/routinesLayout";
@@ -21,6 +24,7 @@ const CHIP: Record<RoutineStatus, string> = {
   blocked: "bg-warn-bg text-warn-text",
 };
 
+/** A routine's state as a small tag: the Home page and the editor's banners use it. */
 export function StatusChip({ status }: { status: RoutineStatus }) {
   return (
     <span
@@ -37,19 +41,21 @@ export function StatusChip({ status }: { status: RoutineStatus }) {
   );
 }
 
+/** The colour of the last column by state; the soonest routine that is on schedule reads green. */
 const NEXT_TONE: Partial<Record<RoutineStatus, string>> = {
   failed: "text-danger-text",
   missed: "text-warn-text",
   "needs-you": "text-warn-text",
   blocked: "text-warn-text",
+  running: "text-bot-text",
 };
 
 /** What the schedule text is about: a repeat, a webhook, or a single run. */
-const WHEN_ICON: Record<string, { icon: IconComponent; label: string }> = {
-  webhook: { icon: WebhookIcon, label: "On an event" },
-  once: { icon: ClockIcon, label: "One time" },
+const WHEN_ICON: Record<string, { icon: IconComponent; label: "routines.when.event" | "routines.when.once" }> = {
+  webhook: { icon: WebhookIcon, label: "routines.when.event" },
+  once: { icon: ClockIcon, label: "routines.when.once" },
 };
-const REPEAT = { icon: RepeatIcon, label: "Repeats" };
+const REPEAT = { icon: RepeatIcon, label: "routines.when.repeats" } as const;
 
 const FACE = { running: "working", "needs-you": "waiting", failed: "failed", missed: "sleeping" } as const;
 
@@ -58,7 +64,9 @@ function Row({
   now,
   zone,
   selected,
+  soonest,
   rows,
+  phone,
   offline,
   pending,
   onSelect,
@@ -68,7 +76,10 @@ function Row({
   now: number;
   zone: string;
   selected: boolean;
+  soonest: boolean;
   rows: RoutinesLayout["rows"];
+  /** On a phone the row is the board's two lines: the name, then when it runs next and its last runs. */
+  phone: boolean;
   offline: boolean;
   pending: boolean;
   onSelect: () => void;
@@ -77,6 +88,13 @@ function Row({
   const { bot, status } = view;
   const { icon: WhenIcon, label: whenLabel } = WHEN_ICON[view.task.schedule.type] ?? REPEAT;
   const stacked = rows === "stacked";
+  const tone = NEXT_TONE[status] ?? (soonest && status === "on-schedule" ? "text-success-text" : "text-muted");
+  const next = (
+    <>
+      <span className="sr-only">{STATUS_LABEL[status]}: </span>
+      {view.next}
+    </>
+  );
   return (
     <div
       data-routine={view.id}
@@ -85,8 +103,8 @@ function Row({
       style={botTokens(bot.color)}
       data-selected={selected ? "" : undefined}
       className={clsx(
-        "kin-routine-row flex items-center gap-3 rounded-xl border px-3.5 py-3",
-        // A failure stays red; the routine open in the editor is marked in its bot's colour.
+        "kin-routine-row routine-row flex items-center gap-3 rounded-2xl border px-3.5 py-3",
+        // A failure stays red; a missed run is dashed amber; the routine open in the editor is marked in its bot's colour.
         status === "failed"
           ? "border-danger"
           : status === "missed"
@@ -94,21 +112,21 @@ function Row({
             : selected
               ? "border-bot"
               : "border-line",
-        selected ? "bg-fill-2" : "bg-fill-1",
+        !view.enabled && !selected && "opacity-90",
       )}
     >
       <button
         type="button"
         aria-current={selected ? "true" : undefined}
         onClick={onSelect}
-        className="flex min-w-0 flex-1 items-center gap-3.5 text-left"
+        className="flex min-w-0 flex-1 items-center gap-3.5 rounded-xl text-left"
       >
         <Avatar
           shape={bot.shape}
           color={bot.color}
           material={bot.material}
           picture={bot.avatarImage}
-          size={32}
+          size={stacked ? 40 : 44}
           state={status in FACE ? FACE[status as keyof typeof FACE] : "idle"}
         />
         {/* The name keeps a minimum beside the columns (#148); stacked, the row is narrow enough to give it all. */}
@@ -116,26 +134,30 @@ function Row({
           <span
             data-routine-title=""
             className={clsx(
-              "font-display block truncate text-[14px] leading-5 font-semibold",
+              "font-display block truncate text-[15px] leading-5 font-semibold",
               !view.enabled && "text-muted",
             )}
           >
             {view.title}
           </span>
-          <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4">
-            <WhenIcon size={12} role="img" aria-label={whenLabel} className="shrink-0 self-center text-text-subtle" />
-            <span className="min-w-0 truncate text-muted">{view.when}</span>
-            <span aria-hidden="true" className="text-text-placeholder">
-              ·
-            </span>
-            <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
-          </span>
-          {stacked && (
-            <span className="mt-1.5 flex min-w-0 items-center gap-2">
-              <StatusChip status={status} />
-              <span className={clsx("min-w-0 flex-1 truncate text-[12px]", NEXT_TONE[status] ?? "text-muted")}>
-                {view.next}
+          {(!stacked || !phone) && (
+            <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px]">
+              <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+              <span aria-hidden="true" className="text-text-placeholder">
+                ·
               </span>
+              <WhenIcon
+                size={12}
+                role="img"
+                aria-label={t(whenLabel)}
+                className="shrink-0 self-center text-text-subtle"
+              />
+              <span className="min-w-0 truncate text-muted">{view.when}</span>
+            </span>
+          )}
+          {stacked && (
+            <span className="mt-0.5 flex min-w-0 items-center gap-2.5 text-[13px] leading-5">
+              <span className={clsx("min-w-0 truncate", tone)}>{next}</span>
               <RoutineHealth taskId={view.id} title={view.title} now={now} zone={zone} className="shrink-0" />
             </span>
           )}
@@ -145,15 +167,13 @@ function Row({
             <span className="flex shrink-0 items-center justify-end" style={{ width: ROW_COLUMNS.health }}>
               <RoutineHealth taskId={view.id} title={view.title} now={now} zone={zone} />
             </span>
-            <span className="flex shrink-0 items-center" style={{ width: ROW_COLUMNS.status }}>
-              <StatusChip status={status} />
-            </span>
             {/* The next run gives way first: it shrinks and wraps to two lines before the name loses its room. */}
             <span
-              className={clsx("line-clamp-2 text-[12px] leading-4", NEXT_TONE[status] ?? "text-muted")}
+              data-next=""
+              className={clsx("line-clamp-2 text-right text-[13px] leading-4", tone)}
               style={{ flex: `0 1 ${ROW_COLUMNS.next}px`, minWidth: ROW_COLUMNS.nextMin }}
             >
-              {view.next}
+              {status === "running" ? <ShimmerText>{next}</ShimmerText> : next}
             </span>
           </>
         )}
@@ -162,7 +182,7 @@ function Row({
         checked={view.enabled}
         busy={pending}
         disabled={offline || pending}
-        label={`Routine enabled: ${view.title}`}
+        label={t("routines.enabled", { title: view.title })}
         onChange={onToggle}
       />
     </div>
@@ -175,6 +195,7 @@ export function RoutineList({
   zone,
   selectedId,
   rows,
+  phone = false,
   offline,
   pending,
   onSelect,
@@ -185,16 +206,22 @@ export function RoutineList({
   zone: string;
   selectedId: string | null;
   rows: RoutinesLayout["rows"];
+  phone?: boolean;
   offline: boolean;
   pending: ReadonlySet<string>;
   onSelect: (id: string) => void;
   onToggle: (view: RoutineView, enabled: boolean) => void;
 }) {
+  // The routine that runs soonest, among those on schedule: its time reads green.
+  const soonest = groups
+    .flatMap((group) => group.views)
+    .filter((view) => view.status === "on-schedule" && view.task.nextRunAt && Date.parse(view.task.nextRunAt) >= now)
+    .toSorted((a, b) => (a.task.nextRunAt as string).localeCompare(b.task.nextRunAt as string))[0]?.id;
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2.5">
       {groups.map((group) => (
-        <section key={group.id} aria-labelledby={`routines-${group.id}`} className="flex flex-col gap-2">
-          <h2 id={`routines-${group.id}`} className="px-1.5 pt-2 pb-0.5 text-[11.5px] font-medium text-muted">
+        <section key={group.id} aria-labelledby={`routines-${group.id}`} className="flex flex-col gap-2.5">
+          <h2 id={`routines-${group.id}`} className="px-1.5 pt-3 pb-0.5 text-[13px] font-medium text-muted">
             {group.label}
           </h2>
           {group.views.map((view) => (
@@ -204,7 +231,9 @@ export function RoutineList({
               now={now}
               zone={zone}
               selected={view.id === selectedId}
+              soonest={view.id === soonest}
               rows={rows}
+              phone={phone}
               offline={offline}
               pending={pending.has(view.id)}
               onSelect={() => onSelect(view.id)}

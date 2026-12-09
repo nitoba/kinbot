@@ -260,14 +260,15 @@ test("a card says what its data says: the kind and model or branch, the room, ho
   );
   const meta = Object.fromEntries([...result.working, ...result.done].map((card) => [card.id, card.meta]));
   assert.deepEqual(meta, {
-    sub: "Subagent · GPT-5 mini",
-    tree: "Worktree · feat/iron-session",
-    far: "Delegated · Claude Sonnet",
+    // Plain words: a helper, a project copy, another bot's request (not subagent, worktree, delegated)
+    sub: "helper · GPT-5 mini",
+    tree: "project copy · feat/iron-session",
+    far: "another bot's request · Claude Sonnet",
     room: "#infra · 17 min",
-    routine: "Routine failed · disk full",
-    "routine-no-reason": "Routine failed",
-    stopped: "Subagent · Stopped",
-    "no-start": "Subagent",
+    routine: "routine failed · disk full",
+    "routine-no-reason": "routine failed",
+    stopped: "helper · Stopped",
+    "no-start": "helper",
   });
 });
 

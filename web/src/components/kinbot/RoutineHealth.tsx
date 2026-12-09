@@ -2,6 +2,7 @@
 // is never only a colour, and each with its own accessible name ("Failed · Yesterday 3:15 AM"). The gateway says
 // which of the five states each run was; routineHealth.ts keeps it. The same strip draws on the Routines list and in the editor.
 import { clsx } from "clsx";
+import { t } from "../../lib/i18n";
 import { dotLabel, STATE_LABEL, type HealthDot } from "../../lib/kinbot/routineHealth";
 import { useRoutineHealth } from "../../lib/kinbot/routineHealthStore";
 
@@ -30,7 +31,8 @@ export function healthSummary(title: string, dots: readonly HealthDot[]) {
   const parts = [...counts].map(
     ([state, count]) => `${count} ${STATE_LABEL[state as HealthDot["state"]].split(" · ")[0].toLowerCase()}`,
   );
-  return `Last ${dots.length} run${dots.length === 1 ? "" : "s"} of ${title}, oldest first${parts.length ? `: ${parts.join(", ")}` : ""}`;
+  const head = t("routines.health.summary", { count: dots.length, title });
+  return parts.length ? `${head}: ${parts.join(", ")}` : head;
 }
 
 export function RoutineHealth({

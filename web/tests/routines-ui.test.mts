@@ -431,12 +431,18 @@ test("the list has each group, and each routine says what it is and where it sta
   assert.match(host.querySelector("header").textContent, /Routines\s*6 routines · next in 4 h/);
 
   const text = (id: string) => listRow(id).textContent;
-  assert.match(text("brief"), /Daily brief.*Weekdays at 7:30 AM.*Atlas.*On schedule.*Tomorrow 7:30 AM/);
-  assert.match(text("sweep"), /Afternoon inbox sweep.*Every day at 4:00 PM.*Atlas.*Running now.*Started 40 s ago/);
-  assert.match(text("backups"), /Check backups.*Weekdays at 3:15 AM.*Dev.*Failed.*Disk full · 3:15 AM/);
-  assert.match(text("review"), /Weekly health summary.*Sundays at 8:00 AM.*Saúde.*Needs you.*Waits for approval/);
-  assert.match(text("bills"), /Pay the bills.*Every 30 days.*Finanças.*On schedule.*Jan 5 9:00 AM/);
-  assert.match(text("papers"), /Summarize new papers.*Webhook.*Pesquisa.*Paused.*Paused · last ran Dec 1 9:00 AM/);
+  // The bot, then what it runs on; the state is the last column's colour and words (said to a screen reader, too).
+  assert.match(text("brief"), /Daily brief.*Atlas.*Weekdays at 7:30 AM.*On schedule: Tomorrow 7:30 AM/);
+  assert.match(text("sweep"), /Afternoon inbox sweep.*Atlas.*Every day at 4:00 PM.*Running now: Started 40 s ago/);
+  assert.match(text("backups"), /Check backups.*Dev.*Weekdays at 3:15 AM.*Failed: Disk full · 3:15 AM/);
+  assert.match(text("review"), /Weekly health summary.*Saúde.*Sundays at 8:00 AM.*Needs you: Waits for approval/);
+  assert.match(text("bills"), /Pay the bills.*Finanças.*Every 30 days.*On schedule: Jan 5 9:00 AM/);
+  assert.match(text("papers"), /Summarize new papers.*Pesquisa.*Webhook.*Paused: Paused · last ran Dec 1 9:00 AM/);
+  assert.equal(
+    listRow("brief").querySelector(".kin-tag"),
+    null,
+    "no chip: the colour and the words of the last column say it",
+  );
   assert.deepEqual(
     ["brief", "sweep", "backups", "review", "bills", "papers"].map((id) => listRow(id).dataset.status),
     ["on-schedule", "running", "failed", "needs-you", "on-schedule", "paused"],
@@ -485,7 +491,7 @@ test("the top routine is open beside the list; picking another opens it", async 
   );
   await pick("brief");
   assert.match(editor().getAttribute("aria-label"), /Edit Daily brief/);
-  assert.match(editor().textContent, /Ran 42 times · last today 7:30 AM/);
+  assert.match(editor().querySelector("header").textContent, /Weekdays at 7:30 AM · Atlas's chat/);
   await pick("backups");
   assert.match(editor().getAttribute("aria-label"), /Edit Check backups/);
   assert.equal(listRow("backups").querySelector("button").getAttribute("aria-current"), "true");
@@ -523,8 +529,14 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
   assert.doesNotMatch(editor().textContent, /America\/Sao_Paulo|Access/);
   assert.match(editor().textContent, /Where Atlas answers/);
   assert.match(editor().textContent, /Atlas's chat/);
-  assert.match(editor().textContent, /Tell me/);
   assert.match(editor().textContent, /Notify me with the result/);
+  // Model and the spending limit are behind "More options", closed until someone wants them.
+  const more = buttons(editor()).find((el) => el.textContent.trim().startsWith("More options"));
+  assert.equal(more.getAttribute("aria-expanded"), "false");
+  assert.ok(
+    document.getElementById(more.getAttribute("aria-controls")).hasAttribute("inert"),
+    "its body is out of reach",
+  );
   assert.match(
     editor().textContent,
     /skip runs with nothing to act on/,
@@ -614,8 +626,8 @@ test("Save sends what the form says to T3, keeps the rest as stored, and says wh
   await render();
   await pick("brief");
   await type(editor().querySelector("input:not([type])"), "Morning brief");
-  await click(editor().querySelector('[aria-label="Fri"]'));
-  assert.equal(editor().querySelector('[aria-label="Fri"]').getAttribute("aria-pressed"), "false");
+  await click(editor().querySelector('[aria-label="Friday"]'));
+  assert.equal(editor().querySelector('[aria-label="Friday"]').getAttribute("aria-pressed"), "false");
   await type(editor().querySelector('input[aria-label="Time"]'), "08:00", "input");
   await click(byText("Save routine", editor()));
   const [upsert] = calledWith("scheduledTasks.upsert");
@@ -708,7 +720,7 @@ test("leaving a routine with unsaved changes asks first, and Keep editing keeps 
   await type(name(), "Morning brief");
   await pick("backups");
   const ask = () => host.querySelector('[role="alertdialog"]');
-  assert.match(ask()?.textContent ?? "", /Discard your changes to Daily brief\?/);
+  assert.match(ask()?.textContent ?? "", /Discard changes\?.*You changed Daily brief/);
   assert.match(editor().getAttribute("aria-label"), /Edit Daily brief/, "still open");
   await click(byText("Keep editing", ask()));
   assert.ok(!ask());
@@ -985,10 +997,11 @@ test("each routine shows its last runs as dots, with a name for every dot, on th
     "a routine with no runs seen has no strip",
   );
   await pick("brief");
+  await click(editor().querySelector('[role="tab"]:nth-child(2)'));
   assert.equal(
     editor().querySelectorAll('[data-health="brief"] [role="img"]').length,
     6,
-    "and the editor's header has them too",
+    "and the editor's History has them too",
   );
 });
 
@@ -1072,7 +1085,7 @@ test("History lists the runs the gateway has seen, newest first, and opens one",
   await render();
   await pick("brief");
   const tab = editor().querySelector('[role="tab"]:nth-child(2)');
-  assert.match(tab.textContent, /History\s*42 runs/);
+  assert.match(tab.textContent, /History\s*·\s*42/);
   await click(tab);
   await act(async () => {
     await flush();
@@ -1193,6 +1206,64 @@ test("offline, the list stays and the switches, Run now and Save are off", async
   assert.equal(byText("Save routine", editor()).disabled, true);
 });
 
+test("offline, a strip says so: you can look, but not change", async () => {
+  await render();
+  assert.equal(host.querySelector(".routines-offline"), null, "online, nothing is said");
+  useApp.setState({ connection: "closed" });
+  await render();
+  const strip = host.querySelector(".routines-offline");
+  assert.ok(strip, "the strip is there");
+  assert.equal(strip.getAttribute("role"), "status", "and a screen reader hears it");
+  assert.match(strip.textContent, /No connection to T3 Code\. You can look, but not change\./);
+});
+
+test("More options is closed until someone wants it, and then holds the model and the spending limit", async () => {
+  await render();
+  await pick("brief");
+  const more = () => buttons(editor()).find((el) => el.textContent.trim().startsWith("More options"));
+  const body = () => document.getElementById(more().getAttribute("aria-controls"));
+  assert.equal(more().getAttribute("aria-expanded"), "false");
+  assert.ok(body().hasAttribute("inert"), "nothing in it takes focus while it is shut");
+  assert.match(body().textContent, /Model/, "the model is in it");
+  assert.match(body().textContent, /Spending/, "and so is the spending limit");
+  assert.doesNotMatch(editor().textContent.replace(body().textContent, ""), /Model\b|Spending/, "and nowhere else");
+  await click(more());
+  assert.equal(more().getAttribute("aria-expanded"), "true");
+  assert.ok(!body().hasAttribute("inert"));
+  await click(more());
+  assert.equal(more().getAttribute("aria-expanded"), "false");
+});
+
+test("the week: seven days, each routine at its time in its bot's colour, and a chip opens its routine", async () => {
+  await render();
+  const week = host.querySelector('section[aria-labelledby="week-title"]');
+  assert.ok(week, "the week is on top of the list");
+  assert.match(week.querySelector("h2").textContent, /This week/);
+  const days = [...week.querySelectorAll("ol > li")];
+  assert.equal(days.length, 7);
+  assert.equal(days.filter((day) => day.hasAttribute("data-today")).length, 1, "today is marked");
+  const chips = [...week.querySelectorAll('[data-week-chip="brief"]')];
+  assert.ok(chips.length >= 5, "a routine on weekdays is on its days");
+  assert.match(chips[0].getAttribute("style"), /--bot-fill/, "in its bot's colour");
+  assert.match(
+    chips[0].getAttribute("aria-label"),
+    /^Daily brief, \d+:\d\d [AP]M, /,
+    "and says what it is, when and how it went",
+  );
+  await pick("backups");
+  assert.match(editor().getAttribute("aria-label"), /Edit Check backups/);
+  await click(chips[0]);
+  assert.match(editor().getAttribute("aria-label"), /Edit Daily brief/, "a chip opens its routine");
+});
+
+test("on a phone the editor has the screen's only header: the page's own gives way to it", async () => {
+  await render({ narrow: true, onBack: () => {} });
+  assert.ok(!host.querySelector("header").className.includes("hidden"), "the list has the page's header");
+  await pick("backups");
+  assert.ok(host.querySelector("header").className.includes("hidden"), "the editor's own takes its place");
+  assert.equal(host.querySelectorAll('section[aria-label^="Edit "] header').length, 1);
+});
+
 test("a routine in a shared project that no link resolves is counted, not drawn", async () => {
   useApp.setState({
     bots: {
@@ -1310,8 +1381,8 @@ test("a row says how it repeats before its schedule text: a repeat, or a webhook
   assert.equal(icon("brief"), "Repeats");
   assert.equal(icon("sweep"), "Repeats");
   assert.equal(icon("papers"), "On an event");
-  const line = listRow("brief").querySelector("button .items-baseline")!;
-  assert.equal(line.firstElementChild!.getAttribute("aria-label"), "Repeats", "the icon comes before the text");
+  const icon0 = listRow("brief").querySelector('svg[role="img"]')!;
+  assert.equal(icon0.nextElementSibling!.textContent, "Weekdays at 7:30 AM", "the icon comes right before the text");
 });
 
 test("Daily shows the weekday chips, all on; turning a day off makes it weekly and saves those days", async () => {
@@ -1326,11 +1397,11 @@ test("Daily shows the weekday chips, all on; turning a day off makes it weekly a
     days().every((chip) => chip.getAttribute("aria-pressed") === "true"),
     "every day: that is Daily",
   );
-  await click(editor().querySelector('button[aria-label="Mon"]'));
+  await click(editor().querySelector('button[aria-label="Monday"]'));
   const weekly = editor().querySelector('[role="radio"][aria-checked="true"]');
   assert.equal(weekly.textContent, "Weekly", "a day off makes it weekly");
-  assert.equal(editor().querySelector('button[aria-label="Mon"]').getAttribute("aria-pressed"), "false");
-  assert.equal(editor().querySelector('button[aria-label="Tue"]').getAttribute("aria-pressed"), "true");
+  assert.equal(editor().querySelector('button[aria-label="Monday"]').getAttribute("aria-pressed"), "false");
+  assert.equal(editor().querySelector('button[aria-label="Tuesday"]').getAttribute("aria-pressed"), "true");
   await click(byText("Save routine", editor()));
   assert.deepEqual(calledWith("scheduledTasks.upsert")[0].payload.schedule, {
     type: "fixed_time",

@@ -68,7 +68,8 @@ const bundle = await buildOnce({
              export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
              export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
-             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+             export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
+             export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};`
           : undefined,
     },
   ],
@@ -90,6 +91,7 @@ const {
   WorkRows,
   useApp,
   t3,
+  setLocale,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -224,6 +226,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(async () => {
+  setLocale("en");
   mock.timers.reset();
   await act(async () => root.unmount());
   document.body.replaceChildren();
@@ -257,11 +260,13 @@ test("the board has three columns, each with its dot, name and count, and the ca
   assert.deepEqual([heading("needs"), heading("working"), heading("done")], ["Needs you2", "Working3", "Done4"]);
   assert.deepEqual(ids(column("needs")), ["prod", "login"], "newest first");
   assert.deepEqual(ids(column("working")), ["p95", "tests", "papers"]);
-  assert.deepEqual(ids(column("done")), ["debian", "ci", "price", "backup"]);
-  assert.match(host.textContent, /What your bots opened: subagents, delegated threads and worktrees/);
+  assert.deepEqual(ids(column("done")), ["backup", "debian", "ci", "price"], "failures first, then newest first");
+  assert.match(host.textContent, /What your bots are doing/);
 
   const prod = card("prod");
-  assert.ok(prod.className.includes("border-warn"), "a card that needs you has the amber border");
+  assert.equal(prod.dataset.tone, "warn", "a card that needs you has the amber tone");
+  assert.match(prod.textContent, /View request/, "an approval's button says what it opens");
+  assert.match(card("login").textContent, /Answer/, "a question's says it wants an answer");
   assert.match(prod.textContent, /Wants your approval/);
   assert.match(prod.textContent, /Atlas· Production server/, "the bot, then where it was asked");
   assert.match(prod.textContent, /Approval/);
@@ -272,7 +277,7 @@ test("the board has three columns, each with its dot, name and count, and the ca
 test("a working card shows only the progress its item reported: its words and a bar from a count", async () => {
   await render(frame());
   const p95 = card("p95");
-  assert.match(p95.textContent, /Atlas· Subagent · GPT-5 mini/);
+  assert.match(p95.textContent, /Atlas· helper · GPT-5 mini/, "plain words: a helper, not a subagent");
   assert.match(p95.textContent, /6 of ~10 routes/);
   assert.match(p95.textContent, /41 s/);
   const bar = p95.querySelector('[role="progressbar"]');
@@ -288,8 +293,12 @@ test("an item with no progress shows its live status, shimmering, with no bar an
   await render(frame());
   const tests = card("tests");
   assert.match(tests.textContent, /Dev|Atlas/);
-  assert.match(tests.textContent, /Worktree · feat\/iron-session/);
-  assert.equal(tests.querySelector('[role="progressbar"]'), null);
+  assert.match(tests.textContent, /project copy · feat\/iron-session/, "plain words: a project copy, not a worktree");
+  // No count to go on: the bar is a band that goes back and forth, with no percentage.
+  const band = tests.querySelector('[role="progressbar"]');
+  assert.ok(band.hasAttribute("data-indeterminate"));
+  assert.equal(band.getAttribute("aria-valuenow"), null, "no invented percentage");
+  assert.equal(band.firstElementChild.getAttribute("style"), null, "and no width");
   assert.doesNotMatch(tests.textContent, /\bof\b/);
   assert.ok(tests.querySelector(".shimmer"), "the status line shimmers like Kinbot's other live text");
   assert.match(tests.textContent, /Working…/);
@@ -320,13 +329,12 @@ test("a machine that went away keeps its card: a badge says why and the clock st
 test("finished cards say where they ran and when; a failed one is red and says why", async () => {
   await render(frame());
   assert.match(card("debian").textContent, /Atlas· #infra · 17 min/);
-  assert.match(card("price").textContent, /Routine/);
+  assert.match(card("price").textContent, /routine/);
   assert.ok(card("debian").querySelector("time"), "when it finished");
   const failed = card("backup");
-  assert.ok(failed.className.includes("border-danger"));
-  assert.match(failed.textContent, /Dev· Routine failed · disk full/);
-  assert.match(failed.textContent, /Open to see why/);
-  assert.ok(!card("ci").className.includes("border-danger"));
+  assert.equal(failed.dataset.outcome, "failed", "a failed row is the red one");
+  assert.match(failed.textContent, /Dev· routine failed · disk full/);
+  assert.notEqual(card("ci").dataset.outcome, "failed");
 });
 
 const badgeOf = (el: Element | null) => el?.querySelector(".kin-face-badge")?.getAttribute("data-kind") ?? null;
@@ -395,7 +403,7 @@ test("Done shows a page and 'Show N more' brings the next, inside the chosen ran
   assert.equal(cards(column("done")).length, DONE_PAGE);
   assert.equal(heading("done"), `Done${DONE_PAGE + 4}`, "the count is the range's, not the page's");
   const more = byText("Show 4 more", column("done"));
-  assert.equal(more.textContent, "Show 4 more from today");
+  assert.equal(more.textContent, "Show 4 more");
   await click(more);
   assert.equal(cards(column("done")).length, DONE_PAGE + 4);
   assert.equal(byText("Show", column("done")), undefined, "nothing left to page");
@@ -403,7 +411,7 @@ test("Done shows a page and 'Show N more' brings the next, inside the chosen ran
   const range = host.querySelector('[role="group"][aria-label="Time range"]');
   await click(byText("7 days", range));
   assert.equal(cards(column("done")).length, DONE_PAGE, "a new range starts at its first page");
-  assert.equal(byText("Show 5 more", column("done")).textContent, "Show 5 more from the last 7 days");
+  assert.equal(byText("Show 5 more", column("done")).textContent, "Show 5 more");
 });
 
 test("when a wide range holds more older threads than were loaded, Done says what it shows and loads more", async () => {
@@ -413,7 +421,7 @@ test("when a wide range holds more older threads than were loaded, Done says wha
   assert.equal(useWorkHistory.getState().range, "month", "the overview learns the range the board shows");
   assert.doesNotMatch(column("done").textContent, /Showing/, "nothing is left out, so nothing is said");
   await act(async () => useWorkHistory.setState({ left: 25 }));
-  assert.match(column("done").textContent, /Showing subagents from the last 20 threads\. Load 20 more/);
+  assert.match(column("done").textContent, /Showing helpers from the last 20 conversations\. Load 20 more/);
   await click(byText("Load 20 more", column("done")));
   assert.equal(useWorkHistory.getState().limit, 40);
   await click(byText("Today", range));
@@ -428,8 +436,9 @@ test("an empty column says so, and an empty board says nothing is running", asyn
 
   await render([]);
   const empty = host.querySelector('[role="status"]');
-  assert.match(empty.textContent, /Nothing running/);
-  assert.match(empty.textContent, /When a bot starts a subagent, delegates or opens a worktree, it shows up here\./);
+  assert.match(empty.textContent, /Your bots are resting/);
+  assert.match(empty.textContent, /What they do shows up here\./);
+  assert.ok(byText("Ask for something", empty), "and a way to ask a bot for something");
   assert.equal(column("needs"), null);
 });
 
@@ -437,7 +446,7 @@ test("while T3 hasn't answered the board shows placeholders in the cards' layout
   useApp.setState({ connection: "connecting" });
   await render([]);
   assert.ok(host.querySelector('[role="status"][aria-label="Loading work"]'));
-  assert.doesNotMatch(host.textContent, /Nothing running/);
+  assert.doesNotMatch(host.textContent, /Your bots are resting/);
   assert.equal(host.querySelectorAll("section[aria-label]").length, 3, "one placeholder column each");
 });
 
@@ -499,8 +508,8 @@ test("a failed routine stays in Needs you with its own red state, first, and Try
   assert.deepEqual(ids(column("needs")), ["backups", "export", "prod"], "failures first, then asks, newest first");
   assert.deepEqual(ids(column("done")), [], "a failed routine is not in Done");
   const red = card("backups");
-  assert.ok(red.className.includes("border-danger"), "a red border, not the approvals' amber");
-  assert.ok(!card("prod").className.includes("border-danger"));
+  assert.equal(red.dataset.tone, "danger", "its own red tone, not the approvals' amber");
+  assert.equal(card("prod").dataset.tone, "warn");
   assert.equal(red.querySelector("[data-ask]")?.getAttribute("data-ask"), "failed");
   assert.ok(red.querySelector("svg[data-icon=triangle-alert]"), "the failure icon");
   const open = [...red.querySelectorAll("a")].find((el) => el.textContent.trim() === "Open");
@@ -534,7 +543,7 @@ test("Dismiss on a failed card tells the gateway, and the card moves to Done, st
   assert.deepEqual(sent, [{ url: "/api/needs/dismissed", body: { id: "backups", at } }]);
   assert.deepEqual(ids(column("needs")), [], "it no longer waits on anyone");
   assert.deepEqual(ids(column("done")), ["backups"], "it is in Done, so it isn't dead-ended");
-  assert.ok(card("backups").className.includes("border-danger"), "with its red border");
+  assert.equal(card("backups").dataset.outcome, "failed", "with its red row");
 });
 
 test("on a phone one column shows at a time behind three tabs, opening on what needs you", async () => {
@@ -555,7 +564,7 @@ test("on a phone one column shows at a time behind three tabs, opening on what n
   await click(tabs[1]);
   assert.deepEqual(ids(host), ["p95", "tests", "papers"]);
   await click(tabs[2]);
-  assert.deepEqual(ids(host), ["debian", "ci", "price", "backup"]);
+  assert.deepEqual(ids(host), ["backup", "debian", "ci", "price"]);
   const range = host.querySelector('[role="group"][aria-label="Time range"]');
   assert.ok(range, "Done carries the range switch on a phone");
   assert.ok(
@@ -587,16 +596,14 @@ test("on a phone with nothing waiting the board opens on Working, and a tab the 
 // ---- round 6a (frames M6GsE, r5qXLm) ----
 test("every card ends in the open mark, and the chips carry their icons", async () => {
   await render(frame());
-  for (const id of ["prod", "login", "p95", "tests", "papers", "debian", "ci", "price", "backup"])
-    assert.ok(card(id).querySelector(".kin-open-mark"), `${id} says it opens`);
-  assert.equal(card("prod").querySelectorAll(".kin-open-mark").length, 1, "one mark per card");
-  assert.equal(card("tests").querySelectorAll(".kin-open-mark").length, 1, "also with a machine chip: still one");
-  const chipOf = (id: string, selector: string) => card(id).querySelector<HTMLElement>(selector);
-  assert.ok(chipOf("prod", "[data-ask]").querySelector("svg[data-icon=hand]"), "Approval: the hand");
-  assert.ok(chipOf("login", "[data-ask]").querySelector("svg[data-icon=hand]"), "Question: the hand");
-  const failed = [...card("backup").querySelectorAll("span")].find((el) => el.textContent === "Open to see why");
-  assert.ok(failed.querySelector("svg[data-icon=triangle-alert]"), "Open to see why: the warning");
-  assert.match(chipOf("prod", "[data-ask]").textContent, /^Approval$/, "the words did not change");
+  // A working card says it opens with the mark; a card that needs you with its button; a done row is itself the link.
+  for (const id of ["p95", "papers"]) assert.equal(card(id).querySelectorAll(".kin-open-mark").length, 1, id);
+  assert.equal(card("tests").querySelectorAll(".kin-open-mark").length, 0, "with a machine chip, the chip is the end");
+  for (const id of ["prod", "login"]) assert.ok(card(id).querySelector(".work-btn"), `${id} has its one button`);
+  for (const id of ["debian", "ci", "price", "backup"]) assert.equal(card(id).tagName, "A", `${id} is a link row`);
+  // The kind of ask is still said, to a screen reader, in the same words.
+  assert.match(card("prod").querySelector("[data-ask]").textContent, /^Approval\./);
+  assert.match(card("login").querySelector("[data-ask]").textContent, /^Question\./);
 });
 
 test("the columns are full-height panels that share one row, so no bottom is ragged", async () => {
@@ -628,4 +635,66 @@ test("the board draws without a console error, also with a routine that has no p
     [],
     "nothing logged: no TypeError on .trim()",
   );
+});
+
+test("in Portuguese the board speaks the glossary: the columns, the plain words and a button that says what it opens", async () => {
+  setLocale("pt-BR");
+  await render(frame());
+  assert.deepEqual(
+    [heading("needs"), heading("working"), heading("done")],
+    ["Precisa de você2", "Trabalhando3", "Terminados4"],
+  );
+  assert.match(card("prod").textContent, /Ver pedido/);
+  assert.match(card("login").textContent, /Responder/);
+  assert.match(card("p95").textContent, /ajudante · GPT-5 mini/, "ajudante, not subagente");
+  assert.match(card("p95").textContent, /trabalhando/);
+  assert.match(card("tests").textContent, /cópia do projeto · feat\/iron-session/);
+  assert.match(card("papers").textContent, /pedido de outro bot/);
+  assert.match(host.textContent, /O que seus bots estão fazendo/);
+  assert.doesNotMatch(host.textContent, /subagent|worktree|delegat/i, "none of the technical words");
+  assert.equal(byText("Hoje", host.querySelector('[role="group"]')).getAttribute("aria-pressed"), "true");
+});
+
+test("in Portuguese a phone's tabs are the short ones (Espera, Trabalhando, Prontos) and an empty board says the bots are resting", async () => {
+  setLocale("pt-BR");
+  await render(frame(), { onBack: () => {} });
+  assert.deepEqual(
+    tabEls().map((tab) => tab.textContent),
+    ["Espera 2", "Trabalhando 3", "Prontos 4"],
+  );
+  await render([]);
+  assert.match(host.querySelector('[role="status"]').textContent, /Seus bots estão descansando/);
+  assert.ok(byText("Pedir algo"), "and a way to ask a bot for something");
+});
+
+test("an empty board's 'Ask for something' goes to a bot's chat", async () => {
+  await render([]);
+  assert.equal(useApp.getState().selected, null);
+  await click(byText("Ask for something"));
+  assert.equal(useApp.getState().selected, "atlas", "the first bot's chat opens");
+});
+
+test("a working card that reports no progress shows a band, never a percentage; one that reports a count fills to it", async () => {
+  await render(frame());
+  const band = card("tests").querySelector('[role="progressbar"]');
+  assert.ok(band.hasAttribute("data-indeterminate"), "no count: the band that goes back and forth");
+  assert.ok(!band.hasAttribute("aria-valuenow"), "and no value to read out");
+  const filled = card("p95").querySelector('[role="progressbar"]');
+  assert.ok(!filled.hasAttribute("data-indeterminate"));
+  assert.equal(filled.getAttribute("aria-valuenow"), "60");
+  // A machine that went away freezes the band: it stops moving rather than pretend.
+  useApp.setState({
+    machines: [
+      {
+        environmentId: "mac",
+        label: "mac-studio",
+        local: false,
+        status: "asleep",
+        lastSeenAt: ago(12 * MIN),
+        route: "direct",
+      },
+    ],
+  });
+  await render(frame());
+  assert.ok(card("tests").querySelector('[role="progressbar"]').hasAttribute("data-frozen"));
 });

@@ -11,8 +11,11 @@ import {
   type RoutineRunRef,
 } from "../routineAlerts.ts";
 import { markerOf } from "../../../../shared/routine-run-state.mts";
+import { getLocale, t } from "../i18n.ts";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import type { Bot, ScheduledTask } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
+import { labels } from "./labels.ts";
 import { FAILED_WINDOW, needsItems } from "./needsYou.ts";
 
 const MIN = 60_000;
@@ -27,27 +30,36 @@ const DAY = 24 * HOUR;
  */
 export type RoutineStatus = "needs-you" | "running" | "failed" | "missed" | "blocked" | "paused" | "on-schedule";
 
-export const STATUS_LABEL: Record<RoutineStatus, string> = {
-  "on-schedule": "On schedule",
-  running: "Running now",
-  failed: "Failed",
-  missed: "Missed",
-  "needs-you": "Needs you",
-  paused: "Paused",
-  blocked: "Blocked",
-};
+export const STATUS_LABEL = labels(
+  ["on-schedule", "running", "failed", "missed", "needs-you", "paused", "blocked"] as const,
+  (status) => `routines.status.${status}`,
+);
 
 // ---- Time, written the way the design writes it ----
 
+/** English weekday names, what `Intl` says in en-US: they only read an instant's weekday. What a person reads is `weekdayName`. */
 export const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+/** A weekday's short name in the person's language, Sunday = 0: "Mon", "seg". */
+export const weekdayName = (day: number) => t(`routines.weekday.${day}` as MessageKey);
+const weekdayLong = (day: number) => t(`routines.weekdayLong.${day}` as MessageKey);
+export const monthName = (month: number) => t(`routines.month.${month}` as MessageKey);
+/** A list read aloud: "Thu 10 · Fri 11 · Sat 12" in English, "qui 10, sex 11 e sáb 12" in Portuguese. */
+export function listText(items: readonly string[]) {
+  if (items.length < 2) return items.join("");
+  const separator = t("routines.list.separator");
+  const last = t("routines.list.last");
+  return `${items.slice(0, -1).join(separator)}${last}${items[items.length - 1]}`;
+}
+/** The first letter in capitals, for a phrase that starts a line ("dias úteis às 7:30" → "Dias úteis às 7:30"). */
+export const upperFirst = (text: string) => text.charAt(0).toLocaleUpperCase(getLocale()) + text.slice(1);
 /** The order the day toggles run in: Monday first. */
 export const WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
-/** "7:30 AM" from "07:30". Written by hand: Intl puts a narrow no-break space before AM and PM. */
+/** "7:30 AM" from "07:30" in English, "7:30" in Portuguese (24 hours, the glossary's way). Written by hand: Intl puts a narrow no-break space before AM and PM. */
 export function clockText(timeOfDay: string) {
   const [h = 0, m = 0] = timeOfDay.split(":").map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+  const minutes = String(m).padStart(2, "0");
+  return getLocale() === "pt-BR" ? `${h}:${minutes}` : `${h % 12 || 12}:${minutes} ${h < 12 ? "AM" : "PM"}`;
 }
 
 type Wall = { day: number; month: number; year: number; weekday: number; hour: number; minute: number };
@@ -130,7 +142,7 @@ export function zoneAbbreviation(ms: number, zone: string) {
 /** "Mar 8" from a stamp's date, written without asking a zone. */
 export function stampDateText(stamp: string) {
   const m = STAMP.exec(stamp);
-  return m ? `${MONTHS[+m[2] - 1]} ${+m[3]}` : "";
+  return m ? t("routines.date", { month: monthName(+m[2] - 1), day: +m[3] }) : "";
 }
 
 /** "America/Fortaleza (GMT-3)": a zone as a person can tell it apart. */
@@ -163,12 +175,12 @@ export function zoneNote(zone: string, own: string, now: number) {
 
 const dayNumber = (w: Wall) => Math.round(Date.UTC(w.year, w.month, w.day) / DAY);
 const wallClock = (w: Wall) => clockText(`${w.hour}:${w.minute}`);
-const dateText = (w: Wall) => `${MONTHS[w.month]} ${w.day}`;
+const dateText = (w: Wall) => t("routines.date", { month: monthName(w.month), day: w.day });
 
-/** "Mon Dec 7": the day of an instant in a zone. */
+/** "Mon Dec 7" ("seg 7" in Portuguese, where the week's strip names the month once): the day of an instant in a zone. */
 export function dayText(ms: number, zone: string) {
   const w = wall(ms, zone);
-  return `${WEEKDAYS[w.weekday]} ${dateText(w)}`;
+  return t("routines.dayText", { weekday: weekdayName(w.weekday), month: monthName(w.month), day: w.day });
 }
 
 /** "Tomorrow 7:30 AM", "Mon 7:30 AM", "Jan 5 7:30 AM": when it runs next. */
@@ -176,34 +188,41 @@ export function nextText(iso: string, now: number, zone: string) {
   const at = wall(Date.parse(iso), zone);
   const apart = dayNumber(at) - dayNumber(wall(now, zone));
   const day =
-    apart === 0 ? "Today" : apart === 1 ? "Tomorrow" : apart > 1 && apart < 7 ? WEEKDAYS[at.weekday] : dateText(at);
-  return `${day} ${wallClock(at)}`;
+    apart === 0
+      ? t("routines.today")
+      : apart === 1
+        ? t("routines.tomorrow")
+        : apart > 1 && apart < 7
+          ? weekdayName(at.weekday)
+          : dateText(at);
+  return t("routines.dayAt", { day, time: wallClock(at) });
 }
 
 /** "3:15 AM" today, "Yesterday 3:15 AM", else "Dec 5 3:15 AM": when it happened. */
 export function pastText(iso: string, now: number, zone: string) {
   const at = wall(Date.parse(iso), zone);
   const apart = dayNumber(at) - dayNumber(wall(now, zone));
-  return apart === 0 ? wallClock(at) : apart === -1 ? `Yesterday ${wallClock(at)}` : `${dateText(at)} ${wallClock(at)}`;
+  return apart === 0
+    ? wallClock(at)
+    : t("routines.dayAt", { day: apart === -1 ? t("routines.yesterday") : dateText(at), time: wallClock(at) });
 }
 
 /** "40 s ago", "3 min ago", "2 h ago", "4 d ago". */
 export function agoText(iso: string, now: number) {
   const ms = Math.max(0, now - Date.parse(iso));
-  if (ms < MIN) return `${Math.max(1, Math.round(ms / 1000))} s ago`;
-  if (ms < HOUR) return `${Math.round(ms / MIN)} min ago`;
-  if (ms < DAY) return `${Math.round(ms / HOUR)} h ago`;
-  return `${Math.round(ms / DAY)} d ago`;
+  if (ms < MIN) return t("routines.agoSec", { n: Math.max(1, Math.round(ms / 1000)) });
+  if (ms < HOUR) return t("routines.agoMin", { n: Math.round(ms / MIN) });
+  if (ms < DAY) return t("routines.agoH", { n: Math.round(ms / HOUR) });
+  return t("routines.agoD", { n: Math.round(ms / DAY) });
 }
 
 /** "in 38 min", "in 3 h", "in 2 days": how far off a moment is. */
 export function inText(iso: string, now: number) {
   const ms = Math.max(0, Date.parse(iso) - now);
-  if (ms < MIN) return "in under a minute";
-  if (ms < HOUR) return `in ${Math.round(ms / MIN)} min`;
-  if (ms < DAY) return `in ${Math.round(ms / HOUR)} h`;
-  const days = Math.round(ms / DAY);
-  return `in ${days} day${days === 1 ? "" : "s"}`;
+  if (ms < MIN) return t("routines.inUnderMin");
+  if (ms < HOUR) return t("routines.inMin", { n: Math.round(ms / MIN) });
+  if (ms < DAY) return t("routines.inH", { n: Math.round(ms / HOUR) });
+  return t("routines.inD", { count: Math.round(ms / DAY) });
 }
 
 // ---- What the schedule says ----
@@ -217,20 +236,19 @@ export function daysOf(schedule: Extract<Schedule, { type: "fixed_time" }>) {
   return days.length === 0 || days.length === 7 ? [0, 1, 2, 3, 4, 5, 6] : days;
 }
 
-const LONG = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"] as const;
-
 function daysText(days: readonly number[]) {
-  if (days.length === 7) return "Every day";
-  if (days.length === WEEKDAY_SET.length && WEEKDAY_SET.every((d) => days.includes(d))) return "Weekdays";
-  if (days.length === 2 && days.includes(0) && days.includes(6)) return "Weekends";
-  if (days.length === 1) return LONG[days[0]];
+  if (days.length === 7) return t("routines.days.every");
+  if (days.length === WEEKDAY_SET.length && WEEKDAY_SET.every((d) => days.includes(d)))
+    return t("routines.days.weekdays");
+  if (days.length === 2 && days.includes(0) && days.includes(6)) return t("routines.days.weekends");
+  if (days.length === 1) return weekdayLong(days[0]);
   // Monday first: three or more days in a row read as a range ("Tue–Thu").
   const ordered = WEEK_ORDER.filter((d) => days.includes(d));
   const start = WEEK_ORDER.indexOf(ordered[0]);
   const run = ordered.every((d, i) => WEEK_ORDER[start + i] === d);
   return run && ordered.length >= 3
-    ? `${WEEKDAYS[ordered[0]]}–${WEEKDAYS[ordered[ordered.length - 1]]}`
-    : ordered.map((d) => WEEKDAYS[d]).join(", ");
+    ? `${weekdayName(ordered[0])}–${weekdayName(ordered[ordered.length - 1])}`
+    : ordered.map((d) => weekdayName(d)).join(", ");
 }
 
 /** "Every 3 hours", "Every minute". */
@@ -240,29 +258,28 @@ export function everyText(everyMs: number) {
     [HOUR, "hour"],
     [MIN, "minute"],
   ] as const) {
-    if (everyMs % ms === 0) {
-      const n = everyMs / ms;
-      return n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`;
-    }
+    if (everyMs % ms === 0) return t(`routines.every.${unit}` as MessageKey, { count: everyMs / ms });
   }
-  return everyMs % 1000 === 0 ? `Every ${everyMs / 1000} seconds` : `Every ${everyMs} ms`;
+  return everyMs % 1000 === 0
+    ? t("routines.every.seconds", { count: everyMs / 1000 })
+    : t("routines.every.ms", { n: everyMs });
 }
 
 /** "Weekdays at 7:30 AM", "Every 3 hours", "Once · Dec 7 8:30 AM", "Webhook". */
 export function whenText(schedule: Schedule, zone: string) {
   switch (schedule.type) {
     case "fixed_time":
-      return `${daysText(daysOf(schedule))} at ${clockText(schedule.timeOfDay)}`;
+      return t("routines.whenAt", { days: daysText(daysOf(schedule)), time: clockText(schedule.timeOfDay) });
     case "interval":
       return everyText(schedule.everyMs);
     case "once": {
       const at = Date.parse(schedule.runAt);
-      if (Number.isNaN(at)) return "Once";
+      if (Number.isNaN(at)) return t("routines.once");
       const w = wall(at, zone);
-      return `Once · ${dateText(w)} ${wallClock(w)}`;
+      return t("routines.onceAt", { date: dateText(w), time: wallClock(w) });
     }
     case "webhook":
-      return "Webhook";
+      return t("routines.webhook");
   }
 }
 
@@ -270,12 +287,7 @@ export function whenText(schedule: Schedule, zone: string) {
 
 export type RoutineGroupId = "daily" | "weekly" | "events" | "once";
 
-export const GROUP_LABEL: Record<RoutineGroupId, string> = {
-  daily: "Daily",
-  weekly: "Weekly and monthly",
-  events: "On events",
-  once: "One time",
-};
+export const GROUP_LABEL = labels(["daily", "weekly", "events", "once"] as const, (group) => `routines.group.${group}`);
 export const GROUP_ORDER: readonly RoutineGroupId[] = ["daily", "weekly", "events", "once"];
 
 /**
@@ -414,12 +426,12 @@ export function statusOf(
   const run = mine.find((row) => row.group === "working");
 
   if (task.blockedByPolicy)
-    return { status: "blocked", next: "Can't run", threadId, reason: task.blockedByPolicy, ask: null };
+    return { status: "blocked", next: t("routines.next.blocked"), threadId, reason: task.blockedByPolicy, ask: null };
   if (waiting) {
     const ask = waiting.kind;
     return {
       status: "needs-you",
-      next: ask === "approval" ? "Waits for approval" : "Waits for your answer",
+      next: ask === "approval" ? t("routines.next.approval") : t("routines.next.answer"),
       threadId: waiting.id,
       reason: null,
       ask: ask === "approval" ? "approval" : "question",
@@ -429,7 +441,7 @@ export function statusOf(
     const started = run.facts?.startedAt ?? run.at;
     return {
       status: "running",
-      next: started ? `Started ${agoText(started, now)}` : "In progress",
+      next: started ? t("routines.next.started", { ago: agoText(started, now) }) : t("routines.next.inProgress"),
       threadId: run.id,
       reason: null,
       ask: null,
@@ -440,7 +452,7 @@ export function statusOf(
     const at = failedRow ? newest?.at : task.lastRunAt;
     return {
       status: "failed",
-      next: `${reason ?? "Run failed"}${at ? ` · ${pastText(at, now, zone)}` : ""}`,
+      next: `${reason ?? t("routines.next.failed")}${at ? ` · ${pastText(at, now, zone)}` : ""}`,
       threadId: failedRow ? failedRow.id : threadId,
       reason,
       ask: null,
@@ -449,7 +461,7 @@ export function statusOf(
   if (missed && task.enabled)
     return {
       status: "missed",
-      next: `${missed.count > 1 ? `Missed ${missed.count} runs` : "Missed"} · ${pastText(missed.at, now, zone)}`,
+      next: `${missed.count > 1 ? t("routines.next.missedMany", { count: missed.count }) : t("routines.status.missed")} · ${pastText(missed.at, now, zone)}`,
       threadId,
       reason: null,
       ask: null,
@@ -457,7 +469,9 @@ export function statusOf(
   if (!task.enabled) {
     return {
       status: "paused",
-      next: task.lastRunAt ? `Paused · last ran ${pastText(task.lastRunAt, now, zone)}` : "Paused",
+      next: task.lastRunAt
+        ? t("routines.next.pausedLast", { at: pastText(task.lastRunAt, now, zone) })
+        : t("routines.status.paused"),
       threadId,
       reason: null,
       ask: null,
@@ -465,25 +479,25 @@ export function statusOf(
   }
   const next =
     task.schedule.type === "webhook"
-      ? "When called"
+      ? t("routines.next.whenCalled")
       : task.nextRunAt
         ? nextText(task.nextRunAt, now, zone)
         : task.runCount
-          ? `Ran ${pastText(task.lastRunAt ?? "", now, zone)}`
-          : "No run scheduled";
+          ? t("routines.next.ran", { at: pastText(task.lastRunAt ?? "", now, zone) })
+          : t("routines.next.none");
   return { status: "on-schedule", next, threadId, reason: null, ask: null };
 }
 
 /** "Ran 42 times · last today 7:30 AM". */
 export function ranText(task: Pick<ScheduledTask, "runCount" | "lastRunAt">, now: number, zone: string) {
   const count = task.runCount ?? 0;
-  if (!count) return "Hasn't run yet";
-  const times = `Ran ${count} time${count === 1 ? "" : "s"}`;
+  if (!count) return t("routines.ran.never");
+  const times = t("routines.ran.times", { count });
   if (!task.lastRunAt) return times;
   const at = wall(Date.parse(task.lastRunAt), zone);
   const apart = dayNumber(at) - dayNumber(wall(now, zone));
-  const day = apart === 0 ? "today" : apart === -1 ? "yesterday" : dateText(at);
-  return `${times} · last ${day} ${wallClock(at)}`;
+  const day = apart === 0 ? t("routines.todayLower") : apart === -1 ? t("routines.yesterdayLower") : dateText(at);
+  return t("routines.ran.last", { times, day, time: wallClock(at) });
 }
 
 const byNext = (a: RoutineView, b: RoutineView) => {
@@ -539,8 +553,8 @@ export function groupRoutines(views: readonly RoutineView[]): RoutineGroup[] {
 
 /** "6 routines · next in 38 min": the header's second line. */
 export function summaryText(views: readonly RoutineView[], now: number) {
-  if (!views.length) return "No routines yet";
-  const count = `${views.length} routine${views.length === 1 ? "" : "s"}`;
+  if (!views.length) return t("routines.summary.none");
+  const count = t("routines.summary.count", { count: views.length });
   const upcoming = views
     .filter(
       (view) =>
@@ -548,7 +562,9 @@ export function summaryText(views: readonly RoutineView[], now: number) {
     )
     .map((view) => view.task.nextRunAt as string)
     .toSorted()[0];
-  return upcoming ? `${count} · next ${inText(upcoming, now)}` : `${count} · nothing scheduled`;
+  return upcoming
+    ? t("routines.summary.next", { count, in: inText(upcoming, now) })
+    : t("routines.summary.nothing", { count });
 }
 
 /** The routine to keep selected after the list changes: the same one, else the first. */

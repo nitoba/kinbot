@@ -7,10 +7,10 @@
 export const EDITOR_PX = 440;
 
 /** A row's parts that don't grow, in px: its padding and border, the face and its gap, the switch and its gap. */
-export const ROW_FRAME = { padding: 28 + 2, face: 32 + 14, toggle: 36 + 12 } as const;
+export const ROW_FRAME = { padding: 28 + 2, face: 44 + 14, toggle: 36 + 12 } as const;
 
-/** The columns of a wide row: last runs, state, next run (which may shrink to `nextMin` and wrap), and their gaps. */
-export const ROW_COLUMNS = { health: 104, status: 120, next: 150, nextMin: 96, gap: 14 } as const;
+/** The columns of a wide row: last runs and next run (which may shrink to `nextMin` and wrap; it says the state too), and their gaps. */
+export const ROW_COLUMNS = { health: 104, next: 172, nextMin: 96, gap: 14 } as const;
 
 /** A routine's name never gets less than this. */
 export const TITLE_MIN_PX = 200;
@@ -26,8 +26,7 @@ export type RoutinesLayout = { editor: "docked" | "overlay"; rows: "columns" | "
 /** Room the name gets in a row of `rowWidth` px laid out as `rows`. */
 export function titleRoom(rowWidth: number, rows: RoutinesLayout["rows"]): number {
   const frame = ROW_FRAME.padding + ROW_FRAME.face + ROW_FRAME.toggle;
-  const columns =
-    rows === "columns" ? ROW_COLUMNS.health + ROW_COLUMNS.status + ROW_COLUMNS.nextMin + 3 * ROW_COLUMNS.gap : 0;
+  const columns = rows === "columns" ? ROW_COLUMNS.health + ROW_COLUMNS.nextMin + 2 * ROW_COLUMNS.gap : 0;
   return Math.max(0, rowWidth - frame - columns);
 }
 

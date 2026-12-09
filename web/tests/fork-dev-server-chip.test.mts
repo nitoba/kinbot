@@ -7,7 +7,7 @@ import { forkEnv } from "./fork-harness.mts";
 const env = await forkEnv<{
   ConversationHeader: unknown;
   useApp: { setState: (patch: object) => void };
-  chip: typeof import("../src/components/fork/DevServerChip.tsx");
+  chip: { devServerLabel: (ports: number[]) => string };
 }>(
   "dev-server-chip",
   (path) => `export { ConversationHeader } from ${path("components/fork/ConversationHeader.tsx")};

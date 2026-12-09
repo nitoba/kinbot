@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
+
 import path from "node:path";
 import { test } from "node:test";
 import { currentRuntime } from "./fork-runtime.mts";
 import { updaterCommand } from "./fork-updater.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const cli = "/home/me/.threebot/runtime/current/server/cli.mjs";
 const env = { PATH: "/usr/bin:/bin", HOME: "/home/me", THREEBOT_HOME: "/home/me/.threebot", OTHER: "no" };
@@ -54,7 +55,7 @@ test("on Bun the updater is the running bun, with --no-env-file, and goes throug
 });
 
 test("the updater runs the CLI on the runtime that started it, and not in the .env files of the folder it starts in", () => {
-  const dir = mkdtempSync(path.join(tmpdir(), "kb-updater-"));
+  const dir = testDir("kb-updater-");
   const fake = path.join(dir, "cli.mjs");
   writeFileSync(
     fake,

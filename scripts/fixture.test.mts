@@ -26,6 +26,8 @@ type Json = any;
 const gitDenied = (root: string, slug: string) => [
   `Edit(/${path.join(root, 'bots', slug, '.git')}/**)`, `Edit(/${path.join(root, 'bots')}/*/.git/**)`,
   ...['.mcp.json', '.codex/config.toml', '.pi/mcp.json'].map((name) => `Read(/${path.join(root, 'bots')}/*/${name})`), `Read(/${path.join(root, 'bots')}/*/.git/**)`,
+  // fork (#116 review, round 3): and a T3 worktree's `.git`, which a bot could rewrite to claim another worktree.
+  `Edit(/${path.join(root, 'home', '.t3', 'worktrees')}/**/.git)`, `Edit(/${path.join(root, 'home', '.t3', 'worktrees')}/**/.git/**)`,
 ];
 
 test('real built frontend and gateway persist selection/settings, proxy fixture RPC, reset and clean up', { timeout: 30000 }, async () => {
@@ -288,7 +290,9 @@ test("a Bot's OpenCode and Kiro files switch off the owner's ai-memory, and the 
     assert.match(git('show', 'HEAD:.kiro/settings/mcp.json'), /ai-memory/);
     // fork (#101 review): `.codex/config.toml` holds the bot's token, so it is no longer versioned (nor `.mcp.json`, `.pi/mcp.json`).
     for (const file of ['.codex/config.toml', '.mcp.json', '.pi/mcp.json']) assert.equal(git('ls-files', file), '', file);
-    const tree = path.join(fixture.root, 'worktree');
+    // fork (#116 review, round 3): where T3 puts the worktree of its thread `thread-alpha-wt` (fixture-t3.mts), the record the gateway reads.
+    const tree = path.join(fixture.root, 'home', '.t3', 'worktrees', 'alpha', 'wt');
+    await mkdir(path.dirname(tree), { recursive: true });
     git('worktree', 'add', '-q', tree, '-b', 'wt');
     const versioned = JSON.parse(await readFile(path.join(tree, '.claude', 'settings.json'), 'utf8'));
     assert.deepEqual(versioned.deniedMcpServers, [{ serverName: 'ai-memory' }]);
@@ -2215,7 +2219,11 @@ test('a T3 project whose folder can\'t be read is refused alone, and the others 
     chmodSync(locked, 0);
     const listed = await fixture.request('/api/adoptable-projects');
     assert.equal(listed.status, 200, JSON.stringify(listed.body));
-    assert.deepEqual((listed.body.projects as Json[]).map((project) => project.id), ['project-app']);
+    assert.deepEqual((listed.body.projects as Json[]).filter((project) => !project.blocked).map((project) => project.id), ['project-app']);
+    // fork (#84, L4): listed with why, so it doesn't just vanish from the list.
+    const blocked = (listed.body.projects as Json[]).filter((project) => project.blocked);
+    assert.ok(blocked.some((project) => project.id === 'project-link-plain'), JSON.stringify(listed.body));
+    for (const project of blocked) assert.match(project.blocked as string, /can't read this project's folder \(E(ACCES|PERM)\)/);
     const adopted = await fixture.request('/api/bots/adopt', 'POST', { projectId: 'project-link-plain', name: 'Locked Keeper' });
     assert.equal(adopted.status, 409, JSON.stringify(adopted.body));
     assert.match(adopted.body.error, /can't read this project's folder \(E(ACCES|PERM)\)/);

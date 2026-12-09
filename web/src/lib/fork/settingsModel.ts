@@ -10,6 +10,7 @@ export type SectionId =
   | "bots"
   | "permissions"
   | "models"
+  | "room-router"
   | "connectors"
   | "vault"
   | "machines"
@@ -22,7 +23,7 @@ export type SectionId =
 export type GroupId = "you" | "bots" | "access" | "system";
 
 /** What a row needs from the device or the server before it exists. A row that needs nothing is always there. */
-export type Need = "fullscreen" | "t3-transcription" | "main-profile" | "cloud-provider" | "cloud-model";
+export type Need = "fullscreen" | "t3-transcription" | "main-profile" | "cloud-provider" | "cloud-model" | "router";
 
 /** `tag` is a pill beside the label ("Experimental"), and `caution` one sentence under the label, before the helper. */
 export type SettingRow = { id: string; label: string; helper: string; need?: Need; tag?: string; caution?: string };
@@ -96,14 +97,20 @@ export const SECTIONS: readonly SettingsSection[] = [
     subtitle: "Changes show right away. Theme and colours sync across your devices.",
     rows: [
       row("appearance.theme", "Theme", "Follow your system, or pick light or dark."),
-      row("appearance.colours", "Colours", "The palette tints backgrounds. Bots keep their own colour."),
+      row(
+        "appearance.themes",
+        "Themes",
+        "Pick a preset, make your own, or bring one in from T3 Code. Import, export and new theme.",
+      ),
+      row("appearance.size", "Interface size", "Makes everything bigger or smaller, like zoom."),
+      row("appearance.corners", "Corners", "How round buttons, cards and fields are: sharp, soft or round."),
+      row("appearance.font", "Font", "The app's text: Geist, Inter or the system's. Code stays monospace."),
       row("appearance.accent", "Accent", "Use each bot's colour for its buttons, or keep everything neutral."),
       row(
         "appearance.sidebar",
         "Sidebar",
         "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles. Only on this device.",
       ),
-      row("appearance.square-corners", "Square corners", "Make every rounded corner square."),
       row(
         "appearance.fullscreen",
         "Full screen",
@@ -216,6 +223,21 @@ export const SECTIONS: readonly SettingsSection[] = [
       ),
       row("models.providers", "Providers", "Sign in to a provider, or install it, so your bots can use it."),
       row("models.usage", "Plan usage", "How much of each provider's plan your Bots have used."),
+    ],
+  },
+  {
+    id: "room-router",
+    group: "bots",
+    label: "Room router",
+    subtitle:
+      "Optional. In a room, when nobody is @mentioned, a small decision model picks which bot answers. Without it, the room's lead answers, as today.",
+    rows: [
+      row(
+        "room-router.model",
+        "Decision model",
+        "A small model that reads the room's last few messages and picks one bot, or nobody. Bots never see its key.",
+      ),
+      row("room-router.limit", "Daily limit", "After it, the lead answers until tomorrow.", "router"),
     ],
   },
   {

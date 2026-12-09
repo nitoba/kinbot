@@ -4,6 +4,7 @@ import { writeBoot, type CachedBoot } from "../lib/threadCache";
 import type { RoomSummary, RoomView } from "../lib/rooms";
 import type { RoutineRecord, RoutineRunRef } from "../lib/routineAlerts";
 import type { VaultItem } from "../lib/vault";
+import type { UsageFacts } from "../lib/fork/contextUsage"; // fork: the context meter's facts
 import type {
   Bot, DetailsTab, Machine, ModelSelection, ProjectShell, Provider, ProviderModelPreferences,
   Run, RuntimeFeatures, RuntimeRequest, ScheduledTask, Settings, SnoozePreset, Subagent,
@@ -25,6 +26,8 @@ export type ThreadData = {
   hasMoreHistory?: boolean;
   /** fork: T3 did not answer for this conversation; the page says so with a Retry instead of an empty chat. */
   loadError?: string;
+  /** fork: the usage T3 reported for this chat (the context meter, #65); kept apart from `items` so a snapshot can't drop it. */
+  usage?: UsageFacts;
 };
 
 export type MainBotIntent = { kind: "replace" } | { kind: "hide"; slug: string } | { kind: "delete"; slug: string };

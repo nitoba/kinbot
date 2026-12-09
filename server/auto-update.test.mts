@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -430,4 +430,120 @@ test("a rollback that didn't know T3 Code's version holds the release until a ne
   assert.deepEqual(state.installs, [], "a T3 Code that was unknown then and is known now is no evidence it would work");
   await updater.consider(found("0.3.0"));
   assert.deepEqual(state.installs, ["0.3.0"]);
+});
+
+// fork (#85, #84 L2): what the reviews of #80 and #83 left open.
+test("a release with no way back is held, not failed: it says to update by hand, and isn't downloaded again until a newer one", async () => {
+  const f = file();
+  const installs: string[] = [];
+  let verdict: unknown = null;
+  const updater = createAutoUpdater({ store: createAutoUpdateStore(f), version: "0.1.0", isBusy: async () => [], install: async (v) => { installs.push(v); }, outcome: () => verdict as never, t3Version: async () => "0.1.14" });
+  await updater.setAuto(true);
+  await updater.consider(found());
+  verdict = run({ phase: "deferred", code: "no-way-back", reason: "there is no way back from 0.2.0: v0.1.0 isn't kept in /x/runtime/versions, so an update that failed couldn't be undone", t3: "0.1.14" });
+  await updater.settle();
+  const { notice } = await updater.status();
+  assert.ok(notice?.kind === "deferred" && /no way back/.test(notice.reason ?? "") && /installer/.test(notice.reason ?? ""), JSON.stringify(notice));
+  assert.deepEqual(JSON.parse(readFileSync(f, "utf8")).skip ?? [], [], "held back, not skipped as failed");
+  await updater.consider(found());
+  assert.deepEqual(installs, ["0.2.0"], "not downloaded again at every check");
+  await updater.consider(found("0.3.0"));
+  assert.deepEqual(installs, ["0.2.0", "0.3.0"], "a newer release is still looked at");
+});
+
+test("the store reads the file every time: a skip another process wrote isn't undone by this gateway's next change", async () => {
+  const f = file();
+  const gatewayStore = createAutoUpdateStore(f);
+  await gatewayStore.update(() => ({ auto: true, pending: { from: "0.1.0", to: "0.2.0", url: "u", at } }));
+  await gatewayStore.read(); // the gateway has looked at it
+  await createAutoUpdateStore(f).skip("0.2.0"); // `kinbot rollback`, from its own process
+  await gatewayStore.update(() => ({ waiting: null }));
+  const saved = JSON.parse(readFileSync(f, "utf8"));
+  assert.deepEqual([saved.skip, saved.pending], [["0.2.0"], null]);
+});
+
+test("an updater the lock turned away (a `kinbot rollback` held it) lets go of the pending release, which is looked at again, never skipped", async () => {
+  const f = file();
+  const state = { verdict: null as unknown, installs: [] as string[] };
+  const updater = gateway(f, "0.1.0", state);
+  await updater.setAuto(true);
+  await updater.consider(found("0.3.0"));
+  // The rollback writes no run, so nothing tells the gateway why the updater stopped: the updater says so itself.
+  await createAutoUpdateStore(f).turnedAway("0.3.0", null);
+  await updater.failed("0.3.0", new Error("the updater exited (1) without switching")); // macOS hears the exit
+  const restarted = gateway(f, "0.1.0", state); // Linux: the rollback restarted the service
+  await restarted.settle();
+  const saved = JSON.parse(readFileSync(f, "utf8"));
+  assert.deepEqual([saved.pending ?? null, saved.skip ?? [], saved.notice ?? null], [null, [], null]);
+  await restarted.consider(found("0.3.0"));
+  assert.deepEqual(state.installs, ["0.3.0", "0.3.0"], "tried again at the next check");
+});
+
+test("a turned-away updater leaves the pending release alone while an updater for that same release is going", async () => {
+  const f = file();
+  const store = createAutoUpdateStore(f);
+  await store.update(() => ({ pending: { from: "0.1.0", to: "0.2.0", url: "u", at } }));
+  await store.turnedAway("0.2.0", run({ ...verifying }));
+  assert.equal(JSON.parse(readFileSync(f, "utf8")).pending?.to, "0.2.0");
+  await store.turnedAway("0.3.0", null);
+  assert.equal(JSON.parse(readFileSync(f, "utf8")).pending?.to, "0.2.0", "another release's updater has nothing to let go of");
+});
+
+// fork (#85): the gateway and `kinbot rollback` (another process) change auto-update.json at the same time. Two stores on one file,
+// each with its own queue, stand in for the two processes: no change is lost to the other's write.
+test("changes from two processes to auto-update.json are made one at a time, and none is lost", async () => {
+  const f = path.join(mkdtempSync(path.join(tmpdir(), "tb-auto-")), "auto-update.json");
+  const gateway = createAutoUpdateStore(f), cli = createAutoUpdateStore(f);
+  const versions = (who: string) => Array.from({ length: 15 }, (_, i) => `${who}.${i}`);
+  await Promise.all(
+    [...versions("1"), ...versions("2")].map((v) => (v.startsWith("1") ? gateway : cli).skip(v)),
+  );
+  assert.equal((await gateway.read()).skip?.length, 30);
+  assert.equal(existsSync(`${f}.lock`), false, "the lock is let go");
+});
+
+test("a lock on auto-update.json left by a process that died is taken over", async () => {
+  const f = path.join(mkdtempSync(path.join(tmpdir(), "tb-auto-")), "auto-update.json");
+  writeFileSync(`${f}.lock`, "");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(`${f}.lock`, old, old);
+  await createAutoUpdateStore(f).skip("0.2.0");
+  assert.deepEqual((await createAutoUpdateStore(f).read()).skip, ["0.2.0"]);
+  assert.equal(existsSync(`${f}.lock`), false);
+});
+
+// fork (#85): processes that all find one stale lock each took it over: a later one removed the lock an earlier one had just made, and
+// two wrote auto-update.json at once, a change lost (16 rounds in 20 under Bun). Twelve stores on one file stand in for the processes.
+test("a stale lock on auto-update.json is taken over by one process at a time, and no change is lost", async () => {
+  for (let round = 0; round < 20; round++) {
+    const f = file();
+    writeFileSync(`${f}.lock`, "");
+    const old = new Date(Date.now() - 15_000);
+    utimesSync(`${f}.lock`, old, old);
+    await Promise.all(Array.from({ length: 12 }, (_, i) => createAutoUpdateStore(f).skip(`0.${i}.0`)));
+    assert.equal((await createAutoUpdateStore(f).read()).skip?.length, 12, `round ${round}`);
+    assert.equal(existsSync(`${f}.lock`), false);
+  }
+});
+
+// fork (#85): auto-update.json is in .botapp, which a bot can write: a folder at the lock's name made every write throw EISDIR.
+test("a folder at the lock's name never stops a write: an empty one is removed, a full one is written past", async () => {
+  const f = file();
+  mkdirSync(`${f}.lock`);
+  await createAutoUpdateStore(f).skip("0.2.0");
+  assert.deepEqual((await createAutoUpdateStore(f).read()).skip, ["0.2.0"]);
+  assert.equal(existsSync(`${f}.lock`), false, "the empty folder is gone");
+  mkdirSync(`${f}.lock`);
+  writeFileSync(path.join(`${f}.lock`, "x"), "");
+  const warn = console.warn;
+  const warned: unknown[] = [];
+  console.warn = (...args: unknown[]) => void warned.push(args.join(" "));
+  try {
+    await createAutoUpdateStore(f).skip("0.3.0");
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual((await createAutoUpdateStore(f).read()).skip, ["0.2.0", "0.3.0"]);
+  assert.match(String(warned[0]), /folder with files in it/);
+  assert.ok(existsSync(path.join(`${f}.lock`, "x")), "what is in it is left alone");
 });

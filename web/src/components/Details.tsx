@@ -753,7 +753,7 @@ function BrowserTab({ bot }: { bot: Bot }) {
     <div>
       <button onClick={open} className="block w-full overflow-hidden rounded-2xl border border-line bg-card text-left">
         {tab && bot.mainThreadId ? (
-          <ComputerScreen threadId={bot.mainThreadId} tabId={tab.tabId} interactive={false} className="pointer-events-none aspect-[16/10] w-full" />
+          <ComputerScreen threadId={bot.mainThreadId} tabId={tab.tabId} interactive={false} use="thumb" className="pointer-events-none aspect-[16/10] w-full" />
         ) : (
           <div className="grid aspect-[16/10] place-items-center text-center text-[13px] text-muted">
             <div>

@@ -6,6 +6,7 @@ import { useApp } from "../../store";
 import { activityRows, activityText, elapsed, presenceLine } from "../../lib/fork/roomDiscussions";
 import type { RoomView } from "../../lib/rooms";
 import { useNow } from "./useNeedsYou";
+import { usePickPhase } from "../../lib/fork/routerMotion";
 
 export function RoomActivity({ room }: { room: Pick<RoomView, "id" | "name" | "members"> }) {
   const summary = useApp((s) => s.rooms[room.id]);
@@ -24,11 +25,47 @@ export function RoomActivity({ room }: { room: Pick<RoomView, "id" | "name" | "m
       }),
     [room.members, summary?.discussions, summary?.joins, threads],
   );
+  // fork (#125): in a room on the router the faces show the decision: they glance at the message, the chosen one perks up.
+  const view = useApp((state) => (state.roomView?.id === room.id ? state.roomView : null));
+  const onRouter = view?.settings.defaultResponder === "router";
+  const { phase, chosen } = usePickPhase({
+    responder: view?.settings.defaultResponder ?? "lead",
+    turn: view?.turns.at(-1),
+    names: room.members.map((member) => member.name),
+  });
   const faceOf = (slug: string) => bots[slug] ?? room.members.find((member) => member.slug === slug);
   const nameOf = (slug: string) =>
     room.members.find((member) => member.slug === slug)?.name ?? bots[slug]?.name ?? slug;
   return (
-    <div data-room-activity="" className="kin-room-activity" role="status">
+    <div
+      data-room-activity=""
+      data-pick={phase ?? undefined}
+      className={onRouter ? "kin-room-activity kin-room-activity-router" : "kin-room-activity"}
+      role="status"
+    >
+      {onRouter && (
+        <span data-router-faces="" aria-hidden="true" className="kin-router-faces">
+          {room.members.map((member) => {
+            const face = faceOf(member.slug);
+            const working = rows.some((row) => row.slug === member.slug);
+            return (
+              <span
+                key={member.slug}
+                data-face={member.slug}
+                data-chosen={phase === "chosen" && chosen.includes(member.slug) ? "" : undefined}
+                className="kin-router-face"
+              >
+                <StatusFace
+                  bot={{ shape: face?.shape ?? "sphere", color: face?.color ?? "gray", avatarImage: face?.avatarImage }}
+                  status={working ? "working" : "idle"}
+                  size={18}
+                  badgeSilent
+                />
+              </span>
+            );
+          })}
+        </span>
+      )}
       {rows.length >= 2 ? (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {rows.map((row) => {

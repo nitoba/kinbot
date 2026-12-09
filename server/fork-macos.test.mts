@@ -2,14 +2,15 @@
 // (FORK.md, "macOS"; nothing here runs on a Mac).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
+
 import path from "node:path";
 import { test } from "node:test";
 import { startLaunchdJob } from "./fork-launchd.mts";
 import { usualDirs } from "./fork-providers-cli.mts";
 import { describeLaunchd, launchdIfMac, launchdStatus, loginNote } from "./fork-service-status.mts";
 import { launchdPlist, serviceSpec } from "./service.mts";
+import { testDir } from "./fork-testdirs.mts"; // fork (#84): removed when the tests end
 
 const base = {
   runtime: "bun",
@@ -211,7 +212,7 @@ test(
   "the one-shot launchd job (the Bun migration helper) writes a plist that parses too",
   { skip: !python && "needs python3" },
   async () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "kb-plist-"));
+    const dir = testDir("kb-plist-");
     try {
       const file = path.join(dir, "jobs", `${label}.migrate.plist`);
       await startLaunchdJob({

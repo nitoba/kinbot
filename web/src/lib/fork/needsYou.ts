@@ -86,6 +86,21 @@ export function waitsOnBot(
 }
 
 /**
+ * How long a helper's question may wait on its own bot before it is yours too. T3 sends a delegated task's question to the bot
+ * that started it; when that never arrives (T3 #26527: a task delegated to another machine whose question never reaches its
+ * parent) the question would wait forever on a bot that doesn't know. A parent that is working answers within a turn, so a
+ * question still unanswered after this long is treated as orphaned and listed with the rest of Needs you.
+ */
+export const ORPHAN_MS = 10 * 60_000;
+
+/** A question that waits on another bot and has waited past `ORPHAN_MS`: nobody answered it, so it is yours. */
+export function isOrphaned(row: { group: string; at: string | null; waitsOnBot?: boolean }, now: number): boolean {
+  if (row.group !== "needs" || !row.waitsOnBot || !row.at) return false;
+  const since = Date.parse(row.at);
+  return Number.isFinite(since) && now - since >= ORPHAN_MS;
+}
+
+/**
  * What a Work row says about the shell it came from: the kind of request and whether the thread is archived. A row
  * carries it, so a thread on another machine (not in the local store) is classified by its own shell.
  */
@@ -117,7 +132,8 @@ export function needsKindOf(
   if (row.group === "needs") {
     // Waiting on another bot is not waiting on you (#63). A request the person dismissed (an old one, or one that can't be
     // answered any more) is history until the thread has news, like a dismissed failure.
-    if (row.waitsOnBot || isDismissed(dismissed, row.id, row.at)) return null;
+    // One that has waited too long on that bot is an orphan (`isOrphaned`) and comes back to you.
+    if ((row.waitsOnBot && !isOrphaned(row, now)) || isDismissed(dismissed, row.id, row.at)) return null;
     return row.requestKind ?? "question";
   }
   // An archived thread was put away on purpose: its old failure is not waiting on anyone.
@@ -162,11 +178,14 @@ export function needsItems(
 
 export type WaitingOnBot = { id: string; bot: Bot; title: string; at: string; inApp: boolean };
 
-/** What waits on another bot rather than on you (see `waitsOnBot`): its own short list, newest first. */
-export function waitingOnBots(rows: readonly WorkRow[]): WaitingOnBot[] {
+/**
+ * What waits on another bot rather than on you (see `waitsOnBot`): its own short list, newest first. With `now`, a question that
+ * has waited past `ORPHAN_MS` is left out: it is in Needs you instead, and nothing is listed twice.
+ */
+export function waitingOnBots(rows: readonly WorkRow[], now?: number): WaitingOnBot[] {
   return rows
     .flatMap<WaitingOnBot>((row) =>
-      row.group === "needs" && row.waitsOnBot
+      row.group === "needs" && row.waitsOnBot && (now === undefined || !isOrphaned(row, now))
         ? [{ id: row.id, bot: row.bot, title: row.title, at: row.at, inApp: row.inApp }]
         : [],
     )

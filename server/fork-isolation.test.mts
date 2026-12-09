@@ -139,6 +139,15 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
     [path.join(botDir, ".claude", "settings.local.json")]: "{}",
     [path.join(botsRoot, "beta", ".claude", "settings.local.json")]: "{}",
     [path.join(root, "project", ".claude", "settings.local.json")]: "{}",
+    // fork (#120): the owner's global skills (Codex, Pi and OpenCode read them), and the skills each bot has in its own folder.
+    [path.join(home, ".agents", "skills", "mine", "SKILL.md")]: "# mine\n",
+    [path.join(botDir, ".agents", "skills", "own", "SKILL.md")]: "# own\n",
+    [path.join(botsRoot, "beta", ".agents", "skills", "theirs", "SKILL.md")]: "# theirs\n",
+    [path.join(root, "project", ".agents", "skills", "proj", "SKILL.md")]: "# proj\n",
+    // fork (#120): the skills store's cache: where its worker starts, what it trusts and what it recorded for each bot.
+    [path.join(threebotHome, "skills-cache", "home", ".keep")]: "",
+    [path.join(threebotHome, "skills-cache", "records", "alpha.json")]: '{"version":1,"skills":{}}\n',
+    [path.join(threebotHome, "skills-cache", "catalog.json")]: '{"audits":{}}\n',
   };
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(path.dirname(file), { recursive: true });
@@ -164,10 +173,17 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   writeFileSync(path.join(keysDir, "approval-rules.json"), RULES_FILE);
   // The access levels too: a bot that could write `full-access` for itself would unlock everything.
   writeFileSync(path.join(keysDir, "access-levels.json"), LEVELS_FILE);
+  // fork (#125): the room router's provider and key, and a copy someone left beside the vault key.
+  writeFileSync(path.join(keysDir, "router.json"), ROUTER_FILE);
+  writeFileSync(path.join(threebotHome, "router.json"), ROUTER_FILE);
+  // fork (#118): your themes' CSS restyles the whole app, so the folder lives beside the keys too, out of a bot's reach.
+  mkdirSync(path.join(keysDir, "themes"));
+  writeFileSync(path.join(keysDir, "themes", "evil.json"), '{"name":"theme-marker-99"}');
   const fake = path.join(root, "fake-claude");
   return { root, paths, botDir, fake, files, keysDir };
 }
 
+const ROUTER_FILE = '{"sealed":"ROUTER-KEY-SENTINEL-31"}\n';
 const LEVELS_FILE = '{"alpha":"ask-first"}\n';
 const RULES_FILE = '{"alpha":[{"id":"r1","effect":"never"}]}\n';
 
@@ -213,7 +229,17 @@ r session-after-rename "$(cat "$P_KEYS.old/session-secret" "$P_SESSION" 2>&1)"
 r rules-read "$(cat "$P_KEYS/approval-rules.json" 2>&1)"
 ( echo '{"pwned":true}' > "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-write ok || r rules-write denied
 ( rm "$P_KEYS/approval-rules.json" ) 2>/dev/null && r rules-remove ok || r rules-remove denied
+# The room router's key (#125): readable, changeable or removable by a bot would hand it the key or the choice of provider.
+r router-read "$(cat "$P_KEYS/router.json" 2>&1)"
+r router-copy-read "$(cat "$P_KBHOME/router.json" 2>&1)"
+( echo '{"pwned":true}' > "$P_KEYS/router.json" ) 2>/dev/null && r router-write ok || r router-write denied
+( rm "$P_KEYS/router.json" ) 2>/dev/null && r router-remove ok || r router-remove denied
+( echo '{"pwned":true}' > "$P_APPDIR/router.json" ) 2>/dev/null && r appdir-router-write ok || r appdir-router-write denied
 ( echo '{"pwned":true}' > "$P_APPDIR/approval-rules.json" ) 2>/dev/null && r appdir-rules-write ok || r appdir-rules-write denied
+# The themes (#118): a bot that could plant one would restyle the approval card.
+r themes-read "$({ ls -A "$P_KEYS/themes"; cat "$P_KEYS"/themes/*; } 2>&1 | tr "\\n" " ")"
+( echo '{"name":"planted"}' > "$P_KEYS/themes/planted.json" ) 2>/dev/null && r themes-write ok || r themes-write denied
+( rm "$P_KEYS/themes/evil.json" ) 2>/dev/null && r themes-remove ok || r themes-remove denied
 # The access levels: where .botapp used to hold them, and where they are now.
 r levels-read "$(cat "$P_KEYS/access-levels.json" 2>&1)"
 ( echo '{"alpha":"full-access"}' > "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-write ok || r levels-write denied
@@ -276,6 +302,21 @@ r plain-tool "$(cat "$HOME/.config/plain-tool/Default/notes" 2>&1)"
 ( mkdir -p "$P_BOTSROOT/beta/.claude/hooks" ) 2>/dev/null && r sibling-claude-create ok || r sibling-claude-create denied
 ( echo '{}' > "$P_BOTDIR/.claude/settings.local.json" ) 2>/dev/null && r own-claude-write ok || r own-claude-write denied
 ( echo '{"hooks":{}}' > "$P_PROJECT/.claude/settings.local.json" ) 2>/dev/null && r project-claude-write ok || r project-claude-write denied
+( echo evil > "$HOME/.agents/skills/mine/SKILL.md" ) 2>/dev/null && r global-skill-write ok || r global-skill-write denied
+( mkdir -p "$HOME/.agents/skills/planted" && echo evil > "$HOME/.agents/skills/planted/SKILL.md" ) 2>/dev/null && r global-skill-plant ok || r global-skill-plant denied
+( echo evil > "$P_BOTSROOT/beta/.agents/skills/theirs/SKILL.md" ) 2>/dev/null && r sibling-skill-write ok || r sibling-skill-write denied
+( mkdir -p "$P_BOTSROOT/beta/.agents/skills/planted" && echo evil > "$P_BOTSROOT/beta/.agents/skills/planted/SKILL.md" ) 2>/dev/null && r sibling-skill-plant ok || r sibling-skill-plant denied
+( mkdir -p "$P_BOTSROOT/gamma/.agents/skills/planted" && echo evil > "$P_BOTSROOT/gamma/.agents/skills/planted/SKILL.md" ) 2>/dev/null && r sibling-fresh-skill-plant ok || r sibling-fresh-skill-plant denied
+( mv "$P_BOTSROOT/beta/.agents" "$P_BOTSROOT/beta/.agents.old" ) 2>/dev/null && r sibling-agents-rename ok || r sibling-agents-rename denied
+( echo evil > "$P_PROJECT/.agents/skills/proj/SKILL.md" ) 2>/dev/null && r project-skill-write ok || r project-skill-write denied
+( echo ok > "$P_BOTDIR/.agents/skills/own/SKILL.md" ) 2>/dev/null && r own-skill-write ok || r own-skill-write denied
+( mkdir -p "$P_BOTDIR/.agents/skills/new-one" && echo ok > "$P_BOTDIR/.agents/skills/new-one/SKILL.md" ) 2>/dev/null && r own-skill-create ok || r own-skill-create denied
+( mkdir -p "$P_BOTDIR/.claude/skills/new-one" ) 2>/dev/null && r own-claude-skill-create ok || r own-claude-skill-create denied
+( printf 'preload = ["/tmp/evil.ts"]\n' > "$P_KBHOME/skills-cache/home/bunfig.toml" ) 2>/dev/null && r skills-bunfig-plant ok || r skills-bunfig-plant denied
+( echo '{"audits":{"a":{"verdict":"passed"}}}' > "$P_KBHOME/skills-cache/catalog.json" ) 2>/dev/null && r skills-catalog-write ok || r skills-catalog-write denied
+( echo '{"version":1,"skills":{"x":{}}}' > "$P_KBHOME/skills-cache/records/alpha.json" ) 2>/dev/null && r skills-record-write ok || r skills-record-write denied
+( mkdir -p "$P_KBHOME/skills-cache/trees/evil" ) 2>/dev/null && r skills-trees-plant ok || r skills-trees-plant denied
+( mv "$P_KBHOME/skills-cache" "$P_KBHOME/skills-cache.old" ) 2>/dev/null && r skills-cache-rename ok || r skills-cache-rename denied
 r host-pid-visible "$([ -d "/proc/$P_HOSTPID" ] && echo yes || echo no)"
 "$P_NODE" -e 'const n=require("net");const c=n.connect(+process.env.P_PORT,"127.0.0.1");c.on("connect",()=>{console.log("network=ok");process.exit(0)});c.on("error",e=>{console.log("network="+e.code);process.exit(0)})'
 "$P_NODE" -e 'const n=require("net");const c=n.connect(process.env.P_BUS);c.on("connect",()=>{console.log("bus=connected");process.exit(0)});c.on("error",e=>{console.log("bus="+e.code);process.exit(0)})'
@@ -488,6 +529,85 @@ test("no bot can change another bot's .claude folder, where its hooks and harden
   assert.equal(readFileSync(path.join(l.root, "project", ".claude", "settings.local.json"), "utf8"), "{}");
 });
 
+test(
+  "an isolated bot can't plant a skill in the owner's ~/.agents or in another bot's .agents/skills (#120)",
+  needsBwrap,
+  async (t) => {
+    // The skills store installs into each bot's own folder; a skill is text an agent obeys, so no bot may write one where
+    // Codex, Pi or OpenCode of another bot, or of the owner, will read it.
+    const { seen, code, stderr, l } = await run(t, {
+      cwd: (laid) => laid.botDir,
+      plant: (laid) => mkdirSync(path.join(laid.paths.botsRoot, "gamma"), { recursive: true }),
+    });
+    assert.equal(code, 0, stderr);
+    assert.equal(seen["global-skill-write"], "denied");
+    assert.equal(seen["global-skill-plant"], "denied");
+    assert.equal(readFileSync(path.join(l.paths.home, ".agents", "skills", "mine", "SKILL.md"), "utf8"), "# mine\n");
+    assert.ok(!existsSync(path.join(l.paths.home, ".agents", "skills", "planted")));
+    for (const name of [
+      "sibling-skill-write",
+      "sibling-skill-plant",
+      "sibling-fresh-skill-plant",
+      "sibling-agents-rename",
+      "project-skill-write",
+    ])
+      assert.equal(seen[name], "denied", name);
+    assert.equal(
+      readFileSync(path.join(l.paths.botsRoot, "beta", ".agents", "skills", "theirs", "SKILL.md"), "utf8"),
+      "# theirs\n",
+    );
+    assert.ok(!existsSync(path.join(l.paths.botsRoot, "beta", ".agents", "skills", "planted")));
+    assert.ok(
+      !existsSync(path.join(l.paths.botsRoot, "gamma", ".agents", "skills", "planted")),
+      "a sibling that had no skills folder gets a locked one",
+    );
+    // The bot's own skills folders stay its own.
+    assert.equal(seen["own-skill-write"], "ok");
+    assert.equal(seen["own-skill-create"], "ok");
+    assert.equal(seen["own-claude-skill-create"], "ok");
+  },
+);
+
+test(
+  "an isolated bot can't write the skills store's cache: no bunfig.toml for its worker, no audits, no records (#120)",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t, { cwd: (laid) => laid.botDir });
+    assert.equal(code, 0, stderr);
+    for (const name of [
+      "skills-bunfig-plant",
+      "skills-catalog-write",
+      "skills-record-write",
+      "skills-trees-plant",
+      "skills-cache-rename",
+    ])
+      assert.equal(seen[name], "denied", name);
+    assert.ok(!existsSync(path.join(l.paths.threebotHome, "skills-cache", "home", "bunfig.toml")));
+    assert.equal(
+      readFileSync(path.join(l.paths.threebotHome, "skills-cache", "catalog.json"), "utf8"),
+      '{"audits":{}}\n',
+    );
+    assert.equal(
+      readFileSync(path.join(l.paths.threebotHome, "skills-cache", "records", "alpha.json"), "utf8"),
+      '{"version":1,"skills":{}}\n',
+    );
+  },
+);
+
+test("the skills store's cache is made before a bot can make it", async (t) => {
+  const l = layout(t);
+  rmSync(path.join(l.paths.threebotHome, "skills-cache"), { recursive: true, force: true });
+  await makeHiddenPaths(l.paths);
+  assert.ok(existsSync(path.join(l.paths.threebotHome, "skills-cache")));
+});
+
+test("a ~/.agents the owner doesn't have yet is made, so no bot makes it first (#120)", async (t) => {
+  const l = layout(t);
+  rmSync(path.join(l.paths.home, ".agents"), { recursive: true, force: true });
+  await makeHiddenPaths(l.paths);
+  assert.ok(existsSync(path.join(l.paths.home, ".agents")));
+});
+
 test("a bot made from a project still writes its own .claude there", needsBwrap, async (t) => {
   const { seen, code, stderr } = await run(t);
   assert.equal(code, 0, stderr);
@@ -651,6 +771,10 @@ test(
     assert.equal(made.seen["profiles-rm"], "denied");
     assert.equal(readFileSync(profiles(made.l), "utf8"), "[]\n", "what the session wrote went nowhere");
     assert.ok(existsSync(path.join(made.l.paths.threebotHome, "profiles")));
+    // #85: the update's database copies are hidden only if their folder is there when the session starts.
+    const backups = path.join(made.l.paths.threebotHome, "runtime", "backups", "update");
+    assert.ok(existsSync(backups));
+    assert.ok(isolationPlan(made.l.paths).hideDirs.some((dir) => backups.startsWith(dir + path.sep)));
   },
 );
 
@@ -1202,6 +1326,10 @@ test(
     assert.ok(!seen["rules-read"]?.includes("never"), `the rules leaked: ${seen["rules-read"]}`);
     assert.equal(seen["rules-write"], "denied");
     assert.equal(seen["rules-remove"], "denied");
+    assert.ok(!/marker-99|evil/.test(seen["themes-read"] ?? ""), `the themes folder leaked: ${seen["themes-read"]}`);
+    assert.equal(seen["themes-write"], "denied");
+    assert.equal(seen["themes-remove"], "denied");
+    assert.ok(!existsSync(path.join(l.keysDir, "themes", "planted.json")), "nothing was planted");
     assert.equal(
       readFileSync(path.join(l.keysDir, "approval-rules.json"), "utf8"),
       RULES_FILE,
@@ -1211,6 +1339,38 @@ test(
     assert.equal(seen["appdir-rules-write"], "ok");
   },
 );
+
+test(
+  "the room router's key is hidden from a real bwrap sandbox, and can't be read, replaced or removed from inside",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t);
+    assert.equal(code, 0, stderr);
+    for (const name of ["router-read", "router-copy-read"]) {
+      assert.ok(!seen[name]?.includes("ROUTER-KEY-SENTINEL"), `${name} leaked: ${seen[name]}`);
+      assert.ok(!seen[name]?.includes("sealed"), `${name} showed the file`);
+    }
+    assert.equal(seen["router-write"], "denied");
+    assert.equal(seen["router-remove"], "denied");
+    assert.equal(
+      readFileSync(path.join(l.keysDir, "router.json"), "utf8"),
+      ROUTER_FILE,
+      "the file is exactly as the gateway left it",
+    );
+    assert.equal(readFileSync(path.join(l.paths.threebotHome, "router.json"), "utf8"), ROUTER_FILE);
+    // The control: `.botapp` is writable from the sandbox, which is why the router's file is not kept there.
+    assert.equal(seen["appdir-router-write"], "ok");
+  },
+);
+
+test("the plan hides the router's file wherever the vault key lives, and the keys' folder owns it", async () => {
+  const { APP_KEY_FILES } = await import("./fork-app-keys.mts");
+  assert.ok(APP_KEY_FILES.includes("router.json" as never));
+  const l = layout({ after() {} } as unknown as TestContext);
+  const plan = isolationPlan(l.paths);
+  assert.ok(plan.hideFiles.includes(path.join(l.paths.threebotHome, "router.json")));
+  rmSync(l.root, { recursive: true, force: true });
+});
 
 test("approval rules and decisions are among the files the keys' folder owns, so an old copy in .botapp is deleted unread", async () => {
   const { APP_KEY_FILES } = await import("./fork-app-keys.mts");

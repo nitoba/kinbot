@@ -1,7 +1,8 @@
 // The runtime the gateway runs on, chosen in one place (docs/design/BUN.md, slices 2 and 7). Bun is the default;
 // `--runtime` and KINBOT_RUNTIME pick Node (the way back) for what is written to disk (the systemd unit, the
 // launchd plist, the Windows .cmd and Antigravity's mcp_config.json).
-import { existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { replaceFileSync } from "./fork-safe-write.mts";
@@ -126,9 +127,92 @@ const SHIM_DIRS = [
   /[\\/]mise[\\/]shims[\\/]/,
   /[\\/]\.nodenv[\\/]shims[\\/]/,
 ];
-export const isShimPath = (file: string): boolean => SHIM_DIRS.some((re) => re.test(file));
+/**
+ * fork (#84): vite-plus. Its `bin/bun` and `bin/node` are links to its own `vp`, which picks a version by folder and HOME (and
+ * downloads it, about 300 MB, for every new HOME); what it runs is under `package_manager/bun/<v>` or `js_runtime/node/<v>`,
+ * which goes away when it switches versions. Its home is `~/.vite-plus` by default, VITE_PLUS_HOME when that is set, or an XDG
+ * `share/vite-plus`; only vite-plus's own layout in it counts, so a project folder that happens to be named vite-plus doesn't.
+ */
+const SEP = String.raw`[\\/]`;
+const VITE_PLUS_HOME_DIR = String.raw`(?:\.vite-plus|share${SEP}vite-plus)`;
+// What vite-plus keeps in its home: its links, the runtimes it downloads, and each of its own versions (`current` links to one).
+const VITE_PLUS_ENTRY = String.raw`(?:bin|package_manager|js_runtime|current|\d[^\\/]*)${SEP}`;
+// The ones named after a version, which go away when vite-plus switches.
+const VITE_PLUS_VERSIONED = String.raw`(?:package_manager|js_runtime|\d[^\\/]*)(?:${SEP}|$)`;
+const escapeRe = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The part of `file` after VITE_PLUS_HOME (starting with a separator), or null when it is outside it or none is set. */
+function underVitePlusHome(file: string, env: Record<string, string | undefined>): string | null {
+  const home = env.VITE_PLUS_HOME?.trim().replace(/[\\/]+$/, "");
+  if (!home) return null;
+  const m = new RegExp(`^${escapeRe(home)}(${SEP}.*)$`).exec(file);
+  return m ? m[1] : null;
+}
+const inVitePlusHome = (file: string, entry: string, env: Record<string, string | undefined>) => {
+  if (new RegExp(`${SEP}${VITE_PLUS_HOME_DIR}${SEP}${entry}`).test(file)) return true;
+  const rest = underVitePlusHome(file, env);
+  return rest !== null && new RegExp(`^${SEP}${entry}`).test(rest);
+};
+const VP_NAMES = ["vp", "vp.exe"];
+/** vite-plus's own `vp`, or a file inside its home's layout. */
+const inVitePlusLayout = (file: string, env: Record<string, string | undefined>) =>
+  VP_NAMES.includes(path.basename(file)) || inVitePlusHome(file, VITE_PLUS_ENTRY, env);
+const isLink = (file: string) => {
+  try {
+    return lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+/**
+ * A file vite-plus owns: its `vp`, inside its home's layout, or next to its `vp` in a home moved anywhere else. A `vp` beside a file
+ * counts only in that home's layout (the runtimes it downloads beside `bin`), or when the file is a link into vite-plus (its `bun`
+ * and `node` link to `vp`): `bun add -g vite-plus` and `npm i -g vite-plus` also put a `vp` next to a real Bun or Node.
+ */
+export function isVitePlusPath(file: string, env: Record<string, string | undefined> = process.env): boolean {
+  if (inVitePlusLayout(file, env)) return true;
+  const dir = path.dirname(file);
+  if (dir === file || !VP_NAMES.some((name) => existsSync(path.join(dir, name)))) return false;
+  const home = path.dirname(dir);
+  if (["package_manager", "js_runtime"].some((entry) => existsSync(path.join(home, entry)))) return true;
+  const target = isLink(file) ? real(file) : null;
+  return target !== null && inVitePlusLayout(target, env);
+}
+export const isShimPath = (file: string, env: Record<string, string | undefined> = process.env): boolean =>
+  SHIM_DIRS.some((re) => re.test(file)) || isVitePlusPath(file, env);
 /** A folder that disappears at reboot (fnm's per-shell one): it is left out of a service's PATH too. */
 export const isVanishingDir = (dir: string): boolean => /fnm_multishells([\\/]|$)/.test(dir);
+/**
+ * fork (#84, L6): a folder named after one version of a tool, which goes away when that tool updates: vite-plus's Bun and Node
+ * (`package_manager/bun/1.4.5/...`, `js_runtime/node/26.14.0/bin`) and T3 Code's own `runtime/versions/<version>`. A service's
+ * PATH is written once, so such a folder in it would go stale; the tool's stable folder (vite-plus's `bin`) is kept.
+ */
+export const isVersionedDir = (dir: string, env: Record<string, string | undefined> = process.env): boolean =>
+  inVitePlusHome(dir, VITE_PLUS_VERSIONED, env) || /[\\/]runtime[\\/]versions[\\/]\d[^\\/]*(?:[\\/]|$)/.test(dir);
+
+/** The oldest Bun Kinbot was measured on (docs/design/BUN.md, "Bun fixo"). */
+export const MIN_BUN = [1, 4, 4] as const;
+
+/** True when `version` (what `bun --version` prints) is at least MIN_BUN. A prerelease of the minimum is older than it. */
+export function bunIsNewEnough(version: string): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)(.*)$/.exec(version.trim());
+  if (!m) return false;
+  const parts = [Number(m[1]), Number(m[2]), Number(m[3])];
+  for (let i = 0; i < 3; i++) if (parts[i] !== MIN_BUN[i]) return parts[i] > MIN_BUN[i];
+  return !m[4].startsWith("-");
+}
+
+/** The version `bin --version` prints, or null when it can't run. */
+function versionOf(bin: string): string | null {
+  try {
+    return execFileSync(bin, ["--version"], {
+      encoding: "utf8",
+      timeout: 5000,
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim();
+  } catch {
+    return null;
+  }
+}
 
 export type StableRuntimeOptions = {
   /** The running binary. Default: process.execPath. */
@@ -139,6 +223,8 @@ export type StableRuntimeOptions = {
   current?: RuntimeName;
   /** Where Bun's own installer puts it when it isn't on PATH. Default: BUN_INSTALL or ~/.bun. */
   bunInstall?: string;
+  /** What `bun --version` prints for a binary; null when it can't run. */
+  bunVersion?: (bin: string) => string | null;
 };
 
 /**
@@ -168,13 +254,19 @@ export function stableRuntime(name: RuntimeName, options: StableRuntimeOptions =
       if (target && !isShimPath(target)) resolved ??= target;
     }
   }
-  if (sameRuntime) return execPath;
-  if (resolved) return resolved;
-  if (name === "bun") {
-    const root = options.bunInstall ?? process.env.BUN_INSTALL ?? path.join(homedir(), ".bun");
-    const installed = path.join(root, "bin", platform === "win32" ? "bun.exe" : "bun");
-    if (existsSync(installed)) return installed;
+  const root = options.bunInstall ?? process.env.BUN_INSTALL ?? path.join(homedir(), ".bun");
+  const installed = path.join(root, "bin", platform === "win32" ? "bun.exe" : "bun");
+  if (sameRuntime) {
+    // fork (#84): a Bun a version manager runs from a versioned folder (vite-plus's) goes away when it switches: Bun's own install,
+    // when it is new enough, is the one to write. With none, this binary is still the only answer.
+    if (name === "bun" && isShimPath(execPath) && existsSync(installed)) {
+      const version = (options.bunVersion ?? versionOf)(installed);
+      if (version && bunIsNewEnough(version)) return installed;
+    }
+    return execPath;
   }
+  if (resolved) return resolved;
+  if (name === "bun" && existsSync(installed)) return installed;
   throw new Error(
     name === "bun"
       ? "Couldn't find bun on PATH or in ~/.bun/bin. Install it from https://bun.sh, or use --runtime node."

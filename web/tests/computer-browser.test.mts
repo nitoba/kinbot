@@ -141,6 +141,13 @@ test('unknown/native runtimes remain unautomatable and scoped URLs preserve the 
   const url = new URL(api.browserStreamUrl('environment:other-machine:remote-thread', 'tab/with space', false));
   assert.equal(url.pathname, '/t3/environments/other-machine/api/preview-stream/ws');
   assert.equal(url.searchParams.get('threadId'), 'remote-thread'); assert.equal(url.searchParams.get('tabId'), 'tab/with space'); assert.equal(url.searchParams.get('interactive'), 'false');
+  // fork (#119): a thumbnail asks for less, and only control uses the control route.
+  const thumb = new URL(api.browserStreamUrl('thread', 'tab', 'thumb'));
+  assert.deepEqual([thumb.pathname, thumb.searchParams.get('use'), thumb.searchParams.get('maxWidth'), thumb.searchParams.get('quality')], ['/t3/api/preview-stream/ws', 'thumb', '480', '40']);
+  const control = new URL(api.browserStreamUrl('thread', 'tab', true));
+  assert.deepEqual([control.pathname, control.searchParams.get('interactive')], ['/t3/api/preview-stream/control/ws', 'true']);
+  const sized = new URL(api.browserStreamUrl('thread', 'tab', 'view', { size: { width: 700, height: 440 }, paused: true }));
+  assert.deepEqual([sized.searchParams.get('maxWidth'), sized.searchParams.get('maxHeight'), sized.searchParams.get('paused')], ['700', '440', 'true']);
 });
 
 const deviceState = () => ({ revision: 2, hostStatus: 'ready', hosts: [{ id: 'local', label: 'This machine', kind: 'local' }], simlockHosts: [{ id: 'cloud', label: 'Cloud device', kind: 'simlock' }], devices: [{ hostId: 'cloud', id: 'phone/a', name: 'Lab phone' }, { hostId: 'local', id: 'private', name: 'Other phone' }], sessions: [{ threadId: 'remote-thread', hostId: 'cloud', deviceId: 'phone/a', platform: 'android' }, { threadId: 'another-bot', hostId: 'local', deviceId: 'private', platform: 'ios' }] });
@@ -157,7 +164,7 @@ test('device subscription and MJPEG target use the conversation, host, and envir
   rpc.reconnect(); assert.equal(rpc.subscriptions[0].cancelled, true);
 });
 
-test('overlay watching, profile-aware takeover, tab switch and return without help or devices never dispatch chat or settings', async () => {
+test('full screen: watching, take control on the control route, tab switch and return, without help or devices dispatching chat or settings', async () => {
   const rpc = client(), calls = [], originalCall = t3.call, originalStream = t3.stream;
   t3.call = async (tag, payload) => { calls.push({ tag, payload }); assert.equal(tag, 'preview.list'); return list([session(), session('second', { profileId: 'default' })]); };
   t3.stream = rpc.stream;
@@ -166,31 +173,38 @@ test('overlay watching, profile-aware takeover, tab switch and return without he
   const bot = { slug: 'lab', name: 'Lab Bot', shape: 'circle', color: 'blue', mainThreadId: 'thread' };
   useApp.setState({ bots: { lab: bot }, selected: 'lab', selectedThreadId: null, threads: {} });
   await settle(() => root.render(h(ComputerOverlay, { slug: 'lab' })));
+  const url = socket => new URL(socket.url);
+  // The first picture: T3's empty probe, then a frame; the page counts it as live once it has decoded.
+  const frame = socket => settle(() => { socket.onmessage({ data: new Blob([]) }); socket.onmessage({ data: new Blob(['x']) }); host.querySelector<HTMLImageElement>('img.kin-screen-picture').onload?.(null); });
   let socket = sockets.at(-1);
-  assert.equal(new URL(socket.url).searchParams.get('interactive'), 'false'); assert.deepEqual(socket.messages, []);
-  await settle(() => socket.receive({ type: 'control', controller: 'unclaimed', canOperate: false }));
+  // fork (#119): a view is read-only on T3's side (canOperate false), which says nothing about this device's scope.
+  assert.equal(url(socket).pathname, '/t3/api/preview-stream/ws'); assert.equal(url(socket).searchParams.get('interactive'), 'false'); assert.deepEqual(socket.messages, []);
+  await settle(() => socket.receive({ type: 'control', controller: 'agent', canOperate: false })); await frame(socket);
   const button = text => [...host.querySelectorAll('button')].find(button => button.textContent === text);
-  assert.equal(button('Take control').disabled, false); // Read-only viewer is not a token capability probe.
+  assert.match(host.textContent, /Lab Bot has control/);
+  assert.equal(button('Take control').disabled, false);
   await settle(() => button('Take control').click()); socket = sockets.at(-1);
+  assert.equal(url(socket).pathname, '/t3/api/preview-stream/control/ws'); assert.equal(url(socket).searchParams.get('interactive'), 'true');
   await settle(() => socket.receive({ type: 'control', controller: 'agent', canOperate: true }));
-  assert.deepEqual(socket.messages, [{ type: 'takeControl' }]); assert.match(host.textContent, /Requesting control/);
-  await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true }));
-  assert.match(host.textContent, /You're in control/); assert.match(host.textContent, /Default profile/);
-  await settle(() => button("I'm done").click());
+  assert.deepEqual(socket.messages, [{ type: 'takeControl' }]);
+  await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true })); await frame(socket);
+  assert.match(host.textContent, /You’re in control/); assert.match(host.textContent, /Shift\+Esc to leave/);
+  await settle(() => button('Done, hand back').click());
   assert.equal(socket.messages.at(-1).type, 'releaseControl'); assert.equal(socket.readyState, 3);
-  assert.equal(new URL(sockets.at(-1).url).searchParams.get('interactive'), 'false');
+  assert.equal(url(sockets.at(-1)).searchParams.get('interactive'), 'false');
   await settle(() => button('Take control').click()); socket = sockets.at(-1);
   await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true }));
-  await settle(() => host.querySelector<HTMLElement>('[role="combobox"]').click()); await settle(() => document.querySelector<HTMLElement>('[role="option"][data-value="tab"]').click()); // the app's list, in <body>
+  const other = [...host.querySelectorAll('.kin-bv-tablist [role="tab"]')].find(tab => tab.getAttribute('aria-selected') === 'false');
+  await settle(() => (other as HTMLElement).click());
   assert.equal(socket.messages.at(-1).type, 'releaseControl');
-  assert.match(host.textContent, /Incognito/); assert.equal(new URL(sockets.at(-1).url).searchParams.get('interactive'), 'false');
+  assert.equal(url(sockets.at(-1)).searchParams.get('tabId'), 'tab'); assert.equal(url(sockets.at(-1)).searchParams.get('interactive'), 'false');
   await settle(() => button('Take control').click()); socket = sockets.at(-1);
   await settle(() => socket.receive({ type: 'control', controller: 'you', canOperate: true }));
   await settle(() => rpc.subscriptions[0].receive(event('closed', 2)));
   assert.equal(socket.messages.at(-1).type, 'releaseControl');
-  assert.equal(new URL(sockets.at(-1).url).searchParams.get('interactive'), 'false');
+  assert.equal(url(sockets.at(-1)).searchParams.get('interactive'), 'false');
   await settle(() => rpc.subscriptions[0].receive(event('opened', 3)));
-  assert.equal(new URL(sockets.at(-1).url).searchParams.get('interactive'), 'false');
+  assert.equal(url(sockets.at(-1)).searchParams.get('interactive'), 'false');
   assert.equal(host.querySelector('[aria-label="Using the computer"]'), null);
   assert.doesNotMatch(host.textContent, /Teach a browser task|Devices/);
   assert.equal(button('Start recording'), undefined); assert.equal(button('Wake computer'), undefined);

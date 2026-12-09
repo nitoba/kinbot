@@ -3,6 +3,7 @@ import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
+import { createRemoteAdoptedData } from "./fork-remote-adoption.mts"; // fork (#89)
 import { exportedRoutines, importRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
 import { listScheduledTasks } from "./memory-tidy.mts"; // fork
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
@@ -1586,12 +1587,11 @@ async function adoptProject(input: AdoptRequest) {
       existingAdopted: takenProjects(bots, localId),
       modelSelection: input.model ?? settings.defaultModel,
       runtimeMode,
+      refuse: adoptionRefusal, // fork (#89): the same refusal a project on this machine gets
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
-        await fs.mkdir(path.join(dir, "memory"), { recursive: true });
-        await fs.mkdir(path.join(dir, "library"), { recursive: true });
-        await fs.writeFile(path.join(dir, "memory", "MEMORY.md"), `# ${adoption.project.title} memory\n\n`);
+        await createRemoteAdoptedData(cfg.botsRoot, dir, adoption.project.title); // fork (#89): the guarded write a local adoption makes
         const saved = await mainBots.save(slug, {
           ...adoption.patch,
           label: input.label ?? "",

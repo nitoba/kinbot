@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { stableRuntime } from "./fork-runtime.mts"; // fork: stableNode moved here
-import { launchdPlist, serviceSpec, stopWindowsGateway, systemdUnit } from "./service.mts";
+import { launchdPlist, restartService, serviceRunning, serviceSpec, startService, stopService, stopWindowsGateway, systemdUnit } from "./service.mts";
 
 const spec = serviceSpec({ runtime: "node", bin: "/usr/bin/node", cli: "/home/me/.kinbot/runtime/current/server/cli.mjs", home: "/home/me/.kinbot", pathEnv: "/opt/bin:/usr/bin" });
 
@@ -46,4 +46,75 @@ test("Windows restart stops only the gateway, preserving its updater child", asy
   const calls: { command: string; args: string[] }[] = [];
   await stopWindowsGateway(service, async (command, args) => { calls.push({ command, args }); return ""; });
   assert.deepEqual(calls, [{ command: "taskkill", args: ["/PID", "12345", "/F"] }]);
+});
+
+type Call = { command: string; args: string[] };
+const recorder = (answer: (call: Call) => string = () => "") => {
+  const calls: Call[] = [];
+  const exec = async (command: string, args: string[]) => {
+    const call = { command: path.basename(command), args };
+    calls.push(call);
+    return answer(call);
+  };
+  return { calls, exec };
+};
+
+test("stop and start: systemd stops and starts the unit, launchd unloads the job and loads it again", async () => {
+  const linux = recorder();
+  await stopService(spec, { platform: "linux", exec: linux.exec });
+  await startService(spec, { platform: "linux", exec: linux.exec });
+  assert.deepEqual(linux.calls, [
+    { command: "systemctl", args: ["--user", "stop", "kinbot.service"] },
+    { command: "systemctl", args: ["--user", "start", "kinbot.service"] },
+  ]);
+  const mac = recorder(({ args }) => { if (args[0] === "print") throw new Error("Could not find service"); return ""; });
+  const home = mkdtempSync(path.join(tmpdir(), "tb-mac-"));
+  await stopService(spec, { platform: "darwin", exec: mac.exec });
+  assert.deepEqual(mac.calls[0].args.slice(0, 1), ["bootout"]);
+  assert.match(mac.calls[0].args[1], /^gui\/\d+\/tools\.kinbot\.gateway$/);
+  mac.calls.length = 0;
+  await startService(spec, { platform: "darwin", exec: mac.exec, osHome: home });
+  assert.ok(mac.calls.some(({ args }) => args[0] === "bootstrap" && args[2] === path.join(home, "Library", "LaunchAgents", "tools.kinbot.gateway.plist")), JSON.stringify(mac.calls));
+});
+
+test("stop on Windows kills the gateway it started", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-stop-"));
+  const service = serviceSpec({ runtime: "node", bin: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  writeFileSync(path.join(home, "gateway.pid"), "12345");
+  const win = recorder();
+  await stopService(service, { platform: "win32", exec: win.exec });
+  assert.deepEqual(win.calls, [{ command: "taskkill", args: ["/PID", "12345", "/F"] }]);
+});
+
+test("running means the gateway process runs now: an active unit, a launchd job in state running, a live pid", async () => {
+  const fails = (message: string) => () => { throw new Error(message); };
+  assert.equal(await serviceRunning(spec, { platform: "linux", exec: recorder(() => "active\n").exec }), true);
+  assert.equal(await serviceRunning(spec, { platform: "linux", exec: recorder(fails("activating")).exec }), false, "restart-looping or stopped");
+  assert.equal(await serviceRunning(spec, { platform: "darwin", exec: recorder(() => "gui/501/tools.kinbot.gateway = {\n\tstate = running\n\tpid = 412\n}").exec }), true);
+  assert.equal(await serviceRunning(spec, { platform: "darwin", exec: recorder(() => "gui/501/tools.kinbot.gateway = {\n\tstate = not running\n}").exec }), false);
+  assert.equal(await serviceRunning(spec, { platform: "darwin", exec: recorder(fails("Could not find service")).exec }), false, "booted out");
+  const home = mkdtempSync(path.join(tmpdir(), "tb-pid-"));
+  const service = serviceSpec({ runtime: "node", bin: process.execPath, cli: path.join(home, "cli.mjs"), home });
+  assert.equal(await serviceRunning(service, { platform: "win32" }), false, "no pid file");
+  writeFileSync(path.join(home, "gateway.pid"), String(process.pid));
+  assert.equal(await serviceRunning(service, { platform: "win32" }), true);
+});
+
+test("restart on macOS after `service stop` loads the job again and then kickstarts it; a loaded job is only kickstarted", async () => {
+  const home = mkdtempSync(path.join(tmpdir(), "tb-mac-"));
+  const plist = path.join(home, "Library", "LaunchAgents", "tools.kinbot.gateway.plist");
+  let loaded = false;
+  const mac = recorder(({ args }) => {
+    if (args[0] === "print" && !loaded) throw new Error("Could not find service");
+    if (args[0] === "bootstrap") loaded = true;
+    return "";
+  });
+  await restartService(spec, { platform: "darwin", exec: mac.exec, osHome: home });
+  const verbs = mac.calls.map(({ args }) => args[0]);
+  assert.ok(verbs.indexOf("bootstrap") >= 0 && verbs.indexOf("bootstrap") < verbs.indexOf("kickstart"), verbs.join(" "));
+  assert.deepEqual(mac.calls.find(({ args }) => args[0] === "bootstrap")?.args.slice(2), [plist]);
+  assert.deepEqual(mac.calls.at(-1)?.args.slice(0, 2), ["kickstart", "-k"]);
+  mac.calls.length = 0;
+  await restartService(spec, { platform: "darwin", exec: mac.exec, osHome: home });
+  assert.deepEqual(mac.calls.map(({ args }) => args[0]), ["print", "kickstart"]);
 });

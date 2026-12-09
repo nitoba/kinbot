@@ -204,8 +204,14 @@ export async function uninstallService(spec: ServiceSpec, { platform = process.p
   if (platform === "linux") await exec(binary("systemctl") /* fork */, ["--user", "daemon-reload"]).catch(() => {});
 }
 
-export async function restartService(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<string> {
-  if (platform === "darwin") return exec("launchctl", ["kickstart", "-k", `${domain()}/${spec.label}`]);
+export async function restartService(spec: ServiceSpec, { platform = process.platform, exec = run, osHome }: ServiceOptions = {}): Promise<string> {
+  if (platform === "darwin") {
+    const target = `${domain()}/${spec.label}`;
+    // After `service stop` the job is unloaded, and kickstart can't find it: load it again first, as `start` does.
+    const loaded = await exec("launchctl", ["print", target]).then(() => true, () => false);
+    if (!loaded) await loadLaunchAgent({ domain: domain(), label: spec.label, file: serviceFile(spec, platform, osHome)!, exec });
+    return exec("launchctl", ["kickstart", "-k", target]);
+  }
   if (platform === "linux") return exec(binary("systemctl") /* fork */, ["--user", "restart", spec.unit]);
   if (platform === "win32") {
     await stopWindowsGateway(spec, exec);
@@ -214,6 +220,37 @@ export async function restartService(spec: ServiceSpec, { platform = process.pla
     return "Restarted";
   }
   throw new Error("Background services are not supported on this platform.");
+}
+
+/** Starts the installed service. On macOS the job is loaded again, since `stopService` unloads it (launchd's KeepAlive restarts a killed job). */
+export async function startService(spec: ServiceSpec, { platform = process.platform, exec = run, osHome }: ServiceOptions = {}): Promise<void> {
+  if (platform === "darwin") return loadLaunchAgent({ domain: domain(), label: spec.label, file: serviceFile(spec, platform, osHome)!, exec });
+  if (platform === "linux") { await exec(binary("systemctl"), ["--user", "start", spec.unit]); return; }
+  if (platform === "win32") return startWindowsGateway(spec);
+  throw new Error("Background services are not supported on this platform.");
+}
+
+/** Stops the service until `startService`, `restartService` or the next login; it stays installed. */
+export async function stopService(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<void> {
+  if (platform === "darwin") { await exec("launchctl", ["bootout", `${domain()}/${spec.label}`]).catch(() => {}); return; } // not loaded is stopped already
+  if (platform === "linux") { await exec(binary("systemctl"), ["--user", "stop", spec.unit]); return; }
+  if (platform === "win32") return stopWindowsGateway(spec, exec);
+  throw new Error("Background services are not supported on this platform.");
+}
+
+/** Whether the installed service's gateway process is running now: a unit that is starting or restart-looping is not. */
+export async function serviceRunning(spec: ServiceSpec, { platform = process.platform, exec = run }: ServiceOptions = {}): Promise<boolean> {
+  try {
+    if (platform === "darwin") return /^\s*state = running$/m.test(await exec("launchctl", ["print", `${domain()}/${spec.label}`]));
+    if (platform === "linux") return (await exec(binary("systemctl"), ["--user", "is-active", spec.unit])).trim() === "active";
+    if (platform === "win32") {
+      const pid = Number((await fs.readFile(windowsPidPath(spec), "utf8")).trim());
+      if (!Number.isInteger(pid) || pid <= 0) return false;
+      process.kill(pid, 0);
+      return true;
+    }
+  } catch { /* not loaded, not active, no pid, or the process is gone */ }
+  return false;
 }
 
 export function serviceInstalled(spec: ServiceSpec, platform: NodeJS.Platform = process.platform): boolean {

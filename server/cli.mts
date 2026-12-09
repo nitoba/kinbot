@@ -15,7 +15,7 @@ import { startResume } from "./fork-update-resume.mts"; // fork
 import { acquireUpdateLock, UpdateBusy } from "./fork-update-lock.mts"; // fork
 import { databaseProblem, latestBackup, restoreDatabase } from "./fork-update-backup.mts"; // fork
 import { readRun, type UpdateRun } from "./fork-update-run.mts"; // fork
-import { installService, restartService, serviceFile, serviceInstalled, serviceSpec, serviceSupported, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
+import { installService, restartService, serviceFile, serviceInstalled, serviceRunning, serviceSpec, serviceSupported, startService, stopService, uninstallService, windowsRunnerPath } from "./service.mts"; // fork: serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
 import { addProfile, defaultT3SecretsDir, editProfile, profileConnections, profileDirectory, readProfiles, removeProfile, renewProfileToken } from "./profiles.mts";
 import { createAccessStore, createTailscale, findCloudflared, hashPassword, installCloudflared, MIN_PASSWORD, pickServePort, serveOwner, tailnetUrl } from "./remote-access.mts";
@@ -30,7 +30,7 @@ import { binary, guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { envFileSettings } from "./fork-env-keys.mts"; // fork
 import { T3Client } from "./t3rpc.mts"; // fork
 import { runImportCommand } from "./fork-import-cli.mts"; // fork
-import { portBusyMessage } from "./fork-port-busy.mts"; // fork
+import { portBusyMessage, strangerOnPort } from "./fork-port-busy.mts"; // fork
 import { ownerEnvironment } from "./fork-unit-env.mts"; // fork
 import { replaceFile, writeUserFile } from "./fork-safe-write.mts"; // fork
 import { applyService, bunIsNewEnough, considerMigration, findBun, forgetHelper, gatewayAnswers, migrateService, MIN_BUN, moveLaunchersToBun, reloadService } from "./fork-migrate.mts"; // fork
@@ -38,7 +38,7 @@ import { CONFIRM_HINT_PT, isYes, uninstallKinbot } from "./fork-uninstall.mts"; 
 import { memoryCommand, memoryDoctor } from "./fork-memory-cli.mts"; // fork (#112)
 import { openAutoUpdateStore, skipInLegacyCopy } from "./fork-auto-update-file.mts"; // fork: a rollback skips the version it left (#144: in the keys' folder)
 import { describeLaunchd, launchdIfMac, loginNote } from "./fork-service-status.mts"; // fork: what launchd says about the service, on macOS
-import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, probeWithCurl, readRecord, removeAddress, setupAddress, stateDirOf, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
+import { addressReport, bundledPortless, createPortless, dataDirOf, fallbackUrl, portBusy, probeWithCurl, readRecord, removeAddress, setupAddress, stateDirOf, type AddressReport, type Portless } from "./fork-portless.mts"; // fork: https://kinbot.localhost (issue #88)
 import { bunCopyState, copyState, stableEntry } from "./fork-portless-copy.mts"; // fork
 import { createElevate } from "./fork-portless-ca.mts"; // fork
 
@@ -66,14 +66,14 @@ Usage: ${CLI_NAME} <command> [options]
   profile status [--json] Show T3 and gateway connection status for all profiles.
   status [--json]    Show the version, the service, T3 Code and remote access.
   update [version]   Install the newest release (or <version>) and restart the service. It backs up the database first and goes
-                       back by itself, database included, when the new version doesn't answer or can't reach T3 Code. // fork
+                       back by itself, database included, when the new version doesn't answer or can't reach T3 Code.
                        --check          Only say whether there is a newer release
                        --preview        Include preview releases
                        --yes            Don't ask before restarting
                        --resume         Finish an update whose updater stopped (the gateway does this on its own)
   rollback           Go back to the version before the last update.
                        --restore-database   Also put the database back as it was before that update
-  service <install|uninstall|restart|status|migrate>
+  service <install|uninstall|start|stop|restart|status|migrate>
                        install --runtime <node|bun> writes the service for that runtime (node is the way back).
                        migrate moves a service on node to bun, and back to node if bun never answers.
   tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve.
@@ -87,8 +87,8 @@ Usage: ${CLI_NAME} <command> [options]
                        administrator password once (it adds a certificate and starts a small proxy), or reuses a portless proxy
                        that already runs, and undoes everything if a step fails. The old address, http://127.0.0.1:<port>, keeps
                        working. \`remove\` takes away only ${PRODUCT_NAME}'s own names and, when it started the proxy and nothing
-                       else uses it, what its setup changed. // fork
-  doctor [--json]    Check ${PRODUCT_NAME} end to end and say what is wrong in plain words, address included. // fork
+                       else uses it, what its setup changed.
+  doctor [--json]    Check ${PRODUCT_NAME} end to end and say what is wrong in plain words, address included.
   import-threebot   For an old ${PRODUCT_NAME} whose data is still in ~/.threebot (built before the rename): move it to ~/.kinbot, once.
                        Refuses a real Threebot and anything it can't tell. Backs up first, undoes itself if the new one fails.
                        --yes            Don't ask
@@ -298,11 +298,16 @@ PORT=${port}
     return;
   }
   if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Kinbot with `kinbot serve`.");
-  // fork: another program on the port (a Threebot, say): nothing is installed or enabled to fight it for the port at every login.
-  // A gateway of an earlier Kinbot answers too, with no `product` yet: with the service installed that is ours, not a stranger.
+  // fork: another program on the port (a Threebot, an HTTP server, any listener): nothing is installed or enabled to fight it for the
+  // port at every login. A gateway of an earlier Kinbot answers with no `product` yet: while our installed service runs, that is ours.
   const wasInstalled = serviceInstalled(service!);
-  const stranger = await health(port);
-  if (stranger && stranger.product !== "kinbot" && !wasInstalled) fail(portBusyMessage(port, home));
+  const host = String(settings().HOST || "127.0.0.1");
+  const stranger = await strangerOnPort({
+    health: () => health(port),
+    listening: async () => (await portBusy(port)) || (!/^(127\.0\.0\.1|0\.0\.0\.0|::|localhost)$/.test(host) && (await portBusy(port, host))),
+    serviceRunning: async () => wasInstalled && (await serviceRunning(service!)),
+  });
+  if (stranger) fail(portBusyMessage(port, home));
   const file = await installService(service!); // fork
   rememberRuntime(); // fork
   say(`Installed the background service (${file})`);
@@ -582,6 +587,12 @@ async function serviceCommand([action = "status"]: string[]) {
   if (action === "install") { const file = await installService(installSpec()); rememberRuntime(); return say(`Installed ${file}`); } // fork: --runtime / KINBOT_RUNTIME, and the choice is remembered
   if (action === "uninstall") { await uninstallService(s); return say("Removed the background service. Your Bots and settings are kept."); }
   if (action === "restart") { await restartService(s); return say("Restarted."); }
+  if (action === "stop" || action === "start") {
+    if (!serviceSupported() || !serviceInstalled(s)) fail(`No background service is installed. Run \`${CLI_NAME} up\`.`);
+    if (action === "stop") { await stopService(s); return say(`Stopped. Start it again with \`${CLI_NAME} service start\`; it also starts at your next login.`); }
+    await startService(s);
+    return say("Started.");
+  }
   if (action === "migrate") return migrateCommand(); // fork
   if (action === "status") { // fork: on macOS the file existing isn't the job running; ask launchd
     say(serviceInstalled(s) ? `Installed (${s.cli})` : "Not installed. Run `kinbot up`.");

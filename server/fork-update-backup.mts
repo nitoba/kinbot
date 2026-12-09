@@ -109,17 +109,21 @@ export function databaseProblem(dbFile: string): string | null {
   if (stat.isCharacterDevice()) return SANDBOX_MESSAGE;
   if (!stat.isFile()) return null;
   try {
-    return tables(dbFile, true).schema === 0 ? SANDBOX_MESSAGE : null;
+    return tables(dbFile, false).schema === 0 ? SANDBOX_MESSAGE : null;
   } catch {
     return null; // a file SQLite can't read is for the copy's own check to say
   }
 }
 
-/** A copy that opens, passes SQLite's own check and has every table the database has: not the empty file a full disk leaves. */
+/**
+ * A copy that opens, passes SQLite's own check and has every table the database has: not the empty file a full disk leaves.
+ * The database is opened for writing, as `vacuumInto` does, though nothing is written: with no connection open its -shm is gone,
+ * and the SQLite Bun uses on macOS (the system's) refuses to open a WAL database read-only without one.
+ */
 export function assertWhole(copy: string, dbFile: string) {
   const problem = databaseProblem(dbFile);
   if (problem) throw new Error(problem);
-  const had = tables(dbFile, true).schema;
+  const had = tables(dbFile, false).schema;
   const got = tables(copy, true);
   if (got.check !== "ok" || got.schema !== had)
     throw new Error(`The database copy isn't a complete copy (${got.check}, ${got.schema} of ${had} tables)`);

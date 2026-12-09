@@ -28,6 +28,8 @@ Afterwards the `kinbot` command (`kinbot` still works) is there:
 kinbot status          # version, service, remote access
 kinbot update          # newest release; goes back by itself, database included, if it doesn't start or can't reach T3 Code
 kinbot rollback        # the version before the last update (--restore-database also puts the database back)
+kinbot service stop    # stops the background service until `kinbot service start` or your next login; it stays installed
+kinbot service start   # starts it again (`kinbot service restart` and `kinbot service status` as well)
 kinbot uninstall       # removes the service, the command and the installed versions; keeps ~/.kinbot
 kinbot uninstall --purge   # also deletes ~/.kinbot, after asking
 ```
@@ -133,7 +135,7 @@ Kinbot can't listen on port 3780: another program is using it.
 Pick another port: run `kinbot up --port 3790`, or put PORT=3790 in ~/.kinbot/.env and restart Kinbot.
 ```
 
-`kinbot up` says the same (and doesn't announce "Kinbot is running") when another program answers on the port. Set `PORT` once, and open Kinbot at <https://kinbot.localhost> (run `kinbot address setup` again after changing the port so the name follows it).
+`kinbot up` says the same, and installs and enables nothing, when another program holds the port: one that answers `/api/health` without `product: kinbot`, an HTTP server that answers anything else, or any program that only takes the connection. An earlier Kinbot answers with no `product`; it counts as Kinbot only while Kinbot's own service is installed and running, so an upgrade goes on. The installers check the same before `kinbot up` (`install.ps1` warns). Set `PORT` once, and open Kinbot at <https://kinbot.localhost> (run `kinbot address setup` again after changing the port so the name follows it).
 
 ## Coming from an old Kinbot in ~/.threebot
 

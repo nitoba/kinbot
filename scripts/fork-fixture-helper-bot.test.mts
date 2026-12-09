@@ -88,7 +88,11 @@ test(
       assert.equal(meta.label, "Checks invoices");
       assert.equal(meta.shape, "squircle");
       assert.equal(meta.color, "#3fa7d6");
-      assert.equal(meta.createdBy, alphaView.name, "made by the bearer's bot, not by the name the call gave");
+      assert.equal(
+        meta.createdBy,
+        `${alphaView.name} (bot alpha)`,
+        "made by the bearer's bot, named with its slug, not by the name the call gave",
+      );
       assert.equal(meta.section, alphaView.section ?? null, "in its creator's section");
       assert.ok(existsSync(path.join(botsRoot, slug, "memory", "MEMORY.md")));
       assert.match(
@@ -101,6 +105,40 @@ test(
       // default scenario's T3 can't start a conversation, so that is as far as it goes here.
       assert.equal(meta.brief, "Start with the March invoices.");
       assert.equal(meta.mainThreadId, null);
+
+      // Each creation is in the audit, and a bot may make five a day: the sixth is refused, and that is in the audit too.
+      for (let n = 2; n <= 5; n += 1) {
+        const more = await call(url, alpha, "bot_create", { name: `Helper ${n}` });
+        assert.equal(more.error, false, more.text);
+      }
+      const sixth = await call(url, alpha, "bot_create", { name: "Helper 6" });
+      assert.ok(sixth.error);
+      assert.match(sixth.text, /already made 5 helper Bots in the last 24 hours/);
+      assert.ok(!folders().includes("helper-6"), "the refused one has no folder");
+      const rows = (await fixture.request("/api/audit?bot=alpha&limit=50")).body.entries.filter(
+        (row: Json) => row.action === "bot_create",
+      );
+      assert.deepEqual(
+        rows.toReversed().map((row: Json) => [row.status, row.target]),
+        [
+          ["ok", "helper-one"],
+          ["ok", "helper-2"],
+          ["ok", "helper-3"],
+          ["ok", "helper-4"],
+          ["ok", "helper-5"],
+          ["denied", "Helper 6"],
+        ],
+      );
+      // The owner's own New bot has no such limit, and a name that starts with a dash gets a folder name that is valid: nothing is left behind.
+      const dashed = await fixture.request("/api/bots", "POST", { name: "- Dash -" });
+      assert.equal(dashed.status, 200, JSON.stringify(dashed.body));
+      assert.equal(dashed.body.slug, "dash");
+      const bare = await fixture.request("/api/bots", "POST", { name: "---" });
+      assert.equal(bare.body.slug, "bot");
+      assert.ok(
+        folders().every((name) => /^[a-z0-9]/.test(name)),
+        folders().join(","),
+      );
     } finally {
       await fixture.close();
     }

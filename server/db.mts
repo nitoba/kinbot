@@ -194,6 +194,12 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
     }));
   }
 
+  /** fork (#169 review): how many rows of `action` by `botSlug` with `status` since an ISO time (the cap on helper bots reads it). */
+  function countAudit({ botSlug, action, status = "ok", since }: { botSlug: string; action: string; status?: string; since: string }): number {
+    const row = db.prepare("SELECT COUNT(*) AS n FROM audit_log WHERE bot_slug = ? AND action = ? AND status = ? AND at >= ?").get(botSlug, action, status, since) as { n: number };
+    return Number(row.n);
+  }
+
   function migrateFromJson(appDir: string) {
     // Keep the original JSON snapshots readable if the updater rolls back to a pre-SQLite release.
     // The migration markers commit with the imported rows and prevent re-import on normal restarts.
@@ -270,6 +276,7 @@ export function createDatabase(dbPath: string, { auditMask }: { auditMask?: Audi
     recordSnapshotTime,
     recordAudit,
     listAudit,
+    countAudit,
     migrateFromJson,
     close: () => db.close(),
   };

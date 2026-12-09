@@ -83,7 +83,7 @@ test("isolation on: the bot's own folder, .botapp and T3's attachments, what is 
   assert.equal(view.reach, "own-folders");
   assert.deepEqual(view.folders, [
     { path: "~/.kinbot/bots/atlas", mode: "write", kind: "bot" },
-    { path: "~/.kinbot/bots/.botapp", mode: "write", kind: "shared" },
+    { path: "~/.kinbot/bots/.botapp", mode: "read", kind: "shared" },
     { path: "~/.t3/userdata/attachments", mode: "write", kind: "attachments" },
   ]);
   assert.ok(
@@ -110,6 +110,11 @@ test("a bot made from a project: the project's folder is the one it works in", (
   // The wrapper can't tell its session from yours in the project, so it doesn't empty the bots' folder there, and the tab doesn't claim it.
   const ids = view.hidden.map((group) => group.id);
   assert.ok(!ids.includes("other-bots") && ids.includes("kinbot-data") && ids.includes("kinbot-keys"));
+  // ...and `.botapp` is read-only there too: the wrapper holds it so in a project's session as in a bot's own.
+  assert.deepEqual(
+    view.folders.find((folder) => folder.kind === "shared"),
+    { path: "~/.kinbot/bots/.botapp", mode: "read", kind: "shared" },
+  );
 });
 
 test("isolation off: the bot runs as you, and nothing is listed as hidden or locked", () => {

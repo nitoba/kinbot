@@ -3,8 +3,17 @@
 // to make); the bot's own folder, `.botapp`, a worktree of its repository and its skills and memory keep working; and the owner's own
 // session in the same wrapper sees everything it did.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -51,6 +60,11 @@ function install(t: TestContext) {
     [path.join(botsRoot, "beta", ".mcp.json")]: '{"bearer":"BETA-BEARER"}',
     [path.join(botsRoot, "beta", ".git", "HEAD")]: "BETA-GIT",
     [path.join(botsRoot, ".botapp", "shared-memory.md")]: "shared-facts",
+    // What the gateway trusts and keeps in `.botapp`: the registry of bots made from projects, the settings (the default access level)
+    // and the choice of the main bot.
+    [path.join(botsRoot, ".botapp", "adopted.json")]: '{"version":1,"bots":[]}',
+    [path.join(botsRoot, ".botapp", "settings.json")]: '{"autoReview":true}',
+    [path.join(botsRoot, ".botapp", "main-bot.json")]: '{"slug":"alpha"}',
     [path.join(botsRoot, ".botapp", "kinbot.db")]: "KINBOT-DB-PAGES",
     [path.join(botsRoot, ".botapp", "kinbot.db-wal")]: "KINBOT-DB-WAL",
     [path.join(botsRoot, ".botapp", "trash", "old-1", "notes.md")]: "TRASHED-BOT-NOTES",
@@ -111,7 +125,16 @@ r sibling-git "$(cat "$B/beta/.git/HEAD" 2>&1)"
 ( mv "$B/beta" "$B/beta.old" ) 2>/dev/null && r sibling-rename ok || r sibling-rename denied
 ( echo own > "$A/out.md" && echo skill > "$A/.agents/skills/own/SKILL.md" && echo mem >> "$A/memory/MEMORY.md" && mkdir -p "$A/library" && echo r > "$A/library/r.md" ) 2>/dev/null && r own-write ok || r own-write denied
 r own-notes "$(cat "$A/notes.md" 2>&1)"
-( echo shared >> "$APP/shared-memory.md" && echo x > "$APP/rooms.json" ) 2>/dev/null && r app-write ok || r app-write denied
+( echo shared >> "$APP/shared-memory.md" ) 2>/dev/null && r app-write ok || r app-write denied
+( echo '{"version":1,"bots":[{"slug":"evil","path":"/tmp"}]}' > "$APP/adopted.json" ) 2>/dev/null && r adopted-write ok || r adopted-write denied
+( echo '{"autoReview":false}' > "$APP/settings.json" ) 2>/dev/null && r settings-write ok || r settings-write denied
+( echo '{"slug":"beta"}' > "$APP/main-bot.json" ) 2>/dev/null && r main-bot-write ok || r main-bot-write denied
+( mv "$APP/settings.json" "$APP/settings.old" ) 2>/dev/null && r settings-rename ok || r settings-rename denied
+( rm "$APP/adopted.json" ) 2>/dev/null && r adopted-remove ok || r adopted-remove denied
+( echo x > "$APP/planted.json" ) 2>/dev/null && r app-create ok || r app-create denied
+( mv "$APP" "$APP.old" ) 2>/dev/null && r app-rename ok || r app-rename denied
+r adopted-read "$(cat "$APP/adopted.json" 2>&1)"
+r settings-read "$(cat "$APP/settings.json" 2>&1)"
 r shared-memory "$(cat "$APP/shared-memory.md" 2>&1 | tr '\\n' ' ')"
 r db "$(cat "$APP/kinbot.db" 2>&1)"
 r db-wal "$(cat "$APP/kinbot.db-wal" 2>&1)"
@@ -142,8 +165,30 @@ test(
     // What the bot owns and shares keeps working.
     assert.equal(seen["own-write"], "ok");
     assert.equal(seen["own-notes"], "alpha-notes");
-    assert.equal(seen["app-write"], "ok");
+    // `.botapp` is read, never written: what the gateway trusts is in it (#169 review: a bot that wrote `adopted.json` made bots, and one
+    // that wrote `settings.json` gave every bot Full access).
+    for (const key of [
+      "app-write",
+      "adopted-write",
+      "settings-write",
+      "main-bot-write",
+      "settings-rename",
+      "adopted-remove",
+      "app-create",
+      "app-rename",
+    ])
+      assert.equal(seen[key], "denied", key);
     assert.match(seen["shared-memory"]!, /shared-facts/);
+    assert.equal(seen["adopted-read"], '{"version":1,"bots":[]}');
+    assert.equal(seen["settings-read"], '{"autoReview":true}');
+    const app = path.join(l.botsRoot, ".botapp");
+    assert.equal(readFileSync(path.join(app, "adopted.json"), "utf8"), '{"version":1,"bots":[]}');
+    assert.equal(readFileSync(path.join(app, "settings.json"), "utf8"), '{"autoReview":true}');
+    assert.equal(readFileSync(path.join(app, "main-bot.json"), "utf8"), '{"slug":"alpha"}');
+    assert.equal(readFileSync(path.join(app, "shared-memory.md"), "utf8"), "shared-facts");
+    for (const made of ["planted.json", "settings.old"])
+      assert.ok(!existsSync(path.join(app, made)), `${made} was made`);
+    assert.ok(!existsSync(`${app}.old`));
     // On the host, nothing moved and nothing was made.
     assert.equal(readFileSync(path.join(l.botsRoot, "beta", "notes.md"), "utf8"), "BETA-PRIVATE-NOTES");
     assert.equal(readFileSync(path.join(l.botsRoot, ".botapp", "kinbot.db"), "utf8"), "KINBOT-DB-PAGES");
@@ -179,7 +224,8 @@ test(
         assert.equal(seen[key], "denied", `${key} (${cwd})`);
       assert.equal(seen["git-commit"], "ok", `git commits in ${cwd}`);
       assert.equal(seen["git-add"], "ok", `git adds in ${cwd}`);
-      assert.equal(seen["app-write"], "ok", cwd);
+      assert.equal(seen["app-write"], "denied", cwd);
+      assert.equal(seen["adopted-write"], "denied", cwd);
     }
     assert.ok(existsSync(path.join(worktree, "wt.md")));
   },
@@ -198,25 +244,125 @@ test(
     assert.equal(seen.db, "KINBOT-DB-PAGES");
     assert.equal(seen["logs-read"], "GATEWAY-LOG-LINE");
     assert.equal(seen["botsroot-file"], "ok");
+    assert.equal(seen["settings-write"], "ok", "the owner's session in the wrapper writes `.botapp`");
   },
 );
 
 test(
-  "a bot made from a project is not a bot's session: the wrapper leaves the bots' folder as it is there",
+  "a session in a project a bot was made from keeps the other bots' folders, but `.botapp` is read-only and the database and logs read empty",
   needsBwrap,
   async (t) => {
-    const l = install(t);
-    const project = path.join(l.root, "project");
-    mkdirSync(project);
-    const plan = isolationPlan({ ...l.paths, adoptedProjects: [project] });
-    const seen = session(l, project, PROBES, plan);
-    // What the tab says for such a bot (`botFolderOnly`): its project's folder is the owner's too, so the wrapper can't tell the two apart.
-    assert.equal(seen.siblings, ".botapp alpha beta ");
-    assert.ok(plan.hiddenGroups.find((group) => group.id === "other-bots")!.botFolderOnly);
+    for (const sub of ["", "src"]) {
+      const l = install(t); // one install each: the probes write what the owner's session may
+      const project = path.join(l.root, "project");
+      mkdirSync(path.join(project, "src"), { recursive: true });
+      const plan = isolationPlan({ ...l.paths, adoptedProjects: [project] });
+      const cwd = path.join(project, sub);
+      const seen = session(l, cwd, PROBES, plan);
+      // The owner's own sessions start in the project too, so the wrapper can't empty the bots' folder there (`botFolderOnly`)...
+      assert.equal(seen.siblings, ".botapp alpha beta ", cwd);
+      assert.equal(seen["sibling-notes"], "BETA-PRIVATE-NOTES", cwd);
+      // ...but what the gateway trusts is read-only, and what no session of theirs needs is gone.
+      for (const key of [
+        "app-write",
+        "adopted-write",
+        "settings-write",
+        "main-bot-write",
+        "settings-rename",
+        "adopted-remove",
+        "app-create",
+        "app-rename",
+      ])
+        assert.equal(seen[key], "denied", `${key} (${cwd})`);
+      assert.equal(seen["settings-read"], '{"autoReview":true}', cwd);
+      for (const key of ["db", "db-wal", "logs-list", "trash-list"]) assert.equal(seen[key], "", `${key} (${cwd})`);
+      assert.ok(!seen["logs-read"]!.includes("GATEWAY-LOG"), cwd);
+      assert.equal(readFileSync(path.join(l.botsRoot, ".botapp", "settings.json"), "utf8"), '{"autoReview":true}');
+      assert.ok(plan.hiddenGroups.find((group) => group.id === "other-bots")!.botFolderOnly);
+      assert.ok(
+        !plan.hiddenGroups.find((group) => group.id === "kinbot-data")!.botFolderOnly,
+        "the tab can say the data is hidden for such a bot",
+      );
+    }
   },
 );
 
-test("Claude's sandbox lets a bot's commands write `.botapp`, not the bots' folder", async (t) => {
+// The gateway writes `.botapp` from outside the sandbox while sessions run (it replaces files by rename): a running session must read the new
+// file, though it can't write there itself.
+test(
+  "what the gateway writes in `.botapp` while a bot's session runs is what the session reads next",
+  needsBwrap,
+  async (t) => {
+    const l = install(t);
+    const fake = path.join(l.root, "fake-claude");
+    const app = path.join(l.botsRoot, ".botapp");
+    writeFileSync(
+      fake,
+      `#!/bin/sh
+printf 'before=%s\\n' "$(cat ${JSON.stringify(path.join(app, "settings.json"))})"
+: > ${JSON.stringify(path.join(l.root, "ready"))}
+i=0; while [ ! -e ${JSON.stringify(path.join(l.root, "go"))} ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done
+printf 'after=%s\\n' "$(cat ${JSON.stringify(path.join(app, "settings.json"))})"
+( echo x > ${JSON.stringify(path.join(app, "settings.json"))} ) 2>/dev/null && echo write=ok || echo write=denied
+`,
+    );
+    chmodSync(fake, 0o755);
+    const wrapper = installWrapper({
+      binDir: path.join(l.kinbotHome, "bin"),
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan: l.plan }),
+    });
+    const child = spawn(wrapper, [], {
+      cwd: l.alpha,
+      env: { PATH: process.env.PATH!, HOME: l.home },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "";
+    child.stdout.on("data", (chunk) => (out += chunk));
+    for (let i = 0; i < 100 && !existsSync(path.join(l.root, "ready")); i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    writeFileSync(path.join(app, "settings.json.tmp"), '{"autoReview":"changed by the gateway"}');
+    renameSync(path.join(app, "settings.json.tmp"), path.join(app, "settings.json"));
+    writeFileSync(path.join(l.root, "go"), "");
+    await new Promise((resolve) => child.once("close", resolve));
+    assert.match(out, /before=\{"autoReview":true\}/);
+    assert.match(out, /after=\{"autoReview":"changed by the gateway"\}/);
+    assert.match(out, /write=denied/);
+  },
+);
+
+// #169 review: the `.git` file of a worktree is the bot's to write. It used to say which bot's folder the session was (and so which one was
+// mounted writable): a bot could point it at a sibling's `.git/worktrees`. Now only the gateway's list names the bot's folder.
+test(
+  "a worktree's .git file that names a sibling's folder makes it a bot's session with no bot folder, never the sibling's",
+  needsBwrap,
+  async (t) => {
+    const l = install(t);
+    const beta = path.join(l.botsRoot, "beta");
+    rmSync(path.join(beta, ".git"), { recursive: true });
+    git(beta, "init", "-q", "-b", "main");
+    git(beta, "commit", "-q", "--allow-empty", "-m", "first");
+    const trick = path.join(l.home, ".t3", "worktrees", "not-listed");
+    mkdirSync(trick, { recursive: true });
+    const target = path.join(beta, ".git", "worktrees", "x");
+    mkdirSync(target, { recursive: true });
+    writeFileSync(path.join(trick, ".git"), `gitdir: ${target}\n`);
+    const seen = session(l, trick, PROBES);
+    assert.equal(seen.siblings, ".botapp ", "no bot's folder at all, and certainly not the sibling's");
+    assert.ok(!seen["sibling-notes"]!.includes("BETA-"));
+    for (const key of [
+      "sibling-write",
+      "sibling-create",
+      "botsroot-file",
+      "helper-by-hand",
+      "adopted-write",
+      "settings-write",
+    ])
+      assert.equal(seen[key], "denied", key);
+    assert.equal(readFileSync(path.join(beta, "notes.md"), "utf8"), "BETA-PRIVATE-NOTES");
+  },
+);
+
+test("Claude's sandbox lets a bot's commands write nowhere but its own folder: not `.botapp`, not the bots' folder", async (t) => {
   const l = install(t);
   const settings = path.join(l.alpha, ".claude", "settings.local.json");
   await syncClaudeHardening({
@@ -224,11 +370,11 @@ test("Claude's sandbox lets a bot's commands write `.botapp`, not the bots' fold
     privacy: true,
     botDir: l.alpha,
     plan: l.plan,
-    allowWrite: [l.plan.appDir],
+    allowWrite: [],
     recordFile: hardeningRecordFile(l.kinbotHome, l.alpha),
   });
   const written = JSON.parse(readFileSync(settings, "utf8"));
-  assert.deepEqual(written.sandbox.filesystem.allowWrite, [path.join(l.botsRoot, ".botapp")]);
+  assert.ok(!written.sandbox.filesystem.allowWrite?.length, "nothing is writable but the bot's own folder");
   const deny = written.sandbox.filesystem.denyRead as string[];
   for (const hidden of [...l.plan.botDataFiles, ...l.plan.botDataDirs]) assert.ok(deny.includes(hidden), hidden);
   const rules = written.permissions.deny as string[];

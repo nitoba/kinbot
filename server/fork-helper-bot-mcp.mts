@@ -17,6 +17,9 @@ const toolError = (text: string): ToolResult => ({ content: [{ type: "text", tex
 export const HELPER_NAME_MAX = 100;
 export const HELPER_LABEL_MAX = 60;
 const BRIEF_MAX = 20_000;
+/** How many helper bots one bot may make in 24 hours (#169 review). More is the owner's to ask for. */
+export const HELPER_BOTS_PER_DAY = 5;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** The shapes the avatar engine draws, and the older names it still reads. */
 const SHAPES = new Set([...avatarConfig.shapes, ...Object.keys(avatarConfig.shapeAliases)]);
 
@@ -55,6 +58,19 @@ export type HelperBotInput = {
 };
 export type HelperBotOrigin = { createdBy: string; brief?: string };
 
+/**
+ * Who made a helper, as its first message and its profile say it: the creator's name and its slug. The name is the creator's own to
+ * change (a bot renames itself in its `.bot/bot.json`, as its instructions say), so it is cleaned and the slug, which is the folder's
+ * name and no bot can set, goes with it: a bot named "Bruno" still reads "Bruno (bot mallory)".
+ */
+export const creatorLabel = (creator: { name: string; slug: string }) =>
+  `${
+    creator.name
+      .replace(/[\p{C}\s]+/gu, " ")
+      .trim()
+      .slice(0, 60) || creator.slug
+  } (bot ${creator.slug})`;
+
 const text = (value: unknown, field: string, max: number): string | undefined => {
   if (value === undefined || value === null) return undefined;
   if (typeof value !== "string") throw new Error(`${field} must be text.`);
@@ -91,12 +107,32 @@ export function helperBotInput(
 export function createHelperBotTools({
   getBot,
   create,
+  madeSince,
+  audit = () => {},
+  now = Date.now,
   log = (_line: string) => {},
 }: {
   getBot: (slug: string) => Promise<Pick<Bot, "slug" | "name" | "section"> | null>;
   create: (input: HelperBotInput, origin: HelperBotOrigin) => Promise<{ slug: string; name: string }>;
+  /** How many helper bots this bot made since an ISO time: the audit's `bot_create` rows. */
+  madeSince: (botSlug: string, since: string) => number;
+  /** One row per creation and per refusal (action `bot_create`; status `ok` or `denied`). */
+  audit?: (entry: {
+    botSlug: string;
+    target: string | null;
+    status: "ok" | "denied";
+    details: Record<string, unknown>;
+  }) => void;
+  now?: () => number;
   log?: (line: string) => void;
 }): ExtraTools {
+  // One at a time, so two calls together can't both pass the count.
+  let queue: Promise<unknown> = Promise.resolve();
+  const one = <T,>(job: () => Promise<T>): Promise<T> => {
+    const result = queue.then(job, job);
+    queue = result.catch(() => {});
+    return result;
+  };
   return {
     tools: HELPER_BOT_TOOLS,
     instructions: "Also bot_create: it makes a helper Bot (the gateway does it; you can't write other Bots' folders).",
@@ -113,12 +149,37 @@ export function createHelperBotTools({
         const creator = await getBot(context.auth.botSlug);
         if (!creator) return toolError("Your own Bot wasn't found.");
         const { input, brief } = helperBotInput(args, creator);
-        const made = await create(input, { createdBy: creator.name, ...(brief ? { brief } : {}) });
-        log(`${creator.slug}: bot_create ${made.slug}`);
-        return toolJson({
-          slug: made.slug,
-          name: made.name,
-          note: "It appears in the sidebar in a few seconds; its first conversation starts by itself and it receives the brief there.",
+        return await one(async () => {
+          const made = madeSince(creator.slug, new Date(now() - DAY_MS).toISOString());
+          if (made >= HELPER_BOTS_PER_DAY) {
+            audit({
+              botSlug: creator.slug,
+              target: input.name,
+              status: "denied",
+              details: { reason: "daily limit", limit: HELPER_BOTS_PER_DAY },
+            });
+            return toolError(
+              `You have already made ${HELPER_BOTS_PER_DAY} helper Bots in the last 24 hours, which is the most a Bot may make. Tell the user what you still need and let them create it, or use subagents.`,
+            );
+          }
+          const created = await create(input, { createdBy: creatorLabel(creator), ...(brief ? { brief } : {}) });
+          audit({
+            botSlug: creator.slug,
+            target: created.slug,
+            status: "ok",
+            details: {
+              name: created.name,
+              brief: Boolean(brief),
+              instructions: Boolean(input.instructions),
+              section: input.section,
+            },
+          });
+          log(`${creator.slug}: bot_create ${created.slug}`);
+          return toolJson({
+            slug: created.slug,
+            name: created.name,
+            note: "It appears in the sidebar in a few seconds; its first conversation starts by itself and it receives the brief there.",
+          });
         });
       } catch (error) {
         return toolError(String((error as { message?: unknown } | null | undefined)?.message ?? error));

@@ -36,14 +36,12 @@ function entryFor(dir: string, slug: string, extra: Partial<AdoptedBot> = {}): A
   return { slug, path: dir, environmentId: 'local', projectId: `project-${slug}`, adoptedAt: '2026-01-01T00:00:00Z', git: null, files: [], createdDirs: [], codexTrust: false, ...extra };
 }
 
-test('discovery finds Bots registered outside BOTS_ROOT, with their data in .bot/ and their slug reserved', async (t) => {
+test('discovery finds Bots registered outside BOTS_ROOT, with their data in .bot/', async (t) => {
   const botsRoot = await tempDir(t, 'adopt-bots-');
   const project = await tempDir(t, 'adopt-project-');
   await mkdir(path.join(botsRoot, 'plain', '.bot'), { recursive: true });
   await writeFile(path.join(botsRoot, 'plain', '.bot', 'bot.json'), JSON.stringify({ name: 'Plain', createdAt: '2026-01-01T00:00:00Z' }));
-  // A BOTS_ROOT folder that collides with an adopted slug is not a second Bot.
-  await mkdir(path.join(botsRoot, 'repo', '.bot'), { recursive: true });
-  await writeFile(path.join(botsRoot, 'repo', '.bot', 'bot.json'), JSON.stringify({ name: 'Impostor' }));
+  // fork (#169 review): a folder in BOTS_ROOT that collides with an adopted slug keeps the name, and the entry is ignored (main-bot.test.mts).
   await mkdir(path.join(project, '.bot'), { recursive: true });
   await writeFile(path.join(project, '.bot', 'bot.json'), JSON.stringify({ name: 'Repo Bot', createdAt: '2026-01-02T00:00:00Z' }));
   await registerAdopted(botsRoot, entryFor(project, 'repo', { environmentId: 'local' }));
@@ -61,17 +59,14 @@ test('discovery finds Bots registered outside BOTS_ROOT, with their data in .bot
   const saved = JSON.parse(await readFile(path.join(project, '.bot', 'bot.json'), 'utf8'));
   assert.equal(saved.label, 'Keeps the repo tidy');
   for (const key of ['adopted', 'workspaceRoot', 'dataDir', 'environmentId', 'slug']) assert.equal(key in saved, false, key);
-  assert.equal(existsSync(path.join(botsRoot, 'repo', '.bot', 'bot.json')), true);
-  assert.equal(JSON.parse(await readFile(path.join(botsRoot, 'repo', '.bot', 'bot.json'), 'utf8')).label, undefined);
+  assert.equal(existsSync(path.join(botsRoot, 'repo')), false, 'saving an adopted Bot makes no folder in BOTS_ROOT');
 
   // Deleting never moves the user's project to the trash; release is the way out.
   await assert.rejects(registry.remove('repo'), /Turn it back into a plain project/);
   assert.equal(existsSync(project), true);
   await assert.rejects(registry.release('plain', async () => {}), /Only a Bot made from a project/);
   const after = await registry.release('repo', async () => { await unregisterAdopted(botsRoot, 'repo'); });
-  assert.deepEqual(after.map((bot) => bot.slug), ['plain', 'repo']);
-  // With the slug free again, the BOTS_ROOT folder is a Bot of its own.
-  assert.equal(after.find((bot) => bot.slug === 'repo')!.name, 'Impostor');
+  assert.deepEqual(after.map((bot) => bot.slug), ['plain']);
   assert.deepEqual(await readAdopted(botsRoot), []);
 });
 

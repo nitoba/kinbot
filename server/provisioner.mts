@@ -76,7 +76,9 @@ export const T3_CALL_TIMEOUT_MS = 30_000;
 function briefText(bot: Bot): string | null {
   const brief = isString(bot.pendingBrief) ? bot.pendingBrief : isString(bot.brief) ? bot.brief : null;
   if (!brief) return null;
-  return (bot.createdBy ? `From ${bot.createdBy}: ` : "") + brief;
+  // fork (#169 review): a brief is only ever written by a bot (the gateway's `bot_create`, or a `bot.json` a bot wrote), so it never reads
+  // as the owner's: with no creator on record it says so.
+  return (bot.createdBy ? `From ${bot.createdBy}: ` : "From a Bot that wrote this Bot's file, not from the owner: ") + brief;
 }
 
 /** The reserved dispatch for this text on this thread, or a new one: a command ID only means "done" for the thread it ran on. */

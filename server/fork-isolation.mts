@@ -666,12 +666,14 @@ export function renderWrapper({
   // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
   const botFiles = [
     // fork (#169): in a bot's session (`k`, set by `botOnly`, which runs first) `botsRoot` is an empty folder with two things put
-    // back in it: the bot's own folder and `.botapp`. The other bots' folders aren't there (nor are the ones made after the session
+    // back in it: the bot's own folder (writable) and `.botapp` (read-only: it holds what the gateway trusts, the registry of bots
+    // made from projects and the settings among it, so a bot must write none of it). In a session of a bot made from a project (`q`)
+    // only `.botapp` is made read-only (the other bots' folders are the owner's to see there). The other bots' folders aren't there (nor are the ones made after the session
     // started), and nothing can be made in `botsRoot` itself (it is remounted read-only once both are in): a helper bot is made by
     // the gateway (`bot_create`), never by a bot writing a folder here. Each flag goes in front of the ones before it, so the
     // order they end in is: the empty folder, `.botapp`, the bot's folder, then read-only. The bot's own folder is held in place, so
     // it can't be renamed away and remade, with its `.mcp.json` locked in it.
-    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && { for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; [ -n "$k" ] && [ "$b" != "$o" ] && continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; f="$b"/.agents; [ "$b" != "$w" ] && [ ! -L "$f" ] && { [ -d "$f" ] || mkdir "$f" 2>/dev/null; } && [ -d "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done; if [ -n "$k" ]; then set -- --remount-ro "$d" "$@"; a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && set -- --bind "$a" "$a" "$@"; [ -d "$o" ] && [ ! -L "$o" ] && set -- --bind "$o" "$o" "$@"; set -- --tmpfs "$d" "$@"; fi; }`,
+    `d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && w=$(readlink -f -- "$PWD") && { for b in "$d"/*/; do b=\${b%/}; [ -d "$b" ] && [ ! -L "$b" ] || continue; [ -n "$k" ] && [ "$b" != "$o" ] && continue; s=; for f in ${BOT_LOCKED_FILES.map((name) => `"$b"/${quote(name)}`).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; done; f="$b"/.claude; [ "$b" != "$w" ] && [ -d "$f" ] && [ ! -L "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; f="$b"/.agents; [ "$b" != "$w" ] && [ ! -L "$f" ] && { [ -d "$f" ] || mkdir "$f" 2>/dev/null; } && [ -d "$f" ] && s=1 && set -- --ro-bind "$f" "$f" "$@"; [ -n "$s" ] && set -- --bind "$b" "$b" "$@"; done; if [ -n "$k" ]; then set -- --remount-ro "$d" "$@"; a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && set -- --ro-bind "$a" "$a" "$@"; [ -d "$o" ] && [ ! -L "$o" ] && set -- --bind "$o" "$o" "$@"; set -- --tmpfs "$d" "$@"; elif [ -n "$q" ]; then a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && set -- --ro-bind "$a" "$a" "$@"; fi; }`,
     ...BOT_LOCKED_FILES.map(
       (name) => `f="$PWD"/${quote(name)}; [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"`,
     ),
@@ -700,7 +702,9 @@ export function renderWrapper({
   // hooks don't run. A bot's session is one that starts in its folder under the bots' one, or in a git worktree of that
   // folder's repository (T3 puts those under `~/.t3/worktrees`). A worktree is known by the list the gateway keeps where no bot
   // writes (`BOT_WORKTREES_NAME`), and, for one made since the gateway last looked, by its `.git` file pointing into
-  // `<bots>/<bot>/.git/worktrees` (a hint only: the bot can rewrite that file, never the list).
+  // `<bots>/<bot>/.git/worktrees` (a hint only: the bot can rewrite that file, never the list). The hint makes it a bot's session
+  // and nothing more (#169 review): the bot's folder is the one the list names, never one a `.git` file does, or a bot could point its
+  // worktree at a sibling's folder and have it mounted writable; until the list has the worktree (up to 45 s) the session has no bot folder.
   // Last, so these mounts go over the read-only ones of the same paths.
   // fork (#116 review, round 3): T3's worktrees are read-only in a bot's session but for its own (`v`, found below), and the
   // `.mcp.json` where it starts is locked again over that: a bot can't rewrite another worktree's `.git` to claim it as its own.
@@ -719,11 +723,6 @@ export function renderWrapper({
   // Claude names after where it starts (every character but a letter or digit made `-`), made first so it can be bound. A name over
   // 200 characters is one Claude shortens with a hash: that session gets none, and starts its transcript over each time.
   const emptied = [
-    // fork (#169): Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`). A file that isn't there is left alone.
-    ...c.botDataFiles.map(
-      (file) => `p=$(readlink -f -- ${quote(file)}) && [ -e "$p" ] && set -- --dev-bind /dev/null "$p" "$@";`,
-    ),
-    ...c.botDataDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
     ...c.botKeepDirs.map(
       ({ dir, writable: rw }) =>
         `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- ${rw ? "--bind" : "--ro-bind"} "$p" "$p" "$@";`,
@@ -731,13 +730,26 @@ export function renderWrapper({
     ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
     `p=$(readlink -f -- ${quote(c.botTranscripts)}) && [ -d "$p" ] && { e=$(printf %s "$w" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9]/-/g'); if [ \${#e} -le 200 ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
   ].join(" ");
+  // fork (#169): Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), hidden in a bot's session and in one of a
+  // bot made from a project. A file that isn't there is left alone.
+  const dataHides = [
+    ...c.botDataFiles.map(
+      (file) => `p=$(readlink -f -- ${quote(file)}) && [ -e "$p" ] && set -- --dev-bind /dev/null "$p" "$@";`,
+    ),
+    ...c.botDataDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
+  ].join(" ");
+  // A session that starts in a project a bot was made from (and isn't in the bots' folder): the owner's own sessions start there too,
+  // so only what no session of theirs needs is held back.
+  const projectSession = c.adoptedProjects
+    .map((dir) => `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 ;; esac;`)
+    .join(" ");
   const inBot = [
     `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
     `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) k=1; o=$n; v=$m ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
-    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; r=\${t#"$d"/}; o="$d/\${r%%/*}"; v=$g ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
+    `if [ -z "$k" ]; then g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; break; fi; g=\${g%/*}; done; fi`,
   ].join("; ");
   const botOnly = [
-    `k=; o=; v=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$k$q" ] && { ${dataHides} }; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -980,7 +992,7 @@ export const ruleAbsolute = (file: string) => {
 export type HardeningOptions = {
   plan: IsolationPlan;
   botDir: string;
-  /** Folders a sandboxed command may write besides the bot's own (`.botapp`). */
+  /** Folders a sandboxed command may write besides the bot's own: none, from the gateway (#169). */
   allowWrite?: string[];
   /** The hook command for the guarded T3 tools (`guardCommand`); without it they are denied outright. */
   guard?: string;
@@ -1118,8 +1130,9 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     },
     lists: {
       "sandbox.filesystem.denyRead": secrets,
-      // Bash in Claude's sandbox writes only under its working folder and what is listed here: `.botapp` (#169; a helper bot is
-      // made by the gateway's `bot_create`, so no sibling's folder, and not the bots' folder itself).
+      // Bash in Claude's sandbox writes only under its working folder and what is listed here. The gateway lists nothing (#169): a
+      // helper bot is made by `bot_create`, and `.botapp` holds what the gateway trusts (the registry of bots made from projects, the
+      // settings, the default access level), so a bot reads it and writes none of it.
       "sandbox.filesystem.allowWrite": allowWrite,
       // Exact paths: the sandbox on Linux ignores globs here.
       "sandbox.filesystem.denyWrite": [...botFiles, ...plan.toolLockedFiles],

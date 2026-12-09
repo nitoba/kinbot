@@ -25,16 +25,17 @@ export function isolationState(facts: IsolationFacts): IsolationState {
 }
 
 /**
- * The folders a bot's session may write while isolation is on: its own (a project's folder for a bot made from one), `.botapp` (the one
- * folder in the bots' folder that isn't a bot's: what every bot shares; #169), and T3's attachments folder. A helper bot isn't made by
- * writing a folder: the gateway makes it (`bot_create`).
+ * The folders a bot's session reaches while isolation is on: its own (a project's folder for a bot made from one), writable; `.botapp`
+ * (the one folder in the bots' folder that isn't a bot's: what the gateway trusts and every bot shares), read-only (#169 review: a
+ * bot that wrote its `adopted.json` or `settings.json` made bots, or gave every bot Full access); and T3's attachments, writable. A
+ * helper bot isn't made by writing a folder: the gateway makes it (`bot_create`).
  */
 export function writableFolders(
   plan: IsolationPlan,
   bot: { workspaceRoot: string; adopted?: boolean },
 ): AccessFolder[] {
   const folders: AccessFolder[] = [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" }];
-  folders.push({ path: plan.appDir, mode: "write", kind: "shared" });
+  folders.push({ path: plan.appDir, mode: "read", kind: "shared" });
   for (const dir of plan.writableDirs) folders.push({ path: dir, mode: "write", kind: "attachments" });
   return folders;
 }

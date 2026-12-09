@@ -948,7 +948,8 @@ function requireJson(req: IncomingMessage) {
 }
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,62}$/;
 function slugify(name: string) {
-  return name.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 48) || "bot";
+  // fork (#169 review): never a leading or trailing "-" (SLUG_RE wants a letter or digit first; "-x" made a folder the registry then refused).
+  return name.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_]+/g, "-").replace(/-+/g, "-").slice(0, 48).replace(/^-+|-+$/g, "") || "bot";
 }
 // The JSON on disk, as it was written; callers read the fields they need.
 async function readJson<T>(p: string, fallback: T): Promise<any> {
@@ -1197,7 +1198,7 @@ async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), f
   // gateway would never see it. A bot with a Never rule on commands has that off. A rules file that can't be read counts as one.
   const autoAllowBash = !slug || !(await approvalRules.get(slug).then(hasNeverOnCommands, () => true));
   // fork (#111): a bot in the bots' folder never loads the owner's ai-memory; a project's own file stays the owner's (FORK.md).
-  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [appDir], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
+  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
   // fork (#116): a bot's own file that wasn't one is rewritten, and what was there kept beside it.
   if (result === "repaired") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} wasn't a JSON object: rewritten, and the old text kept beside it as .invalid`);
@@ -1652,6 +1653,8 @@ async function freeSlug(name: string) {
   const adopted = new Set((await readAdopted(cfg.botsRoot)).map((entry) => entry.slug));
   let slug = base, n = 2;
   while (existsSync(path.join(cfg.botsRoot, slug)) || adopted.has(slug)) slug = `${base}-${n++}`;
+  // fork (#169 review): checked before any folder is made, so a name that can't be a slug leaves nothing behind.
+  if (!SLUG_RE.test(slug)) throw Object.assign(new Error("That name can't be made into a Bot's folder name. Start it with a letter or a digit."), { status: 400 });
   return slug;
 }
 
@@ -1930,6 +1933,8 @@ const projectTools = {
 // fork (#169): a helper bot is made here, by the same code as the owner's New bot, not by a bot writing a folder in the bots' folder.
 const helperBotTools = createHelperBotTools({
   getBot: async (slug) => getBot(slug),
+  madeSince: (botSlug, since) => db.countAudit({ botSlug, action: "bot_create", since }),
+  audit: ({ botSlug, target, status, details }) => { try { db.recordAudit({ botSlug, action: "bot_create", target, status, details }); } catch { /* best-effort audit, as for every tool */ } },
   create: async (input, origin) => {
     const created = await withBotCreateLock(() => createBotUnlocked(input, undefined, origin));
     events.emit("bots", { action: "created", slug: created.slug });

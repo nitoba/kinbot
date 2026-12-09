@@ -10,6 +10,7 @@ test("helper Bots get a standing role and a first task, not one for the other, a
   assert.match(text, /`instructions` \(its standing role and rules\) and `brief` \(its first task\)/);
   assert.match(text, /`instructions` is its job description and stays; `brief` is the task for today and is not kept as an instruction/);
   assert.match(text, /receives the brief as its first message, "From /);
+  assert.match(text, /at most 5 helper Bots a day/);
   // A bot writes only its own folder, so no text tells it to make one by writing `bot.json` in the bots' folder.
   assert.doesNotMatch(text, /write `[^`]*\/<short-slug>\/\.bot\/bot\.json`/);
 });

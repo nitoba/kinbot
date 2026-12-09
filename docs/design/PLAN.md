@@ -26,7 +26,7 @@ Base: ThreeBot 0.1.29 (`swk-tools/threebot`, commit `dcbb702`), MIT. Design: `do
 4. **Regras para reduzir conflitos** (vão no `CONTRIBUTING.md`):
    - Componentes novos ficam em arquivos novos (`web/src/components/kinbot/…`, `web/src/lib/kinbot/…`).
    - Tokens e estilos novos ficam em `web/src/foundations.css`, importado depois do `index.css`. Os seletores originais não são editados.
-   - Em arquivos originais, a mudança é a menor possível (um import, uma linha de roteamento) e marcada com `// fork:`.
+   - Em arquivos originais, a mudança é a menor possível (um import, uma linha de roteamento).
    - O servidor ganha módulos novos (`server/*.mts`) em vez de mudanças grandes em `gateway.mts`.
 5. **Versão própria:** o fork sobe para **0.2.0** e segue semver próprio (0.2.x a cada entrega). O original continua em 0.1.x, e a versão dele não é usada. A versão do upstream incorporada fica registrada no arquivo `UPSTREAM` (por exemplo, `v0.1.31 @ <sha>`) e nas notas de cada release. No merge de sync, o conflito do `version` no `package.json` sempre fica com o valor do fork.
 6. **Pontos que mudam para o fork,** cada um no seu commit:

@@ -30,11 +30,11 @@ Ainda não provado: Web Push com o app fechado no Chromium do Linux; o comportam
 | PR | O que entrega | Depende de | Arquivos que pode tocar |
 |---|---|---|---|
 | **R1** | Instalador que instala tudo + `kinbot uninstall` | — | `install.sh`, `server/cli.mts`, `server/service.mts`, `server/installers.test.mts`, `README.md`, `docs/self-hosting.md` |
-| **R2** | API de provedores no gateway (estado, instalar, entrar) | — | `server/providers*.mts` (novo), `server/gateway.mts` (rota, `// fork:`), testes em `server/` |
+| **R2** | API de provedores no gateway (estado, instalar, entrar) | — | `server/providers*.mts` (novo), `server/gateway.mts` (rota), testes em `server/` |
 | **R3** | Provedores sem login visíveis + "Entrar" nas Configurações e no seletor | R2 | `web/src/lib/kinbot/providers*.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts`, `web/src/components/kinbot/SettingsBots.tsx`, `ModelSheet.tsx`, testes `web/tests/` |
-| **R4** | PWA: botão Instalar, atualização automática ligada, aviso de nova versão | — | `web/src/lib/kinbot/install*.ts` (novo), `web/src/main.tsx`, `web/src/sw.ts` (`// fork:`), `server/auto-update.mts`, componentes fork, testes |
+| **R4** | PWA: botão Instalar, atualização automática ligada, aviso de nova versão | — | `web/src/lib/kinbot/install*.ts` (novo), `web/src/main.tsx`, `web/src/sw.ts`, `server/auto-update.mts`, componentes fork, testes |
 | **R5** | Notificações do sistema confiáveis (pedido, teste, eventos) | — | `web/src/lib/push.ts`, `web/src/lib/notification.ts`, `server/push.mts`, `server/*` (eventos), componentes fork, testes |
-| **R6** | Onboarding guiado (desenho no Pencil primeiro) | R2, R3, R4, R5 | `web/src/components/kinbot/Onboarding*.tsx` (novo), `web/src/App.tsx` (`// fork:`), `web/src/lib/kinbot/onboarding.ts` (novo), `docs/design/kinbot-redesign.pen`, testes |
+| **R6** | Onboarding guiado (desenho no Pencil primeiro) | R2, R3, R4, R5 | `web/src/components/kinbot/Onboarding*.tsx` (novo), `web/src/App.tsx`, `web/src/lib/kinbot/onboarding.ts` (novo), `docs/design/kinbot-redesign.pen`, testes |
 | **R7** | Documentação para o usuário final | R1, R6 | `README.md`, `docs/install.md` (novo), `docs/self-hosting.md` |
 
 Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R2, R3, R4 e R5. R7 fecha. **Passam pela revisão do dono antes do merge** (mudam interação): R3, R4, R5 e R6.
@@ -63,7 +63,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R2 · API de provedores no gateway
 
 - [x] Depende de: nada.
-- [x] Arquivos: `server/providers.mts` (novo), `server/providers.test.mts`, `server/gateway.mts` (rotas, `// fork:`).
+- [x] Arquivos: `server/providers.mts` (novo), `server/providers.test.mts`, `server/gateway.mts` (rotas).
 - [x] A mudança: um modelo único de provedor para o app, montado a partir do T3:
   `{ id, name, installed, enabled, signedIn, account, canInstall, signIn: "t3" | "cli" | "none" }`.
   - Estado: `server.getConfig` + `provider.install.subscribe` + `provider.auth.subscribe`.
@@ -83,7 +83,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R3 · Provedores sem login visíveis
 
 - [x] Depende de: R2.
-- [x] Arquivos: `web/src/lib/kinbot/providers.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts` (`// fork:`), `web/src/components/kinbot/SettingsBots.tsx`, `web/src/components/kinbot/ModelSheet.tsx`, testes.
+- [x] Arquivos: `web/src/lib/kinbot/providers.ts` (novo), `web/src/store/authSlice.ts`, `web/src/store/botsSlice.ts`, `web/src/components/kinbot/SettingsBots.tsx`, `web/src/components/kinbot/ModelSheet.tsx`, testes.
 - [x] A mudança: Configurações › Modelos lista todos os provedores, com estado ("Conectado · e-mail", "Precisa entrar", "Não instalado") e o botão que resolve ("Entrar", "Instalar"). O seletor de modelo mostra os sem login apagados, com "Entrar para usar". O modelo padrão de um bot novo nunca aponta para um provedor sem login (hoje cai em `claudeAgent/claude-opus-5-5` fixo).
 - [x] O que se vê: um provedor deslogado aparece com "Entrar"; clicar abre o fluxo de login (link, código do dispositivo ou colar código) e, ao terminar, vira "Conectado".
 - [ ] Verificação:
@@ -95,7 +95,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R4 · PWA instalável e sempre atualizado
 
 - [ ] Depende de: nada.
-- [ ] Arquivos: `web/src/lib/kinbot/install.ts` (novo), `web/src/main.tsx` e `web/src/sw.ts` (`// fork:`), `server/auto-update.mts`, componente fork do botão e do aviso, testes.
+- [ ] Arquivos: `web/src/lib/kinbot/install.ts` (novo), `web/src/main.tsx` e `web/src/sw.ts`, `server/auto-update.mts`, componente fork do botão e do aviso, testes.
 - [ ] A mudança:
   - Captura `beforeinstallprompt` e mostra "Instalar app" (sidebar e onboarding); some quando já está instalado (`display-mode: standalone`). Firefox, que não instala PWA no Linux, vê um texto curto com a alternativa.
   - Atualização automática ligada por padrão para instalações novas, aplicada só quando nenhum bot está trabalhando (regra que já existe).
@@ -122,7 +122,7 @@ Grafo: **R1, R2, R4 e R5 saem de `main` em paralelo.** R3 espera R2. R6 espera R
 ## R6 · Onboarding guiado
 
 - [ ] Depende de: R2, R3, R4, R5.
-- [ ] Arquivos: desenho no `docs/design/kinbot-redesign.pen` (craft, com estados) antes do código; `web/src/components/kinbot/Onboarding*.tsx`, `web/src/lib/kinbot/onboarding.ts` (novos), `web/src/App.tsx` (`// fork:`), testes.
+- [ ] Arquivos: desenho no `docs/design/kinbot-redesign.pen` (craft, com estados) antes do código; `web/src/components/kinbot/Onboarding*.tsx`, `web/src/lib/kinbot/onboarding.ts` (novos), `web/src/App.tsx`, testes.
 - [ ] A mudança: na primeira abertura (e por "Configurar de novo" nas Configurações), uma sequência que mostra só o próximo passo:
   1. **Conectado ao T3** (ou o que fazer se não estiver).
   2. **Seus provedores:** o que já está pronto e "Instalar"/"Entrar" para o resto (usa R3).

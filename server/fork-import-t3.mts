@@ -70,9 +70,22 @@ export function t3PortFromClient(client: RpcClient, timeoutMs = 15_000): T3Port 
     },
     async threads() {
       const live = (await call("orchestration.getShellSnapshot"))?.threads ?? [];
+      // The archived snapshot is one answer (the app reads it the same way). The shell snapshot leaves out older settled threads: they come
+      // a page at a time (`getOlderSettledThreads`, newest first, the cursor the last one's settledAt and id), until a page is empty.
       const archived = (await call("orchestration.getArchivedShellSnapshot").catch(() => null))?.threads ?? [];
+      const older: T3Thread[] = [];
+      let before: { settledAt: string; threadId?: string } = { settledAt: new Date().toISOString() };
+      for (let page = 0; page < 200; page++) {
+        const got: (T3Thread & { settledAt?: string | null })[] | undefined = (
+          await call("orchestration.getOlderSettledThreads", { before, limit: 100 }).catch(() => null)
+        )?.threads;
+        const last = got?.at(-1);
+        if (!got?.length || !last?.settledAt) break;
+        older.push(...got);
+        before = { settledAt: last.settledAt, threadId: last.id };
+      }
       const seen = new Set<string>();
-      return [...live, ...archived].filter(
+      return [...live, ...archived, ...older].filter(
         (thread: T3Thread) => thread?.id && !seen.has(thread.id) && seen.add(thread.id),
       );
     },
@@ -204,19 +217,36 @@ export async function repointT3(
   return { changes, manual };
 }
 
-/** The reverse of `repointT3`, for a failed import: each change put back. Returns what T3 wouldn't take back. */
+/**
+ * The reverse of `repointT3`, for a failed import: each change put back, then read back like the forward ones. Returns what T3 wouldn't
+ * take back (it refused, or accepted and kept the new path).
+ */
 export async function undoRepointT3(port: T3Port, changes: T3Change[]): Promise<T3Change[]> {
-  const failed: T3Change[] = [];
+  const failed = new Set<T3Change>();
   for (const change of changes) {
     try {
       if (change.kind === "project") await port.setProjectRoot(change.id, change.from);
       else if (change.kind === "thread") await port.setWorktreePath(change.id, change.from);
       else await port.setClaudeBinary(change.id, change.from);
     } catch {
-      failed.push(change);
+      failed.add(change);
     }
   }
-  return failed;
+  if (changes.length) {
+    const projects = new Map((await port.projects()).map((project) => [project.id, project.workspaceRoot]));
+    const threads = new Map((await port.threads()).map((thread) => [thread.id, thread.worktreePath]));
+    const claude = new Map((await claudeBinariesOf(port, false)).map((entry) => [entry.id, entry.binaryPath]));
+    for (const change of changes) {
+      const now =
+        change.kind === "project"
+          ? projects.get(change.id)
+          : change.kind === "thread"
+            ? threads.get(change.id)
+            : claude.get(change.id);
+      if (now !== change.from) failed.add(change);
+    }
+  }
+  return [...failed];
 }
 
 /** What to do by hand for what T3 didn't take. */

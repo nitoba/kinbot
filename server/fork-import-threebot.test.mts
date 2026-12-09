@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
+  rmSync,
+  statSync,
   readlinkSync,
   symlinkSync,
   writeFileSync,
@@ -25,6 +28,7 @@ import {
   replacePathInText,
 } from "./fork-import-home.mts";
 import { findDependents, newUnitText, pointAtNewUnit, userUnitDir } from "./fork-import-service.mts";
+import { parseEnvironmentLine } from "./fork-unit-env.mts";
 import {
   detectOldInstall,
   type ImportDeps,
@@ -156,6 +160,27 @@ function world(options: Options = {}) {
     path.join(unitDir, "other.service"),
     "[Unit]\nAfter=network.target\n\n[Service]\nExecStart=/usr/bin/true\n",
   );
+  // The owner's units that use the folder directly: one also depends on the old unit, one doesn't at all.
+  writeFileSync(
+    path.join(unitDir, "threebot-discord-financeiro.service"),
+    "[Unit]\nDescription=Discord\nAfter=threebot.service\nConditionPathExists=%h/.threebot/tools/discord/bridge.mjs\n\n[Service]\nWorkingDirectory=%h/.threebot/tools/discord\nExecStart=/usr/bin/node %h/.threebot/tools/discord/bridge.mjs\n",
+  );
+  writeFileSync(
+    path.join(unitDir, "threebot-financeiro-planilha.service"),
+    `[Unit]\nDescription=Planilha\n\n[Service]\nExecStart=/usr/bin/python3 $HOME/.threebot/tools/planilha.py --db ~/.threebot/bots/.botapp/x --abs ${osHome}/.threebot/tools/y --keep ${osHome}/.threebot-bak/z\n`,
+  );
+  writeFileSync(path.join(unitDir, "threebot-financeiro-planilha.service.bak"), "not a unit: %h/.threebot/x\n");
+  // The owner's own scripts under tools/: they name the folder in code, which the import never edits.
+  mkdirSync(path.join(oldHome, "tools", "discord"), { recursive: true });
+  writeFileSync(
+    path.join(oldHome, "tools", "discord", "bridge.mjs"),
+    "import { join } from 'node:path';\nimport { homedir } from 'node:os';\nconst home = join(homedir(), '.threebot');\n",
+  );
+  writeFileSync(path.join(oldHome, "tools", "planilha.py"), "print('no old path here')\n");
+  writeFileSync(
+    path.join(oldHome, "tools", "blob.bin"),
+    Buffer.from([0, 1, 2, 46, 116, 104, 114, 101, 101, 98, 111, 116]),
+  );
   // The release this command runs from.
   mkdirSync(path.join(release, "server", "node_modules"), { recursive: true });
   mkdirSync(path.join(release, "web", "dist"), { recursive: true });
@@ -172,7 +197,9 @@ function world(options: Options = {}) {
 
   // ----- the fakes -----
   const systemd = {
-    active: new Set<string>(running ? ["threebot.service", "tunnel.service"] : []),
+    active: new Set<string>(
+      running ? ["threebot.service", "tunnel.service", "threebot-discord-financeiro.service"] : [],
+    ),
     enabled: new Set<string>(["threebot.service"]),
     calls: [] as string[],
   };
@@ -193,7 +220,7 @@ function world(options: Options = {}) {
           systemd.active.delete(other);
       return "";
     }
-    if (verb === "start") {
+    if (verb === "start" || verb === "restart") {
       if (!unitExists(unit)) return Promise.reject(new Error(`Unit ${unit} not found.`));
       systemd.active.add(unit);
       if (unit === "kinbot.service") fakeWorld.onGatewayStart();
@@ -231,6 +258,8 @@ function world(options: Options = {}) {
     threads: async () => t3State.threads.map((t) => ({ ...t })),
     setProjectRoot: async (id, newRoot) => {
       t3State.calls.push(`project ${id}`);
+      // Like T3's own ProjectService.update: a folder that isn't there is refused.
+      if (!existsSync(newRoot)) throw new Error(`WorkspaceRootNotExistsError: ${newRoot} does not exist`);
       if (t3State.accepts) t3State.projects.find((p) => p.id === id)!.workspaceRoot = newRoot;
     },
     setWorktreePath: async (id, p) => {
@@ -258,6 +287,7 @@ function world(options: Options = {}) {
     t3Dir,
     release,
     systemd,
+    exec,
     t3State,
     said,
     gateway: (next: "ok" | "bad" | "silent") => void (mode = next),
@@ -333,6 +363,10 @@ function snapshot(dir: string): Record<string, string> {
   if (existsSync(dir)) walk(dir);
   return out;
 }
+/** The backup folders of the import (there is one per run). */
+const backups = (w: World) => readdirSync(w.osHome).filter((name) => name.startsWith("kinbot-import-backup-"));
+/** The import's record: in the backup folder, outside the data folder. */
+const markerFileOf = (w: World) => path.join(w.osHome, backups(w).toSorted().at(-1)!, MARKER);
 const everything = (w: World) => ({
   home: snapshot(path.join(w.osHome, ".threebot")),
   kinbot: snapshot(path.join(w.osHome, ".kinbot")),
@@ -418,7 +452,7 @@ test("a real Threebot is refused with a clear message, and nothing is changed (t
     "its service wasn't touched",
   );
   assert.equal(existsSync(path.join(w.osHome, ".kinbot")), false);
-  assert.equal(existsSync(path.join(w.oldHome, MARKER)), false, "not even a marker was written into it");
+  assert.deepEqual(backups(w), [], "no backup folder and no record: nothing was started");
 });
 
 test("it refuses when ~/.kinbot already has data, and changes nothing", async () => {
@@ -545,14 +579,64 @@ test("an old Kinbot is imported end to end: folder, database, keys, transcripts,
     "[Unit]\nAfter=network.target\n\n[Service]\nExecStart=/usr/bin/true\n",
   );
   assert.equal(w.systemd.active.has("tunnel.service"), true, "the unit that was running before runs again");
+  // The owner's units that use the folder itself: each form of the path now names .kinbot, nothing else changed, and they run again.
+  assert.equal(
+    readFileSync(path.join(w.unitDir, "threebot-discord-financeiro.service"), "utf8"),
+    "[Unit]\nDescription=Discord\nAfter=kinbot.service\nConditionPathExists=%h/.kinbot/tools/discord/bridge.mjs\n\n[Service]\nWorkingDirectory=%h/.kinbot/tools/discord\nExecStart=/usr/bin/node %h/.kinbot/tools/discord/bridge.mjs\n",
+  );
+  assert.equal(
+    readFileSync(path.join(w.unitDir, "threebot-financeiro-planilha.service"), "utf8"),
+    `[Unit]\nDescription=Planilha\n\n[Service]\nExecStart=/usr/bin/python3 $HOME/.kinbot/tools/planilha.py --db ~/.kinbot/bots/.botapp/x --abs ${w.osHome}/.kinbot/tools/y --keep ${w.osHome}/.threebot-bak/z\n`,
+  );
+  assert.equal(
+    readFileSync(path.join(w.unitDir, "threebot-financeiro-planilha.service.bak"), "utf8"),
+    "not a unit: %h/.threebot/x\n",
+    "a file that is no unit is left",
+  );
+  assert.equal(w.systemd.active.has("threebot-discord-financeiro.service"), true, "and the one that ran runs again");
+  const calls = w.systemd.calls;
+  assert.equal(
+    calls.indexOf("stop threebot-discord-financeiro.service") < calls.indexOf("stop threebot.service"),
+    true,
+    "the units that use the folder are stopped before the rename (After= alone doesn't stop them)",
+  );
+  // The owner's scripts under tools/ are never edited; they are listed before the question and again at the end.
+  assert.match(
+    readFileSync(path.join(w.newHome, "tools", "discord", "bridge.mjs"), "utf8"),
+    /join\(homedir\(\), '\.threebot'\)/,
+  );
+  const said = w.said.join("\n");
+  const manual = said.split("MANUAL STEP");
+  assert.equal(manual.length, 3, "said once before the question and once at the end");
+  assert.match(
+    manual[1],
+    new RegExp(`${w.oldHome}/tools/discord/bridge\\.mjs:3: const home = join\\(homedir\\(\\), '\\.threebot'\\);`),
+  );
+  assert.match(manual[2], new RegExp(`${w.newHome}/tools/discord/bridge\\.mjs:3`));
+  assert.doesNotMatch(said, /planilha\.py:/, "a file with no old path isn't listed");
+  assert.doesNotMatch(said, /blob\.bin/, "a binary file isn't scanned");
   // The backups: the originals, as they were.
-  const backups = readdirSync(w.osHome).filter((name) => name.startsWith("kinbot-import-backup-"));
-  assert.equal(backups.length, 1);
-  const backup = path.join(w.osHome, backups[0]);
+  assert.equal(backups(w).length, 1);
+  const backup = path.join(w.osHome, backups(w)[0]);
   assert.match(
     readFileSync(path.join(backup, "systemd", "dependents", "tunnel.service"), "utf8"),
     /Requires=threebot\.service/,
   );
+  assert.match(
+    readFileSync(path.join(backup, "systemd", "dependents", "threebot-discord-financeiro.service"), "utf8"),
+    /%h\/\.threebot\/tools\/discord\/bridge\.mjs/,
+  );
+  assert.match(
+    readFileSync(path.join(backup, "systemd", "dependents", "threebot-financeiro-planilha.service"), "utf8"),
+    /\$HOME\/\.threebot\/tools\/planilha\.py/,
+  );
+  assert.equal(
+    existsSync(path.join(w.oldHome, "import-state.json")) || existsSync(path.join(w.newHome, "import-state.json")),
+    false,
+    "no record in the data folder",
+  );
+  assert.equal(statSync(backup).mode & 0o777, 0o700);
+  assert.equal(statSync(path.join(backup, MARKER)).mode & 0o777, 0o600);
   assert.match(readFileSync(path.join(backup, "systemd", "threebot.service"), "utf8"), /THREEBOT_HOME/);
   assert.equal(existsSync(path.join(backup, "systemd", "threebot.service.d", "mine.conf")), true);
   assert.equal(existsSync(path.join(backup, "threebot-home.tar")), true);
@@ -600,11 +684,11 @@ test("a running old service is stopped only after the prompt, and the question c
   const w2 = world();
   const asked2: string[] = [];
   const declined = await importThreebot(
-    w2.deps({ confirm: async (question) => (asked2.push(question), !/Change 2 of your units/.test(question)) }),
+    w2.deps({ confirm: async (question) => (asked2.push(question), !/Change \d+ of your units/.test(question)) }),
   );
   assert.equal(declined.code, 1);
   assert.equal(
-    asked2.some((question) => /Change 2 of your units/.test(question)),
+    asked2.some((question) => /Change \d+ of your units/.test(question)),
     true,
   );
   assert.equal(
@@ -646,11 +730,7 @@ for (const step of STEPS) {
       }),
     );
     await assert.rejects(cut, Interrupted);
-    assert.equal(
-      existsSync(path.join(w.oldHome, MARKER)) || existsSync(path.join(w.newHome, MARKER)),
-      true,
-      "progress is on disk",
-    );
+    assert.equal(existsSync(markerFileOf(w)), true, "progress is on disk");
     w.said.length = 0;
     const result = await importThreebot(w.deps());
     assert.equal(result.code, 0, w.said.join("\n"));
@@ -675,9 +755,9 @@ test("a step cut after its work but before it was written down is done again wit
     Interrupted,
   );
   // The rename of the folder and the database happened; forget that the marker said so.
-  const marker = JSON.parse(readFileSync(path.join(w.newHome, MARKER), "utf8"));
+  const marker = JSON.parse(readFileSync(markerFileOf(w), "utf8"));
   marker.steps = marker.steps.filter((name: string) => !["db", "home"].includes(name));
-  writeFileSync(path.join(w.newHome, MARKER), JSON.stringify(marker));
+  writeFileSync(markerFileOf(w), JSON.stringify(marker));
   const result = await importThreebot(w.deps());
   assert.equal(result.code, 0, w.said.join("\n"));
   assert.equal(existsSync(path.join(w.newHome, "bots", ".botapp", "kinbot.db")), true);
@@ -703,7 +783,6 @@ test("when the new gateway fails its checks everything is put back from the back
   }
   assert.deepEqual(Object.keys(now.config).toSorted(), Object.keys(original.config).toSorted());
   const restored = { ...now.home };
-  delete restored[MARKER];
   const wanted = { ...original.home };
   const rooms = new DatabaseSync(path.join(w.oldHome, "bots", ".botapp", "threebot.db"), { readOnly: true })
     .prepare("SELECT count(*) AS n FROM rooms")
@@ -736,11 +815,10 @@ test("when the new gateway fails its checks everything is put back from the back
   assert.equal(w.systemd.active.has("tunnel.service"), true);
   assert.equal(w.systemd.active.has("kinbot.service"), false);
   assert.equal(existsSync(path.join(w.osHome, ".kinbot")), false);
-  const marker = JSON.parse(readFileSync(path.join(w.oldHome, MARKER), "utf8"));
+  const marker = JSON.parse(readFileSync(markerFileOf(w), "utf8"));
   assert.equal(marker.status, "rolled-back");
   // The gateway's row is kept for the owner, aside.
-  const backups = readdirSync(w.osHome).filter((name) => name.startsWith("kinbot-import-backup-"));
-  assert.equal(existsSync(path.join(w.osHome, backups[0], "after-failed-import", "kinbot.db")), true);
+  assert.equal(existsSync(path.join(w.osHome, backups(w)[0], "after-failed-import", "kinbot.db")), true);
   // And the import can be tried again from scratch.
   w.gateway("ok");
   w.said.length = 0;
@@ -813,7 +891,7 @@ test("--rollback puts back what a paused import changed", async () => {
   assert.equal(readFileSync(path.join(w.oldHome, ".env"), "utf8").includes("THREEBOT_PUBLIC_URL"), true);
   w.said.length = 0;
   assert.equal((await importThreebot(w.deps({ rollbackOnly: true }))).code, 0);
-  assert.match(w.said.join("\n"), /Already rolled back/);
+  assert.match(w.said.join("\n"), /nothing to put back/);
 });
 
 test("T3's paths are rewritten and read back; what T3 ignores is a manual step, never reported as done", async () => {
@@ -886,10 +964,10 @@ test("only the reference to the old unit changes in the owner's units", () => {
   assert.deepEqual(lines, ["After=network.target threebot.service other.service", "Requires=threebot.service"]);
   const w = world();
   assert.deepEqual(
-    findDependents(w.unitDir)
+    findDependents(w.unitDir, [w.osHome])
       .map((item) => item.unit)
       .toSorted(),
-    ["backup.timer", "tunnel.service"],
+    ["backup.timer", "threebot-discord-financeiro.service", "threebot-financeiro-planilha.service", "tunnel.service"],
   );
 });
 
@@ -939,6 +1017,14 @@ test("T3's projects are repointed through the real client and read back (the fix
     before.every((where) => where?.startsWith(oldHome)),
     true,
   );
+  // T3 takes a folder only where it is: before the rename it says so, and that is a manual step, not a change.
+  const early = await repointT3(port, oldHome, newHome);
+  assert.equal(early.changes.length, 0);
+  assert.match(early.manual[0].why, /WorkspaceRootNotExistsError/);
+  const { renameSync } = await import("node:fs");
+  mkdirSync(path.join(oldHome, "bots"), { recursive: true }); // the fixture only names the folders; the rename makes them
+  renameSync(oldHome, newHome);
+  for (const slug of ["alpha", "beta", "gamma"]) mkdirSync(path.join(newHome, "bots", slug), { recursive: true });
   const result = await repointT3(port, oldHome, newHome);
   assert.deepEqual(
     result.manual.filter((item) => item.kind === "project"),
@@ -994,10 +1080,16 @@ test("the real command refuses a real Threebot, and a missing folder, without to
 
 // ---------- the marker is a file a bot could write ----------
 
-test("a marker that names paths this command wouldn't have put there is not believed, whether to resume or to go back", async () => {
+const cutBefore = (step: string) => ({
+  before: (name: string) => {
+    if (name === step) throw new Interrupted(`cut before ${name}`);
+  },
+});
+
+test("a record that names paths this command wouldn't have put there is not believed, to resume or to go back", async () => {
   const w = world({ t3Accepts: false });
-  assert.equal((await importThreebot(w.deps())).code, 2); // paused: a marker is on disk
-  const file = path.join(w.newHome, MARKER);
+  assert.equal((await importThreebot(w.deps())).code, 2); // paused: a record is on disk
+  const file = markerFileOf(w);
   const good = readFileSync(file, "utf8");
   const tampered = (edit: (marker: any) => void) => {
     const marker = JSON.parse(good);
@@ -1005,9 +1097,25 @@ test("a marker that names paths this command wouldn't have put there is not beli
     writeFileSync(file, JSON.stringify(marker));
   };
   for (const edit of [
-    (m: any) => (m.backupDir = path.join(w.osHome, ".ssh")),
+    (m: any) => (m.dependents[0].file = path.join(w.unitDir, "..", "..", ".bashrc")),
     (m: any) => (m.dependents[0].file = path.join(w.osHome, ".bashrc")),
     (m: any) => (m.undo.runtime = { current: null, previous: null, choice: null, createdVersion: w.osHome }),
+    // `..` doesn't pass for being inside runtime/versions: it is runtime, where the program lives.
+    (m: any) =>
+      (m.undo.runtime = {
+        current: null,
+        previous: null,
+        choice: null,
+        createdVersion: `${w.newHome}/runtime/versions/..`,
+      }),
+    (m: any) =>
+      (m.undo.runtime = {
+        current: null,
+        previous: null,
+        choice: null,
+        createdVersion: `${w.newHome}/runtime/versions/../..`,
+      }),
+    (m: any) => (m.undo.t3 = [{ kind: "project", id: "p", from: `${w.newHome}/../.ssh`, to: `${w.newHome}/x` }]),
     (m: any) => (m.oldHome = "/etc"),
   ]) {
     tampered(edit);
@@ -1019,4 +1127,177 @@ test("a marker that names paths this command wouldn't have put there is not beli
     assert.deepEqual(snapshot(w.osHome), before, "neither a run nor a rollback acted on it");
   }
   writeFileSync(file, good);
+});
+
+test("what is written into the owner's units comes from the backup, never from text the record holds", async () => {
+  const w = world();
+  await assert.rejects(importThreebot(w.deps(cutBefore("dependents"))), Interrupted);
+  const file = markerFileOf(w);
+  const marker = JSON.parse(readFileSync(file, "utf8"));
+  for (const item of marker.dependents)
+    Object.assign(item, { text: "EVIL\n", next: "[Service]\nExecStart=/bin/evil\n" });
+  writeFileSync(file, JSON.stringify(marker));
+  assert.equal((await importThreebot(w.deps())).code, 0, w.said.join("\n"));
+  for (const name of readdirSync(w.unitDir)) {
+    if (!name.endsWith(".service") && !name.endsWith(".timer")) continue;
+    assert.doesNotMatch(readFileSync(path.join(w.unitDir, name), "utf8"), /EVIL|\/bin\/evil/, name);
+  }
+  assert.match(readFileSync(path.join(w.unitDir, "tunnel.service"), "utf8"), /Requires=kinbot\.service/);
+  // And a record found in a folder others could write is not read at all.
+  const dir = path.dirname(file);
+  const open = world();
+  await assert.rejects(importThreebot(open.deps(cutBefore("home"))), Interrupted);
+  chmodSync(path.dirname(markerFileOf(open)), 0o770);
+  open.said.length = 0;
+  assert.equal((await importThreebot(open.deps({ rollbackOnly: true }))).code, 0);
+  assert.match(open.said.join("\n"), /nothing to put back/, "an open folder's record is ignored");
+  void dir;
+});
+
+test("a run that resumes looks again: ~/.threebot must still be an old Kinbot, and the backup must still be whole", async () => {
+  // ~/.threebot was swapped for a Threebot between the runs.
+  const swapped = world();
+  await assert.rejects(importThreebot(swapped.deps(cutBefore("home"))), Interrupted);
+  execFileSync("rm", ["-rf", path.join(swapped.oldHome, "runtime", "current", "server", "fork-isolation.mts")]);
+  execFileSync("rm", ["-rf", appKeysDir(swapped.osHome, swapped.oldHome)]);
+  const before = snapshot(swapped.osHome);
+  assert.equal((await importThreebot(swapped.deps())).code, 1);
+  assert.match(swapped.said.join("\n"), /isn't an old Kinbot any more/);
+  assert.deepEqual(snapshot(swapped.osHome), before);
+  // The tar is gone, or doesn't read back, or the database copy is missing: neither going on nor going back.
+  for (const damage of [
+    (w: World, dir: string) => rmSync(path.join(dir, "threebot-home.tar")),
+    (w: World, dir: string) => writeFileSync(path.join(dir, "threebot-home.tar"), "not a tar"),
+    (w: World, dir: string) => rmSync(path.join(dir, "threebot.db")),
+    (w: World, dir: string) => rmSync(path.join(dir, "systemd", "threebot.service")),
+    (w: World, dir: string) => rmSync(path.join(dir, "systemd", "dependents", "tunnel.service")),
+  ]) {
+    const w = world();
+    await assert.rejects(importThreebot(w.deps(cutBefore("home"))), Interrupted);
+    damage(w, path.dirname(markerFileOf(w)));
+    const state = snapshot(w.osHome);
+    w.said.length = 0;
+    assert.equal((await importThreebot(w.deps())).code, 1);
+    assert.match(w.said.join("\n"), /isn't whole/);
+    assert.equal((await importThreebot(w.deps({ rollbackOnly: true }))).code, 1);
+    assert.deepEqual(snapshot(w.osHome), state, "nothing was changed on a backup that can't be relied on");
+  }
+});
+
+// ---------- going back, in the order T3 needs ----------
+
+test("T3 takes its old paths back only once the old folder is back: a failed check ends cleanly with the strict T3", async () => {
+  const w = world({ gateway: "bad" });
+  const result = await importThreebot(w.deps());
+  assert.equal(result.code, 1);
+  assert.match(w.said.join("\n"), /Everything is back as it was/);
+  assert.doesNotMatch(w.said.join("\n"), /rollback-failed|couldn't put everything back/);
+  assert.deepEqual(
+    w.t3State.projects.map((p) => p.workspaceRoot),
+    [path.join(w.oldHome, "bots", "alpha"), path.join(w.oldHome, "bots", "beta"), path.join(w.osHome, "work", "other")],
+  );
+  // The calls: forward after the rename, back after the folder came back (each one found its folder).
+  assert.equal(w.t3State.calls.filter((call) => call.startsWith("project")).length, 4);
+});
+
+test("--rollback after a pause leaves T3 on the old paths, with the strict T3", async () => {
+  const w = world({ t3Accepts: false });
+  assert.equal((await importThreebot(w.deps())).code, 2);
+  w.t3State.accepts = true; // the owner fixed T3's side by hand halfway, say, then changed their mind
+  for (const project of w.t3State.projects)
+    project.workspaceRoot = project.workspaceRoot!.replace(".threebot", ".kinbot");
+  assert.equal((await importThreebot(w.deps({ rollbackOnly: true }))).code, 1);
+  assert.equal(existsSync(path.join(w.oldHome, "bots", "alpha")), true);
+  assert.match(w.said.join("\n"), /Everything is back as it was/);
+});
+
+// ---------- the stop, an empty ~/.kinbot, a rollback that can't finish ----------
+
+test("what the stop needs to undo is written down before anything is stopped", async () => {
+  const w = world();
+  let seen: any = null;
+  const exec = (async (command: string, args: string[] = [], opts?: any) => {
+    if (command === "systemctl" && args[1] === "stop" && args.at(-1) === "threebot.service" && !seen) {
+      seen = JSON.parse(readFileSync(markerFileOf(w), "utf8"));
+      throw new Error("the stop was cut");
+    }
+    return w.exec(command, args, opts);
+  }) as typeof w.exec;
+  const result = await importThreebot(w.deps({ exec }));
+  assert.equal(result.code, 1);
+  assert.equal(seen.undo.oldWasRunning, true);
+  assert.deepEqual(seen.undo.dependentsRunning.toSorted(), ["threebot-discord-financeiro.service", "tunnel.service"]);
+  assert.equal(w.systemd.active.has("threebot.service"), true, "and it is back");
+});
+
+test("--rollback with an empty ~/.kinbot the person made, after the backup, puts the rest back and leaves that folder", async () => {
+  const w = world();
+  mkdirSync(w.newHome);
+  await assert.rejects(importThreebot(w.deps(cutBefore("home"))), Interrupted);
+  assert.equal(w.systemd.active.has("threebot.service"), false, "stopped for the backup");
+  w.said.length = 0;
+  const result = await importThreebot(w.deps({ rollbackOnly: true }));
+  assert.equal(result.code, 1);
+  assert.match(w.said.join("\n"), /Everything is back as it was/);
+  assert.doesNotMatch(w.said.join("\n"), /already holds data|couldn't put everything back/);
+  assert.equal(w.systemd.active.has("threebot.service"), true);
+  assert.equal(existsSync(path.join(w.oldHome, "bots", "alpha")), true);
+  assert.deepEqual(readdirSync(w.newHome), [], "the empty folder is the person's and stays");
+});
+
+test("a rollback that can't finish says what to do, and --rollback tries again", async () => {
+  const w = world({ gateway: "bad" });
+  // T3 takes the new paths, then stops taking anything back (it went away): the undo can't finish.
+  const deps = w.deps({
+    before: (name) => {
+      if (name === "start") w.t3State.accepts = false;
+    },
+  });
+  const failed = await importThreebot(deps);
+  assert.equal(failed.code, 1);
+  const said = w.said.join("\n");
+  assert.match(said, /couldn't put everything back/);
+  assert.match(said, /ROLLBACK-FAILED\.txt/);
+  assert.match(said, /import-threebot --rollback/);
+  assert.match(said, /import-state\.json/);
+  assert.equal(existsSync(path.join(w.osHome, backups(w)[0], "ROLLBACK-FAILED.txt")), true);
+  // A plain run refuses, with the same guidance.
+  w.said.length = 0;
+  assert.equal((await importThreebot(w.deps())).code, 1);
+  assert.match(w.said.join("\n"), /couldn't be undone completely/);
+  assert.match(w.said.join("\n"), /1\. Read .*ROLLBACK-FAILED\.txt/);
+  // T3 comes back; the retry finishes the undo, and a fresh import can start.
+  w.t3State.accepts = true;
+  w.gateway("ok");
+  w.said.length = 0;
+  assert.equal((await importThreebot(w.deps({ rollbackOnly: true }))).code, 1);
+  assert.match(w.said.join("\n"), /Everything is back as it was/);
+  assert.deepEqual(w.t3State.projects.map((p) => p.workspaceRoot).slice(0, 2), [
+    path.join(w.oldHome, "bots", "alpha"),
+    path.join(w.oldHome, "bots", "beta"),
+  ]);
+  w.said.length = 0;
+  assert.equal((await importThreebot(w.deps())).code, 0, w.said.join("\n"));
+});
+
+// ---------- systemd's own escapes ----------
+
+test("C escapes in the owner's Environment= lines mean what systemd takes them to mean, and are written back as escapes", () => {
+  assert.deepEqual(parseEnvironmentLine('"A=line1\\nline2" B=\\x41\\101 C=a\\sb D=\\q "E=say \\"hi\\" \\\\ x"'), [
+    ["A", "line1\nline2"],
+    ["B", "AA"],
+    ["C", "a b"],
+    ["D", "\\q"],
+    ["E", 'say "hi" \\ x'],
+  ]);
+  const unit = newUnitText({
+    oldText: '[Service]\nEnvironment="NOTE=first\\nsecond\\tthird"\n',
+    oldHome: "/h/.threebot",
+    newHome: "/h/.kinbot",
+    bun: BUN,
+    cli: "/h/.kinbot/runtime/current/server/cli.mjs",
+  });
+  assert.match(unit, /^Environment="NOTE=first\\nsecond\\tthird"$/m, "one line, the escapes written back");
+  const line = /^Environment=("NOTE.*)$/m.exec(unit)![1];
+  assert.deepEqual(parseEnvironmentLine(line), [["NOTE", "first\nsecond\tthird"]]);
 });

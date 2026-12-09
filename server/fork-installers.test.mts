@@ -167,6 +167,8 @@ type Machine = {
   browser?: boolean;
   /** A gateway of this version (or `version`) already answers on its port. Default: no. */
   gateway?: string | false;
+  /** The gateway that answers is another program's (a Threebot), not an earlier Kinbot. */
+  stranger?: boolean;
   /** A fake `uname` that answers Darwin (macOS) and `arch` for `-m`; `translated` is a shell under Rosetta. Default: Linux on x86_64, whatever runs the tests. */
   darwin?: false | { arch: "arm64" | "x86_64"; translated?: boolean };
   /** `sha256sum` is on PATH. Without it the installer asks `shasum`, which is the one macOS has (here a logged fake). Default: yes. */
@@ -186,6 +188,7 @@ function machine({
   loginctl = false,
   browser = false,
   gateway = false,
+  stranger = false,
   darwin = false,
   sha256sum = true,
 }: Machine = {}) {
@@ -280,6 +283,12 @@ function machine({
   if (!sha256sum) {
     const realSum = onPath("sha256sum");
     script("shasum", `#!/bin/sh\necho "shasum $*" >> "${calls}"\nshift 2\nexec "${realSum}" "$@"\n`);
+  }
+  // A gateway that answers is an earlier Kinbot (installed here before) unless the test says it is a stranger's.
+  if (gateway && !stranger) {
+    const before = path.join(home, ".kinbot", "runtime", "versions", "earlier");
+    mkdirSync(before, { recursive: true });
+    symlinkSync(before, path.join(home, ".kinbot", "runtime", "current"));
   }
   if (token) {
     mkdirSync(path.join(home, ".kinbot"), { recursive: true });
@@ -1744,6 +1753,31 @@ test(
       spawnSync("grep", ["-ril", "threebot", path.join(m.home, ".kinbot")], { encoding: "utf8" }).stdout.trim(),
       "",
       "nothing Kinbot wrote names Threebot",
+    );
+  },
+);
+
+test(
+  "another program answering on Kinbot's port (a Threebot, say) is not 'Kinbot already running': nothing is started, and the way out is said",
+  posix,
+  (t) => {
+    const m = machine({
+      bun: false,
+      t3Running: false,
+      t3Cli: false,
+      loginctl: "off",
+      gateway: "0.1.36",
+      stranger: true,
+    });
+    if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
+    const result = m.run();
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stderr + result.stdout, /a porta 3780 já está em uso por outro programa/);
+    assert.match(result.stderr + result.stdout, /PORT=3790/);
+    assert.equal(
+      m.log().some((line) => line.startsWith("kinbot ")),
+      false,
+      "`kinbot up` never ran",
     );
   },
 );

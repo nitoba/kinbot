@@ -298,6 +298,10 @@ PORT=${port}
     return;
   }
   if (!serviceSupported()) fail("Background services work on macOS, Linux and Windows. Start Kinbot with `kinbot serve`.");
+  // fork: another program on the port (a Threebot, say): nothing is installed or enabled to fight it for the port at every login.
+  // A gateway of an earlier Kinbot answers too, with no `product` yet: with the service installed that is ours, not a stranger.
+  const stranger = await health(port);
+  if (stranger && stranger.product !== "kinbot" && !serviceInstalled(service!)) fail(portBusyMessage(port, home));
   const file = await installService(service!); // fork
   rememberRuntime(); // fork
   say(`Installed the background service (${file})`);

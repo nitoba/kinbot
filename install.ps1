@@ -42,6 +42,7 @@ if (-not (Get-Command tar -ErrorAction SilentlyContinue)) { Die "tar is required
 
 $Version = $env:KINBOT_VERSION
 $tmp = New-Item -ItemType Directory -Path (Join-Path $env:TEMP "kinbot-install-$(Get-Random)")
+$HadKinbot = Test-Path (Join-Path $HomeDir "runtime\current") # fork: a Kinbot was installed here before this run
 try {
   if (-not $Version) {
     $latest = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -UseBasicParsing
@@ -130,6 +131,14 @@ set KINBOT_HOME=$HomeDir
   Say ""
   Say "Kinbot $Version is installed." # fork
   if ($MovedToBun) { Say "It ran on Node.js before and runs on Bun now. To stay on Node.js: `$env:KINBOT_RUNTIME = `"node`", then run this again." } # fork
+  # fork: another program on the app's port (a Threebot, say) is said now, not after `kinbot up`. An earlier Kinbot answers with no `product` yet.
+  $port = 3780
+  $envFile = Join-Path $HomeDir ".env"
+  if (Test-Path $envFile) { $found = Select-String -Path $envFile -Pattern '^\s*PORT\s*=\s*(\d+)' | Select-Object -First 1; if ($found) { $port = [int]$found.Matches[0].Groups[1].Value } }
+  try { $answer = Invoke-RestMethod -Uri "http://127.0.0.1:$port/api/health" -TimeoutSec 3 } catch { $answer = $null }
+  if ($answer -and $answer.product -ne "kinbot" -and -not $HadKinbot) {
+    Write-Host "Warning: port $port is already used by another program (a Threebot, maybe). Kinbot won't fight it for the port: put PORT=$($port + 10) in $envFile before you run ``kinbot up``."
+  }
   Say "Next: run `kinbot up` to connect it to T3 Code and start it in the background." # fork
 } finally {
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

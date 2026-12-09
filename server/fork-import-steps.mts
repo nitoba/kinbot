@@ -24,6 +24,7 @@ import {
   rewriteInternalLinks,
   rewriteStoredPaths,
   STORED_PATH_FILES,
+  isEmptyDir,
 } from "./fork-import-home.mts";
 import {
   copyDropIns,
@@ -67,7 +68,13 @@ import {
   repairWorktrees,
   type Plan,
 } from "./fork-import-model.mts";
-export type Step = { name: string; run: () => Promise<void>; undo?: () => Promise<void> };
+export type Step = {
+  name: string;
+  run: () => Promise<void>;
+  undo?: () => Promise<void>;
+  /** What can only be undone once every `undo` has run (T3 takes a project's old folder back only where that folder is again). */
+  lateUndo?: () => Promise<void>;
+};
 
 export type StepContext = {
   d: ImportDeps;
@@ -141,6 +148,14 @@ export function makeSteps(c: StepContext): Step[] {
           )
             marker.undo.dependentsRunning.push(item.unit);
         }
+        // Written down before anything is stopped: a run cut right after the stop still knows what to start again.
+        save();
+        // The units that follow or use the old one (After= alone doesn't stop them) are stopped too, for the tar and the rename:
+        // they may be writing in the folder.
+        for (const unit of marker.undo.dependentsRunning) {
+          say(`Stopping ${unit}.`);
+          await systemctl(d.exec, ["stop", unit]).catch(() => {});
+        }
         if (await isActive(d.exec, OLD_UNIT)) {
           say(`Stopping ${OLD_UNIT}.`);
           await systemctl(d.exec, ["stop", OLD_UNIT]);
@@ -204,6 +219,17 @@ export function makeSteps(c: StepContext): Step[] {
               code === 0 ? resolve() : reject(new Error(`tar failed (${code}): ${err.trim().slice(-300)}`)),
             );
           });
+          // The listing must read back: a tar a full disk cut short would have said so only here.
+          const listing = await new Promise<number>((resolve, reject) => {
+            const child = spawn("tar", ["-tf", tar], { stdio: ["ignore", "pipe", "ignore"] });
+            let lines = 0;
+            child.stdout.on("data", (chunk) => (lines += String(chunk).split("\n").length - 1));
+            child.on("error", reject);
+            child.on("close", (code) =>
+              code === 0 ? resolve(lines) : reject(new Error(`the tar doesn't read back (tar -tf exited ${code})`)),
+            );
+          });
+          if (listing < 1) throw new Error("the tar of the data folder is empty");
           marker.steps.push("backup:tar");
           save();
         }
@@ -235,6 +261,13 @@ export function makeSteps(c: StepContext): Step[] {
         }
         saveOldUnit(plan.unitDir, path.join(dir, "systemd"));
         saveDependents(plan.unitDir, path.join(dir, "systemd", "dependents"), plan.dependents);
+        marker.backup = {
+          tar: true,
+          db: Boolean(lstatOrNull(path.join(dir, OLD_DB))),
+          t3: t3StateFiles(d.t3Dir).map((file) => path.basename(file)),
+          unit: Boolean(lstatOrNull(path.join(dir, "systemd", OLD_UNIT))),
+        };
+        save();
         writeFileSync(
           path.join(dir, "README.txt"),
           [
@@ -243,7 +276,8 @@ export function makeSteps(c: StepContext): Step[] {
             `threebot.db         the old Kinbot database (SQLite's own consistent copy)`,
             `t3/                 T3 Code's state database(s), copied read-only (T3 has no export command)`,
             `files/              .env, profiles.json, the launchers, as they were`,
-            `systemd/            ${OLD_UNIT}, its drop-ins, and your units that named it`,
+            `systemd/            ${OLD_UNIT}, its drop-ins, and your units that were changed (systemd/dependents/)`,
+            `import-state.json  what the import has done (it reads this when it is run again)`,
             `To undo by hand: stop ${NEW_UNIT}, put ${newHome} back as ${oldHome}, restore systemd/ into ~/.config/systemd/user.`,
             "",
           ].join("\n"),
@@ -259,8 +293,14 @@ export function makeSteps(c: StepContext): Step[] {
         await repairWorktrees(movedPath(botsRoot, oldHome, newHome), say);
       },
       undo: async () => {
-        const moved = renameFolder(newHome, oldHome);
-        if (moved.result === "refused") throw new Error(moved.reason);
+        if (lstatOrNull(oldHome)) {
+          // Back already (or never moved: an empty ~/.kinbot of the person's own is theirs and stays). Two folders with data is not ours to settle.
+          if (lstatOrNull(newHome) && !isEmptyDir(newHome))
+            throw new Error(`Both ${oldHome} and ${newHome} hold data, so ${newHome} wasn't moved back.`);
+        } else {
+          const moved = renameFolder(newHome, oldHome);
+          if (moved.result === "refused") throw new Error(moved.reason);
+        }
         await repairWorktrees(botsRoot, say);
       },
     },
@@ -448,6 +488,8 @@ export function makeSteps(c: StepContext): Step[] {
     {
       name: "t3",
       run: async () => {
+        // T3 takes a project's folder only where it exists: this runs after the rename, never before.
+        if (!lstatOrNull(newHome)) throw new Error(`${newHome} isn't there, so T3 Code can't be pointed at it.`);
         const result = await repointT3(t3, oldHome, newHome, { claudeRequired: plan.isolated });
         marker.undo.t3 = [...(marker.undo.t3 ?? []), ...result.changes];
         marker.manual = result.manual;
@@ -463,12 +505,15 @@ export function makeSteps(c: StepContext): Step[] {
           );
         }
       },
-      undo: async () => {
+      lateUndo: async () => {
+        // After every undo, the folder's included: T3 takes a project's old folder back only where that folder is again.
+        if (!lstatOrNull(oldHome)) throw new Error(`${oldHome} isn't back yet, so T3 Code can't be pointed at it.`);
         const failed = await undoRepointT3(t3, marker.undo.t3 ?? []);
         if (failed.length)
           throw new Error(
-            `T3 Code wouldn't take ${failed.length} path(s) back (${failed.map((change) => `${change.kind} ${change.id}`).join(", ")}).`,
+            `T3 Code wouldn't take ${failed.length} path(s) back (${failed.map((change) => `${change.kind} ${change.id}`).join(", ")}). Set them by hand to their old paths in T3 Code.`,
           );
+        marker.undo.t3 = [];
       },
     },
     {
@@ -513,8 +558,9 @@ export function makeSteps(c: StepContext): Step[] {
         save();
         say(`Starting ${NEW_UNIT}.`);
         await systemctl(d.exec, ["start", NEW_UNIT]);
+        // The ones that ran before run again, on their new definition.
         for (const unit of marker.undo.dependentsRunning ?? [])
-          await systemctl(d.exec, ["start", unit]).catch(() => {});
+          await systemctl(d.exec, ["restart", unit]).catch(() => {});
       },
       undo: async () => {
         await systemctl(d.exec, ["stop", NEW_UNIT]).catch(() => {});

@@ -143,15 +143,19 @@ export function removeOldUnit(unitDir: string): void {
 const DEPENDENCY = /^(After|Before|Requires|Requisite|Wants|BindsTo|PartOf|Upholds|Conflicts)=(.*)$/;
 const UNIT_FILE = /\.(service|timer|target|socket|path|mount|slice)$/;
 
+/** A unit file (or a drop-in of one) the import edits: what it says now, and what it says after. */
 export type Dependent = {
   /** The unit the file belongs to (`app.service`), also for a file in `app.service.d`. */
   unit: string;
   file: string;
-  /** The directives that name the old unit, as they are. */
+  /** The lines that change, as they are. */
   lines: string[];
   text: string;
   next: string;
 };
+
+/** What the marker keeps of one: where it is, never its text (that is read from the backup and worked out again). */
+export type DependentRef = Pick<Dependent, "unit" | "file" | "lines">;
 
 /** `threebot.service` replaced by `kinbot.service` in the dependency directives of `text`; the rest is not touched. */
 export function pointAtNewUnit(text: string): { next: string; lines: string[] } {
@@ -170,8 +174,41 @@ export function pointAtNewUnit(text: string): { next: string; lines: string[] } 
   return { next, lines };
 }
 
-/** The user units (and their drop-ins) that name `threebot.service` in a dependency directive. Its own unit and `kinbot.service` are not among them. */
-export function findDependents(unitDir: string): Dependent[] {
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * The old data folder named in a unit: `%h/.threebot`, `~/.threebot`, `$HOME/.threebot`, `${HOME}/.threebot`, or the absolute path
+ * of this user's home. systemd silently skips a unit whose `ConditionPathExists=` or `WorkingDirectory=` names a folder that has
+ * moved, so each one is pointed at `.kinbot`. A longer name (`.threebot-bak`, `.threebot.db`) is not this folder.
+ */
+export function pointAtNewFolder(text: string, homes: string[]): { next: string; lines: string[] } {
+  const roots = ["%h", "~", "\\$HOME", "\\$\\{HOME\\}", ...homes.map(escapeRegExp)];
+  const pattern = new RegExp(`(${roots.join("|")})/\\.threebot(?=$|[/\\s"':;,)=])`, "g");
+  const lines: string[] = [];
+  const next = text
+    .split("\n")
+    .map((line) => {
+      if (!pattern.test(line)) return line;
+      pattern.lastIndex = 0;
+      lines.push(line);
+      return line.replace(pattern, "$1/.kinbot");
+    })
+    .join("\n");
+  return { next, lines };
+}
+
+/** Both changes to one unit file, and the lines that changed (as they were). */
+export function editUnitText(text: string, homes: string[]): { next: string; lines: string[] } {
+  const next = pointAtNewFolder(pointAtNewUnit(text).next, homes).next;
+  const after = next.split("\n");
+  return { next, lines: text.split("\n").filter((line, index) => line !== after[index]) };
+}
+
+/**
+ * Every user unit (and drop-in) that names `threebot.service` in a dependency directive or the old data folder in any line. Its
+ * own unit and `kinbot.service` are not among them: `newUnitText` makes the new one.
+ */
+export function findDependents(unitDir: string, homes: string[]): Dependent[] {
   const found: Dependent[] = [];
   let names: string[];
   try {
@@ -183,8 +220,8 @@ export function findDependents(unitDir: string): Dependent[] {
     if (!lstatOrNull(file)?.isFile()) return;
     const text = readTextOrNull(file);
     if (text === null) return;
-    const { next, lines } = pointAtNewUnit(text);
-    if (lines.length) found.push({ unit, file, lines, text, next });
+    const { next, lines } = editUnitText(text, homes);
+    if (next !== text) found.push({ unit, file, lines, text, next });
   };
   for (const name of names) {
     if (name === OLD_UNIT || name === NEW_UNIT || name === `${OLD_UNIT}.d` || name === `${NEW_UNIT}.d`) continue;
@@ -197,8 +234,8 @@ export function findDependents(unitDir: string): Dependent[] {
   return found;
 }
 
-/** Each dependent's file saved under `<backupDir>/<its path relative to the unit folder>`, as it is. */
-export function saveDependents(unitDir: string, backupDir: string, dependents: Dependent[]): void {
+/** Each unit file saved under `<backupDir>/<its path relative to the unit folder>`, as it is. */
+export function saveDependents(unitDir: string, backupDir: string, dependents: DependentRef[]): void {
   for (const { file } of dependents) {
     const target = path.join(backupDir, path.relative(unitDir, file));
     mkdirSync(path.dirname(target), { recursive: true });
@@ -206,7 +243,29 @@ export function saveDependents(unitDir: string, backupDir: string, dependents: D
   }
 }
 
-/** Writes the dependents with the new name (`direction` "forward"), or the saved originals back ("back"). */
+/**
+ * The edits again, from what the marker names and the copies in the backup: what is written is worked out here, never taken from
+ * the marker (a file bots may reach). A file whose copy isn't in the backup is left out.
+ */
+export function dependentsFromBackup(
+  unitDir: string,
+  backupDir: string,
+  refs: DependentRef[],
+  homes: string[],
+): Dependent[] {
+  const out: Dependent[] = [];
+  for (const ref of refs) {
+    const rel = path.relative(path.resolve(unitDir), path.resolve(ref.file));
+    if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) continue;
+    const text = readTextOrNull(path.join(backupDir, rel));
+    if (text === null) continue;
+    const { next, lines } = editUnitText(text, homes);
+    out.push({ unit: ref.unit, file: path.join(unitDir, rel), lines, text, next });
+  }
+  return out;
+}
+
+/** Writes the edited units (`direction` "forward"), or the saved originals back ("back"). */
 export function writeDependents(dependents: Dependent[], direction: "forward" | "back"): void {
   for (const { file, text, next } of dependents) {
     const mode = lstatOrNull(file)?.mode ?? 0o644;

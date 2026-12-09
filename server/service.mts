@@ -55,7 +55,8 @@ ${env}
 `;
 }
 
-const quoteUnit = (value: string) => /[\s"\\]/.test(value) ? `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"` : value;
+// A value with white space, a quote, a backslash or a control character is wrapped in quotes with C escapes, so it reads back as it was.
+const quoteUnit = (value: string) => /[\s"\\]/.test(value) ? `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\t/g, "\\t").replace(/\r/g, "\\r")}"` : value;
 export function systemdUnit(spec: ServiceSpec): string {
   return `[Unit]
 Description=${PRODUCT_NAME}

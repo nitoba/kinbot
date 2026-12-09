@@ -1,5 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, symlinkSync } from 'node:fs';
 import http from 'node:http';
 import { createRequire } from 'node:module';
 import type { AddressInfo } from 'node:net';
@@ -634,6 +634,8 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
         if (tag === 'projects.mutate' && payload.type === 'project.update') {
           const project = projects.find((p) => p.id === payload.projectId);
           if (!project) return fail(ws, id, 'Unknown fixture project');
+          // fork: like T3's ProjectService.update (normalizeWorkspaceRoot with createIfMissing: false): a folder that isn't there is refused.
+          if (typeof payload.workspaceRoot === 'string' && !existsSync(payload.workspaceRoot)) return fail(ws, id, `WorkspaceRootNotExistsError: ${payload.workspaceRoot} does not exist`);
           for (const key of ['title', 'faviconPath', 'projectIcon', 'defaultModelSelection', 'workspaceRoot'] as const) if (key in payload) project[key] = payload[key]; // fork: workspaceRoot too: `kinbot import-threebot` repoints a project when its folder is renamed
           if (typeof payload.archived === 'boolean') project.archivedAt = payload.archived ? (project.archivedAt ?? new Date().toISOString()) : null;
           publish();

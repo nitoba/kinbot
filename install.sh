@@ -33,6 +33,7 @@ set -eu
 
 REPO="nitoba/kinbot"
 HOME_DIR="${KINBOT_HOME:-$HOME/.kinbot}"
+HAD_KINBOT=""; [ ! -e "$HOME_DIR/runtime/current" ] || HAD_KINBOT=1 # fork: a Kinbot was installed here before this run
 BIN_DIR="${KINBOT_INSTALL_BIN_DIR:-$HOME/.local/bin}"
 BASE_URL="${KINBOT_RELEASE_BASE_URL:-https://github.com/$REPO/releases/download}"
 BUN_HOME="${BUN_INSTALL:-$HOME/.bun}" # fork: where Bun's own installer puts it, and the fixed path the launcher uses
@@ -426,6 +427,12 @@ case "$PORT" in ""|*[!0-9]*) PORT=3780 ;; esac
 APP_URL="http://127.0.0.1:$PORT"
 running_version() { get "$APP_URL/api/health" | sed -n 's/.*"version" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
 RUNNING="$(running_version || true)"
+# fork: a program that is not Kinbot (a Threebot, say) answering on the port is not "Kinbot already running": nothing is started to fight it for the
+# port. An earlier Kinbot answers with no `product` yet, so that is only said when no Kinbot was installed here before.
+running_product() { get "$APP_URL/api/health" | sed -n 's/.*"product" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }
+if [ -n "$RUNNING" ] && [ -z "$HAD_KINBOT" ] && [ "$(running_product || true)" != kinbot ]; then
+  die "a porta $PORT já está em uso por outro programa (um Threebot, talvez), e o Kinbot não vai disputar com ele. Escolha outra porta: PORT=$((PORT + 10)) em $HOME_DIR/.env, e rode o instalador de novo."
+fi
 # fork: a runtime asked for on purpose (--runtime, KINBOT_RUNTIME) that the running gateway is not on moves the service
 # too, even on the same version: otherwise only the `kinbot` command changes.
 running_runtime() { get "$APP_URL/api/health" | sed -n 's/.*"runtime" *: *"\([^"]*\)".*/\1/p' | head -n 1 || true; }

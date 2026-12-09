@@ -235,3 +235,56 @@ export function moveClaudeTranscripts({
   }
   return { moved, skipped, ambiguous };
 }
+
+export type OldPathHit = { file: string; line: number; text: string };
+
+/**
+ * The text files under `dir` that name `.threebot` literally (a script that joins it onto the home folder, say). They are the owner's
+ * and are never edited here: they are listed, for the owner to change. Bounded: at most `maxFiles` files, `maxBytes` each, `maxHits`
+ * lines, and no `node_modules` or `.git`. `file` is relative to `dir`.
+ */
+export function scanForOldPath(
+  dir: string,
+  {
+    maxFiles = 2000,
+    maxBytes = 1_000_000,
+    maxHits = 50,
+  }: { maxFiles?: number; maxBytes?: number; maxHits?: number } = {},
+): OldPathHit[] {
+  const hits: OldPathHit[] = [];
+  let seen = 0;
+  const walk = (current: string, depth: number) => {
+    if (depth > 8 || seen >= maxFiles || hits.length >= maxHits) return;
+    let names: string[];
+    try {
+      names = readdirSync(current).toSorted();
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      if (name === "node_modules" || name === ".git") continue;
+      const file = path.join(current, name);
+      const stats = lstatOrNull(file);
+      if (!stats) continue;
+      if (stats.isDirectory()) walk(file, depth + 1);
+      else if (stats.isFile() && stats.size <= maxBytes && seen++ < maxFiles) {
+        let text: string;
+        try {
+          const buffer = readFileSync(file);
+          if (buffer.subarray(0, 4096).includes(0)) continue; // not text
+          text = buffer.toString("utf8");
+        } catch {
+          continue;
+        }
+        if (!text.includes(".threebot")) continue;
+        text.split("\n").forEach((line, index) => {
+          if (line.includes(".threebot") && hits.length < maxHits)
+            hits.push({ file: path.relative(dir, file), line: index + 1, text: line.trim().slice(0, 160) });
+        });
+      }
+      if (hits.length >= maxHits) return;
+    }
+  };
+  walk(dir, 0);
+  return hits;
+}

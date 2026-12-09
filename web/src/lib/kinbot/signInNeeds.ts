@@ -2,6 +2,7 @@
 // sign-in"). T3 raises a notice in every chat that finds a server it can't use ("Notion needs a sign-in"); asking each chat's reader to sign in
 // again was one warning per chat. Here every notice, whatever chat it is in, is folded into one card with a row per app. Derived, never stored:
 // it clears by itself when the last app is signed in.
+import { t } from "../i18n.ts";
 import type { Bot, TurnItem } from "../types.ts";
 import { signInNotices, type McpSignInNotice } from "../mcp.ts";
 
@@ -20,8 +21,7 @@ export type SignInNeed = {
 };
 
 /** "3 apps need you to sign in" / "1 app needs you to sign in". */
-export const signInTitle = (count: number) =>
-  count === 1 ? "1 app needs you to sign in" : `${count} apps need you to sign in`;
+export const signInTitle = (count: number) => t("needs.signins.title", { count });
 
 /** What tells one need from another: the machine and the app. */
 export const needKey = (need: Pick<SignInNeed, "server" | "environmentId">) =>
@@ -30,8 +30,12 @@ export const needKey = (need: Pick<SignInNeed, "server" | "environmentId">) =>
 /** The row's second line: who is waiting ("Atlas, Dev"), how many chats when it is more than one, and the machine when it isn't this one. */
 export function signInDetail(need: Pick<SignInNeed, "bots" | "chats" | "machine">): string {
   const who = need.bots.length ? need.bots.join(", ") : "";
-  const chats = need.chats > 1 ? `${need.chats} chats waiting` : "";
-  return [need.machine ? `On ${need.machine}` : "", who, chats].filter(Boolean).join(" · ") || "Needs you to sign in";
+  const chats = need.chats > 1 ? t("needs.signins.waiting", { count: need.chats }) : "";
+  return (
+    [need.machine ? t("needs.signins.onMachine", { machine: need.machine }) : "", who, chats]
+      .filter(Boolean)
+      .join(" · ") || t("needs.signins.generic")
+  );
 }
 
 /** Every open sign-in notice across the threads this device has loaded, with the chat they are in. */

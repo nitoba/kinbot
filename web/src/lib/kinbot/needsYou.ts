@@ -239,10 +239,10 @@ export function filterNeeds(items: readonly NeedsItem[], filter: NeedsFilter) {
   return filter === "all" ? [...items] : items.filter((item) => item.kind === filter);
 }
 
-export type NeedsGroup = { id: "today" | "earlier"; label: string; items: NeedsItem[] };
+export type NeedsGroup<T extends { at: string } = NeedsItem> = { id: "today" | "earlier"; label: string; items: T[] };
 
 /** Today first, then everything older. Empty groups are left out. */
-export function groupNeeds(items: readonly NeedsItem[], now: number): NeedsGroup[] {
+export function groupNeeds<T extends { at: string }>(items: readonly T[], now: number): NeedsGroup<T>[] {
   const startOfToday = new Date(now);
   startOfToday.setHours(0, 0, 0, 0);
   const today = items.filter((item) => Date.parse(item.at) >= startOfToday.getTime());
@@ -251,15 +251,20 @@ export function groupNeeds(items: readonly NeedsItem[], now: number): NeedsGroup
     [
       { id: "today", label: t("needs.group.today"), items: today },
       { id: "earlier", label: t("needs.group.earlier"), items: earlier },
-    ] satisfies NeedsGroup[]
+    ] satisfies NeedsGroup<T>[]
   ).filter((group) => group.items.length > 0);
 }
 
 /** The order the keys walk: the groups' items top to bottom. */
-export const needsOrder = (groups: readonly NeedsGroup[]) => groups.flatMap((group) => group.items);
+export const needsOrder = <T extends { at: string }>(groups: readonly NeedsGroup<T>[]) =>
+  groups.flatMap((group) => group.items);
 
 /** The item to select after the list changes: the same one, else the one that took its place, else the first. */
-export function keepSelection(order: readonly NeedsItem[], previous: readonly NeedsItem[], selected: string | null) {
+export function keepSelection(
+  order: readonly { id: string }[],
+  previous: readonly { id: string }[],
+  selected: string | null,
+) {
   if (selected && order.some((item) => item.id === selected)) return selected;
   const index = previous.findIndex((item) => item.id === selected);
   return (order[Math.min(Math.max(index, 0), order.length - 1)] ?? null)?.id ?? null;
@@ -344,7 +349,7 @@ export function keyHints(decline: string | null): { keys: string[]; label: strin
 }
 
 /** The id J or K lands on, never past either end. */
-export function stepSelection(order: readonly NeedsItem[], selected: string | null, key: "next" | "previous") {
+export function stepSelection(order: readonly { id: string }[], selected: string | null, key: "next" | "previous") {
   if (!order.length) return null;
   const index = order.findIndex((item) => item.id === selected);
   if (index === -1) return order[key === "next" ? 0 : order.length - 1].id;

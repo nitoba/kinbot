@@ -10,7 +10,7 @@ import { setPaused } from "../../lib/kinbot/routineActions";
 import { groupRoutines, summaryText, type RoutineView } from "../../lib/kinbot/routines";
 import { EDITOR_PX, routinesLayout, rowsFor } from "../../lib/kinbot/routinesLayout";
 import type { Bot } from "../../lib/types";
-import { toast, useApp } from "../../store";
+import { NEW_ROUTINE, toast, useApp } from "../../store";
 import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
 import { RoutineList } from "./RoutineList";
 import { RoutinesFirstTime } from "./RoutinesFirstTime";
@@ -36,6 +36,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   // Another page (Home's next-routine card) may have sent the person to one routine.
   const [selection, setSelection] = useState<Selection>(() => {
     const id = useApp.getState().routineFocus;
+    if (id === NEW_ROUTINE) return { kind: "new", serial: Date.now() };
     return id ? { kind: "routine", id } : null;
   });
   // Taken once: coming back through the browser's history opens the page as any other visit would.

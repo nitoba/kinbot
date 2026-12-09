@@ -47,6 +47,13 @@
     --tint-text: var(--warn-text);
     --tint-ink: var(--on-warn);
   }
+  .rich-card[data-tone="danger"],
+  .rich-tokens[data-tone="danger"] {
+    --tint: var(--danger);
+    --tint-bg: var(--danger-bg);
+    --tint-text: var(--danger-text);
+    --tint-ink: #fff;
+  }
   .rich-card[data-waiting] {
     border-color: var(--tint);
     box-shadow: 0 0 0 0.5px var(--tint);

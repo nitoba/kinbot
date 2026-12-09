@@ -133,11 +133,14 @@ export function HealthButton({
   action,
   onGuide,
   variant,
+  className,
 }: {
   check: HealthCheck;
   action: HealthAction;
   onGuide?: () => void;
   variant?: "primary" | "soft";
+  /** Added to the button: a rich card's footer gives it the card's own look. */
+  className?: string;
 }) {
   const busy = useHealth((s) => !!s.busy[check.id]);
   const [flow, setFlow] = useState<"sign-in" | "install" | null>(null);
@@ -163,7 +166,7 @@ export function HealthButton({
         loading={busy}
         onClick={press}
         data-health-action={action.id}
-        className="max-md:h-11 max-md:px-4"
+        className={clsx("max-md:h-11 max-md:px-4", className)}
       >
         {busy && action.id !== "guide" ? workingLabel(action) : action.label}
       </Pill>

@@ -580,6 +580,8 @@ const routineFailed = {
   facts: { kind: "routine", taskId: "task-backups" },
 };
 
+const kindOf = (id: string) => document.getElementById(id)!.querySelector(".needs-kind")?.getAttribute("data-kind");
+
 test("a failed run is red in the list and, for a routine, the detail has Try again and Open", async () => {
   const calls: [string, unknown][] = [];
   (mod.t3 as { call: unknown }).call = async (tag: string, payload: unknown) => {
@@ -588,8 +590,8 @@ test("a failed run is red in the list and, for a routine, the detail has Try aga
   };
   await mountPage(false, [rows[0], routineFailed]);
   const option = document.getElementById("needs-backups")!;
-  assert.ok(option.className.includes("border-danger"), "the row has the red border, apart from the amber asks");
-  assert.ok(!document.getElementById("needs-prod")!.className.includes("border-danger"));
+  assert.equal(kindOf("needs-backups"), "failed", "the row's label is the red one, apart from the amber asks");
+  assert.equal(kindOf("needs-prod"), "approval");
   await env.click(option);
   const pane = document.querySelector('section[aria-label="Selected request"]')!;
   assert.ok(env.buttonNamed(/^Open/, pane), "Open");
@@ -825,10 +827,13 @@ test("a missed run is a row of its own: counted, in the Missed filter, dashed an
   const option = document.getElementById("needs-missed:task-brief")!;
   assert.ok(option, "the row");
   assert.equal(option.querySelector(".kin-kind-badge")?.getAttribute("data-kind"), "missed");
-  assert.ok(option.className.includes("border-dashed") && option.className.includes("border-warn"), option.className);
-  assert.ok(!option.className.includes("border-danger"), "not the red of a failure");
+  assert.equal(
+    option.querySelector(".needs-kind")?.getAttribute("data-kind"),
+    "missed",
+    "its own label, red like a failure's",
+  );
   assert.ok(option.querySelector(".sr-only")!.textContent!.startsWith("Missed"), "a screen reader hears the kind");
-  assert.match(option.textContent!, /Atlas.*Daily brief.*Run missed/);
+  assert.match(option.textContent!, /Run missed.*Atlas.*Daily brief/);
   await env.click(tabs()[4]);
   assert.deepEqual(optionIds(), ["needs-missed:task-brief"]);
   assert.equal(tabs()[4].getAttribute("aria-selected"), "true");
@@ -850,9 +855,11 @@ test("a missed run has Run now, Open and Dismiss; Run now is the same T3 call as
   assert.ok(env.buttonNamed("Dismiss", pane), "Dismiss");
   assert.ok(!env.buttonNamed(/^Try again/, pane), "it never started, so it is not 'again'");
   assert.ok(!pane.querySelector("textarea"), "there is no chat to reply in");
-  assert.ok(
-    env.buttonNamed(/^Run now/, pane)!.className.includes("text-warn-text"),
-    "amber, like the card, not the red of a failure",
+  assert.ok(env.buttonNamed(/^Run now/, pane)!.className.includes("rich-primary"), "the card's one main button");
+  assert.equal(
+    pane.querySelector("[data-need-card]")?.getAttribute("data-need-card"),
+    "missed",
+    "drawn as a request card",
   );
   await env.click(env.buttonNamed(/^Run now/, pane));
   assert.deepEqual(calls, [["scheduledTasks.runNow", { id: "task-brief" }]]);

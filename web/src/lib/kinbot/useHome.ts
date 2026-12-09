@@ -1,4 +1,4 @@
-// What the Home page reads from the app: the bots, their chats, what waits on the user, what Work shows, the
+// What the Home page reads from the app: the bots, their chats, what waits on the user (a sign-in, a limit and a helper bot too), what Work shows, the
 // routines and the zone they run on (the Routines page's, `routineZone`), and the user's name, handed to the pure
 // `homeModel`. The clock ticks every half minute so "in 38 min" stays true.
 import { useMemo } from "react";
@@ -6,6 +6,8 @@ import { useNeedsItems, useNow } from "../../components/kinbot/useNeedsYou";
 import { useBudgetNeeds } from "./spendHooks";
 import { useHealthNeeds } from "./health";
 import { useWorkRows } from "../../components/useWorkOverview";
+import { useSignInNeeds } from "../../components/kinbot/useSignInNeeds";
+import { useHelperRequestCount } from "./helperBots";
 import { useApp } from "../../store";
 import { displayTimezone } from "../routines";
 import { allChatRows } from "./allChats";
@@ -23,6 +25,8 @@ export function useHomeModel() {
   const needs = useNeedsItems();
   const budgetNeeds = useBudgetNeeds(); // a bot its cap paused, or one near its limit: waiting on the person too
   const healthNeeds = useHealthNeeds(); // a size or memory past its limit: no bot, but waiting on the person too
+  const signIns = useSignInNeeds().length > 0 ? 1 : 0; // every sign-in is one item (#72)
+  const helpers = useHelperRequestCount();
   const work = useWorkRows();
   const now = useNow();
   const viewerZone = displayTimezone(useApp((state) => state.settings?.timezone ?? ""));
@@ -44,8 +48,11 @@ export function useHomeModel() {
   );
   const budget = useMemo(
     () => [
-      ...healthNeeds.map(() => ({ bot: null })),
+      ...healthNeeds.map(() => ({ bot: null, kind: "health" as const })),
+      ...Array.from({ length: signIns }, () => ({ bot: null, kind: "signin" as const })),
+      ...Array.from({ length: helpers }, () => ({ bot: null, kind: "helper" as const })),
       ...budgetNeeds.map((need) => ({
+        kind: "limit" as const,
         bot:
           need.scope === "bot"
             ? (bots[need.subject] ?? null)
@@ -54,7 +61,7 @@ export function useHomeModel() {
               ) ?? null),
       })),
     ],
-    [budgetNeeds, healthNeeds, bots, tasks],
+    [budgetNeeds, healthNeeds, signIns, helpers, bots, tasks],
   );
   return useMemo(
     () => ({

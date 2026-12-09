@@ -1,37 +1,18 @@
-// The blocks of the Home page: the stat cards, Continue where you left off, today's routines, the bot cards, the
-// calm strip and the first-time welcome. Each one is drawn from `HomeModel`; none reads the store but the faces of a bot (they read its main thread).
+// The shared blocks of the Home page: the face, the panel shell, Continue where you left off, the bot cards, the crew
+// and the first-time welcome. The panels (HomePanels.tsx), the timeline (HomeToday.tsx) and the usage bars
+// (HomeUsage.tsx) are drawn from `HomeModel` too; none reads the store but the faces of a bot (they read its main thread).
 import { clsx } from "clsx";
-import {
-  CircleAlertIcon,
-  CircleCheckIcon,
-  ClockIcon,
-  HandIcon,
-  HourglassIcon,
-  MessagesSquareIcon,
-  PlusIcon,
-  SparklesIcon,
-  ZapIcon,
-  type IconComponent,
-} from "../../icons";
-import type { CSSProperties } from "react";
+import { ChevronRightIcon, PlusIcon, SparklesIcon } from "../../icons";
+import type { ReactNode } from "react";
+import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
-import type {
-  HomeBot,
-  HomeChat,
-  HomeModel,
-  HomeRoutine,
-  HomeStat,
-  LineTone,
-  Mood,
-  RoutineStatus,
-} from "../../lib/kinbot/home";
+import type { HomeBot, HomeChat, HomeModel, LineTone, Mood } from "../../lib/kinbot/home";
 import type { Bot } from "../../lib/types";
 import { botStatus, useApp } from "../../store";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { Avatar } from "../Avatar";
 import { StatusFace } from "./StatusFace";
-import { ZoneHint } from "./ZoneHint";
 
 /**
  * A bot's face. The badge says what the bot is doing: working "…", waiting for you (the amber hand), asleep, failed.
@@ -73,30 +54,44 @@ export function Face({
   return <StatusFace bot={bot} status={faceStatusOf(mood)} size={size} badge={badge} threadId={threadId} />;
 }
 
-const botName = (bot: Bot) => (
+export const botName = (bot: Bot) => (
   <span className="font-display font-semibold text-bot-text" style={botTokens(bot.color)}>
     {bot.name}
   </span>
 );
 
 /** The colour of a status line: amber when it waits on you, the bot's own colour while it works, quiet otherwise. */
-const TONE: Record<LineTone, string> = { warn: "text-warn-text", live: "kin-bot-live", muted: "text-muted" };
+export const TONE: Record<LineTone, string> = { warn: "text-warn-text", live: "kin-bot-live", muted: "text-muted" };
 
-export function Card({
+/** A panel of the page: a title with its count, a link at the right, and the body. */
+export function Panel({
   title,
+  count,
+  tone,
   aside,
   children,
   className,
+  ...rest
 }: {
   title: string;
-  aside?: React.ReactNode;
-  children: React.ReactNode;
+  /** The small pill after the title: how many. */
+  count?: ReactNode;
+  /** `warn`: something waits on you (amber). */
+  tone?: "warn";
+  aside?: ReactNode;
+  children: ReactNode;
   className?: string;
-}) {
+} & Omit<React.HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <section aria-label={title} className={clsx("rounded-xl border border-line bg-fill-1 px-4 py-3.5", className)}>
-      <div className="flex items-center gap-2 pb-2">
-        <h2 className="min-w-0 flex-1 truncate text-[13.5px] font-semibold">{title}</h2>
+    <section {...rest} aria-label={title} className={clsx("home-panel", className)}>
+      <div className="home-panel-head">
+        <h2 className="home-panel-title">{title}</h2>
+        {count !== undefined && (
+          <span key={String(count)} className="home-count" data-tone={tone} data-count="">
+            {count}
+          </span>
+        )}
+        <span className="flex-1" />
         {aside}
       </div>
       {children}
@@ -104,100 +99,13 @@ export function Card({
   );
 }
 
+/** "See all ›": a link-shaped button at the right of a panel's title. */
 export function SeeAll({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="-mr-1.5 min-h-7 rounded-md px-1.5 text-[12.5px] text-muted hover:bg-hover hover:text-fg max-md:min-h-11"
-    >
+    <button type="button" onClick={onClick} className="home-seeall">
       {label}
+      <ChevronRightIcon size={14} aria-hidden="true" />
     </button>
-  );
-}
-
-const STAT_ICON: Record<HomeStat["id"], IconComponent> = {
-  needs: HandIcon,
-  working: ZapIcon,
-  routine: HourglassIcon,
-  chats: MessagesSquareIcon,
-};
-
-export function StatCards({
-  stats,
-  narrow,
-  onOpen,
-}: {
-  stats: readonly HomeStat[];
-  narrow: boolean;
-  onOpen: (stat: HomeStat) => void;
-}) {
-  return (
-    <div
-      className="grid gap-3"
-      style={{ gridTemplateColumns: `repeat(${narrow ? 2 : stats.length}, minmax(0, 1fr))` } satisfies CSSProperties}
-    >
-      {stats.map((stat) => {
-        const Icon = STAT_ICON[stat.id];
-        const body = (
-          <>
-            <span className="flex w-full items-center">
-              <span className="grid size-7 place-items-center rounded-[9px] bg-fill-2 text-muted">
-                <Icon size={15} aria-hidden="true" />
-              </span>
-              <span className="flex-1" />
-              {stat.faces.length > 0 && (
-                <span className="flex -space-x-1.5" aria-hidden="true">
-                  {stat.faces.map((bot) => (
-                    <Face key={bot.slug} bot={bot} size={18} badge={false} />
-                  ))}
-                </span>
-              )}
-            </span>
-            <span key={stat.value} className="kin-count font-display tabular text-[24px] leading-none font-semibold">
-              {stat.value}
-            </span>
-            <span className={clsx("text-[12.5px]", stat.highlight ? "text-warn-text" : "text-muted")}>
-              {stat.label}
-            </span>
-          </>
-        );
-        const className = clsx(
-          "flex min-w-0 flex-col items-start gap-2.5 rounded-xl border p-4 text-left",
-          stat.highlight ? "border-warn bg-warn-bg" : "border-line bg-fill-1",
-        );
-        return stat.target ? (
-          <button
-            key={stat.id}
-            type="button"
-            data-stat={stat.id}
-            onClick={() => onOpen(stat)}
-            className={clsx(
-              className,
-              "transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus",
-            )}
-          >
-            {body}
-          </button>
-        ) : (
-          <div key={stat.id} data-stat={stat.id} className={className}>
-            {body}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-export function CalmStrip({ title, detail }: { title: string; detail: string }) {
-  return (
-    <div role="status" className="flex items-center gap-3.5 rounded-xl bg-success-bg px-4.5 py-4">
-      <CircleCheckIcon size={20} aria-hidden="true" className="shrink-0 text-success-text" />
-      <div className="min-w-0">
-        <p className="text-[14px] font-semibold text-success-text">{title}</p>
-        <p className="text-[12.5px] text-muted">{detail}</p>
-      </div>
-    </div>
   );
 }
 
@@ -211,15 +119,15 @@ export function RecentChats({
   onSeeAll: () => void;
 }) {
   return (
-    <Card
-      title="Continue where you left off"
-      aside={<SeeAll label="See all" onClick={onSeeAll} />}
-      className="min-w-0 flex-1"
+    <Panel
+      title={t("home.recent.title")}
+      aside={<SeeAll label={t("home.seeAllChats")} onClick={onSeeAll} />}
+      className="min-w-0"
     >
       {chats.length === 0 ? (
-        <p className="py-3 text-[13px] text-muted">No chats yet. Ask a bot above to start one.</p>
+        <p className="py-3 text-[13px] text-muted">{t("home.recent.empty")}</p>
       ) : (
-        <ul>
+        <ul className="-mx-1.5 flex flex-col">
           {chats.map((chat) => (
             <li key={chat.threadId}>
               <button
@@ -227,12 +135,12 @@ export function RecentChats({
                 data-recent={chat.threadId}
                 style={botTokens(chat.bot.color)}
                 onClick={() => onOpen(chat)}
-                className="flex min-h-[52px] w-full items-center gap-3 rounded-lg py-2 text-left hover:bg-hover"
+                className="home-chat"
               >
-                <Face bot={chat.bot} mood={chat.mood} size={30} threadId={chat.threadId} />
+                <Face bot={chat.bot} mood={chat.mood} size={36} threadId={chat.threadId} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13.5px] font-medium">{chat.title}</span>
-                  <span className="flex min-w-0 items-center gap-1.5 text-[12px]">
+                  <span className="block truncate text-[14.5px] font-medium">{chat.title}</span>
+                  <span className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
                     {/* The name stays on one line; a long preview is what gets cut. */}
                     <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap">{botName(chat.bot)}</span>
                     <span key={chat.line} className={clsx("kin-swap min-w-0 truncate", TONE[chat.tone])}>
@@ -240,72 +148,13 @@ export function RecentChats({
                     </span>
                   </span>
                 </span>
-                <span className="tabular shrink-0 text-[12px] text-muted">{chat.time}</span>
+                <span className="tabular shrink-0 text-[12.5px] text-muted">{chat.time}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-    </Card>
-  );
-}
-
-const ROUTINE_ICON: Record<RoutineStatus, { icon: IconComponent; className: string; label: string }> = {
-  done: { icon: CircleCheckIcon, className: "text-success-text", label: "Ran" },
-  failed: { icon: CircleAlertIcon, className: "text-danger-text", label: "Failed" },
-  next: { icon: ClockIcon, className: "text-success-text", label: "Next" },
-  later: { icon: ClockIcon, className: "text-muted", label: "Later" },
-};
-
-export function TodaysRoutines({
-  title,
-  rows,
-  zoneNote,
-  onSeeAll,
-}: {
-  title: string;
-  rows: readonly HomeRoutine[];
-  zoneNote: string | null;
-  onSeeAll: () => void;
-}) {
-  return (
-    <Card
-      title={title}
-      aside={
-        <>
-          {zoneNote && <ZoneHint note={`Times are in ${zoneNote}, the T3 server's time zone.`} />}
-          <SeeAll label="See all" onClick={onSeeAll} />
-        </>
-      }
-      className="w-full md:w-80 md:shrink-0"
-    >
-      {rows.length === 0 ? (
-        <p className="py-3 text-[13px] text-muted">No routines today.</p>
-      ) : (
-        <ul>
-          {rows.map((row) => {
-            const { icon: Icon, className, label } = ROUTINE_ICON[row.status];
-            return (
-              <li key={row.id} data-routine={row.status} className="flex min-h-[50px] items-center gap-2.5 py-2">
-                <Icon size={16} aria-label={label} role="img" className={clsx("shrink-0", className)} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px]">{row.title}</span>
-                  <span className="block text-[11.5px]">{botName(row.bot)}</span>
-                </span>
-                <span
-                  className={clsx(
-                    "tabular shrink-0 font-mono text-[12px]",
-                    row.status === "next" ? "text-success-text" : "text-muted",
-                  )}
-                >
-                  {row.time}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
+    </Panel>
   );
 }
 
@@ -314,122 +163,95 @@ export function BotCards({
   narrow,
   onOpen,
   onMap,
+  onNew,
 }: {
   bots: readonly HomeBot[];
   narrow: boolean;
   onOpen: (bot: Bot) => void;
   onMap: () => void;
+  onNew: () => void;
 }) {
   return (
-    <section aria-label="Your bots" className="flex flex-col gap-2.5">
+    <section aria-label={t("home.bots.title")} className="flex flex-col gap-3">
       <div className="flex items-center gap-2">
-        <h2 className="flex-1 text-[13.5px] font-semibold">Your bots</h2>
-        <SeeAll label="Bot map" onClick={onMap} />
+        <h2 className="home-panel-title flex-1">{t("home.bots.title")}</h2>
+        <SeeAll label={narrow ? t("home.mapShort") : t("home.botMap")} onClick={onMap} />
       </div>
-      <ul className={clsx("grid gap-3", narrow ? "grid-cols-2" : "grid-cols-[repeat(auto-fill,minmax(150px,1fr))]")}>
+      <ul
+        className={clsx(
+          "grid gap-3",
+          narrow ? "grid-cols-2" : "grid-cols-[repeat(auto-fill,minmax(150px,1fr))]",
+          bots.length === 1 && "!grid-cols-2",
+        )}
+      >
         {bots.map((card) => (
           <li key={card.bot.slug}>
             <button
               type="button"
               data-bot={card.bot.slug}
+              data-state={card.mood}
               style={botTokens(card.bot.color)}
               onClick={() => onOpen(card.bot)}
-              className="kin-lift flex h-full w-full flex-col items-center gap-2.5 rounded-xl border border-line bg-fill-1 px-3 py-3.5 text-center transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus"
+              className="home-bot kin-lift"
             >
-              <Face bot={card.bot} mood={card.mood} size={44} live />
-              <span className="block max-w-full truncate text-[14px]">{botName(card.bot)}</span>
-              <span key={card.line} data-tone={card.tone} className={clsx("kin-swap text-[11.5px]", TONE[card.tone])}>
+              <Face bot={card.bot} mood={card.mood} size={narrow ? 56 : 64} live />
+              <span className="block max-w-full truncate text-[15px]">{botName(card.bot)}</span>
+              <span key={card.line} data-tone={card.tone} className={clsx("kin-swap text-[12.5px]", TONE[card.tone])}>
                 {card.line}
               </span>
             </button>
           </li>
         ))}
+        {/* One bot only: its card and the invitation to make another share the row. */}
+        {bots.length === 1 && (
+          <li>
+            <button type="button" data-new-bot="" onClick={onNew} className="home-bot home-bot-new kin-lift">
+              <span className="home-new-plus" aria-hidden="true">
+                <PlusIcon size={18} />
+              </span>
+              <span className="block max-w-full truncate text-[15px]">{t("home.bots.new")}</span>
+            </button>
+          </li>
+        )}
       </ul>
     </section>
   );
 }
 
 /** The crew beside the greeting: a few faces, the biggest for the first (the one that most needs you). */
-export function Crew({ crew }: { crew: HomeModel["crew"] }) {
+export function Crew({ crew, narrow = false }: { crew: HomeModel["crew"]; narrow?: boolean }) {
   if (!crew.length) return null;
   return (
-    <span className="flex shrink-0 items-end -space-x-2.5" aria-hidden="true">
+    <span className="home-crew flex shrink-0 items-end -space-x-3" aria-hidden="true">
       {crew.map(({ bot, mood }, index) => (
-        <Face key={bot.slug} bot={bot} mood={mood} size={index === 1 ? 60 : 40} live />
+        <Face
+          key={bot.slug}
+          bot={bot}
+          mood={mood}
+          size={narrow ? (index === 1 ? 52 : 36) : index === 1 ? 72 : 48}
+          live
+        />
       ))}
     </span>
   );
 }
 
-const TEMPLATES = [
-  {
-    id: "assistant",
-    name: "Assistant",
-    about: "Plans your day, email, calendar, errands",
-    shape: "sphere",
-    color: "green",
-  },
-  { id: "coder", name: "Coder", about: "Works in your repos, opens PRs, runs tests", shape: "squircle", color: "blue" },
-  {
-    id: "researcher",
-    name: "Researcher",
-    about: "Reads papers and the web, writes briefs",
-    shape: "tablet",
-    color: "violet",
-  },
-] as const;
-
-/** No bot yet: what a bot is, and the way to make the first one ("Home · First time"). */
-export function FirstTime({ onCreate, narrow }: { onCreate: () => void; narrow: boolean }) {
+/** No bot yet: what to do, and the way to make the first one ("Home · First time"). */
+export function FirstTime({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col items-center gap-5 text-center">
+    <div className="mx-auto flex w-full max-w-[760px] flex-col items-center gap-3.5 text-center">
       <span className="flex items-end -space-x-3.5 pb-2" aria-hidden="true">
         <Avatar shape="squircle" color="blue" size={56} />
         <Avatar shape="sphere" color="green" size={96} state="happy" />
-        <Avatar shape="tablet" color="violet" size={56} />
+        <Avatar shape="hex" color="orange" size={56} />
       </span>
-      <h1 className="font-display text-[30px] leading-tight font-semibold">Meet your first bot</h1>
-      <p className="max-w-[560px] text-[14.5px] text-muted">
-        A bot is a long-lived assistant with a face, a memory and its own chats. It runs on the AI subscriptions T3 Code
-        already has.
-      </p>
-      <ul className={clsx("grid w-full gap-3.5 pt-3", narrow ? "grid-cols-1" : "grid-cols-3")}>
-        {TEMPLATES.map((template, index) => (
-          <li key={template.id}>
-            <button
-              type="button"
-              onClick={onCreate}
-              className={clsx(
-                "kin-lift flex h-full w-full flex-col items-center gap-2.5 rounded-2xl bg-fill-1 p-[18px] text-center transition-colors hover:bg-fill-2 focus-visible:outline-2 focus-visible:outline-focus",
-                index === 0 ? "border-2 border-success-text" : "border border-line",
-              )}
-            >
-              <Avatar shape={template.shape} color={template.color} size={52} />
-              <span className="font-display text-[16px] font-semibold">{template.name}</span>
-              <span className="text-[12.5px] text-muted">{template.about}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-        <button
-          type="button"
-          onClick={onCreate}
-          className="inline-flex h-10 items-center gap-2 rounded-xl bg-success-text px-[18px] text-[14px] font-semibold text-[var(--on-bot)] hover:opacity-90 focus-visible:outline-2 focus-visible:outline-focus"
-        >
-          <SparklesIcon size={16} aria-hidden="true" />
-          Create Assistant
-        </button>
-        <button
-          type="button"
-          onClick={onCreate}
-          className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-line px-3.5 text-[13px] font-medium hover:bg-hover"
-        >
-          <PlusIcon size={14} aria-hidden="true" />
-          Start from blank
-        </button>
-      </div>
-      <p className="text-[12px] text-muted">You can rename it, change its face and give it instructions after.</p>
+      <h1 className="font-display text-[26px] leading-tight font-semibold">{t("home.first.title")}</h1>
+      <p className="max-w-[460px] text-[14.5px] text-muted">{t("home.first.text")}</p>
+      <button type="button" onClick={onCreate} className="home-primary mt-1">
+        <SparklesIcon size={16} aria-hidden="true" />
+        {t("home.first.create")}
+      </button>
+      <p className="text-[12.5px] text-muted">{t("home.first.note")}</p>
     </div>
   );
 }

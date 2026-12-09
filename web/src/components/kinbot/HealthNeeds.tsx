@@ -4,9 +4,11 @@
 import { t } from "../../lib/i18n";
 import { HeartPulseIcon, TriangleAlertIcon } from "../../icons";
 import { useHealthNeeds } from "../../lib/kinbot/health";
+import type { HealthCheck } from "../../../../shared/health.mts";
 import { openHealth } from "../../store";
 import { Pill } from "../ui";
 import { HealthButton, Meter, RowNote } from "./HealthRows";
+import { IconTile, RichBody, RichCard, RichFooter, RichHeader } from "./RichCard";
 
 export function HealthNeeds() {
   const needs = useHealthNeeds();
@@ -14,37 +16,54 @@ export function HealthNeeds() {
   return (
     <ul aria-label={t("needs.health.label")} className="flex flex-col gap-2 px-1 pt-2 pb-1">
       {needs.map((check) => (
-        <li
-          key={check.id}
-          data-need={check.id}
-          data-kind="health"
-          data-state={check.state}
-          className="kin-paused-card flex items-start gap-2.5 p-3"
-        >
-          <TriangleAlertIcon size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
-          <div className="min-w-0 flex-1 text-[13px] leading-5">
-            <div className="font-medium">{check.title}</div>
-            <div className="opacity-90">{check.message}</div>
-            <Meter check={check} />
-            <RowNote id={check.id} />
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              {check.action && (
-                <HealthButton
-                  check={check}
-                  action={check.action}
-                  // A guide's steps are on the page, under the row.
-                  onGuide={openHealth}
-                  variant="soft"
-                />
-              )}
-              <Pill variant="ghost" onClick={openHealth}>
-                <HeartPulseIcon size={14} aria-hidden="true" />
-                {t("needs.health.open")}
-              </Pill>
-            </div>
-          </div>
+        <li key={check.id} className="list-none">
+          <HealthCard check={check} />
         </li>
       ))}
     </ul>
+  );
+}
+
+/** One size or amount of memory past its limit, with the one button its row has and a way to the page. */
+export function HealthCard({ check }: { check: HealthCheck }) {
+  return (
+    <RichCard
+      tone={check.state === "problem" ? "danger" : "warn"}
+      data-need={check.id}
+      data-kind="health"
+      data-state={check.state}
+      aria-label={check.title}
+      className="max-w-none"
+    >
+      <RichHeader
+        tile={
+          <IconTile tint={check.state === "problem" ? "danger" : "tint"}>
+            <TriangleAlertIcon size={20} aria-hidden="true" />
+          </IconTile>
+        }
+        title={check.title}
+        subtitle={check.message}
+      />
+      <RichBody>
+        <Meter check={check} />
+        <RowNote id={check.id} />
+      </RichBody>
+      <RichFooter>
+        {check.action && (
+          <HealthButton
+            check={check}
+            action={check.action}
+            // A guide's steps are on the page, under the row.
+            onGuide={openHealth}
+            variant="soft"
+            className="rich-primary px-4 font-semibold"
+          />
+        )}
+        <Pill variant="ghost" onClick={openHealth} className="rich-outline px-4">
+          <HeartPulseIcon size={14} aria-hidden="true" />
+          {t("needs.health.open")}
+        </Pill>
+      </RichFooter>
+    </RichCard>
   );
 }

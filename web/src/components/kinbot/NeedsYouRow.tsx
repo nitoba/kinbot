@@ -16,7 +16,7 @@ export function NeedsYouRow({ large, compact, current }: { large?: boolean; comp
       large={large}
       compact={compact}
       current={current}
-      onClick={openNeeds}
+      onClick={() => openNeeds()}
       count={{ value: count, tone: "warn" }}
       description={count ? `${count} waiting for you` : undefined}
     />

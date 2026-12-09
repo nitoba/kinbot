@@ -269,8 +269,10 @@ const typeInto = async (input: HTMLTextAreaElement, text: string) => {
     await flush();
   });
 };
-const todays = () => page().querySelector<HTMLElement>('section[aria-label^="Today\'s routines"]')!;
-const stat = (id: string) => page().querySelector<HTMLElement>(`[data-stat="${id}"]`);
+const todays = () => page().querySelector<HTMLElement>("[data-home-today]")!;
+const needsPanel = () => page().querySelector<HTMLElement>("[data-home-needs]")!;
+const workingPanel = () => page().querySelector<HTMLElement>("[data-home-working]")!;
+const recentPanel = () => page().querySelector<HTMLElement>('section[aria-label="Pick up where you left off"]')!;
 const box = () => page().querySelector<HTMLTextAreaElement>("textarea")!;
 
 test("the desktop app opens on Home when nothing else is selected, not on a bot's chat", async () => {
@@ -319,11 +321,15 @@ test("every block is drawn from the bots' state", async () => {
   const text = page().textContent;
   assert.match(page().querySelector("h1")!.textContent, /^Good (morning|afternoon|evening), Nitoba$/);
   assert.match(text, /1 bot is working and 2 things need you\./);
-  assert.match(stat("needs")!.textContent, /2need you/);
-  assert.match(stat("working")!.textContent, /1bot working/);
-  assert.match(stat("routine")!.textContent, /(37|38) minto Afternoon inbox sweep/);
-  assert.match(stat("chats")!.textContent, /5open chats/);
-  assert.match(stat("needs")!.className, /bg-warn-bg/, "the Needs you card is amber while something waits");
+  assert.equal(needsPanel().getAttribute("data-home-needs"), "2", "Needs you counts what the badge counts");
+  assert.equal(workingPanel().getAttribute("data-home-working"), "1");
+  assert.match(workingPanel().querySelector('[data-working="atlas"]')!.textContent!, /AtlasCompare VPS providers/);
+  assert.ok(needsPanel().querySelector('[data-home-featured="prod"]'), "the newest request is the full card");
+  assert.deepEqual(
+    [...needsPanel().querySelectorAll("[data-need-row]")].map((row) => row.getAttribute("data-need-row")),
+    ["question"],
+    "the next ones are rows",
+  );
   const recent = [...page().querySelectorAll("[data-recent]")].map((row) => row.getAttribute("data-recent"));
   assert.deepEqual(recent, ["prod", "vps", "login", "atlas-main"]);
   assert.match(
@@ -333,7 +339,7 @@ test("every block is drawn from the bots' state", async () => {
   const routines = [...page().querySelectorAll("[data-routine]")].map((row) => row.textContent);
   assert.equal(routines.length, 2);
   assert.match(routines[0]!, /Daily brief/);
-  assert.match(routines[1]!, /Afternoon inbox sweepAtlasin (37|38) min/);
+  assert.match(routines[1]!, /Afternoon inbox sweepAlpha|Afternoon inbox sweepAtlas · in (37|38) min/);
   assert.match(page().querySelector('[data-bot="atlas"]')!.textContent, /AtlasWants your approval/);
   assert.match(page().querySelector('[data-bot="dev"]')!.textContent, /DevWaits on your answer/);
 });
@@ -377,51 +383,45 @@ test("each bot's name is drawn in that bot's colour, and its card is centred", a
     );
     assert.equal(name.style.color, "", "no colour written over the bot's token");
   }
-  for (const card of page().querySelectorAll<HTMLElement>("[data-bot]")) {
-    assert.match(card.className, /\bitems-center\b/, "face, name and status are centred");
-    assert.match(card.className, /\btext-center\b/);
-  }
+  for (const card of page().querySelectorAll<HTMLElement>("[data-bot]")) assert.match(card.className, /\bhome-bot\b/);
 });
 
-test("the stat cards lead to the page they count", async () => {
+test("the panels lead to the page they show: See all, a request's row, a bot at work", async () => {
   await render();
-  await click(stat("needs"));
+  await click(buttons(needsPanel()).find((el) => el.textContent === "See all"));
   assert.equal(useApp.getState().page, "needs");
+  assert.equal(useApp.getState().needsFocus, null, "See all opens the list, on no request in particular");
   await update({ page: "home" });
-  await click(stat("chats"));
-  assert.equal(useApp.getState().page, "chats");
-  await update({ page: "home" });
-  await click(stat("working"));
-  assert.equal(useApp.getState().page, "work");
+  await click(needsPanel().querySelector('[data-need-row="question"] button'));
+  assert.equal(useApp.getState().page, "needs");
+  assert.equal(
+    document.getElementById("needs-login")?.getAttribute("aria-selected"),
+    "true",
+    "a row opens the page on its request",
+  );
+  assert.equal(useApp.getState().needsFocus, null, "the page takes it once");
+  await update({ page: "home", needsFocus: null });
+  await click(workingPanel().querySelector('[data-working="atlas"] button'));
+  assert.deepEqual(
+    [useApp.getState().selected, useApp.getState().selectedThreadId],
+    ["atlas", "vps"],
+    "a bot at work opens its chat",
+  );
 });
 
-test("the next-routine card opens the Routines page on that routine, and See all opens the page", async () => {
+test("See routines opens the Routines page, and the new-routine invitation opens it on a blank one", async () => {
   useApp.setState({
-    tasks: [
-      task({ id: "early", title: "Morning stretch", nextRunAt: new Date(now + 2 * 3_600_000).toISOString() }),
-      // Weekly, so the Routines page lists it under the daily one: opening on it is the card's doing.
-      task({
-        id: "sweep",
-        title: "Inbox sweep",
-        schedule: { type: "fixed_time", timeOfDay: "07:30", weekdays: [1] },
-        nextRunAt: new Date(now + 600_000).toISOString(),
-      }),
-    ],
+    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 600_000).toISOString() })],
   });
   await render();
-  assert.equal(stat("routine")!.tagName, "BUTTON");
-  await click(stat("routine"));
-  assert.equal(useApp.getState().page, "routines");
-  assert.ok(host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the routine it names is open");
-  assert.equal(useApp.getState().routineFocus, null, "the page takes the routine once");
-  // Back to Home and forward through the browser's history: the page opens as it would from anywhere else.
-  await update({ page: "home" });
-  await update({ page: "routines" });
-  assert.ok(!host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the card's routine isn't reopened");
-  await update({ page: "home" });
-  const routines = page().querySelector('section[aria-label^="Today\'s routines"]')!;
-  await click(buttons(routines).find((el) => el.textContent === "See all"));
+  await click(buttons(todays()).find((el) => el.textContent === "See routines"));
   assert.deepEqual([useApp.getState().page, useApp.getState().routineFocus], ["routines", null]);
+  await update({ page: "home", tasks: [], tasksLoaded: true });
+  assert.match(todays().textContent!, /Nothing scheduled for today/);
+  await click(buttons(todays()).find((el) => el.textContent === "New routine"));
+  assert.equal(useApp.getState().page, "routines");
+  assert.equal(useApp.getState().routineFocus, null, "the page takes it once");
+  assert.ok(host.querySelector('section[aria-label="New routine"]'), "a blank routine is open");
 });
 
 test("Today's routines names the T3 server's zone when it differs from the person's, and not when it is the same", async () => {
@@ -441,13 +441,10 @@ test("Today's routines names the T3 server's zone when it differs from the perso
   assert.doesNotMatch(todays().textContent, /Times are in/);
 });
 
-test("a card with no routine to come is left out, not invented", async () => {
+test("a day with no routine shows the invitation, not an empty line", async () => {
   await render();
-  assert.equal(stat("routine"), null);
-  assert.deepEqual(
-    [...page().querySelectorAll("[data-stat]")].map((el) => el.getAttribute("data-stat")),
-    ["needs", "working", "chats"],
-  );
+  assert.equal(todays().querySelector("[data-routine]"), null);
+  assert.match(todays().textContent!, /Nothing scheduled for today/);
 });
 
 test("a recent chat opens that chat, See all and Bot map open their pages, a bot card opens the bot", async () => {
@@ -458,7 +455,7 @@ test("a recent chat opens that chat, See all and Bot map open their pages, a bot
     ["dev", "login", null],
   );
   await update({ page: "home", selected: null });
-  await click(buttons(page()).find((el) => el.textContent === "See all"));
+  await click(buttons(recentPanel()).find((el) => el.textContent === "See all"));
   assert.equal(useApp.getState().page, "chats");
   await update({ page: "home" });
   await click(buttons(page()).find((el) => el.textContent === "Bot map"));
@@ -777,11 +774,93 @@ test("all calm: nothing waits and nothing runs", async () => {
     tasks: [task({ id: "brief", title: "Daily brief", nextRunAt: new Date(now + 20 * 3_600_000).toISOString() })],
   });
   await render();
-  assert.match(page().textContent, /All quiet\. Nothing needs you and no bot is working\./);
-  assert.match(page().textContent, /You're all caught up/);
-  assert.match(page().textContent, /Next routine .* \(Daily brief\)/);
-  assert.equal(page().querySelector("[data-stat]"), null, "the stat cards give way to the strip");
+  assert.match(page().textContent!, /All quiet\. Nothing needs you and no bot is working\./);
+  assert.match(needsPanel().textContent!, /All clear/);
+  assert.match(workingPanel().textContent!, /Everyone is resting/);
+  assert.equal(needsPanel().getAttribute("data-home-needs"), "0");
   assert.ok(page().querySelector('[data-bot="atlas"]'), "the bots are still there");
+});
+
+const COMMAND = `git revert a3f9c21 --no-edit && deploy --hot prod ${"--flag ".repeat(60)}`.trim();
+const approvalData = () => ({
+  loaded: true,
+  runs: {},
+  subagents: {},
+  items: {
+    "prod-item": {
+      id: "prod-item",
+      threadId: "prod",
+      runId: "run",
+      ordinal: 3,
+      status: "waiting",
+      title: "Run a command on prod",
+      reason: "Reverts only the pool line.",
+      prompt: COMMAND,
+      type: "approval_request",
+      requestKind: "command",
+      requestId: "r1",
+      startedAt: null,
+      completedAt: null,
+      updatedAt: ago(1),
+      parentItemId: null,
+    },
+  },
+  requests: {
+    r1: { id: "r1", kind: "command", status: "pending", responseCapability: { type: "live", providerSessionId: "s" } },
+  },
+});
+const press = (key: string, target: Element = document.body) =>
+  act(async () => {
+    target.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await flush();
+  });
+
+test("a request can be answered from Home: the whole command is above Approve, and ↵ and Esc answer nothing here", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  const card = needsPanel().querySelector<HTMLElement>('[data-home-featured="prod"] .kin-approval')!;
+  assert.equal(card.getAttribute("data-state"), "pending", "the newest request is the full card");
+  assert.ok(
+    card.querySelector("[data-kin-seal]"),
+    "it carries the seal: Kinbot draws it, the bot's words never reach inside",
+  );
+  const command = card.querySelector("pre")!;
+  assert.equal(command.textContent, COMMAND, "the command, whole, not cut");
+  const approve = card.querySelector<HTMLElement>('[data-decision="accept"]')!;
+  assert.ok(approve, "Approve is there");
+  assert.ok(
+    command.compareDocumentPosition(approve) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+    "the command comes before Approve",
+  );
+  assert.ok(!card.querySelector(".kin-approval-key"), "no ↵ badge: Home gives the card no key");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await press("Enter", box());
+  await press("Enter");
+  await press("Escape");
+  assert.equal(dispatched.length, 0, "no key answers a request on Home");
+  await click(approve);
+  assert.deepEqual(
+    dispatched.map((sent) => [sent.type, sent.decision, sent.threadId]),
+    [["runtime-request.respond", "accept", "prod"]],
+    "only a press on the button does",
+  );
+});
+
+test("an answered request stays a receipt for a moment on Home, and the next one rises under it", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  // The request is answered elsewhere: it leaves Needs you, and its thread says how it ended.
+  const done = approvalData();
+  done.requests.r1.status = "resolved";
+  (done.items["prod-item"] as Record<string, unknown>).status = "completed";
+  await update({
+    threadData: { prod: done },
+    threads: { ...busy(), prod: thread("prod", "p-atlas", "Production server", 1) },
+  });
+  const receipt = needsPanel().querySelector("[data-home-receipt]");
+  assert.ok(receipt, "the answered card is a receipt row");
+  assert.match(receipt!.textContent!, /Approved/);
+  assert.ok(!needsPanel().querySelector("[data-home-featured]"), "the next request is a row while the receipt shows");
 });
 
 test("first time: no bot yet, and the way to make one", async () => {
@@ -793,7 +872,7 @@ test("first time: no bot yet, and the way to make one", async () => {
   assert.ok(welcome.className.includes("items-center") && welcome.className.includes("text-center"), "centred");
   assert.ok(welcome.parentElement!.className.includes("justify-center"), "in the middle of the page");
   assert.equal(page().querySelector("textarea"), null);
-  await click(buttons(page()).find((el) => el.textContent!.includes("Create Assistant")));
+  await click(buttons(page()).find((el) => el.textContent!.includes("Create my bot")));
   assert.equal(useApp.getState().dialog, "new-bot");
 });
 

@@ -89,7 +89,16 @@ after(async () => {
 
 const bot = { slug: "alpha", name: "Alpha", mainThreadId: "t-alpha", shape: "sphere", color: "teal" };
 type Entry = Record<string, any>;
-const at = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+// `hours` ago, but kept on the same calendar day it means (0-23: today, 24-47: yesterday…), so the day groups don't shift when the
+// suite runs just after midnight: within a day, a larger offset is earlier, and today never goes past now.
+const at = (hours: number) => {
+  const now = Date.now();
+  const day = new Date(now);
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() - Math.floor(hours / 24));
+  const span = hours < 24 ? now - day.getTime() : 86_400_000 - 1;
+  return new Date(day.getTime() + span * (1 - (hours % 24) / 24)).toISOString();
+};
 const entry = (id: string, text: string, hours: number, extra: Entry = {}): Entry => ({
   id,
   text,

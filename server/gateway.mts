@@ -3,7 +3,8 @@ import { MAX_WS_PAYLOAD } from "./ws-limits.mts";
 import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mts";
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
-import { importRoutines, portableRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
+import { createRemoteAdoptedData } from "./fork-remote-adoption.mts"; // fork (#89)
+import { exportedRoutines, importRoutines } from "./fork-bot-archive-routines.mts"; // fork: a Bot's routines travel in its ZIP
 import { listScheduledTasks } from "./memory-tidy.mts"; // fork
 import { createCloudTranscription, LIVE_CONNECT_MS, MAX_AUDIO_BYTES, MAX_LIVE_FRAME_BYTES, relayLiveDictation } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
@@ -97,7 +98,8 @@ import {
   startUpdater,
   updateLogger,
 } from "./release.mts";
-import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdateStore, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts";
+import { botThreadOwner, botThreads, busyBotThreads, createAutoUpdater, versionInstalled, type BotThread } from "./auto-update.mts"; // fork (#144): the store is opened by fork-auto-update-file.mts
+import { openAutoUpdateStore } from "./fork-auto-update-file.mts"; // fork (#144)
 import { checkReadiness } from "./fork-readiness.mts"; // fork: /api/health/ready, what a guarded update checks after it switches
 import { readRun, summarize } from "./fork-update-run.mts"; // fork: the guarded update's saved state
 import { startResume } from "./fork-update-resume.mts"; // fork: the updater that finishes an update whose updater died
@@ -166,6 +168,7 @@ import { createAddressSource } from "./fork-address-source.mts"; // fork: https:
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
 import { createChatLinksRoutes, createChatLinksStore } from "./fork-chat-links.mts"; // fork (#65): which chat was continued in which
+import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./fork-model-guard.mts"; // fork (#71): the model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./fork-approval-rules.mts"; // fork: Always allow and Never rules (#62)
 import { createExpiryWarner } from "./fork-approval-expiry.mts"; // fork (#63)
 import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./fork-approval-enforcer.mts"; // fork
@@ -296,8 +299,6 @@ if (!token && !remoteOnly) {
 }
 const firstStart = !existsSync(appDir); // fork: a new install updates itself (auto-update.mts seedNewInstall)
 await fs.mkdir(appDir, { recursive: true });
-// fork: seeded right away: a first start that stops before the rest of startup must not leave a new install off.
-if (firstStart) await createAutoUpdateStore(path.join(appDir, "auto-update.json")).seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 // fork: the first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
 // A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
 // `events` (below) exists by the time anything changes the state; seeding never emits.
@@ -326,6 +327,11 @@ const keysDir = await prepareAppKeys({ home: homedir(), threebotHome: dataRoot, 
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// fork (#144): the automatic update's state is in the keys' folder, out of every bot's reach; an older version's copy in
+// `.botapp` is copied in once (fork-auto-update-file.mts). Seeded right away: a first start that stops before the rest of
+// startup must not leave a new install off.
+const autoUpdateStore = await openAutoUpdateStore({ keysDir, appDir, beforeWrite: checkKeys, warn: (message) => console.warn(message) });
+if (firstStart) await autoUpdateStore.seedNewInstall().catch((error) => console.error("auto-update: couldn't save its default", error));
 // fork: Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
 // wins over the `EXECUTOR_*` variables, which stay the fallback (fork-executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
@@ -555,8 +561,26 @@ const roomMcpTools = createRoomMcpTools({
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
 // fork: a run whose time passed without T3 running it is found from T3's timestamps when the gateway starts, and pushed (#58)
 let notifyMissed: ((task: Parameters<ReturnType<typeof createPushNotifier>["missed"]>[0], slot: string) => Promise<void>) | null = null;
+// fork (#71): Kinbot's own record of the model each routine was given, and the guard that keeps it where T3 drops it
+const routineModelPins = createPinStore({ file: path.join(appDir, "routine-models.json") });
+const modelGuard = createModelGuard({
+  pins: routineModelPins,
+  ownsProject: async (projectId) => {
+    const bot = (await listBots()).find((candidate) => candidate.projectId === projectId);
+    return bot ? { slug: bot.slug, adopted: !!bot.adopted, mainThreadId: bot.mainThreadId ?? null } : null;
+  },
+  catalog: async () => {
+    const config = await t3Config();
+    return { providers: config?.providers ?? [], preferences: config?.settings?.providerModelPreferences ?? {} };
+  },
+  dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
+  upsert: async (input) => (await t3rpc()).call("scheduledTasks.upsert", input, { timeoutMs: 15_000 }),
+  projection: async (threadId) => (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
+  log: (line) => console.log(line),
+});
 const routineHistoryRoutes = createRoutineHistoryRoutes({
   rpc: t3rpc, file: path.join(appDir, "routine-history.json"), db,
+  onTasks: (tasks) => modelGuard.noticeTasks(tasks), // fork (#71)
   onMissed: (row, task) => void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) => console.error("push: missed run", error.message)),
   onChange: () => events.emit("routine-health"),
 });
@@ -739,7 +763,6 @@ const updateLog = updateLogger(dataRoot, { print: null });
 /** fork: the guarded update's last run; a file that can't be trusted is said (once) in gateway.log and update.log, and ignored. */
 const ignoredRun = (line: string) => { console.error(line); updateLog(line); };
 const lastRun = () => readRun(dataRoot, ignoredRun);
-const autoUpdateStore = createAutoUpdateStore(path.join(appDir, "auto-update.json"));
 const autoUpdate = createAutoUpdater({
   store: autoUpdateStore,
   // Its lines go to gateway.log and, with the updater's own, to logs/update.log.
@@ -1656,12 +1679,11 @@ async function adoptProject(input: AdoptRequest) {
       existingAdopted: takenProjects(bots, localId),
       modelSelection: input.model ?? settings.defaultModel,
       runtimeMode,
+      refuse: adoptionRefusal, // fork (#89): the same refusal a project on this machine gets
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
-        await fs.mkdir(path.join(dir, "memory"), { recursive: true });
-        await fs.mkdir(path.join(dir, "library"), { recursive: true });
-        await fs.writeFile(path.join(dir, "memory", "MEMORY.md"), `# ${adoption.project.title} memory\n\n`);
+        await createRemoteAdoptedData(cfg.botsRoot, dir, adoption.project.title); // fork (#89): the guarded write a local adoption makes
         const saved = await mainBots.save(slug, {
           ...adoption.patch,
           label: input.label ?? "",
@@ -1986,6 +2008,7 @@ const accessReconciler = createAccessReconciler({
   log: (line) => console.log(line),
   isRemote: async (slug) => { const bot = await getBot(slug).catch(() => null); return !!bot && isRemoteBot(bot, await localEnvironmentId().catch(() => null)); }, // fork
   rules: (slug) => approvalRules.get(slug), // fork: a Never rule keeps the bot's threads where T3 asks (#62)
+  chatModel: (projectId, requested) => modelGuard.chatModel(projectId, requested), // fork (#71): a new chat starts on the bot's default model
 });
 // fork: the gateway answers T3's approvals with the bot's rules (fork-approval-enforcer.mts). A thread is the bot's when `ownsThread` says so: its
 // main thread, a chat, a room thread, whatever one of them started, and in a bot's own project every other thread; not the person's own
@@ -2100,6 +2123,7 @@ const skillsRoutes = createSkillsRoutes({
 const providerFlows = flowRegistry(path.join(dataRoot, "provider-flows.json"));
 void providerFlows.sweep().then((stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`));
 const providers = createProviders({ rpc: t3rpc, cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }), log: (line) => console.log(line) });
+const routineModelRoutes = createRoutineModelRoutes({ pins: routineModelPins, guard: modelGuard, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#71)
 const chatLinksRoutes = createChatLinksRoutes({ store: chatLinks, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork (#65)
 const needsDismissedRoutes = createDismissedRoutes({ store: needsDismissed, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
 const onboardingRoutes = createOnboardingRoutes({ store: onboarding, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy) }); // fork
@@ -2867,6 +2891,7 @@ const server = http.createServer(async (req, res) => {
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork
     if (await chatLinksRoutes.handle(req, res, url)) return; // fork (#65)
+    if (await routineModelRoutes.handle(req, res, url)) return; // fork (#71): /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (p === "/api/thread-meta" && req.method === "GET") return send(res, 200, // A missing thread id is refused by threadMeta.get's own check.
@@ -2888,7 +2913,8 @@ const server = http.createServer(async (req, res) => {
       if (hostedOn !== "local" && hostedOn !== (await localEnvironmentId().catch(() => null))) return send(res, 409, { error: "Export this Bot from the machine that hosts it." });
       // fork: its routines live in T3; they go in the ZIP when T3 answers, and the report says when it didn't
       const routines = bot.projectId
-        ? await listScheduledTasks(await t3rpc()).then((tasks) => portableRoutines(tasks, bot), () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
+        // fork (#89): an adopted Bot takes only the routines that are its own, never the ones the person made in that project
+        ? await listScheduledTasks(await t3rpc()).then(async (tasks) => { const bots = await listBots(); return exportedRoutines(tasks, bot, async (task) => routineOwner(task, bots, await routinePrefs.get(String(task.id)).catch(() => null))); }, () => ({ routines: [], skipped: [], warning: "Routines weren't included: T3 didn't answer. Try again when it is connected." }))
         : undefined;
       const archive = await exportBotArchive(bot, routines);
       return send(res, 200, archive.bytes, { "content-type": "application/zip", "content-disposition": `attachment; filename="${bot.slug}.zip"`, "cache-control": "no-store" });
@@ -3206,7 +3232,7 @@ const pushNotifier = createPushNotifier({
   // that matched its old behaviour (the Bot's chat notifies, its own and new threads stay silent).
   routines: { alerts: (taskId) => routinePrefs.get(taskId) },
   answered: (threadIds) => void pushStore.answered(threadIds).catch(() => {}), // fork: what was held for a request answered while the gateway was away is stale
-  onShell: (event) => { accessReconciler.noticeShell(event); approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]); expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
+  onShell: (event) => { modelGuard.noticeShell(event as Parameters<typeof modelGuard.noticeShell>[0]); accessReconciler.noticeShell(event); approvalEnforcer.noticeShell(event as Parameters<typeof approvalEnforcer.noticeShell>[0]); expiryWarner.noticeShell(event as Parameters<typeof expiryWarner.noticeShell>[0]); spendGuard.noticeShell(event as Parameters<typeof spendGuard.noticeShell>[0]); }, // fork: a Kinbot thread whose mode was changed in T3 Code is put back; a capped bot's runs are watched
 });
 notifyMissed = (task, slot) => pushNotifier.missed(task, slot); // fork
 if (!remoteOnly) { pushNotifier.start(); routineHistoryRoutes.start(); } // fork: the history watches T3 from the start, so a missed run is found when the service comes back

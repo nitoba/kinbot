@@ -120,6 +120,35 @@ export function portableRoutines(
   return { routines, skipped };
 }
 
+/**
+ * The routines `portableRoutines` takes from `tasks` for `bot`. A project Kinbot made holds only that Bot's routines. An
+ * adopted Bot's project is the person's own, so the routines they made there stay behind: only the ones `ownerOf` (the
+ * gateway's `routineOwner`) says are this Bot's travel, never an ambiguous one (#89).
+ */
+export async function exportedRoutines(
+  tasks: readonly unknown[],
+  bot: Pick<Bot, "slug" | "projectId" | "mainThreadId" | "adopted">,
+  ownerOf: (task: {
+    id?: string;
+    projectId?: string | null;
+    threadId?: string | null;
+  }) => Promise<{ slug: string } | "ambiguous" | null>,
+): Promise<{ routines: ArchivedRoutine[]; skipped: string[] }> {
+  if (!bot.adopted) return portableRoutines(tasks, bot);
+  const own: unknown[] = [];
+  for (const raw of tasks) {
+    const task = object(raw);
+    if (!task || task.projectId !== bot.projectId) continue;
+    const owner = await ownerOf({
+      id: typeof task.id === "string" ? task.id : undefined,
+      projectId: bot.projectId,
+      threadId: typeof task.threadId === "string" ? task.threadId : null,
+    });
+    if (owner !== "ambiguous" && owner?.slug === bot.slug) own.push(raw);
+  }
+  return portableRoutines(own, bot);
+}
+
 /** What a ZIP's routines file says, checked field by field. A bad file is refused whole: it was not made by a Kinbot. */
 export function parseArchivedRoutines(text: string): ArchivedRoutine[] {
   let parsed: unknown;

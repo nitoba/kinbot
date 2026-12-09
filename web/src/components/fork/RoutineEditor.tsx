@@ -17,10 +17,13 @@ import {
 import { deleteRoutine, finishedAlert, runNow, saveDraft, setPaused } from "../../lib/fork/routineActions";
 import { rovingKeys } from "../../lib/fork/roving";
 import { nextText, type RoutineView } from "../../lib/fork/routines";
+import { loadRoutineModels, useRoutineModels } from "../../lib/fork/routineModels";
+import { cheaperModel, sameModel as sameChoice } from "../../../../shared/fork-model.mts";
 import { routineDestination, copyWebhookUrl, chatModelFrom, type RoutineTask } from "../../lib/routines";
 import type { Bot, ModelSelection, ScheduledTask } from "../../lib/types";
 import { openNeeds, selectThread, toast, useApp } from "../../store";
 import { Avatar } from "../Avatar";
+import { modelDisplayName } from "../ModelPicker";
 import { RoutineHealth } from "./RoutineHealth";
 import { RoutineRuns } from "./RoutineRuns";
 import { RoutineSetup } from "./RoutineSetup";
@@ -124,6 +127,19 @@ export function RoutineEditor({
   const busy = useRef(false);
 
   const dirty = !!draft && !!base && isDirty(draft, base);
+  // fork (#71): the hint offers a cheaper model of the chosen one's provider; the check says when T3 ran a run elsewhere.
+  const providers = useApp((s) => s.providers);
+  const preferences = useApp((s) => s.providerModelPreferences);
+  const draftModel = draft?.model ?? null;
+  const cheaper = useMemo(
+    () => (draftModel ? cheaperModel(draftModel, providers, preferences) : null),
+    [draftModel, providers, preferences],
+  );
+  const lastRun = useRoutineModels((s) => (task ? s.runs[task.id] : undefined));
+  const lastRunKey = `${task?.id ?? ""}:${task?.lastRunAt ?? ""}`;
+  useEffect(() => {
+    void loadRoutineModels(lastRunKey);
+  }, [lastRunKey]);
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
 
@@ -200,14 +216,20 @@ export function RoutineEditor({
           : `Its own conversation · ${live?.title ?? ""}`,
     open: live?.threadId && place === "own" ? () => selectThread(bot, live.threadId as string) : null,
   };
-  const modelNote =
-    place === "chat"
+  const modelNote = !live
+    ? `Each run starts on this model. One other than ${bot.name}'s chat gets a conversation of its own.`
+    : place === "chat"
       ? `Follows ${bot.name}'s chat. Give the routine a conversation of its own from ${bot.name}'s details to pick another.`
       : place === "own"
         ? "Changes the model of its own conversation."
         : place === "own-pending"
           ? "Its conversation starts on this model."
           : "Each run starts a new thread on this model.";
+  const canPick = !live || place !== "chat";
+  const modelCheck =
+    live && lastRun && !lastRun.matches && (!lastRun.ranOn || !sameChoice(lastRun.ranOn, lastRun.pinned))
+      ? `The last run used ${lastRun.ranOn ? modelDisplayName(lastRun.ranOn, providers) : "another model"}, not ${modelDisplayName(lastRun.pinned, providers)}.${place === "chat" ? ` A routine in ${bot.name}'s chat runs on the chat's model.` : ""}`
+      : null;
   const webhook =
     task?.schedule.type === "webhook" && draft.frequency === "webhook"
       ? {
@@ -344,7 +366,13 @@ export function RoutineEditor({
               now={now}
               zoneNote={zoneNote}
               where={where}
-              model={{ own: !!live && place !== "chat", note: modelNote, shown: live ? model : chatModel }}
+              model={{
+                own: canPick,
+                note: modelNote,
+                shown: live ? model : chatModel,
+                cheaper: canPick ? cheaper : null,
+                check: modelCheck,
+              }}
               webhook={webhook}
               notifications={bot.notifications !== false}
               disabled={locked}

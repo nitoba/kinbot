@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { exportBotArchive, readBotArchive, validateBotArchive } from "./bot-archive.mts";
 import {
   archivedSchedule,
+  exportedRoutines,
   importRoutines,
   parseArchivedRoutines,
   portableRoutines,
@@ -463,4 +464,34 @@ test("the Bot's own definition is redacted field by field: a quote in the label 
     const { report } = await exportBotArchive(full);
     assert.equal(report.redacted.includes(".bot/bot.json"), false, "nothing to hide, nothing reported");
   });
+});
+
+// fork (#89): an adopted Bot's project is the person's own; the routines they made there are not the Bot's to carry.
+test("an adopted Bot exports only its own routines, never the ones the person made in that project", async () => {
+  const { routineOwner } = await import("./routine-alerts.mts");
+  const adopted = { slug: "ops", projectId: "p1", mainThreadId: "main", adopted: true };
+  const records: Record<string, { bot: string }> = { linked: { bot: "ops" } };
+  const ownerOf = async (routine: { id?: string; projectId?: string | null; threadId?: string | null }) =>
+    routineOwner(routine, [adopted], (routine.id && records[routine.id]) || null);
+  const tasks = [
+    task({ id: "chat", title: "In the Bot's chat" }),
+    task({ id: "linked", title: "Linked to the Bot", threadId: "own-thread", threadMode: "continue" }),
+    task({ id: "person", title: "The person's own", threadId: "their-thread", threadMode: "continue" }),
+    task({ id: "fresh", title: "New thread each run, nobody's", threadId: null, threadMode: "new_thread" }),
+    task({ id: "elsewhere", projectId: "p2", title: "Another project" }),
+  ];
+  const { routines } = await exportedRoutines(tasks, adopted, ownerOf);
+  assert.deepEqual(
+    routines.map((routine) => routine.title),
+    ["In the Bot's chat", "Linked to the Bot"],
+  );
+  // A Bot in a project Kinbot made for it carries every routine there, as before.
+  const made = { slug: "ops", projectId: "p1", mainThreadId: "main", adopted: false };
+  const all = await exportedRoutines(tasks, made, async () => {
+    throw new Error("a made Bot's project needs no owner lookup");
+  });
+  assert.deepEqual(
+    all.routines.map((routine) => routine.title),
+    ["In the Bot's chat", "Linked to the Bot", "The person's own", "New thread each run, nobody's"],
+  );
 });

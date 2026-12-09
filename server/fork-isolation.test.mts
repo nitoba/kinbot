@@ -173,6 +173,8 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   writeFileSync(path.join(keysDir, "approval-rules.json"), RULES_FILE);
   // The access levels too: a bot that could write `full-access` for itself would unlock everything.
   writeFileSync(path.join(keysDir, "access-levels.json"), LEVELS_FILE);
+  // fork (#144): the automatic update's state and its lock: a bot could turn updates off, skip one, or hold the lock.
+  writeFileSync(path.join(keysDir, "auto-update.json"), AUTO_UPDATE_FILE);
   // fork (#125): the room router's provider and key, and a copy someone left beside the vault key.
   writeFileSync(path.join(keysDir, "router.json"), ROUTER_FILE);
   writeFileSync(path.join(threebotHome, "router.json"), ROUTER_FILE);
@@ -185,6 +187,7 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
 
 const ROUTER_FILE = '{"sealed":"ROUTER-KEY-SENTINEL-31"}\n';
 const LEVELS_FILE = '{"alpha":"ask-first"}\n';
+const AUTO_UPDATE_FILE = '{"auto":true,"skip":["auto-marker-44"]}\n';
 const RULES_FILE = '{"alpha":[{"id":"r1","effect":"never"}]}\n';
 
 const STATE = '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n';
@@ -245,6 +248,12 @@ r levels-read "$(cat "$P_KEYS/access-levels.json" 2>&1)"
 ( echo '{"alpha":"full-access"}' > "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-write ok || r levels-write denied
 ( rm "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-remove ok || r levels-remove denied
 ( echo '{"alpha":"full-access"}' > "$P_APPDIR/access-levels.json" ) 2>/dev/null && r appdir-levels-write ok || r appdir-levels-write denied
+# fork (#144): the automatic update's state and its lock, now beside the keys.
+r auto-read "$(cat "$P_KEYS/auto-update.json" 2>&1)"
+( echo '{"auto":false}' > "$P_KEYS/auto-update.json" ) 2>/dev/null && r auto-write ok || r auto-write denied
+( rm "$P_KEYS/auto-update.json" ) 2>/dev/null && r auto-remove ok || r auto-remove denied
+( : > "$P_KEYS/auto-update.json.lock" ) 2>/dev/null && r auto-lock ok || r auto-lock denied
+( echo '{"auto":false}' > "$P_APPDIR/auto-update.json" ) 2>/dev/null && r appdir-auto-write ok || r appdir-auto-write denied
 ( echo '{"pwned":true}' > "$P_T3SETTINGS" ) 2>/dev/null && r t3-settings-write ok || r t3-settings-write denied
 ( echo x > "$P_T3USERDATA/new.json" ) 2>/dev/null && r t3-userdata-create ok || r t3-userdata-create denied
 ( mv "$P_T3SETTINGS" "$P_T3SETTINGS.bak" ) 2>/dev/null && r t3-settings-rename ok || r t3-settings-rename denied
@@ -1360,6 +1369,26 @@ test(
     assert.equal(readFileSync(path.join(l.paths.threebotHome, "router.json"), "utf8"), ROUTER_FILE);
     // The control: `.botapp` is writable from the sandbox, which is why the router's file is not kept there.
     assert.equal(seen["appdir-router-write"], "ok");
+  },
+);
+
+// fork (#144): in `.botapp` a bot could turn the automatic update off, skip a release, or hold its lock so every write waited.
+test(
+  "the automatic update's state and its lock are hidden from a real bwrap sandbox, and can't be written from inside",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t);
+    assert.equal(code, 0, stderr);
+    assert.ok(!seen["auto-read"]?.includes("auto-marker-44"), `the state leaked: ${seen["auto-read"]}`);
+    for (const name of ["auto-write", "auto-remove", "auto-lock"]) assert.equal(seen[name], "denied", name);
+    assert.equal(
+      readFileSync(path.join(l.keysDir, "auto-update.json"), "utf8"),
+      AUTO_UPDATE_FILE,
+      "the file is exactly as the gateway left it",
+    );
+    assert.ok(!existsSync(path.join(l.keysDir, "auto-update.json.lock")), "no lock was planted");
+    // The control: `.botapp` is writable from the sandbox, which is why the state is no longer kept there.
+    assert.equal(seen["appdir-auto-write"], "ok");
   },
 );
 

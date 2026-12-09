@@ -3,10 +3,10 @@
 import { archiveThread, selectThread, useApp } from "../../store";
 import { forgetThreadCopy, reconcileThread, threadArrives } from "../../store/threadsSlice";
 import { api } from "../api";
-import { chatModelSelection } from "../routines";
 import { t3, threadTarget, uuid } from "../t3";
 import type { Bot } from "../types";
 import { botOfProject } from "./access";
+import { botDefaultModel } from "./botModel";
 import { forgetChatLinks } from "./chatLinks";
 import { isBotChat, NEW_CHAT_TITLE, titleFromMessage } from "./chats";
 
@@ -39,7 +39,7 @@ async function createChatOnce(bot: Bot) {
   const asked = creating.get(bot.slug) ?? uuid();
   creating.set(bot.slug, asked);
   try {
-    const { threadId } = await api.createBotChat(bot.slug, chatModelSelection(bot), asked);
+    const { threadId } = await api.createBotChat(bot.slug, botDefaultModel(bot), asked); // fork (#71): the bot's default, not the main chat's current model;
     creating.delete(bot.slug);
     return threadId;
   } catch (error) {

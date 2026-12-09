@@ -42,7 +42,8 @@ import { createEnvironmentPool } from "./environment-pool.mts";
 import { createThreadLinkResolver } from "./thread-link.mts";
 import { createMachines, pairedRoutesFile, readRoutes, type Machine, type PeerLink } from "./machines.mts";
 import { createHandoffService } from "./handoff.mts";
-import { ensureBotGitRepo } from "./bot-git.mts";
+import { commitFiles, ensureBotGitRepo } from "./bot-git.mts";
+import { useBotGitSandbox } from "./fork-git-sandbox.mts"; // fork (#116 review, round 3)
 import {
   activeEnvironmentOf, buildContextSnapshot, executeBotFailover, pickFailoverTarget, writeContextSnapshot,
 } from "./bot-placement.mts";
@@ -179,8 +180,9 @@ import { runtimeNote } from "./fork-migrate.mts"; // fork
 import { listenOnHeld } from "./fork-listen.mts"; // fork
 import { bindBesideParent } from "./fork-port-hold.mts"; // fork
 import { assertRemoteAllowed, createLocalEnvironmentId, isRemoteBot, remoteDefaultWarning, runtimeModeFor } from "./fork-remote-access.mts"; // fork: a level only reaches this machine's T3
-import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, type IsolationPaths } from "./fork-isolation.mts"; // fork
-import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, ownerMemoryDirs } from "./fork-owner-memory.mts"; // fork (#111)
+import { configHome, findBwrap, guardCommand, hardeningRecordFile, isolationPlan, linkedSecret, makeHiddenPaths, syncClaudeHardening, writeBotWorktrees, type IsolationPaths } from "./fork-isolation.mts"; // fork
+import { codexServersToTurnOff, codexTurnOffs, codexUserConfig, denyOwnerMemoryInSettings, hooksOffInSettings, ownerMemoryDirs, ownerToolShapes } from "./fork-owner-memory.mts"; // fork (#111, #116)
+import { ownerToolShapesNow, writeMemoryOffFiles } from "./fork-owner-memory-files.mts"; // fork (#116)
 import { guardBinaries, lockedOf } from "./fork-binaries.mts"; // fork
 import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./fork-app-keys.mts"; // fork
 import { createSpendGuard, createPriceSource, type GuardTask } from "./fork-spend.mts"; // fork: spend and caps (#55, #56)
@@ -345,6 +347,8 @@ const isolationPaths: IsolationPaths = {
 };
 // fork: while bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
+// fork (#116 review, round 3): with bots isolated, the gateway's git in a bot's repository runs in a sandbox of that bot's own.
+useBotGitSandbox({ isolated: () => isolationEnabled(dataRoot), bwrap: () => findBwrap() });
 /**
  * fork: what the wrapper hides must be there and be no link a bot could swap before a wrapped session starts: a file it
  * could make or swap (`.env`, `profiles.json`, the vault key before first use) would be read here as Kinbot's own.
@@ -1153,8 +1157,10 @@ async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), f
   // gateway would never see it. A bot with a Never rule on commands has that off. A rules file that can't be read counts as one.
   const autoAllowBash = !slug || !(await approvalRules.get(slug).then(hasNeverOnCommands, () => true));
   // fork (#111): a bot in the bots' folder never loads the owner's ai-memory; a project's own file stays the owner's (FORK.md).
-  const result = await syncClaudeHardening({ enabled, privacy: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
+  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
+  // fork (#116): a bot's own file that wasn't one is rewritten, and what was there kept beside it.
+  if (result === "repaired") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} wasn't a JSON object: rewritten, and the old text kept beside it as .invalid`);
 }
 
 // fork: the command (stdio) MCP servers that are on for a bot's project, for its Codex config. T3's list is read once for a burst of bot
@@ -1184,6 +1190,50 @@ setInterval(() => void stdioSource.changed().then((changed) => changed && schedu
 // fork (#111): and the owner's own Codex config: the bots' files switch its ai-memory server off with a table of the same transport,
 // and one that no longer matches (the owner removed the server, or changed its kind) would stop a Codex bot from starting.
 setInterval(() => void fs.readFile(codexUserConfig(homedir()), "utf8").catch(() => null).then((text) => codexTurnOffs.changed(codexServersToTurnOff(text)) && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
+// fork (#116): and the owner's OpenCode and Kiro files, whose form the bots' `opencode.json` and `.kiro/settings/mcp.json` follow.
+setInterval(() => void ownerToolShapesNow(homedir()).then((now) => ownerToolShapes.changed([now.openCode, now.kiro]) && scheduleCodexRefresh(), () => {}), mcpPollMs).unref();
+
+/**
+ * fork (#116): the owner's ai-memory stays out of a bot's OpenCode and Kiro sessions, and out of a git worktree of its repository
+ * (T3 puts those outside `botsRoot`, where `.claude/settings.local.json` isn't). The files git tracks are committed, since a
+ * worktree starts from the last commit; once per start, and again whenever one changed.
+ */
+const memoryCommitted = new Set<string>();
+async function keepOwnerMemoryOut(dir: string, settingsChanged: boolean) {
+  const { changed, problems, shapes } = await writeMemoryOffFiles(dir, homedir());
+  ownerToolShapes.wrote(shapes);
+  for (const file of problems) console.warn(`[isolation] ${path.join(dir, file)} isn't a JSON object, so the owner's ai-memory wasn't switched off in it`);
+  const key = path.resolve(dir);
+  if (!changed.length && !settingsChanged && memoryCommitted.has(key)) return;
+  memoryCommitted.add(key);
+  // `.codex/config.toml` too: Codex reads a worktree's own when the bot's folder is trusted (measured with codex 0.174.0).
+  const files = [path.join(".claude", "settings.json"), "opencode.json", path.join(".kiro", "settings", "mcp.json"), path.join(".codex", "config.toml")]
+    .filter((file) => !problems.includes(file) && existsSync(path.join(dir, file)));
+  if (await commitFiles(dir, files, "Keep the owner's ai-memory out of this bot")) console.log(`[isolation] ${path.basename(dir)}: committed what keeps the owner's ai-memory out of its worktrees`);
+}
+
+/**
+ * fork (#116 review): the git worktrees of the bots' repositories, for the isolation wrapper, which counts a session in one as a
+ * bot's (`writeBotWorktrees`). Only from T3's own record, which no bot writes: a worktree thread of a bot's project (round 3: not
+ * from the bot's `git worktree list` or a worktree's `.git`, which a bot can rewrite to claim a sibling's worktree or one of the
+ * owner's). Rebuilt whole each time, so an entry T3 no longer backs is dropped; when T3 doesn't answer, the last list stays. Every
+ * entry must pass `botWorktreeAllowed` (round 2: a bot had `$HOME` listed, which made every owner session a bot's).
+ */
+let botWorktreesRun = Promise.resolve();
+function refreshBotWorktrees() {
+  botWorktreesRun = botWorktreesRun.then(async () => {
+    const plan = isolationPlan(isolationPaths);
+    const bots = (await listBots()).filter((bot) => !bot.adopted);
+    const projects = new Set(bots.map((bot) => bot.projectId).filter(Boolean));
+    const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out")) as { projectId?: string | null; worktreePath?: string | null }[];
+    const known = new Set<string>();
+    for (const thread of threads) if (thread.worktreePath && thread.projectId && projects.has(thread.projectId)) known.add(thread.worktreePath);
+    await writeBotWorktrees(plan, [...known].filter((dir) => existsSync(dir)));
+  }).catch((error) => console.warn("[isolation] couldn't list the bots' worktrees:", error instanceof Error ? error.message : error));
+  return botWorktreesRun;
+}
+setTimeout(() => void refreshBotWorktrees(), 2_000).unref();
+setInterval(() => void refreshBotWorktrees(), mcpPollMs).unref();
 
 const botMcpFingerprints = new Map<string, string>();
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval'], t3Target?: { environmentId?: string | null; projectId?: string | null }) {
@@ -1239,8 +1289,11 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
   const claudeSettings = path.join(dir, ".claude", "settings.json");
   const cs = (fresh ? {} : await readJson(claudeSettings, {})) ?? {};
   cs.enableAllProjectMcpServers = true;
+  // fork (#116): versioned, so a git worktree of the bot's repo has them too: the deny, and with isolation off the owner's hooks off
+  const settingsChanged = [denyOwnerMemoryInSettings(cs), hooksOffInSettings(cs, !isolationEnabled(dataRoot))].some(Boolean);
   await writeInside(dir, claudeSettings, JSON.stringify(cs, null, 2) + "\n"); // fork
   await hardenClaude(dir, undefined, fresh, slug); // fork
+  await keepOwnerMemoryOut(dir, settingsChanged).catch((error) => console.warn(`[isolation] couldn't keep the owner's ai-memory out of ${slug}'s OpenCode and Kiro files:`, error instanceof Error ? error.message : error)); // fork (#116)
   // Pi reads project MCP servers from .pi/mcp.json once the project is trusted.
   // T3 launches a Bot in its own folder, so this keeps the per-Bot bearer local to it.
   const piPath = path.join(dir, ".pi", "mcp.json");

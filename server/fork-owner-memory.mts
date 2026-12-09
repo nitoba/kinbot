@@ -5,7 +5,11 @@
 //   - Claude, every bot in the bots' folder: `.claude/settings.local.json` denies the server (`syncClaudeHardening`), and turns
 //     every file hook off while isolation is off (the wrapper takes the owner's settings away while it is on).
 //   - Codex, every bot in the bots' folder: `.codex/config.toml` switches the owner's server off (`codexServersToTurnOff`).
-//   - The isolation wrapper hides the store and its master token in a bot's session (`ownerMemoryDirs`).
+//   - The isolation wrapper hides the store and its master token in a bot's session (`ownerMemoryDirs`), a git worktree of the
+//     bot's repository included (#116).
+//   - A bot's versioned `.claude/settings.json` holds the same deny, so a worktree (no `settings.local.json`) keeps it too (#116).
+//   - OpenCode and Kiro bots: `opencode.json` and `.kiro/settings/mcp.json` switch the owner's server off
+//     (`server/fork-owner-memory-tools.mts`, #116).
 // ai-memory is named here, not every personal server: bots rely on others the owner set up (`browse` for a sign-in flow).
 import path from "node:path";
 import { parseToml } from "./fork-toml-lite.mts";
@@ -68,23 +72,69 @@ function ownerTransport(userConfig: string | null, name: string): CodexTurnOff["
 }
 
 /**
- * What the bots' Codex files were last written with (`wrote`), so the gateway's look at the owner's file every so often
- * (`changed`) rewrites them only when the tables they need are no longer the ones they hold. Compared with what was written,
- * not with the owner's file at an earlier look: the gateway writes the bots' files at start, before its first look.
+ * What a kind of bot file was last written with (`wrote`), so the gateway's look at the owner's file every so often (`changed`)
+ * rewrites the bots' files only when what they need is no longer what they hold. Compared with what was written, not with the
+ * owner's file at an earlier look: the gateway writes the bots' files at start, before its first look.
  */
-export function codexTurnOffTracker() {
+export function changeTracker<T>() {
   let written: string | undefined;
   return {
-    wrote(turnOff: CodexTurnOff[]) {
-      written = JSON.stringify(turnOff);
+    wrote(value: T) {
+      written = JSON.stringify(value);
     },
     /** True once per change, and never before a first write (nothing to rewrite yet). */
-    changed(turnOff: CodexTurnOff[]) {
-      const now = JSON.stringify(turnOff);
+    changed(value: T) {
+      const now = JSON.stringify(value);
       if (written === undefined || now === written) return false;
       written = now;
       return true;
     },
   };
 }
+/** The Codex tables the bots' files hold (`codexServersToTurnOff`). */
+export const codexTurnOffTracker = () => changeTracker<CodexTurnOff[]>();
 export const codexTurnOffs = codexTurnOffTracker();
+/** The OpenCode form and Kiro transport the bots' files hold (`server/fork-owner-memory-tools.mts`). */
+export const ownerToolShapes = changeTracker<string[]>();
+
+type Json = Record<string, unknown>;
+const isRecord = (value: unknown): value is Json =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * fork (#116): the deny that goes in a bot's versioned `.claude/settings.json`, so a git worktree of the bot's repository (T3 puts
+ * those under `~/.t3/worktrees`, where `.claude/settings.local.json` isn't) still keeps the owner's ai-memory server out. Adds what
+ * is missing and keeps everything else; true when it changed the settings. `settings.local.json` keeps its own copy, recorded
+ * and taken out with the hardening (`syncClaudeHardening`); this one is never taken out, since a bot never gets the server.
+ */
+export function denyOwnerMemoryInSettings(settings: Json): boolean {
+  const denied = Array.isArray(settings.deniedMcpServers) ? (settings.deniedMcpServers as unknown[]) : [];
+  const permissions: Json = isRecord(settings.permissions) ? settings.permissions : {};
+  const deny = Array.isArray(permissions.deny) ? (permissions.deny as unknown[]) : [];
+  const before = denied.length + deny.length;
+  for (const name of OWNER_MEMORY_SERVERS) {
+    if (!denied.some((entry) => isRecord(entry) && entry.serverName === name)) denied.push({ serverName: name });
+    if (!deny.includes(`mcp__${name}`)) deny.push(`mcp__${name}`);
+  }
+  if (denied.length + deny.length === before) return false;
+  settings.deniedMcpServers = denied;
+  settings.permissions = { ...permissions, deny };
+  return true;
+}
+
+/**
+ * fork (#116 review): `disableAllHooks` in a bot's versioned `.claude/settings.json` while isolation is off (`off`), so a git
+ * worktree of the bot's repository, which has no `settings.local.json`, runs none of the owner's hooks either (with isolation on
+ * the wrapper takes the owner's settings away instead, and this setting would also switch off the T3 tool guard, a hook in
+ * `settings.local.json`: so it comes out). True when it changed the settings.
+ */
+export function hooksOffInSettings(settings: Json, off: boolean): boolean {
+  if (off) {
+    if (settings.disableAllHooks === true) return false;
+    settings.disableAllHooks = true;
+    return true;
+  }
+  if (!("disableAllHooks" in settings)) return false;
+  delete settings.disableAllHooks;
+  return true;
+}

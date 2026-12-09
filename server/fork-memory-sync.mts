@@ -8,7 +8,8 @@
 //
 // What is left out of the copy, never out of the files: a line the person removed in the Memory tab (`tombstones.json`) and
 // one that looks like a secret or an instruction override (the rule of `memoryTextError`), so neither can come back out of a
-// search. A file that is a link, or sits behind one, is not read: a bot can plant a link, and the gateway reads as the user.
+// search. Nor what the review ledger never judged (issue #66, `judge`): a heading or a comment a bot slipped into its file, a line it
+// wrote into a note that was never one of its saved memories, a line written straight into the shared file. A file that is a link, or sits behind one, is not read: a bot can plant a link, and the gateway reads as the user.
 import { createHash } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
@@ -18,6 +19,12 @@ import { SHARED_PROJECT, botProject, type MemoryStore } from "./fork-memory-stor
 import { MEMORY_LIMITS, listMemoryNotes, memoryTextError, readMemoryNote } from "./memory.mts";
 
 export type SyncBot = { slug: string; dataDir: string };
+
+/** What the review ledger lets a search read of a file (fork-memory-ledger.mts `judge`); null reads it whole. */
+export type SyncJudge = {
+  bot: (bot: SyncBot) => Promise<{ main: ((text: string) => string) | null; note: ((text: string) => string) | null }>;
+  shared: () => Promise<(text: string) => string>;
+};
 
 const MAX_NOTES = 300;
 const MAX_FILE_BYTES = MEMORY_LIMITS.fileChars * 4;
@@ -97,8 +104,11 @@ export function createMemorySync({
   recheckMs = RECHECK_MS,
   now = Date.now,
   log = () => {},
+  judge = null,
 }: {
   store: MemoryStore;
+  /** What the review ledger judged: the rest of a file stays out of the copy. */
+  judge?: SyncJudge | null;
   sharedFile: string;
   /** The bots that exist now (not the list a pass began with): asked again before a bot's user, key and project are made. */
   roster: () => Promise<SyncBot[]>;
@@ -119,9 +129,15 @@ export function createMemorySync({
     const tombstones = tombstonesOf(await readInside(bot.dataDir, path.join(memory, "tombstones.json")));
     const pages: Page[] = [];
     let skipped = 0;
-    const add = (pagePath: string, label: string, raw: string | null) => {
+    const judged = judge ? await judge.bot(bot) : { main: null, note: null };
+    const add = (
+      pagePath: string,
+      label: string,
+      raw: string | null,
+      only: ((text: string) => string) | null = null,
+    ) => {
       if (raw === null) return;
-      const { text, skipped: dropped } = indexable(raw, tombstones);
+      const { text, skipped: dropped } = indexable(only ? only(raw) : raw, tombstones);
       skipped += dropped;
       pages.push({
         path: pagePath,
@@ -129,10 +145,10 @@ export function createMemorySync({
         body: text.endsWith("\n") || !text ? text : `${text}\n`,
       });
     };
-    add(MEMORY_PAGES.main, "Main memory", await readInside(bot.dataDir, path.join(memory, "MEMORY.md")));
+    add(MEMORY_PAGES.main, "Main memory", await readInside(bot.dataDir, path.join(memory, "MEMORY.md")), judged.main);
     add(MEMORY_PAGES.log, "Work log", await readInside(bot.dataDir, path.join(memory, "log.md")));
     for (const name of (await listMemoryNotes(bot.dataDir)).slice(0, MAX_NOTES))
-      add(memoryNotePath(name), name.replace(/\.md$/u, ""), await readMemoryNote(bot.dataDir, name));
+      add(memoryNotePath(name), name.replace(/\.md$/u, ""), await readMemoryNote(bot.dataDir, name), judged.note);
     // A project needs a page to exist at all, and a bot with no memory file yet still gets its (empty) project.
     if (!pages.some((page) => page.path === MEMORY_PAGES.main))
       pages.unshift({ path: MEMORY_PAGES.main, title: "Main memory", body: "# Main memory\n" });
@@ -143,7 +159,7 @@ export function createMemorySync({
     const dir = path.dirname(sharedFile);
     const tombstones = tombstonesOf(await readInside(dir, `${sharedFile}.tombstones.json`));
     const raw = (await readInside(dir, sharedFile)) ?? "# Shared memory\n";
-    const { text, skipped } = indexable(raw, tombstones);
+    const { text, skipped } = indexable(judge ? (await judge.shared())(raw) : raw, tombstones);
     return {
       pages: [
         {

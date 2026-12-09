@@ -4,7 +4,7 @@
 
 export type MemoryScope = "bot" | "shared";
 
-export type MemoryFile = { path: string; text: string; revision: string };
+export type MemoryFile = { path: string; text: string; revision: string; unjudged?: string[] }; // fork (#66): shared lines no one checked yet
 
 export type MemoryFiles = { bot: MemoryFile; shared: MemoryFile; tidyPrompt: string };
 

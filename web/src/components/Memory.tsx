@@ -9,6 +9,7 @@ import { memoryApi, type MemoryFile, type MemoryFiles, type MemoryScope, type Ti
 import { findTidyTask, tidyScheduleText, tidyState } from "../lib/memoryTidy";
 import { setRoutineModel } from "../lib/routines";
 import { ModelPicker, modelDisplayName } from "./ModelPicker";
+import { MemoryUnjudged } from "./fork/MemoryUnjudged"; // fork (#66)
 import type { Bot, ModelSelection } from "../lib/types";
 
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
@@ -255,13 +256,14 @@ function MemoryFileCard({ title, file, empty, editing, locked, onEdit, onSave, o
           <Pill variant="soft" className="h-7 text-[12px]" onClick={useTheirs}>Load theirs</Pill>
         </div>
       </div>}
+      <MemoryUnjudged lines={file.unjudged} />{/* fork (#66) */}
       <div className="mt-2 flex items-center gap-2 px-1">
         <span className="mr-auto text-[11.5px] text-muted">Markdown · ⌘S to save</span>
         <Pill variant="soft" className="h-7 text-[12px]" onClick={cancel}>Cancel</Pill>
         <Pill className="h-7 text-[12px]" disabled={saving || draft === file.text && !conflict} onClick={() => void save()}>{saving ? "Saving…" : "Save"}</Pill>
       </div>
     </div> : file.text.trim()
-      ? <div className="memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words"><RichMarkdown>{file.text}</RichMarkdown></div>
+      ? <><div className="memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words"><RichMarkdown>{file.text}</RichMarkdown></div><MemoryUnjudged lines={file.unjudged} />{/* fork (#66) */}</>
       : <button type="button" onClick={start} disabled={locked} className="w-full rounded-xl border border-dashed border-line px-3 py-2.5 text-left text-[12.5px] text-muted hover:bg-hover disabled:cursor-default disabled:hover:bg-transparent">{empty}</button>}
   </section>;
 }

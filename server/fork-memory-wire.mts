@@ -5,7 +5,7 @@ import { createMemoryMcpTools } from "./fork-memory-mcp.mts";
 import { createMemoryRoutes } from "./fork-memory-routes.mts";
 import { createMemorySearch } from "./fork-memory-search.mts";
 import { createMemoryStore, type StoreDeps } from "./fork-memory-store.mts";
-import { createMemorySync, type SyncBot } from "./fork-memory-sync.mts";
+import { createMemorySync, type SyncBot, type SyncJudge } from "./fork-memory-sync.mts";
 import type { SendFn } from "./routes/router.mts";
 
 export function createMemoryWire({
@@ -20,6 +20,7 @@ export function createMemoryWire({
   env,
   store: storeOverrides = {},
   sync: syncOptions = {},
+  judge = null,
 }: {
   home: string;
   keysDir: string;
@@ -35,6 +36,8 @@ export function createMemoryWire({
   store?: Partial<StoreDeps>;
   /** For a test: how soon a copy is compared with the store again. */
   sync?: { recheckMs?: number; now?: () => number };
+  /** fork (#66): what the review ledger judged; the rest of a file stays out of the search copy. */
+  judge?: SyncJudge | null;
 }) {
   // The sync is made after the store, but the store's `onReady` needs it: one late-bound call.
   let sync: ReturnType<typeof createMemorySync> | null = null;
@@ -52,7 +55,7 @@ export function createMemoryWire({
     },
     ...storeOverrides,
   });
-  sync = createMemorySync({ store, sharedFile, roster, log, ...syncOptions });
+  sync = createMemorySync({ store, sharedFile, roster, log, judge, ...syncOptions });
   const search = createMemorySearch({ store });
   return {
     store,

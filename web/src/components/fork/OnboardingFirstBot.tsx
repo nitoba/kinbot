@@ -1,6 +1,7 @@
 // fork: step 3, "Meet your first bot" ("09 · Onboarding · First bot"). The "New bot" form, inline: the same draft, the same name
 // rule and the same create call (useNewBotForm.ts), drawn on one page with the face, the name and what it helps with. With no AI
 // account connected the step is locked and says what to do; with bots already there (Set up again) it offers to keep them.
+import { t } from "../../lib/i18n";
 import { Lock } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { FullAccessConfirm } from "./AccessLevel";
@@ -16,7 +17,7 @@ import { useNewBotForm } from "./useNewBotForm";
 
 const changeLink = (open: () => void) => (
   <button type="button" className="kin-ob-link" onClick={open}>
-    Change
+    {t("onboarding.bot.change")}
   </button>
 );
 
@@ -33,15 +34,15 @@ export function FirstBotStep() {
     return (
       <StepFrame
         step="bot"
-        lede="Your bots are already here. Make another one, or keep going."
+        lede={t("onboarding.bot.have")}
         footer={{
           back: true,
-          secondary: { label: "Make another bot", onClick: () => setAnother(true) },
-          primary: { label: "Continue", onClick: () => step.next("bot") },
+          secondary: { label: t("onboarding.bot.makeAnother"), onClick: () => setAnother(true) },
+          primary: { label: t("onboarding.continue"), onClick: () => step.next("bot") },
         }}
       >
         <Card className="kin-ob-existing">
-          <p className="kin-ob-card-title">{bots.length === 1 ? "1 bot" : `${bots.length} bots`} you already have</p>
+          <p className="kin-ob-card-title">{t("onboarding.bot.already", { count: bots.length })}</p>
           <p className="kin-ob-card-text">{bots.map((bot) => bot.name).join(", ")}</p>
         </Card>
       </StepFrame>
@@ -55,20 +56,20 @@ function LockedBot() {
   return (
     <StepFrame
       step="bot"
-      lede="A bot thinks with an AI account. Connect one first, and your bot can start working right away."
+      lede={t("onboarding.bot.lockedLede")}
       footer={{
         back: true,
-        secondary: { label: "Skip this step too", onClick: () => step.skip("bot") },
-        note: "Connect an AI account to continue",
-        primary: { label: "Continue", onClick: () => {}, disabled: true },
+        secondary: { label: t("onboarding.bot.skipToo"), onClick: () => step.skip("bot") },
+        note: t("onboarding.bot.lockedNote"),
+        primary: { label: t("onboarding.continue"), onClick: () => {}, disabled: true },
       }}
     >
       <Card tone="warn" className="kin-ob-locked">
         <p className="kin-ob-card-title">
-          <Lock size={14} aria-hidden="true" /> Needs an AI account
+          <Lock size={14} aria-hidden="true" /> {t("onboarding.bot.needsAccount")}
         </p>
         <Pill className="kin-ob-light" onClick={() => step.go("providers")}>
-          Connect an AI account
+          {t("onboarding.bot.connectAccount")}
         </Pill>
       </Card>
     </StepFrame>
@@ -94,7 +95,7 @@ function Form() {
     if (busy) {
       asked.current = true;
       send({ type: "working" });
-    } else if (asked.current && error) send({ type: "failed", bubble: { title: "That didn't work.", sub: error } });
+    } else if (asked.current && error) send({ type: "failed", bubble: { title: t("crew.failed.title"), sub: error } });
   }, [busy, error, send]);
   const create = () => {
     if (!form.validate()) return;
@@ -115,7 +116,9 @@ function Form() {
       footer={{
         back: true,
         primary: {
-          label: created ? "Set access" : `Create ${name || "your bot"}`,
+          label: created
+            ? t("onboarding.bot.setAccess")
+            : t("onboarding.bot.create", { name: name || t("onboarding.bot.yourBot") }),
           onClick: create,
           busy,
           disabled: !draft.model && !created,
@@ -125,28 +128,32 @@ function Form() {
       <div className="kin-ob-bot" style={botTokens(draft.avatar.color)} onKeyDown={onKeyDown}>
         <div className="kin-ob-bot-card">
           <PreviewCard draft={draft}>
-            {label ? <span className="kin-ob-chip">{label}</span> : <span className="kin-ob-quiet">No role yet</span>}
+            {label ? (
+              <span className="kin-ob-chip">{label}</span>
+            ) : (
+              <span className="kin-ob-quiet">{t("onboarding.bot.noRole")}</span>
+            )}
           </PreviewCard>
           <div className="kin-ob-bot-form">
             <FaceStep draft={draft} setDraft={set} error={nameProblem} nameRef={nameInput} disabled={locked} compact />
-            <RoleChips draft={draft} setDraft={set} disabled={locked} label="Helps with" />
+            <RoleChips draft={draft} setDraft={set} disabled={locked} label={t("onboarding.bot.helpsWith")} />
           </div>
         </div>
         <p className="kin-ob-thinks">
           {draft.model ? (
             <>
-              Thinks with {model}.{" "}
+              {t("onboarding.bot.thinks", { model })}{" "}
               <span data-action>
                 <ModelPicker
                   value={draft.model}
                   onChange={(next) => set({ model: next })}
-                  title="Model for this bot"
+                  title={t("onboarding.bot.modelTitle")}
                   trigger={changeLink}
                 />
               </span>
             </>
           ) : (
-            "Connect an AI account first, so this bot has a model to think with."
+            t("onboarding.bot.noModel")
           )}
         </p>
         {error && (
@@ -157,7 +164,7 @@ function Form() {
       </div>
       {confirming && (
         <FullAccessConfirm
-          bot={{ name: name || "this bot", shape: draft.avatar.shape, color: draft.avatar.color }}
+          bot={{ name: name || t("onboarding.bot.thisBot"), shape: draft.avatar.shape, color: draft.avatar.color }}
           onClose={() => form.setConfirming(null)}
           onConfirm={form.confirmFull}
         />

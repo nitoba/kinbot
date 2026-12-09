@@ -19,7 +19,7 @@ import { notifyMcpChange } from "../../lib/mcp";
 import { Skeleton } from "./Shimmer";
 import { Checkbox } from "./Checkbox";
 import { Notice } from "./ConnectorParts";
-import { RUNS_LINE, ServerDetails } from "./ServerDetails";
+import { runsLine, ServerDetails } from "./ServerDetails";
 import { AddFoot, RunView, type PanelProps } from "./AddParts";
 import { useAdder, type Outcome } from "./useAdder";
 
@@ -180,7 +180,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
       <p className="text-[13px] leading-5 text-text-subtle">
         MCP servers already set up in your other AI apps. Kinbot copies them and remembers where each came from.{" "}
         <strong data-runs-line className="font-semibold text-fg">
-          {RUNS_LINE}
+          {runsLine()}
         </strong>
       </p>
       {unavailable && (

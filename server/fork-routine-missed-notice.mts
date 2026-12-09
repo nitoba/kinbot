@@ -3,6 +3,7 @@
 // bot's picture. A missed run is a failure that has no conversation, so it speaks like one: through the routine's "failed"
 // alert, which is on unless the person turned it off, and with the routine's own tag, so a later notice about the same
 // routine replaces it. A hidden or muted bot is the person's choice and stays quiet.
+import { tr } from "./owner-language.mts";
 import { effectiveAlerts, routineOwner, routinePlace, routineTag, type RoutineRecord } from "./routine-alerts.mts";
 
 type Owner = {
@@ -45,7 +46,7 @@ export function createMissedNotice({
     if (!effectiveAlerts(record, routinePlace(task, owner)).failed) return;
     await send({
       title: `${owner.name} · ${task.title}`,
-      body: "Missed its scheduled run.",
+      body: tr("push.missed"),
       tag: routineTag(task.id),
       url: `/?bot=${encodeURIComponent(owner.slug)}`,
       bot: owner.slug,

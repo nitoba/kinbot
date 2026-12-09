@@ -2,6 +2,7 @@
 // the same call as "Run now" in the Routines page; only a run that came from a routine has one, and the caller leaves it
 // out otherwise. "Dismiss" (from #95) tells the gateway the failure was seen. A missed run (#58) has the same three: its
 // "Run now" is the same call under the word that fits a run that never started.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { RotateCw } from "lucide-react";
 import { useState } from "react";
@@ -28,10 +29,10 @@ export function RetryRoutine({
     try {
       await runTaskNow(taskId);
       setState("started");
-      toast(missed ? `${botName} is running it now.` : `${botName} is running it again.`);
+      toast(missed ? t("retry.runningNow", { bot: botName }) : t("retry.runningAgain", { bot: botName }));
     } catch {
       setState("idle");
-      toast(missed ? "Couldn't run it. Try again in a moment." : "Couldn't run it again. Try again in a moment.");
+      toast(missed ? t("retry.failMissed") : t("retry.failAgain"));
     }
   };
   return (
@@ -51,17 +52,17 @@ export function RetryRoutine({
     >
       <RotateCw size={13} aria-hidden="true" />
       {state === "running" ? (
-        <ShimmerText>Running…</ShimmerText>
+        <ShimmerText>{t("retry.running")}</ShimmerText>
       ) : state === "started" ? (
         missed ? (
-          "Running now"
+          t("retry.runningNowLabel")
         ) : (
-          "Running again"
+          t("retry.runningAgainLabel")
         )
       ) : missed ? (
-        "Run now"
+        t("retry.runNow")
       ) : (
-        "Try again"
+        t("retry.tryAgain")
       )}
     </button>
   );
@@ -75,13 +76,13 @@ export function DismissFailure({ id, at, className }: { id: string; at: string; 
   return (
     <button
       type="button"
-      onClick={() => void dismissFailure(id, at).then((ok) => ok || toast("Couldn't dismiss that. Try again."))}
+      onClick={() => void dismissFailure(id, at).then((ok) => ok || toast(t("needs.dismissFailed")))}
       className={clsx(
         "kin-state-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus",
         className,
       )}
     >
-      Dismiss
+      {t("needs.dismiss")}
     </button>
   );
 }

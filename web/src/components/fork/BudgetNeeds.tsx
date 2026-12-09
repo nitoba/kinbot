@@ -1,6 +1,7 @@
 // fork: what the budget has put on the Needs you page (issue #56). One card per bot or routine that its cap has paused,
 // with the reason and "Continue anyway"; and one per cap that has reached 80% of its limit and that the person hasn't seen
 // yet, with "Raise limit" and "Dismiss". Both are derived from the spend view, never stored, and both count toward Needs you.
+import { t } from "../../lib/i18n";
 import { Pause, TriangleAlert } from "lucide-react";
 import { useState } from "react";
 import { useApp } from "../../store";
@@ -19,12 +20,12 @@ export function BudgetNeeds() {
   const tasks = useApp((s) => s.tasks);
   if (!needs.length) return null;
   return (
-    <ul aria-label="Spending" className="flex flex-col gap-2 px-1 pt-2 pb-1">
+    <ul aria-label={t("needs.spending")} className="flex flex-col gap-2 px-1 pt-2 pb-1">
       {needs.map((need) => {
         const name =
           need.scope === "bot"
             ? (bots[need.subject]?.name ?? need.subject)
-            : (tasks.find((task) => task.id === need.subject)?.title ?? "A routine");
+            : (tasks.find((task) => task.id === need.subject)?.title ?? t("needs.aRoutine"));
         return <BudgetNeedCard key={need.key} need={need} name={name} />;
       })}
     </ul>
@@ -44,7 +45,9 @@ function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string }) {
       <Icon size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 text-[13px] leading-5">
         <div className="font-medium">
-          {paused ? `${name} · ${pauseReason(state.cause)}` : `${name} · ${capStanding(cap).percent}% of its limit`}
+          {paused
+            ? `${name} · ${pauseReason(state.cause)}`
+            : t("needs.percentOfLimit", { name, percent: capStanding(cap).percent })}
         </div>
         <div className="tabular opacity-90">{money}</div>
         {action.error && (
@@ -56,26 +59,26 @@ function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string }) {
           {paused ? (
             <>
               <Pill loading={action.pending} onClick={() => action.run(() => continueAnyway(need.key))}>
-                {action.pending ? "Continuing…" : "Continue anyway"}
+                {action.pending ? t("needs.continuing") : t("needs.continueAnyway")}
               </Pill>
               {/* The chat's card says "until you continue or raise the limit": a money limit lifts a budget pause, not a stuck run. */}
               {state.cause.kind === "budget" && (
                 <Pill variant="soft" onClick={() => setRaising((open) => !open)} aria-expanded={raising}>
-                  Raise limit
+                  {t("needs.raiseLimit")}
                 </Pill>
               )}
             </>
           ) : (
             <>
               <Pill variant="soft" onClick={() => setRaising((open) => !open)} aria-expanded={raising}>
-                Raise limit
+                {t("needs.raiseLimit")}
               </Pill>
               <Pill
                 variant="ghost"
                 loading={action.pending}
                 onClick={() => action.run(() => markWarningSeen(need.key))}
               >
-                {action.pending ? "Dismissing…" : "Dismiss"}
+                {action.pending ? t("needs.dismissing") : t("needs.dismiss")}
               </Pill>
             </>
           )}

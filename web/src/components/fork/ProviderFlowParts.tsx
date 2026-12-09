@@ -2,6 +2,7 @@
 // a new tab, the device code with its copy button, the field for a code the CLI asks to be pasted, a box for a terminal's
 // output, a form for credentials, the install's progress and the end states. Controls are the app's own (Pill, the
 // settings input); every state change cross-fades (`kin-swap`) and the ✓ pops (`kin-count`), all off under reduced motion.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { AlertCircle, Check, Copy, ExternalLink } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -23,7 +24,15 @@ const hostOf = (url: string) => {
 };
 
 /** "Copy" that says "Copied" for a moment. Falls back to nothing when the browser won't let a page write the clipboard. */
-export function CopyButton({ text, label = "Copy", className }: { text: string; label?: string; className?: string }) {
+export function CopyButton({
+  text,
+  label = t("provider.flow.copy"),
+  className,
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -41,7 +50,7 @@ export function CopyButton({ text, label = "Copy", className }: { text: string; 
     <Pill variant="soft" className={clsx(BUTTON, className)} onClick={() => void copy()}>
       {copied ? <Check size={14} className="kin-count" /> : <Copy size={14} />}
       <span key={copied ? "copied" : "copy"} className="kin-swap">
-        {copied ? "Copied" : label}
+        {copied ? t("provider.flow.copied") : label}
       </span>
     </Pill>
   );
@@ -112,13 +121,13 @@ export function LinkStep({
   if (consent) {
     return (
       <div className="flex flex-col gap-3">
-        <p className="text-[13.5px] leading-relaxed">T3 Code asks first: open {name}’s sign-in page?</p>
+        <p className="text-[13.5px] leading-relaxed">{t("provider.flow.asks", { name })}</p>
         <div className="flex flex-wrap gap-2">
           <Pill className={BUTTON} loading={busy} onClick={() => onAnswer("accept")}>
-            Continue
+            {t("provider.flow.continue")}
           </Pill>
           <Pill variant="soft" className={BUTTON} disabled={busy} onClick={() => onAnswer("decline")}>
-            Not now
+            {t("provider.flow.notNow")}
           </Pill>
         </div>
       </div>
@@ -130,25 +139,25 @@ export function LinkStep({
       <ol className="flex flex-col gap-3.5 text-[13.5px]">
         <li className="flex flex-col items-start gap-2">
           <span>
-            <b className="font-medium">1.</b> Open the sign-in page and sign in to {name}.
+            <b className="font-medium">1.</b> {t("provider.flow.step1", { name })}
           </span>
           <span className="flex flex-wrap items-center gap-2">
-            <OpenLink url={url}>Open sign-in page</OpenLink>
-            <CopyButton text={url} label="Copy link" />
+            <OpenLink url={url}>{t("provider.flow.openPage")}</OpenLink>
+            <CopyButton text={url} label={t("provider.flow.copyLink")} />
           </span>
           {host && <span className="font-mono text-[12px] text-text-subtle">{host}</span>}
         </li>
         {acceptsCode && (
           <li className="flex flex-col gap-2">
             <span>
-              <b className="font-medium">2.</b> It shows a code. Paste it here.
+              <b className="font-medium">2.</b> {t("provider.flow.step2")}
             </span>
             <CodeField busy={busy} onSubmit={onCode} />
           </li>
         )}
       </ol>
       {message && <Problem>{message}</Problem>}
-      {!acceptsCode && <Waiting>Waiting for you to finish in the other tab…</Waiting>}
+      {!acceptsCode && <Waiting>{t("provider.flow.waiting")}</Waiting>}
     </div>
   );
 }
@@ -163,11 +172,11 @@ function CodeField({ busy, onSubmit }: { busy: boolean; onSubmit: (code: string)
   return (
     <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
       <input
-        aria-label="Sign-in code"
+        aria-label={t("provider.flow.codeLabel")}
         value={code}
         onChange={(event) => setCode(event.target.value)}
         disabled={busy}
-        placeholder="Paste the code"
+        placeholder={t("provider.flow.codePlaceholder")}
         autoComplete="off"
         autoCapitalize="off"
         autoCorrect="off"
@@ -175,7 +184,7 @@ function CodeField({ busy, onSubmit }: { busy: boolean; onSubmit: (code: string)
         className={clsx(INPUT, "min-w-[12rem] flex-1 font-mono")}
       />
       <Pill type="submit" className={BUTTON} loading={busy} disabled={!code.trim()}>
-        Continue
+        {t("provider.flow.continue")}
       </Pill>
     </form>
   );
@@ -186,7 +195,7 @@ export function DeviceStep({ url, userCode }: { url: string; userCode: string })
   return (
     <div className="flex flex-col gap-4">
       <p className="text-[13.5px]">
-        <b className="font-medium">1.</b> Open the page{host ? ` ${host}` : ""} and enter this code.
+        <b className="font-medium">1.</b> {t("provider.flow.openAndCode", { host: host ? ` ${host}` : "" })}
       </p>
       <div className="flex flex-wrap items-center gap-2.5">
         <span
@@ -195,12 +204,12 @@ export function DeviceStep({ url, userCode }: { url: string; userCode: string })
         >
           {userCode}
         </span>
-        <CopyButton text={userCode} label="Copy code" />
+        <CopyButton text={userCode} label={t("provider.flow.copyCode")} />
       </div>
       <div>
-        <OpenLink url={url}>Open the page</OpenLink>
+        <OpenLink url={url}>{t("provider.flow.openThePage")}</OpenLink>
       </div>
-      <Waiting>Waiting for you to finish in the other tab…</Waiting>
+      <Waiting>{t("provider.flow.waiting")}</Waiting>
     </div>
   );
 }
@@ -214,12 +223,12 @@ export function TerminalStep({ output }: { output: string }) {
           if (box) box.scrollTop = box.scrollHeight;
         }}
         tabIndex={0}
-        aria-label="Sign-in output"
+        aria-label={t("provider.flow.outputLabel")}
         className="max-h-56 overflow-auto rounded-xl bg-fill-1 p-3 font-mono text-[12px] leading-relaxed break-words whitespace-pre-wrap"
       >
-        {output.trim() || "Starting…"}
+        {output.trim() || t("provider.flow.starting2")}
       </pre>
-      <Waiting>Follow the steps above. This closes by itself when you’re in.</Waiting>
+      <Waiting>{t("provider.flow.followSteps")}</Waiting>
     </div>
   );
 }
@@ -261,7 +270,7 @@ export function CredentialsStep({
       {message && <Problem>{message}</Problem>}
       <div>
         <Pill type="submit" className={BUTTON} loading={busy} disabled={!filled}>
-          Sign in
+          {t("provider.flow.signInButton")}
         </Pill>
       </div>
     </form>
@@ -281,7 +290,7 @@ export function InstallStep({ label, percent }: { label: string; percent: number
       </p>
       <div
         role="progressbar"
-        aria-label="Installing"
+        aria-label={t("provider.flow.installingLabel")}
         aria-valuemin={0}
         aria-valuemax={100}
         {...(percent !== null ? { "aria-valuenow": percent } : {})}

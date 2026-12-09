@@ -2,6 +2,7 @@
 // gateway's `Provider` (server/fork-providers.mts, FORK.md "Providers API"), built from T3's `server.getConfig`. This
 // file only reads it: one status per provider, the button that fixes it, which providers can run a bot, and the view
 // of an install or sign-in in progress. The calls and the live updates are `providers.ts`.
+import { t } from "../i18n.ts";
 
 export type ProviderAccount = { email: string | null; label: string | null; type: string | null };
 
@@ -84,17 +85,11 @@ export type ProviderRow = {
   action: ProviderAction | null;
 };
 
-const STATUS_LABEL: Record<ProviderStatus, string> = {
-  connected: "Connected",
-  ready: "Ready",
-  "needs-sign-in": "Needs sign-in",
-  "not-installed": "Not installed",
-  off: "Off",
-};
+const statusLabel = (status: ProviderStatus): string => t(`provider.status.${status}`);
 
 /** One line for a task that failed, without ever repeating a link. */
 const failure = (task: ProviderTask) =>
-  `${task.kind === "install" ? "Couldn't install" : "Couldn't sign in"}${task.message ? ` · ${task.message}` : ""}`;
+  `${task.kind === "install" ? t("provider.failInstall") : t("provider.failSignIn")}${task.message ? ` · ${task.message}` : ""}`;
 
 export function rowOf(provider: ProviderInfo): ProviderRow {
   const status = statusOf(provider);
@@ -103,39 +98,36 @@ export function rowOf(provider: ProviderInfo): ProviderRow {
     const installing = task.kind === "install";
     return {
       status,
-      label: installing ? "Installing…" : "Signing in…",
+      label: installing ? t("provider.installing") : t("provider.signingIn"),
       tone: "busy",
       detail: null,
-      action: { kind: task.kind, label: installing ? "View" : "Continue" },
+      action: { kind: task.kind, label: installing ? t("provider.view") : t("provider.continue") },
     };
   }
   const failed = task?.phase === "failed" ? failure(task) : null;
   const email = provider.account?.email ?? null;
   const base: Omit<ProviderRow, "action"> = {
     status,
-    label: status === "connected" && email ? `Connected · ${email}` : STATUS_LABEL[status],
+    label: status === "connected" && email ? t("provider.connectedEmail", { email }) : statusLabel(status),
     tone: status === "connected" || status === "ready" ? "good" : status === "needs-sign-in" ? "warn" : "quiet",
     detail: failed ?? (status === "connected" ? (provider.account?.label ?? null) : null),
   };
   if (status === "needs-sign-in")
-    return { ...base, action: { kind: "sign-in", label: failed ? "Try again" : "Sign in" } };
+    return { ...base, action: { kind: "sign-in", label: failed ? t("provider.tryAgain") : t("provider.signIn") } };
   if (status === "not-installed" && provider.canInstall)
-    return { ...base, action: { kind: "install", label: failed ? "Try again" : "Install" } };
+    return { ...base, action: { kind: "install", label: failed ? t("provider.tryAgain") : t("provider.install") } };
   return { ...base, tone: failed ? "bad" : base.tone, action: null };
 }
 
 // ---------- what a provider is, in a few words ----------
 
 /** The onboarding's short line under a provider that isn't connected, by T3's instance id: which plan or app it uses. */
-export const PROVIDER_HINT: Record<string, string> = {
-  claudeAgent: "Claude Pro or Max",
-  codex: "Uses Codex · ChatGPT Plus or Pro",
-  antigravity: "Uses Antigravity",
-};
+const providerHint = (id: string): string | undefined =>
+  id === "claudeAgent" || id === "codex" || id === "antigravity" ? t(`provider.hint.${id}`) : undefined;
 
 /** The hint goes before the row's own detail ("Uses Antigravity · Installing, 64%"); a connected provider and a failure keep their own words. */
 export function withHint(provider: ProviderInfo, row: ProviderRow, detail: string): string {
-  const hint = row.status === "connected" || provider.task?.phase === "failed" ? undefined : PROVIDER_HINT[provider.id];
+  const hint = row.status === "connected" || provider.task?.phase === "failed" ? undefined : providerHint(provider.id);
   return [hint, detail].filter(Boolean).join(" · ");
 }
 
@@ -175,7 +167,7 @@ export const lockedProviders = (list: ProviderInfo[] | null | undefined) =>
 
 /** The words on a dimmed provider's button. */
 export const lockedLabel = (provider: ProviderInfo) =>
-  statusOf(provider) === "not-installed" ? "Install to use" : "Sign in to use";
+  statusOf(provider) === "not-installed" ? t("provider.installToUse") : t("provider.signInToUse");
 
 // ---------- live updates ----------
 
@@ -235,11 +227,8 @@ export type FlowView =
   | { step: "failed"; message: string }
   | { step: "cancelled" };
 
-const INSTALL_STEP: Record<string, string> = {
-  downloading: "Downloading…",
-  extracting: "Unpacking…",
-  verifying: "Checking…",
-};
+const installStep = (step: string | null | undefined): string | undefined =>
+  step === "downloading" || step === "extracting" || step === "verifying" ? t(`provider.step.${step}`) : undefined;
 
 /** The percent of an install that has downloaded, or null when the size isn't known. */
 export function percentOf(progress: ProviderTask["progress"]): number | null {
@@ -264,12 +253,12 @@ export function viewOf(provider: ProviderInfo | undefined, kind: FlowKind, asked
   }
   if (task.phase === "succeeded")
     return kind === "sign-in" ? { step: "connected", who: whoOf(provider?.account) } : { step: "installed" };
-  if (task.phase === "failed") return { step: "failed", message: task.message ?? "Something went wrong." };
+  if (task.phase === "failed") return { step: "failed", message: task.message ?? t("provider.wrong") };
   if (task.phase === "cancelled") return { step: "cancelled" };
   if (kind === "install") {
     return {
       step: "installing",
-      label: (task.step && INSTALL_STEP[task.step]) || "Installing…",
+      label: installStep(task.step) || t("provider.installing"),
       percent: percentOf(task.progress),
     };
   }
@@ -287,7 +276,7 @@ export function viewOf(provider: ProviderInfo | undefined, kind: FlowKind, asked
   if (interaction?.kind === "terminal") return { step: "terminal", output: interaction.output };
   if (interaction?.kind === "credentials")
     return { step: "credentials", fields: interaction.fields, message: task.message };
-  return task.phase === "starting" ? { step: "starting" } : { step: "working", label: "Finishing the sign-in…" };
+  return task.phase === "starting" ? { step: "starting" } : { step: "working", label: t("provider.finishing") };
 }
 
 /** A link that is safe to hand to the browser: http or https only. */

@@ -81,6 +81,8 @@ import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./ro
 import { createPushNotifier, createPushStore, type PushPayload, type PushThread } from "./push.mts";
 import { presenceAllowed } from "./fork-push-quiet.mts"; // fork
 import { createStuckReporter, stuckQuietMs } from "./fork-never-silent.mts"; // fork: a push when a bot gets stuck (#57)
+import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
+import { isLanguage, isLocale } from "../shared/i18n/index.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./fork-notices.mts"; // fork: Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -1027,6 +1029,8 @@ async function writeJson(p: string, data: unknown) {
 // ---------- bots & settings ----------
 const DEFAULT_SETTINGS = {
   userName: "",
+  language: "auto", // "auto" follows what the browser says (detectedLanguage); the owner can pick English or Portuguese
+  detectedLanguage: "",
   theme: "dark",
   palette: DEFAULT_PALETTE, // fork: was AMOLED, pure black
   paletteVersion: PALETTE_VERSION, // fork: every save carries the marker, so a later AMOLED choice sticks (palette.mts)
@@ -1102,6 +1106,7 @@ let startupSettings: Awaited<ReturnType<typeof getSettings>> | undefined;
 try { startupSettings = await getSettings(); }
 catch (error) { console.error("settings: couldn't read settings at startup; skipping chat-permission sync", error); }
 if (startupSettings) await syncChatPermissions(startupSettings.chatPermissions);
+setOwnerLanguage(startupSettings ?? DEFAULT_SETTINGS); // what the gateway writes (push, approval cards) is in the owner's language
 /** The Projects board is a beta feature; off hides its routes, its Bot tools and its AGENTS.md section. */
 const projectsOn = async () => (await settingsOrDefaults()).beta.projects;
 /**
@@ -3083,7 +3088,10 @@ const server = http.createServer(async (req, res) => {
         if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);
         if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean") return send(res, 400, { error: "chatPermissions must be true or false" });
         if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean") return send(res, 400, { error: "starReminderDismissed must be true or false" });
+        if ("language" in patch && !isLanguage(patch.language)) return send(res, 400, { error: "language must be auto, en or pt-BR" });
+        if ("detectedLanguage" in patch && patch.detectedLanguage !== "" && !isLocale(patch.detectedLanguage)) return send(res, 400, { error: "detectedLanguage must be en or pt-BR" });
         await writeJson(settingsPath, next);
+        setOwnerLanguage(next); // push and approval text follow the owner's language from the next notice on
         if (next.chatPermissions !== current.chatPermissions) await syncChatPermissions(next.chatPermissions);
         // fork: every bot's threads follow the saved level or the default, explicit levels too. Applied on every save, changed
         // or not: a save is also the user's way to retry a reconcile that failed.
@@ -3109,13 +3117,13 @@ const server = http.createServer(async (req, res) => {
       // Only the device that asks: the pane sends its own endpoint, and nothing is broadcast.
       requireJson(req);
       const endpoint = (await readBody(req))?.endpoint;
-      if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: "This device has no push subscription." });
+      if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: tr("push.noDevice") });
       // fork: a device the gateway doesn't hold (expired, never registered) is a diagnosis, not a 200 with nothing sent.
       const registered = await pushStore.has(endpoint);
       if (!registered) return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
       const result = await pushStore.send({
         title: PRODUCT_NAME,
-        body: "Notifications work. This is a test.", // fork
+        body: tr("push.test"), // fork
         tag: "test:notification",
         url: "/?page=settings&section=notifications", // fork: a click lands where the step lives
         icon: "/icon-192.png",

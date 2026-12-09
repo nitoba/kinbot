@@ -15,9 +15,9 @@ import {
   stuckChanges,
   stuckQuietMs,
   failureOver,
-  BACK_TO_WORK,
-  FAILED_BODY,
-  SILENT_BODY,
+  backToWork,
+  failedBody,
+  silentBody,
 } from "./fork-never-silent.mts";
 import type { WatchdogSignal } from "./watchdog.mts";
 
@@ -97,7 +97,7 @@ test("a bot's chat that fails pushes it, kept like a failure, with a way back to
   assert.equal(rest.length, 0);
   assert.deepEqual(
     [push.title, push.body, push.kind, push.tag, push.url, push.thread, push.bot],
-    ["Alpha", FAILED_BODY, "failed", "failed:alpha:chat-1", "/?bot=alpha&thread=chat-1", "chat-1", "alpha"],
+    ["Alpha", failedBody(), "failed", "failed:alpha:chat-1", "/?bot=alpha&thread=chat-1", "chat-1", "alpha"],
   );
   // The main conversation too: its presence key is the bot's own view.
   const [main] = await run("main", "failed");
@@ -134,7 +134,7 @@ test("a completion with nothing to read is a failure notice, not 'Finished'; wit
   const [silent] = await run("chat-1", "completed", extra);
   assert.deepEqual(
     [silent.body, silent.kind, silent.tag, silent.url],
-    [SILENT_BODY, "failed", "failed:alpha:chat-1", "/?bot=alpha&thread=chat-1"],
+    [silentBody(), "failed", "failed:alpha:chat-1", "/?bot=alpha&thread=chat-1"],
   );
   newest = { role: "assistant", text: "Done: 3 unread.", at: "2026-11-10T09:59:30.000Z", turn: PERSON };
   const [spoke] = await run("chat-1", "completed", extra);
@@ -174,7 +174,7 @@ test("OAuth renewal: a turn that waited on the sign-in and then ended empty is t
       ["failed", "failed:alpha:chat-1"],
     ],
   );
-  assert.equal(sent[2].body, SILENT_BODY);
+  assert.equal(sent[2].body, silentBody());
   notifier.stop();
 });
 
@@ -247,7 +247,7 @@ test("a stuck run pushes once, as a failure that is never dropped as seen, and c
   assert.deepEqual([sent[1].kind, sent[1].tag], ["resolved", "stuck:alpha:chat-1"]);
   assert.equal(
     sent[1].body,
-    BACK_TO_WORK,
+    backToWork(),
     "an older worker that shows it says the run is back, not that something was answered",
   );
   notifier.stop();
@@ -377,7 +377,7 @@ test("a turn that answered another bot, a room, a routine or an automation is pl
   assert.deepEqual([other.body, other.kind], ["Finished", "finished"]);
   turn = { fromPerson: true, worked: false };
   const [person] = await run("chat-1", "completed", RUN_STARTED);
-  assert.deepEqual([person.body, person.kind], [SILENT_BODY, "failed"], "the person's own message is");
+  assert.deepEqual([person.body, person.kind], [silentBody(), "failed"], "the person's own message is");
   notifier.stop();
 });
 

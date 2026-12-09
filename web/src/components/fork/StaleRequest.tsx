@@ -1,6 +1,7 @@
 // fork: the line on an approval card that has gone stale or can't be answered (issue #63), with Dismiss. Dismiss hides the request from
 // Needs you on every device (the gateway keeps it, like a dismissed failure); the card stays in the chat, and new activity in the
 // thread brings it back to the list.
+import { t } from "../../lib/i18n";
 import { Clock } from "lucide-react";
 import { dismissFailure } from "../../lib/fork/needsDismissedSync";
 import { staleWords, type StaleKind } from "../../lib/fork/staleRequests";
@@ -30,12 +31,10 @@ export function StaleRequest({
       {at && (
         <button
           type="button"
-          onClick={() =>
-            void dismissFailure(threadId, at).then((ok) => ok || toast("Couldn't dismiss that. Try again."))
-          }
+          onClick={() => void dismissFailure(threadId, at).then((ok) => ok || toast(t("needs.dismissFailed")))}
           className="kin-state-btn inline-flex min-h-8 items-center rounded-lg border border-line-strong bg-card px-3 font-medium text-fg hover:bg-hover max-sm:min-h-11"
         >
-          Dismiss
+          {t("needs.dismiss")}
         </button>
       )}
     </div>

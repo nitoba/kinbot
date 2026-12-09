@@ -2,12 +2,13 @@
 // (never cut off), every variable it sets with its value (a credential only as a mask), the ones that change how a program starts
 // highlighted, and any key found inside the command or address named as not copied. Used by Settings' Import (always open) and the
 // onboarding step (behind "What it runs"), so the person decides with the same facts in front of them.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { AlertTriangle } from "lucide-react";
 import { RISKY_VARIABLE } from "../../../../shared/fork-mcp-import.mts";
 import type { FoundServer } from "../../lib/fork/connectorsAdd";
 
-export const RUNS_LINE = "These run on your computer when a bot uses them.";
+export const runsLine = () => t("connect.runsLine");
 const MASK = "••••••••";
 
 export function ServerDetails({ server, className }: { server: FoundServer; className?: string }) {
@@ -15,7 +16,9 @@ export function ServerDetails({ server, className }: { server: FoundServer; clas
   return (
     <div data-details={server.key} className={clsx("flex flex-col gap-1.5 text-[12px]", className)}>
       <div>
-        <span className="text-text-subtle">{server.transport === "stdio" ? "Runs " : "Connects to "}</span>
+        <span className="text-text-subtle">
+          {server.transport === "stdio" ? t("connect.runs1") : t("connect.connectsTo")}{" "}
+        </span>
         <code data-command className="font-mono break-all whitespace-pre-wrap">
           {server.summary}
         </code>
@@ -34,9 +37,9 @@ export function ServerDetails({ server, className }: { server: FoundServer; clas
                 <dt className="shrink-0 font-semibold">{variable.name}</dt>
                 <dd className="m-0">
                   {variable.secret ? (
-                    <span className="text-text-subtle">{MASK} (a key, not shown)</span>
+                    <span className="text-text-subtle">{t("connect.secretHidden", { mask: MASK })}</span>
                   ) : variable.missing ? (
-                    <span className="text-text-subtle">(empty)</span>
+                    <span className="text-text-subtle">{t("connect.empty")}</span>
                   ) : (
                     variable.value
                   )}
@@ -54,8 +57,7 @@ export function ServerDetails({ server, className }: { server: FoundServer; clas
       ))}
       {server.argSecrets.length > 0 && (
         <p data-arg-secrets className="m-0 text-warn-text">
-          Not copied: {server.argSecrets.join(", ")}. A key in the command can't be kept safely, so the server is added
-          without it.
+          {t("connect.argSecrets", { names: server.argSecrets.join(", ") })}
         </p>
       )}
     </div>

@@ -2,6 +2,7 @@
 // state ("Connected · email", "Needs sign-in", "Not installed", "Off") and the button that fixes it. A button opens the
 // provider flow in a dialog; when it ends the row turns into "Connected" by itself, because the gateway's events change
 // the list (lib/fork/providers.ts). Rows are memoized and read the store once: opening Models draws them in one pass.
+import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { memo, useEffect, useState } from "react";
 import { loadProviderStates, useProviders, useWatchProviders } from "../../lib/fork/providers";
@@ -44,7 +45,7 @@ const ProviderRow = memo(function ProviderRow({
   /** How many models T3 lists for it now, or null when it lists none (it isn't running). */
   models: number | null;
   onOpen: (kind: FlowKind) => void;
-  /** The onboarding's list: a progress bar on an install, "Not installed on this computer", and the slow words. */
+  /** The onboarding's list: a progress bar on an install, t("provider.notOnComputer"), and the slow words. */
   guide?: boolean;
   slow?: boolean;
 }) {
@@ -52,11 +53,11 @@ const ProviderRow = memo(function ProviderRow({
   const installing = guide && provider.task?.kind === "install" && isActive(provider.task);
   const percent = installing ? percentOf(provider.task?.progress ?? null) : null;
   const sub =
-    (installing && percent !== null ? `Installing, ${percent}%` : null) ??
+    (installing && percent !== null ? t("provider.installingPct", { percent }) : null) ??
     row.detail ??
-    (models ? modelsText(models) : provider.version ? `Version ${provider.version}` : "") ??
+    (models ? modelsText(models) : provider.version ? t("provider.version", { version: provider.version }) : "") ??
     "";
-  const detail = sub || (guide && row.status === "not-installed" ? "Not installed on this computer" : "");
+  const detail = sub || (guide && row.status === "not-installed" ? t("provider.notOnComputer") : "");
   const text = guide ? withHint(provider, row, detail) : detail;
   return (
     <div
@@ -95,11 +96,7 @@ const ProviderRow = memo(function ProviderRow({
             <span style={{ transform: `scaleX(${percent / 100})` }} />
           </div>
         )}
-        {installing && slow && (
-          <div className="mt-1 text-[12px] text-text-subtle">
-            Still working… this can take a few minutes on a slow connection.
-          </div>
-        )}
+        {installing && slow && <div className="mt-1 text-[12px] text-text-subtle">{t("provider.slow")}</div>}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <span
@@ -138,17 +135,17 @@ export function ProvidersList({ guide = false }: { guide?: boolean } = {}) {
   if (!list) {
     return error ? (
       <p role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3.5 text-[13.5px] text-danger-text">
-        Couldn’t read the providers · {error}
+        {t("provider.readError", { error })}
         <button
           type="button"
           className="font-medium underline underline-offset-2"
           onClick={() => void loadProviderStates()}
         >
-          Try again
+          {t("provider.tryAgain")}
         </button>
       </p>
     ) : (
-      <div className="shimmer-container" role="status" aria-busy="true" aria-label="Loading providers">
+      <div className="shimmer-container" role="status" aria-busy="true" aria-label={t("provider.loading")}>
         {[0, 1, 2].map((row) => (
           <div
             key={row}
@@ -165,8 +162,7 @@ export function ProvidersList({ guide = false }: { guide?: boolean } = {}) {
       </div>
     );
   }
-  if (list.length === 0)
-    return <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">T3 has not reported any providers yet.</p>;
+  if (list.length === 0) return <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">{t("provider.none")}</p>;
   return (
     <>
       {list.map((provider) => (

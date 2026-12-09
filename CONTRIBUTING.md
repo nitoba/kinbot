@@ -11,6 +11,12 @@ To see the app with disposable data, run `node scripts/fixture.mts --scenario <n
 
 Keep changes small and include a test. Bots are threads, not roles: new features should build on T3 Code's primitives rather than duplicate them.
 
+## Translations
+
+Kinbot speaks English and Brazilian Portuguese (issue #68). The words of a screen live in `shared/i18n/en/<area>.mts` (English, the source and the fallback) and `shared/i18n/pt-BR/<area>.mts` (typed by the English file, so a key without its Portuguese doesn't type-check). In a page, write `t("needs.title")`; in the gateway, `tr("push.finished")`. Messages are ICU-style: `{name}`, `{count, plural, one {# step} other {# steps}}`. Money, dates and numbers go through `fmt` (`web/src/lib/i18n.ts`).
+
+To translate a screen: run `node web/tests/i18n-scan.mts <file>` to list the English strings left in it, move them to the catalogs, then add the file to `web/tests/i18n-migrated.mts`. From then on, a string written in that file without a key fails `web/tests/i18n.test.mts`. A part not translated yet sits between `i18n-todo:start` and `i18n-todo:end` comments; text that isn't for the reader (a developer error) takes an `i18n-ok` comment. The terms are in `docs/design/GLOSSARY-pt-BR.md`.
+
 ## What to work on
 
 [ROADMAP.md](ROADMAP.md) shows what's planned, what's open for help and what's not planned. Issues labelled `help wanted` or `good first issue` are open for anyone. For a bigger change, open a **Proposal** issue first and you'll get a yes or no before you build it. Questions and ideas go in [Discussions](https://github.com/swk-tools/threebot/discussions).

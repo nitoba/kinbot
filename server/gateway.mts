@@ -13,7 +13,7 @@ import { createServer as createNetServer, type AddressInfo, type Server as NetSe
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { inspect } from "node:util"; // fork (#67)
-import { promises as fs, existsSync, readFileSync, unlinkSync, watch } from "node:fs";
+import { promises as fs, existsSync, readFileSync, realpathSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -206,6 +206,13 @@ import { createSpendRoutes } from "./fork-spend-routes.mts"; // fork
 import { spendPush } from "./fork-spend-notice.mts"; // fork
 import { isTaggedBotChat } from "../shared/bot-chat.mts"; // fork
 import { parseCapKey } from "../shared/spend-cap.mts"; // fork
+import { createKeyRotation, type TokenTarget } from "./rotate-keys.mts";
+import { blockOf, createRotationRoutes, refusal, type RotationFacts } from "./rotate-keys-routes.mts";
+import { unsandboxedSessions } from "./unsandboxed-sessions.mts";
+import { maskKeyFileContent, stableMaskKey } from "./mask-key.mts";
+import { createRevealOnce } from "./reveal-once.mts";
+import { createRetiredTokens } from "./retired-tokens.mts";
+import { parseEnv } from "./fork-env.mts";
 import { createIsolation, createIsolationRoutes, isolatedInstances, isolationEnabled, PASSWORD_KEEPS_ISOLATION, requestAuthed } from "./fork-isolation-control.mts"; // fork
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
@@ -339,6 +346,67 @@ const keysDir = await prepareAppKeys({ home: homedir(), kinbotHome: dataRoot, ap
   .catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** fork: every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// "Replace the keys a bot could have copied" (docs/design/ISOLATION.md). Its journal is in the keys' folder, and a run
+// a crash cut off is finished or undone here, before anything opens the vault or reads the bots' key.
+const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
+const envFilePath = path.join(dataRoot, ".env");
+const maskKeyPath = path.join(keysDir, "mask-key");
+/** Whether the `.env` holds `key` with the value the process runs with: only then can Kinbot replace it. */
+const envHolds = (key: string) => {
+  try { const value = parseEnv(readFileSync(envFilePath, "utf8"))[key]; return value !== undefined && value.trim() === (process.env[key] ?? "").trim(); } catch { return false; }
+};
+/** The keys Kinbot can replace, asked when a run starts. One set outside the `.env` (a service unit) isn't here, and the page says so. */
+function replaceableKeys(): TokenTarget[] {
+  const keys: TokenTarget[] = [];
+  if (!process.env.BOT_MCP_TOKEN?.trim()) keys.push({ id: "bot-token", label: "Bot keys", where: { file: botMcpTokenPath } });
+  else if (envHolds("BOT_MCP_TOKEN")) keys.push({ id: "bot-token", label: "Bot keys", where: { env: "BOT_MCP_TOKEN", file: envFilePath } });
+  if (process.env.KINBOT_WEBHOOK_TOKEN?.trim() && envHolds("KINBOT_WEBHOOK_TOKEN")) keys.push({ id: "webhook-token", label: "Webhook key", where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFilePath } });
+  return keys;
+}
+const keyRotation = createKeyRotation({
+  dir: path.join(keysDir, "rotation"),
+  keyFile: cfg.vaultKeyFile,
+  sealed: [
+    { id: "vault", label: "The vault", file: cfg.vaultFile },
+    { id: "transcription", label: "The transcription key", file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json") },
+    { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
+    { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
+  ],
+  files: [botMcpTokenPath, envFilePath, maskKeyPath],
+  maskKey: { file: maskKeyPath, content: maskKeyFileContent },
+  tokens: replaceableKeys,
+  // Every writer of what is sealed waits, and each drops what it cached when the files have changed: a router that writes its
+  // counts back from a cached copy after the swap would put an envelope of the old key on disk. (Made below, before the first run.)
+  hold: (work) => vault.exclusive(() => cloudTranscription.exclusive(() => routerStore.exclusive(() => voiceService.exclusive(work)))),
+  isolated: () => isolationEnabled(dataRoot),
+  checkKeys,
+});
+let startupRecovered: ReturnType<typeof keyRotation.takeRecovery> = null;
+{
+  const finished = await keyRotation.recover().catch((error) => { console.warn("[keys] Couldn't finish replacing the keys a crash cut off:", error instanceof Error ? error.message : error); return null; });
+  startupRecovered = finished?.result === "done" ? keyRotation.takeRecovery() : null;
+  if (finished) console.warn(`[keys] A replacement of the keys was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}${finished.error ? ` (${finished.error})` : ""}.`);
+}
+{
+  // A swap finished at start: the process was started with the .env as it was before, so the keys it holds in its environment are the old ones.
+  const fresh = startupRecovered?.fresh ?? {};
+  const old = startupRecovered?.old ?? {};
+  for (const [id, name] of [["bot-token", "BOT_MCP_TOKEN"], ["webhook-token", "KINBOT_WEBHOOK_TOKEN"]] as const)
+    if (fresh[id] && old[id] && process.env[name]?.trim() === old[id]) process.env[name] = fresh[id];
+}
+// A new webhook key nobody was looking at when it was made: kept until the page has shown it once.
+const revealOnce = createRevealOnce({ file: path.join(keysDir, "reveal-once.json"), beforeWrite: checkKeys });
+// what Kinbot replaced, so a bot that still holds an old key is told so (a hash of each, never the key).
+const retiredKeys = createRetiredTokens({ file: path.join(keysDir, "retired-keys.json"), beforeWrite: checkKeys });
+const retiredSeen = new Set<string>();
+/** The sentence for a replaced key, else null; the first request of each bot with one is in the audit. */
+function explainRetired(raw: string) {
+  const found = retiredKeys.lookup(raw);
+  if (!found) return null;
+  const key = found.slug ?? "";
+  if (!retiredSeen.has(key)) { retiredSeen.add(key); try { db.recordAudit({ botSlug: found.slug ?? undefined, action: "mcp.token.retired", status: "denied" }); } catch {} }
+  return retiredKeys.explain(raw);
+}
 // fork (#144): the automatic update's state is in the keys' folder, out of every bot's reach; an older version's copy in
 // `.botapp` is copied in once (fork-auto-update-file.mts). Seeded right away: a first start that stops before the rest of
 // startup must not leave a new install off.
@@ -448,7 +516,6 @@ async function rotateSecrets() {
   deviceSecret = await newSecretFile(deviceSecretPath); // fork
 }
 // Bearer for the Bots' tool server: BOT_MCP_TOKEN, or a random one kept next to the vault key.
-const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
 let botMcpToken = (process.env.BOT_MCP_TOKEN ?? readIfExists(botMcpTokenPath) ?? "").trim();
 if (!botMcpToken) {
   botMcpToken = randomBytes(32).toString("hex");
@@ -492,7 +559,8 @@ const cloudTranscription = createCloudTranscription({ file: path.join(path.dirna
 const events = createEventStream();
 // fork (#67): a secret a bot prints never reaches the chat, the audit or the log as text. The ids of the marks come from a key derived
 // from the vault key, so a mark kept in the audit still means the same Vault value after a restart.
-const maskKey = await loadOrCreateKey(cfg.vaultKeyFile, { create: false }).then((vaultKey) => createHmac("sha256", vaultKey).update("kinbot-mask-id:v1").digest(), () => undefined);
+// kept in the keys' folder, so replacing the vault key doesn't change every mark (it is what the vault key gave until now).
+const maskKey = await stableMaskKey({ file: maskKeyPath, vaultKeyFile: cfg.vaultKeyFile, beforeWrite: checkKeys }).catch((error) => { console.warn("[mask] Couldn't keep the marks' key:", error instanceof Error ? error.message : error); return undefined; });
 const masker = createMasker({ key: maskKey });
 let maskRunning = false;
 for (const level of ["log", "info", "warn", "error", "debug"] as const) {
@@ -1170,10 +1238,11 @@ async function untrustInCodex(dir: string) {
 
 // Harnesses cache workspace MCP headers. Keep them valid across rewrites and restarts until an explicit rotation.
 const workspaceTokenKey = (slug: string) => `mcp:workspace_token:${slug}`;
-function workspaceToken(slug: string) {
+function workspaceTokenFrom(secret: string, slug: string) {
   const generation = db.getMeta(workspaceTokenKey(slug));
-  return tokenForBot(botMcpToken, generation === null ? slug : `${slug}:${generation}`);
+  return tokenForBot(secret, generation === null ? slug : `${slug}:${generation}`);
 }
+const workspaceToken = (slug: string) => workspaceTokenFrom(botMcpToken, slug);
 
 // Antigravity reads MCP servers only from its profile's mcp_config.json, so every T3 Antigravity
 // profile gets one token-free stdio bridge that serves the `.mcp.json` of the Bot it runs in.
@@ -1275,6 +1344,8 @@ async function keepOwnerMemoryOut(dir: string, settingsChanged: boolean) {
  * entry must pass `botWorktreeAllowed` (round 2: a bot had `$HOME` listed, which made every owner session a bot's).
  */
 let botWorktreesRun = Promise.resolve();
+/** worktree → the bot's folder, as T3 last said; the key replacement looks for sessions there too. */
+let botWorktrees = new Map<string, string>();
 function refreshBotWorktrees() {
   botWorktreesRun = botWorktreesRun.then(async () => {
     const plan = isolationPlan(isolationPaths);
@@ -1284,6 +1355,7 @@ function refreshBotWorktrees() {
     const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out")) as { projectId?: string | null; worktreePath?: string | null }[];
     const known = new Map<string, string>();
     for (const thread of threads) if (thread.worktreePath && thread.projectId && projects.has(thread.projectId)) known.set(thread.worktreePath, projects.get(thread.projectId)!);
+    botWorktrees = known;
     await writeBotWorktrees(plan, new Map([...known].filter(([dir]) => existsSync(dir))));
   }).catch((error) => console.warn("[isolation] couldn't list the bots' worktrees:", error instanceof Error ? error.message : error));
   return botWorktreesRun;
@@ -1292,6 +1364,8 @@ setTimeout(() => void refreshBotWorktrees(), 2_000).unref();
 setInterval(() => void refreshBotWorktrees(), mcpPollMs).unref();
 
 const botMcpFingerprints = new Map<string, string>();
+/** bots whose tool settings T3 Code didn't take the last time they were written, by name of the bot. */
+const mcpSyncFailures = new Set<string>();
 async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, executorApproval?: Bot['executorApproval'], t3Target?: { environmentId?: string | null; projectId?: string | null }) {
   await syncAntigravityBridge();
   const botToken = workspaceToken(slug);
@@ -1316,11 +1390,13 @@ async function writeMcpConfig(dir: string, slug: string, adoption?: AdoptedBot, 
       executor: execDef,
       previousFingerprint: botMcpFingerprints.get(key),
     }).catch(() => {
+      mcpSyncFailures.add(slug); // the key replacement names the bots that didn't get theirs
       // fork: never T3's message (it could repeat the token). Without Executor this is where a stale token would stay.
       if (!execDef) console.warn(`Executor: couldn't take Executor out of T3's settings for ${slug}; it keeps the old entry until the next sync.`);
       return { managedByT3: false as const };
     });
     if (synced.managedByT3) {
+      mcpSyncFailures.delete(slug);
       botMcpFingerprints.set(key, synced.fingerprint);
       if (process.env.KINBOT_T3_ONLY_MCP === "1" || (t3Target.environmentId && t3Target.environmentId !== "local")) {
         return Boolean(servers.executor);
@@ -1951,7 +2027,7 @@ function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
 async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
   if (tokenMatches(raw, botMcpToken)) return { botSlug: null, legacy: true };
   for (const bot of await listBots()) {
-    if (tokenMatches(raw, workspaceToken(bot.slug))) return { botSlug: bot.slug, legacy: false };
+    if (tokenMatches(raw, workspaceToken(bot.slug))) { retiredKeys.forgive(bot.slug); return { botSlug: bot.slug, legacy: false }; }
   }
   return null;
 }
@@ -1960,6 +2036,7 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
 const executorElicitation = (approval: Bot['executorApproval']) => (approval === 'automatic' ? 'automatic' as const : approval === 'ask' ? 'model' as const : undefined);
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
+  retired: explainRetired,
   profile: () => executorConfig.profile,
   allowed: (slug) => connectorBots.executorFor(slug),
   approval: async (slug) => executorElicitation((await getBot(slug).catch(() => null))?.executorApproval),
@@ -2295,6 +2372,113 @@ try { isolation.refresh(); } catch (error) { console.warn("[isolation] Couldn't 
 const isolationRoutes = createIsolationRoutes({
   isolation, send, readBody, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy), passwordSet: passwordRequired,
   freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
+});
+// one run of "Replace the keys a bot could have copied": the files change under the journal (`rotate-keys.mts`), then
+// this process takes the new keys, and every bot's tool settings are written again with its new one.
+async function replaceKeys() {
+  const bots = await listBots();
+  const before = [{ token: botMcpToken, slug: null as string | null }, ...bots.map((bot) => ({ token: workspaceToken(bot.slug), slug: bot.slug as string | null }))];
+  const { outcome, fresh } = await keyRotation.run();
+  if (outcome.result !== "done") return { outcome };
+  // The disk has the new keys: this process switches to them, and the old ones are remembered (their hash) to tell a bot that holds one.
+  if (fresh["bot-token"]) {
+    botMcpToken = fresh["bot-token"];
+    if (process.env.BOT_MCP_TOKEN) process.env.BOT_MCP_TOKEN = fresh["bot-token"];
+    await retiredKeys.remember(before).catch((error) => console.warn("[keys] Couldn't remember the old bot keys:", error instanceof Error ? error.message : error));
+    retiredSeen.clear();
+  }
+  if (fresh["webhook-token"]) { process.env.KINBOT_WEBHOOK_TOKEN = fresh["webhook-token"]; cachedWebhookRoutes = null; }
+  for (const bot of bots) executorProxy.revoke(bot.slug); // its Executor connections open under the old key are cut
+  const note = (id: string, state: "done" | "partial" | "failed", detail: string) => { outcome.steps = outcome.steps.map((step) => (step.id === id ? { ...step, state, detail } : step)); };
+  if (fresh["bot-token"]) {
+    try {
+      mcpSyncFailures.clear();
+      await refreshAllAgentsMd();
+      // A bot whose settings T3 Code didn't take keeps the old key there (T3 holds its own copy): it is named, and the step is partial.
+      const missed = bots.filter((bot) => mcpSyncFailures.has(bot.slug)).map((bot) => bot.name);
+      if (missed.length) {
+        note("bots", "partial", `${missed.join(", ")} didn't get the new key: T3 Code didn't take it. Their files carry it, but T3 still holds the old one. Kinbot tries again in a minute; until then those bots are refused with a note to restart.`);
+        setTimeout(() => void refreshAllAgentsMd().catch(() => {}), 60_000).unref();
+      } else note("bots", "done", "Every bot's tool settings carry the new key. A bot that is running gets it when its chat thread restarts.");
+    } catch (error) {
+      note("bots", "failed", `The new key is set, but Kinbot couldn't write it into every bot's tool settings (${error instanceof Error ? error.message : error}). It tries again in a minute; a bot that still has the old key is named below.`);
+      setTimeout(() => void refreshAllAgentsMd().catch((again) => console.warn("[keys] Still couldn't write the new key into the bots' tool settings:", again instanceof Error ? again.message : again)), 60_000).unref();
+    }
+  }
+  await keyRotation.save(outcome);
+  await refreshMaskKnown().catch(() => {});
+  return { outcome, ...(fresh["webhook-token"] ? { reveal: { webhookToken: fresh["webhook-token"] } } : {}) };
+}
+/** The bots with a Claude Code session outside the sandbox, from the process table (Linux), by the programs the wrappers run. */
+async function sessionsOutsideSandbox() {
+  const known: Record<string, string> = {};
+  const bwrap = new Set<string>();
+  const real = (file: string) => { try { return realpathSync(file); } catch { return file; } };
+  try {
+    const state = JSON.parse(readFileSync(path.join(dataRoot, "bin", "isolation-state.json"), "utf8")) as { wrappers?: Record<string, { claude?: string; wrapper?: string }> };
+    for (const entry of Object.values(state.wrappers ?? {})) {
+      if (entry.claude) known.claude = real(entry.claude);
+      // The bubblewrap the wrapper itself runs: a parent called `bwrap` that is another program (Flatpak's) doesn't make a session sandboxed.
+      try { const shown = /^BWRAP=(?:'([^']*)'|"([^"]*)"|(\S+))/m.exec(readFileSync(entry.wrapper ?? "", "utf8")); const file = shown?.[1] ?? shown?.[2] ?? shown?.[3]; if (file) bwrap.add(real(file)); } catch {}
+    }
+  } catch {}
+  const found = findBwrap(); if (found) bwrap.add(real(found));
+  const listed = await listBots();
+  // The bot's folder, and the git worktrees T3 made for it: a session there is the bot's too.
+  const bots = listed.flatMap((bot) => (bot.workspaceRoot ? [bot.workspaceRoot, ...[...botWorktrees].filter(([, folder]) => folder === bot.workspaceRoot).map(([dir]) => dir)].map((root) => ({ slug: bot.slug, name: bot.name, root })) : []));
+  const sessions = await unsandboxedSessions({ known, bwrap: [...bwrap], bots });
+  const rows = new Map<string, { slug: string; name: string; program: string; cwd: string; own: boolean }>();
+  for (const { slug, name, program, cwd, own } of sessions) if (!rows.has(`${slug}:${own}`)) rows.set(`${slug}:${own}`, { slug, name, program, cwd, own });
+  return [...rows.values()];
+}
+/** What stops "Replace the keys" now: other computers that sync this one's vault, or a session outside the sandbox. */
+async function rotationBlock() {
+  return blockOf({ peers: (await nodeSync.status()).peers.length, sessions: await sessionsOutsideSandbox() });
+}
+async function rotationFacts(): Promise<RotationFacts> {
+  const webhook = process.env.KINBOT_WEBHOOK_TOKEN?.trim();
+  const block = await rotationBlock();
+  return {
+    peers: block?.kind === "peers" ? block.peers : 0,
+    sessions: block?.kind === "sessions" ? block.bots : [],
+    vaultItems: await vault.list().then((items) => items.length, () => 0),
+    bots: (await listBots()).length,
+    botKey: process.env.BOT_MCP_TOKEN?.trim() && !envHolds("BOT_MCP_TOKEN") ? "outside" : "set",
+    webhook: !webhook ? "none" : envHolds("KINBOT_WEBHOOK_TOKEN") ? "set" : "outside",
+    t3TokenFile: tokenPath,
+    passwordInEnv: Boolean(cfg.password),
+  };
+}
+/** A swap a restart finished: the old bot keys are remembered (so a bot that holds one is told to restart), and the new webhook key is kept to be shown once. */
+async function rememberRecovered() {
+  const found = startupRecovered;
+  startupRecovered = null;
+  if (!found) return;
+  const at = new Date().toISOString();
+  const oldShared = found.old["bot-token"];
+  if (oldShared) {
+    const bots = await listBots();
+    await retiredKeys.remember([{ token: oldShared, slug: null }, ...bots.map((bot) => ({ token: workspaceTokenFrom(oldShared, bot.slug), slug: bot.slug as string | null }))], at);
+  }
+  await revealOnce.put({ at, ...(found.fresh["webhook-token"] ? { webhookToken: found.fresh["webhook-token"] } : {}) });
+}
+void rememberRecovered().catch((error) => console.warn("[keys] Couldn't record the replacement a restart finished:", error instanceof Error ? error.message : error));
+const rotationRoutes = createRotationRoutes({
+  enabled: () => isolationEnabled(dataRoot),
+  facts: rotationFacts,
+  // Asked again inside the switch's queue, right before it runs: a turn-off queued first, a peer joined or a session started meanwhile is seen.
+  rotate: () => isolation.exclusive(async () => {
+    if (!isolationEnabled(dataRoot)) throw Object.assign(new Error('Turn on "Isolate bots from Kinbot\'s secrets" first.'), { status: 409, code: "needs-isolation" });
+    const block = await rotationBlock();
+    if (block) throw refusal(block);
+    return replaceKeys();
+  }),
+  last: keyRotation.last,
+  pending: keyRotation.pending,
+  staleBots: retiredKeys.stale,
+  takeRecovered: revealOnce.take,
+  passwordSet: passwordRequired,
+  send, requireJson, checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
 // fork (#67): the secrets the mask knows are the Vault's passwords and the tokens this gateway issues or holds; they are read again
 // every few seconds, and after every change of the Vault (`maskAfter`) before that change returns, so a new password is masked at once.
@@ -2633,7 +2817,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await readiness());
     }
     if (publicPortClosed(req)) {
-      if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
+      if (p === "/mcp/bot" && !req.headers["cf-ray"]) return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody, retired: explainRetired });
       if (p === "/mcp/executor" && !req.headers["cf-ray"]) return await executorProxy.handle(req, res); // fork (#101)
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
@@ -2650,7 +2834,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/oauth/callback" && (await oauthRoutes().handle(req, res, url))) return; // fork (#72): the sign-in's return page; its one-use state is the credential
     if (await webhookRoutes().handle(req, res, url)) return;
     // The Bots' own tool server: local callers with its bearer only, never the app's login.
-    if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody });
+    if (p === "/mcp/bot") return await handleMcpHttp(req, res, { tools: botTools, resolveAuth: resolveMcpAuth, readBody, retired: explainRetired });
     if (p === "/mcp/executor") return await executorProxy.handle(req, res); // fork (#101): Executor's tools for the bots, local callers with their own bearer only
 
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
@@ -3003,6 +3187,7 @@ const server = http.createServer(async (req, res) => {
     if (await chatLinksRoutes.handle(req, res, url)) return; // fork (#65)
     if (await routineModelRoutes.handle(req, res, url)) return; // fork (#71): /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return; // fork
+    if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
     if (await isolationRoutes.handle(req, res, url)) return; // fork
     if (await accessViewRoutes.handle(req, res, url)) return; // fork (#67): /api/bots/:slug/access, /api/isolation/criteria
     if (await secretRoutes.handle(req, res, url)) return; // fork (#67): POST /api/secrets/reveal

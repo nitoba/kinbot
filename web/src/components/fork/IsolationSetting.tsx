@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/fork/isolation";
 import { getIsolation, setIsolation } from "../../lib/fork/isolationApi";
 import { IsolationCriteria } from "./IsolationCriteria"; // fork (#67)
+import { IsolationRotation } from "./IsolationRotation";
 import { SwitchSetting } from "./SettingRows";
 
 const TONE = {
@@ -17,6 +18,8 @@ const TONE = {
 export function IsolationSetting() {
   const [status, setStatus] = useState<IsolationStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // turning it on offers the step to replace the keys a bot could have copied; it opens highlighted.
+  const [justOn, setJustOn] = useState(false);
   useEffect(() => {
     let live = true;
     getIsolation().then(
@@ -29,7 +32,9 @@ export function IsolationSetting() {
   }, []);
   const save = async (enabled: boolean) => {
     try {
-      setStatus(await setIsolation(enabled));
+      const next = await setIsolation(enabled);
+      setStatus(next);
+      setJustOn(enabled && next.enabled);
     } catch (error) {
       // The gateway kept the reason; show the state it saved, and let the field say it didn't save.
       await getIsolation().then(setStatus, () => {});
@@ -53,6 +58,7 @@ export function IsolationSetting() {
       >
         {note.text}
       </p>
+      {status?.enabled ? <IsolationRotation fresh={justOn} /> : null}
       <IsolationCriteria key={`${status?.enabled}:${status?.active}:${status?.error}`} />
     </>
   );

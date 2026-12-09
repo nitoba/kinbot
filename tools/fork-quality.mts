@@ -59,6 +59,17 @@ export const FORK_PATHS = [
   "web/tests/fork-*.test.mts",
   "web/tests/fork-harness.mts",
   "server/fork-*.mts",
+  // New files take plain names (no `fork-` prefix): listed here until the cleanup that generalises this.
+  "server/rotate-keys.mts",
+  "server/rotate-keys-routes.mts",
+  "server/retired-tokens.mts",
+  "server/unsandboxed-sessions.mts",
+  "server/mask-key.mts",
+  "server/reveal-once.mts",
+  "server/rotate-keys.test.mts",
+  "server/rotate-keys-routes.test.mts",
+  "server/unsandboxed-sessions.test.mts",
+  "server/mask-key.test.mts",
   "scripts/fork-*.mts",
 ];
 

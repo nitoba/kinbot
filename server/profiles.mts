@@ -1,4 +1,4 @@
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess, type StdioOptions } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
@@ -12,7 +12,7 @@ import { T3Client } from "./t3rpc.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts"; // fork
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./fork-ipc.mts"; // fork
 import { currentRuntime, runtimeArgs } from "./fork-runtime.mts"; // fork
-import { canHoldPort, listenRefusing } from "./fork-port-hold.mts"; // fork
+import { descriptorOf, listenRefusing, PORT_FD, PORT_FD_ENV } from "./fork-port-hold.mts"; // fork
 import { forwardedFromThisMachine, localName, ownName, viaLocalProxy } from "./fork-local-names.mts"; // fork
 
 /**
@@ -606,18 +606,13 @@ function releaseHeldListener(id: string) {
 }
 
 /**
- * Picks a free port for a new profile. On Linux the listener stays open and is held for the gateway (`fork-port-hold.mts`
- * says how it is let go); elsewhere the port is only probed and let go at once (`held` is null).
+ * Picks a free port for a new profile. The listener stays open and is held for the gateway (`fork-port-hold.mts` says
+ * how it is handed over).
  */
-export async function bindProfilePort(primaryPort: number, avoidPorts: Set<number>, platform: NodeJS.Platform = process.platform): Promise<{ port: number; held: Server | null }> {
-  const hold = canHoldPort(platform); // fork
+export async function bindProfilePort(primaryPort: number, avoidPorts: Set<number>): Promise<{ port: number; held: Server }> {
   const bind = async (port: number) => {
-    const listener = await listenRefusing(port, "127.0.0.1", hold);
-    if (!listener) return null;
-    const bound = (listener.address() as AddressInfo).port;
-    if (hold) return { port: bound, held: listener };
-    await new Promise<void>(resolve => listener.close(() => resolve()));
-    return { port: bound, held: null };
+    const listener = await listenRefusing(port, "127.0.0.1"); // fork
+    return listener && { port: (listener.address() as AddressInfo).port, held: listener };
   };
   let candidate = primaryPort + 1;
   for (let tried = 0; tried < 200; tried++, candidate++) {
@@ -657,10 +652,10 @@ export async function addLocalProfile({ home, primaryPort, primaryT3Url, primary
   try {
     const profile = await addProfile({ home, primaryPort, primaryT3Url, primaryT3SecretsDir, primaryToken, reservedPorts, id, ...style, port, ...connection });
     releaseHeldListener(profile.id);
-    if (held) heldListeners.set(profile.id, held);
+    heldListeners.set(profile.id, held);
     return profile;
   } catch (error) {
-    held?.close();
+    held.close();
     throw error;
   }
 }
@@ -788,16 +783,17 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
         KINBOT_PROFILE_ENVIRONMENT: profile.environmentId, T3_SECRETS_DIR: effectiveSecretsDir(home, profile),
       };
       entry.token = currentToken(profile.id);
-      // fork: a new profile's port (Linux) is held here from the moment it was picked. The gateway binds beside it
-      // (`KINBOT_PROFILE_PORT_HELD`) and says `bound`; this side then lets go at once, so only the gateway listens, and
-      // also when it ends or after 30 s. fork-port-hold.mts has the whole sequence.
+      // fork: a new profile's port is held here from the moment it was picked. The gateway inherits the listening socket
+      // on fd 4 and this side closes its copy once `spawn` returns, so the port is never unbound (fork-port-hold.mts).
+      // Where there is no descriptor to pass (Windows) the hold is let go first and the gateway binds the port itself.
       const held = heldListeners.get(profile.id);
-      const holding = !!held && (held.address() as AddressInfo | null)?.port === profile.port;
-      if (held && !holding) releaseHeldListener(profile.id);
-      const child = spawn(process.execPath, [...runtimeArgs(currentRuntime()) /* fork: Bun's --no-env-file, as the service has */, gateway], { stdio: CHANNEL_STDIO /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
+      const heldFd = held && (held.address() as AddressInfo | null)?.port === profile.port ? descriptorOf(held) : null;
+      if (heldFd === null) releaseHeldListener(profile.id);
+      const stdio: StdioOptions = heldFd === null ? CHANNEL_STDIO : [...(CHANNEL_STDIO as Exclude<StdioOptions, string>), heldFd];
+      const child = spawn(process.execPath, [...runtimeArgs(currentRuntime()) /* fork: Bun's --no-env-file, as the service has */, gateway], { stdio /* fork */, env: withChannelEnv({ // fork: the channel's launch marker
         ...inherited, KINBOT_HOME: dir, KINBOT_PROFILE_ROOT: home, KINBOT_PROFILE_ID: profile.id,
         KINBOT_PROFILE_ROOT_PORT: String(primaryPort), HOST: "127.0.0.1", PORT: String(profile.port),
-        ...(holding ? { KINBOT_PROFILE_PORT_HELD: "1" } : {}), // fork
+        ...(heldFd === null ? {} : { [PORT_FD_ENV]: String(PORT_FD) }), // fork
         ...t3, STATIC_DIR: staticDir,
         ...(names?.planned(profile.id) ? { PORTLESS_URL: names.planned(profile.id)! } : {}), // fork: its own name, so it accepts it (issue #88)
         APP_URL: profileUrl(profile), BOT_MCP_URL: `http://127.0.0.1:${profile.port}/mcp/bot`,
@@ -805,13 +801,8 @@ export function startProfileGateways({ home, profiles, primaryPort, primaryT3Url
       entry.child = child;
       void names?.up(profile.id, profile.port); // fork: the route to its port, when Kinbot has a name (best effort)
       entry.channel = openParentChannel(child); // fork
-      if (holding) {
-        const release = () => releaseHeldListener(profile.id);
-        entry.channel?.on("message", (message) => { if ((message as { type?: unknown } | null)?.type === "bound") release(); });
-        child.once("exit", release);
-        child.once("error", release);
-        setTimeout(release, 30_000).unref();
-      }
+      // fork: `spawn` returns once the child exists with its own copy of the socket (or failed to start): this one goes.
+      releaseHeldListener(profile.id);
       entry.healthyTimer = setTimeout(() => {
         entry.healthyTimer = undefined;
         if (entry.child === child && wanted(entry)) {

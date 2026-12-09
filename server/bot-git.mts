@@ -9,12 +9,21 @@ import { botGitSandboxed, runInGitSandbox } from "./fork-git-sandbox.mts"; // fo
 import { commitAll, commitOnly, initRepository, plainRepository, safeGit } from "./fork-safe-git.mts"; // fork: git can't run what the repository names
 import { writeInside } from "./fork-safe-write.mts"; // fork: never write through a link or into a file with another name
 
+/**
+ * fork (#101 review): the bot's tool config files hold its bearer (and, before #101, Executor's own token): never versioned, so a
+ * T3 worktree, a handoff or the history don't carry them. Earlier versions committed them; they are taken out of the index, not
+ * out of the history (revoke the old Executor token: FORK.md).
+ */
+export const BOT_TOOL_FILES = [".mcp.json", ".codex/config.toml", ".pi/mcp.json"];
+
 const GIT_IGNORE_ENTRIES = [
   ".bot/tmp/",
   ".bot/*.tmp",
   "*.tmp",
   ".DS_Store",
+  ...BOT_TOOL_FILES.map((file) => `/${file}`), // fork (#101 review)
 ];
+const isToolFile = (rel: string) => BOT_TOOL_FILES.includes(rel); // fork (#101 review)
 
 /**
  * fork (#116 review, round 3): with bots isolated, each function below runs whole inside the bot's git sandbox
@@ -83,7 +92,7 @@ export async function ensureBotGitRepo(dir: string): Promise<{ initialized: bool
   }
   await ensureGitIgnore(dir);
   if (!(await hasCommits(dir))) {
-    await commitAll(dir, "Initialize Bot workspace", { allowEmpty: true }); // fork: plumbing, no hooks or filters
+    await commitAll(dir, "Initialize Bot workspace", { allowEmpty: true, skip: isToolFile }); // fork: plumbing, no hooks or filters; no tool config
     return { initialized, committed: true };
   }
   return { initialized, committed: false };
@@ -96,7 +105,7 @@ export async function ensureBotGitRepo(dir: string): Promise<{ initialized: bool
 export async function commitBotState(dir: string, message = "Sync Bot state"): Promise<boolean> {
   if (botGitSandboxed()) return sandboxed("commitBotState", dir, message); // fork
   await ensureBotGitRepo(dir);
-  return commitAll(dir, message); // fork: plumbing, no hooks or filters
+  return commitAll(dir, message, { skip: isToolFile }); // fork: plumbing, no hooks or filters; no tool config (#101 review)
 }
 
 /**
@@ -109,4 +118,19 @@ export async function commitBotState(dir: string, message = "Sync Bot state"): P
 export async function commitFiles(dir: string, files: string[], message: string): Promise<boolean> {
   if (botGitSandboxed()) return sandboxed<boolean>("commitFiles", dir, files, message).catch(() => false); // fork
   return commitOnly(dir, files, message).catch(() => false);
+}
+
+/**
+ * fork (#101 review): takes the bot's tool config files (`BOT_TOOL_FILES`) out of the index of a repository that had them, in a
+ * commit of their own, and makes sure `.gitignore` names them. The files stay in the folder. True when they were tracked.
+ */
+export async function untrackToolFiles(dir: string): Promise<boolean> {
+  if (botGitSandboxed()) return sandboxed("untrackToolFiles", dir); // fork (#116 review, round 3)
+  if (!(await isGitRepo(dir))) return false;
+  await ensureGitIgnore(dir);
+  if (!(await hasCommits(dir))) return false;
+  const tracked = (await safeGit(dir, ["ls-files", "-z", "--", ...BOT_TOOL_FILES])).split("\0").filter(Boolean);
+  const inHead = (await safeGit(dir, ["ls-tree", "-z", "--name-only", "HEAD", "--", ...BOT_TOOL_FILES])).split("\0").filter(Boolean);
+  if (!tracked.length && !inHead.length) return false;
+  return commitOnly(dir, [".gitignore"], "Stop tracking the bot's tool config (it holds the bot's token)", { remove: BOT_TOOL_FILES });
 }

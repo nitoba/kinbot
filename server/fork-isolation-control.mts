@@ -366,7 +366,13 @@ export function createIsolation({
     status,
     enable: () => serial(enable),
     /** Turns it on if `allowed`, asked in turn (after any change queued before) says so; `null` when it didn't. */
-    enableIf: (allowed: () => Promise<boolean>) => serial(async () => ((await allowed()) ? enable() : null)),
+    enableIf: (allowed: () => Promise<boolean>) =>
+      serial(async () => {
+        // fork (#84): where it can't run at all (macOS), that is the answer, before any password is asked for. Nothing is saved.
+        const here = checkBwrap(platform);
+        if (!here.ok) return { ...(await status()), error: here.reason };
+        return (await allowed()) ? enable() : null;
+      }),
     disable: () => serial(disable),
     refresh,
     exclusive: serial,

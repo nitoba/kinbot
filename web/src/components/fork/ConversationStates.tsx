@@ -23,6 +23,7 @@ import { useOfflineSince, useOutbox } from "../../lib/fork/offline";
 import { botTokens } from "../../lib/fork/botTokens";
 import { clockTime } from "../../lib/messageTime";
 import { queuedSender, queuedWork, useRuntimeWork } from "../../lib/runtimeApi";
+import { parseRedo } from "../../lib/fork/redo"; // fork (#64)
 import { useBotsByThread } from "../Cards";
 import { retryThread, toast, useApp } from "../../store";
 import type { Bot } from "../../lib/types";
@@ -201,12 +202,15 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
           sender?.text ||
           message?.text ||
           (message?.attachments.length ? message.attachments.map((a) => a.name).join(", ") : "Message unavailable");
+        // A redo's block is for the bot: the person sees their note, under "Redo".
+        const redo = sender ? null : parseRedo(text); // only the person's own message is a redo
+        const shownText = redo?.redo ? redo.note.trim() || "Marked this as not right" : text;
         const from = sender ? `${sender.kind === "routine" ? "Routine" : "From"} · ${sender.label} · ` : "";
         return (
           <WaitingBubble
             key={run.id}
             kind="queued"
-            text={text}
+            text={shownText}
             label={
               <>
                 <Clock size={12} aria-hidden="true" />

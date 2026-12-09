@@ -7,6 +7,7 @@ import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { BOT_MAP_SAMPLES, seedBotMap } from './fixture-bot-map.mts'; // fork: the Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedConversation } from './fixture-conversation.mts'; // fork: the Conversation screen's states
+import { seedDid } from './fork-fixture-did.mts'; // fork (#64): "What I did", a chat for each state of the board
 import { CONTEXT_SAMPLES, seedContext } from './fork-fixture-context.mts'; // fork (#65): the context meter's states
 import { seedNeverSilent } from './fork-fixture-silent.mts'; // fork: a stuck run, a turn with no reply (#57)
 import { mirrorRealShells } from './fork-fixture-shells.mts'; // fork: shells as the real T3 sends them
@@ -276,12 +277,13 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const spend = scenario === 'spend' ? seedSpend({ base: routinesBase!, threads, runs }) : null; // fork: spend and caps
   const routines = spend ?? routinesBase;
   const conversation = scenario === 'conversation' ? seedConversation({ threads, items, runs, model: MODEL }) : null; // fork: the Conversation screen
+  const did = scenario === 'what-i-did' ? seedDid({ threads, items, runs, model: MODEL }) : null; // fork (#64): "What I did"
   const contextFx = scenario === 'context' ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // fork (#65): the context meter's chats
   const neverSilent = scenario === 'never-silent' ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // fork: a stuck run, a turn with no reply (#57)
   const mcp = scenario === 'mcp' || scenario === 'connectors' ? seedMcp({ projects, items, stamp: STAMP, sample: scenario === 'connectors' }) : null;
   if (scenario === BROWSER_SCENARIO) seedBrowser({ threads, items, runs, model: MODEL }); // fork: Alpha is using the browser (#119)
-  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
-  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? neverSilent ?? mcp;
+  mirrorRealShells({ threads, items, touchedAt: ['chats', 'all-chats', 'home', 'conversation', 'what-i-did'].includes(scenario) ? new Date().toISOString() : undefined }); // fork
+  const interactions: FixtureInteractions | null = scenario === 'interactions' ? seedInteractions({ threads, items, stamp: STAMP }) : landing ? landingInteractions! : latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? did ?? neverSilent ?? mcp;
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // fork: an approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<FixtureSocket, Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>>();
@@ -300,7 +302,7 @@ export async function startFakeT3(root: string, port = 0, { scenario = 'basic', 
   const shellSnapshot = (omitIdleSubagents?: boolean) => ({ projects, threads: threads.filter((thread) =>
     !thread.archivedAt && !(work && omitIdleSubagents && thread.lineage.relationshipToParent === 'subagent' && thread.status === 'idle')) });
   const commands: { type: string; threadId?: string; runtimeMode?: string }[] = []; // fork: what the fake T3 was told, in order
-  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? contextFx?.usage(threadId) ?? {}) });
+  const projection = (threadId: string) => ({ ...(subagents(threadId).length ? { subagents: subagents(threadId) } : {}), thread: threads.find((thread) => thread.id === threadId), turnItems: items.get(threadId) ?? [], messages: [...(items.get(threadId) ?? []).filter((item) => item.type === 'user_message').map((item) => ({ id: item.messageId ?? item.id, threadId, role: 'user', text: item.text, attachments: item.attachments ?? [], createdBy: item.createdBy, creationSource: item.creationSource, runId: item.runId, scheduledTaskId: item.scheduledTaskId })), ...(conversation?.messages.get(threadId) ?? did?.messages.get(threadId) ?? []) /* fork: a queued message has no turn item */], runs: runs.get(threadId) ?? [], runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [], ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? contextFx?.usage(threadId) ?? {}) });
   const chunk = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Chunk', requestId: id, values: [value] }));
   const exit = (ws: FixtureSocket, id: string, value: unknown) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id, exit: { _tag: 'Success', value } }));
   const fail = (ws: FixtureSocket, id: string, message: string, tag?: string) => ws.send(JSON.stringify({ _tag: 'Exit', requestId: id,

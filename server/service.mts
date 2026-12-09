@@ -8,7 +8,7 @@ import path from "node:path";
 import { run } from "./release.mts";
 import { binary } from "./fork-binaries.mts"; // fork: never a systemctl a bot planted on PATH
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
-import { DEFAULT_RUNTIME, isVanishingDir, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
+import { DEFAULT_RUNTIME, isVanishingDir, isVersionedDir, type RuntimeName, runtimeArgs, stableRuntime } from "./fork-runtime.mts"; // fork
 import { loadLaunchAgent } from "./fork-launchd.mts"; // fork
 
 export const LAUNCHD_LABEL = "tools.threebot.gateway";
@@ -21,7 +21,7 @@ export function serviceSpec({ runtime = DEFAULT_RUNTIME, bin = stableRuntime(run
   // A service starts with a bare PATH; keep the user's, so `t3`, `tailscale` and `cloudflared` are found.
   // fork: on a Mac, Homebrew (Apple Silicon) keeps its programs in /opt/homebrew/bin, which a launchd job's bare PATH lacks.
   const baseDirs = platform === "win32" ? [] : platform === "darwin" ? ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"] : ["/usr/local/bin", "/usr/bin", "/bin"];
-  const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter((dir) => dir && !isVanishingDir(dir)), ...baseDirs])];
+  const dirs = [...new Set([path.dirname(bin), ...pathEnv.split(path.delimiter).filter((dir) => dir && !isVanishingDir(dir) && !isVersionedDir(dir)), ...baseDirs])];
   return { runtime, bin, args: runtimeArgs(runtime), cli, home, label, unit, env: { PATH: dirs.join(path.delimiter), THREEBOT_HOME: home, THREEBOT_SERVICE: "1" }, log: path.join(home, "logs", "gateway.log") };
 }
 

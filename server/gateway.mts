@@ -150,6 +150,7 @@ import { createProviders } from "./fork-providers.mts"; // fork
 import { createProviderRoutes, requestIsRemote } from "./fork-providers-routes.mts"; // fork
 import { createGatewayHealth, t3DirFor } from "./fork-health-wire.mts"; // fork: the Health page (issues #69 and #70)
 import { createMemoryWire } from "./fork-memory-wire.mts"; // fork: bot memory on Kinbot's own ai-memory (issue #112)
+import { createEvidenceRoutes } from "./fork-evidence.mts"; // fork: "What I did" checks a turn's files against the disk (issue #64)
 import { createAddressSource } from "./fork-address-source.mts"; // fork: https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./fork-onboarding.mts"; // fork
 import { createDismissedRoutes, createDismissedStore } from "./fork-needs-dismissed.mts"; // fork: failures dismissed from Needs you
@@ -1531,12 +1532,15 @@ async function adoptionRefusal(dir: string) {
 async function adoptableProjects() {
   const [projects, bots] = await Promise.all([t3Projects(), listBots()]);
   const refused = await Promise.all(projects.map((project) => adoptionRefusal(project.workspaceRoot!))); // fork
+  // fork (#84, L4): a folder Kinbot can't read (macOS without Full Disk Access) is listed with why, so it doesn't just vanish; the rest refused stays out.
+  const unreadable = await Promise.all(projects.map((project, index) => refused[index] !== null && unreadableFolder(project.workspaceRoot!).then(Boolean, () => false)));
   const taken = (project: T3ProjectRow, index: number) => bots.some((bot) => bot.projectId === project.id || samePath(bot.workspaceRoot, project.workspaceRoot!))
-    || refused[index] !== null; // fork
-  return Promise.all(projects.filter((project, index) => !taken(project, index)).map(async (project) => ({
+    || (refused[index] !== null && !unreadable[index]); // fork
+  return Promise.all(projects.flatMap((project, index) => taken(project, index) ? [] : [{ project, blocked: unreadable[index] ? refused[index]! : undefined }]).map(async ({ project, blocked }) => ({
     id: project.id, title: project.title ?? path.basename(project.workspaceRoot!), workspaceRoot: project.workspaceRoot!,
     environmentId: LOCAL_ENVIRONMENT, archived: Boolean(project.archivedAt), exists: existsSync(project.workspaceRoot!),
-    git: await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
+    git: blocked ? false : await gitRepo(project.workspaceRoot!).then((repo) => Boolean(repo), () => false),
+    ...(blocked ? { blocked } : {}), // fork
   })));
 }
 type AdoptRequest = NewBot & { projectId?: unknown; threadId?: unknown; environmentId?: unknown };
@@ -1810,6 +1814,8 @@ const memoryWire = createMemoryWire({
   botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
   send, beforeKeysWrite: checkKeys,
 });
+// fork (#64): the file half of "What I did": stat the files a turn touched or claimed, inside the bot's own folder.
+const evidenceRoutes = createEvidenceRoutes({ workspaceOf: async (slug) => (await getBot(slug).catch(() => null))?.workspaceRoot ?? null, send, readBody, requireJson });
 const botTools = createBotTools({
   vault,
   async findBotByThread(threadId: string) {
@@ -2676,6 +2682,7 @@ const server = http.createServer(async (req, res) => {
     if (await spendRoutes.handle(req, res, url)) return; // fork
     if (await themeRoutes.handle(req, res, url)) return; // fork
     if (await gatewayHealth.routes.handle(req, res, url)) return; // fork: /api/health/report, /checks/:id, /actions/:id
+    if (await evidenceRoutes.handle(req, res, url)) return; // fork (#64): POST /api/bots/:slug/evidence/files
     if (await memoryWire.routes.handle(req, res, url)) return; // fork (#112): /api/memory/status, /api/bots/:slug/memory/search and /page
     if (await onboardingRoutes.handle(req, res, url)) return; // fork
     if (await needsDismissedRoutes.handle(req, res, url)) return; // fork

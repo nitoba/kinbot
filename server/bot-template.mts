@@ -7,6 +7,7 @@ import { NAMED_COLORS } from "../shared/avatar-color.mts";
 import { renderMemoryBlock, type MemorySnapshot } from "./memory.mts";
 import { desktopLines, type Desktop } from "./desktop.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts"; // fork
+import avatarConfig from "../shared/avatar-config.json" with { type: "json" }; // fork (#169): the faces `bot_create` takes
 
 const COLOR_NAMES = Object.keys(NAMED_COLORS).join(", ");
 
@@ -38,6 +39,8 @@ export type TemplateExecutor = { kind?: string; publicUrl?: string; organization
 
 export const MANAGED_START = "<!-- bot:managed:start -->";
 export const MANAGED_END = "<!-- bot:managed:end -->";
+
+const avatarShapes = avatarConfig.shapes.join("|");
 
 export function renderAgentsMd({ bot, settings, botsRoot, executor = null, memory = null, instructions = null, isolated = false }: {
   bot: TemplateBot; settings: TemplateSettings; botsRoot: string; executor?: TemplateExecutor | null; memory?: MemorySnapshot | null;
@@ -115,15 +118,12 @@ ${isolated ? isolatedThreadsSection(userName, settings.timezone) : `## Running o
 - Report results, not activity. Tell ${userName} what finished, what is waiting and what needs a decision, and link the threads.
 
 `}${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
-- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
-${isolated ? `- You can't message other Bots while ${PRODUCT_NAME} isolates Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
-- For short-lived parallel work, use subagents instead of creating Bots.
-` : `- To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
+${isolated ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder. You can't message other Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
+` : `- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
+- To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
 - Limit a bot-to-bot chain to eight messages. After eight, stop and ask ${userName} before sending another. This is an instruction, not a gateway-enforced limit.
-- For short-lived parallel work, use subagents or \`delegate_task\` instead of creating Bots.
-`}- Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, write \`${botsRoot}/<short-slug>/.bot/bot.json\` with:
-  \`{"name": "...", "label": "a few words on its job", "shape": "<sphere|blob|squircle|sparkle|clover|flower|pebble|egg|wedge|hexagon|cloud|star|heart|drop>", "color": "<a colour name, or #rrggbb>", "section": ${bot.section ? JSON.stringify(bot.section) : "null"}, "createdBy": "${bot.name}", "instructions": "its standing role and rules", "brief": "its first task"}\`
-  The app sets it up within a few seconds, gives it those instructions, and delivers the brief as its first message. It then appears in ${userName}'s sidebar like any other Bot. \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
+`}- For short-lived parallel work, use subagents${isolated ? "" : " or \`delegate_task\`"} instead of creating Bots.
+- Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, call the \`bot_create\` tool (on the \`bot\` MCP server) with the Bot's \`name\`, \`label\` (a few words on its job), \`shape\` (${avatarShapes}), \`color\` (a colour name, or #rrggbb), \`instructions\` (its standing role and rules) and \`brief\` (its first task). ${PRODUCT_NAME} makes it: you can't create a Bot by writing a folder, since you write only to your own. It appears in ${userName}'s sidebar like any other Bot, in your section, and receives the brief as its first message, "From ${bot.name}: …". \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
 
 ## Connected apps
 ${executor?.kind === 'cloud' ? cloudInstructions(userName, executor) : executor ? `- ${userName}'s apps (email, calendar, Slack, GitHub, Notion, docs and so on) are connected through **Executor**, available to you as the \`executor\` MCP server (tools named \`mcp__executor__*\`).

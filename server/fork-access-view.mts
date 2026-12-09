@@ -25,17 +25,16 @@ export function isolationState(facts: IsolationFacts): IsolationState {
 }
 
 /**
- * The folders a bot's session may write while isolation is on: its own (a project's folder for a bot made from one), the bots' folder
- * (Claude's sandbox lets Bash write there, `allowWrite`: it is how bots make helpers, and a known gap, ISOLATION.md "Próximas fatias" 6),
- * and T3's attachments folder.
+ * The folders a bot's session may write while isolation is on: its own (a project's folder for a bot made from one), `.botapp` (the one
+ * folder in the bots' folder that isn't a bot's: what every bot shares; #169), and T3's attachments folder. A helper bot isn't made by
+ * writing a folder: the gateway makes it (`bot_create`).
  */
 export function writableFolders(
   plan: IsolationPlan,
   bot: { workspaceRoot: string; adopted?: boolean },
 ): AccessFolder[] {
   const folders: AccessFolder[] = [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" }];
-  if (path.resolve(plan.botsRoot) !== path.resolve(bot.workspaceRoot))
-    folders.push({ path: plan.botsRoot, mode: "write", kind: "bots" });
+  folders.push({ path: plan.appDir, mode: "write", kind: "shared" });
   for (const dir of plan.writableDirs) folders.push({ path: dir, mode: "write", kind: "attachments" });
   return folders;
 }
@@ -65,13 +64,17 @@ export function buildAccessView({
       : [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" } as AccessFolder]
   ).map((folder) => ({ ...folder, path: shown(folder.path) }));
   const locked = [...new Set([...plan.readOnlyDirs, ...plan.readOnlyFiles, ...plan.toolLockedFiles])];
+  // A bot made from a project works in the project's folder, not in the bots' one: the wrapper can't tell its session from yours there,
+  // so it doesn't empty the bots' folder for it, and the tab doesn't say it does.
   const hidden = own
-    ? plan.hiddenGroups.map((group) => ({
-        id: group.id,
-        label: HIDDEN_LABEL[group.id],
-        count: group.paths.length,
-        paths: group.paths.map(shown),
-      }))
+    ? plan.hiddenGroups
+        .filter((group) => !(bot.adopted && group.botFolderOnly))
+        .map((group) => ({
+          id: group.id,
+          label: HIDDEN_LABEL[group.id],
+          count: group.paths.length,
+          paths: group.paths.map(shown),
+        }))
     : [];
   return {
     remote: false,

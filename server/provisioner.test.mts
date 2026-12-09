@@ -107,6 +107,20 @@ test("interrupted saves replay the same launch and brief command", async () => {
   assert.equal(current.provisioningBrief, null);
 });
 
+// fork (#169): a helper bot the gateway made for a bot (`bot_create`) keeps who made it and its brief, and the brief is its first message.
+test("a helper bot's brief reaches it as a message from the bot that made it", async () => {
+  const sent: any[] = [];
+  const client = realT3({
+    call: async () => {},
+    dispatch: async (command: any) => { sent.push(command); },
+  }) as any;
+  const current = bot({ mainThreadId: "thread-1", brief: "Start with the March invoices.", createdBy: "Alpha" });
+  await deliverBrief(client, current, async () => {});
+  const message = sent.find((command) => command.type === "message.dispatch");
+  assert.equal(message.text, "From Alpha: Start with the March invoices.");
+  assert.equal(message.threadId, "thread-1");
+});
+
 test("only a replayed refusal or thread conflict drops the saved command id", async () => {
   let current = bot({ projectId: "project-1" });
   const ids: { tag: string; commandId: string; threadId: string }[] = [];

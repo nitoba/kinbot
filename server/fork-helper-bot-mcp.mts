@@ -1,0 +1,128 @@
+// fork (#169): helper bots, made by the gateway. A bot used to make one by writing `<botsRoot>/<slug>/.bot/bot.json`, which needs
+// write access to the whole bots' folder. With bots isolated a bot writes only its own folder and `.botapp`, so the Bot tools
+// (`/mcp/bot`, beside the Vault's) have `bot_create`: it makes the bot through the same code as the owner's New bot (the colour, the
+// face, the instructions' limits, the folder, the first session), and the brief reaches it as its first message "From <creator>: …".
+// The Bot is the one its own bearer names (no thread id to pass); the shared legacy bearer is refused, as in the room tools.
+import avatarConfig from "../shared/avatar-config.json" with { type: "json" };
+import type { Bot } from "./main-bot.mts";
+import type { BotRef, ExtraTools, McpAuth } from "./vault-mcp.mts";
+
+type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+type ToolArgs = Record<string, unknown>;
+
+const toolJson = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
+const toolError = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
+
+/** The limits of the owner's New bot form (`web/src/lib/fork/newBot.ts`: name, role) and of an import (a name of at most 100). */
+export const HELPER_NAME_MAX = 100;
+export const HELPER_LABEL_MAX = 60;
+const BRIEF_MAX = 20_000;
+/** The shapes the avatar engine draws, and the older names it still reads. */
+const SHAPES = new Set([...avatarConfig.shapes, ...Object.keys(avatarConfig.shapeAliases)]);
+
+export const HELPER_BOT_TOOLS = [
+  {
+    name: "bot_create",
+    title: "Create a helper Bot",
+    description:
+      "Create a new helper Bot, only when a job needs a long-lived owner (for short parallel work use subagents). The gateway makes the Bot: it gets its own folder, memory and conversation, appears in the user's sidebar like any other Bot, gets `instructions` as its standing role and receives `brief` as its first message. You can't make a Bot by writing a folder: you write only to your own folder. Returns the new Bot's slug.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: `Its name (at most ${HELPER_NAME_MAX} characters).` },
+        label: { type: "string", description: `A few words on its job (at most ${HELPER_LABEL_MAX} characters).` },
+        shape: { type: "string", description: `Its face: one of ${avatarConfig.shapes.join(", ")}. Default ball.` },
+        color: { type: "string", description: "A colour name, or #rrggbb. Default teal." },
+        instructions: { type: "string", description: "Its standing role and rules; they stay." },
+        brief: {
+          type: "string",
+          description: "Its first task; delivered once as its first message, and not kept as an instruction.",
+        },
+      },
+      required: ["name"],
+    },
+  },
+] as const;
+
+/** What the gateway's own create takes (the owner's `POST /api/bots`), plus who made it and what to tell it first. */
+export type HelperBotInput = {
+  name: string;
+  label?: string;
+  shape?: string;
+  color?: string;
+  section: string | null;
+  instructions?: string;
+};
+export type HelperBotOrigin = { createdBy: string; brief?: string };
+
+const text = (value: unknown, field: string, max: number): string | undefined => {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw new Error(`${field} must be text.`);
+  const trimmed = value.trim();
+  if (trimmed.length > max) throw new Error(`${field} is limited to ${max.toLocaleString("en-US")} characters.`);
+  return trimmed || undefined;
+};
+
+/** The arguments a bot passed, checked the way the owner's form checks its own (the gateway checks the colour, the face and the instructions' length when it makes the bot). */
+export function helperBotInput(
+  args: ToolArgs,
+  creator: Pick<Bot, "section">,
+): { input: HelperBotInput; brief?: string } {
+  const name = text(args.name, "name", HELPER_NAME_MAX);
+  if (!name) throw new Error(`Enter a name of at most ${HELPER_NAME_MAX} characters.`);
+  const shape = text(args.shape, "shape", 40);
+  if (shape && !SHAPES.has(shape)) throw new Error(`shape must be one of ${avatarConfig.shapes.join(", ")}.`);
+  const label = text(args.label, "label", HELPER_LABEL_MAX);
+  const color = text(args.color, "color", 40);
+  const instructions = text(args.instructions, "instructions", Number.MAX_SAFE_INTEGER);
+  const input: HelperBotInput = {
+    name,
+    section: typeof creator.section === "string" ? creator.section : null,
+    ...(label ? { label } : {}),
+    ...(shape ? { shape } : {}),
+    ...(color ? { color } : {}),
+    ...(instructions ? { instructions } : {}),
+  };
+  const brief = text(args.brief, "brief", BRIEF_MAX);
+  return { input, ...(brief ? { brief } : {}) };
+}
+
+/** `getBot` and `create` are the gateway's (`createBot`, under the lock every creation takes). */
+export function createHelperBotTools({
+  getBot,
+  create,
+  log = (_line: string) => {},
+}: {
+  getBot: (slug: string) => Promise<Pick<Bot, "slug" | "name" | "section"> | null>;
+  create: (input: HelperBotInput, origin: HelperBotOrigin) => Promise<{ slug: string; name: string }>;
+  log?: (line: string) => void;
+}): ExtraTools {
+  return {
+    tools: HELPER_BOT_TOOLS,
+    instructions: "Also bot_create: it makes a helper Bot (the gateway does it; you can't write other Bots' folders).",
+    async call(
+      name: string,
+      args: ToolArgs = {},
+      context: { botFor?: (threadId: unknown) => Promise<BotRef>; auth: McpAuth },
+    ): Promise<ToolResult> {
+      try {
+        if (name !== "bot_create") return toolError(`Unknown tool ${name}`);
+        if (!context.auth.botSlug)
+          return toolError("Only a Bot's own tools can create a Bot: this connection doesn't name one.");
+        // Who is asking is the bearer's Bot, never a name or a thread id the caller says.
+        const creator = await getBot(context.auth.botSlug);
+        if (!creator) return toolError("Your own Bot wasn't found.");
+        const { input, brief } = helperBotInput(args, creator);
+        const made = await create(input, { createdBy: creator.name, ...(brief ? { brief } : {}) });
+        log(`${creator.slug}: bot_create ${made.slug}`);
+        return toolJson({
+          slug: made.slug,
+          name: made.name,
+          note: "It appears in the sidebar in a few seconds; its first conversation starts by itself and it receives the brief there.",
+        });
+      } catch (error) {
+        return toolError(String((error as { message?: unknown } | null | undefined)?.message ?? error));
+      }
+    },
+  };
+}

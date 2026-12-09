@@ -198,9 +198,10 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.doesNotMatch(t, /reaches only|its own folder/i, "no promise of 'only'");
   assert.match(t, /Reads: the rest of your files, except what's hidden/);
   assert.match(t, /~\/\.kinbot\/bots\/atlas/);
-  assert.match(t, /~\/\.kinbot\/bots(?!\/)/);
+  assert.match(t, /~\/\.kinbot\/bots\/\.botapp/, "the one shared folder in the bots' folder, not the folder itself");
+  assert.doesNotMatch(t, /~\/\.kinbot\/bots(?!\/)/);
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 3);
-  assert.match(t, /Hidden: your keys, T3's data, other bots and 4 more/);
+  assert.match(t, /Hidden: your keys, T3's data, other bots and 5 more/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
   assert.match(t, /Any website/);
   assert.match(t, /Connected apps · through Kinbot/);
@@ -224,7 +225,8 @@ test("the hidden line opens in place into the groups the plan makes, and closes 
   for (const label of [
     "Kinbot's keys and settings",
     "T3 Code's data and transcripts",
-    "Other bots' tokens and Git history",
+    "Other bots' folders",
+    "Kinbot's database, logs and deleted bots",
     "Browser cookies and passwords",
     "Your own Claude and Codex history",
   ])

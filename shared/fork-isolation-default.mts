@@ -124,9 +124,9 @@ export const GAPS: readonly Gap[] = [
   {
     id: "bot-folders",
     sources: ["Pasta de cada bot separada", "Dados privados que não são credenciais"],
-    title: "Bots can read each other's folders and Claude's history",
+    title: "Claude's history and other threads' attachments stay readable",
     status: "tracked",
-    issues: [169, 178],
+    issues: [178],
   },
   {
     id: "keys-one-folder",

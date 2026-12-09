@@ -117,6 +117,7 @@ import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./fork-roo
 import { createRoomMcpTools } from "./fork-room-mcp.mts"; // fork
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
+import { createHelperBotTools } from "./fork-helper-bot-mcp.mts"; // fork (#169): helper bots are made by the gateway
 import { createProjectRoutes } from "./projects-routes.mts";
 import { BETA_DEFAULTS, betaSettings, patchBeta, settleBetaDefaults, type SavedSettings } from "./beta.mts";
 import { DEFAULT_PALETTE, PALETTE_VERSION, settlePalette } from "./palette.mts"; // fork: Kinbot's palette is the default
@@ -1196,7 +1197,7 @@ async function hardenClaude(dir: string, enabled = isolationEnabled(dataRoot), f
   // gateway would never see it. A bot with a Never rule on commands has that off. A rules file that can't be read counts as one.
   const autoAllowBash = !slug || !(await approvalRules.get(slug).then(hasNeverOnCommands, () => true));
   // fork (#111): a bot in the bots' folder never loads the owner's ai-memory; a project's own file stays the owner's (FORK.md).
-  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [cfg.botsRoot], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
+  const result = await syncClaudeHardening({ enabled, privacy: !adopted, repair: !adopted, fresh, botDir: dir, plan: isolationPlan(isolationPaths), allowWrite: [appDir], guard: guardCommand(guardRuntime, dataRoot), recordFile: hardeningRecordFile(dataRoot, dir), autoAllowBash });
   if (result === "not an object") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} isn't a JSON object, so Claude's sandbox settings weren't changed in it`);
   // fork (#116): a bot's own file that wasn't one is rewritten, and what was there kept beside it.
   if (result === "repaired") console.warn(`[isolation] ${path.join(dir, CONFIG_FILES.claude)} wasn't a JSON object: rewritten, and the old text kept beside it as .invalid`);
@@ -1563,7 +1564,7 @@ function withBotCreateLock<T>(fn: () => Promise<T>): Promise<T> {
   return result;
 }
 async function createBot(input: NewBot) { return withBotCreateLock(() => createBotUnlocked(input)); }
-async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<void>) {
+async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<void>, origin?: { createdBy: string; brief?: string }) {
   input = objectAvatarPatch(colorPatch(input));
   // Validate before the folder exists: a too-long seed must not leave an orphan Bot behind.
   if (typeof input.instructions === "string" && input.instructions.trim()) {
@@ -1601,6 +1602,8 @@ async function createBotUnlocked(input: NewBot, seed?: (bot: Bot) => Promise<voi
       projectId: null,
       mainThreadId: null,
       model: input.model ?? null,
+      // fork (#169): a helper bot made by a bot (`bot_create`): the provisioner delivers `brief` as "From <createdBy>: …".
+      ...(origin ? { createdBy: origin.createdBy, ...(origin.brief ? { brief: origin.brief } : {}) } : {}),
       createdAt: new Date().toISOString(),
     }, { create: true });
     // The Bot's folder and managed block exist now; seed the owner's part before T3 starts a session.
@@ -1924,6 +1927,17 @@ const projectTools = {
   instructions: "Also the user's Projects board (projects_* tools): their projects, to-dos, machines, what runs where, repos and links, shown live on their Projects page.",
 };
 
+// fork (#169): a helper bot is made here, by the same code as the owner's New bot, not by a bot writing a folder in the bots' folder.
+const helperBotTools = createHelperBotTools({
+  getBot: async (slug) => getBot(slug),
+  create: async (input, origin) => {
+    const created = await withBotCreateLock(() => createBotUnlocked(input, undefined, origin));
+    events.emit("bots", { action: "created", slug: created.slug });
+    return created;
+  },
+  log: (line) => console.log(line),
+});
+
 const routineProgressTools = {
   tools: ROUTINE_PROGRESS_TOOLS,
   call: createRoutineProgressTools({ log: (line) => console.log(line) }),
@@ -2026,7 +2040,7 @@ const botTools = createBotTools({
       });
     } catch { /* best-effort audit */ }
   },
-  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, memoryWire.enabled() ? memoryWire.tools : null, memoryReview.tools), // fork: the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
+  extra: async () => combineExtras((await projectsOn()) ? projectTools : null, roomMcpTools, routineProgressTools, helperBotTools, memoryWire.enabled() ? memoryWire.tools : null, memoryReview.tools), // fork: the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const projectRoutes = createProjectRoutes({ projects, send, readBody, requireJson, enabled: projectsOn, log: (line) => console.log(line), checkOrigin: (req) => sameOriginRequest(req, originPolicy) });

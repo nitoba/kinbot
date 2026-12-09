@@ -2,13 +2,14 @@
 // The folders and what is hidden come from `isolationPlan` (server/fork-isolation.mts), never from a list written for the screen.
 
 export type HiddenGroupId =
-  "kinbot-keys" | "t3-data" | "other-bots" | "browsers" | "history" | "owner-memory" | "session";
+  "kinbot-keys" | "kinbot-data" | "t3-data" | "other-bots" | "browsers" | "history" | "owner-memory" | "session";
 
 /** The words the tab uses for each group of hidden paths. */
 export const HIDDEN_LABEL: Record<HiddenGroupId, string> = {
   "kinbot-keys": "Kinbot's keys and settings",
+  "kinbot-data": "Kinbot's database, logs and deleted bots",
   "t3-data": "T3 Code's data and transcripts",
-  "other-bots": "Other bots' tokens and Git history",
+  "other-bots": "Other bots' folders",
   browsers: "Browser cookies and passwords",
   history: "Your own Claude and Codex history",
   "owner-memory": "Your ai-memory notes",
@@ -21,8 +22,8 @@ export type IsolationState = "on" | "off" | "unavailable";
 export type AccessFolder = {
   path: string;
   mode: "write" | "read";
-  /** `bot`: its own folder; `project`: the folder of a project it was made from; `bots`: every bot's folder; `attachments`: where it hands files to T3. */
-  kind: "bot" | "project" | "bots" | "attachments";
+  /** `bot`: its own folder; `project`: the folder of a project it was made from; `shared`: `.botapp`, the one folder beside its own that holds what every bot shares; `attachments`: where it hands files to T3. */
+  kind: "bot" | "project" | "shared" | "attachments";
 };
 
 export type AccessView = {

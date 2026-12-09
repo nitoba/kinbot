@@ -4,12 +4,14 @@ import { renderAgentsMd, mergeManaged, codingWorkSection, MANAGED_START, MANAGED
 
 const render = (settings = {}) => renderAgentsMd({ bot: { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" }, settings, botsRoot: "/bots" });
 
-test("helper Bots get a standing role and a first task, not one for the other", () => {
+test("helper Bots get a standing role and a first task, not one for the other, and the gateway makes them (#169)", () => {
   const text = render();
-  assert.match(text, /"instructions": "its standing role and rules"/);
-  assert.match(text, /"brief": "its first task"/);
-  assert.doesNotMatch(text, /"brief": "its first instructions"/);
-  assert.match(text, /gives it those instructions, and delivers the brief as its first message/);
+  assert.match(text, /call the `bot_create` tool/);
+  assert.match(text, /`instructions` \(its standing role and rules\) and `brief` \(its first task\)/);
+  assert.match(text, /`instructions` is its job description and stays; `brief` is the task for today and is not kept as an instruction/);
+  assert.match(text, /receives the brief as its first message, "From /);
+  // A bot writes only its own folder, so no text tells it to make one by writing `bot.json` in the bots' folder.
+  assert.doesNotMatch(text, /write `[^`]*\/<short-slug>\/\.bot\/bot\.json`/);
 });
 
 test("Bots can park threads and read what's parked across projects", () => {
@@ -147,5 +149,8 @@ test("an isolated Bot isn't told to use the T3 tools it can't, and the text is m
   assert.match(on, /can't start, message, configure or hand off other threads/);
   assert.match(on, /You can't message other Bots/);
   assert.match(on, /set `bindToCurrentThread` to true/);
-  assert.match(on, /"brief": "its first task"/, "helper Bots still start, on the isolated Claude");
+  assert.match(on, /call the `bot_create` tool/, "helper Bots still start, made by the gateway, on the isolated Claude");
+  assert.doesNotMatch(on, /each folder in `\/bots` with a `\.bot\/bot\.json`/, "the other bots' folders aren't there to look at");
+  assert.match(on, /never another Bot's folder/);
+  assert.match(off, /each folder in `\/bots` with a `\.bot\/bot\.json`/);
 });

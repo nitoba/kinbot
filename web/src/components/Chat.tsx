@@ -1439,8 +1439,8 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
   if (!href || (!/^(https?:|mailto:|tel:)/i.test(href) && !href.startsWith("//") && !href.startsWith("#")))
     return <>{children}</>;
   if (href && isExecutorUrl(href, executorUrl)) {
-    const label = textOfNode(children).replace(/^connect\s+/i, "") || "app";
-    return <ExecutorConnectCard url={href} name={label} />;
+    // The link's text is the bot's: it never reaches a card that wears the seal.
+    return <ExecutorConnectCard url={href} />;
   }
   return (
     <a className="md-link" href={href} target="_blank" rel="noreferrer">

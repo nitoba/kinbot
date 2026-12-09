@@ -33,6 +33,7 @@ for (const key of [
   "File",
   "requestAnimationFrame",
   "cancelAnimationFrame",
+  "IntersectionObserver",
 ]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
@@ -313,6 +314,10 @@ test("multi-step confirms each step and sends every question with its answer", a
   await click(option("First"));
   assert.equal(dispatches().length, 0);
   assert.match(host.textContent, /Step 2 of 2/);
+  // A double click's second half lands on the next step's row in the same place: it answers nothing.
+  await click(option("Note"));
+  assert.equal(dispatches().length, 0, "the row of a step that just came up waits a moment");
+  await new Promise((resolve) => setTimeout(resolve, 420));
   await click(option("Note"));
   assert.equal(dispatches().length, 1);
   assert.equal(
@@ -329,11 +334,15 @@ test("cancelled, unavailable and answered cards never offer a follow-up", async 
         : fixture({ status, ...(status === "resolved" ? { answers: { choice: "first-id" } } : {}) });
     await render(card, { composer: false });
     assert.equal(host.querySelector(".question-expired-note") === null, true, `${status} is not expired`);
-    if (status === "resolved") assert.match(host.textContent, /Answered/);
+    // Each is one receipt row: the answer, or how the question ended.
+    if (status === "resolved") assert.match(host.textContent, /First/);
     else assert.match(host.textContent, new RegExp(status, "i"));
+    assert.equal(host.querySelectorAll(".question-option").length, 0, `${status} has no option to tap`);
     assert.ok(
-      [...host.querySelectorAll<HTMLButtonElement>("button")].every((button) => button.disabled),
-      `${status} has no active option`,
+      [...host.querySelectorAll<HTMLButtonElement>("button")].every(
+        (button) => button.disabled || button.hasAttribute("aria-expanded"),
+      ),
+      `${status} has no active option (only the receipt's Show)`,
     );
     assert.equal(dispatches().length, 0);
   }
@@ -372,16 +381,31 @@ test("an archived, read-only conversation never offers a follow-up", async () =>
 
 test("an expired request without options cannot start a follow-up", async () => {
   await render(fixture({ questions: [{ ...question, options: [] }] }), { composer: false });
-  assert.match(host.textContent, /Expired/);
+  assert.match(host.textContent, /expired/i);
   assert.equal(host.querySelector(".question-expired-note") === null, true);
   assert.equal(host.querySelectorAll("button").length, 0);
 });
 
 test("request card controls meet the touch-target and reduced-motion rules", async () => {
-  const css = await readFile(new URL("../src/components/RequestCards.css", import.meta.url), "utf8");
-  assert.match(css, /\.question-option \{[^}]*min-height: 44px/);
-  assert.match(css, /\.question-card \.question-navigation \{[^}]*min-height: 44px/);
-  assert.match(css, /\.question-custom-trigger \{[^}]*min-height: 44px/);
-  assert.match(css, /\.question-option:focus-visible,[\s\S]*?outline: 2px solid var\(--accent\)/);
-  assert.match(css, /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\.question-option[\s\S]*?transition: none;/);
+  const css = await readFile(new URL("../src/rich.css", import.meta.url), "utf8");
+  const motion = await readFile(new URL("../src/motion.css", import.meta.url), "utf8");
+  // 44 px: an answer row is never shorter, and the buttons and the small controls grow to it on a phone or a touch screen.
+  assert.match(css, /\.rich-option \{[^}]*min-height: (4[4-9]|[5-9]\d)px/);
+  assert.match(
+    css,
+    /@media \(pointer: coarse\), \(max-width: 639px\) \{\s*\.question-card \.question-navigation,\s*\.question-take-over \{\s*min-height: 44px/,
+  );
+  assert.match(css, /\.question-dismiss \{[^}]*width: 44px;[^}]*height: 44px/);
+  assert.match(css, /\.rich-actions > \* > button,\s*\.rich-actions > button \{[^}]*min-height: 48px/);
+  // The focus ring is the app's own, from the keyboard only: no rule here takes it away or draws one for the mouse.
+  assert.match(motion, /:where\(:focus-visible\)[^{]*\{\s*outline: 2px solid var\(--focus\)/);
+  // The one `outline: none` is a bare input inside a field whose box shows the focus (its border takes the card's tint).
+  assert.equal(css.match(/outline:\s*none/g)?.length, 1);
+  assert.match(css, /\.rich-field > input,\s*\.rich-field > textarea \{[^}]*outline: none/);
+  assert.match(css, /\.rich-field:focus-within \{\s*border-color: var\(--tint\)/);
+  assert.doesNotMatch(css, /:focus \{[^}]*outline/);
+  // Motion: durations are the variables that go to 0 s with reduced motion, and every animation sits in no-preference.
+  assert.match(css, /transition:\s*border-color var\(--motion-fast\)/);
+  const outside = css.replace(/@media \(prefers-reduced-motion: no-preference\) \{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+  assert.doesNotMatch(outside, /\banimation:/, "no animation outside the no-preference blocks");
 });

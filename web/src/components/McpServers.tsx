@@ -5,6 +5,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CopyIcon, ExternalLinkIcon, KeyRoundIcon, LockIcon, PlusIcon, RefreshCwIcon, TrashIcon } from "../icons";
 import { Group } from "./SettingsParts";
+import { t } from "../lib/i18n";
+import { RequestSeal } from "./kinbot/RequestSeal";
+import { RowCard } from "./kinbot/Receipt";
+import { IconTile } from "./kinbot/RichCard";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { loadMachines, toast, useApp } from "../store";
 import type { Bot, Machine, TurnItem } from "../lib/types";
@@ -1591,20 +1595,35 @@ export function GatewaySignInDialog({
   );
 }
 
-/** The chat line for T3's notice: the server and a Sign in button. */
+/** The chat card for T3's notice: the server, what it needs and a Sign in button (the seal says Kinbot drew it). */
 export function McpSignInCard({ notice }: { notice: McpSignInNotice }) {
   const [open, setOpen] = useState(false);
   const [signedIn, setSignedIn] = useState(() => signedInSince(notice));
   useEffect(() => onMcpChange(() => setSignedIn(signedInSince(notice))), [notice]);
   return (
-    <div className="my-2 flex w-full max-w-[560px] items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
-      <KeyRoundIcon size={16} className={`shrink-0 ${signedIn ? "text-muted" : "text-attention"}`} />
-      <span className="min-w-0 flex-1 text-[13px]">
-        <span className="font-medium">{notice.server}</span>{" "}
-        {signedIn ? "is signed in" : "needs a sign-in before the Bot can use it"}
-      </span>
-      {!signedIn && <Pill onClick={() => setOpen(true)}>Sign in</Pill>}
+    <RowCard
+      data-kin-trusted=""
+      data-phase={signedIn ? "connected" : "ready"}
+      tone="bot"
+      tile={
+        <IconTile tint={signedIn ? "neutral" : "tint"}>
+          <KeyRoundIcon size={18} />
+        </IconTile>
+      }
+      title={notice.server}
+      subtitle={signedIn ? t("signin.mcp.done") : t("signin.mcp.needs")}
+      aside={
+        !signedIn && (
+          <>
+            <RequestSeal />
+            <Pill onClick={() => setOpen(true)} className="rich-primary rich-row-action">
+              {t("signin.action.signIn")}
+            </Pill>
+          </>
+        )
+      }
+    >
       {open && <McpSignInDialog notice={notice} onClose={() => setOpen(false)} />}
-    </div>
+    </RowCard>
   );
 }

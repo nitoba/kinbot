@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 import type { RuntimeRequest, TurnItem } from "./types";
 
 // These fields mirror T3's orchestrationV2 request contracts. TurnItem's
@@ -201,7 +202,12 @@ export function secretInputs(item: TurnItem): { multiple: boolean; inputs: Secre
   return {
     multiple: false,
     inputs: [
-      { key: "", label: item.label || "Secret", placeholder: item.placeholder || "Paste it here", secret: true },
+      {
+        key: "",
+        label: item.label || t("card.s.secret"),
+        placeholder: item.placeholder || t("secret.paste"),
+        secret: true,
+      },
     ],
   };
 }

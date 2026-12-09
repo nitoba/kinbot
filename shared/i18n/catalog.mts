@@ -6,11 +6,13 @@ import { EN_NEEDS } from "./en/needs.mts";
 import { PT_NEEDS } from "./pt-BR/needs.mts";
 import { EN_ONBOARDING } from "./en/onboarding.mts";
 import { PT_ONBOARDING } from "./pt-BR/onboarding.mts";
+import { EN_REQUESTS } from "./en/requests.mts";
+import { PT_REQUESTS } from "./pt-BR/requests.mts";
 import { EN_PUSH } from "./en/push.mts";
 import { PT_PUSH } from "./pt-BR/push.mts";
 
-export const EN = { ...EN_COMMON, ...EN_NEEDS, ...EN_ONBOARDING, ...EN_PUSH };
+export const EN = { ...EN_COMMON, ...EN_NEEDS, ...EN_ONBOARDING, ...EN_PUSH, ...EN_REQUESTS };
 export type MessageKey = keyof typeof EN;
-const PT: Record<MessageKey, string> = { ...PT_COMMON, ...PT_NEEDS, ...PT_ONBOARDING, ...PT_PUSH };
+const PT: Record<MessageKey, string> = { ...PT_COMMON, ...PT_NEEDS, ...PT_ONBOARDING, ...PT_PUSH, ...PT_REQUESTS };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

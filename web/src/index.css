@@ -3108,31 +3108,6 @@ input.settings-input {
   line-height: 21px;
 }
 
-.question-answer-summary {
-  display: none;
-}
-.question-step-label {
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
-  .question-answer-summary {
-    display: block;
-    padding: 6px 0;
-  }
-  .question-answer-summary > span {
-    font-size: 12px;
-    color: var(--fg-muted);
-  }
-  .question-answer-summary > p {
-    margin-top: 4px;
-    font-size: 14px;
-  }
-  .question-card-answered .question-options {
-    display: none;
-  }
-}
-
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .md-code-block[data-code-language]:not([data-code-language=""]) pre {
     font-size: 14px;

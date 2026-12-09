@@ -1,0 +1,834 @@
+/* The rich card (RichCard.tsx and its pieces; boards "27 · Requests", "26 · Generative UI"). Everything reads the
+ * card's tint: the bot's colour, or amber for a request that waits on a decision. No colour is written twice: tokens only.
+ *
+ * Layers: the card's own rules sit in Tailwind's `components` layer, so a utility on an element (`max-w-none`, `hover:bg-hover`)
+ * still wins over them, as it does over motion.css. The three button variants at the middle of the file are the exception:
+ * they have to beat `Pill`'s own `bg-pill text-pill-fg`, so they stay unlayered, and carry their hover themselves. */
+@layer components {
+  /* The tint's tokens. The card wears them; so does anything drawn out of the card that still carries its buttons (the
+ * phone's decision bar on Needs you), with `data-tone` for the amber. */
+  .rich-card,
+  .rich-tokens {
+    --tint: var(--bot);
+    --tint-bg: var(--bot-bg);
+    --tint-text: var(--bot-text);
+    --tint-ink: var(--on-bot);
+    --rich-fill: color-mix(in srgb, var(--fg) 5%, transparent);
+    --rich-inset: var(--fill-1);
+  }
+  .rich-card {
+    position: relative;
+    width: 100%;
+    max-width: 674px;
+    min-width: 0;
+    margin-block: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    background: var(--surface-raised);
+    color: var(--fg);
+  }
+  /* A card that turns into its receipt sits in a Settle box that animates its height with overflow hidden: the margin has to
+ * be the box's, or it would stop collapsing through it for the length of the animation and the page would jump by 12 px. */
+  [data-settle] {
+    margin-block: 6px;
+  }
+  [data-settle] > .rich-card {
+    margin-block: 0;
+  }
+  .dark .rich-card,
+  .dark .rich-tokens {
+    --rich-inset: color-mix(in srgb, #000 42%, var(--surface-raised));
+  }
+  .rich-card[data-tone="warn"],
+  .rich-tokens[data-tone="warn"] {
+    --tint: var(--warn);
+    --tint-bg: var(--warn-bg);
+    --tint-text: var(--warn-text);
+    --tint-ink: var(--on-warn);
+  }
+  .rich-card[data-waiting] {
+    border-color: var(--tint);
+    box-shadow: 0 0 0 0.5px var(--tint);
+  }
+
+  /* ---- Header ---- */
+  .rich-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px 18px;
+    background: radial-gradient(120% 170% at 0% 0%, var(--tint-bg) 0%, transparent 62%);
+  }
+  .rich-head-text {
+    min-width: 0;
+    flex: 1;
+  }
+  .rich-title {
+    margin: 0;
+    font-size: 15.5px;
+    line-height: 20px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .rich-sub {
+    margin: 1px 0 0;
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .rich-head-aside {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+  }
+
+  /* ---- Tile ---- */
+  .rich-tile {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--tint) 16%, transparent);
+    color: var(--tint-text);
+  }
+  .rich-tile[data-tint="success"] {
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+  .rich-tile[data-tint="danger"] {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .rich-tile[data-tint="neutral"] {
+    background: var(--rich-fill);
+    color: var(--fg-muted);
+  }
+  .rich-tile[data-bare] {
+    background: none;
+    border-radius: 999px;
+  }
+
+  /* ---- Body ---- */
+  .rich-body {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 12px;
+    padding: 2px 18px 18px;
+  }
+
+  /* ---- The inset panel ---- */
+  .rich-inset {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--rich-inset);
+  }
+  .rich-inset-label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+    line-height: 16px;
+    color: var(--fg-muted);
+  }
+  .rich-inset[data-mono] pre,
+  .rich-inset pre {
+    margin: 0;
+    max-height: 12rem;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    line-height: 20px;
+    white-space: pre-wrap;
+  }
+  .rich-copy {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    margin: -6px -6px -6px 0;
+    place-items: center;
+    border-radius: 8px;
+    color: var(--fg-muted);
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out;
+  }
+  .rich-copy:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  @media (pointer: coarse), (max-width: 639px) {
+    .rich-copy {
+      width: 44px;
+      height: 44px;
+      margin: -14px -14px -14px 0;
+    }
+  }
+
+  /* ---- Answer rows ---- */
+  .rich-options {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .rich-option {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    min-height: 52px;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 14px;
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    background: var(--rich-fill);
+    color: var(--fg);
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      border-color var(--motion-fast) ease-out,
+      background-color var(--motion-fast) ease-out,
+      scale var(--motion-fast) ease-out;
+  }
+  .rich-option:hover:not(:disabled, [aria-disabled="true"]) {
+    border-color: color-mix(in srgb, var(--fg) 26%, transparent);
+  }
+  .rich-option:active:not(:disabled, [aria-disabled="true"]) {
+    scale: 0.992;
+  }
+  .rich-option[data-selected] {
+    border-color: var(--tint);
+    background: var(--tint-bg);
+  }
+  .rich-option:disabled:not([data-selected], [data-busy]) {
+    cursor: default;
+  }
+  .rich-option-lead {
+    display: grid;
+    width: 28px;
+    height: 28px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 9px;
+    background: var(--rich-fill);
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 1;
+    font-weight: 500;
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out,
+      border-color var(--motion-fast) ease-out;
+  }
+  .rich-option-lead[data-box] {
+    border: 1.5px solid var(--text-subtle);
+    border-radius: 8px;
+    background: transparent;
+  }
+  .rich-option[data-selected] .rich-option-lead {
+    background: color-mix(in srgb, var(--tint) 22%, transparent);
+    color: var(--tint-text);
+  }
+  .rich-option[data-selected] .rich-option-lead[data-box] {
+    border-color: var(--tint);
+    background: var(--tint);
+    color: var(--tint-ink);
+  }
+  .rich-option-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .rich-option-title {
+    font-size: 14.5px;
+    line-height: 20px;
+    overflow-wrap: anywhere;
+  }
+  .rich-option-desc {
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .rich-option-trail {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    color: var(--tint-text);
+  }
+  .rich-option-copy:only-child .rich-option-title {
+    line-height: 24px;
+  }
+
+  /* ---- Field (a private input, or the "something else" answer) ---- */
+  .rich-field {
+    display: flex;
+    min-width: 0;
+    min-height: 52px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 14px;
+    background: var(--rich-inset);
+    transition: border-color var(--motion-fast) ease-out;
+  }
+  .rich-field:hover:not(:focus-within) {
+    border-color: color-mix(in srgb, var(--fg) 26%, transparent);
+  }
+  .rich-field:focus-within {
+    border-color: var(--tint);
+  }
+  .rich-field[data-invalid] {
+    border-color: var(--danger);
+  }
+  .rich-field > input,
+  .rich-field > textarea {
+    min-width: 0;
+    flex: 1;
+    background: transparent;
+    color: var(--fg);
+    font-size: 14.5px;
+    line-height: 22px;
+    outline: none;
+  }
+  .rich-field > textarea {
+    padding-block: 12px;
+    resize: vertical;
+  }
+  .rich-field > input::placeholder,
+  .rich-field > textarea::placeholder {
+    color: var(--text-placeholder);
+  }
+  .rich-field-icon {
+    flex-shrink: 0;
+    color: var(--fg-muted);
+  }
+  .rich-field-eye {
+    display: grid;
+    width: 32px;
+    height: 32px;
+    margin-right: -6px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 8px;
+    color: var(--fg-muted);
+  }
+  .rich-field-eye:hover:not(:disabled) {
+    color: var(--fg);
+  }
+  @media (pointer: coarse), (max-width: 639px) {
+    .rich-field-eye {
+      width: 44px;
+      height: 44px;
+    }
+  }
+  .rich-field-label {
+    margin: 0 0 6px;
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+
+  /* ---- Strip ---- */
+  .rich-strip {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: var(--rich-fill);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  .rich-strip[data-tone="warn"] {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .rich-strip[data-tone="danger"] {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .rich-strip[data-tone="info"] {
+    color: var(--fg);
+  }
+  .rich-strip-icon {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  .rich-strip-text {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rich-strip {
+      animation: rich-strip-in var(--motion-in) ease-out;
+    }
+  }
+  @keyframes rich-strip-in {
+    from {
+      opacity: 0;
+      translate: 0 -4px;
+    }
+  }
+
+  /* ---- Footer ---- */
+  .rich-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 12px 14px 12px 18px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-raised);
+  }
+  .rich-foot-hint {
+    display: flex;
+    min-width: 0;
+    flex: 1 1 12rem;
+    align-items: center;
+    gap: 8px;
+  }
+  .rich-hint {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--fg-muted);
+  }
+  .rich-hint [data-soon] {
+    font-weight: 500;
+    color: var(--warn-text);
+  }
+  .rich-foot-seal {
+    display: none;
+  }
+  /* The DOM order is the keyboard order (the main answer first); the eye reads it the other way, the main one at the end. */
+  .rich-actions {
+    display: flex;
+    flex-flow: row-reverse wrap;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .rich-actions > * {
+    min-width: 0;
+  }
+}
+
+/* The three button variants, unlayered on purpose: a `Pill` brings `bg-pill text-pill-fg`, a utility, and a layered rule
+ * would lose to it. Each one carries its own hover, so no utility is needed (and none can cancel it). */
+.rich-primary {
+  background: var(--tint);
+  color: var(--tint-ink);
+  font-weight: 600;
+}
+.rich-primary:hover:not(:disabled, [aria-busy="true"]) {
+  filter: brightness(1.08);
+}
+.rich-outline {
+  border: 1px solid var(--border-strong);
+  background: transparent;
+  color: var(--fg);
+}
+.rich-outline:hover:not(:disabled, [aria-busy="true"]) {
+  background: var(--rich-fill);
+}
+.rich-soft {
+  background: var(--rich-fill);
+  color: var(--fg);
+}
+.rich-soft:hover:not(:disabled, [aria-busy="true"]) {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+
+@layer components {
+  /* ---- Seal ---- */
+  .rich-seal {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    background: var(--rich-fill);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 16px;
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  /* ---- Row card and receipt ---- */
+  .rich-row {
+    overflow: hidden;
+  }
+  .rich-row-main {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 18px;
+    background: radial-gradient(120% 220% at 0% 0%, var(--tint-bg) 0%, transparent 60%);
+  }
+  [data-receipt] .rich-row-main {
+    background: none;
+  }
+  .rich-row-title {
+    margin: 0;
+    font-size: 14.5px;
+    line-height: 20px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  /* A receipt's title can be what the person typed: two lines at most, the rest is behind Show. */
+  [data-receipt] .rich-row-title {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+  .rich-row-aside {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 10px;
+  }
+  .rich-sub-mono-clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .rich-row-toggle {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    border-radius: 8px;
+    color: var(--fg-muted);
+    font-size: 13px;
+  }
+  .rich-row-toggle::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .rich-row-main:hover .rich-row-toggle {
+    color: var(--fg);
+  }
+  .rich-row-caret {
+    transition: rotate var(--motion-fast) ease-out;
+  }
+  [data-open] .rich-row-caret {
+    rotate: 180deg;
+  }
+  .rich-receipt-note {
+    padding: 0 18px 14px;
+  }
+  .rich-receipt-detail {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 18px 16px;
+    border-top: 1px solid var(--border);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rich-receipt-detail {
+      animation: rich-strip-in var(--motion-in) ease-out;
+    }
+  }
+
+  /* ---- Motion ---- */
+  .rich-check path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+  @keyframes rich-check-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+  @keyframes rich-pick {
+    50% {
+      scale: 1.012;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rich-check path {
+      animation: rich-check-draw 160ms ease-out 40ms backwards;
+    }
+    .rich-option[data-selected] {
+      animation: rich-pick 160ms ease-out;
+    }
+  }
+
+  /* ---- Phone: the hint and the seal are a row of their own, the buttons fill the width, the main one on top ---- */
+  @media (max-width: 639px) {
+    .rich-head {
+      padding: 14px 16px;
+    }
+    .rich-body {
+      padding: 2px 16px 16px;
+    }
+    .rich-foot {
+      flex-direction: column;
+      align-items: stretch;
+      padding: 12px 14px 14px;
+    }
+    .rich-foot-hint {
+      flex: none;
+      flex-wrap: wrap;
+      justify-content: space-between;
+    }
+    .rich-foot-seal {
+      display: inline-flex;
+    }
+    .rich-head-aside .rich-seal {
+      display: none;
+    }
+    .rich-actions {
+      flex-direction: row;
+      margin-left: 0;
+      align-items: stretch;
+    }
+    .rich-actions > * {
+      flex: 1 1 calc(50% - 4px);
+    }
+    .rich-actions > * > button,
+    .rich-actions > button {
+      width: 100%;
+      min-height: 48px;
+    }
+    .rich-actions > [data-role-slot="no"] {
+      order: 1;
+    }
+    .rich-actions > [data-always] {
+      order: 2;
+    }
+    .rich-actions > [data-role-slot="other"] {
+      order: 3;
+    }
+    .rich-actions[data-primary-first] > [data-primary],
+    .rich-actions[data-primary-first] > .rich-primary {
+      flex-basis: 100%;
+      order: -1;
+    }
+    .rich-row-main {
+      padding: 14px 16px;
+    }
+    .rich-option {
+      min-height: 56px;
+    }
+  }
+
+  /* ---- The question card ---- */
+  .question-progress {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+  }
+  .question-step-label {
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .question-bars {
+    display: flex;
+    gap: 4px;
+  }
+  .question-bars > span {
+    width: 18px;
+    height: 4px;
+    border-radius: 999px;
+    background: var(--border-strong);
+    transition: background-color var(--motion-in) ease-out;
+  }
+  .question-bars > [data-state="done"],
+  .question-bars > [data-state="now"] {
+    background: var(--tint);
+  }
+  .question-bars > [data-state="now"] {
+    opacity: 0.6;
+  }
+  .question-terminal-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border-radius: 10px;
+    background: var(--rich-fill);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 16px;
+  }
+  .question-expired-note,
+  .question-followup-status {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .question-followup-status button {
+    min-height: 44px;
+    padding-inline: 6px;
+  }
+  .question-dismiss {
+    display: grid;
+    width: 44px;
+    height: 44px;
+    margin: -8px -12px -8px -4px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 12px;
+    color: var(--fg-muted);
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out;
+  }
+  .question-dismiss:hover:not(:disabled) {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  /* What was picked, in pick order, for a screen reader; the rows and the footer's count say it to everyone else. */
+  .question-picked {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .question-detail-q {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .question-custom-answer {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: var(--tint-bg);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 14.5px;
+    line-height: 22px;
+  }
+  .question-review-buttons {
+    display: flex;
+    gap: 8px;
+  }
+  .question-review-nav {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+  .question-card .question-navigation,
+  .question-take-over {
+    min-height: 36px;
+  }
+  @media (pointer: coarse), (max-width: 639px) {
+    .question-card .question-navigation,
+    .question-take-over {
+      min-height: 44px;
+    }
+  }
+  /* The answer that went out stays lit (and keeps its spinner) while the rest of the rows rest. */
+  .rich-option[data-selected]:disabled,
+  .rich-option[data-busy]:disabled {
+    opacity: 1;
+    cursor: default;
+  }
+  .rich-option[data-selected]:disabled ~ .rich-option,
+  .rich-option:disabled:not([data-selected]) {
+    opacity: 0.55;
+  }
+  .rich-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    line-height: 16px;
+    background: var(--rich-fill);
+    color: var(--fg-muted);
+  }
+  .rich-chip[data-tone="success"] {
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+  .rich-row-action::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+  .rich-row-action {
+    position: static;
+  }
+  /* On a phone a row that carries a button puts it under the title, full width. Only that row: any other aside (the busy bar,
+ * the chip of a finished sign-in) stays at the right, where it leaves the title its width. */
+  @media (max-width: 639px) {
+    .rich-row-main:has(.rich-row-action) {
+      flex-wrap: wrap;
+    }
+    .rich-row-main:has(.rich-row-action) > .rich-row-aside {
+      flex: 1 1 100%;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+    .rich-row-main:has(.rich-row-action) > .rich-row-aside .rich-seal,
+    .rich-row-main:has(.rich-row-action) > .rich-row-aside .rich-chip {
+      align-self: flex-start;
+    }
+    .rich-row-aside .rich-row-action {
+      min-height: 48px;
+    }
+  }
+
+  /* A busy marker in the card's tint: a bar that breathes (the shimmer language, but visible on a tinted row). */
+  .rich-busy {
+    display: inline-block;
+    width: 22px;
+    height: 5px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: currentColor;
+    color: var(--tint-text);
+    opacity: 0.8;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .rich-busy {
+      animation: rich-breathe 900ms ease-in-out infinite;
+    }
+  }
+  @keyframes rich-breathe {
+    50% {
+      opacity: 0.25;
+    }
+  }
+}

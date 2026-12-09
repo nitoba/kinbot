@@ -1,9 +1,19 @@
-// The look of an approval card (frame 01 · Conversation; on a phone, frame 02): amber while it waits on you, the
-// bot's face and "Atlas wants to run a command", the command in a mono band, then the decisions. This file only draws;
-// Cards.tsx still owns the request, the response lifecycle and what each button sends (respondRequest).
+// The look of an approval card (frame 01 · Conversation; on a phone, frame 02; board 27 · Requests · Cards): amber while it
+// waits on you, the bot's face and "Atlas wants to run a command", the command in an inset panel, then the decisions, and
+// once answered one receipt row with the command a click away. This file only draws; Cards.tsx still owns the request,
+// the response lifecycle and what each button sends (respondRequest).
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { CheckIcon, ShieldAlertIcon } from "../../icons";
+import {
+  BanIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  ClockIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  WifiOffIcon,
+  XIcon,
+} from "../../icons";
 import { type ReactNode, useContext, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { expiryState } from "../../../../shared/approval-expiry.mts";
@@ -13,8 +23,69 @@ import { botOfProject } from "../../lib/kinbot/access";
 import type { ApprovalDecision, ApprovalOption } from "../../lib/runtimeRequests";
 import { useApp } from "../../store";
 import { ApprovalKeys, ApprovalSlot, EnterApproves } from "./approvalKeys";
+import { DrawnCheck } from "./OptionRow";
+import { Receipt } from "./Receipt";
+import { RequestSeal } from "./RequestSeal";
+import { CopyButton, IconTile, InsetPanel, RichBody, RichCard, RichFooter, RichHeader, Settle } from "./RichCard";
+import { Spinner } from "./Shimmer";
 import { StatusFace } from "./StatusFace";
+import { Strip } from "./Strip";
 import { useNow } from "./WorkLog";
+
+/** How a request ended, for the receipt it leaves. */
+export type ApprovalOutcome =
+  "approved" | "declined" | "allowed-rule" | "blocked-never" | "expired" | "cancelled" | "unavailable" | "resolved";
+
+const RECEIPT_TONE = {
+  approved: "success",
+  declined: "neutral",
+  "allowed-rule": "success",
+  "blocked-never": "danger",
+  expired: "neutral",
+  cancelled: "neutral",
+  unavailable: "neutral",
+  resolved: "neutral",
+} as const;
+
+function receiptTitle(outcome: ApprovalOutcome, requestKind: string | undefined) {
+  const command = requestKind === "command";
+  switch (outcome) {
+    case "approved":
+      return t(command ? "receipt.command.approved" : "receipt.request.approved");
+    case "declined":
+      return t(command ? "receipt.command.declined" : "receipt.request.declined");
+    case "allowed-rule":
+      return t("receipt.allowedRule");
+    case "blocked-never":
+      return t("receipt.blockedNever");
+    case "expired":
+      return t("receipt.expired");
+    case "cancelled":
+      return t("receipt.cancelled");
+    case "unavailable":
+      return t("receipt.unavailable");
+    default:
+      return t("receipt.resolved");
+  }
+}
+
+function ReceiptIcon({ outcome }: { outcome: ApprovalOutcome }) {
+  switch (outcome) {
+    case "approved":
+    case "resolved":
+      return <DrawnCheck size={18} />;
+    case "allowed-rule":
+      return <ShieldCheckIcon size={18} />;
+    case "blocked-never":
+      return <BanIcon size={18} />;
+    case "expired":
+      return <ClockIcon size={18} />;
+    case "unavailable":
+      return <CircleAlertIcon size={18} />;
+    default:
+      return <XIcon size={18} />;
+  }
+}
 
 export function ApprovalFrame({
   threadId,
@@ -24,16 +95,18 @@ export function ApprovalFrame({
   command,
   wrapAnywhere,
   pending,
-  statusLabel,
+  outcome,
   options,
   disabled,
   offline,
+  sent,
   onAct,
   always,
-  feedback,
+  hint,
+  error,
   expiresAt,
-  rule,
   ruleNote,
+  levelNote,
   old,
   anchor,
 }: {
@@ -48,21 +121,28 @@ export function ApprovalFrame({
   /** A command an agent sends unbroken (Antigravity) wraps at any character. */
   wrapAnywhere?: boolean;
   pending: boolean;
-  statusLabel: string;
+  /** How it ended; the receipt is drawn from it once the request stops waiting. */
+  outcome: ApprovalOutcome;
   options: ApprovalOption[];
   disabled: boolean;
   /** T3 can't be reached. Answers are never queued (DESIGN.md, 2026-12-04), so `disabled` is already true: this says why. */
   offline?: boolean;
+  /** Which answer is on its way (from whatever started it: a button, a key, the Always menu): only its button says "Sending". */
+  sent: ApprovalDecision | null;
   onAct: (decision: ApprovalDecision) => Promise<boolean>;
-  /** The "Always for <bot>" control. */
+  /** The "Always" control (Always allow, Never allow, Full access: only here, never on a line of their own). */
   always: ReactNode;
-  feedback: ReactNode;
-  /** When the request stops waiting, if T3 says: "expires in 28 min" at the row's end. */
+  /** What the footer says in place of the expiry while the answer goes out. */
+  hint?: ReactNode;
+  /** The red line when the answer didn't go out. */
+  error?: ReactNode;
+  /** When the request stops waiting, if T3 says: "expires in 28 min" at the row's start. */
   expiresAt?: string | null;
-  /** (#62) The scope the card would remember, with "Always allow" and "Never allow". Shown while the card waits. */
-  rule?: ReactNode;
   /** (#62) What the gateway answered for the person, in words ("Blocked by your Never rule: ..."). Shown once it answered. */
   ruleNote?: ReactNode;
+  /** Why it was answered without asking (the bot's access level). It is the reason the person looks for on the receipt, so it
+   * stays on the row, not behind Show. */
+  levelNote?: ReactNode;
   /** (#63) The card has waited so long the bot may have moved on; says so and offers Dismiss. */
   old?: ReactNode;
 }) {
@@ -101,28 +181,37 @@ export function ApprovalFrame({
   const now = useNow(pending && !!expiresAt, 10_000);
   const expires = pending ? expiresLabel(expiresAt, now) : null;
   const expiry = pending ? expiryState(expiresAt, now) : "none";
+  const sending = disabled && !offline && !!hint;
+  const sendingThis = (option: ApprovalOption) => sending && sent === option.decision;
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
     return (
-      <div key={`${option.decision}:${index}`} className={clsx("min-w-0", role !== "other" && "max-sm:flex-1")}>
+      <div
+        key={`${option.decision}:${index}`}
+        data-primary={role === "yes" ? "" : undefined}
+        data-role-slot={role}
+        className={clsx("min-w-0", slot && "w-full")}
+      >
         <button
           type="button"
           disabled={disabled}
+          aria-busy={sendingThis(option) ? true : undefined}
           data-decision={option.decision}
           data-role={role}
           onClick={() => void onAct(option.decision)}
           className={clsx(
-            "kin-approval-btn inline-flex h-9 items-center justify-center rounded-lg px-4 text-[13px] font-semibold disabled:opacity-50",
-            slot && "h-12 w-full gap-2 text-[15px]",
-            role === "yes" && "bg-warn text-on-warn max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
-            role === "no" && "border border-line-strong bg-fill-1 text-fg max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
-            role === "other" && "bg-fill-1 font-medium text-muted hover:text-fg",
+            "kin-approval-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] px-4 text-[13px] font-semibold disabled:opacity-50 max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
+            slot && "h-12 w-full text-[15px]",
+            role === "yes" && "rich-primary",
+            role === "no" && "rich-outline",
+            role === "other" && "rich-soft font-medium",
           )}
         >
-          {slot && role === "yes" && <CheckIcon size={17} aria-hidden="true" />}
-          {optionLabel(option, options.indexOf(option), requestKind)}
-          {((keys && pending && noDecision) || (enterHint && !disabled)) && role === "yes" && (
-            <kbd aria-hidden="true" className="kin-approval-key ml-2 max-sm:hidden">
+          {slot && role === "yes" && !sendingThis(option) && <CheckIcon size={17} aria-hidden="true" />}
+          {sendingThis(option) && <Spinner size={13} />}
+          {sendingThis(option) ? t("request.sending") : optionLabel(option, options.indexOf(option), requestKind)}
+          {!sendingThis(option) && ((keys && pending && noDecision) || (enterHint && !disabled)) && role === "yes" && (
+            <kbd aria-hidden="true" className="kin-approval-key ml-1 max-sm:hidden">
               ↵
             </kbd>
           )}
@@ -131,12 +220,13 @@ export function ApprovalFrame({
       </div>
     );
   };
-  // On the Needs you page on a phone the decisions sit in the page's bottom bar, not in the card.
+  // On the Needs you page on a phone the decisions sit in the page's bottom bar, not in the card. The bar is outside the
+  // card, so the block wears the card's tokens (the amber) itself: without them Approve has no fill.
   const bar =
     slot &&
     pending &&
     createPortal(
-      <div data-kin-trusted="" className="flex flex-col gap-2.5">
+      <div data-kin-trusted="" data-tone="warn" className="rich-tokens flex flex-col gap-2.5">
         {yes.map(button)}
         <div className="grid grid-cols-2 gap-2.5 [&>div>button]:w-full [&>div>button]:justify-center [&>div>button]:min-h-12">
           {no.map(button)}
@@ -146,90 +236,142 @@ export function ApprovalFrame({
       </div>,
       slot,
     );
-  return (
-    <section
-      id={anchor}
-      aria-label={headline}
-      data-kin-trusted="" // #118: a theme's CSS never reaches an approval card
-      data-state={pending ? "pending" : "resolved"}
-      className={clsx(
-        "kin-approval fade-up my-2 w-full max-w-[674px] overflow-hidden rounded-[14px] border",
-        pending ? "border-warn bg-card" : "border-line bg-card",
-      )}
+  const isCommand = requestKind === "command";
+  const commandPanel = command ? (
+    <InsetPanel
+      label={t(isCommand ? "request.command" : "request.body")}
+      action={<CopyButton text={command} label={t(isCommand ? "request.copy" : "request.copyBody")} />}
     >
-      <header className={clsx("flex items-center gap-3 px-3.5 py-2.5", pending && "bg-warn-bg")}>
-        {bot ? (
-          <StatusFace bot={bot} status={pending ? "waiting" : "idle"} size={28} badge={false} />
-        ) : (
-          <ShieldAlertIcon size={18} className="text-warn" aria-hidden="true" />
-        )}
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[14px] font-semibold text-fg">{headline}</h3>
-          {subtitle && <p className="truncate text-[12.5px] text-muted">{subtitle}</p>}
-        </div>
-        {!pending && <span className="shrink-0 text-[12.5px] text-muted">{statusLabel}</span>}
-      </header>
-      {command && (
-        <pre
-          style={wrapAnywhere ? { overflowWrap: "anywhere" } : undefined}
-          className="kin-approval-command max-h-48 overflow-auto border-y border-line bg-fill-1 px-3.5 py-2 font-mono text-[12.5px] whitespace-pre-wrap"
-        >
-          {requestKind === "command" && <span className="text-muted">$ </span>}
-          {command}
-        </pre>
-      )}
-      {pending && offline && (
-        <p role="status" className="kin-approval-offline px-3.5 pt-2.5 text-[12.5px] text-warn-text">
-          {t("approval.offline")}
-        </p>
-      )}
-      {!pending && ruleNote && (
-        <p
-          role="status"
-          data-rule-note=""
-          className="kin-approval-rule-note border-t border-line px-3.5 py-2 text-[12.5px] text-muted"
-        >
-          {ruleNote}
-        </p>
-      )}
-      {bar}
-      {old}
-      {pending && !slot && (
-        <div className="flex flex-wrap items-center gap-2 px-3 py-3 max-sm:gap-2.5">
-          <div className="flex min-w-0 flex-wrap items-start gap-2 max-sm:w-full max-sm:flex-nowrap">
-            {yes.map(button)}
-            {no.map(button)}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {other.map(button)}
-            {always}
-          </div>
-          {expires && (
-            <span
-              role="status"
-              data-expiry={expiry}
-              className={clsx(
-                "tabular ml-auto shrink-0 text-[12px]",
-                expiry === "soon" ? "kin-expiry-soon font-medium text-warn-text" : "text-muted",
+      <pre style={wrapAnywhere ? { overflowWrap: "anywhere" } : undefined} className="kin-approval-command">
+        {command}
+      </pre>
+    </InsetPanel>
+  ) : null;
+  const key = pending ? "pending" : "resolved";
+  if (!pending) {
+    const what = command ?? reason ?? title;
+    const firstLine = what?.split("\n")[0];
+    // The reason the bot gave sits behind Show when the row already names the command; the level's reason stays on the row.
+    const reasonInDetails = command && reason ? reason : null;
+    return (
+      <Settle stateKey={key}>
+        <Receipt
+          id={anchor}
+          aria-label={headline}
+          data-kin-trusted="" // #118: a theme's CSS never reaches an approval card
+          data-state="resolved"
+          className="kin-approval"
+          tone={RECEIPT_TONE[outcome]}
+          icon={<ReceiptIcon outcome={outcome} />}
+          title={receiptTitle(outcome, requestKind)}
+          subtitle={firstLine}
+          note={
+            levelNote || old ? (
+              <>
+                {levelNote && (
+                  <Strip role="status" data-level-note="" className="kin-approval-level-note">
+                    {levelNote}
+                  </Strip>
+                )}
+                {old}
+              </>
+            ) : undefined
+          }
+          details={
+            commandPanel || ruleNote || reasonInDetails ? (
+              <>
+                {reasonInDetails && <p className="rich-sub">{reasonInDetails}</p>}
+                {commandPanel}
+                {ruleNote && (
+                  <Strip role="status" data-rule-note="" className="kin-approval-rule-note">
+                    {ruleNote}
+                  </Strip>
+                )}
+              </>
+            ) : undefined
+          }
+        />
+      </Settle>
+    );
+  }
+  const hasFooter = !!(slot || expires || expiry === "expired" || hint) || yes.length + no.length + other.length > 0;
+  return (
+    <Settle stateKey={key}>
+      <RichCard
+        id={anchor}
+        aria-label={headline}
+        data-kin-trusted="" // #118: a theme's CSS never reaches an approval card
+        data-state="pending"
+        tone="warn"
+        color={bot?.color}
+        waiting
+        className="kin-approval"
+      >
+        <RichHeader
+          tile={
+            <IconTile bare={!!bot}>
+              {bot ? (
+                <StatusFace bot={bot} status="waiting" size={38} badge={false} />
+              ) : (
+                <ShieldAlertIcon size={20} aria-hidden="true" />
               )}
-            >
-              {expires}
-              {expiry === "soon" && " · answer soon"}
-            </span>
+            </IconTile>
+          }
+          title={headline}
+          subtitle={subtitle}
+          aside={<RequestSeal />}
+        />
+        <RichBody>
+          {commandPanel}
+          {offline && (
+            <Strip tone="warn" role="status" icon={<WifiOffIcon size={14} />} className="kin-approval-offline">
+              {t("approval.offline")}
+            </Strip>
           )}
-          {expiry === "expired" && (
-            <span
-              role="status"
-              data-expiry="expired"
-              className="ml-auto shrink-0 text-[12px] font-medium text-danger-text"
-            >
-              {t("approval.expired")}
-            </span>
-          )}
-        </div>
-      )}
-      {pending && !slot && rule}
-      {feedback}
-    </section>
+          {error}
+          {old}
+          {bar}
+        </RichBody>
+        {hasFooter && (
+          <RichFooter
+            primaryFirst
+            seal={<RequestSeal />}
+            hint={
+              hint ??
+              (expires ? (
+                <span
+                  role="status"
+                  data-expiry={expiry}
+                  data-soon={expiry === "soon" ? "" : undefined}
+                  className={clsx(
+                    "tabular inline-flex items-center gap-2",
+                    expiry === "soon" && "kin-expiry-soon font-medium text-warn-text",
+                  )}
+                >
+                  <ClockIcon size={14} aria-hidden="true" />
+                  {expires}
+                  {expiry === "soon" && ` · ${t("approval.answerSoon")}`}
+                </span>
+              ) : expiry === "expired" ? (
+                <span role="status" data-expiry="expired" className="font-medium text-danger-text">
+                  {t("approval.expired")}
+                </span>
+              ) : undefined)
+            }
+          >
+            {!slot && (
+              <>
+                {yes.map(button)}
+                {no.map(button)}
+                {other.map(button)}
+                <div data-always="" className="min-w-0">
+                  {always}
+                </div>
+              </>
+            )}
+          </RichFooter>
+        )}
+      </RichCard>
+    </Settle>
   );
 }

@@ -3,6 +3,7 @@
 import { clsx } from "clsx";
 import {
   Activity,
+  AudioLines,
   Bell,
   Bot as BotIcon,
   ChevronRight,
@@ -31,6 +32,7 @@ export const SECTION_ICON: Record<SectionId, LucideIcon> = {
   general: Gear,
   appearance: Palette,
   notifications: Bell,
+  voice: AudioLines,
   bots: BotIcon,
   permissions: Shield,
   models: Cpu,

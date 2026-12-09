@@ -109,7 +109,7 @@
     text-overflow: ellipsis;
   }
 
-  .chat-pending-attachment > button {
+  .chat-pending-attachment .composer-remove-attachment {
     display: grid;
   }
 

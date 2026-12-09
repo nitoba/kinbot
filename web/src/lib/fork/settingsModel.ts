@@ -7,6 +7,7 @@ export type SectionId =
   | "general"
   | "appearance"
   | "notifications"
+  | "voice"
   | "bots"
   | "permissions"
   | "models"
@@ -58,7 +59,11 @@ export const SECTIONS: readonly SettingsSection[] = [
         "Time zone",
         "Set automatically from this computer. Routines run on the T3 server's clock.",
       ),
-      row("general.voice-language", "Voice language", "For dictation and voice calls. Only on this device."),
+      row(
+        "general.voice-language",
+        "Voice language",
+        "For voice calls. Dictation has its own in Voice. A language that isn't Portuguese or English also sets dictation. Only on this device.",
+      ),
       row(
         "general.t3-transcription",
         "Transcribe on T3 Code",
@@ -129,6 +134,26 @@ export const SECTIONS: readonly SettingsSection[] = [
         "notifications.device",
         "Push on this device",
         "Approvals, questions, failed routines and finished work reach you even with the tab closed.",
+      ),
+    ],
+  },
+  {
+    id: "voice",
+    group: "you",
+    label: "Voice",
+    subtitle: "Talk to your bots and hear them answer.",
+    rows: [
+      row("voice.language", "Language", "How the microphone listens."),
+      row("voice.try", "Try it", "Say something with English words in it."),
+      row("voice.voice", "Voice", "From this device. Other devices pick their own."),
+      row("voice.speed", "Speed", "How fast replies are read."),
+      row("voice.read-aloud", "Read new replies aloud", "Only while the chat is open and the phone isn't on silent."),
+      row("voice.preview", "Preview", "Hear the voice and the speed you picked."),
+      row("voice.device", "This device", "Free, private, works offline. Good for most people."),
+      row(
+        "voice.service",
+        "An OpenAI-compatible service",
+        "Better with mixed languages. Your audio goes to that service. Address, key and model; Test & save checks them first.",
       ),
     ],
   },

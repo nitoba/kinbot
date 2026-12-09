@@ -68,7 +68,7 @@ globalThis.fetch = (async (input: unknown, init: RequestInit = {}) => {
   const request: Sent = { method: init.method ?? "GET", url: String(input), ...(init.body ? { body: JSON.parse(String(init.body)) } : {}) };
   sent.push(request);
   try { return new Response(JSON.stringify((await gateway(request)) ?? {}), { status: 200 }); }
-  catch (error) { return new Response(JSON.stringify({ error: (error as Error).message }), { status: 409 }); }
+  catch (error) { return new Response(JSON.stringify({ error: (error as Error).message, ...((error as { code?: string }).code ? { code: (error as { code?: string }).code } : {}) }), { status: 409 }); }
 }) as typeof fetch;
 const writes = () => sent.filter((request) => request.method !== "GET").map((request) => [request.method, request.url, request.body]);
 
@@ -106,6 +106,9 @@ function mcpGateway(store = lists()) {
     const target = new URL(url, "http://fleet.test");
     const list = store[target.searchParams.get("environmentId") ?? "local"];
     const server = /^\/api\/mcp\/servers\/([\w-]+)$/.exec(target.pathname)?.[1];
+    // fork (#72): this page is the computer's own, so the gateway says T3's sign-in is the one to use (the phone's sheet is for remote access).
+    if (target.pathname === "/api/oauth/start") throw Object.assign(new Error("On this computer, sign in the usual way."), { code: "local" });
+    if (target.pathname === "/api/oauth/needs") return { servers: [], signedIn: [] };
     if (target.pathname === "/api/mcp") { if (!list) throw new Error("That machine didn't answer"); return list; }
     if (server && method === "PUT") { list.servers[server] = { ...body, headers: {} }; return { servers: list.servers }; }
     if (server && method === "DELETE") { delete list.servers[server]; return { servers: list.servers }; }
@@ -231,7 +234,8 @@ test("a gateway sign-in that is already good finishes without a page", async () 
   };
   await render(h(McpServersPane));
   await click(labelled("Sign in to docs"));
-  assert.deepEqual(writes(), [["POST", "/api/mcp/gateway/start", { name: "docs" }]]);
+  // The sheet asks Kinbot's own sign-in first; this computer is told to use T3's.
+  assert.deepEqual(writes(), [["POST", "/api/oauth/start", { server: "docs" }], ["POST", "/api/mcp/gateway/start", { name: "docs" }]]);
   assert.equal(byText("a", "Open sign-in page"), undefined);
   assert.ok(labelled("Sign out of docs"));
 });

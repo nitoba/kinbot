@@ -4,12 +4,10 @@ import { findOnlinePeerNode, switchToNodeUrl, type KnownNode } from "../lib/node
 import { refreshBots, toast, useApp, type ThreadData } from "../store";
 import type { Bot } from "../lib/types";
 import { Spinner } from "./ui";
-import { levelBlocksRemote } from "../lib/fork/access"; // fork: a level of its own stays on this machine
 
 // fork: `skipLoading`, the conversation screen draws its own loading and not-on-this-device states (ConversationStates)
 export function ChatBanners({ bot, threadId, data, isChild, offline, skipLoading = false }: { bot: Bot; threadId: string | null; data: ThreadData | undefined; isChild: boolean; offline: boolean; skipLoading?: boolean }) {
   const machines = useApp((s) => s.machines);
-  const settings = useApp((s) => s.settings);
   const [failoverBusy, setFailoverBusy] = useState(false);
   const [peerNode, setPeerNode] = useState<KnownNode | null>(null);
   useEffect(() => {
@@ -20,7 +18,7 @@ export function ChatBanners({ bot, threadId, data, isChild, offline, skipLoading
   }, [offline]);
   const activeEnvId = bot.activeEnvironmentId ?? bot.environmentId ?? "local";
   const activeMachine = machines?.find((m) => m.environmentId === activeEnvId || (activeEnvId === "local" && m.local));
-  const failoverCandidate = !bot.adopted && !levelBlocksRemote(bot, settings) && activeMachine && activeMachine.status !== "online"
+  const failoverCandidate = !bot.adopted && activeMachine && activeMachine.status !== "online"
     ? machines?.find((m) => m.status === "online" && (m.route === "local" || m.route === "direct") && m.environmentId !== activeMachine.environmentId)
     : undefined;
   const runFailover = async () => {

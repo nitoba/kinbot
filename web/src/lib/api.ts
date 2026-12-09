@@ -155,7 +155,7 @@ export const api = {
   themes: () => req<{ themes: { id: string; updatedAt: number; file: Record<string, unknown> }[] }>("/api/themes", { cache: "no-store" }),
   putTheme: (id: string, file: Record<string, unknown>) => req<{ id: string; updatedAt: number; file: Record<string, unknown> }>(`/api/themes/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(file) }),
   deleteTheme: (id: string) => req<{ removed: string }>(`/api/themes/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  saveSettings: (patch: Partial<Settings>) => req<Settings & { remoteAccessWarning?: string }>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }), // fork: remoteAccessWarning, see server/fork-remote-access.mts
+  saveSettings: (patch: Partial<Settings>) => req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
   cloudTranscription: () => req<CloudTranscription>("/api/voice/cloud", { cache: "no-store" }),
   saveCloudTranscription: (patch: CloudTranscriptionPatch) => req<CloudTranscription>("/api/voice/cloud", { method: "PUT", body: JSON.stringify(patch) }),
   bots: (signal?: AbortSignal) => req<{ bots: Bot[] }>("/api/bots", { signal }).then((r) => r.bots),

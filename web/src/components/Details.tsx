@@ -4,7 +4,6 @@ import { ArrowLeft, ArrowRightLeft, Brain, ChevronsRight, ChevronLeft, ChevronRi
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
 import { AccessSection } from "./fork/AccessLevel"; // fork
-import { levelBlocksRemote, remoteMoveNote } from "../lib/fork/access"; // fork: a level of its own stays on this machine
 import { CodingWorkRows } from "./MachinesPane";
 import { BotExportDialog } from "./BotArchive";
 import { Select as ListSelect } from "./fork/Select"; // fork: the app's list, not the browser's <select>
@@ -265,16 +264,13 @@ function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) 
 /** Which machine hosts this Bot right now, plus native T3 ThreadHandoff ("Move to machine…"). */
 export function BotMachineSection({ bot }: { bot: Bot }) { // fork: exported so a test mounts it alone
   const machines = useApp((s) => s.machines);
-  const settings = useApp((s) => s.settings); // fork
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   if (!machines || machines.length < 2) return null;
   const activeId = bot.activeEnvironmentId ?? bot.environmentId ?? "local";
   const current = machines.find((m) => m.environmentId === activeId || (activeId === "local" && m.local));
   const reachable = machines.filter((m) => m.status === "online" && m.environmentId !== current?.environmentId && (m.route === "local" || m.route === "direct" || m.route === "linked"));
-  // fork: a bot with a level of its own can go back to this machine, not to another one (the gateway says 409 too)
-  const others = levelBlocksRemote(bot, settings) ? reachable.filter((m) => m.local) : reachable;
-  const heldBack = others.length < reachable.length ? remoteMoveNote(bot, settings) : null;
+  const others = reachable;
   const offline = Boolean(current && current.status !== "online");
 
   const moveBot = async () => {
@@ -313,7 +309,6 @@ export function BotMachineSection({ bot }: { bot: Bot }) { // fork: exported so 
         <span className="font-medium">{current?.label ?? "This machine"}</span>
         <span className="text-[12px] text-muted">{offline ? "Offline" : "Online"}</span>
       </div>
-      {!bot.adopted && heldBack && <p className="mt-2 text-[12px] text-muted">{heldBack}</p>}
       {!bot.adopted && others.length > 0 && (
         <div className="mt-2.5 flex flex-wrap items-center gap-2">
           {/* fork: the app's list, not the browser's <select> */}

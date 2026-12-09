@@ -9,7 +9,7 @@ import { T3_MISSED_ERROR } from '../shared/fork-routine-run-state.mts'; // fork:
 // Loose shapes of the fake T3 records the fixtures build and mutate. Only the fields
 // the fixtures read are named; the rest pass through as plain JSON.
 export type FixtureModel = { instanceId: string; model: string };
-export type FixtureSample = { slug: string; name: string; shape: string; color: string; primary: boolean; pinned?: boolean; section?: string; accessLevel?: string /* fork */ };
+export type FixtureSample = { slug: string; name: string; shape: string; color: string; primary: boolean; pinned?: boolean; section?: string; accessLevel?: string /* fork */; model?: FixtureModel /* fork (#73) */ };
 export type FixtureOption = { label: string; value?: string; description?: string };
 export type FixtureQuestion = {
   id: string; question: string; header?: string; options: FixtureOption[];
@@ -83,7 +83,7 @@ export const INTERACTION_IDS = {
 export const SECRET_FIELDS = [{ name: 'email', label: 'Email', placeholder: 'Generic email', secret: false }, { name: 'password', label: 'Password' }];
 
 export function validateScenario(scenario: string) {
-  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'approval-rules', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'access', 'never-silent', 'providers', 'fresh-install', 'update-undone', 'health', 'memory', 'browser', 'what-i-did', 'skills', 'context', 'memory-review'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, approval-rules, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, access, never-silent, providers, fresh-install, update-undone, health, memory, browser, what-i-did, skills, context or memory-review.'); // fork: room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health, memory, browser, what-i-did
+  if (!['basic', 'interactions', 'executor', 'library', 'landing', 'latest-t3', 'avatars', 'activity', 'adopt', 'release-notes', 'rooms', 'room-discussions', 'work', 'chats', 'needs-you', 'per-bot-access', 'approval-rules', 'all-chats', 'home', 'home-first-time', 'routines', 'spend', 'mcp', 'connectors', 'bot-map', 'conversation', 'access', 'never-silent', 'providers', 'fresh-install', 'update-undone', 'health', 'memory', 'browser', 'what-i-did', 'skills', 'context', 'memory-review', 'share-photos'].includes(scenario)) throw new Error('Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, approval-rules, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, access, never-silent, providers, fresh-install, update-undone, health, memory, browser, what-i-did, skills, context, memory-review or share-photos.'); // fork: room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health, memory, browser, what-i-did
 }
 
 // A believable personal setup for product screenshots. Everything here is invented;

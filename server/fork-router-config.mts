@@ -22,6 +22,7 @@ import {
   type Vendor,
 } from "../shared/fork-router.mts";
 import { readPrivate } from "./fork-executor-saved.mts";
+import { isPrivateAddress } from "../shared/fork-private-host.mts";
 import { replaceFile } from "./fork-safe-write.mts";
 import type { Endpoint } from "./fork-router-protocols.mts";
 
@@ -54,22 +55,6 @@ export function parseKey(value: unknown): string | null {
   if (key.length > MAX_KEY || /\s/.test(key) || hasControl(key)) throw refuse("That API key doesn't look right.");
   return key;
 }
-
-const isPrivateAddress = (host: string) => {
-  const name = host.replace(/^\[|\]$/g, "").toLowerCase();
-  if (name === "localhost" || name.endsWith(".localhost") || name.endsWith(".local") || name === "::1") return true;
-  const parts = name.split(".").map(Number);
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-  const [a, b] = parts as [number, number, number, number];
-  return (
-    a === 127 ||
-    a === 10 ||
-    (a === 192 && b === 168) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 100 && b >= 64 && b <= 127) ||
-    (a === 169 && b === 254)
-  );
-};
 
 /**
  * The address a person typed: https, or http only to this computer or the home network, no credentials in it and no

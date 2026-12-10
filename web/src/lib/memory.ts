@@ -2,7 +2,7 @@
 // whole, as plain text. Saves carry the revision they started from, so they never silently
 // replace an edit the Bot made in the meantime.
 
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type MemoryScope = "bot" | "shared";
 

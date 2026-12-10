@@ -3,7 +3,7 @@
 // slow beat as a fallback), sends each change, and holds the Undo toast. What a memory is, and how a day is named, is
 // shared/memory-review.mts, so the page and the gateway read the same words the same way.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import type {
   MemoryEntry,
   MemoryGroup,
@@ -26,13 +26,14 @@ export type {
 
 /** What a failed write says, with the entry as the gateway holds it now when the memory changed somewhere else. */
 export class MemoryChangeError extends Error {
-  constructor(
-    message: string,
-    readonly code: string,
-    readonly status: number,
-    readonly entry: MemoryEntry | null,
-  ) {
+  readonly code: string;
+  readonly status: number;
+  readonly entry: MemoryEntry | null;
+  constructor(message: string, code: string, status: number, entry: MemoryEntry | null) {
     super(message);
+    this.code = code;
+    this.status = status;
+    this.entry = entry;
   }
 }
 

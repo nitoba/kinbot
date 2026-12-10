@@ -93,7 +93,11 @@ export function createBotRoutes({
   botBadgePng: (bot: Bot) => Promise<Buffer | { png: Buffer; fallback: boolean }>;
   avatarBodyLimit: number;
   codingWorkPatch: (value: unknown) => any;
-  readMemoryFiles: (opts: { botDir: string; sharedFile: string; botPath?: string }) => Promise<{ [scope in "bot" | "shared"]: { text: string } }>;
+  readMemoryFiles: (opts: {
+    botDir: string;
+    sharedFile: string;
+    botPath?: string;
+  }) => Promise<{ [scope in "bot" | "shared"]: { text: string } }>;
   listMemoryNotes: (botDir: string) => Promise<string[]>;
   readMemoryNote: (botDir: string, name: string) => Promise<string | null>;
   saveMemoryFile: (opts: {

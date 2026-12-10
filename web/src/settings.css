@@ -319,3 +319,73 @@ button.kin-profile-card:active {
 .kin-look {
   transition: background-color 200ms ease;
 }
+
+/* Buttons that give under the finger. */
+.kin-press {
+  transition:
+    transform var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease,
+    color var(--motion-fast, 140ms) ease;
+}
+.kin-press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Permissions: the three levels. Amber asks, the bot's colour reviews, red doesn't ask. */
+.kin-level-card {
+  transition:
+    border-color var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease;
+}
+.kin-level-card[data-current] {
+  border-color: var(--bot);
+  background: color-mix(in srgb, var(--bot) 9%, var(--surface-raised));
+}
+.kin-level-card[data-tone="warn"] .kin-level-tile {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-level-card[data-tone="bot"] .kin-level-tile {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+.kin-level-card[data-tone="danger"] .kin-level-tile {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-level-tag {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+
+/* Models: an account's card wears its colour in the corner. */
+.kin-account {
+  min-height: 122px;
+  background:
+    radial-gradient(90% 130% at 0% 0%, color-mix(in srgb, var(--tint) 13%, transparent) 0%, transparent 64%),
+    var(--surface-raised);
+}
+.kin-account-tile {
+  background: color-mix(in srgb, var(--tint) 18%, transparent);
+  color: var(--tint);
+}
+.kin-add-plus[data-open] {
+  transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-account-fill {
+    transition: width 200ms ease;
+  }
+  .kin-add-plus {
+    transition: transform 160ms ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-press,
+  .kin-level-card {
+    transition: none;
+  }
+  .kin-press:active:not(:disabled) {
+    transform: none;
+  }
+}

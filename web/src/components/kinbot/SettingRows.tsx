@@ -109,7 +109,7 @@ export function SettingsCard({
     >
       {title && (
         <div className="mb-2 pl-1">
-          <h3 className="text-[14px] leading-5 font-medium">
+          <h3 className="text-[15.5px] leading-6 font-semibold">
             <Highlight text={title} query={hit ? query : null} />
           </h3>
           {hint && (

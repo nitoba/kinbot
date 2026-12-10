@@ -1,4 +1,4 @@
-// Settings › Permissions › "Rules per bot" (issue #62): each bot's "Always allow" and "Never allow" rules, editable and removable.
+// Settings › Permissions › t("rules.perBot") (issue #62): each bot's "Always allow" and "Never allow" rules, editable and removable.
 // These are enforced: the gateway answers T3's approval requests with them (server/approval-enforcer.mts), and a bot with a
 // Never rule runs where T3 asks about every action, so "Never" holds at every level, Full access included. The "Always ask" and
 // "Allow without asking" lists below are different: they are instructions in a bot's prompt, and the page says so.
@@ -23,17 +23,12 @@ import type { Bot } from "../../lib/types";
 import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
 import { Select } from "./Select";
+import { t } from "../../lib/i18n";
 
-const KIND_NAME: Record<ApprovalKind, string> = {
-  command: "Every command",
-  "file-change": "Every file change",
-  "file-read": "Every file read",
-  permission: "Every tool",
-  "mcp-elicitation": "Every connected app",
-};
+const kindName = (kind: ApprovalKind): string => t(`rules.kind.${kind}`);
 const INPUT =
   "h-9 min-w-0 rounded-lg border border-line bg-fill-1 px-3 text-[13px] outline-none focus:border-line-strong max-sm:h-11";
-const message = (error: unknown) => (error instanceof Error ? error.message : "That didn't save. Try again.");
+const message = (error: unknown) => (error instanceof Error ? error.message : t("rules.saveFailed"));
 
 export function ApprovalRulesPerBot() {
   const bots = useApp((state) => state.bots);
@@ -49,11 +44,10 @@ export function ApprovalRulesPerBot() {
     >
       <div className="mb-2.5 pl-0.5">
         <h3 id="kin-rules-title" className="text-[14px] leading-5 font-medium">
-          Rules per bot
+          {t("rules.perBot")}
         </h3>
         <p className="mt-0.5 text-[12.5px] leading-[18px] text-muted">
-          Kinbot enforces these. "Never allow" blocks an action at every level, Full access included; "Always allow"
-          skips the question for exactly what it names.
+          {t("rules.perBot.hint")}
         </p>
       </div>
       <ul className="flex flex-col overflow-hidden rounded-[16px] border border-line bg-card">
@@ -72,7 +66,7 @@ export function BotRulesSection({ bot }: { bot: Bot }) {
   useEffect(() => void loadApprovalRules(), []);
   return (
     <div className="kin-bot-rules mt-3 rounded-2xl bg-card" data-kin-trusted="" data-setting="bot-rules">
-      <div className="px-3 pt-2.5 text-[12.5px] text-muted">Rules</div>
+      <div className="px-3 pt-2.5 text-[12.5px] text-muted">{t("rules.title")}</div>
       <BotRules bot={bot} compact />
     </div>
   );
@@ -89,28 +83,28 @@ function BotRules({ bot, compact = false }: { bot: Bot; compact?: boolean }) {
           <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} state="idle" />
           <span className="min-w-0 flex-1 truncate text-[13.5px]">{bot.name}</span>
           <span className="shrink-0 text-[12.5px] text-muted">
-            {rules.length ? `${rules.length} rule${rules.length === 1 ? "" : "s"}` : "No rules"}
+            {t("rules.count", { count: rules.length })}
           </span>
         </div>
       )}
       {hasNever(rules) && (
         <p className="mt-1.5 text-[12.5px] leading-[18px] text-muted" data-rule-mode="">
-          With a Never rule Kinbot has T3 ask about every action of {bot.name}.{" "}
+          {t("rules.mode", { bot: bot.name })}{" "}
           {level === "full-access"
-            ? "Whatever no rule blocks still goes through without asking you."
+            ? t("rules.mode.full")
             : level === "ask-first"
-              ? "Whatever no rule covers still asks you, as before."
-              : "Whatever no rule covers asks you, because T3's reviewer doesn't tell Kinbot what it lets through."}
+              ? t("rules.mode.ask")
+              : t("rules.mode.auto")}
         </p>
       )}
       {hasNeverOnCommands(rules) && (
         <p className="mt-1 text-[12.5px] leading-[18px] text-muted" data-rule-files="">
-          File changes ask first too: a file a bot changes could make a later command run something else.
+          {t("rules.files")}
         </p>
       )}
       {hasNever(rules) && bot.accessPending && (
         <p role="status" data-rule-pending="" className="mt-1.5 text-[12.5px] leading-[18px] text-warn-text">
-          Saved, but not active yet: Kinbot hasn't made T3 ask about {bot.name}'s actions. It keeps trying.
+          {t("rules.pending", { bot: bot.name })}
         </p>
       )}
       {rules.length > 0 && (
@@ -136,7 +130,7 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
     rule.scope.type === "command"
       ? rule.scope.prefix
       : rule.scope.type === "kind"
-        ? KIND_NAME[rule.scope.kind]
+        ? kindName(rule.scope.kind)
         : rule.scope.name;
   const other: RuleEffect = rule.effect === "never" ? "allow" : "never";
   return (
@@ -144,8 +138,11 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
       <button
         type="button"
         onClick={() => void run(editApprovalRule(bot.slug, rule.id, { effect: other }))}
-        aria-label={`${rule.effect === "never" ? "Never allow" : "Always allow"}. Change to ${other === "never" ? "Never allow" : "Always allow"}`}
-        title="Change"
+        aria-label={t("rules.flip", {
+          from: rule.effect === "never" ? t("rules.never.long") : t("rules.allow.long"),
+          to: other === "never" ? t("rules.never.long") : t("rules.allow.long"),
+        })}
+        title={t("rules.change")}
         className={clsx(
           "kin-state-btn inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium max-sm:min-h-11",
           rule.effect === "never" ? "bg-danger-bg text-danger-text" : "bg-success-bg text-success-text",
@@ -156,14 +153,18 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
         ) : (
           <ShieldCheckIcon size={13} aria-hidden="true" />
         )}
-        {rule.effect === "never" ? "Never" : "Always allow"}
+        {rule.effect === "never" ? t("rules.never.short") : t("rules.allow.long")}
       </button>
       {rule.scope.type === "kind" ? (
         <span className="min-w-0 flex-1 text-[13px]">{text}</span>
       ) : (
         <label className="flex min-w-0 flex-1 basis-40 items-center gap-2 text-[12.5px] text-muted">
           <span className="shrink-0">
-            {rule.scope.type === "command" ? "Command starts with" : rule.scope.type === "tool" ? "Tool" : "App"}
+            {rule.scope.type === "command"
+              ? t("rules.scope.command")
+              : rule.scope.type === "tool"
+                ? t("rules.scope.tool")
+                : t("rules.scope.app")}
           </span>
           <input
             defaultValue={text}
@@ -179,7 +180,7 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
       )}
       <button
         type="button"
-        aria-label={`Remove rule: ${describeScope(rule.scope)}`}
+        aria-label={t("rules.remove", { scope: describeScope(rule.scope) })}
         onClick={() => void run(removeApprovalRule(bot.slug, rule.id))}
         className="kin-state-btn grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-sm:size-11"
       >
@@ -220,7 +221,7 @@ function AddRule({ bot }: { bot: Bot }) {
         onClick={() => setOpen(true)}
         className="kin-state-btn mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg max-sm:min-h-11"
       >
-        <PlusIcon size={13} aria-hidden="true" /> Add a rule for {bot.name}
+        <PlusIcon size={13} aria-hidden="true" /> {t("rules.addFor", { bot: bot.name })}
       </button>
     );
   const submit = async () => {
@@ -253,30 +254,30 @@ function AddRule({ bot }: { bot: Bot }) {
       }}
     >
       <Select<RuleEffect>
-        aria-label="Rule type"
+        aria-label={t("rules.type")}
         value={effect}
         onChange={setEffect}
         className={INPUT}
         options={[
-          { value: "never", label: "Never allow" },
-          { value: "allow", label: "Always allow" },
+          { value: "never", label: t("rules.never.long") },
+          { value: "allow", label: t("rules.allow.long") },
         ]}
       />
       <Select<Pick>
-        aria-label="What it covers"
+        aria-label={t("rules.covers")}
         value={pick}
         onChange={setPick}
         className={INPUT}
         options={[
-          { value: "command", label: "Command starts with" },
-          { value: "tool", label: "Tool named" },
-          { value: "app", label: "App named" },
-          ...APPROVAL_KINDS.map((kind) => ({ value: kind, label: KIND_NAME[kind] })),
+          { value: "command", label: t("rules.scope.command") },
+          { value: "tool", label: t("rules.pick.tool") },
+          { value: "app", label: t("rules.pick.app") },
+          ...APPROVAL_KINDS.map((kind) => ({ value: kind, label: kindName(kind) })),
         ]}
       />
       {typed && (
         <input
-          aria-label="Name or command"
+          aria-label={t("rules.nameOrCommand")}
           value={text}
           onChange={(event) => setText(event.target.value)}
           placeholder={pick === "command" ? "git push" : pick === "tool" ? "Run mcp_t3-code_launch" : "Gmail"}
@@ -285,9 +286,7 @@ function AddRule({ bot }: { bot: Bot }) {
       )}
       {(pick === "file-change" || pick === "file-read") && (
         <p className="basis-full text-[12.5px] leading-[18px] text-muted" data-rule-hint="">
-          Covers {pick === "file-change" ? "file edits" : "file reads"} the bot asks to make, not commands that{" "}
-          {pick === "file-change" ? "change files (rm, sed -i, cp)" : "read files (cat, grep)"}. Add a command rule for
-          those.
+          {pick === "file-change" ? t("rules.hint.change") : t("rules.hint.read")}
         </p>
       )}
       <button
@@ -295,14 +294,14 @@ function AddRule({ bot }: { bot: Bot }) {
         disabled={busy || (typed && !text.trim())}
         className="kin-state-btn inline-flex min-h-8 items-center rounded-lg bg-primary px-3 text-[12.5px] font-medium text-on-primary disabled:opacity-50 max-sm:min-h-11"
       >
-        Add rule
+        {t("rules.addRule")}
       </button>
       <button
         type="button"
         onClick={() => setOpen(false)}
         className="kin-state-btn inline-flex min-h-8 items-center rounded-lg px-2 text-[12.5px] text-muted hover:bg-hover max-sm:min-h-11"
       >
-        Cancel
+        {t("rules.cancel")}
       </button>
       {error && (
         <p role="alert" className="basis-full text-[12.5px] text-danger-text">

@@ -355,31 +355,6 @@ export function FullAccessConfirm({
   );
 }
 
-/** "Make Full access the default?": the same question for bots that have no level of their own (and the ones yet to come). */
-export function DefaultFullConfirm({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
-  return (
-    <Modal onClose={onClose} title={t("access.defaultConfirm.title")} className="w-[480px] max-w-full">
-      <div className="flex flex-col gap-4 p-4 text-[13.5px]">
-        <p className="leading-5 text-muted">{t("access.defaultConfirm.lede")}</p>
-        <Block
-          title={t("access.confirm.stops")}
-          items={stopsAsking()}
-          icon={<CircleCheckIcon size={14} aria-hidden="true" />}
-        />
-        <p className="text-[12.5px] text-muted">{t("access.confirm.note", { bot: t("access.defaultConfirm.bots") })}</p>
-      </div>
-      <ModalFooter>
-        <Pill variant="soft" onClick={onClose}>
-          {t("access.confirm.cancel")}
-        </Pill>
-        <Pill onClick={onConfirm} className="kin-state-btn bg-warn text-on-warn">
-          <ShieldOffIcon size={14} aria-hidden="true" /> {t("access.defaultConfirm.give")}
-        </Pill>
-      </ModalFooter>
-    </Modal>
-  );
-}
-
 function Block({ title, items, warn, icon }: { title: string; items: string[]; warn?: boolean; icon?: ReactNode }) {
   return (
     <div className={clsx("rounded-xl px-3 py-2.5", warn ? "border border-warn/30 bg-warn-bg" : "bg-card")}>

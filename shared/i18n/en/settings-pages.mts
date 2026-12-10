@@ -144,10 +144,4 @@ export const EN_SETTINGS_PAGES = {
   "access.confirm.footer": "Change anytime in {bot} › Permissions",
   "access.confirm.cancel": "Cancel",
   "access.confirm.give": "Give full access",
-  "access.defaultConfirm.title": "Make Full access the default for new bots?",
-  "access.defaultConfirm.lede": "New bots, and bots with no level of their own, will run commands, edit files and use connected apps without asking you first. Your Never rules still block what they name.",
-  "access.defaultConfirm.give": "Make it the default",
-  "access.defaultFailed": "Couldn't change the default",
-  "access.default.note.auto": "New bots start here.",
-  "access.default.note.ask": "A level you pick for one bot.",
 } as const;

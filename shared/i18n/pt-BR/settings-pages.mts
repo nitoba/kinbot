@@ -146,10 +146,4 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
   "access.confirm.footer": "Mude quando quiser em {bot} › Permissões",
   "access.confirm.cancel": "Cancelar",
   "access.confirm.give": "Dar acesso total",
-  "access.defaultConfirm.title": "Deixar o Acesso total como padrão dos bots novos?",
-  "access.defaultConfirm.lede": "Os bots novos, e os que não têm um nível próprio, vão executar comandos, editar arquivos e usar aplicativos conectados sem perguntar antes. As suas regras Nunca permitir continuam bloqueando o que elas citam.",
-  "access.defaultConfirm.give": "Deixar como padrão",
-  "access.defaultFailed": "Não deu para mudar o padrão",
-  "access.default.note.auto": "Os bots novos começam aqui.",
-  "access.default.note.ask": "Um nível que você escolhe para um bot.",
 };

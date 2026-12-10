@@ -8,7 +8,7 @@ export const EN_SETTINGS_ROWS = {
   "settings.sub.notifications": "Push to your devices when a bot needs you or finishes something you asked.",
   "settings.sub.voice": "Talk to your bots and hear them answer.",
   "settings.sub.bots": "Sections group bots in the sidebar and the bot map. Drag to reorder.",
-  "settings.sub.permissions": "What each bot can do before it asks you.",
+  "settings.sub.permissions": "How much each bot can do before it asks you. Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce.",
   "settings.sub.models": "Defaults for new bots and chats. Each bot and routine can pick its own.",
   "settings.sub.room-router":
     "Optional. In a room, when nobody is @mentioned, a small decision model picks which bot answers. Without it, the room's lead answers, as today.",

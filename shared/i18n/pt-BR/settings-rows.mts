@@ -7,7 +7,7 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.sub.notifications": "Um aviso nos seus aparelhos quando um bot precisa de você ou termina o que você pediu.",
   "settings.sub.voice": "Fale com seus bots e ouça as respostas.",
   "settings.sub.bots": "As seções agrupam os bots na barra lateral e no mapa. Arraste para mudar a ordem.",
-  "settings.sub.permissions": "O que cada bot pode fazer sem perguntar antes.",
+  "settings.sub.permissions": "O que cada bot pode fazer antes de perguntar. As regras Nunca permitir são garantidas pelo Kinbot; a sua lista Sempre perguntar vai para todos os bots como uma instrução que o T3 não garante.",
   "settings.sub.models": "As contas de IA que seus bots usam para pensar, e o modelo de cada coisa.",
   "settings.sub.room-router":
     "Opcional. Numa sala, quando ninguém é @mencionado, um modelo pequeno escolhe qual bot responde. Sem ele, quem responde é o líder da sala, como hoje.",

@@ -17,9 +17,10 @@ import { ShimmerText } from "./Shimmer";
 import { BotMapChart, type SectionEdit } from "./BotMapChart";
 import { BotMapPanel } from "./BotMapPanel";
 import { useBotTalk } from "./useBotTalk";
+import { t } from "../../lib/i18n";
 
 const report = (operation: Promise<unknown>) =>
-  operation.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update the map"));
+  operation.catch((error: unknown) => toast(error instanceof Error ? error.message : t("mapPage.updateFailed")));
 
 /** A map needs a team: with one bot or two there is nobody to draw lines between. */
 const MIN_BOTS = 3;
@@ -76,12 +77,12 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   };
 
   return (
-    <section aria-label="Bot map" className="flex min-h-0 min-w-0 flex-1 flex-col bg-chat">
+    <section aria-label={t("words.botMap")} className="flex min-h-0 min-w-0 flex-1 flex-col bg-chat">
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2.5 sm:px-5">
         {narrow ? (
           <button
             type="button"
-            aria-label="Back"
+            aria-label={t("words.back")}
             onClick={onBack}
             className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
           >
@@ -96,15 +97,15 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">Bot map</h1>
+          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("words.botMap")}</h1>
           <p className="truncate text-[12.5px] text-muted">
-            Who works with whom · {phrase}
+            {t("mapPage.who", { range: phrase })}
             {stillCounting && (
               <>
                 {" · "}
                 <ShimmerText>
                   <span role="status">
-                    Still counting messages for {counting} {counting === 1 ? "bot" : "bots"}.
+                    {t("mapPage.counting", { count: counting, noun: counting === 1 ? "bot" : "bots" })}
                   </span>
                 </ShimmerText>
               </>
@@ -113,7 +114,7 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
         </div>
         {visible.length >= MIN_BOTS && (
           <>
-            <div role="group" aria-label="Range" className="flex gap-0.5 rounded-lg bg-elevated p-[3px]">
+            <div role="group" aria-label={t("mapPage.range")} className="flex gap-0.5 rounded-lg bg-elevated p-[3px]">
               {TALK_RANGES.map((option) => (
                 <button
                   key={option.id}
@@ -138,7 +139,7 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
                 editing ? "bg-fg text-chat" : "bg-elevated text-fg hover:bg-hover",
               )}
             >
-              {editing ? "Done" : "Edit sections"}
+              {editing ? t("words.done") : t("mapPage.editSections")}
             </button>
           </>
         )}
@@ -150,13 +151,13 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
         <>
           {(talk.status === "failed" || talk.status === "partial") && (
             <div role="status" className="shrink-0 border-b border-line px-5 py-2 text-[12.5px] text-muted">
-              {talk.status === "failed" ? "Couldn't load exchanges" : "Couldn't load some exchanges"} ·{" "}
+              {talk.status === "failed" ? t("mapPage.loadFailed") : t("mapPage.loadSomeFailed")} ·{" "}
               <button
                 type="button"
                 onClick={talk.retry}
                 className="font-medium text-fg underline-offset-2 hover:underline"
               >
-                Retry
+                {t("words.retry")}
               </button>
             </div>
           )}
@@ -224,11 +225,9 @@ function TooFew({ bots }: { bots: Bot[] }) {
             )}
           />
         </div>
-        <h2 className="text-[13.5px] font-semibold">The map shows up with a team</h2>
+        <h2 className="text-[13.5px] font-semibold">{t("mapPage.team")}</h2>
         <p className="text-[12.5px] text-muted">
-          {bots[0]
-            ? `Add a coder or a researcher and ${bots[0].name} can hand them work. Their talks show here.`
-            : "Add a coder or a researcher and they can hand each other work. Their talks show here."}
+          {bots[0] ? t("mapPage.addOne", { name: bots[0].name }) : t("mapPage.addAny")}
         </p>
         <button
           type="button"
@@ -237,7 +236,7 @@ function TooFew({ bots }: { bots: Bot[] }) {
           className="mt-1 flex h-8 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot max-md:h-11"
         >
           <PlusIcon size={14} aria-hidden="true" />
-          Add a bot
+          {t("mapPage.addBot")}
         </button>
       </div>
     </div>

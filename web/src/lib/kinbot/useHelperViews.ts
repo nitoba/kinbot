@@ -4,7 +4,7 @@
 import { use, useMemo, useState } from "react";
 import { WorkRows } from "../../components/useWorkOverview";
 import { useApp } from "../../store";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import { threadKey } from "../t3";
 import { waitsOnBot } from "./needsYou";
 import { agentStatus, subagentTarget, threadIdentity, variantShape, type ThreadTarget } from "../threadFamily";

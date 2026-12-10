@@ -2,6 +2,7 @@
 // The browser records (see t3Speech's startRecording), encodes 16 kHz mono WAV and posts it.
 import { api } from "./api";
 import { SPEECH_SAMPLE_RATE } from "./t3Speech";
+import { t } from "./i18n.ts";
 
 export type CloudProvider = "openai" | "gemini";
 export type CloudTranscription = {
@@ -59,8 +60,8 @@ export async function transcribeInCloud(pcm: Float32Array, lang: string, signal?
   const body: unknown = await res.json().catch(() => null);
   const error =
     body && typeof body === "object" && "error" in body && typeof body.error === "string" ? body.error : null;
-  if (!res.ok) throw new Error(error ?? `Couldn't transcribe that (HTTP ${res.status}).`);
+  if (!res.ok) throw new Error(error ?? t("vs.cloudHttp", { status: res.status }));
   if (!body || typeof body !== "object" || !("text" in body) || typeof body.text !== "string")
-    throw new Error("No transcript came back.");
+    throw new Error(t("vs.noTranscript"));
   return body.text.trim();
 }

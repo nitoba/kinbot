@@ -6,6 +6,7 @@ import { FileTextIcon, GlobeIcon, PaperclipIcon, TriangleAlertIcon } from "../ic
 import { Pill } from "./ui";
 import { shareProblemText, type ShareFileState } from "../lib/shareFiles";
 import { safeShareLink, type SharePayload } from "../lib/shareTarget";
+import { t } from "../lib/i18n";
 
 /** Four tiles fit the row; with more, three show and the last says how many are left. */
 const TILES = 4;
@@ -66,7 +67,7 @@ function Tile({
         <span
           className="share-tile-bar"
           role="progressbar"
-          aria-label={`Uploading ${state.meta.name}`}
+          aria-label={t("share.uploading", { name: state.meta.name })}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progress * 100)}
@@ -94,7 +95,7 @@ export function ShareTiles({
   const shown = states.length > TILES ? states.slice(0, TILES - 1) : states;
   const rest = states.length - shown.length;
   return (
-    <ul aria-label="Shared files" className="share-tiles">
+    <ul aria-label={t("share.filesLabel")} className="share-tiles">
       {shown.map((state, order) => (
         <Tile
           key={state.index}
@@ -108,7 +109,7 @@ export function ShareTiles({
       {rest > 0 && (
         <li className="share-tile share-tile-more" style={{ animationDelay: `${shown.length * 40}ms` }}>
           <span>+{rest}</span>
-          <span className="sr-only"> more files</span>
+          <span className="sr-only"> {t("share.moreFiles")}</span>
         </li>
       )}
     </ul>
@@ -130,7 +131,7 @@ export function ShareProblems({
   const rows = states.filter((state) => state.problem);
   if (rows.length === 0) return null;
   return (
-    <div className="share-problems" aria-label="Files that need attention">
+    <div className="share-problems" aria-label={t("share.problemsLabel")}>
       {rows.map((state) => {
         const unsupported = state.problem === "unsupported";
         const sendAnyway = unsupported && plain.has(state.index);
@@ -146,12 +147,12 @@ export function ShareProblems({
               <TriangleAlertIcon size={16} aria-hidden="true" />
             )}
             <span className="min-w-0 flex-1">
-              {sendAnyway ? `${state.meta.name} will be sent as a plain file.` : shareProblemText(state, bot)}
+              {sendAnyway ? t("share.plainFile", { name: state.meta.name }) : shareProblemText(state, bot)}
             </span>
             {unsupported && (
               <Pill variant="soft" className="share-problem-action" onClick={() => onToggle(state.index)}>
                 <PaperclipIcon size={14} aria-hidden="true" />
-                {sendAnyway ? "Don't send" : "Send anyway"}
+                {sendAnyway ? t("share.dontSend") : t("share.sendAnyway", { label: t("share.send") })}
               </Pill>
             )}
           </div>

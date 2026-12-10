@@ -3,8 +3,9 @@
 //   - the token never goes in settings.json, in a bot's folder or back to the browser (the app sees "••••last4");
 //   - it lives in the keys' folder (`~/.config/kinbot/keys/<install>/executor.json`, mode 600), which the isolation
 //     wrapper hides whole and which the gateway checks before every write (`beforeWrite`), like the password hash.
-// The gateway reads this first and falls back to the `EXECUTOR_*` variables, so a `.env` setup keeps working. Nothing
-// here talks to Executor: `executor-connect.mts` tests a token, and the gateway holds the resulting configuration.
+// The gateway reads this first and falls back to the `EXECUTOR_*` variables, so a setup in the environment keeps working. A
+// token in KINBOT_HOME's `.env` moves here once no older version can come back (`executor-copies.mts`), and a new one set there
+// takes its place. Nothing here talks to Executor: `executor-connect.mts` tests a token, and the gateway holds the resulting configuration.
 import { promises as fs, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { executorConfiguration, type ExecutorConfiguration } from "./executor-config.mts";
 import { replaceFile } from "./safe-write.mts";
@@ -17,6 +18,8 @@ export type SavedExecutor = {
   url: string | null;
   token: string;
   savedAt: string;
+  /** (#174) Moved here from `.env`: what is set there since then, the token or the address, wins over it. */
+  fromEnv?: true;
 };
 
 /** The longest token the gateway keeps, and the same bound `executorCredential` puts on a token file. */
@@ -45,7 +48,14 @@ export function parseSaved(raw: unknown): SavedExecutor | null {
   if (organization.length > 256 || hasControl(organization)) return null;
   if (backend === "cloud" && !organization) return null;
   if (backend === "self-hosted" && !url) return null;
-  return { backend, organization, url: backend === "self-hosted" ? url : null, token, savedAt: text(value.savedAt) };
+  return {
+    backend,
+    organization,
+    url: backend === "self-hosted" ? url : null,
+    token,
+    savedAt: text(value.savedAt),
+    ...(value.fromEnv === true ? { fromEnv: true as const } : {}),
+  };
 }
 
 /**
@@ -111,9 +121,39 @@ export function createSavedExecutorStore(
 }
 export type SavedExecutorStore = ReturnType<typeof createSavedExecutorStore>;
 
+const isSet = (env: Record<string, string | undefined>, key: string) => Boolean(env[key]?.trim());
+
 /**
- * The configuration the gateway runs on: the saved setup first, else the environment. The saved profile becomes the
- * active one and is built by the same code that reads the variables, so every rule there (https for Cloud, no
+ * The environment with the setup in `saved` laid over it. One saved in the app wins over the variables. One that moved out of
+ * `.env` (`fromEnv`) is still `.env`'s: what is set there now, the token or the address, wins, and it only fills in the rest.
+ */
+export function executorEnvironment(
+  saved: SavedExecutor | null,
+  env: Record<string, string | undefined>,
+): Record<string, string | undefined> {
+  const next = { ...env };
+  if (!saved) return next;
+  const cloud = saved.backend === "cloud";
+  const token = cloud ? "EXECUTOR_CLOUD_TOKEN" : "EXECUTOR_TOKEN";
+  const keepsEnv = Boolean(saved.fromEnv);
+  if (!keepsEnv || !isSet(env, "EXECUTOR_BACKEND")) next.EXECUTOR_BACKEND = saved.backend;
+  if (!keepsEnv || !isSet(env, cloud ? "EXECUTOR_CLOUD_ORG" : "EXECUTOR_URL")) {
+    next[cloud ? "EXECUTOR_CLOUD_ORG" : "EXECUTOR_ORG"] = saved.organization;
+    if (!cloud) next.EXECUTOR_URL = saved.url ?? undefined;
+    // These belong to the address in the variables.
+    for (const key of cloud ? ["EXECUTOR_CLOUD_MCP_URL"] : ["EXECUTOR_PUBLIC_URL", "EXECUTOR_MCP_URL"])
+      delete next[key];
+  }
+  if (!keepsEnv || !(isSet(env, token) || isSet(env, `${token}_FILE`))) {
+    next[token] = saved.token;
+    delete next[`${token}_FILE`];
+  }
+  return next;
+}
+
+/**
+ * The configuration the gateway runs on: the saved setup over the environment (`executorEnvironment`). The saved profile
+ * becomes the active one and is built by the same code that reads the variables, so every rule there (https for Cloud, no
  * credentials in an address, the MCP route matching the organization) holds for it too. The other backend's profile
  * still comes from the environment, as a backup that is never used by itself.
  */
@@ -123,23 +163,16 @@ export function executorConfigurationWith(
   warn: (message: string) => void = console.warn,
 ): ExecutorConfiguration {
   if (!saved) return executorConfiguration(env);
-  const next: Record<string, string | undefined> = { ...env, EXECUTOR_BACKEND: saved.backend };
-  if (saved.backend === "cloud") {
-    next.EXECUTOR_CLOUD_ORG = saved.organization;
-    next.EXECUTOR_CLOUD_TOKEN = saved.token;
-    delete next.EXECUTOR_CLOUD_TOKEN_FILE;
-    delete next.EXECUTOR_CLOUD_MCP_URL; // it names the .env organization
-  } else {
-    next.EXECUTOR_URL = saved.url ?? undefined;
-    next.EXECUTOR_ORG = saved.organization;
-    next.EXECUTOR_TOKEN = saved.token;
-    delete next.EXECUTOR_TOKEN_FILE;
-    delete next.EXECUTOR_PUBLIC_URL; // these belong to the .env address
-    delete next.EXECUTOR_MCP_URL;
-  }
+  const next = executorEnvironment(saved, env);
   try {
     return executorConfiguration(next);
   } catch (error) {
+    if (saved.fromEnv) {
+      warn(
+        `Executor: what .env sets is not usable (${error instanceof Error ? error.message : "invalid"}); using the setup that moved out of it.`,
+      );
+      return executorConfigurationWith({ ...saved, fromEnv: undefined }, env, warn);
+    }
     // A saved address the rules refuse (the file was edited by hand): say so and run on the environment.
     warn(
       `Executor: the setup saved in the app is not usable (${error instanceof Error ? error.message : "invalid"}); using the environment's.`,

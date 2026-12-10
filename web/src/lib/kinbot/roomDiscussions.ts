@@ -11,6 +11,7 @@
 import { requestKindOf } from "./needsYou.ts";
 import { mentionSuggestions, type MentionBot } from "../mentionMenu.ts";
 import type { ThreadShell } from "../types.ts";
+import { t, fmt, getLocale } from "../i18n.ts";
 
 export type Actor = { kind: "user" } | { kind: "bot"; slug: string };
 
@@ -22,9 +23,30 @@ export type FollowLevel = (typeof FOLLOW_LEVELS)[number];
 
 /** What the menu says about each level (the state sheet's copy). */
 export const FOLLOW_COPY: Record<FollowLevel, { label: string; detail: string }> = {
-  following: { label: "Following", detail: "Notify on every reply" },
-  mentions: { label: "Only mentions", detail: "Notify when a bot needs you" },
-  muted: { label: "Muted", detail: "No unread, no notifications" },
+  following: {
+    get label() {
+      return t("discuss.following");
+    },
+    get detail() {
+      return t("discuss.followingDetail");
+    },
+  },
+  mentions: {
+    get label() {
+      return t("discuss.onlyMentions");
+    },
+    get detail() {
+      return t("discuss.mentionsDetail");
+    },
+  },
+  muted: {
+    get label() {
+      return t("discuss.mutedLabel");
+    },
+    get detail() {
+      return t("discuss.mutedDetail");
+    },
+  },
 };
 
 /** What the channel list carries about a discussion (`DiscussionSummary` on the gateway). */
@@ -60,9 +82,15 @@ export type JoinSummary = {
 
 export type DiscussionGroup = "needs-you" | "active" | "resolved";
 export const GROUP_LABEL: Record<DiscussionGroup, string> = {
-  "needs-you": "Needs you",
-  active: "Active",
-  resolved: "Resolved",
+  get "needs-you"() {
+    return t("words.needsYou");
+  },
+  get active() {
+    return t("discuss.active");
+  },
+  get resolved() {
+    return t("discuss.resolved");
+  },
 };
 export const GROUP_ORDER: readonly DiscussionGroup[] = ["needs-you", "active", "resolved"];
 
@@ -137,11 +165,10 @@ export function rowStamp(at: string | null | undefined, now: number): string {
   if (!ms) return "";
   const date = new Date(ms);
   const today = new Date(now);
-  if (now - ms < MINUTE && now >= ms - MINUTE) return "now";
-  if (date.toDateString() === today.toDateString())
-    return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  if (now - ms < 6 * DAY) return date.toLocaleDateString("en-US", { weekday: "short" });
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (now - ms < MINUTE && now >= ms - MINUTE) return t("words.now");
+  if (date.toDateString() === today.toDateString()) return fmt.date(date, "time");
+  if (now - ms < 6 * DAY) return date.toLocaleDateString(getLocale(), { weekday: "short" });
+  return fmt.date(date, "monthDay");
 }
 
 /** "just now", "4 min ago", "3 h ago", "2 d ago". */
@@ -149,10 +176,10 @@ export function ago(at: string | null | undefined, now: number): string {
   const ms = time(at);
   if (!ms) return "";
   const gap = Math.max(0, now - ms);
-  if (gap < MINUTE) return "just now";
-  if (gap < HOUR) return `${Math.floor(gap / MINUTE)} min ago`;
-  if (gap < DAY) return `${Math.floor(gap / HOUR)} h ago`;
-  return `${Math.floor(gap / DAY)} d ago`;
+  if (gap < MINUTE) return t("discuss.justNow");
+  if (gap < HOUR) return t("discuss.minAgo", { n: Math.floor(gap / MINUTE) });
+  if (gap < DAY) return t("discuss.hAgo", { n: Math.floor(gap / HOUR) });
+  return t("discuss.dAgo", { n: Math.floor(gap / DAY) });
 }
 
 /** "3 min", "20 s": how long a bot has been at it. */
@@ -161,26 +188,26 @@ export function elapsed(since: string | null | undefined, now: number): string {
   if (!ms) return "";
   const gap = Math.max(0, now - ms);
   if (gap < MINUTE) return `${Math.floor(gap / 1000)} s`;
-  if (gap < HOUR) return `${Math.floor(gap / MINUTE)} min`;
+  if (gap < HOUR) return t("discuss.minShort", { n: Math.floor(gap / MINUTE) });
   return `${Math.floor(gap / HOUR)} h`;
 }
 
-export const repliesLabel = (count: number) =>
-  count === 0 ? "No replies yet" : count === 1 ? "1 reply" : `${count} replies`;
+export const repliesLabel = (count: number) => t("discuss.replies", { count });
 
 /** The line under the title in the channel's card: "12 replies · last 4 min ago", "3 replies · muted". */
 export function cardMeta(discussion: DiscussionSummary, now: number): string {
-  if (discussion.follow === "muted") return `${repliesLabel(discussion.replies)} · muted`;
+  if (discussion.follow === "muted") return t("discuss.muted", { replies: repliesLabel(discussion.replies) });
   const last = ago(discussion.lastActivityAt, now);
   return last && discussion.replies > 0
-    ? `${repliesLabel(discussion.replies)} · last ${last}`
+    ? t("discuss.last", { replies: repliesLabel(discussion.replies), last })
     : repliesLabel(discussion.replies);
 }
 
 /** "Atlas and Dev", "Atlas, Dev and Pesquisa". */
 export function joinNames(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
-  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  // "A, B and C" ("A, B e C" in Portuguese): the English has no comma before the "and".
+  return getLocale() === "en" ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : fmt.list(names);
 }
 
 /** "Resolved by Atlas · Mon 4:20 PM". */
@@ -188,12 +215,12 @@ export function resolvedHeadline(
   state: Extract<DiscussionState, { state: "resolved" }>,
   nameOf: (slug: string) => string,
 ): string {
-  const who = state.by.kind === "bot" ? nameOf(state.by.slug) : "you";
+  const who = state.by.kind === "bot" ? nameOf(state.by.slug) : t("discuss.you");
   const when = new Date(Date.parse(state.at));
   const stamp = Number.isNaN(when.getTime())
     ? ""
-    : ` · ${when.toLocaleDateString("en-US", { weekday: "short" })} ${when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
-  return `Resolved by ${who}${stamp}`;
+    : ` · ${when.toLocaleDateString(getLocale(), { weekday: "short" })} ${when.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" })}`;
+  return t("discuss.resolvedBy", { who, stamp });
 }
 
 // ---- The channel's timeline ----
@@ -302,8 +329,10 @@ export function activityRows({
 
 /** What a row says a bot is doing: "answering in #infra", "working in “Server update”", "waiting for you". */
 export function activityText(row: Pick<ActivityRow, "place" | "state">, channelName: string): string {
-  if (row.state === "waiting") return "waiting for you";
-  return row.place.kind === "channel" ? `answering in #${channelName}` : `working in “${row.place.title}”`;
+  if (row.state === "waiting") return t("discuss.waiting");
+  return row.place.kind === "channel"
+    ? t("discuss.answering", { channel: channelName })
+    : t("discuss.working", { title: row.place.title });
 }
 
 /** The member line of the room panel and the picker: what it is doing, else Ready, Not ready or Unavailable. */
@@ -312,13 +341,13 @@ export function memberStatus(
   rows: readonly ActivityRow[],
   channelName: string,
 ): { text: string; live: boolean } {
-  if (member.status === "unavailable") return { text: "Unavailable", live: false };
+  if (member.status === "unavailable") return { text: t("words.unavailable"), live: false };
   // Waiting for the user outranks working: it is what the person has to act on.
   const mine = rows
     .filter((row) => row.slug === member.slug)
     .toSorted((a, b) => Number(b.state === "waiting") - Number(a.state === "waiting"));
   if (mine[0]) return { text: capital(activityText(mine[0], channelName)), live: true };
-  return { text: member.status === "pending" ? "Not ready" : "Ready", live: false };
+  return { text: member.status === "pending" ? t("words.notReady") : t("words.ready"), live: false };
 }
 
 /** What a member's face acts out in the room panel: waiting outranks working, like the line beside it. */
@@ -341,12 +370,15 @@ export function presenceLine(
   if (members.length === 0) return "";
   if (rows.length === 0)
     return members.length === 1
-      ? `${members[0].name} is here and ready`
-      : `${joinNames(members.map((member) => member.name))} are here and ready`;
+      ? t("discuss.oneHere", { name: members[0].name })
+      : t("discuss.manyHere", { names: joinNames(members.map((member) => member.name)) });
   return members
     .map((member) => {
       const row = rows.find((candidate) => candidate.slug === member.slug);
-      return `${member.name} is ${row ? activityText(row, channelName) : "idle"}`;
+      return t("discuss.isDoing", {
+        name: member.name,
+        activity: row ? activityText(row, channelName) : t("discuss.idle"),
+      });
     })
     .join(" · ");
 }

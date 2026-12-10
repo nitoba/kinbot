@@ -4,6 +4,7 @@
 import { SquareIcon, Volume2Icon } from "../../icons";
 import { listen, useListening, type ListenState } from "../../lib/kinbot/listen";
 import { useExit } from "../../lib/kinbot/useExit";
+import { t } from "../../lib/i18n";
 
 export function ReadingBar() {
   const now = useListening();
@@ -13,7 +14,9 @@ export function ReadingBar() {
   return (
     <div className="kin-reading" role="status" data-leaving={leaving || undefined} aria-hidden={leaving || undefined}>
       <Volume2Icon size={15} aria-hidden="true" className="shrink-0 text-text-subtle" />
-      <span className="min-w-0 flex-1 truncate">Reading {state.label ? `${state.label}'s` : "the"} reply aloud</span>
+      <span className="min-w-0 flex-1 truncate">
+        {state.label ? t("reading.of", { name: state.label }) : t("reading.plain")}
+      </span>
       <button
         type="button"
         disabled={leaving}
@@ -21,7 +24,7 @@ export function ReadingBar() {
         className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium max-md:h-11"
       >
         <SquareIcon size={11} aria-hidden="true" className="kin-icon-solid" />
-        Stop
+        {t("words.stop")}
       </button>
     </div>
   );

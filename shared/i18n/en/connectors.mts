@@ -171,6 +171,20 @@ export const EN_CONNECTORS = {
   "connectors.manage.disconnectFailed.title": "Couldn't disconnect",
   "connectors.manage.disconnectFailed.text": "Couldn't disconnect. Try again.",
 
+  "connectors.copies.title": "Your Executor token has old copies",
+  "connectors.copies.where": "An older Kinbot left it in {where}. Anyone who reads it there can use your apps.",
+  "connectors.copies.history": "the saved history of {bots}",
+  "connectors.copies.worktrees": "{count, plural, one {# old copy of a project} other {# old copies of projects}}",
+  "connectors.copies.env": "your .env file",
+  "connectors.copies.old":
+    "Revoke the old token in Executor ({page}), if you haven't yet. The one you use now keeps working.",
+  "connectors.copies.inUse":
+    "It's the token you use now. Create a new one in Executor ({page}), replace it here, then revoke the old one.",
+  "connectors.copies.elsewhere": "Kinbot can't see copies on other computers, or ones a bot made.",
+  "connectors.copies.open": "Open Executor's tokens",
+  "connectors.copies.done": "I revoked it",
+  "connectors.copies.failed": "Couldn't save that. Try again.",
+
   "connectors.setup.offline.title": "Kinbot isn't answering",
   "connectors.setup.offline.text": "Check this device's connection and try again.",
   "connectors.setup.failed.title": "Couldn't do that",

@@ -4,31 +4,31 @@ import { ArrowLeftIcon, ChevronRightIcon } from "../../icons";
 import type { Bot } from "../../lib/types";
 import { selectThread, useApp } from "../../store";
 import { MemoryView } from "./MemoryView";
+import { t } from "../../lib/i18n";
 
 export function MemoryPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const slug = useApp((state) => state.selected);
   const bot: Bot | undefined = useApp((state) => (slug ? state.bots[slug] : undefined));
-  if (!bot)
-    return <div className="grid flex-1 place-items-center bg-chat text-muted">Pick a bot to see what it knows.</div>;
+  if (!bot) return <div className="grid flex-1 place-items-center bg-chat text-muted">{t("memPage.pick")}</div>;
   const crumb = narrow ? (
     <div className="flex items-center gap-2">
       <button
         type="button"
         className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-        aria-label="Back"
+        aria-label={t("words.back")}
         onClick={onBack}
       >
         <ArrowLeftIcon size={20} aria-hidden="true" />
       </button>
       <div className="min-w-0">
-        <h1 className="font-display text-[17px] leading-5 font-semibold">Memory</h1>
+        <h1 className="font-display text-[17px] leading-5 font-semibold">{t("words.memory")}</h1>
         <p className="text-[12.5px] text-muted">
           <span className="text-accent">{bot.name}</span>
         </p>
       </div>
     </div>
   ) : (
-    <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-[14px]">
+    <nav aria-label={t("memPage.breadcrumb")} className="flex items-center gap-2 text-[14px]">
       <button
         type="button"
         className="rounded-md text-muted hover:text-fg"
@@ -38,7 +38,7 @@ export function MemoryPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
       </button>
       <ChevronRightIcon size={14} aria-hidden="true" className="text-text-subtle" />
       <h1 className="font-semibold" aria-current="page">
-        Memory
+        {t("words.memory")}
       </h1>
     </nav>
   );

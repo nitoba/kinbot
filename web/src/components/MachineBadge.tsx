@@ -3,12 +3,21 @@ import clsx from "clsx";
 import { LaptopIcon, ServerIcon } from "../icons";
 import { useApp } from "../store";
 import type { Machine } from "../lib/types";
+import { t } from "../lib/i18n";
 
 export const MACHINE_STATUS: Record<Machine["status"], string> = {
-  online: "Online",
-  asleep: "Asleep",
-  unreachable: "Unreachable",
-  expired: "Link expired",
+  get online() {
+    return t("words.online");
+  },
+  get asleep() {
+    return t("badge.asleep");
+  },
+  get unreachable() {
+    return t("badge.unreachable");
+  },
+  get expired() {
+    return t("badge.linkExpired");
+  },
 };
 
 export function machineDot(status: Machine["status"] | undefined) {
@@ -31,7 +40,7 @@ export function MachineBadge({
   className?: string;
 }) {
   const machine = useApp((s) => s.machines?.find((candidate) => candidate.environmentId === environmentId));
-  const label = machine?.label ?? fallback ?? "Another machine";
+  const label = machine?.label ?? fallback ?? t("words.anotherMachine");
   const Icon = machine?.laptop ? LaptopIcon : ServerIcon;
   return (
     <span

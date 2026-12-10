@@ -3,6 +3,7 @@
 // sees the store, its address or a key, and a hit carries no markup, only parts to draw.
 import type { MemoryHitScope, MemoryPage, MemorySearchResult, MemorySearchStatus } from "../../../../shared/memory.mts";
 import { apiRequest } from "../api";
+import { t } from "../i18n.ts";
 
 export type {
   MemoryHit,
@@ -30,17 +31,17 @@ export function unavailableNote(status: MemorySearchStatus | null): { text: stri
   if (!status) return null;
   switch (status.state) {
     case "ready":
-      return status.imported === false ? { text: "Getting everything ready to search…", live: true } : null;
+      return status.imported === false ? { text: t("memSearchLib.preparingAll"), live: true } : null;
     case "starting":
     case "installing":
-      return { text: "Getting search ready…", live: true };
+      return { text: t("memSearchLib.preparing"), live: true };
     case "off":
     case "not-installed":
       return {
-        text: "Search isn't available right now. Your bots still read their memory files as before.",
+        text: t("memSearchLib.unavailable"),
         live: false,
       };
     default:
-      return { text: "Search stopped for now. Your bots still read their memory files as before.", live: false };
+      return { text: t("memSearchLib.stopped"), live: false };
   }
 }

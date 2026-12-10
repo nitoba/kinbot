@@ -83,6 +83,7 @@ export type AccountErrorCode =
   | "two-steps-on"
   | "two-steps-off"
   | "account-unreadable"
+  | "localhost-taken" // another program answers at the other address `localhost` means (#245)
   | "needs-account"; // opening Kinbot to the internet needs one
 
 export const MIN_ACCOUNT_PASSWORD = 8;

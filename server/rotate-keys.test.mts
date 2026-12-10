@@ -1,7 +1,7 @@
 // replacing the vault key and the tokens, crash-safe. Temp folders and made-up keys only.
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { testDir } from "./testdirs.mts";
@@ -190,6 +190,23 @@ test("a rotation replaces the vault key, the bot key and the webhook key, and th
       ["t3", "skipped"],
     ],
   );
+});
+
+test("with bots isolated, .env is written over and never replaced: in a run, its undo and its recovery (#248)", async () => {
+  for (const stop of ["none", "undo", "kill"] as const) {
+    const f = await install();
+    const before = statSync(f.envFile).ino;
+    if (stop === "undo") f.failAt("applied:webhook-token");
+    if (stop === "kill") f.crashAt("applied:webhook-token");
+    if (stop === "kill") await assert.rejects(f.rotation.run(), Killed);
+    else assert.equal((await f.rotation.run()).outcome.result, stop === "none" ? "done" : "rolled-back");
+    assert.equal(statSync(f.envFile).ino, before);
+    f.crashAt(null);
+    if (stop === "kill") assert.equal((await f.rotation.recover())?.result, "done");
+    assert.equal(statSync(f.envFile).ino, before);
+    if (stop === "undo") assertUntouched(f);
+    else assert.notEqual(webhookOf(f), f.oldWebhook);
+  }
 });
 
 test("the vault's lock holds while the key changes, and the vault reads again after it", async () => {
@@ -397,7 +414,6 @@ test("the journal and the staging copies are owner-only", async () => {
   const f = await install();
   f.crashAt("swapping");
   await assert.rejects(f.rotation.run(), Killed);
-  const { statSync } = await import("node:fs");
   const dir = path.join(f.keys, "rotation");
   for (const file of [path.join(dir, "journal.json"), path.join(dir, "next", "key"), path.join(dir, "prev", "key")])
     assert.equal(statSync(file).mode & 0o077, 0, `${path.basename(file)} is closed to others`);

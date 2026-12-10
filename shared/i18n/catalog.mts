@@ -62,6 +62,66 @@ import { EN_MEMORY } from "./en/memory.mts";
 import { PT_MEMORY } from "./pt-BR/memory.mts";
 import { EN_UI } from "./en/ui.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
+import { EN_CHATS } from "./en/chats.mts";
+import { PT_CHATS } from "./pt-BR/chats.mts";
+import { EN_CONVERSATION } from "./en/conversation.mts";
+import { PT_CONVERSATION } from "./pt-BR/conversation.mts";
+import { EN_ROOMS } from "./en/rooms.mts";
+import { PT_ROOMS } from "./pt-BR/rooms.mts";
+import { EN_APP } from "./en/app.mts";
+import { PT_APP } from "./pt-BR/app.mts";
+import { EN_BOTS } from "./en/bots.mts";
+import { PT_BOTS } from "./pt-BR/bots.mts";
+import { EN_BROWSER } from "./en/browser.mts";
+import { PT_BROWSER } from "./pt-BR/browser.mts";
+import { EN_THEMES } from "./en/themes.mts";
+import { PT_THEMES } from "./pt-BR/themes.mts";
+import { EN_VAULT } from "./en/vault.mts";
+import { PT_VAULT } from "./pt-BR/vault.mts";
+import { EN_SYSTEM } from "./en/system.mts";
+import { PT_SYSTEM } from "./pt-BR/system.mts";
+import { EN_PROJECTS } from "./en/projects.mts";
+import { PT_PROJECTS } from "./pt-BR/projects.mts";
+import { EN_SETTINGS_MISC } from "./en/settings-misc.mts";
+import { PT_SETTINGS_MISC } from "./pt-BR/settings-misc.mts";
+import { EN_WORK_DONE } from "./en/work-done.mts";
+import { PT_WORK_DONE } from "./pt-BR/work-done.mts";
+import { EN_VIEWERS } from "./en/viewers.mts";
+import { PT_VIEWERS } from "./pt-BR/viewers.mts";
+import { EN_SERVER_ERRORS } from "./en/server-errors.mts";
+import { PT_SERVER_ERRORS } from "./pt-BR/server-errors.mts";
+import { EN_REST_ROUTINES } from "./en/rest-routines.mts";
+import { PT_REST_ROUTINES } from "./pt-BR/rest-routines.mts";
+import { EN_REST_TOOLS } from "./en/rest-tools.mts";
+import { PT_REST_TOOLS } from "./pt-BR/rest-tools.mts";
+import { EN_REST_ACCESS } from "./en/rest-access.mts";
+import { PT_REST_ACCESS } from "./pt-BR/rest-access.mts";
+import { EN_REST_FILES } from "./en/rest-files.mts";
+import { PT_REST_FILES } from "./pt-BR/rest-files.mts";
+import { EN_REST_STORE } from "./en/rest-store.mts";
+import { PT_REST_STORE } from "./pt-BR/rest-store.mts";
+import { EN_REST_VOICE } from "./en/rest-voice.mts";
+import { PT_REST_VOICE } from "./pt-BR/rest-voice.mts";
+import { EN_REST_DATA } from "./en/rest-data.mts";
+import { PT_REST_DATA } from "./pt-BR/rest-data.mts";
+import { EN_REST_MISC } from "./en/rest-misc.mts";
+import { PT_REST_MISC } from "./pt-BR/rest-misc.mts";
+import { EN_REST_SMALL } from "./en/rest-small.mts";
+import { PT_REST_SMALL } from "./pt-BR/rest-small.mts";
+import { EN_REST_CARDS } from "./en/rest-cards.mts";
+import { PT_REST_CARDS } from "./pt-BR/rest-cards.mts";
+import { EN_REST_MCP } from "./en/rest-mcp.mts";
+import { PT_REST_MCP } from "./pt-BR/rest-mcp.mts";
+import { EN_REST_FORMAT } from "./en/rest-format.mts";
+import { PT_REST_FORMAT } from "./pt-BR/rest-format.mts";
+import { EN_REST_WORDS } from "./en/rest-words.mts";
+import { PT_REST_WORDS } from "./pt-BR/rest-words.mts";
+import { EN_REST_HEALTH } from "./en/rest-health.mts";
+import { PT_REST_HEALTH } from "./pt-BR/rest-health.mts";
+import { EN_REST_HEALTH2 } from "./en/rest-health2.mts";
+import { PT_REST_HEALTH2 } from "./pt-BR/rest-health2.mts";
+import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
+import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -95,6 +155,36 @@ export const EN = {
   ...EN_ACCOUNT,
   ...EN_MEMORY,
   ...EN_UI,
+  ...EN_CHATS,
+  ...EN_CONVERSATION,
+  ...EN_ROOMS,
+  ...EN_APP,
+  ...EN_BOTS,
+  ...EN_BROWSER,
+  ...EN_THEMES,
+  ...EN_VAULT,
+  ...EN_SYSTEM,
+  ...EN_PROJECTS,
+  ...EN_SETTINGS_MISC,
+  ...EN_WORK_DONE,
+  ...EN_VIEWERS,
+  ...EN_CHAT_PARTS,
+  ...EN_REST_HEALTH2,
+  ...EN_REST_HEALTH,
+  ...EN_REST_WORDS,
+  ...EN_REST_FORMAT,
+  ...EN_REST_MCP,
+  ...EN_REST_CARDS,
+  ...EN_REST_SMALL,
+  ...EN_REST_MISC,
+  ...EN_REST_DATA,
+  ...EN_REST_VOICE,
+  ...EN_REST_STORE,
+  ...EN_REST_FILES,
+  ...EN_REST_ACCESS,
+  ...EN_REST_TOOLS,
+  ...EN_REST_ROUTINES,
+  ...EN_SERVER_ERRORS,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -129,6 +219,36 @@ const PT: Record<MessageKey, string> = {
   ...PT_ACCOUNT,
   ...PT_MEMORY,
   ...PT_UI,
+  ...PT_CHATS,
+  ...PT_CONVERSATION,
+  ...PT_ROOMS,
+  ...PT_APP,
+  ...PT_BOTS,
+  ...PT_BROWSER,
+  ...PT_THEMES,
+  ...PT_VAULT,
+  ...PT_SYSTEM,
+  ...PT_PROJECTS,
+  ...PT_SETTINGS_MISC,
+  ...PT_WORK_DONE,
+  ...PT_VIEWERS,
+  ...PT_CHAT_PARTS,
+  ...PT_REST_HEALTH2,
+  ...PT_REST_HEALTH,
+  ...PT_REST_WORDS,
+  ...PT_REST_FORMAT,
+  ...PT_REST_MCP,
+  ...PT_REST_CARDS,
+  ...PT_REST_SMALL,
+  ...PT_REST_MISC,
+  ...PT_REST_DATA,
+  ...PT_REST_VOICE,
+  ...PT_REST_STORE,
+  ...PT_REST_FILES,
+  ...PT_REST_ACCESS,
+  ...PT_REST_TOOLS,
+  ...PT_REST_ROUTINES,
+  ...PT_SERVER_ERRORS,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

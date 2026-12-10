@@ -12,6 +12,7 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
     "Uma exceção ao “só usar”: os tokens de API marcados como legíveis e os dados de contato ficam disponíveis para os seus bots.",
   "vault.empty": "Nada guardado ainda. Adicione um login ou dados de contato em Adicionar item.",
   "vault.exportContact": "Exportar dados de contato (CSV)",
+  "vault.exportFailed": "Não deu para exportar. Tente de novo.",
   "vault.revealFailed": "Não deu para mostrar a senha",
   "vault.copyFailed": "Não deu para copiar a senha",
   "vault.loadFailed": "Não deu para abrir o cofre",

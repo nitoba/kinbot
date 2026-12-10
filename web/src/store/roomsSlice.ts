@@ -21,6 +21,7 @@ import { deadline, GATEWAY_PATIENCE_MS, get, set, storeShared, useApp, type Atta
 import { forgetThreadCopy } from "./threadsSlice";
 import { noteSeen } from "../lib/kinbot/roomUnread";
 import { lastAttentionAt } from "../../../shared/room-attention.mts";
+import { t } from "../lib/i18n.ts";
 
 export function noteRoomMembers(room: RoomView) {
   for (const member of [...(room.members ?? []), ...(room.formerMembers ?? [])]) {
@@ -187,7 +188,7 @@ export async function loadRoom(id: string, quiet = false) {
         roomError: null,
         rooms: get().rooms[id] ? { ...get().rooms, [id]: summaryPatch(kept, get().rooms[id]) } : get().rooms,
       });
-    set({ roomMissing: true, roomError: error instanceof Error ? error.message : "Couldn't load the room" });
+    set({ roomMissing: true, roomError: error instanceof Error ? error.message : t("roomDialog.loadFailed") });
   }
 }
 
@@ -367,8 +368,7 @@ export async function removeRoom(id: string) {
 
 /** A room on screen from its saved copy may have changed: nothing is changed in it until it is live. */
 function liveRoom(id: string) {
-  if (get().selectedRoom === id && get().roomStale)
-    throw new Error("This room is a saved copy. Try again once it has loaded.");
+  if (get().selectedRoom === id && get().roomStale) throw new Error(t("roomsStore.savedCopy"));
 }
 
 export async function resetRoom(id: string) {

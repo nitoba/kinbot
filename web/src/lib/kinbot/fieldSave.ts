@@ -2,6 +2,8 @@
 // "Couldn't save" with Try again. The state is per field, so feedback sits next to the control that changed and never in
 // a page-wide bar. The writes themselves go through the store's settings queue, which keeps them in the order they were made.
 
+import { t } from "../i18n.ts";
+
 export type FieldState = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; message: string };
 
 export const IDLE: FieldState = { kind: "idle" };
@@ -11,7 +13,7 @@ export const SAVED_MS = 2_500;
 
 export function failureText(error: unknown): string {
   const text = error instanceof Error ? error.message.trim() : "";
-  return text || "T3 didn't answer";
+  return text || t("field.noAnswer");
 }
 
 /**

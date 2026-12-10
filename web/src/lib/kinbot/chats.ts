@@ -5,6 +5,7 @@ import type { Bot, ThreadPreview, ThreadShell } from "../types.ts";
 import { cleanTitle, parseChatRefs, type ChatRef } from "./chatRefs.ts";
 import { titleMatches } from "./chatSearch.ts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat } from "../../../../shared/bot-chat.mts";
+import { t } from "../i18n.ts";
 
 export { CHAT_TAG, NEW_CHAT_TITLE };
 
@@ -67,7 +68,7 @@ export function chatActivity(thread: Activity, preview?: { at: string | null } |
 function row(thread: ChatThread, main: boolean, preview: ChatPreviews[string] | undefined): ChatRow {
   return {
     threadId: thread.id,
-    title: main ? "Main" : thread.title || NEW_CHAT_TITLE,
+    title: main ? t("words.main") : chatTitle(thread.title),
     preview: parseChatRefs(preview?.text ?? thread.latestVisibleMessage?.text ?? "")
       .text.replace(/\s+/g, " ")
       .trim(),
@@ -108,15 +109,23 @@ export function groupChats(main: ChatRow | null, open: ChatRow[], now = Date.now
   const today = startOfToday.getTime();
   const age = (chat: ChatRow) => Date.parse(chat.at);
   const groups: ChatGroup[] = [
-    { id: "pinned", label: "Pinned", chats: pinned },
-    { id: "today", label: "Today", chats: rest.filter((chat) => age(chat) >= today) },
-    { id: "week", label: "This week", chats: rest.filter((chat) => age(chat) < today && age(chat) >= today - 6 * DAY) },
-    { id: "earlier", label: "Earlier", chats: rest.filter((chat) => age(chat) < today - 6 * DAY) },
+    { id: "pinned", label: t("words.pinned"), chats: pinned },
+    { id: "today", label: t("words.today"), chats: rest.filter((chat) => age(chat) >= today) },
+    {
+      id: "week",
+      label: t("words.thisWeek"),
+      chats: rest.filter((chat) => age(chat) < today && age(chat) >= today - 6 * DAY),
+    },
+    { id: "earlier", label: t("words.earlier"), chats: rest.filter((chat) => age(chat) < today - 6 * DAY) },
   ];
   return groups.filter((group) => group.chats.length > 0);
 }
 
 /** A title from the first message, the way chat apps name a new chat. */
+/** A chat's title as it is read: T3 keeps an untitled chat as `NEW_CHAT_TITLE`, shown in the reader's language. */
+export const chatTitle = (title: string | null | undefined) =>
+  !title || title === NEW_CHAT_TITLE ? t("words.newChat") : title;
+
 export function titleFromMessage(text: string) {
   const line = text.replace(/\s+/g, " ").trim();
   if (!line) return NEW_CHAT_TITLE;

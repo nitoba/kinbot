@@ -31,6 +31,7 @@ import type { ChatLive } from "../../lib/kinbot/chatStatus";
 import { HoldButton, type MenuPoint } from "../ui";
 import { ChatSub } from "./ChatItems";
 import { useRowSwipe } from "./useRowSwipe";
+import { t } from "../../lib/i18n";
 
 const ICONS: Record<ChatIconKey, IconComponent> = {
   server: ServerIcon,
@@ -164,7 +165,7 @@ export function SheetChatRow({
           title={
             <input
               name="title"
-              aria-label="Chat name"
+              aria-label={t("words.chatName")}
               defaultValue={chat.title}
               autoFocus
               maxLength={120}
@@ -213,7 +214,7 @@ export function SheetChatRow({
         <div
           ref={actions}
           role="group"
-          aria-label={`Actions for ${chat.title}`}
+          aria-label={t("words.actionsFor", { title: chat.title })}
           className="kin-swipe-actions absolute inset-y-0 right-0 flex"
           style={{ width: ACTIONS_WIDTH }}
         >
@@ -221,18 +222,28 @@ export function SheetChatRow({
             type="button"
             data-action="pin"
             onClick={act(onPin)}
-            aria-label={`${chat.pinned ? "Unpin" : "Pin"} ${chat.title}`}
+            aria-label={`${chat.pinned ? t("words.unpin") : t("words.pin")} ${chat.title}`}
           >
             {chat.pinned ? <PinOffIcon size={18} aria-hidden="true" /> : <PinIcon size={18} aria-hidden="true" />}
-            <span>{chat.pinned ? "Unpin" : "Pin"}</span>
+            <span>{chat.pinned ? t("words.unpin") : t("words.pin")}</span>
           </button>
-          <button type="button" data-action="rename" onClick={act(onStartRename)} aria-label={`Rename ${chat.title}`}>
+          <button
+            type="button"
+            data-action="rename"
+            onClick={act(onStartRename)}
+            aria-label={t("sheetRow.renameNamed", { title: chat.title })}
+          >
             <PencilIcon size={18} aria-hidden="true" />
-            <span>Rename</span>
+            <span>{t("words.rename")}</span>
           </button>
-          <button type="button" data-action="archive" onClick={act(onArchive)} aria-label={`Archive ${chat.title}`}>
+          <button
+            type="button"
+            data-action="archive"
+            onClick={act(onArchive)}
+            aria-label={t("sheetRow.archiveNamed", { title: chat.title })}
+          >
             <ArchiveIcon size={18} aria-hidden="true" />
-            <span>Archive</span>
+            <span>{t("words.archive")}</span>
           </button>
         </div>
       )}
@@ -265,7 +276,7 @@ export function SheetChatRow({
           type="button"
           tabIndex={-1}
           className="sr-only"
-          aria-label={`More actions for ${chat.title}`}
+          aria-label={t("sheetRow.more", { title: chat.title })}
           aria-haspopup="menu"
           onClick={() => onMenu(center(face.current))}
         />

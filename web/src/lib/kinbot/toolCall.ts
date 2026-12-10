@@ -256,17 +256,17 @@ function editOf(item: TurnItem): CallDescription {
   const state = stateOf(item);
   const failure = failureText(item) || (state === "failed" ? raw(item.diffStr) : "");
   const verb = created
-    ? ["Created", "Creating", "create"]
+    ? (["tc.created", "tc.creating", "tc.wantsCreate", "tc.stoppedCreating"] as const)
     : removedFile
-      ? ["Deleted", "Deleting", "delete"]
-      : ["Edited", "Editing", "edit"];
+      ? (["tc.deleted", "tc.deleting", "tc.wantsDelete", "tc.stoppedDeleting"] as const)
+      : (["tc.edited", "tc.editing", "tc.wantsEdit", "tc.stoppedEditing"] as const);
   return {
     kind: "edit",
     words: {
-      done: verb[0]!,
-      live: `${verb[1]}…`,
-      wants: `Wants to ${verb[2]}`,
-      stopped: `Stopped ${verb[1]!.toLowerCase()}`,
+      done: t(verb[0]),
+      live: t(verb[1]),
+      wants: t(verb[2]),
+      stopped: t(verb[3]),
     },
     target: fileName || null,
     changes,
@@ -318,13 +318,19 @@ function toolWords(name: string, server: string): CallWords {
   // (#204) A card the bot draws is its own line, not "Used ui_show on Bot".
   if (name === "ui_show")
     return { done: t("ui.drew"), live: t("ui.drawing"), wants: t("ui.drawing"), stopped: t("ui.drew") };
-  const on = server ? ` on ${server}` : "";
-  return {
-    done: `Used ${name}${on}`,
-    live: `Using ${name}${on}…`,
-    wants: `Wants to use ${name}${on}`,
-    stopped: `Stopped ${name}${on}`,
-  };
+  return server
+    ? {
+        done: t("tc.usedOn", { name, server }),
+        live: t("tc.usingOn", { name, server }),
+        wants: t("tc.wantsUseOn", { name, server }),
+        stopped: t("tc.stoppedOn", { name, server }),
+      }
+    : {
+        done: t("tc.used", { name }),
+        live: t("tc.using", { name }),
+        wants: t("tc.wantsUse", { name }),
+        stopped: t("tc.stopped", { name }),
+      };
 }
 
 function toolOf(item: TurnItem): CallDescription {
@@ -345,7 +351,7 @@ function toolOf(item: TurnItem): CallDescription {
     return {
       ...base,
       kind: "read",
-      words: { done: "Read", live: "Reading…", wants: "Wants to read", stopped: "Stopped reading" },
+      words: { done: t("tc.read"), live: t("tc.reading"), wants: t("tc.wantsRead"), stopped: t("tc.stoppedReading") },
       target: path || null,
       error: state === "failed" ? firstErrorLine(failure) : null,
       body: body(state === "failed" ? failure : ""),
@@ -356,7 +362,7 @@ function toolOf(item: TurnItem): CallDescription {
     return {
       ...base,
       kind: "fetch",
-      words: { done: "Opened", live: "Opening…", wants: "Wants to open", stopped: "Stopped opening" },
+      words: { done: t("tc.opened"), live: t("tc.opening"), wants: t("tc.wantsOpen"), stopped: t("tc.stoppedOpening") },
       target: url || null,
       error: state === "failed" ? firstErrorLine(failure) : null,
       body: body(state === "failed" ? failure : ""),
@@ -371,10 +377,10 @@ function toolOf(item: TurnItem): CallDescription {
     : full
       ? toolWords(name, shownServer)
       : {
-          done: text(item.title) || "Used a tool",
-          live: `${text(item.title) || "Using a tool"}…`,
-          wants: "Wants to use a tool",
-          stopped: "Stopped a tool",
+          done: text(item.title) || t("tc.usedTool"),
+          live: text(item.title) ? `${text(item.title)}…` : t("tc.usingTool"),
+          wants: t("tc.wantsTool"),
+          stopped: t("tc.stoppedTool"),
         };
   return {
     ...base,
@@ -400,7 +406,7 @@ export function describeCall(item: TurnItem): CallDescription | null {
   switch (item.type) {
     case "command_execution": {
       const title = text(item.title);
-      if (title === "Workspace ready") return null;
+      if (title === "Workspace ready") return null; // i18n-ok: what T3 calls this step // i18n-ok: what T3 calls this step
       const command = raw(item.input).trim() || raw(item.command).trim();
       const output = raw(item.output);
       const exit = exitCodeOf(item);
@@ -410,12 +416,17 @@ export function describeCall(item: TurnItem): CallDescription | null {
         ...none,
         kind: "command",
         words: named
-          ? { done: named, live: named, wants: `Wants to run: ${named}`, stopped: `Stopped: ${named}` }
+          ? {
+              done: named,
+              live: named,
+              wants: t("tc.wantsNamed", { name: named }),
+              stopped: t("tc.stoppedNamed", { name: named }),
+            }
           : {
-              done: "Ran a command",
-              live: "Running a command…",
-              wants: "Wants to run a command",
-              stopped: "Stopped a command",
+              done: t("tc.ranCommand"),
+              live: t("tc.runningCommand"),
+              wants: t("tc.wantsCommand"),
+              stopped: t("tc.stoppedCommand"),
             },
         target: command || null,
         exitCode: exit,
@@ -429,16 +440,15 @@ export function describeCall(item: TurnItem): CallDescription | null {
       const target = text(item.query) || text(item.pattern) || text(item.input);
       const results = resultsText(item.results);
       const count = Array.isArray(item.results) ? item.results.length : 0;
-      const found =
-        count > 0 && state === "done" ? `${count.toLocaleString("en-US")} ${count === 1 ? "match" : "matches"}` : null;
+      const found = count > 0 && state === "done" ? t("tc.matches", { count }) : null;
       return {
         ...none,
         kind: "search",
         words: {
-          done: "Searched the files",
-          live: "Searching the files…",
-          wants: "Wants to search the files",
-          stopped: "Stopped searching",
+          done: t("tc.searchedFiles"),
+          live: t("tc.searchingFiles"),
+          wants: t("tc.wantsSearchFiles"),
+          stopped: t("tc.stoppedSearching"),
         },
         target: target || null,
         found,
@@ -464,12 +474,12 @@ export function describeCall(item: TurnItem): CallDescription | null {
         ...none,
         kind: fetched ? "fetch" : "web",
         words: fetched
-          ? { done: "Opened", live: "Opening…", wants: "Wants to open", stopped: "Stopped opening" }
+          ? { done: t("tc.opened"), live: t("tc.opening"), wants: t("tc.wantsOpen"), stopped: t("tc.stoppedOpening") }
           : {
-              done: "Searched the web",
-              live: "Searching the web…",
-              wants: "Wants to search the web",
-              stopped: "Stopped searching",
+              done: t("tc.searchedWeb"),
+              live: t("tc.searchingWeb"),
+              wants: t("tc.wantsSearchWeb"),
+              stopped: t("tc.stoppedSearching"),
             },
         target: fetched ? hostOf(query) : query || null,
         error: state === "failed" ? firstErrorLine(failureText(item)) : null,

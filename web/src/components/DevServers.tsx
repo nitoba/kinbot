@@ -3,6 +3,7 @@ import { Modal } from "./ui";
 import type { Bot } from "../lib/types";
 import { copyText } from "../lib/t3";
 
+import { t } from "../lib/i18n";
 type Server = {
   id: string;
   bot: string;
@@ -41,7 +42,7 @@ async function refresh() {
   inflight = request;
   try {
     const res = await fetch("/api/dev-servers", { cache: "no-store", signal: request.signal });
-    if (!res.ok) throw new Error("Discovery unavailable");
+    if (!res.ok) throw new Error("Discovery unavailable"); // i18n-ok
     const value = (await res.json()) as State;
     if (inflight === request) publish({ status: value.status, servers: value.servers });
   } catch (error) {
@@ -98,12 +99,12 @@ export function DevServerPill({ bot }: { bot: Bot }) {
   const [open, setOpen] = useState(false);
   const running = runningServers(state);
   if (!running.length) return null;
-  const visibleText = running.length === 1 ? `:${running[0].port}` : `${running.length} servers`;
+  const visibleText = running.length === 1 ? `:${running[0].port}` : t("dev.servers", { count: running.length });
   return (
     <>
       <button
         type="button"
-        aria-label={`${visibleText}, open dev servers status`}
+        aria-label={t("dev.openStatus", { label: visibleText })}
         onClick={() => setOpen(true)}
         className="hidden h-8 min-h-8 items-center justify-center rounded-full border border-line bg-chat px-3 text-[12px] text-fg hover:bg-hover pointer-coarse:h-11 pointer-coarse:min-h-11 sm:flex"
       >
@@ -126,10 +127,10 @@ export function DevServersRow({ bot }: { bot: Bot }) {
         onClick={() => setOpen(true)}
         className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl bg-card px-3.5 py-3 text-left text-[13px] hover:bg-hover"
       >
-        <span>Dev servers</span>
+        <span>{t("dev.title")}</span>
         <span className="flex items-center gap-2 text-muted">
           <span aria-hidden="true" className="size-2 rounded-full bg-success" />
-          {`${running.length} running`}
+          {t("dev.running", { count: running.length })}
         </span>
       </button>
       {open && <DevServersSheet state={state} onClose={() => setOpen(false)} />}
@@ -150,64 +151,73 @@ export function DevServersSheet({ state, onClose }: { state: State; onClose: () 
   };
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
   return (
-    <Modal title="Dev servers" onClose={close} className="w-full max-w-xl">
+    <Modal title={t("dev.title")} onClose={close} className="w-full max-w-xl">
       <div className="space-y-5 p-4 text-[13px]">
-        {state.status === "unavailable" && <p>Server discovery is unavailable on this machine.</p>}
-        {state.status === "available" && !state.servers.length && <p>No running development servers found.</p>}
+        {state.status === "unavailable" && <p>{t("dev.unavailable")}</p>}
+        {state.status === "available" && !state.servers.length && <p>{t("dev.none")}</p>}
         {state.servers.map((server) => (
           <section key={server.id} className="space-y-3 border-b border-line pb-4 last:border-0">
             <h3 className="font-semibold">
-              Port {server.port} · {server.status}
+              {t("dev.port", {
+                port: server.port,
+                status: t(server.status === "running" ? "dev.statusRunning" : "dev.statusStopped"),
+              })}
             </h3>
             <p className="break-all text-muted">
               {server.project} · {server.machine}
             </p>
-            {server.urls.length === 0 && <p>No reachable address is known.</p>}
+            {server.urls.length === 0 && <p>{t("dev.noAddress")}</p>}
             {server.urls.map((item) => (
               <div key={item.url} className="space-y-1">
                 <div className="break-all">
-                  {item.kind === "lan" ? "LAN" : item.kind === "tailscale" ? "Tailscale" : "Localhost"}: {item.url}
+                  {t(item.kind === "lan" ? "dev.lan" : item.kind === "tailscale" ? "dev.tailscale" : "dev.localhost")}:{" "}
+                  {item.url}
                 </div>
                 <div className="flex gap-2">
                   {server.status !== "running" ? (
-                    <span className="flex min-h-11 items-center text-muted">Not running</span>
+                    <span className="flex min-h-11 items-center text-muted">{t("dev.notRunning")}</span>
                   ) : item.kind === "localhost" && !local ? (
-                    <span className="flex min-h-11 items-center text-muted">Only opens on the server’s machine</span>
+                    <span className="flex min-h-11 items-center text-muted">{t("dev.localOnly")}</span>
                   ) : (
                     <a
                       href={item.url}
                       target="_blank"
                       rel="noreferrer"
-                      aria-label={`Open ${item.url} in new tab`}
+                      aria-label={t("dev.openNewTab", { url: item.url })}
                       className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 hover:bg-hover"
                     >
-                      Open
+                      {t("dev.open")}
                     </a>
                   )}
                   <button
                     type="button"
-                    aria-label={`Copy ${item.kind} ${item.url}`}
+                    aria-label={t("dev.copyAddress", {
+                      kind: t(
+                        item.kind === "lan" ? "dev.lan" : item.kind === "tailscale" ? "dev.tailscale" : "dev.localhost",
+                      ).toLowerCase(),
+                      url: item.url,
+                    })}
                     className="min-h-11 rounded-lg border border-line px-3 hover:bg-hover"
                     onClick={() =>
                       void copyText(item.url).then(
-                        () => setCopyMessage("Address copied."),
-                        () => setCopyMessage("Could not copy address."),
+                        () => setCopyMessage(t("dev.copied")),
+                        () => setCopyMessage(t("dev.copyFailed")),
                       )
                     }
                   >
-                    Copy
+                    {t("dev.copy")}
                   </button>
                 </div>
               </div>
             ))}
-            <h4 className="font-medium">Logs</h4>
+            <h4 className="font-medium">{t("dev.logs")}</h4>
             <div
               role="region"
-              aria-label={`Logs for port ${server.port}`}
+              aria-label={t("dev.logsFor", { port: server.port })}
               tabIndex={0}
               className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg bg-card p-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
-              {server.logs || "Logs are not available for discovered servers."}
+              {server.logs || t("dev.noLogs")}
             </div>
           </section>
         ))}

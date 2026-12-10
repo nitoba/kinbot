@@ -10,8 +10,11 @@ export type NewBotDetails = { does?: string; doesNot?: string; style?: string };
  */
 export function composeBotInstructions(details: NewBotDetails): string {
   const sections: [string, string][] = [
+    // i18n-ok: headings written into the instructions the bot reads
     ["What this Bot does", details.does?.trim() ?? ""],
+    // i18n-ok: headings written into the instructions the bot reads
     ["What this Bot doesn't do", details.doesNot?.trim() ?? ""],
+    // i18n-ok: headings written into the instructions the bot reads
     ["How this Bot talks", details.style?.trim() ?? ""],
   ];
   const written = sections.filter(([, body]) => body !== "");

@@ -327,6 +327,8 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
   "account.error.two-steps-on": "As duas etapas já estão ligadas.",
   "account.error.two-steps-off": "As duas etapas estão desligadas.",
   "account.error.account-unreadable": "O Kinbot não consegue ler a conta agora.",
+  "account.error.localhost-taken":
+    "Outro programa está usando esta porta do localhost. Para entrar, abra o Kinbot em 127.0.0.1, com a mesma porta.",
   "account.error.needs-account": "Crie o seu acesso antes de abrir o Kinbot para a internet.",
   "account.error.network": "Não deu para alcançar o Kinbot. Confira a conexão e tente de novo.",
   "account.error.unknown": "Algo deu errado. Tente de novo.",

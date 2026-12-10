@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import { parseColor, toHex, toOklchString, toRgbString, type Rgb } from "../../../../shared/theme-color.mts";
 import { Segmented } from "./Segmented";
+import { t } from "../../lib/i18n";
 
 type Format = "hex" | "rgb" | "oklch";
 type Hsv = { h: number; s: number; v: number };
@@ -142,14 +143,14 @@ export function ThemeColourPicker({
 
   const pure = toHex(hsvToRgb({ h: hsv.h, s: 1, v: 1 })).slice(0, 7);
   return (
-    <div className="kin-picker" role="group" aria-label={`${label} colour`}>
+    <div className="kin-picker" role="group" aria-label={t("picker.colourOf", { label })}>
       <div
         className="kin-picker-area"
         style={{ background: pure }}
         role="slider"
         tabIndex={0}
-        aria-label={`${label} saturation and brightness`}
-        aria-valuetext={`${Math.round(hsv.s * 100)}% saturation, ${Math.round(hsv.v * 100)}% brightness`}
+        aria-label={t("picker.satBright", { label })}
+        aria-valuetext={t("picker.values", { s: Math.round(hsv.s * 100), b: Math.round(hsv.v * 100) })}
         aria-valuenow={Math.round(hsv.v * 100)}
         onPointerDown={(e) => drag(e.currentTarget, e, (x, y) => set({ ...hsv, s: x, v: 1 - y }))}
         onKeyDown={(e) => keys(e, (dx, dy) => set({ ...hsv, s: clamp(hsv.s + dx), v: clamp(hsv.v - dy) }))}
@@ -160,7 +161,7 @@ export function ThemeColourPicker({
         className="kin-picker-hue"
         role="slider"
         tabIndex={0}
-        aria-label={`${label} hue`}
+        aria-label={t("picker.hue", { label })}
         aria-valuemin={0}
         aria-valuemax={360}
         aria-valuenow={Math.round(hsv.h)}
@@ -174,12 +175,12 @@ export function ThemeColourPicker({
           items={FORMATS}
           value={format}
           onChange={setFormat}
-          label="Colour format"
+          label={t("picker.format")}
           className="kin-picker-format"
         />
         <input
           className="kin-picker-input"
-          aria-label={`${label} value, ${format}`}
+          aria-label={t("picker.value", { label, format })}
           spellCheck={false}
           autoComplete="off"
           value={shown}

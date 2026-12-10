@@ -5,6 +5,7 @@ import { botStatus, openDialog, useApp } from "../store";
 import type { Bot } from "../lib/types";
 import { BrowserFull } from "./kinbot/BrowserPlaces"; // The full screen is the Browser view (#119)
 import { useDesktop } from "./Computer";
+import { t } from "../lib/i18n";
 
 /** The full-page computer view, backed by T3's browser. */
 export function ComputerOverlay({ slug }: { slug: string }) {
@@ -33,14 +34,14 @@ function DesktopView({ bot, url }: { bot: Bot; url: string }) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`${bot.name}’s remote desktop`}
+      aria-label={t("overlay.remoteOf", { name: bot.name })}
       className="fixed inset-0 z-50 flex flex-col bg-black text-white"
       style={{ paddingTop: "env(safe-area-inset-top)", paddingBottom: "env(safe-area-inset-bottom)" }}
     >
       <header className="flex min-h-16 shrink-0 items-center gap-3 px-4 py-3">
         <button
           type="button"
-          aria-label="Back to conversation"
+          aria-label={t("overlay.back")}
           onClick={close}
           className="grid size-11 shrink-0 place-items-center rounded-full border border-white/15 bg-white/10"
         >
@@ -61,11 +62,11 @@ function DesktopView({ bot, url }: { bot: Bot; url: string }) {
           rel="noreferrer"
           className="shrink-0 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-[13px]"
         >
-          Open in new tab
+          {t("overlay.openNewTab")}
         </a>
       </header>
       <iframe
-        title={`${bot.name}’s remote desktop`}
+        title={t("overlay.remoteOf", { name: bot.name })}
         src={url}
         allow="clipboard-read; clipboard-write; fullscreen"
         className="min-h-0 w-full flex-1 border-0 bg-black"

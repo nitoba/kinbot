@@ -11,6 +11,7 @@ import { botTokens } from "../../lib/kinbot/botTokens";
 import { edgesOf, type TalkEdge } from "../../lib/kinbot/botTalk";
 import type { Bot } from "../../lib/types";
 import { BotNode, tipOf, type NodeHandlers } from "./BotMapNode";
+import { t } from "../../lib/i18n";
 
 /** One face's place, relative to the chart; empty until measured. */
 type Spots = Map<string, Spot>;
@@ -207,7 +208,7 @@ export function BotMapChart({
             <span className="flex items-center">
               <button
                 type="button"
-                aria-label={`Move ${name} earlier`}
+                aria-label={t("map.earlier", { name })}
                 disabled={index === 0}
                 onClick={() => edit.move(name, -1)}
                 className="grid size-5 place-items-center rounded text-muted hover:bg-hover disabled:opacity-30"
@@ -216,7 +217,7 @@ export function BotMapChart({
               </button>
               <button
                 type="button"
-                aria-label={`Move ${name} later`}
+                aria-label={t("map.later", { name })}
                 onClick={() => edit.move(name, 1)}
                 className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
               >
@@ -224,7 +225,7 @@ export function BotMapChart({
               </button>
               <button
                 type="button"
-                aria-label={`Delete ${name}`}
+                aria-label={t("map.delete", { name })}
                 onClick={() => edit.remove(name)}
                 className="grid size-5 place-items-center rounded text-danger-text hover:bg-hover"
               >
@@ -236,7 +237,7 @@ export function BotMapChart({
         {team.bots.length ? (
           <div className="flex flex-wrap justify-center gap-1">{team.bots.map((bot) => node(bot))}</div>
         ) : (
-          <p className="px-6 py-8 text-center text-[12px] text-text-subtle">Drag a bot here</p>
+          <p className="px-6 py-8 text-center text-[12px] text-text-subtle">{t("map.dragHere")}</p>
         )}
       </section>
     );
@@ -325,7 +326,7 @@ export function BotMapChart({
       </div>
       {(model.unsectioned.length > 0 || model.teams.length > 0) && (
         <section
-          aria-label="No section"
+          aria-label={t("words.noSection")}
           data-team=""
           data-over={over === "" || undefined}
           {...drop(null)}
@@ -334,11 +335,11 @@ export function BotMapChart({
             over === "" ? "border-focus bg-hover" : "border-line bg-surface-raised",
           )}
         >
-          <h2 className="text-[12px] font-semibold text-muted">No section</h2>
+          <h2 className="text-[12px] font-semibold text-muted">{t("words.noSection")}</h2>
           <div className="flex flex-wrap items-center gap-1">
             {model.unsectioned.map((bot) => node(bot, { compact: true }))}
           </div>
-          <p className="ml-auto text-[12px] text-text-subtle">Drag a bot into a section to group it</p>
+          <p className="ml-auto text-[12px] text-text-subtle">{t("map.dragInto")}</p>
         </section>
       )}
       <Legend color={headColor} />
@@ -361,16 +362,16 @@ function AddSection({ onAdd }: { onAdd: (name: string) => void }) {
       className="flex h-fit items-center gap-2 self-center rounded-xl border border-dashed border-line px-3 py-2"
     >
       <input
-        aria-label="New section name"
+        aria-label={t("roomDialog.newSectionName")}
         value={name}
         onChange={(event) => setName(event.target.value)}
-        placeholder="New section"
+        placeholder={t("map.newSection")}
         className="w-32 bg-transparent text-[13px] outline-none"
         maxLength={60}
       />
       <button
         type="submit"
-        aria-label="Add section"
+        aria-label={t("map.addSection")}
         className="grid size-7 place-items-center rounded-lg bg-fill-2 hover:bg-hover"
       >
         <PlusIcon size={14} aria-hidden="true" />
@@ -396,18 +397,21 @@ const swatch = (className: string, width: number, dash?: string) => (
 
 function Legend({ color }: { color: string | undefined }) {
   return (
-    <ul aria-label="Legend" className="flex flex-wrap items-center gap-x-5 gap-y-1 px-1 text-[11.5px] text-muted">
+    <ul
+      aria-label={t("map.legend")}
+      className="flex flex-wrap items-center gap-x-5 gap-y-1 px-1 text-[11.5px] text-muted"
+    >
       <li className="flex items-center gap-2" style={botTokens(color)}>
         {swatch("stroke-bot", 3.5)}
-        Talked a lot
+        {t("map.talkedLot")}
       </li>
       <li className="flex items-center gap-2" style={botTokens(color)}>
         {swatch("stroke-bot", 2)}
-        Talked
+        {t("map.talked")}
       </li>
       <li className="flex items-center gap-2">
         {swatch("stroke-line-strong", 1.25, "4 5")}
-        Reports to, no talk yet
+        {t("map.reports")}
       </li>
     </ul>
   );

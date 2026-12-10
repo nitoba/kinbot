@@ -6,6 +6,7 @@ import { takeAttachmentFiles } from "../lib/chatBehavior";
 import { IconButton, Pill, Spinner } from "./ui";
 import type { BotVision } from "../lib/vision";
 import "./composer-photos.css";
+import { t } from "../lib/i18n";
 
 /** `denied` only when the browser says so: the permission can't be read everywhere, and then the camera app asks itself. */
 export async function cameraBlocked(): Promise<boolean> {
@@ -31,12 +32,12 @@ export function CameraButton({ onFiles, onBlocked }: { onFiles: (files: File[]) 
   };
   return (
     <>
-      <IconButton onClick={() => void open()} className="composer-camera size-9 bg-hover" aria-label="Take a photo">
+      <IconButton onClick={() => void open()} className="composer-camera size-9 bg-hover" aria-label={t("photos.take")}>
         <CameraIcon size={18} />
       </IconButton>
       <input
         ref={input}
-        aria-label="Camera"
+        aria-label={t("photos.camera")}
         type="file"
         accept="image/*"
         capture="environment"
@@ -57,13 +58,8 @@ export function CameraBlockedNotice({ onDismiss }: { onDismiss: () => void }) {
     <div role="alert" className="composer-note is-muted">
       <CameraOffIcon size={16} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        Kinbot can't use the camera. Allow it in your phone's settings for this app.
-        {steps && (
-          <span className="mt-1 block text-[12px]">
-            Open your phone's Settings, then Apps, Kinbot, Permissions, Camera, and choose Allow. Come back here and tap
-            the camera again.
-          </span>
-        )}
+        {t("photos.blocked")}
+        {steps && <span className="mt-1 block text-[12px]">{t("photos.howSteps")}</span>}
       </span>
       <Pill
         variant="soft"
@@ -72,9 +68,9 @@ export function CameraBlockedNotice({ onDismiss }: { onDismiss: () => void }) {
         aria-expanded={steps}
       >
         <CircleHelpIcon size={14} aria-hidden="true" />
-        How to allow
+        {t("photos.how")}
       </Pill>
-      <button type="button" className="composer-note-close" onClick={onDismiss} aria-label="Dismiss">
+      <button type="button" className="composer-note-close" onClick={onDismiss} aria-label={t("common.dismiss")}>
         ×
       </button>
     </div>
@@ -113,18 +109,22 @@ export function BlindModelNotice({
     <div role="status" className="composer-note is-warn" data-asked={asked || undefined}>
       <EyeOffIcon size={16} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        {botName}'s model{vision.modelName ? ` (${vision.modelName})` : ""} can't see images. It would only get the file
-        names.{failed && " Couldn't switch the model. Try again."}
+        {t("photos.noVision", {
+          name: botName,
+          model: vision.modelName ? ` (${vision.modelName})` : "",
+          failed: failed ? t("photos.switchFailed") : "",
+        })}
       </span>
       {vision.offer && (
         <Pill variant="soft" className="composer-note-action" onClick={() => void change()} disabled={switching}>
-          {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}Use {vision.offer.name} for this chat
+          {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
+          {t("photos.useModel", { model: vision.offer.name })}
         </Pill>
       )}
       {asked && (
         <Pill variant="soft" className="composer-note-action" onClick={onSendAnyway}>
           <SendIcon size={14} aria-hidden="true" />
-          Send anyway
+          {t("photos.sendAnyway")}
         </Pill>
       )}
     </div>

@@ -7,6 +7,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { apiRequest } from "../api";
 import type { SpendView } from "./spend";
+import { t } from "../i18n.ts";
 
 type Store = {
   /** Null until the gateway has answered once. */
@@ -33,10 +34,8 @@ export function loadSpend(): Promise<void> {
   const read = () => {
     return apiRequest<SpendView>(fresh ? "/api/spend?fresh=1" : "/api/spend").then(
       (view) =>
-        readable(view)
-          ? useSpend.setState({ view, error: null })
-          : useSpend.setState({ error: "Couldn't read spending." }),
-      (cause) => useSpend.setState({ error: cause instanceof Error ? cause.message : "Couldn't read spending." }),
+        readable(view) ? useSpend.setState({ view, error: null }) : useSpend.setState({ error: t("spendLib.failed") }),
+      (cause) => useSpend.setState({ error: cause instanceof Error ? cause.message : t("spendLib.failed") }),
     );
   };
   const next: Promise<void> = (loading ? loading.then(read) : read()).finally(() => {

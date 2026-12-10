@@ -3,6 +3,8 @@
 // {"type":"stop"}; the gateway sends {"type":"committed", item, previous},
 // {"type":"delta"|"done", item, text}, {"type":"limit"} and
 // {"type":"error", message}, then closes once the last phrase is written.
+import { socketProtocols } from "./pageKey.ts";
+import { t } from "./i18n.ts";
 
 export const LIVE_RATE = 24_000;
 /** A recording left on stops itself; the gateway enforces the same cap. */
@@ -92,6 +94,7 @@ export async function startLiveDictation({
   const processor = context.createScriptProcessor(4096, 1, 1);
   const socket = new WebSocket(
     `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/cloud/live?lang=${encodeURIComponent(lang)}`,
+    socketProtocols(),
   );
   socket.binaryType = "arraybuffer";
   const transcript = liveTranscript();
@@ -161,16 +164,12 @@ export async function startLiveDictation({
     } else if (event.type === "limit") onLimit();
     else if (event.type === "error") {
       failed = true;
-      onError(event.message ?? "Live dictation failed.");
+      onError(event.message ?? t("live.failed"));
     }
   };
   socket.onclose = (event) => {
     if (!failed && !stopped && event.code !== 1000)
-      onError(
-        event.code === 1006
-          ? "Couldn't start live dictation. Check Settings › Beta."
-          : `Live dictation stopped (${event.code}).`,
-      );
+      onError(event.code === 1006 ? t("live.noStart") : t("live.stopped", { code: event.code }));
     end();
   };
   const limit = setTimeout(() => {

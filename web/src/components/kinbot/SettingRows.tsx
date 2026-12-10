@@ -32,6 +32,7 @@ const ENTRIES = new Map<string, SettingRow>(
 
 export function entryOf(id: string): SettingRow {
   const entry = ENTRIES.get(id);
+  // i18n-ok: a developer error
   if (!entry) throw new Error(`No Settings row "${id}"`);
   return entry;
 }
@@ -449,6 +450,7 @@ export function TextSetting({
       setInvalid(null);
     },
     onBlur: commit,
+    // i18n-ok: a class name
     className: clsx("settings-input", invalid && "border-danger-text!", className ?? "w-48"),
   };
   return (

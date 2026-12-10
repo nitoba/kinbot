@@ -2,7 +2,7 @@
 // app saves it as the owner's setting once its settings load (LocaleBoundary). Without this the app's saved language (or the
 // browser's) would win right after the sign-in, and the choice would look lost.
 import { isLocale, type Locale } from "../../../../../shared/i18n/index.mts";
-import { setLocale } from "../../i18n";
+import { setLocale } from "../../i18n.ts";
 
 const KEY = "kinbot.account.language";
 

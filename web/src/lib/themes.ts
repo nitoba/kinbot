@@ -1,4 +1,5 @@
 import type { Settings } from "./types";
+import { t } from "./i18n.ts";
 
 export type Palette = Settings["palette"];
 
@@ -11,8 +12,21 @@ export const PALETTES: {
 }[] = [
   { id: "kinbot", label: "Kinbot", dark: ["#0b0c0e", "#edeef0"], light: ["#f0f0f3", "#1c2024"] },
   { id: "amoled", label: "AMOLED", dark: ["#000000", "#f5f5f7"] },
-  { id: "graphite", label: "Graphite", dark: ["#121212", "#4d9bff"] },
-  { id: "midnight", label: "Midnight", dark: ["#121020", "#8c8ef2"], light: ["#f9f8fd", "#5b55e0"] },
+  {
+    id: "graphite",
+    get label() {
+      return t("palette.graphite");
+    },
+    dark: ["#121212", "#4d9bff"],
+  },
+  {
+    id: "midnight",
+    get label() {
+      return t("palette.midnight");
+    },
+    dark: ["#121020", "#8c8ef2"],
+    light: ["#f9f8fd", "#5b55e0"],
+  },
   { id: "t3", label: "T3", dark: ["#0a0a0a", "#60a5fa"], light: ["#fcfcfc", "#3b82f6"] },
   {
     id: "t3-chat",
@@ -22,25 +36,33 @@ export const PALETTES: {
   },
   {
     id: "grove",
-    label: "Grove",
+    get label() {
+      return t("palette.grove");
+    },
     dark: ["oklch(0.26 0.02 163)", "oklch(0.8 0.13 157)"],
     light: ["oklch(0.972 0.005 157)", "oklch(0.52 0.11 158)"],
   },
   {
     id: "ocean",
-    label: "Ocean",
+    get label() {
+      return t("palette.ocean");
+    },
     dark: ["oklch(0.243 0.024 251)", "oklch(0.76 0.11 242)"],
     light: ["oklch(0.974 0.003 242)", "oklch(0.54 0.12 247)"],
   },
   {
     id: "ember",
-    label: "Ember",
+    get label() {
+      return t("palette.ember");
+    },
     dark: ["oklch(0.246 0.019 42)", "oklch(0.76 0.12 52)"],
     light: ["oklch(0.977 0.003 61)", "oklch(0.55 0.13 45)"],
   },
   {
     id: "iris",
-    label: "Iris",
+    get label() {
+      return t("palette.iris");
+    },
     dark: ["oklch(0.226 0.031 294)", "oklch(0.67 0.17 294)"],
     light: ["oklch(0.977 0.004 303)", "oklch(0.53 0.15 294)"],
   },

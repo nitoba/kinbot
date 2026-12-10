@@ -2,6 +2,7 @@
 // say what happened. Cancelling asks the gateway to stop; a job that ends cancelled, failed or done is the final word.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelJob, getJob, startInstall, StoreError, type Confirmation, type Job } from "./skillsStore";
+import { t } from "../i18n.ts";
 
 export const POLL_MS = 300;
 
@@ -70,7 +71,7 @@ export function useSkillInstall(onEnded?: (job: Job) => void): Install {
           if (!live.current) return;
           setPhase("idle");
           if (error instanceof StoreError && error.code === "confirm") setConfirm(error.reasons);
-          else setProblem(error instanceof Error ? error.message : "Couldn't start.");
+          else setProblem(error instanceof Error ? error.message : t("sm.startFailed"));
         },
       );
     },

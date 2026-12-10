@@ -25,6 +25,8 @@ let files,
 const BOT_PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
 const EMBEDDED = "data:image/webp;base64,UklGRg==";
 const seen = [];
+/** What a worker asked for, and the page's key it sent (#245). */
+const fetched: { url: string; key: string | null }[] = [];
 async function tree(directory) {
   const files = new Map();
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -208,9 +210,14 @@ function worker(build, caches = cacheStorage()) {
           url,
           visibilityState: build.visible ? "visible" : "hidden",
           async focus() {},
+          postMessage(_question: string, [port]: { postMessage(answer: unknown): void }[]) {
+            if (build.knowsKeys) port!.postMessage(true);
+          },
           async navigate(target) {
             if (build.navigateFails) throw new Error("not controlled");
             navigated.push(target);
+            // As in a browser: a navigation waits for the worker that is taking over.
+            if (build.navigateWaits) await new Promise(() => {});
           },
         }));
       },
@@ -220,6 +227,7 @@ function worker(build, caches = cacheStorage()) {
       },
     },
     registration: {
+      active: build.replaces ? {} : null,
       async showNotification(title: string, options: NotificationOptions) {
         // A notice waits for its icon before it shows; a test can slow that down.
         if (build.showDelay) await new Promise((resolve) => setTimeout(resolve, build.showDelay));
@@ -261,11 +269,16 @@ function worker(build, caches = cacheStorage()) {
       Uint8Array,
       crypto: webcrypto,
       setTimeout,
+      clearTimeout,
+      MessageChannel,
       AbortSignal,
       btoa,
-      fetch: async (request) => {
+      fetch: async (request, init?: RequestInit) => {
         if (offline) throw new TypeError("Network offline");
-        return fetch(request);
+        if (build.session && String(request.url ?? request).endsWith("/api/session"))
+          return Response.json(build.session);
+        fetched.push({ url: String(request.url ?? request), key: new Headers(init?.headers).get("x-kinbot-key") });
+        return fetch(request, init);
       },
     },
     { filename: "produced-sw.js" },
@@ -871,6 +884,49 @@ test("offline with nothing cached, the push's own small copies show the Bot", as
   offline = false;
   assert.equal(notice!.options.icon, EMBEDDED);
   assert.equal(notice!.options.badge, "data:image/png;base64,iVBORw==");
+});
+
+test("the worker fetches a Bot's icon with the key the page left it, never from another origin", async () => {
+  const runtime = worker(app);
+  const key = "k".repeat(43);
+  const notice = { title: "Alpha", body: "Finished", tag: "alpha", url: "/", kind: "finished" };
+  fetched.length = 0;
+  await runtime.push({ ...notice, icon: "/api/bots/alpha/avatar.png?v=before" });
+  await (
+    await runtime.caches.open("bot-page-key")
+  ).put(new URL("/__kinbot-page-key__", origin).href, new Response(key));
+  await runtime.push({ ...notice, icon: "/api/bots/alpha/avatar.png?v=keyed" });
+  const other = await runtime.push({ ...notice, icon: "//127.0.0.1:1/x.png", iconData: EMBEDDED });
+  assert.equal(other!.options.icon, EMBEDDED);
+  assert.deepEqual(
+    fetched.map((one) => [new URL(one.url).search, one.key]),
+    [
+      ["?v=before", null],
+      ["?v=keyed", key],
+    ],
+  );
+});
+
+test("a window from before the page's key is reloaded by the worker that replaces its own, and no other ever is", async () => {
+  serve(app);
+  const window = new URL("/?thread=one", origin).href;
+  const old = { ...app, replaces: true, openWindows: [window], session: { authenticated: false } };
+  const taking = async (build, { key = "" } = {}) => {
+    const runtime = worker(build);
+    if (key)
+      await (
+        await runtime.caches.open("bot-page-key")
+      ).put(new URL("/__kinbot-page-key__", origin).href, new Response(key));
+    await runtime.lifecycle("install");
+    await runtime.lifecycle("activate");
+    return runtime.navigated;
+  };
+  assert.deepEqual(await taking(old), [window]);
+  assert.deepEqual(await taking({ ...old, navigateWaits: true }), [window], "taking over never waits for the reload");
+  assert.deepEqual(await taking({ ...old, knowsKeys: true }), [], "a page of this version");
+  assert.deepEqual(await taking(old, { key: "k".repeat(43) }), [], "somebody is signed in");
+  assert.deepEqual(await taking({ ...old, session: { authenticated: true } }), [], "an install with no password");
+  assert.deepEqual(await taking({ ...old, replaces: false }), [], "a first visit");
 });
 
 test("once fetched, a Bot's icon shows offline at full size, and a new look replaces the old one", async () => {

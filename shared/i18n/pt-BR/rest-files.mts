@@ -1,0 +1,30 @@
+// Português do Brasil. O glossário (docs/design/GLOSSARY-pt-BR.md) vale mais que qualquer outro texto.
+import type { EN_REST_FILES } from "../en/rest-files.mts";
+
+export const PT_REST_FILES: Record<keyof typeof EN_REST_FILES, string> = {
+  "res.imageUnavailable": "Imagem indisponível",
+  "res.imageFailed": "Não deu para carregar a imagem.",
+  "res.retry": "Tentar de novo",
+  "res.imageLoading": "Carregando a imagem…",
+  "res.openImageAlt": "Abrir a imagem: {alt}",
+  "res.openImage": "Abrir a imagem",
+  "res.rowsPlus": "Mais de 1.000 linhas",
+  "res.rows": "{count, plural, one {# linha} other {# linhas}}",
+  "res.zoom": "Zoom",
+  "res.zoomOut": "Diminuir o zoom",
+  "res.zoomIn": "Aumentar o zoom",
+  "res.download": "Baixar o arquivo original",
+  "res.loadingFile": "Carregando o arquivo…",
+  "res.offline": "Você está sem internet. Recarregue para abrir este arquivo quando voltar.",
+  "res.openFailed": "Não deu para abrir este arquivo. Ele pode estar indisponível ou o acesso pode ter expirado.",
+  "res.noPreview": "Este arquivo não tem pré-visualização.",
+  "res.messageAbout": "Mensagem sobre “{title}”",
+  "res.sendOffline": "Você está sem internet. Tente de novo quando voltar.",
+  "res.sendFailed": "Não deu para enviar a sua mensagem. Tente de novo.",
+  "res.send": "Enviar",
+  "res.sending": "Enviando…",
+  "res.sent": "Enviada",
+  "res.first500": "A pré-visualização mostra as 500 primeiras linhas. Abra o original para ver todas.",
+  "modal.back": "Voltar",
+  "modal.close": "Fechar",
+};

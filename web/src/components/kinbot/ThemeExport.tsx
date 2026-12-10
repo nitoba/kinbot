@@ -7,6 +7,7 @@ import { themeFileName, type KinbotTheme } from "../../../../shared/theme.mts";
 import { canShareTheme, copyTheme, downloadTheme, shareTheme } from "../../lib/kinbot/themeFiles";
 import { toast } from "../../store";
 import { Modal } from "../ui";
+import { t } from "../../lib/i18n";
 
 /** One way out: an icon, what it is and what it is for. */
 const row = (icon: React.ReactNode, title: string, note: string, onClick: () => void, key: string) => (
@@ -32,27 +33,27 @@ export function ThemeExport({ theme, onClose }: { theme: KinbotTheme; onClose: (
   }, [copied, onClose]);
 
   return (
-    <Modal onClose={onClose} title={`Export “${theme.name}”`} className="w-[min(480px,96vw)]">
+    <Modal onClose={onClose} title={t("themeExport.title", { name: theme.name })} className="w-[min(480px,96vw)]">
       <div className="kin-export">
         {copied ? (
           <div role="status" className="kin-export-copied kin-swap">
             <CheckIcon size={15} aria-hidden="true" />
-            <span>Copied. Paste it in Import on another Kinbot or in T3 Code.</span>
+            <span>{t("themeExport.copied")}</span>
           </div>
         ) : (
           <>
             {share &&
               row(
                 <Share2Icon size={16} />,
-                "Share…",
-                "The share sheet of this device",
+                t("themeExport.share"),
+                t("themeExport.shareSheet"),
                 () => void shareTheme(theme).then((ok) => ok && onClose()),
                 "share",
               )}
             {row(
               <DownloadIcon size={16} />,
-              `${share ? "Save to Files" : `Download ${file}`}`,
-              share ? `${file} · T3 Code reads it too` : "T3 Code reads it too",
+              `${share ? t("themeExport.saveFiles") : t("themeExport.download", { file })}`,
+              share ? t("themeExport.fileT3", { file }) : t("themeExport.t3Too"),
               () => {
                 downloadTheme(theme);
                 onClose();
@@ -61,12 +62,10 @@ export function ThemeExport({ theme, onClose }: { theme: KinbotTheme; onClose: (
             )}
             {row(
               <ClipboardCopyIcon size={16} />,
-              "Copy as text",
-              "To paste into a chat or a note",
+              t("themeExport.copyText"),
+              t("themeExport.toPaste"),
               () => {
-                void copyTheme(theme).then((ok) =>
-                  ok ? setCopied(true) : toast("Couldn't copy. Download the file instead."),
-                );
+                void copyTheme(theme).then((ok) => (ok ? setCopied(true) : toast(t("themeExport.copyFailed"))));
               },
               "copy",
             )}

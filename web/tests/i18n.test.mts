@@ -41,7 +41,11 @@ test("the Portuguese is written with its accents and is not left in English", ()
   // Names, numbers and shared words (Kinbot, "Gmail", "<1 min") may match; sentences may not.
   const left = keys.filter((key) => {
     if (CATALOG["pt-BR"][key] !== EN[key]) return false;
-    const words = EN[key].replace(/\{[^}]*\}/g, "").replace(/[^\p{L}\s]/gu, " ");
+    // Names of products and sites, which are the same in every language.
+    const words = EN[key]
+      .replace(/Cloudflare Access|Open Bot Avatar/g, " ")
+      .replace(/\{[^}]*\}/g, "")
+      .replace(/[^\p{L}\s]/gu, " ");
     return (
       words
         .trim()

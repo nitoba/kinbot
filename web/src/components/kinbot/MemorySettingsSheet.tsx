@@ -6,11 +6,36 @@ import { XIcon } from "../../icons";
 import { useState } from "react";
 import type { MemoryMode, MemorySettings } from "../../../../shared/memory-review.mts";
 import { IconButton, Modal, Switch } from "../ui";
+import { t } from "../../lib/i18n";
 
 const CHOICES: { mode: MemoryMode; title: string; body: string }[] = [
-  { mode: "auto", title: "Save on its own", body: "Asks only for pages, emails and files. Recommended." },
-  { mode: "ask-all", title: "Ask me first for everything", body: "Every new memory waits for a yes." },
-  { mode: "off", title: "Off", body: "Keeps what it knows, learns nothing new." },
+  {
+    mode: "auto",
+    get title() {
+      return t("memSettings.autoTitle");
+    },
+    get body() {
+      return t("memSettings.autoBody");
+    },
+  },
+  {
+    mode: "ask-all",
+    get title() {
+      return t("memSettings.askTitle");
+    },
+    get body() {
+      return t("memSettings.askBody");
+    },
+  },
+  {
+    mode: "off",
+    get title() {
+      return t("words.off");
+    },
+    get body() {
+      return t("memSettings.offBody");
+    },
+  },
 ];
 
 export function MemorySettingsSheet({
@@ -32,23 +57,21 @@ export function MemorySettingsSheet({
     try {
       await onChange(patch);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save that");
+      setError(cause instanceof Error ? cause.message : t("words.saveThatFailed"));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal bare onClose={onClose} label="Memory settings" className="w-[min(440px,100%)]">
+    <Modal bare onClose={onClose} label={t("words.memorySettings")} className="w-[min(440px,100%)]">
       <div className="flex items-center gap-2 px-4 pt-3.5 pb-2">
-        <h2 className="min-w-0 flex-1 font-display text-[17px] font-semibold">Memory settings</h2>
-        <IconButton onClick={onClose} aria-label="Close">
+        <h2 className="min-w-0 flex-1 font-display text-[17px] font-semibold">{t("words.memorySettings")}</h2>
+        <IconButton onClick={onClose} aria-label={t("words.close")}>
           <XIcon size={16} />
         </IconButton>
       </div>
-      <p className="px-4 pb-3 text-[12.5px] text-muted">
-        For {name}. Saved as you choose; {name} can’t change these.
-      </p>
-      <div role="radiogroup" aria-label="How memories are saved" className="flex flex-col gap-2 px-4">
+      <p className="px-4 pb-3 text-[12.5px] text-muted">{t("memSettings.forName", { name })}</p>
+      <div role="radiogroup" aria-label={t("memSettings.howSaved")} className="flex flex-col gap-2 px-4">
         {CHOICES.map((choice) => {
           const chosen = settings.mode === choice.mode;
           return (
@@ -83,7 +106,7 @@ export function MemorySettingsSheet({
       </div>
       <div className="mx-4 mt-3 flex min-h-12 items-center gap-3 rounded-xl border border-line bg-card px-3.5">
         <span id="memory-chip-label" className="min-w-0 flex-1 text-[13.5px]">
-          Show “Remembered” in the chat
+          {t("memSettings.showLine")}
         </span>
         <Switch
           checked={settings.showInChat}
@@ -97,9 +120,7 @@ export function MemorySettingsSheet({
           {error}
         </p>
       )}
-      <p className="px-4 pt-3 pb-4 text-[12px] text-text-subtle">
-        Under the answer, never inside it. Off if you turn the chat line off.
-      </p>
+      <p className="px-4 pt-3 pb-4 text-[12px] text-text-subtle">{t("memSettings.showLineHint")}</p>
     </Modal>
   );
 }

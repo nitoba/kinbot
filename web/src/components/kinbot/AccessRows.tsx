@@ -150,14 +150,8 @@ export function StateCard({
   if (isolation.state === "unavailable") {
     const mac = view.platform === "darwin";
     return (
-      <Card
-        tone="warn"
-        icon={<LaptopIcon size={16} />}
-        title={mac ? "Isolation isn't available on macOS yet" : "Isolation isn't available here"}
-      >
-        {mac
-          ? `${name} runs as you here. Keep bots with sensitive work on Linux, or limit them with Never rules.`
-          : `${name} runs as you here. ${isolation.reason ?? ""}`.trim()}
+      <Card tone="warn" icon={<LaptopIcon size={16} />} title={t(mac ? "acc.card.noMac" : "acc.card.noHere")}>
+        {mac ? t("acc.card.asYouMac", { name }) : t("acc.card.asYou", { name, reason: isolation.reason ?? "" }).trim()}
       </Card>
     );
   }
@@ -166,21 +160,21 @@ export function StateCard({
       <Card
         tone="warn"
         icon={<ShieldOffIcon size={16} />}
-        title={`${name} runs as you`}
+        title={t("acc.card.runsAsYou", { name })}
         action={
           <button type="button" className="kin-acc-action" onClick={onTurnOn}>
-            <ShieldCheckIcon size={14} aria-hidden="true" /> Turn on isolation
+            <ShieldCheckIcon size={14} aria-hidden="true" /> {t("acc.card.turnOn")}
           </button>
         }
       >
-        {`It can read and change what you can, your other bots' folders included. Turn on isolation to hide Kinbot's secrets from it and limit where its commands write.`}
+        {t("acc.card.offText")}
       </Card>
     );
   }
   if (isolation.active === false) {
     return (
-      <Card tone="warn" icon={<ShieldOffIcon size={16} />} title="Isolation is on, but T3 isn't using it yet">
-        {`${name}'s next session starts in the sandbox once T3 Code launches it. Turn isolation off and on again in Settings to apply it.`}
+      <Card tone="warn" icon={<ShieldOffIcon size={16} />} title={t("acc.card.notYet")}>
+        {t("acc.card.notYetText", { name })}
       </Card>
     );
   }
@@ -197,10 +191,8 @@ export function StateCard({
       </Card>
     );
   return (
-    <Card tone="ok" icon={<ShieldCheckIcon size={16} />} title={`${name} runs in its own sandbox`}>
-      {`Its commands write only where listed here and can't read what's hidden. It can still read the rest of your files.${
-        isolation.active === null ? " T3 Code isn't answering, so Kinbot can't confirm it." : ""
-      }`}
+    <Card tone="ok" icon={<ShieldCheckIcon size={16} />} title={t("acc.card.sandbox", { name })}>
+      {`${t("acc.card.sandboxText")}${isolation.active === null ? t("acc.card.unconfirmed") : ""}`}
     </Card>
   );
 }
@@ -240,8 +232,8 @@ export function RemoteCard({ machine, name }: { machine: string; name: string })
         <ServerIcon size={16} />
       </span>
       <div className="min-w-0">
-        <p className="kin-acc-card-title">{`Access is set on ${machine}`}</p>
-        <p className="kin-acc-card-text">{`Open Kinbot there to see and change what ${name} can reach.`}</p>
+        <p className="kin-acc-card-title">{t("acc.remote.title", { machine })}</p>
+        <p className="kin-acc-card-text">{t("acc.remote.text", { name })}</p>
       </div>
     </div>
   );
@@ -282,7 +274,11 @@ export function LockedRows({ view, pending }: { view: AccessView; pending: boole
     <Expandable
       icon={<LockIcon size={15} />}
       pending={pending}
-      label={`${pending ? "Read-only once T3 uses the sandbox" : "Read-only"}: your settings, shell start-up and ${view.locked.count - 2 > 0 ? `${view.locked.count - 2} more places` : "tools"}`}
+      label={
+        view.locked.count - 2 > 0
+          ? t(pending ? "wd.lockedLaterMore" : "wd.lockedNowMore", { count: view.locked.count - 2 })
+          : t(pending ? "wd.lockedLaterTools" : "wd.lockedNowTools")
+      }
       items={view.locked.paths.map((file) => ({ key: file, icon: <LockIcon size={13} />, text: file }))}
     />
   );
@@ -291,7 +287,7 @@ export function LockedRows({ view, pending }: { view: AccessView; pending: boole
 /** The placeholder before the first answer: four bars in the final layout, one shared sweep. */
 export function AccessShimmer() {
   return (
-    <div className="shimmer-container kin-acc-shimmer" role="status" aria-label="Loading what this bot can reach">
+    <div className="shimmer-container kin-acc-shimmer" role="status" aria-label={t("acc.loading")}>
       {[0, 1, 2, 3].map((index) => (
         <Skeleton key={index} width="100%" height={36} radius={12} />
       ))}

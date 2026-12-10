@@ -3,7 +3,7 @@
 // ⌘, opens Settings, ⌘K this palette); an action with no key has no chip.
 import { raisesDefaultToFull } from "../../../../shared/access-level.mts";
 import { openBotMap, openDialog, openProjects, openSettings, toast, useApp } from "../../store";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import type { Bot } from "../types";
 import { setDefaultAccess } from "./accessActions";
 import { accessLabel } from "./accessWords";
@@ -51,8 +51,8 @@ export function searchActions(chatBot: Bot | undefined): SearchAction[] {
       ? [
           {
             id: "new-chat",
-            title: `New chat with ${chatBot.name}`,
-            detail: "New chat",
+            title: t("searchActions.newWith", { name: chatBot.name }),
+            detail: t("words.newChat"),
             run: () => {
               openDialog(null);
               void createChat(chatBot).catch((error: Error) => toast(error.message));
@@ -60,11 +60,17 @@ export function searchActions(chatBot: Bot | undefined): SearchAction[] {
           },
         ]
       : []),
-    { id: "new-bot", title: "Create New Bot", detail: "New Bot dialog", keys: "N", run: () => openDialog("new-bot") },
+    {
+      id: "new-bot",
+      title: t("searchActions.createBot"),
+      detail: t("searchActions.newBotDialog"),
+      keys: "N",
+      run: () => openDialog("new-bot"),
+    },
     {
       id: "projects",
-      title: "Open Projects Board",
-      detail: "Projects page",
+      title: t("searchActions.projects"),
+      detail: t("searchActions.projectsPage"),
       run: () => {
         openDialog(null);
         openProjects();
@@ -72,19 +78,30 @@ export function searchActions(chatBot: Bot | undefined): SearchAction[] {
     },
     {
       id: "map",
-      title: "Open Bot Map",
-      detail: "Bot map",
+      title: t("searchActions.botMap"),
+      detail: t("words.botMap"),
       run: () => {
         openDialog(null);
         openBotMap();
       },
     },
-    { id: "permissions", title: "Permissions", detail: "Settings", run: () => openSettings("permissions") },
-    { id: "settings", title: "Open Settings", detail: "Settings", keys: ",", run: () => openDialog("settings") },
+    {
+      id: "permissions",
+      title: t("words.permissions"),
+      detail: t("words.settings"),
+      run: () => openSettings("permissions"),
+    },
+    {
+      id: "settings",
+      title: t("searchActions.openSettings"),
+      detail: t("words.settings"),
+      keys: ",",
+      run: () => openDialog("settings"),
+    },
     {
       id: "auto-review",
-      title: "Toggle Auto-review",
-      detail: "Permissions",
+      title: t("searchActions.autoReview"),
+      detail: t("words.permissions"),
       run: () => {
         // Off means Full access for every bot with no level of its own: the same question one bot gets (#224).
         if (raisesDefaultToFull(useApp.getState().settings, { autoReview: false }))

@@ -1,10 +1,11 @@
 import type { t3 } from "./t3";
 import { workspaceClient } from "./workspaceTransport";
+import { t } from "./i18n.ts";
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 export function providerRecords(value: unknown): Record<string, unknown>[] {
-  if (!isRecord(value) || !Array.isArray(value.providers)) throw new Error("Provider information is unavailable.");
+  if (!isRecord(value) || !Array.isArray(value.providers)) throw new Error(t("sm.providerInfo"));
   return value.providers.filter(isRecord);
 }
 

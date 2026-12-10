@@ -3,7 +3,8 @@
 import type { AccessLevel } from "../../../../shared/access-level.mts";
 import { describeScope, type RuleScope } from "../../../../shared/approval-rules.mts";
 import type { AccessFolder, HiddenGroupId } from "../../../../shared/access-view.mts";
-import { fmt, t } from "../i18n.ts";
+import { fmt, getLocale, t } from "../i18n.ts";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import type { Machine } from "../types";
 import type { McpList } from "../mcp";
 
@@ -23,7 +24,7 @@ export function hiddenSummary(groups: readonly { id: HiddenGroupId }[], shown = 
   return fmt.list(rest > 0 ? [...names, t("access.hidden.more", { count: rest })] : names);
 }
 
-export const folderTag = (folder: AccessFolder) => (folder.mode === "write" ? "read & write" : "read only");
+export const folderTag = (folder: AccessFolder) => t(folder.mode === "write" ? "acc.tag.write" : "acc.tag.read");
 
 /** The paths in `next` that `previous` did not have (never on the first read, when `previous` is null). */
 export function newFolders(previous: readonly AccessFolder[] | null, next: readonly AccessFolder[]): string[] {
@@ -55,11 +56,7 @@ export function enabledMcpServers(list: McpList | null, projectId: string | null
 }
 
 /** One line for what each level does, in the words of the Access tab. */
-export const LEVEL_SHORT: Record<AccessLevel, string> = {
-  "ask-first": "asks before commands and changes",
-  "auto-review": "asks before risky things",
-  "full-access": "never asks, except for Never rules",
-};
+export const levelShort = (level: AccessLevel): string => t(`acc.levelShort.${level}` as MessageKey);
 
 /** A rule's scope as the tab says it: the command, the tool, the app, or what the whole kind covers. */
 export function shortScope(scope: RuleScope): string {
@@ -69,8 +66,8 @@ export function shortScope(scope: RuleScope): string {
     case "tool":
       return scope.name;
     case "app":
-      return `${scope.name} app`;
+      return t("acc.scopeApp", { name: scope.name });
     case "kind":
-      return describeScope(scope);
+      return describeScope(scope, getLocale());
   }
 }

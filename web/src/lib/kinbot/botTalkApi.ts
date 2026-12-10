@@ -4,6 +4,7 @@
 import { apiRequest } from "../api";
 import { fetchRoom, fetchRooms, type RoomSummary } from "../rooms";
 import { TALK_RANGES, type BotTalkMessage, type RoundtableRoom } from "./botTalk.ts";
+import { t } from "../i18n.ts";
 
 export type TalkSource = "messages" | "rooms";
 
@@ -33,7 +34,7 @@ const isMessage = (value: unknown): value is BotTalkMessage =>
  */
 export async function fetchBotTalk(signal?: AbortSignal) {
   const body = await apiRequest<{ messages?: unknown; unread?: unknown }>("/api/bot-talk", signal ? { signal } : {});
-  if (!Array.isArray(body?.messages)) throw new Error("The gateway answered /api/bot-talk without its messages.");
+  if (!Array.isArray(body?.messages)) throw new Error(t("botTalk.noMessages"));
   const unread = Array.isArray(body.unread)
     ? body.unread.filter((slug): slug is string => typeof slug === "string")
     : [];

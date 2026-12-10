@@ -158,6 +158,31 @@ Conectores (aplicativos e ferramentas) e Habilidades (a loja, a página de uma h
 
 Quando o bot monta uma interface no chat (escolher entre planos, marcar um horário, ver um gráfico), o texto do cartão é do bot e fica como ele escreveu; as palavras em volta são do Kinbot e estão em português: **cartão**, **recibo** (o que sobra do cartão depois da resposta: "Plano B escolhido"), **Ver opções / Ocultar opções**, **Tentar de novo**, **Sua escolha não foi enviada**, **A conversa seguiu sem essa escolha**. "Desenhando uma interface" e "Não conseguiu desenhar a interface" falam do bot, no masculino ("ele errou o desenho"), e "tentando de novo" é o bot corrigindo. Horas como 10:45, nunca "10h45" nas palavras do Kinbot (o que o bot escreve não é mexido).
 
-## O que ainda falta traduzir
+## Termos escolhidos ao traduzir o resto do app (issue #68)
 
-As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Bot map, Memory, Settings (menos a linha de idioma, o menu e a busca), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.
+Para o dono conferir. Escolhi o primeiro de cada linha.
+
+| Inglês | Português | Observação |
+| --- | --- | --- |
+| Room router | Roteador das salas | Quem decide qual bot responde numa sala. |
+| Machines / Computer | Computadores / Computador | "Máquina" soa técnico; "Computador" na seção do navegador e da área de trabalho dos bots. |
+| Usage stats | Estatísticas de uso | |
+| Remote access | Acesso remoto | |
+| Library | Biblioteca | Os arquivos que o bot guardou. |
+| Memory | Memória | "busca na memória" quando é a busca. |
+| All chats filters: State / Period / Sort | Situação / Período / Ordem | "Estado" lembraria o estado de um programa. |
+| Spending / cap | Gastos / limite | A tela é "Gastos"; o teto de um bot ou rotina é "limite" ("por mês", "por execução"). |
+| Dictation / Listen | ditado / Ouvir | Falar para escrever; "Ouvir" lê a resposta em voz alta. |
+| Profile | perfil | Um perfil separado neste computador. |
+| Server refusals (gateway) | frases curtas, sem sigla | Uma recusa do gateway que não tem tradução vira "Algo deu errado. Tente de novo.", e o texto técnico em inglês fica à parte (campo `detail`). |
+
+## Mensagens do gateway
+
+O gateway responde em português quando o dono escolheu português (ou o navegador pediu): `server/error-words.mts` traduz as recusas conhecidas (`shared/i18n/*/server-errors.mts`) e troca as desconhecidas por uma frase simples. Para traduzir uma recusa nova, acrescente a frase em inglês e a tradução nos dois arquivos; a chave é `srv.err.<primeiras palavras>`.
+
+## O que continua em inglês
+
+- A saída da CLI (`kinbot ...`), os registros (logs), os textos que são para os bots e os modelos (instruções, pedidos), os nomes de API e de campos.
+- O texto que o próprio bot escreve e as notas de versão (vêm do GitHub em inglês).
+- Código sem uso (`AdoptProjectDialog`, `BotMap`, `MobileDialog`, `StarReminder`, `WatchdogNotice`, `Work`, versões antigas trocadas por telas do Kinbot): ninguém vê, ficaram como estavam.
+- `Client ID` e `Client secret` nos campos OAuth, como as plataformas escrevem; a descrição em volta está em português.

@@ -34,6 +34,7 @@ import { Modal } from "../ui";
 import { EvidenceRowView, RedoForm, clock, redoAnchor, scrollToTurn, turnAnchor } from "./WhatIDidParts";
 import { ShimmerText } from "./Shimmer";
 import { useWorkLog } from "./WorkLog";
+import { t } from "../../lib/i18n";
 
 const CAP = 3;
 /** More things than this and the open block shows the first rows and "Show all N". */
@@ -193,7 +194,9 @@ function TurnBlock({
   const offlineStore = useApp((state) => state.offline || state.threadData[threadId]?.stale === true);
   const environmentId = threadTarget(threadId).environmentId;
   const machine = useApp((state) =>
-    environmentId ? (state.machines?.find((m) => m.environmentId === environmentId)?.label ?? "another machine") : null,
+    environmentId
+      ? (state.machines?.find((m) => m.environmentId === environmentId)?.label ?? t("didUi.otherMachine"))
+      : null,
   );
   const paths = useMemo(() => pathsToCheck(turn.evidence, turn.answer), [turn]);
   const [open, setOpen] = useState(false);
@@ -247,9 +250,9 @@ function TurnBlock({
       setSentId(id);
       setForm(false);
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : "Couldn't send it";
+      const message = reason instanceof Error ? reason.message : t("didUi.sendFailed");
       setError(message);
-      if (!form) toast(`Couldn't redo: ${message}`);
+      if (!form) toast(t("didUi.redoFailed", { message }));
     } finally {
       setSending(null);
     }
@@ -260,15 +263,9 @@ function TurnBlock({
     if (asked.current.has(row.id)) return;
     const id = crypto.randomUUID();
     asked.current.set(row.id, id);
-    void sendMessage(
-      bot.slug,
-      `Where is ${row.label}? You said you created it, but it isn't there. Can you check, and make it if it is missing?`,
-      [],
-      threadId,
-      id,
-    ).catch((reason: unknown) => {
+    void sendMessage(bot.slug, t("didUi.whereIs", { label: row.label }), [], threadId, id).catch((reason: unknown) => {
       asked.current.delete(row.id); // nothing went: the next press is a fresh try
-      toast(reason instanceof Error ? reason.message : "Couldn't send that");
+      toast(reason instanceof Error ? reason.message : t("words.sendThatFailed"));
     });
   };
   // "Redone below ↓" brings the new turn into view the first time it exists after this press.
@@ -321,7 +318,7 @@ function TurnBlock({
         {!phone && <Fold open={open}>{body}</Fold>}
       </div>
       {phone && open && (
-        <Modal bare onClose={() => setOpen(false)} label="What I did" className="kin-did-sheet w-[560px]">
+        <Modal bare onClose={() => setOpen(false)} label={t("didUi.title")} className="kin-did-sheet w-[560px]">
           <div className="kin-did-sheet-body" style={botTokens(identity.color)}>
             <SheetHead block={block} />
             <BlockBody
@@ -362,7 +359,7 @@ function Header({
     return (
       <div className="kin-did-head kin-did-checking" role="status">
         <ListChecksIcon size={16} aria-hidden="true" className="kin-did-head-icon" />
-        <ShimmerText>Checking what changed…</ShimmerText>
+        <ShimmerText>{t("didUi.checking")}</ShimmerText>
       </div>
     );
   const Icon = BADGE_ICON[block.tone];
@@ -370,7 +367,7 @@ function Header({
     <button type="button" className="kin-did-head" aria-expanded={open} onClick={onToggle}>
       <ListChecksIcon size={16} aria-hidden="true" className="kin-did-head-icon" />
       <span className="kin-did-title">
-        {room ? `${room} did ${block.total === 1 ? "1 thing" : `${block.total} things`}` : "What I did"}
+        {room ? t("did.didThings", { room, count: block.total }) : t("didUi.title")}
       </span>
       <span className="kin-did-summary">{room && block.tone !== "stopped" ? block.parts : block.summary}</span>
       <span className="kin-did-badge" data-tone={block.tone} key={block.badge}>
@@ -386,7 +383,7 @@ function SheetHead({ block }: { block: WhatIDidBlock }) {
   return (
     <div className="kin-did-sheet-head">
       <ListChecksIcon size={18} aria-hidden="true" className="kin-did-head-icon" />
-      <h2 className="kin-did-sheet-title">What I did</h2>
+      <h2 className="kin-did-sheet-title">{t("didUi.title")}</h2>
       {block.badge && (
         <span className="kin-did-badge" data-tone={block.tone}>
           <Icon size={13} aria-hidden="true" /> {block.badge}
@@ -479,7 +476,7 @@ function BlockBody({
       })}
       {many && (
         <button type="button" className="kin-did-more" onClick={() => setAll((value) => !value)}>
-          {all ? "Show fewer" : `Show all ${block.total}`}{" "}
+          {all ? t("memCards.showFewer") : t("didUi.showAll", { total: block.total })}{" "}
           <ChevronDownIcon size={13} aria-hidden="true" className={clsx(all && "rotate-180")} />
         </button>
       )}
@@ -496,12 +493,12 @@ function BlockBody({
       <div className="kin-did-foot">
         <span className="kin-did-checked">
           {block.tone === "offline"
-            ? "Checks run again when the connection is back."
+            ? t("didUi.whenBack")
             : block.tone === "error"
-              ? "The files couldn't be checked just now. Opening this again tries again."
+              ? t("didUi.notNow")
               : checkedAt
-                ? `Checked against the files and the run log at ${clock(new Date(checkedAt).toISOString())}`
-                : "Checked against the run log"}
+                ? t("didUi.checkedFiles", { time: clock(new Date(checkedAt).toISOString()) })
+                : t("didUi.checkedLog")}
         </span>
         {redone && (
           <button
@@ -509,12 +506,12 @@ function BlockBody({
             className="kin-did-redone"
             onClick={() => scrollToTurn(redone.runId ? turnAnchor(redone.runId) : redoAnchor(redone.itemId))}
           >
-            Redone below ↓
+            {t("didUi.redoneBelow")}
           </button>
         )}
         {onRedo && big && !form && block.looks > 0 && (
           <button type="button" className="kin-did-secondary kin-did-wide" onClick={onRedo} disabled={sending}>
-            Redo
+            {t("words.redo")}
           </button>
         )}
         {onRedo && !form && (
@@ -523,7 +520,7 @@ function BlockBody({
             className={clsx("kin-did-secondary", big && "kin-did-wide")}
             onClick={() => onForm(true)}
           >
-            <ThumbsDownIcon size={14} aria-hidden="true" /> This isn't right
+            <ThumbsDownIcon size={14} aria-hidden="true" /> {t("didUi.notRight")}
           </button>
         )}
       </div>
@@ -560,7 +557,7 @@ function QueuedRedo({ bot, name, threadId, runId }: { bot: Bot; name: string; th
         runId: queued.run.id,
       });
     } catch (reason) {
-      toast(reason instanceof Error ? reason.message : "Couldn't cancel it");
+      toast(reason instanceof Error ? reason.message : t("didUi.cancelFailed"));
     } finally {
       setCancelling(false);
     }
@@ -569,10 +566,10 @@ function QueuedRedo({ bot, name, threadId, runId }: { bot: Bot; name: string; th
     <div className="kin-did-queued kin-did-indent" role="status">
       <HourglassIcon size={14} aria-hidden="true" />
       <span className="min-w-0 flex-1">
-        Redo is queued. It runs after {name} finishes {busy?.title ? `“${busy.title}”` : "this step"}.
+        {t("didUi.queued", { name, what: busy?.title ? `“${busy.title}”` : t("didUi.thisStep") })}
       </span>
       <button type="button" className="kin-did-secondary" disabled={cancelling} onClick={() => void cancel()}>
-        Cancel
+        {t("words.cancel")}
       </button>
     </div>
   );
@@ -592,10 +589,10 @@ export function RedoMark({
 }) {
   return (
     <div className="kin-did-mark-row" id={redoAnchor(itemId)} title={note || undefined}>
-      <span className="kin-did-mark-text">You marked this as not right at {clock(at)}</span>
+      <span className="kin-did-mark-text">{t("didUi.marked", { time: clock(at) })}</span>
       {runId && (
         <button type="button" className="kin-did-redone" onClick={() => scrollToTurn(turnAnchor(runId))}>
-          Redone below ↓
+          {t("didUi.redoneBelow")}
         </button>
       )}
     </div>

@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { WandSparklesIcon } from "../icons";
 import type { BotRole } from "../lib/botRoles";
 import { AvatarPlayer } from "./avatarPlayer";
+import { roleName } from "../lib/kinbot/avatarWords";
 import { ObjectAvatar } from "./ObjectAvatar";
 import { isObjectShape, objectDefinition, safeDefinition } from "../lib/objectAvatars";
 import { useApp } from "../store";
@@ -10,6 +11,7 @@ import { botColor, type AvatarState } from "../lib/character";
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import { FaceBadge, type FaceSurface } from "./kinbot/FaceBadge"; // Status badge
 import { badgeDiameter, badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/kinbot/faceBadge";
+import { usePicture } from "./TicketImg";
 import { engineState, useFaceReady, useShake } from "../lib/kinbot/faceMotion"; // State motion
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
@@ -36,7 +38,7 @@ export function Avatar({
   state = "idle",
   role,
   className,
-  picture,
+  picture: address,
   definition,
   still = false,
   badge,
@@ -67,6 +69,8 @@ export function Avatar({
   /** The halo and inner shading (faces of 24 px and up). */
   glow?: boolean;
 }) {
+  const photo = usePicture(address);
+  const picture = photo.src; // null while it can't be shown: the face is drawn instead
   const object = useObjectDefinition({ shape, picture, definition });
   const svg = useRef<SVGSVGElement>(null);
   const player = useRef<AvatarPlayer | null>(null);
@@ -107,7 +111,14 @@ export function Avatar({
     >
       {/* Halo and shading */}
       {picture ? (
-        <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" />
+        <img
+          src={picture}
+          onError={photo.onError}
+          width={size}
+          height={size}
+          alt=""
+          className="size-full rounded-full object-cover"
+        />
       ) : object ? (
         <ObjectAvatar
           key={object.id}
@@ -124,8 +135,8 @@ export function Avatar({
       {role && (
         <span
           role="img"
-          title={role}
-          aria-label={role}
+          title={roleName(role)}
+          aria-label={roleName(role)}
           className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]" /* The star slides up while a status badge owns the bottom-right */
           data-raised={raised ? "" : undefined}
           style={{
@@ -135,6 +146,7 @@ export function Avatar({
             transform: raised ? `translateY(${star - size - 4}px)` : undefined,
           }}
         >
+          {/* i18n-ok: the role's id */}
           {role === "Main Bot" ? "★" : <WandSparklesIcon aria-hidden="true" size={Math.max(9, size * 0.2)} />}
         </span>
       )}

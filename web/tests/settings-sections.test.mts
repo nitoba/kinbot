@@ -583,7 +583,10 @@ test("Vault: logins and contact info are two lists with a search, an Add item me
     $$("[role=menuitem]").map((item) => item.textContent),
     ["Login", "Contact info", "Import from CSV…"],
   );
-  assert.ok($("a[href*='export.csv'][download]"), "the CSV exports are still there");
+  // (#245) Buttons that fetch with the page's key: no address downloads the passwords by itself.
+  const buttons = $$("button").map((button) => button.textContent!.trim());
+  for (const name of ["Export logins (CSV)", "Export contact info (CSV)"])
+    assert.ok(buttons.includes(name), `${name} is still there`);
 });
 
 test("Vault: the eye fetches the password on demand, shows it with a countdown and Copy, and hides it", async () => {

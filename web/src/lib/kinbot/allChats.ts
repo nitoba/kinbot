@@ -11,6 +11,7 @@ import type { KeyLike } from "./needsYou.ts";
 import { hasOpenOverlay } from "./overlayExit.ts";
 import type { QuietPass } from "./chatStatus.ts";
 import type { Bot, ThreadShell } from "../types.ts";
+import { t, getLocale } from "../i18n.ts";
 
 export type ChatState = "running" | "approval" | "question" | "failed";
 export type ChatShell = ChatThread &
@@ -61,7 +62,7 @@ function unreadOf(thread: ChatShell | undefined, quiet?: QuietPass) {
 /** A redo shows as its note in a list, never as the block the bot reads (#64). */
 const redoWords = (text: string) => {
   const { redo, note } = parseRedo(text);
-  return redo ? note.trim() || "Marked as not right" : text;
+  return redo ? note.trim() || t("words.markedNotRight") : text;
 };
 
 export function allChatRows(
@@ -93,19 +94,64 @@ export type Filters = { bots: string[]; state: StateFilter; period: PeriodFilter
 
 export const DEFAULT_FILTERS: Filters = { bots: [], state: "open", period: "any", sort: "recent" };
 export const STATE_OPTIONS: { id: StateFilter; label: string }[] = [
-  { id: "open", label: "Open" },
-  { id: "archived", label: "Archived" },
-  { id: "all", label: "All" },
+  {
+    id: "open",
+    get label() {
+      return t("words.openFilter");
+    },
+  },
+  {
+    id: "archived",
+    get label() {
+      return t("words.archived");
+    },
+  },
+  {
+    id: "all",
+    get label() {
+      return t("words.all");
+    },
+  },
 ];
 export const PERIOD_OPTIONS: { id: PeriodFilter; label: string }[] = [
-  { id: "any", label: "Any time" },
-  { id: "today", label: "Today" },
-  { id: "week", label: "This week" },
-  { id: "month", label: "This month" },
+  {
+    id: "any",
+    get label() {
+      return t("allChats.anyTime");
+    },
+  },
+  {
+    id: "today",
+    get label() {
+      return t("words.today");
+    },
+  },
+  {
+    id: "week",
+    get label() {
+      return t("words.thisWeek");
+    },
+  },
+  {
+    id: "month",
+    get label() {
+      return t("allChats.thisMonth");
+    },
+  },
 ];
 export const SORT_OPTIONS: { id: SortKey; label: string }[] = [
-  { id: "recent", label: "Last activity" },
-  { id: "title", label: "Title" },
+  {
+    id: "recent",
+    get label() {
+      return t("allChats.lastActivity");
+    },
+  },
+  {
+    id: "title",
+    get label() {
+      return t("words.title");
+    },
+  },
 ];
 
 const DAY = 86_400_000;
@@ -144,7 +190,7 @@ export type RowGroup = { id: string; label: string; rows: AllChatRow[] };
 function monthLabel(at: string, now: number) {
   const date = new Date(at);
   const sameYear = date.getFullYear() === new Date(now).getFullYear();
-  return date.toLocaleDateString(undefined, sameYear ? { month: "long" } : { month: "long", year: "numeric" });
+  return date.toLocaleDateString(getLocale(), sameYear ? { month: "long" } : { month: "long", year: "numeric" });
 }
 
 /**
@@ -152,7 +198,7 @@ function monthLabel(at: string, now: number) {
  * list when sorted by title. The input order is kept inside a group, so a caller can freeze it.
  */
 export function groupRows(rows: readonly AllChatRow[], filters: Filters, now: number): RowGroup[] {
-  if (filters.sort === "title") return rows.length ? [{ id: "title", label: "A to Z", rows: [...rows] }] : [];
+  if (filters.sort === "title") return rows.length ? [{ id: "title", label: t("allChats.aToZ"), rows: [...rows] }] : [];
   const today = startOfDay(now);
   const groups: RowGroup[] = [];
   const put = (id: string, label: string, row: AllChatRow) => {
@@ -163,11 +209,11 @@ export function groupRows(rows: readonly AllChatRow[], filters: Filters, now: nu
   for (const row of rows) {
     const at = Date.parse(row.at);
     if (filters.state === "archived")
-      put(`archived-${row.at.slice(0, 7)}`, `Archived · ${monthLabel(row.at, now)}`, row);
-    else if (at >= today) put("today", "Today", row);
-    else if (at >= today - DAY) put("yesterday", "Yesterday", row);
-    else if (at >= today - 6 * DAY) put("week", "This week", row);
-    else put("earlier", "Earlier", row);
+      put(`archived-${row.at.slice(0, 7)}`, t("allChats.archivedMonth", { month: monthLabel(row.at, now) }), row);
+    else if (at >= today) put("today", t("words.today"), row);
+    else if (at >= today - DAY) put("yesterday", t("words.yesterday"), row);
+    else if (at >= today - 6 * DAY) put("week", t("words.thisWeek"), row);
+    else put("earlier", t("words.earlier"), row);
   }
   return groups;
 }
@@ -257,7 +303,7 @@ export async function runBulk(
           await action(threadId);
           result.done.push(threadId);
         } catch (error) {
-          result.failed.push({ threadId, message: error instanceof Error ? error.message : "Failed" });
+          result.failed.push({ threadId, message: error instanceof Error ? error.message : t("words.failed") });
         }
       }
     }),
@@ -265,14 +311,17 @@ export async function runBulk(
   return result;
 }
 
-const chats = (count: number) => `${count} ${count === 1 ? "chat" : "chats"}`;
+const chats = (count: number) => t("allChats.chats", { count });
+
+const BULK_ACTION: Record<string, string> = { "mark as read": "read" };
 
 /** The toast after a bulk action: what happened and how many didn't. */
 export function bulkSummary(verb: { past: string; base: string }, asked: number, result: BulkResult) {
   const ok = result.done.length;
-  if (!result.failed.length) return `${verb.past} ${chats(ok)}`;
-  if (!ok) return `Couldn't ${verb.base} ${chats(asked)}`;
-  return `${verb.past} ${ok} of ${chats(asked)}. ${result.failed.length} couldn't be done.`;
+  const action = BULK_ACTION[verb.base] ?? verb.base;
+  if (!result.failed.length) return t("allChats.bulk.done", { action, count: ok });
+  if (!ok) return t("allChats.bulk.failed", { action, count: asked });
+  return t("allChats.bulk.partial", { action, ok, count: asked, failed: result.failed.length });
 }
 
 /** The page's subtitle: how many chats there are, or how many results a search found. */
@@ -281,14 +330,21 @@ export function subtitle(
   search: { query: string; results: number; chats: number; archived: boolean; capped?: boolean } | null,
 ) {
   if (search) {
-    const results = `${search.results} ${search.results === 1 ? "result" : "results"} in ${chats(search.chats)}`;
+    const results = t("allChats.results", { count: search.results, chats: chats(search.chats) });
     // T3 stops at its message limit: the counts shown stay exact, and the subtitle says there may be more.
-    return `${results} · archived ${search.archived ? "included" : "not searched"}${search.capped ? " · more may match" : ""}`;
+    return t("allChats.searched", {
+      results,
+      archived: search.archived ? "yes" : "no",
+      capped: search.capped ? "yes" : "no",
+    });
   }
   const open = rows.filter((row) => !row.archived).length;
   const bots = new Set(rows.map((row) => row.slug)).size;
   const archived = rows.length - open;
-  return `${chats(open)} across ${bots} ${bots === 1 ? "bot" : "bots"}${archived ? ` · ${archived} archived` : ""}`;
+  return (
+    t("allChats.across", { chats: chats(open), bots }) +
+    (archived ? t("allChats.archivedCount", { count: archived }) : "")
+  );
 }
 
 /**
@@ -307,13 +363,13 @@ export function rowTime(at: string, now: number) {
   const then = new Date(at);
   const today = startOfDay(now);
   const when = then.getTime();
-  if (now - when < 45_000) return "now";
-  if (when >= today) return then.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (when >= today - DAY) return "Yesterday";
-  if (when >= today - 6 * DAY) return then.toLocaleDateString([], { weekday: "short" });
+  if (now - when < 45_000) return t("words.now");
+  if (when >= today) return then.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
+  if (when >= today - DAY) return t("words.yesterday");
+  if (when >= today - 6 * DAY) return then.toLocaleDateString(getLocale(), { weekday: "short" });
   const sameYear = then.getFullYear() === new Date(now).getFullYear();
   return then.toLocaleDateString(
-    [],
+    getLocale(),
     sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" },
   );
 }
@@ -449,7 +505,7 @@ export function chatResults(
     const result: ChatResult = known ?? {
       threadId: hit.threadId,
       projectId: hit.projectId,
-      title: row?.title ?? thread?.title ?? "Conversation",
+      title: row?.title ?? thread?.title ?? t("words.conversation"),
       chat: !!row,
       archived: row?.archived ?? !!thread?.archivedAt,
       at: row?.at ?? (thread ? chatActivity(thread) : null),

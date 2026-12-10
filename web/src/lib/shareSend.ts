@@ -2,6 +2,7 @@ import { botMainThreadKey, sendMessage, threadTarget, uploadAttachment, type Att
 import { shareMessage, type SharePayload } from "./shareTarget";
 import { isVisionImage } from "./vision";
 import type { Bot } from "./types";
+import { t } from "./i18n.ts";
 
 /**
  * Uploads done by an earlier attempt of the same share. A retry resumes here instead of sending
@@ -21,7 +22,7 @@ export class ShareUploadError extends Error {
     readonly fileName: string,
     readonly index: number,
   ) {
-    super(`Couldn't upload ${fileName}`);
+    super(t("share.uploadFailed", { name: fileName }));
     this.name = "ShareUploadError";
   }
 }
@@ -53,7 +54,7 @@ export async function sendShare({
 }): Promise<void> {
   // A Bot hosted on another machine is addressed through that machine.
   const threadId = botMainThreadKey(bot);
-  if (!threadId) throw new Error("This Bot has no conversation yet");
+  if (!threadId) throw new Error(t("share.noThread"));
   const environmentId = threadTarget(threadId).environmentId;
   if (progress.next > progress.files.length) progress.next = progress.files.length;
   while (progress.next < progress.files.length) {

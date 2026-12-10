@@ -10,6 +10,7 @@ import { openSettings } from "../../store";
 import { Modal, Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
 import { ProviderFlowDialog } from "./ProviderFlow";
+import { getLocale, t } from "../../lib/i18n";
 
 const TONE: Record<HealthState | "checking", string> = {
   ok: "bg-success-bg text-success-text",
@@ -20,11 +21,21 @@ const TONE: Record<HealthState | "checking", string> = {
 };
 
 const STATE_WORD: Record<HealthState | "checking", string> = {
-  ok: "All good",
-  optional: "Optional",
-  warn: "Worth a look",
-  problem: "Needs fixing",
-  checking: "Checking",
+  get ok() {
+    return t("healthRows.allGood");
+  },
+  get optional() {
+    return t("healthRows.optional");
+  },
+  get warn() {
+    return t("healthRows.worthLook");
+  },
+  get problem() {
+    return t("healthRows.needsFixing");
+  },
+  get checking() {
+    return t("words.checking");
+  },
 };
 
 /** The round state mark at a row's left. It pops when the state changes, and spins while the row is being asked again. */
@@ -64,7 +75,7 @@ export function Meter({ check }: { check: HealthCheck }) {
   const { meter } = check;
   if (!meter) return null;
   const share = meter.problem > 0 ? Math.max(0, Math.min(1, meter.value / meter.problem)) : 0;
-  const words = meter.text ?? formatBytes(meter.value);
+  const words = meter.text ?? formatBytes(meter.value, getLocale());
   return (
     <div className="mt-2 flex items-center gap-2.5" data-meter>
       <div
@@ -116,7 +127,7 @@ function Confirm({
       </div>
       <div className="flex justify-end gap-2 border-t border-line px-[22px] py-3">
         <Pill variant="ghost" onClick={onClose}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill onClick={onGo}>{action.label}</Pill>
       </div>
@@ -186,13 +197,23 @@ export function HealthButton({
 }
 
 const WORKING: Partial<Record<HealthAction["id"], string>> = {
-  "fix-path": "Adding…",
-  "checkpoint-kinbot": "Shrinking…",
-  "backup-kinbot": "Copying…",
-  "trim-kinbot": "Cleaning…",
-  "restart-service": "Restarting…",
+  get "fix-path"() {
+    return t("words.adding");
+  },
+  get "checkpoint-kinbot"() {
+    return t("healthRows.shrinking");
+  },
+  get "backup-kinbot"() {
+    return t("words.copying");
+  },
+  get "trim-kinbot"() {
+    return t("healthRows.cleaning");
+  },
+  get "restart-service"() {
+    return t("words.restarting");
+  },
 };
-const workingLabel = (action: HealthAction) => WORKING[action.id] ?? "Working…";
+const workingLabel = (action: HealthAction) => WORKING[action.id] ?? t("words.working");
 
 /** What the last action said under its row: the result in plain words, or why it didn't work. */
 export function RowNote({ id }: { id: string }) {
@@ -209,7 +230,7 @@ export function RowNote({ id }: { id: string }) {
       <span className="min-w-0 flex-1">{note.text}</span>
       <button
         type="button"
-        aria-label="Dismiss"
+        aria-label={t("common.dismiss")}
         onClick={() => dismissNote(id)}
         className="grid size-5 shrink-0 place-items-center rounded-full text-text-subtle hover:bg-hover"
       >
@@ -268,7 +289,7 @@ export function HealthRow({ check }: { check: HealthCheck }) {
             onClick={() => setOpen((value) => !value)}
             className="mt-1.5 inline-flex items-center gap-1 rounded text-[12px] text-text-subtle hover:text-fg"
           >
-            Details
+            {t("words.details")}
             <ChevronDownIcon
               size={12}
               aria-hidden="true"

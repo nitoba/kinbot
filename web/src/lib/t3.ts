@@ -1,5 +1,7 @@
 // Browser client for T3 Code's WebSocket RPC (Effect RPC, JSON, protocol 2),
 // reached through the gateway at /t3/ws. See docs/t3-api.md.
+import { socketProtocols } from "./pageKey.ts";
+import { t } from "./i18n.ts";
 
 type Pending = {
   resolve: (v: unknown) => void;
@@ -52,7 +54,7 @@ export class T3Client {
           this.openSocket();
         })
         .catch((error: unknown) => {
-          this.lastError = error instanceof T3RpcError ? error : new T3RpcError("Couldn't reach the linked machine");
+          this.lastError = error instanceof T3RpcError ? error : new T3RpcError(t("t3.unreachable"));
           this.queue = [];
           for (const pending of this.pending.values()) pending.reject(this.lastError);
           this.pending.clear();
@@ -69,7 +71,10 @@ export class T3Client {
     if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
     this.setState("connecting");
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}${environmentPrefix(this.environmentId)}/ws`);
+    const ws = new WebSocket(
+      `${proto}://${location.host}${environmentPrefix(this.environmentId)}/ws`,
+      socketProtocols(),
+    );
     this.ws = ws;
     ws.onopen = () => {
       this.reconnectDelay = 500;
@@ -201,7 +206,7 @@ export class T3Client {
               // been restored. A transmitted command retains its ID for safe retry.
               this.queue = this.queue.filter((queued) => queued !== JSON.stringify(message));
               if (this.ws?.readyState === WebSocket.OPEN) this.raw({ _tag: "Interrupt", requestId: id });
-              reject(new T3RpcError("Couldn't confirm delivery. Try again."));
+              reject(new T3RpcError(t("t3.noDelivery")));
             }, options.timeoutMs);
       this.pending.set(id, {
         resolve: (value) => {
@@ -277,7 +282,7 @@ export function uuid(): string {
 
 export async function copyText(text: string) {
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-  if (typeof document.execCommand !== "function") throw new Error("Clipboard unavailable");
+  if (typeof document.execCommand !== "function") throw new Error(t("t3.noClipboard"));
   const previousFocus = document.activeElement;
   const ta = document.createElement("textarea");
   ta.value = text;
@@ -292,7 +297,7 @@ export async function copyText(text: string) {
   try {
     ta.focus({ preventScroll: true });
     ta.select();
-    if (!document.execCommand("copy")) throw new Error("Copy failed");
+    if (!document.execCommand("copy")) throw new Error(t("t3.copyFailed"));
   } finally {
     ta.remove();
     if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus({ preventScroll: true });

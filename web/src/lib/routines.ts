@@ -1,4 +1,5 @@
-import { t } from "./i18n";
+import { fmt, getLocale, t } from "./i18n.ts";
+import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { environmentT3, uuid } from "./t3";
 import { tagTask } from "./remoteTasks";
 import { pinRoutineModel } from "./kinbot/routineModels";
@@ -66,22 +67,21 @@ export function threadMode(task: Pick<ScheduledTask, "threadId" | "threadMode">)
   return task.threadMode ?? (task.threadId === null ? "new_thread" : "continue");
 }
 const record = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== "object" || Array.isArray(v))
-    throw new Error("Incomplete routine data; reconnect before editing.");
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(t("rd.incomplete"));
   return Object.fromEntries(Object.entries(v));
 };
 const string = (v: unknown): string => {
-  if (typeof v !== "string") throw new Error("Invalid routine field");
+  if (typeof v !== "string") throw new Error(t("rd.invalidField"));
   return v;
 };
 const nonempty = (v: unknown): string => {
   const s = string(v).trim();
-  if (!s) throw new Error("A value is required");
+  if (!s) throw new Error(t("rd.required"));
   return s;
 };
 function integer(v: unknown, min: number, max = Number.MAX_SAFE_INTEGER) {
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < min || v > max)
-    throw new Error(`Enter a whole number from ${min} to ${max}`);
+    throw new Error(t("rd.wholeNumber", { min, max }));
   return v;
 }
 function optionalString(v: unknown) {
@@ -95,7 +95,7 @@ function parseWorkspace(v: unknown): WorkspaceStrategy {
     return { type: s.type, worktreePath: nonempty(s.worktreePath), ...(branch === undefined ? {} : { branch }) };
   if (s.type === "worktree") {
     if (s.startFromOrigin !== undefined && typeof s.startFromOrigin !== "boolean")
-      throw new Error("Invalid workspace strategy");
+      throw new Error(t("rd.invalidWorkspace"));
     return {
       type: s.type,
       baseRef: nonempty(s.baseRef),
@@ -103,15 +103,14 @@ function parseWorkspace(v: unknown): WorkspaceStrategy {
       ...(s.startFromOrigin === undefined ? {} : { startFromOrigin: s.startFromOrigin }),
     };
   }
-  throw new Error("Unsupported workspace strategy; use T3 to edit this routine.");
+  throw new Error(t("rd.unsupportedWorkspace"));
 }
 export function parseFilters(value: unknown): WebhookFilter[] {
-  if (!Array.isArray(value) || value.length > 16) throw new Error("Filters must be a list of at most 16 rules");
+  if (!Array.isArray(value) || value.length > 16) throw new Error(t("rd.filtersMax"));
   return value.map((v) => {
     const f = record(v);
     const path = nonempty(f.path);
-    if (!/^(body|headers|query)(\.|$)/.test(path))
-      throw new Error("Filter paths must start with body, headers or query");
+    if (!/^(body|headers|query)(\.|$)/.test(path)) throw new Error(t("rd.filterPath"));
     if (f.op === "exists") return { path, op: f.op };
     if (f.op === "equals" || f.op === "notEquals" || f.op === "startsWith")
       return { path, op: f.op, value: string(f.value) };
@@ -121,19 +120,18 @@ export function parseFilters(value: unknown): WebhookFilter[] {
         op: f.op,
         value: f.value.map((x) => {
           const s = nonempty(x);
-          if (s !== x || s.includes(","))
-            throw new Error("Filter list values cannot contain commas or surrounding spaces");
+          if (s !== x || s.includes(",")) throw new Error(t("rd.filterList"));
           return s;
         }),
       };
-    throw new Error("Unsupported webhook filter");
+    throw new Error(t("rd.filterUnsupported"));
   });
 }
 function template(v: unknown) {
   const s = string(v);
   const remainder = s.replace(/\{\{\s*(?:(?:body|headers|query)(?:\.[^{}.\s]+)*|request)\s*\}\}/g, "");
   if (s === remainder || /\{\{|\}\}/.test(remainder))
-    throw new Error("Dedupe keys need a {{body.path}}, {{headers.name}}, {{query.name}} or {{request}} template");
+    throw new Error(t("rd.dedupe", { templates: "{{body.path}}, {{headers.name}}, {{query.name}}, {{request}}" }));
   return s;
 }
 export function parseSchedule(value: unknown, editing = false): RoutineSchedule {
@@ -141,8 +139,8 @@ export function parseSchedule(value: unknown, editing = false): RoutineSchedule 
   if (s.type === "interval") return { type: s.type, everyMs: integer(s.everyMs, editing ? 1 : 60_000) };
   if (s.type === "fixed_time") {
     const timeOfDay = string(s.timeOfDay);
-    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(timeOfDay)) throw new Error("Choose a valid time");
-    if (s.weekdays !== undefined && !Array.isArray(s.weekdays)) throw new Error("Choose valid weekdays");
+    if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(timeOfDay)) throw new Error(t("rd.validTime"));
+    if (s.weekdays !== undefined && !Array.isArray(s.weekdays)) throw new Error(t("rd.validWeekdays"));
     return {
       type: s.type,
       timeOfDay,
@@ -151,15 +149,14 @@ export function parseSchedule(value: unknown, editing = false): RoutineSchedule 
   }
   if (s.type === "once") {
     const runAt = nonempty(s.runAt);
-    if (!/(Z|[+-]\d{2}:\d{2})$/.test(runAt) || Number.isNaN(Date.parse(runAt)))
-      throw new Error("Choose a valid date and time");
+    if (!/(Z|[+-]\d{2}:\d{2})$/.test(runAt) || Number.isNaN(Date.parse(runAt))) throw new Error(t("rd.validDateTime"));
     return { type: s.type, runAt };
   }
-  if (s.type !== "webhook") throw new Error("Unsupported routine trigger");
+  if (s.type !== "webhook") throw new Error(t("rd.unsupportedTrigger"));
   let signature: WebhookSchedule["signature"] = null;
   if (s.signature != null) {
     const sig = record(s.signature);
-    if (sig.encoding !== "hex" && sig.encoding !== "base64") throw new Error("Invalid signature encoding");
+    if (sig.encoding !== "hex" && sig.encoding !== "base64") throw new Error(t("rd.signatureEncoding"));
     signature = {
       header: nonempty(sig.header),
       encoding: sig.encoding,
@@ -189,74 +186,75 @@ export function parseSchedule(value: unknown, editing = false): RoutineSchedule 
   };
 }
 export function parseRoutineTask(value: unknown): RoutineTask {
-  const t = record(value);
-  const m = record(t.modelSelection);
-  if (typeof t.enabled !== "boolean" || !(t.threadId === null || typeof t.threadId === "string"))
-    throw new Error("Incomplete routine data");
+  const task = record(value);
+  const m = record(task.modelSelection);
+  if (typeof task.enabled !== "boolean" || !(task.threadId === null || typeof task.threadId === "string"))
+    throw new Error(t("rd.incompleteShort"));
   if (
-    t.runtimeMode !== "approval-required" &&
-    t.runtimeMode !== "auto-accept-edits" &&
-    t.runtimeMode !== "full-access" &&
-    t.runtimeMode !== "auto"
+    task.runtimeMode !== "approval-required" &&
+    task.runtimeMode !== "auto-accept-edits" &&
+    task.runtimeMode !== "full-access" &&
+    task.runtimeMode !== "auto"
   )
-    throw new Error("Unsupported routine runtime mode");
-  if (t.interactionMode !== "default" && t.interactionMode !== "plan")
-    throw new Error("Unsupported routine interaction mode");
+    throw new Error(t("rd.runtimeMode"));
+  if (task.interactionMode !== "default" && task.interactionMode !== "plan") throw new Error(t("rd.interactionMode"));
   const options =
     m.options === undefined
       ? undefined
       : Array.isArray(m.options)
         ? m.options.map((v) => {
             const o = record(v);
-            if (typeof o.value !== "string" && typeof o.value !== "boolean") throw new Error("Invalid model option");
+            if (typeof o.value !== "string" && typeof o.value !== "boolean") throw new Error(t("rd.modelOption"));
             return { id: nonempty(o.id), value: o.value };
           })
         : (() => {
-            throw new Error("Invalid model options");
+            throw new Error(t("rd.modelOptions"));
           })();
   let webhook: RoutineTask["webhook"];
-  if (t.webhook !== undefined) {
-    const w = record(t.webhook);
+  if (task.webhook !== undefined) {
+    const w = record(task.webhook);
     if (typeof w.hasSecret !== "boolean" || !(w.url === null || typeof w.url === "string"))
-      throw new Error("Invalid webhook endpoint");
+      throw new Error(t("rd.webhookEndpoint"));
     webhook = { path: string(w.path), url: w.url, hasSecret: w.hasSecret };
   }
   if (
-    t.threadMode !== undefined &&
-    t.threadMode !== "new_thread" &&
-    t.threadMode !== "continue" &&
-    t.threadMode !== "fresh_session"
+    task.threadMode !== undefined &&
+    task.threadMode !== "new_thread" &&
+    task.threadMode !== "continue" &&
+    task.threadMode !== "fresh_session"
   )
-    throw new Error("Unsupported routine destination; use T3 to edit this routine.");
+    throw new Error(t("rd.destination"));
   return {
-    id: nonempty(t.id),
-    title: nonempty(t.title),
-    prompt: nonempty(t.prompt),
-    enabled: t.enabled,
-    schedule: parseSchedule(t.schedule, true),
-    projectId: nonempty(t.projectId),
-    threadId: t.threadId,
-    ...(t.threadMode === undefined ? {} : { threadMode: t.threadMode }),
-    workspaceStrategy: parseWorkspace(t.workspaceStrategy),
+    id: nonempty(task.id),
+    title: nonempty(task.title),
+    prompt: nonempty(task.prompt),
+    enabled: task.enabled,
+    schedule: parseSchedule(task.schedule, true),
+    projectId: nonempty(task.projectId),
+    threadId: task.threadId,
+    ...(task.threadMode === undefined ? {} : { threadMode: task.threadMode }),
+    workspaceStrategy: parseWorkspace(task.workspaceStrategy),
     modelSelection: { instanceId: nonempty(m.instanceId), model: nonempty(m.model), ...(options ? { options } : {}) },
-    runtimeMode: t.runtimeMode,
-    interactionMode: t.interactionMode,
+    runtimeMode: task.runtimeMode,
+    interactionMode: task.interactionMode,
     ...(webhook ? { webhook } : {}),
-    nextRunAt: t.nextRunAt == null ? null : string(t.nextRunAt),
-    lastRunAt: t.lastRunAt == null ? null : string(t.lastRunAt),
-    lastRunStatus: t.lastRunStatus == null ? null : string(t.lastRunStatus),
-    lastRunError: t.lastRunError == null ? null : string(t.lastRunError),
-    runCount: integer(t.runCount, 0),
-    ...(typeof t.blockedByPolicy === "string" && t.blockedByPolicy ? { blockedByPolicy: t.blockedByPolicy } : {}),
-    ...(t.createdBy === "user" || t.createdBy === "agent" || t.createdBy === "system"
-      ? { createdBy: t.createdBy }
+    nextRunAt: task.nextRunAt == null ? null : string(task.nextRunAt),
+    lastRunAt: task.lastRunAt == null ? null : string(task.lastRunAt),
+    lastRunStatus: task.lastRunStatus == null ? null : string(task.lastRunStatus),
+    lastRunError: task.lastRunError == null ? null : string(task.lastRunError),
+    runCount: integer(task.runCount, 0),
+    ...(typeof task.blockedByPolicy === "string" && task.blockedByPolicy
+      ? { blockedByPolicy: task.blockedByPolicy }
       : {}),
-    ...(t.creationSource === "web" ||
-    t.creationSource === "mobile" ||
-    t.creationSource === "mcp" ||
-    t.creationSource === "provider" ||
-    t.creationSource === "server"
-      ? { creationSource: t.creationSource }
+    ...(task.createdBy === "user" || task.createdBy === "agent" || task.createdBy === "system"
+      ? { createdBy: task.createdBy }
+      : {}),
+    ...(task.creationSource === "web" ||
+    task.creationSource === "mobile" ||
+    task.creationSource === "mcp" ||
+    task.creationSource === "provider" ||
+    task.creationSource === "server"
+      ? { creationSource: task.creationSource }
       : {}),
   };
 }
@@ -278,8 +276,7 @@ export function routineInput({
   const existing = task ? parseRoutineTask(task) : null;
   const thread = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
   const modelSelection = existing?.modelSelection ?? thread?.modelSelection ?? bot.model;
-  if (!modelSelection || !bot.projectId)
-    throw new Error("This Bot needs a project and model before creating a routine.");
+  if (!modelSelection || !bot.projectId) throw new Error(t("rd.needsProjectModel"));
   const parsedSchedule = parseSchedule(schedule, !!existing); // An existing routine keeps a stored interval under a minute
   if (
     parsedSchedule.type === "webhook" &&
@@ -287,7 +284,7 @@ export function routineInput({
     !parsedSchedule.signature.secret &&
     !(existing?.schedule.type === "webhook" && existing.webhook?.hasSecret)
   )
-    throw new Error("Enter a signing secret for HMAC verification.");
+    throw new Error(t("rd.signingSecret"));
   return {
     ...(existing ? { id: existing.id, requireExisting: true } : {}),
     commandId,
@@ -394,7 +391,7 @@ async function applyRoutineModel(
   if (destination === "chat") {
     const chatModel = chatModelSelection(bot);
     if (sameModel(selection, chatModel)) return null;
-    if (!bot.projectId) throw new Error("This Bot needs a T3 project before a routine can have its own conversation.");
+    if (!bot.projectId) throw new Error(t("rd.needsT3Project"));
     // Keep what the routine could do yesterday: a bound run uses the chat's modes, not the task's snapshot.
     const chat = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
     const runtimeMode = (chat?.runtimeMode as RoutineTask["runtimeMode"] | undefined) ?? existing.runtimeMode;
@@ -430,7 +427,7 @@ async function applyRoutineModel(
     }
   }
   if (destination === "own") {
-    if (!existing.threadId) throw new Error("This routine has no conversation.");
+    if (!existing.threadId) throw new Error(t("rd.noConversation"));
     await client.dispatch({
       type: "thread.model-selection.set",
       threadId: existing.threadId,
@@ -442,8 +439,8 @@ async function applyRoutineModel(
 /** Moves a routine back into the Bot's chat; its old conversation stays in T3. */
 export async function moveRoutineToChat(task: ScheduledTask, bot: Bot): Promise<RoutineTask> {
   const existing = parseRoutineTask(task);
-  if (routineDestination(existing, bot) !== "own") throw new Error("This routine already runs in the chat.");
-  if (!bot.mainThreadId) throw new Error("This Bot has no conversation yet.");
+  if (routineDestination(existing, bot) !== "own") throw new Error(t("rd.alreadyChat"));
+  if (!bot.mainThreadId) throw new Error(t("rd.botNoConversation"));
   return saveRoutine(
     routineSaveInput(existing, {
       threadId: bot.mainThreadId,
@@ -473,7 +470,7 @@ export async function saveRoutine(input: RoutineInput) {
 /** Runs keep posting in the same thread; a fresh session drops the earlier conversation from the model's context. Needs T3's `scheduledTaskThreadModes`. */
 export async function changeRoutineFreshSession(task: ScheduledTask, bot: Bot, fresh: boolean) {
   const existing = parseRoutineTask(task);
-  if (threadMode(existing) === "new_thread") throw new Error("This routine starts a new conversation each run.");
+  if (threadMode(existing) === "new_thread") throw new Error(t("rd.startsNew"));
   return saveRoutine({
     ...routineInput({
       task: existing,
@@ -493,8 +490,7 @@ export async function changeRoutineEnabled(task: ScheduledTask, enabled: boolean
   return reconcile(parseRoutineTask(result.task), task.environmentId);
 }
 export async function testRoutine(task: ScheduledTask) {
-  if (task.schedule.type === "webhook")
-    throw new Error("Webhook routines run when their sender calls the private URL.");
+  if (task.schedule.type === "webhook") throw new Error(t("rd.webhookNoTest"));
   const result = record(
     await environmentT3(task.environmentId).call<unknown>("scheduledTasks.runNow", { id: task.id }),
   );
@@ -504,57 +500,59 @@ export async function removeRoutine(task: ScheduledTask) {
   const result = record(
     await environmentT3(task.environmentId).call<unknown>("scheduledTasks.delete", { id: task.id }),
   );
-  if (result.id !== task.id) throw new Error("The server did not confirm deletion");
+  if (result.id !== task.id) throw new Error(t("rd.deleteUnconfirmed"));
   useApp.setState((s) => ({ tasks: s.tasks.filter((t) => t.id !== task.id) }));
 }
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 export function scheduleText(task: Pick<ScheduledTask, "schedule">, zone = "auto") {
   const s = task.schedule;
   if (s.type === "once")
     return Number.isNaN(Date.parse(s.runAt))
-      ? "Once"
-      : `Once, ${new Date(s.runAt).toLocaleString([], { timeZone: displayTimezone(zone), dateStyle: "medium", timeStyle: "short" })}`;
+      ? t("routines.once")
+      : t("rd.onceAt", { when: fmt.date(new Date(s.runAt), "dateTime", displayTimezone(zone)) });
   if (s.type === "interval") {
     for (const [ms, unit] of [
       [86400000, "day"],
       [3600000, "hour"],
       [60000, "minute"],
-      [1000, "second"],
     ] as const)
-      if (s.everyMs % ms === 0) {
-        const n = s.everyMs / ms;
-        return `Every ${n === 1 ? "" : `${n} `}${unit}${n === 1 ? "" : "s"}`;
-      }
-    return `Every ${s.everyMs} ms`;
+      if (s.everyMs % ms === 0) return t(`routines.every.${unit}` as MessageKey, { count: s.everyMs / ms });
+    if (s.everyMs % 1000 === 0) return t("rd.everySecond", { count: s.everyMs / 1000 });
+    return t("routines.every.ms", { n: s.everyMs });
   }
   if (s.type === "fixed_time") {
     const [h, m] = s.timeOfDay.split(":").map(Number);
-    const time = new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    const time = fmt.date(new Date(2000, 0, 1, h, m), "time");
     const days = s.weekdays ?? [];
-    return `${!days.length || days.length === 7 ? "Every day" : days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d)) ? "Weekdays" : days.map((d) => DAYS[d]).join(", ")} at ${time} (server time)`;
+    const words =
+      !days.length || days.length === 7
+        ? t("routines.days.every")
+        : days.length === 5 && [1, 2, 3, 4, 5].every((d) => days.includes(d))
+          ? t("routines.days.weekdays")
+          : days.map((d) => t(`routines.weekday.${d}` as MessageKey)).join(", ");
+    return t("rd.fixedAt", { days: words, time });
   }
-  return "When a webhook is called";
+  return t("rd.webhookCalled");
 }
 export function displayTimezone(value: string) {
   const zone = value === "auto" || value === "" ? Intl.DateTimeFormat().resolvedOptions().timeZone : value;
   try {
-    new Intl.DateTimeFormat([], { timeZone: zone });
+    new Intl.DateTimeFormat(getLocale(), { timeZone: zone });
     return zone;
   } catch {
     return Intl.DateTimeFormat().resolvedOptions().timeZone;
   }
 }
 export function routineDate(at: string, zone: string) {
-  return new Date(at).toLocaleString([], { timeZone: displayTimezone(zone), timeZoneName: "short" });
+  return new Date(at).toLocaleString(getLocale(), { timeZone: displayTimezone(zone), timeZoneName: "short" });
 }
 export function dispatchStatus(status?: string | null) {
   return status === "succeeded"
-    ? "Dispatched"
+    ? t("rd.dispatched")
     : status === "failed"
-      ? "Dispatch failed"
+      ? t("rd.dispatchFailed")
       : status === "running"
-        ? "Dispatching"
-        : "No dispatch yet";
+        ? t("rd.dispatching")
+        : t("rd.noDispatch");
 }
 /** `state` is which of the five the gateway says the run was (null for a run that is no result, such as one the person cancelled); `reconcile` rows are the slots T3 never ran. */
 export type RoutineHistoryRow = {
@@ -576,7 +574,7 @@ export async function routineHistory(
   if (!response.ok)
     throw new Error(response.status === 404 ? t("routines.history.unsupported") : t("routines.history.error"));
   const r = record(await response.json());
-  if (!Array.isArray(r.rows) || typeof r.incomplete !== "boolean") throw new Error("Invalid routine history");
+  if (!Array.isArray(r.rows) || typeof r.incomplete !== "boolean") throw new Error(t("rd.invalidHistory"));
   return {
     observingSince: string(r.observingSince),
     incomplete: r.incomplete,
@@ -589,7 +587,7 @@ export async function routineHistory(
         row.source !== "delivery" &&
         row.source !== "reconcile"
       )
-        throw new Error("Invalid history source");
+        throw new Error(t("rd.invalidSource"));
       return {
         id: nonempty(row.id),
         taskId: nonempty(row.taskId),
@@ -611,7 +609,7 @@ export async function webhookDeliveries(id: string) {
       acceptAnyOutcome: true,
     }),
   );
-  if (!Array.isArray(result.deliveries)) throw new Error("Webhook diagnostics unavailable");
+  if (!Array.isArray(result.deliveries)) throw new Error(t("rd.webhookDiagnostics"));
   // Deliberately exclude bodies, query strings, headers, rendered prompts and errors.
   return result.deliveries.map((v) => {
     const d = record(v);
@@ -625,8 +623,7 @@ export async function webhookDeliveries(id: string) {
 }
 export async function copyWebhookUrl(task: ScheduledTask) {
   const endpoint = parseRoutineTask(task).webhook;
-  if (!endpoint?.url)
-    throw new Error("T3 has not published a reachable webhook URL. Configure its remote endpoint in T3.");
+  if (!endpoint?.url) throw new Error(t("rd.noWebhookUrl"));
   await navigator.clipboard.writeText(endpoint.url);
 }
 export async function rotateWebhookToken(task: ScheduledTask) {

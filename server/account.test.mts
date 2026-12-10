@@ -598,8 +598,10 @@ test("ending a device closes what it has open, at once, and nothing else", async
   const page = await kit.owner();
   const phone = kit.visit();
   await phone.post("/api/account/sign-in", { email: ANA.email, password: ANA.password });
-  const stream = async (cookie: string) => {
-    const res = await fetch(`${kit.base}/stream`, { headers: { cookie } });
+  const stream = async (visit: typeof page) => {
+    const res = await fetch(`${kit.base}/stream`, {
+      headers: { cookie: visit.cookie(), "x-kinbot-key": visit.key()! },
+    });
     const reader = res.body!.getReader();
     await reader.read();
     const state = { open: true };
@@ -609,8 +611,8 @@ test("ending a device closes what it has open, at once, and nothing else", async
     );
     return { state, closed };
   };
-  const mine = await stream(page.cookie());
-  const theirs = await stream(phone.cookie());
+  const mine = await stream(page);
+  const theirs = await stream(phone);
   const { devices } = (await page.get("/api/account/me")).body;
   await page.delete(`/api/account/devices/${devices.find((each: any) => !each.current).id}`);
   await theirs.closed;
@@ -627,10 +629,16 @@ test("isolation going on: this device gets new tokens, the old ones and the othe
   const page = await kit.owner();
   const copied = kit.visit();
   for (const [name, value] of page.jar) copied.jar.set(name, value);
+  copied.setKey(page.key()); // the key too: both are new after this
   const other = kit.visit();
   await other.post("/api/account/sign-in", { email: ANA.email, password: ANA.password });
-  const req = { headers: { cookie: page.cookie() }, socket: {} } as unknown as http.IncomingMessage;
-  for (const set of kit.account.renew(req)) {
+  const req = {
+    headers: { cookie: page.cookie(), "x-kinbot-key": page.key() },
+    socket: {},
+  } as unknown as http.IncomingMessage;
+  const renewed = kit.account.renew(req)!;
+  page.setKey(renewed.key);
+  for (const set of renewed.cookies) {
     const [name, ...rest] = set.split(";")[0].split("=");
     page.jar.set(name, rest.join("="));
   }
@@ -640,6 +648,8 @@ test("isolation going on: this device gets new tokens, the old ones and the othe
     [other, false],
   ] as const)
     assert.equal((await who.get("/api/account")).body.signedIn, expected);
+  for (const [name, value] of page.jar) copied.jar.set(name, value);
+  assert.equal((await copied.get("/api/account")).body.signedIn, false, "the new cookie with the old key");
 });
 
 // ---------- the forgotten password ----------

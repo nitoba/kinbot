@@ -643,7 +643,7 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
         <p className="mb-3 text-[13.5px] text-muted">
           {intent.kind === "replace"
             ? tr("mainBot.replace", { name: main?.name ?? tr("mainBot.yourMain") })
-            : t(intent.kind === "hide" ? "mainBot.beforeHide" : "mainBot.beforeDelete", {
+            : tr(intent.kind === "hide" ? "mainBot.beforeHide" : "mainBot.beforeDelete", {
                 name: bots[intent.slug]?.name ?? tr("mainBot.thisBot"),
               })}{" "}
           {tr("mainBot.star")}

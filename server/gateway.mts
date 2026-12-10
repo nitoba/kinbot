@@ -198,6 +198,7 @@ import { createRoomMcpTools } from "./room-mcp.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
+import { createUiTools } from "./ui-mcp.mts"; // (#204) ui_show: a bot draws a card in the chat
 import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
 import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
 import { DEFAULT_HELPER_BOTS_MODE, HELPER_BOTS_MODES, parseHelperBotsMode } from "../shared/helper-bots.mts";
@@ -2948,6 +2949,8 @@ const routineProgressTools = {
     "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
 };
 
+const uiTools = createUiTools({ log: (line) => console.log(line) });
+
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   const list = sources.filter((source): source is ExtraTools => Boolean(source));
   if (list.length === 0) return null;
@@ -3101,6 +3104,7 @@ const botTools = createBotTools({
       (await projectsOn()) ? projectTools : null,
       roomMcpTools,
       routineProgressTools,
+      uiTools,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
       memoryReview.tools,

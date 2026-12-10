@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { automatedMessage } from "./automatedMessage";
-import { t3, uuid, type StreamHandle } from "./t3";
+import { t3, threadClient, threadTarget, uuid, type StreamHandle } from "./t3";
 
 // The v0.1.5 projection is returned directly by RPC, wrapped by the stream.
 // Decode only fields used here; do not opt into compact/deduplicated bodies.
@@ -438,15 +438,17 @@ class RuntimeWork {
   refresh = async () => {
     const generation = this.generation;
     const revision = this.revision;
-    const projection = await t3.call<unknown>("orchestration.getThreadProjection", { threadId: this.threadId });
+    const projection = await threadClient(this.threadId).call<unknown>("orchestration.getThreadProjection", {
+      threadId: threadTarget(this.threadId).threadId,
+    });
     if (generation === this.generation && revision === this.revision) this.update(decodeWorkProjection(projection));
   };
   private open = () => {
     this.stream?.cancel();
     const generation = ++this.generation;
-    this.stream = t3.stream(
+    this.stream = threadClient(this.threadId).stream(
       "orchestration.subscribeThread",
-      { threadId: this.threadId, requestCompletionMarker: true, acceptBoundedSnapshot: true },
+      { threadId: threadTarget(this.threadId).threadId, requestCompletionMarker: true, acceptBoundedSnapshot: true },
       (value: unknown) => {
         if (generation !== this.generation) return;
         const r = record(value);
@@ -466,7 +468,7 @@ class RuntimeWork {
     this.listeners.add(listener);
     if (this.listeners.size === 1) {
       // A stream already sent on the new socket (queued before it opened) is live; don't open it twice.
-      this.reconnect = t3.onReconnect(() => {
+      this.reconnect = threadClient(this.threadId).onReconnect(() => {
         if (!this.stream?.live()) this.open();
       });
       this.open();
@@ -562,7 +564,10 @@ export function useWorkCommand(version: string) {
     request.sending = true;
     setState("sending");
     try {
-      await t3.dispatch({ ...request.command, commandId: request.commandId }, { timeoutMs: 30_000 });
+      await threadClient(command.threadId).dispatch(
+        { ...request.command, threadId: threadTarget(command.threadId).threadId, commandId: request.commandId },
+        { timeoutMs: 30_000 },
+      );
       acknowledgeMessage(request.command);
       if (pending.current === request) setState("submitted");
       request.onAccepted?.();

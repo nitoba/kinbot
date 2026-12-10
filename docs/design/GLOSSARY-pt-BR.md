@@ -131,6 +131,10 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 
 Conectores (aplicativos e ferramentas) e Habilidades (a loja, a página de uma habilidade e as folhas de adicionar e atualizar) estão em português. O editor de uma ferramenta, as abas de "Adicionar uma ferramenta", os logins e o diálogo de aplicativos também. As mensagens de erro que vêm prontas do servidor continuam em inglês. O nome de um bot entra sem artigo ("Adicionar a Atlas", "Habilidades de Atlas"), porque o gênero dele não é conhecido. O nome e a descrição de uma habilidade são do autor e aparecem como foram escritos.
 
+## Cartões que o bot desenha (issue #204)
+
+Quando o bot monta uma interface no chat (escolher entre planos, marcar um horário, ver um gráfico), o texto do cartão é do bot e fica como ele escreveu; as palavras em volta são do Kinbot e estão em português: **cartão**, **recibo** (o que sobra do cartão depois da resposta: "Plano B escolhido"), **Ver opções / Ocultar opções**, **Tentar de novo**, **Sua escolha não foi enviada**, **A conversa seguiu sem essa escolha**. "Desenhando uma interface" e "Não conseguiu desenhar a interface" falam do bot, no masculino ("ele errou o desenho"), e "tentando de novo" é o bot corrigindo. Horas como 10:45, nunca "10h45" nas palavras do Kinbot (o que o bot escreve não é mexido).
+
 ## O que ainda falta traduzir
 
 As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Bot map, Memory, Settings (menos a linha de idioma, o menu e a busca), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.

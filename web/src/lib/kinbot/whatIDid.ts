@@ -122,7 +122,7 @@ function commandFolders(item: TurnItem, command: string): string[] {
 
 /** Tools that are the bot's housekeeping or that only look: they are not "something it did". */
 const QUIET_TOOL =
-  /^(memory_|vault_|orchestrator_|t3_(project|environment|queue|attachment|theme|mcp|worktree|preview|workflow|background|submit)|t3_thread_(read|list|search|organize|wait|group|update|configure)|schedule_task|list_|get_|read_|search_|find_|status$|tabs$|room_discussion_|html_|device_|comment_on_issue|read_issue|link_)/i;
+  /^(memory_|vault_|orchestrator_|t3_(project|environment|queue|attachment|theme|mcp|worktree|preview|workflow|background|submit)|t3_thread_(read|list|search|organize|wait|group|update|configure)|schedule_task|list_|get_|read_|search_|find_|status$|tabs$|room_discussion_|html_|ui_show$|device_|comment_on_issue|read_issue|link_)/i;
 const MESSAGE_TOOL =
   /(^|_)(post|send)_?(message|email|mail|dm|chat|reply|text|sms|slack|telegram|discord|whatsapp)|^(slack|discord|telegram|whatsapp|gmail)[._-]?(post|send)|chat_postMessage|^t3_thread_send$/i;
 const PAGE_TOOLS = new Set(["preview_navigate", "preview_open"]);

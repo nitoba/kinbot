@@ -39,6 +39,8 @@ export type RoomRun = {
 };
 /** A file the user sent with a room message: the room keeps this much, T3 keeps the bytes. */
 export type RoomAttachment = { type: "image" | "file"; id: string; name: string; mimeType: string; sizeBytes: number };
+/** (#204) A card a member drew: its thread and the tool call that made it. */
+export type RoomCardRef = { threadId: string; itemId: string };
 export type RoomTurn = {
   id: string;
   at: string;
@@ -48,6 +50,8 @@ export type RoomTurn = {
   status: RoomTurnStatus;
   runs: RoomRun[];
   attachments?: RoomAttachment[];
+  /** (#204) The message answers a card; the first answer to a card wins. */
+  answersCard?: RoomCardRef;
 };
 
 export type RoomMode = "panel" | "roundtable";
@@ -153,6 +157,7 @@ export type SendRoomMessageInput = {
   mentions?: string[];
   replyTo?: string | null;
   attachments?: RoomAttachment[];
+  answersCard?: RoomCardRef;
 };
 
 export type DeleteRoomResult = {

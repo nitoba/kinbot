@@ -16,6 +16,7 @@ import { useSignInNeeds } from "./useSignInNeeds";
 import { useAutomaticBots } from "../../lib/kinbot/approvalNotice";
 import { useLostBots } from "../../lib/kinbot/botHomes";
 import { useHelperRequestCount } from "../../lib/kinbot/helperBots";
+import { t } from "../../lib/i18n";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
 export function useNow(everyMs = 30_000) {
@@ -73,9 +74,9 @@ export function useNeedsItems() {
 export function useHealthMenuItem(): MenuItem {
   const { count } = useHealthIssue();
   return {
-    label: "Health",
+    label: t("words.health"),
     icon: createElement(HeartPulseIcon, { size: 14 }),
-    detail: count ? `${count} to look at` : undefined,
+    detail: count ? t("needsMenu.toLook", { count }) : undefined,
     chevron: true,
     onSelect: openHealth,
   };

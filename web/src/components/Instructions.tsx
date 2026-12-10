@@ -7,6 +7,7 @@ import { openDialog, toast, useApp } from "../store";
 import { registerBackGuard } from "../lib/backGuard";
 import { instructionsExample, instructionsApi, type InstructionFile } from "../lib/instructions";
 import type { Bot } from "../lib/types";
+import { t } from "../lib/i18n";
 
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
 const REFRESH_MS = 5_000;
@@ -54,7 +55,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
         }
       } catch (cause) {
         if (!quiet && shownSlug.current === slug)
-          setError(cause instanceof Error ? cause.message : "Couldn't load instructions");
+          setError(cause instanceof Error ? cause.message : t("instructionsUi.loadFailed"));
       }
     },
     [bot.slug],
@@ -140,7 +141,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
       toast(result.message);
     } catch (cause) {
       if (shownSlug.current === slug && id === requestId.current)
-        toast(cause instanceof Error ? cause.message : "Couldn't save instructions");
+        toast(cause instanceof Error ? cause.message : t("instructionsUi.saveFailed"));
     } finally {
       if (id === requestId.current) setSaving(false);
     }
@@ -163,9 +164,9 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
   if (!file)
     return (
       <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">
-        Couldn't load instructions: {error}{" "}
+        {t("instructionsUi.loadFailedError", { error })}{" "}
         <button className="ml-2 underline" onClick={() => void load()}>
-          Retry
+          {t("words.retry")}
         </button>
       </div>
     );
@@ -178,9 +179,9 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
   const overWarn = totalBytes > file.warnAt;
   const unchanged = draft === file.text && !conflict;
   const lengthError = tooManyChars
-    ? `Too long. Shorten it to ${file.maxChars.toLocaleString()} characters or fewer.`
+    ? t("instructionsUi.tooLong", { max: file.maxChars.toLocaleString() })
     : tooManyBytes
-      ? `The file would be ${formatBytes(totalBytes)}; the limit is ${formatBytes(file.maxTotalBytes)}.`
+      ? t("instructionsUi.tooBig", { size: formatBytes(totalBytes), max: formatBytes(file.maxTotalBytes) })
       : "";
   const hasInstructions = file.text.trim().length > 0;
 
@@ -188,30 +189,30 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
     <>
       <div className="instructions-pane">
         <div className="mb-1 flex items-center gap-2">
-          <h2 className="pane-title instructions-title text-[18px] font-medium">Instructions</h2>
+          <h2 className="pane-title instructions-title text-[18px] font-medium">{t("words.instructions")}</h2>
           <Pill variant="soft" className="instructions-edit-button ml-auto" onClick={start}>
-            <PencilIcon size={13} /> {hasInstructions ? "Edit" : "Write"}
+            <PencilIcon size={13} /> {hasInstructions ? t("words.edit") : t("words.write")}
           </Pill>
           <Pill
             variant="soft"
             className="instructions-refresh h-8"
             onClick={() => void load()}
-            aria-label="Refresh instructions"
-            title="Refresh"
+            aria-label={t("instructionsUi.refresh")}
+            title={t("words.refresh")}
           >
             <RefreshCwIcon size={13} />
           </Pill>
         </div>
         <p className="instructions-intro mb-4 text-[12.5px] leading-relaxed text-muted">
-          How {bot.name} should work, in your words. Every new session reads this.
+          {t("instructionsUi.how", { name: bot.name })}
         </p>
 
-        <section className="instructions-section" aria-label="Standing instructions">
+        <section className="instructions-section" aria-label={t("instructionsUi.standing")}>
           {error && (
             <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">
-              Couldn't refresh instructions: {error}{" "}
+              {t("knowledge.refreshFailed", { error })}{" "}
               <button className="ml-2 underline" onClick={() => void load()}>
-                Retry
+                {t("words.retry")}
               </button>
             </div>
           )}
@@ -222,10 +223,8 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
             </div>
           ) : (
             <div className="instructions-empty rounded-xl border border-dashed border-line px-4 py-4 text-[13px] leading-relaxed text-muted">
-              <p className="text-fg">No instructions yet.</p>
-              <p className="mt-1 mb-3">
-                Say what {bot.name} is for, what it shouldn't do, and how it talks. For example:
-              </p>
+              <p className="text-fg">{t("instructionsUi.none")}</p>
+              <p className="mt-1 mb-3">{t("instructionsUi.say", { name: bot.name })}</p>
               <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">
                 {instructionsExample()}
               </pre>
@@ -233,17 +232,17 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
           )}
 
           <p className="instructions-section-meta mt-2">
-            {file.path} · {words(file.text).toLocaleString()} words
+            {t("instructionsUi.pathWords", { path: file.path, count: words(file.text).toLocaleString() })}
           </p>
           {saved && (
             <p role="status" className="instructions-saved mt-2 text-[12px] text-muted">
-              Saved. The next session will read it.
+              {t("instructionsUi.saved")}
             </p>
           )}
         </section>
 
         <p className="instructions-how text-[12px] leading-relaxed text-muted">
-          This adds to what Kinbot already tells every Bot. It can't turn off the Vault or the rules in{" "}
+          {t("instructionsUi.adds")}{" "}
           <button
             type="button"
             className="text-fg underline underline-offset-2"
@@ -252,10 +251,10 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
               openDialog("settings");
             }}
           >
-            Settings › Permissions
+            {t("instructionsUi.permissions")}
           </button>
-          . To apply a change in the current chat, send <span className="font-mono">/clear</span>. No passwords or keys
-          here; use the Vault.
+          {t("instructionsUi.apply")} <span className="font-mono">{t("instructionsUi.clear")}</span>
+          {t("instructionsUi.noPasswords")}
         </p>
       </div>
 

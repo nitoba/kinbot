@@ -11,7 +11,7 @@ import { useStatsPromptMayOpen } from "../lib/kinbot/usageStatsPrompt"; // When 
 
 export const PRIVACY_URL = "https://github.com/nitoba/kinbot/blob/main/PRIVACY.md";
 // The product name people see.
-const SUMMARY = `Once a day, a random install ID, the ${PRODUCT_NAME}, T3 Code and Node versions, your OS, how many Bots and routines you have (in ranges), which features are on, and how many tokens your Bots used per model. Never messages, names, titles, files, Vault items, apps, emails or addresses.`;
+const summary = () => t("usageUi.summary", { product: PRODUCT_NAME });
 
 // blockedText is exported for Settings › Usage stats (components/kinbot/SettingsSystem.tsx)
 export function blockedText(blockedBy: TelemetryStatus["blockedBy"]) {
@@ -48,12 +48,12 @@ function NextPing() {
   if (state.kind === "error")
     return (
       <p role="alert" className="text-[12.5px] text-danger">
-        Couldn't build the preview.
+        {t("usageUi.previewFailed")}
       </p>
     );
   return (
     <pre
-      aria-label="Next usage stats ping"
+      aria-label={t("usageUi.nextPing")}
       className="scroll-thin max-h-72 overflow-auto rounded-xl border border-line bg-app p-3 font-mono text-[11.5px] leading-[1.5]"
     >
       {state.json}
@@ -75,7 +75,7 @@ export function UsageStatsPane() {
       setStatus(await change());
       setShowing(false);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't save");
+      toast(e instanceof Error ? e.message : t("words.couldntSave"));
     } finally {
       setBusy(false);
     }
@@ -83,7 +83,7 @@ export function UsageStatsPane() {
   if (error)
     return (
       <p role="alert" className="text-[13px] text-danger">
-        Couldn't load usage stats settings.
+        {t("usageUi.loadFailed")}
       </p>
     );
   if (!status)
@@ -92,51 +92,50 @@ export function UsageStatsPane() {
         <Spinner />
       </div>
     );
-  const lastSent = status.lastSentAt ? new Date(status.lastSentAt).toLocaleString() : "Never";
+  const lastSent = status.lastSentAt ? new Date(status.lastSentAt).toLocaleString() : t("words.never");
   return (
     <>
       <p className="mb-4 text-[13px] text-muted">
-        Anonymous stats help decide what to build and which versions still need support. They're off unless you turn
-        them on.{" "}
+        {t("usageUi.why")}{" "}
         <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-          What's collected
+          {t("usageUi.collected")}
         </a>
       </p>
       <Group>
-        <Row title="Share anonymous usage stats" desc={status.blockedBy ? blockedText(status.blockedBy) : SUMMARY}>
+        <Row title={t("usageUi.share")} desc={status.blockedBy ? blockedText(status.blockedBy) : summary()}>
           <Switch
             checked={status.enabled}
             onChange={(on) => {
               if (!busy && !status.blockedBy) void act(() => api.setTelemetry(on));
             }}
-            label="Share anonymous usage stats"
+            label={t("usageUi.share")}
           />
         </Row>
         <Row
-          title="Last sent"
+          title={t("usageUi.lastSent")}
           desc={
             status.enabled && !status.endpoint
-              ? "This version has no collector set up yet, so nothing is sent."
+              ? t("usageUi.noCollector")
               : status.lastError && status.enabled
-                ? `Last try didn't go through. It tries again tomorrow.`
+                ? t("usageUi.lastFailed")
                 : undefined
           }
         >
           <span className="text-[13px] text-muted">{lastSent}</span>
         </Row>
-        <Row title="Install ID" desc={<span className="font-mono">{status.installId}</span>}>
+        <Row title={t("usageUi.installId")} desc={<span className="font-mono">{status.installId}</span>}>
           <Pill variant="soft" disabled={busy} onClick={() => void act(api.resetTelemetryId)}>
-            Reset
+            {t("words.reset")}
           </Pill>
         </Row>
       </Group>
-      <Group title="Next ping">
+      <Group title={t("usageUi.next")}>
         <div className="p-4">
           {showing ? (
             <NextPing />
           ) : (
             <Pill variant="soft" onClick={() => setShowing(true)}>
-              See what's sent
+              {t("usageUi.see")}
             </Pill>
           )}
         </div>
@@ -175,23 +174,23 @@ export function UsageStatsPrompt() {
       await api.setTelemetry(choice);
       setOpen(false);
     } catch {
-      toast("Couldn't save your choice. You'll be asked again.");
+      toast(t("usageUi.choiceFailed"));
       setOpen(false);
     }
   };
   return (
-    <Modal onClose={() => void done(false)} title="Share anonymous usage stats?" className="w-[min(520px,94vw)]">
+    <Modal onClose={() => void done(false)} title={t("usageUi.ask")} className="w-[min(520px,94vw)]">
       <div className="px-5 pb-5">
-        <p className="text-[13.5px] text-muted">{SUMMARY}</p>
+        <p className="text-[13.5px] text-muted">{summary()}</p>
         <p className="mt-2 text-[13px] text-muted">
-          You can change this any time in Settings → Usage stats.{" "}
+          {t("usageUi.changeAnytime")}{" "}
           <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">
-            Privacy details
+            {t("usageUi.privacy")}
           </a>
         </p>
         <label className="mt-4 flex cursor-pointer items-center gap-2.5 text-[13.5px]">
           <Checkbox checked={share} onChange={(e) => setShare(e.target.checked)} />
-          Share anonymous usage stats
+          {t("usageUi.share")}
         </label>
         <div className="mt-4">
           {showing ? (
@@ -202,13 +201,13 @@ export function UsageStatsPrompt() {
               className="text-[13px] text-muted underline underline-offset-2 hover:text-fg"
               onClick={() => setShowing(true)}
             >
-              See what's sent
+              {t("usageUi.see")}
             </button>
           )}
         </div>
         <div className="mt-5 flex justify-end">
           <Pill disabled={saving} onClick={() => void done(share)}>
-            Done
+            {t("words.done")}
           </Pill>
         </div>
       </div>

@@ -2,6 +2,7 @@
 // them into rings (5-hour and weekly) and keeps the one thing the old panel got wrong: a provider that stops reporting
 // is "No data", with the last number it gave, never a row that quietly disappears.
 import { resetsIn, type ProviderUsage, type UsageWindow } from "../usageApi.ts";
+import { t } from "../i18n.ts";
 
 export type QuotaRing = { id: string; label: string; percent: number; resetsAt: string | null; resets: string | null };
 
@@ -22,17 +23,18 @@ export type QuotaRow = {
 };
 
 /** Source: pingdotgg/t3code#24649, linked from kinbot#55: the Agent SDK weighs 1.6 to 1.7 times on Claude's 5-hour meter. */
-export const CLAUDE_VIA_T3_NOTE = "Claude runs through T3 count about 1.6 to 1.7 times on the 5-hour meter.";
+export const claudeViaT3Note = () => t("quota.claudeNote");
 
 const ringLabel = (window: UsageWindow) => {
   const text = `${window.label} ${window.id}`.toLowerCase();
-  if (/session|5h|5-hour|hour/.test(text)) return "5-hour";
-  if (text.includes("week")) return "Weekly";
+  if (/session|5h|5-hour|hour/.test(text)) return t("quota.fiveHour");
+  if (text.includes("week")) return t("quota.weekly");
   return window.label;
 };
 
 /** 5-hour first, weekly second, anything else after. */
-const ringOrder = (ring: QuotaRing) => (ring.label === "5-hour" ? 0 : ring.label === "Weekly" ? 1 : 2);
+const ringOrder = (ring: QuotaRing) =>
+  ring.label === t("quota.fiveHour") ? 0 : ring.label === t("quota.weekly") ? 1 : 2;
 
 export function quotaRows(
   providers: readonly ProviderUsage[],
@@ -63,7 +65,7 @@ export function quotaRows(
       rings,
       noData,
       lastKnown: noData ? (seen[provider.id] ?? null) : null,
-      note: provider.kind === "claudeAgent" ? CLAUDE_VIA_T3_NOTE : null,
+      note: provider.kind === "claudeAgent" ? claudeViaT3Note() : null,
       externalUrl: provider.externalUrl,
     };
   });

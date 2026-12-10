@@ -4,6 +4,7 @@
 import { clsx } from "clsx";
 import { MinusIcon, PlusIcon } from "../../icons";
 import type { InputHTMLAttributes } from "react";
+import { t } from "../../lib/i18n";
 
 /** The value after one step from `current` (a number's text, or ""), kept inside `min` and `max`. */
 export function stepNumber(current: string, direction: 1 | -1, step = 1, min?: number, max?: number): string {
@@ -40,7 +41,7 @@ export function NumberField({
       type="button"
       tabIndex={-1}
       disabled={disabled}
-      aria-label={direction === 1 ? "Increase" : "Decrease"}
+      aria-label={direction === 1 ? t("words.increase") : t("words.decrease")}
       onClick={() => onValue(stepNumber(value, direction, step, min, max))}
       className="kin-number-step"
     >

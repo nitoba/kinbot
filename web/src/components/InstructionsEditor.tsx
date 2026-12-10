@@ -4,6 +4,7 @@ import { Modal, Pill } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
 import type { Bot } from "../lib/types";
 import type { InstructionFile } from "../lib/instructions";
+import { t } from "../lib/i18n";
 
 type View = "write" | "preview";
 
@@ -67,7 +68,7 @@ export function InstructionsEditor({
       onClose={onRequestClose}
       title={
         <span className="flex min-w-0 items-baseline gap-1.5">
-          <span className="truncate">Editing instructions</span>
+          <span className="truncate">{t("instructionsEd.editing")}</span>
           <span className="truncate text-[12px] font-normal text-muted">· {bot.name}</span>
         </span>
       }
@@ -76,7 +77,7 @@ export function InstructionsEditor({
       <div className="instructions-editor-shell" data-view={view}>
         <div className="instructions-editor-toolbar">
           <span className="instructions-editor-toolbar-title">{file.path}</span>
-          <div className="instructions-editor-view" role="group" aria-label="Editor view">
+          <div className="instructions-editor-view" role="group" aria-label={t("words.editorView")}>
             <button
               type="button"
               aria-pressed={view === "write"}
@@ -85,32 +86,35 @@ export function InstructionsEditor({
                 editor.current?.focus();
               }}
             >
-              Write
+              {t("words.write")}
             </button>
             <button type="button" aria-pressed={view === "preview"} onClick={() => setView("preview")}>
-              Preview
+              {t("words.preview")}
             </button>
           </div>
-          <span className="instructions-editor-shortcut">Ctrl/⌘S to save</span>
+          <span className="instructions-editor-shortcut">{t("instructionsEd.saveKeys")}</span>
         </div>
 
         <div className="instructions-editor-grid">
-          <section className="instructions-editor-pane instructions-editor-write" aria-label="Markdown editor">
+          <section
+            className="instructions-editor-pane instructions-editor-write"
+            aria-label={t("instructionsEd.markdownEditor")}
+          >
             <div className="instructions-editor-pane-head">
-              <span>Markdown</span>
+              <span>{t("instructionsEd.markdown")}</span>
               <span>
                 {draft.length.toLocaleString()} / {file.maxChars.toLocaleString()}
               </span>
             </div>
             <textarea
               ref={editor}
-              aria-label="Edit instructions"
+              aria-label={t("knowledge.editInstructions")}
               aria-describedby="instructions-editor-hint"
               className="instructions-editor-textarea"
               value={draft}
               autoFocus
               spellCheck
-              placeholder="Say what this Bot is for, what it owns, and how it should work."
+              placeholder={t("knowledge.sayWhat")}
               onChange={(event) => onDraft(event.target.value)}
               onKeyDown={(event) => {
                 if ((event.metaKey || event.ctrlKey) && (event.key === "s" || event.key === "Enter")) {
@@ -121,28 +125,28 @@ export function InstructionsEditor({
             />
           </section>
 
-          <section className="instructions-editor-pane instructions-editor-preview" aria-label="Preview">
+          <section className="instructions-editor-pane instructions-editor-preview" aria-label={t("words.preview")}>
             <div className="instructions-editor-pane-head">
-              <span>Preview</span>
-              <span>How {bot.name} reads it</span>
+              <span>{t("words.preview")}</span>
+              <span>{t("instructionsEd.howReads", { name: bot.name })}</span>
             </div>
             <div className="instructions-editor-preview-body memory-view md">
               {draft.trim() ? (
                 <RichMarkdown>{draft}</RichMarkdown>
               ) : (
-                <p className="text-[13px] text-muted">Nothing yet. The preview appears as you write.</p>
+                <p className="text-[13px] text-muted">{t("knowledge.noPreview")}</p>
               )}
             </div>
           </section>
         </div>
 
         <p id="instructions-editor-hint" className="instructions-editor-hint">
-          <ShieldCheckIcon size={12} aria-hidden="true" /> No passwords, keys or tokens here; use the Vault.
+          <ShieldCheckIcon size={12} aria-hidden="true" /> {t("knowledge.noSecrets")}
         </p>
 
         {error && (
           <p role="alert" className="instructions-editor-alert text-danger">
-            Couldn't refresh instructions: {error}
+            {t("knowledge.refreshFailed", { error })}
           </p>
         )}
         {lengthError && (
@@ -153,33 +157,33 @@ export function InstructionsEditor({
         {overWarn && !tooLong && (
           <p className="instructions-editor-alert text-attention">
             <TriangleAlertIcon size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
-            Some models may cut a file this long. Consider tightening it.
+            {t("knowledge.tooLong")}
           </p>
         )}
 
         {conflict && (
           <div role="alert" className="instructions-editor-conflict">
-            These instructions changed while you were editing, maybe by {bot.name} or in another tab.
+            {t("instructionsEd.changed", { name: bot.name })}
             <div className="mt-2 flex flex-wrap gap-2">
               <Pill variant="soft" className="h-9 px-3 text-[12.5px]" disabled={saving} onClick={onOverwrite}>
-                Save mine over it
+                {t("knowledge.saveOver")}
               </Pill>
               <Pill variant="soft" className="h-9 px-3 text-[12.5px]" onClick={onUseTheirs}>
-                Load theirs
+                {t("knowledge.loadTheirs")}
               </Pill>
             </div>
           </div>
         )}
 
         {confirmDiscard && (
-          <div role="alertdialog" aria-label="Discard changes?" className="instructions-editor-confirm">
-            <span>Discard unsaved changes?</span>
+          <div role="alertdialog" aria-label={t("knowledge.discardAsk")} className="instructions-editor-confirm">
+            <span>{t("knowledge.discardUnsaved")}</span>
             <div className="ml-auto flex shrink-0 gap-2">
               <Pill variant="soft" className="h-9 px-3 text-[12.5px]" autoFocus onClick={onKeepEditing}>
-                Keep editing
+                {t("knowledge.keepEditing")}
               </Pill>
               <Pill variant="danger" className="h-9 px-3 text-[12.5px]" onClick={onCancel}>
-                Discard
+                {t("words.discard")}
               </Pill>
             </div>
           </div>
@@ -188,23 +192,23 @@ export function InstructionsEditor({
         <div className="instructions-editor-footer">
           <div className="instructions-editor-meta">
             <span>
-              {draft.length.toLocaleString()} / {file.maxChars.toLocaleString()} characters
+              {t("knowledge.chars", { count: draft.length.toLocaleString(), max: file.maxChars.toLocaleString() })}
             </span>
             <span aria-hidden="true">·</span>
             <span className={overWarn ? "text-attention" : undefined}>
-              {formatBytes(totalBytes)} total / {formatBytes(file.maxTotalBytes)} max
+              {t("knowledge.total", { total: formatBytes(totalBytes), max: formatBytes(file.maxTotalBytes) })}
             </span>
           </div>
           <div className="instructions-editor-actions">
             <Pill variant="soft" className="instructions-editor-cancel" onClick={onRequestClose}>
-              Cancel
+              {t("words.cancel")}
             </Pill>
             <Pill
               className="instructions-editor-save"
               disabled={saving || tooLong || unchanged || Boolean(conflict)}
               onClick={onSave}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? t("words.saving") : t("words.save")}
             </Pill>
           </div>
         </div>

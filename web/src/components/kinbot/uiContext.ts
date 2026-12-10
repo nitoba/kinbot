@@ -35,6 +35,7 @@ export const UiContext = createContext<UiCardContext | null>(null);
 
 export function useUiCard(): UiCardContext {
   const context = useContext(UiContext);
+  // i18n-ok: a developer error
   if (!context) throw new Error("A card piece is drawn outside its card");
   return context;
 }

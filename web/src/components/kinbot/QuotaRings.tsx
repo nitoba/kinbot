@@ -8,6 +8,7 @@ import { QUOTA_WARN_PERCENT, quotaRows, type QuotaRing, type QuotaRow, type Seen
 import { watchProviderData } from "../../lib/providerData";
 import { parseProviderUsage, type ProviderUsage } from "../../lib/usageApi";
 import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
+import { t } from "../../lib/i18n";
 
 const SEEN_KEY = "kinbot:quota-seen";
 
@@ -82,7 +83,7 @@ export function Ring({ ring, name }: { ring: QuotaRing; name: string }) {
         className="kin-ring"
         data-warn={warn || undefined}
         role="meter"
-        aria-label={`${name} ${ring.label} limit used`}
+        aria-label={t("rings.used", { name, label: ring.label })}
         aria-valuenow={used}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -102,7 +103,7 @@ export function Ring({ ring, name }: { ring: QuotaRing; name: string }) {
       </div>
       <div className="min-w-0 text-[12.5px]">
         <div className="font-medium">{ring.label}</div>
-        <div className="text-muted">{ring.resets ?? "No reset time"}</div>
+        <div className="text-muted">{ring.resets ?? t("rings.noReset")}</div>
       </div>
     </div>
   );
@@ -127,7 +128,7 @@ function QuotaProvider({ row }: { row: QuotaRow }) {
             rel="noreferrer"
             className="ml-auto text-[12.5px] font-normal text-muted hover:text-fg"
           >
-            Manage ↗
+            {t("rings.manage")}
           </a>
         )}
       </div>
@@ -140,11 +141,11 @@ function QuotaProvider({ row }: { row: QuotaRow }) {
             <span className="kin-ring-value text-muted">–</span>
           </div>
           <div className="text-[12.5px]">
-            <div className="font-medium">No data</div>
+            <div className="font-medium">{t("rings.noData")}</div>
             <div className="text-muted">
               {row.lastKnown
-                ? `${row.name} stopped reporting its limits. Last seen: ${row.lastKnown.percent}% used.`
-                : `${row.name} isn't reporting its limits.`}
+                ? t("rings.stopped", { name: row.name, percent: row.lastKnown.percent })
+                : t("rings.notReporting", { name: row.name })}
             </div>
           </div>
         </div>
@@ -168,7 +169,7 @@ function QuotaProvider({ row }: { row: QuotaRow }) {
 /** The rows themselves, for whoever already holds them. */
 export function QuotaList({ rows }: { rows: readonly QuotaRow[] }) {
   return rows.length === 0 ? (
-    <p className="px-1 text-[13px] text-muted">No provider is connected.</p>
+    <p className="px-1 text-[13px] text-muted">{t("rings.noProvider")}</p>
   ) : (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-3">
       {rows.map((row) => (
@@ -183,13 +184,13 @@ export function QuotaRings() {
   const { rows, failed } = useQuotaRows();
   if (!rows && !failed) return null;
   return (
-    <section aria-label="Plan limits" className="flex flex-col gap-2">
-      <h2 className="px-1 text-[13px] font-medium text-text-subtle">Plan limits</h2>
+    <section aria-label={t("rings.plan")} className="flex flex-col gap-2">
+      <h2 className="px-1 text-[13px] font-medium text-text-subtle">{t("rings.plan")}</h2>
       {rows ? (
         <QuotaList rows={rows} />
       ) : (
         <p role="status" className="px-1 text-[13px] text-muted">
-          Couldn't read your plan limits from T3.
+          {t("rings.failed")}
         </p>
       )}
     </section>

@@ -2,7 +2,7 @@
 // writing, its result and its files, beside the chat (a sheet from the bottom on a phone), with Stop, the previous and the next helper
 // of its team. It watches only the helper it shows (`useHelperDetail`) and lets go the moment it closes or moves to another. Every
 // word a helper wrote is plain text outside any sealed card; the one sealed card is the approval request, and its reason sits above it.
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { ChevronLeftIcon, ChevronRightIcon, ClockIcon, CoinsIcon, CpuIcon, XIcon } from "../../icons";
 import { fmt, t } from "../../lib/i18n";
@@ -122,15 +122,17 @@ function Tabs({ tab, onTab, files, id }: { tab: PanelTab; onTab: (tab: PanelTab)
 }
 
 const toneOf = (view: HelperView) =>
-  view.state.kind === "needs-you"
-    ? "warn"
-    : view.state.kind === "failed"
-      ? "danger"
-      : view.state.kind === "stopped" || view.state.kind === "interrupted"
-        ? "quiet"
-        : view.state.kind === "done"
-          ? "ok"
-          : "live";
+  view.gone
+    ? "quiet"
+    : view.state.kind === "needs-you"
+      ? "warn"
+      : view.state.kind === "failed"
+        ? "danger"
+        : view.state.kind === "stopped" || view.state.kind === "interrupted"
+          ? "quiet"
+          : view.state.kind === "done"
+            ? "ok"
+            : "live";
 
 export function HelperPanel({
   open,
@@ -164,7 +166,7 @@ export function HelperPanel({
   );
   const detail = useHelperDetail(view, !leaving);
   const [tab, setTab] = useState<PanelTab>("work");
-  const stamp = useRef(`hp${Math.random().toString(36).slice(2, 8)}`).current;
+  const stamp = useId();
 
   const steps = useMemo(() => stepsOf(detail.items), [detail.items]);
   const files = useMemo(() => filesOf(steps), [steps]);
@@ -197,11 +199,9 @@ export function HelperPanel({
 
   // ---- which way the face goes when the helper changes ----
   const at = view ? neighbours(open.ids, view.id).at : -1;
-  const last = useRef(at);
-  const direction = at === last.current ? 0 : at > last.current ? 1 : -1;
-  useEffect(() => {
-    last.current = at;
-  }, [at]);
+  const [seen, setSeen] = useState({ at, direction: 0 });
+  if (at >= 0 && seen.at !== at) setSeen({ at, direction: at > seen.at ? 1 : -1 });
+  const direction = seen.direction;
 
   // ---- keyboard, focus, and Back on a phone ----
   useEffect(() => {
@@ -341,9 +341,7 @@ export function HelperPanel({
         <div className="kin-hp-scroll">
           <div className="kin-hp-listhead">
             <h2 className="kin-hp-name">{t("panel.list.title", { count: stats.total })}</h2>
-            <p className="kin-hp-status" data-tone={stats.needs > 0 ? "warn" : "live"}>
-              {words}
-            </p>
+            <p className="kin-hp-status">{words}</p>
           </div>
           <ListSegments views={views} />
           <ListTab views={views} bot={bot} onOpen={showHelper} />
@@ -371,7 +369,7 @@ export function HelperPanel({
                   shape={view.shape}
                   color={view.color}
                   material={bot.material}
-                  kind={view.state.kind}
+                  kind={view.gone ? "queued" : view.state.kind}
                   size={64}
                   still={!awake}
                 />
@@ -407,7 +405,7 @@ export function HelperPanel({
                   <StepsList
                     steps={steps}
                     loaded={detail.loaded || detail.failed}
-                    noThread={noThread}
+                    unavailable={notice === "gone" ? "gone" : notice === "away" ? "away" : noThread ? "noThread" : null}
                     writing={showWriting}
                     hasMore={detail.hasMore}
                     onOlder={() => void detail.older()}

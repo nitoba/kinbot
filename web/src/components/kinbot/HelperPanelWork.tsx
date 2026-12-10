@@ -63,7 +63,8 @@ export function AskedBlock({ bot, text }: { bot: Bot; text: string }) {
       {text ? (
         <>
           <p className="kin-hp-asked-text" data-folded={long && !open ? "" : undefined} id={`${id}-text`}>
-            <MaskedText text={text} interactive={false} />
+            {/* Folded, the paragraphs run together: a blank line would take one of the four and leave a lone "…". */}
+            <MaskedText text={long && !open ? text.replace(/\s*\n+\s*/g, " ") : text} interactive={false} />
           </p>
           {long ? (
             <button
@@ -272,7 +273,7 @@ function StepRow({ step, armed }: { step: WorkStep; armed: boolean }) {
 export function StepsList({
   steps,
   loaded,
-  noThread,
+  unavailable,
   writing,
   hasMore,
   onOlder,
@@ -281,8 +282,8 @@ export function StepsList({
   steps: readonly WorkStep[];
   /** The helper's conversation has arrived. */
   loaded: boolean;
-  /** There is no conversation to read (T3 doesn't send this helper's steps, its work is gone or its computer is off). */
-  noThread: boolean;
+  /** Why there is no conversation to read: T3 doesn't send this helper's steps, its work is gone, or its computer is off. */
+  unavailable: "noThread" | "gone" | "away" | null;
   writing: boolean;
   hasMore: boolean;
   onOlder: () => void;
@@ -319,13 +320,23 @@ export function StepsList({
             </li>
           ) : null}
         </ol>
-      ) : !loaded && !noThread ? (
+      ) : !loaded && !unavailable ? (
         <div className="kin-hp-skel" aria-hidden="true">
           <i data-round="" />
           <i />
         </div>
       ) : (
-        <p className="kin-hp-quiet">{t(noThread ? "panel.steps.noThread" : "panel.steps.none")}</p>
+        <p className="kin-hp-quiet">
+          {t(
+            unavailable === "gone"
+              ? "panel.steps.gone"
+              : unavailable === "away"
+                ? "panel.steps.away"
+                : unavailable
+                  ? "panel.steps.noThread"
+                  : "panel.steps.none",
+          )}
+        </p>
       )}
     </section>
   );

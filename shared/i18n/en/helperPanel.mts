@@ -18,7 +18,6 @@ export const EN_HELPER_PANEL = {
   "panel.missing": "This helper isn't in the conversation anymore.",
   // Hero
   "panel.chip.model": "Model: {model}",
-  "panel.chip.time": "Time: {time}",
   "panel.chip.tokens": "{tokens} tokens",
   "panel.chip.tokensLabel": "{tokens} tokens used",
   // Tabs
@@ -35,6 +34,8 @@ export const EN_HELPER_PANEL = {
   "panel.steps.done": "{count, plural, one {# done} other {# done}}",
   "panel.steps.none": "No steps yet",
   "panel.steps.noThread": "T3 doesn't send this helper's steps.",
+  "panel.steps.gone": "Its steps aren't available anymore.",
+  "panel.steps.away": "The steps don't show while it's off.",
   "panel.steps.older": "Show earlier steps",
   "panel.steps.writing": "Writing the answer",
   "panel.steps.now": "now",

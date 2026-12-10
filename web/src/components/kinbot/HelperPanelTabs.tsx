@@ -226,7 +226,9 @@ export function ListSegments({ views }: { views: readonly HelperView[] }) {
  * named to T3, and the footer says so.
  */
 export function useStopOne(threadId: string, view: HelperView) {
-  const [stage, setStage] = useState<StopStage>("idle");
+  const [asked, setStage] = useState<StopStage>("idle");
+  // It ended on its own while the question was open: nothing left to stop, so the question is gone.
+  const stage: StopStage = asked === "confirm" && !view.state.active ? "idle" : asked;
   const [note, setNote] = useState<"" | "done" | "failed" | "unreachable">("");
   const ids = useRef(new Map<string, string>());
   const ask = () => {
@@ -234,10 +236,6 @@ export function useStopOne(threadId: string, view: HelperView) {
     setStage("confirm");
   };
   const cancel = () => setStage("idle");
-  // It ended on its own while the question was open: nothing left to stop.
-  useEffect(() => {
-    if (stage === "confirm" && !view.state.active) setStage("idle");
-  }, [stage, view.state.active]);
   useEffect(() => {
     if (note !== "done") return;
     const timer = window.setTimeout(() => setNote(""), 6000);

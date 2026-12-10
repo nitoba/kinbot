@@ -223,23 +223,25 @@ export function nextTab(current: PanelTab, key: string): PanelTab | null {
   return null;
 }
 
+/** Where a state sits in the list of ten or more: who needs the person first (0), then what failed, then what is stuck, waits or works, then what finished and what stopped. */
+const listRank = (kind: string) =>
+  kind === "needs-you"
+    ? 0
+    : kind === "failed"
+      ? 1
+      : kind === "silent" || kind === "retrying"
+        ? 2
+        : kind === "waits-bot" || kind === "waiting"
+          ? 3
+          : kind === "working" || kind === "starting" || kind === "queued"
+            ? 4
+            : kind === "done"
+              ? 5
+              : 6;
+
 /** The list of ten or more: who needs the person first, then what failed, then what works, then what finished and what stopped. */
 export function listOrder(kinds: readonly string[]): number[] {
-  const rank = (kind: string) =>
-    kind === "needs-you"
-      ? 0
-      : kind === "failed"
-        ? 1
-        : kind === "silent" || kind === "retrying"
-          ? 2
-          : kind === "waits-bot" || kind === "waiting"
-            ? 3
-            : kind === "working" || kind === "starting" || kind === "queued"
-              ? 4
-              : kind === "done"
-                ? 5
-                : 6;
-  return kinds.map((_, at) => at).toSorted((a, b) => rank(kinds[a]!) - rank(kinds[b]!) || a - b);
+  return kinds.map((_, at) => at).toSorted((a, b) => listRank(kinds[a]!) - listRank(kinds[b]!) || a - b);
 }
 
 // ---------- the model ----------

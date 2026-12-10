@@ -56,7 +56,9 @@ export function HelperPanelHost({ scope }: { scope: PanelScope }) {
 
   const was = useRef(false);
   const lastId = useRef<string | null>(null);
-  if (shown) lastId.current = shown.id;
+  useEffect(() => {
+    if (shown) lastId.current = shown.id;
+  });
   useEffect(() => {
     if (was.current && !here) restoreFocus(lastId.current, panel.current);
     was.current = here;

@@ -8,16 +8,11 @@ import { useEffect, useState } from "react";
 export const ARM_MS = 350;
 
 export function useArmed(key: unknown, ms = ARM_MS): boolean {
-  const [seen, setSeen] = useState(key);
-  const [armed, setArmed] = useState(true);
-  if (!Object.is(seen, key)) {
-    setSeen(key);
-    setArmed(true);
-  }
+  // The key that has waited its time; any other key is still armed, from the render it appears in.
+  const [waited, setWaited] = useState<{ key: unknown } | null>(null);
   useEffect(() => {
-    if (!armed) return;
-    const timer = window.setTimeout(() => setArmed(false), ms);
+    const timer = window.setTimeout(() => setWaited({ key }), ms);
     return () => window.clearTimeout(timer);
-  }, [armed, ms, seen]);
-  return armed;
+  }, [key, ms]);
+  return !(waited && Object.is(waited.key, key));
 }

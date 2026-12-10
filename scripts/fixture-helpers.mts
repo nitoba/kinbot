@@ -358,9 +358,11 @@ function defaultWork(helper: Helper): Work {
     prompt: ASKED,
     moves,
     writing:
-      helper.id === "linode"
-        ? "O Linode dedicado custa US$ 36 por mês com 4 processadores, 8 GB e 160 GB de disco, o mesmo que vocês usam hoje. A cópia diária sai por mais US$ 5"
-        : progress || undefined,
+      helper.status !== "running" || !(helper.id === "linode" || helper.progress?.startsWith("…"))
+        ? undefined
+        : helper.id === "linode"
+          ? "O Linode dedicado custa US$ 36 por mês com 4 processadores, 8 GB e 160 GB de disco, o mesmo que vocês usam hoje. A cópia diária sai por mais US$ 5"
+          : progress || undefined,
     answer: helper.result
       ? `${helper.result}.\n\nEntrega o mesmo que vocês usam hoje. A cópia diária é paga à parte: mais US$ 5 por mês.`
       : undefined,

@@ -19,7 +19,7 @@
     --tint: var(--bot);
     --tint-bg: var(--bot-bg);
     --tint-text: var(--bot-text);
-    --hp-inset: var(--fill-1);
+    --hp-inset: color-mix(in srgb, var(--fg) 5.5%, var(--surface-raised));
     position: relative;
     display: flex;
     width: min(440px, 38vw);
@@ -781,9 +781,9 @@
   .kin-hp-row .kin-hc-time {
     align-self: center;
   }
-  .kin-hp-listhead + .kin-ht-bar,
   .kin-hp-scroll > .kin-ht-bar {
-    margin: 0;
+    margin: 4px 0 0;
+    padding: 0;
   }
 
   /* ---- The footer ---- */

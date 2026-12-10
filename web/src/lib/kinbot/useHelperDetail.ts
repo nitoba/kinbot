@@ -24,7 +24,8 @@ export function useHelperDetail(view: Pick<HelperView, "target" | "gone" | "seea
   const key = watchedThread(view);
   useEffect(() => (key && watch ? watchThread(key) : undefined), [key, watch]);
   const data = useApp((s) => (key ? s.threadData[key] : undefined));
-  const items = useMemo(() => (data?.items ? Object.values(data.items) : NONE), [data?.items]);
+  const record = data?.items;
+  const items = useMemo(() => (record ? Object.values(record) : NONE), [record]);
   return {
     /** The thread being read; null when nothing is. */
     key,

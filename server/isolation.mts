@@ -187,6 +187,11 @@ export type IsolationPaths = {
   botsRoot: string;
   vaultFile: string;
   vaultKeyFile: string;
+  /**
+   * (#170) The folder the vault key was in before it moved to the keys' folder (VAULT_KEY_FILE's, else KINBOT_HOME): the
+   * old copies kept for a rollback, `transcription.json` and `bot-secrets/` are there. Defaults to the vault key's folder.
+   */
+  secretsDir?: string;
   /** The T3 token file the gateway reads, when it isn't `<kinbotHome>/t3-token`. */
   t3TokenFile?: string;
   /** T3's `userdata` folder. */
@@ -417,7 +422,7 @@ const SHELL_FILES = [
  * each one when it runs, so a file made later (the vault key of a fresh install) is still covered once it exists.
  */
 export function isolationPlan(p: IsolationPaths): IsolationPlan {
-  const secrets = path.dirname(p.vaultKeyFile);
+  const secrets = p.secretsDir ?? path.dirname(p.vaultKeyFile);
   // KINBOT_HOME keeps its `.env` (the password, the webhook token) even when the vault key lives elsewhere.
   const secretDirs = [...new Set([secrets, p.kinbotHome])];
   const appDir = path.join(p.botsRoot, ".botapp");
@@ -431,6 +436,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     p.vaultFile,
     p.vaultKeyFile,
     ...[
+      // (#170) The old copies of the vault key and the tokens, kept equal to the keys' folder's while a rollback can start a
+      // version that reads them, then deleted. Written in place, never renamed, so a session already running keeps them hidden.
+      ".vault-key",
       ".bot-mcp-token",
       ".env",
       "t3-token",
@@ -442,7 +450,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       "personal-profile.json",
     ].flatMap((name) => secretDirs.map((dir) => path.join(dir, name))),
     ...(p.t3TokenFile ? [p.t3TokenFile] : []),
-  ];
+    // (#170) What is already in the keys' folder is hidden with it, whole.
+  ].filter((file) => path.relative(keysRoot, file).startsWith("..") || path.isAbsolute(path.relative(keysRoot, file)));
   const hideFiles = [
     ...kinbotFiles,
     // T3's own credentials: `t3 auth session issue` reads them to mint a token with `providers:manage`, which is all
@@ -1417,7 +1426,7 @@ const READ_ONLY_PLACEHOLDERS: Record<string, string> = {
 export async function makeHiddenPaths(p: IsolationPaths) {
   const dirs = [
     path.join(p.kinbotHome, "profiles"),
-    path.join(path.dirname(p.vaultKeyFile), "bot-secrets"),
+    path.join(p.secretsDir ?? path.dirname(p.vaultKeyFile), "bot-secrets"),
     path.join(p.kinbotHome, BOT_SESSIONS_DIR), // (#178)
     path.join(p.kinbotHome, "memory"), // (#112) Kinbot's own ai-memory, so a bot can't make it first
     // (#85) The guarded update's database copies, hidden only if the folder exists when a session starts (`hideDirs`).

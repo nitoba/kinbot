@@ -22,6 +22,19 @@ function hasAddress(address: string) {
   }
 }
 
+/** Whether the other address can still be held on this port: a new profile picks one where it can. */
+export async function twinFree(host: string, port: number) {
+  const address = twinOf(host);
+  if (!address) return true;
+  const probe = http.createServer();
+  const bound = await new Promise<boolean>((resolve) => {
+    probe.once("error", () => resolve(false));
+    probe.listen({ port, host: address }, () => resolve(true));
+  });
+  if (bound) await new Promise((resolve) => probe.close(resolve));
+  return bound || !hasAddress(address);
+}
+
 /** Hold the other loopback address for `server`, already listening on `port`, and keep trying while it isn't ours. */
 export async function holdTwin(
   server: Server,

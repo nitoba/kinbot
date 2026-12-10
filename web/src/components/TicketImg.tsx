@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { freshTicket, onTicket, withTicket } from "../lib/pageKey";
 
 /**
@@ -42,8 +42,10 @@ export function TicketImg({
 }: { src: string; onBroken?: () => void } & Omit<ComponentProps<"img">, "src" | "onError">) {
   const { src, onError } = usePicture(url);
   const broken = src === null;
+  const told = useRef(onBroken);
+  told.current = onBroken;
   useEffect(() => {
-    if (broken) onBroken?.();
+    if (broken) told.current?.();
   }, [broken]);
   return broken ? null : <img {...props} src={src} onError={onError} />;
 }

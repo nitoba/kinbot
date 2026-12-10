@@ -13,6 +13,7 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./ipc.mts";
 import { currentRuntime, runtimeArgs } from "./runtime.mts";
 import { descriptorOf, listenRefusing, PORT_FD, PORT_FD_ENV } from "./port-hold.mts";
+import { twinFree } from "./loopback-twin.mts";
 import { forwardedFromThisMachine, localName, ownName, viaLocalProxy } from "./local-names.mts";
 
 /**
@@ -856,7 +857,8 @@ export async function bindProfilePort(
     if (candidate > 65535) candidate = 3781;
     if (avoidPorts.has(candidate)) continue;
     const bound = await bind(candidate);
-    if (bound) return bound;
+    if (bound && (await twinFree("127.0.0.1", bound.port))) return bound; // its localhost would be another program's (#245)
+    bound?.held.close();
   }
   return (await bind(0))!;
 }

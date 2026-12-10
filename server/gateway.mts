@@ -677,7 +677,7 @@ function settleKeysAgain() {
   return (settlingKeys = settlingKeys.then(async () => {
     try {
       const copies = await lookAtOldCopies();
-      if (copies.state !== "go") oldCopiesNow = copies;
+      oldCopiesNow = copies;
       const as = settleAs(copies);
       await settleKeys(keyPlacesNow, {
         ...as,
@@ -709,7 +709,7 @@ const tokenPath = (() => {
   if (existsSync(own) || process.env.T3_TOKEN_FILE) return own;
   return path.join(here, ".t3-token");
 })();
-const token = (process.env.T3_TOKEN ?? readIfExists(tokenPath) ?? "").trim();
+const token = (process.env.T3_TOKEN?.trim() || readIfExists(tokenPath) || "").trim();
 const remoteOnly =
   process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
 if (!token && !remoteOnly) {

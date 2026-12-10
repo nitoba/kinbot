@@ -472,7 +472,8 @@ export async function moveEnvSecrets(
   const text = await fs.readFile(places.envFile, "utf8").catch(() => null);
   if (text === null) return;
   const values = parseEnv(text);
-  const secrets = SECRET_ENV_KEYS.filter((key) => values[key] !== undefined);
+  // An empty line holds nothing: it stays, and still wins there.
+  const secrets = SECRET_ENV_KEYS.filter((key) => values[key]);
   const oldT3 = path.join(places.kinbotHome, "t3-token");
   const repoint =
     places.t3TokenFile !== null && values.T3_TOKEN_FILE !== undefined && same(values.T3_TOKEN_FILE, oldT3)
@@ -550,7 +551,15 @@ export function secretsProblem(places: KeyPlaces, env: Record<string, string | u
   if (marked.length) needed = marked;
   const lost = needed.filter((key) => env[key] === undefined);
   if (!lost.length) return null;
-  return `Kinbot stays closed: ${why}, and it holds the secrets that were in ${places.envFile} (${lost.join(", ")}). To fix it, put that file back from a backup, or run \`chmod 600 ${file}\` if it is there, then restart Kinbot. With no backup, add ${lost.map((key) => (key === "BOT_PASSWORD" ? "`BOT_PASSWORD=<a new password>`" : `\`${key}=\``)).join(" and ")} to ${places.envFile}, each on a line of its own, and restart Kinbot: what is there always wins.`;
+  return `Kinbot stays closed: ${why}, and it holds the secrets that were in ${places.envFile} (${lost.join(", ")}). To fix it, put that file back from a backup, or run \`chmod 600 ${file}\` if it is there, then restart Kinbot. With no backup, add ${lost
+    .map((key) =>
+      key === "BOT_PASSWORD"
+        ? "`BOT_PASSWORD=<a new password>`"
+        : key === "T3_TOKEN"
+          ? "`T3_TOKEN=<your T3 Code token>`"
+          : `\`${key}=\``,
+    )
+    .join(" and ")} to ${places.envFile}, each on a line of its own, and restart Kinbot: what is there always wins.`;
 }
 
 /** The secrets `secrets.env` holds, for the settings `.env` and the environment don't set. */

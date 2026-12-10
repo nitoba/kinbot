@@ -203,6 +203,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 2);
   assert.match(t, /Hidden: your keys, T3's data, other bots, and 7 more/);
   assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
+  assert.match(t, /T3 Code's conversations: its own, and it can message another bot\s*own/);
   assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
   assert.match(t, /Any website/);
@@ -245,6 +246,7 @@ test("a bot made from a project: the owner's own sessions there lose the GPG key
   assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
 });
 
+const toggle = () => host.querySelector('[data-containers] [role="switch"]')!;
 const inDialog = (label: string) =>
   [...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent.trim() === label);
 
@@ -259,7 +261,6 @@ test("Podman and Docker: hidden, allowed after a question that says what it give
   };
   const sent = () =>
     calls.filter(({ url }) => url === "/api/bots/atlas/containers").map(({ init }) => JSON.parse(String(init.body)));
-  const toggle = () => host.querySelector('[data-containers] [role="switch"]')!;
   await render(h(AccessTab, { bot }));
   await settle();
   assert.match(text(), /Podman and DockerHidden from this bot\./);
@@ -337,6 +338,7 @@ test("isolation off: 'Atlas runs as you' in amber with Turn on isolation, which 
   assert.match(text(), /Everything you can open/);
   assert.match(text(), /Nothing is hidden while isolation is off/);
   assert.match(text(), /This bot can read your SSH keys/, "off: it reads them too");
+  assert.match(text(), /Reaches every conversation in T3 Code/);
   await click(button("Turn on isolation"));
   assert.equal(useApp.getState().page, "settings");
   assert.equal(useApp.getState().settingsSection, "permissions");

@@ -87,6 +87,8 @@ export const EN_SETTINGS_BOTS = {
   "access.containers.confirm.allow": "Let it leave the sandbox",
   "access.uncovered": "Not isolated",
   "access.uncovered.text": "Bots on {provider} aren't covered yet. {name} runs as you here.",
+  "access.conversations.own": "T3 Code's conversations: its own, and it can message another bot",
+  "access.conversations.all": "Reaches every conversation in T3 Code",
   "access.reads": "Reads: the rest of your files, except what's hidden",
   "access.reads.later": "Reads: the rest of your files, except what's to be hidden",
   "access.hidden.none": "Nothing is hidden",

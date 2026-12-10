@@ -93,6 +93,8 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.containers.confirm.allow": "Deixar sair do sandbox",
   "access.uncovered": "Não está isolado",
   "access.uncovered.text": "Bots no {provider} ainda não são cobertos. {name} é executado como você aqui.",
+  "access.conversations.own": "Conversas do T3 Code: só as próprias, e pode mandar mensagem a outro bot",
+  "access.conversations.all": "Alcança todas as conversas do T3 Code",
   "access.reads": "Lê: o resto dos seus arquivos, menos o que está escondido",
   "access.reads.later": "Lê: o resto dos seus arquivos, menos o que vai ficar escondido",
   "access.hidden.none": "Nada está escondido",

@@ -14,7 +14,6 @@ export const EN_SETTINGS_PAGES = {
   // the profile card (General, and the phone's list)
   "settings.profile.noName": "Add your name",
   "settings.profile.help": "It's how your bots address you",
-  "settings.profile.placeholder": "Enter your name",
   "settings.profile.change": "Change name",
 
   // General
@@ -22,10 +21,10 @@ export const EN_SETTINGS_PAGES = {
   "settings.general.group.dictation": "Dictation",
   "settings.general.group.dictationHint": "Talk instead of typing.",
   "settings.general.group.device": "This device",
-  "settings.general.timezone.label": "Time zone",
-  "settings.general.timezone.auto": "Set the time zone automatically",
+  "settings.general.timezone.label": "Time Zone",
+  "settings.general.timezone.auto": "Set Time Zone Automatically",
   "settings.general.setupStart": "Set up again",
-  "settings.general.signOut": "Sign out",
+  "settings.general.signOut": "Sign Out",
   "settings.general.signingOut": "Signing out…",
   "settings.general.signOutFailed": "Couldn't sign out. Try again.",
   "settings.general.cloud.loadFailed": "Couldn't load this setting from the gateway.",

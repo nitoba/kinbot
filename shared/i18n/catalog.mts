@@ -20,6 +20,8 @@ import { EN_SETTINGS_ROWS } from "./en/settings-rows.mts";
 import { PT_SETTINGS_ROWS } from "./pt-BR/settings-rows.mts";
 import { EN_SETTINGS_BOTS } from "./en/settings-bots.mts";
 import { PT_SETTINGS_BOTS } from "./pt-BR/settings-bots.mts";
+import { EN_SETTINGS_SYSTEM } from "./en/settings-system.mts";
+import { PT_SETTINGS_SYSTEM } from "./pt-BR/settings-system.mts";
 import { EN_SETTINGS_PAGES } from "./en/settings-pages.mts";
 import { PT_SETTINGS_PAGES } from "./pt-BR/settings-pages.mts";
 import { EN_TOOLS } from "./en/tools.mts";
@@ -46,6 +48,7 @@ export const EN = {
   ...EN_SETTINGS,
   ...EN_SETTINGS_ROWS,
   ...EN_SETTINGS_PAGES,
+  ...EN_SETTINGS_SYSTEM,
   ...EN_SETTINGS_BOTS,
 };
 export type MessageKey = keyof typeof EN;
@@ -64,6 +67,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_SETTINGS,
   ...PT_SETTINGS_ROWS,
   ...PT_SETTINGS_PAGES,
+  ...PT_SETTINGS_SYSTEM,
   ...PT_SETTINGS_BOTS,
 };
 

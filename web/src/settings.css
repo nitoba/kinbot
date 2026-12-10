@@ -389,3 +389,67 @@ button.kin-profile-card:active {
     transform: none;
   }
 }
+
+/* Updates: the card that says what is ready, with your bots in it. */
+.kin-update-hero {
+  background: var(--surface-raised);
+}
+.kin-update-hero[data-on] {
+  border-color: var(--bot);
+  background:
+    radial-gradient(80% 120% at 0% 0%, color-mix(in srgb, var(--bot) 18%, transparent) 0%, transparent 65%),
+    var(--surface-raised);
+}
+/* The gateway reports no percentage while it installs, so the bar only says it is working. */
+.kin-update-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--fill-2);
+}
+.kin-update-bar > span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bot);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-update-hero {
+    animation: kin-set-enter 180ms ease;
+  }
+  .kin-update-bar > span {
+    animation: kin-update-slide 1.4s ease-in-out infinite;
+  }
+}
+@keyframes kin-set-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes kin-update-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+
+/* Your name reads as the card's title until you put the cursor in it. */
+.kin-profile-name {
+  background: transparent;
+  border: 1px solid transparent;
+  text-overflow: ellipsis;
+  transition:
+    border-color var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease;
+}
+.kin-profile-name:hover {
+  border-color: var(--border);
+}
+.kin-profile-name:focus {
+  border-color: var(--border-strong);
+  background: var(--fill-1);
+}

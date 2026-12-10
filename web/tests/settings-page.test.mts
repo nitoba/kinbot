@@ -373,7 +373,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups, sixteen sections, the open one marked", async () => {
+test("the side navigation: four groups and Advanced, sixteen sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -383,11 +383,19 @@ test("the side navigation: four groups, sixteen sections, the open one marked", 
     ]),
     [
       ["You", ["General", "Appearance", "Notifications", "Voice"]],
-      ["Bots", ["Bots", "Permissions", "Models", "Room router"]],
-      ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
-      ["System", ["Updates", "Usage stats", "Beta"]],
+      ["Bots", ["Bots", "Permissions", "Models"]],
+      ["Access", ["Connectors", "Vault", "Remote access"]],
+      ["System", ["Updates"]],
+      ["Advanced", ["Advanced", "Room router", "Machines", "Computer", "Usage stats", "Beta"]],
     ],
   );
+  // Advanced is closed until it is asked for: what it holds can't take the focus.
+  const advanced = $("[data-advanced-toggle]", nav)!;
+  assert.equal(advanced.getAttribute("aria-expanded"), "false");
+  assert.ok($("#kin-advanced-sections > div", nav)!.hasAttribute("inert"));
+  await click(advanced);
+  assert.equal(advanced.getAttribute("aria-expanded"), "true");
+  assert.ok(!$("#kin-advanced-sections > div", nav)!.hasAttribute("inert"));
   assert.equal($("[aria-current=page]", nav)!.textContent, "Appearance");
   assert.equal($("h1")!.textContent, "Appearance");
   assert.match(document.body.textContent!, /Changes show right away/);

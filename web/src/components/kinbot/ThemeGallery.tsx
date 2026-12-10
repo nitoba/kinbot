@@ -23,6 +23,7 @@ import type { Settings } from "../../lib/types";
 import { saveSettings, toast } from "../../store";
 import { t } from "../../lib/i18n";
 import { MoreMenu } from "./SettingsKit";
+import { entryOf } from "./SettingRows";
 import { ThemeThumb } from "./ThemeParts";
 
 const presetNote = (id: PresetId): string =>
@@ -176,7 +177,7 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
   }
 
   return (
-    <section aria-label={t("theme.colours")} data-setting="appearance.themes" className="mb-7">
+    <section aria-label={entryOf("appearance.themes").label} data-setting="appearance.themes" className="mb-7">
       <div className="mb-2 flex flex-wrap items-center gap-2 pl-1">
         <div className="min-w-0 flex-1">
           <h3 className="text-[15.5px] leading-6 font-semibold">{t("theme.colours")}</h3>

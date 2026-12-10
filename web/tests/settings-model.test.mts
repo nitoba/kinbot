@@ -24,14 +24,15 @@ const EVERYTHING: Env = {
   "cloud-model": true,
 };
 
-test("sixteen sections in the design's four groups, in its order", () => {
+test("sixteen sections in the design's four groups and the closed Advanced one, in its order", () => {
   assert.deepEqual(
     GROUPS.map((group) => [group.label, SECTIONS.filter((section) => section.group === group.id).map((s) => s.label)]),
     [
       ["You", ["General", "Appearance", "Notifications", "Voice"]],
-      ["Bots", ["Bots", "Permissions", "Models", "Room router"]],
-      ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
-      ["System", ["Updates", "Usage stats", "Beta"]],
+      ["Bots", ["Bots", "Permissions", "Models"]],
+      ["Access", ["Connectors", "Vault", "Remote access"]],
+      ["System", ["Updates"]],
+      ["Advanced", ["Room router", "Machines", "Computer", "Usage stats", "Beta"]],
     ],
   );
   assert.equal(SECTION_IDS.length, 16);

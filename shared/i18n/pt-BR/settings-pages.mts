@@ -16,7 +16,6 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
   // the profile card (General, and the phone's list)
   "settings.profile.noName": "Adicione seu nome",
   "settings.profile.help": "É assim que seus bots te chamam",
-  "settings.profile.placeholder": "Digite seu nome",
   "settings.profile.change": "Mudar nome",
 
   // General

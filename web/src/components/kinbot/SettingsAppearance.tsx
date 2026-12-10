@@ -1,7 +1,7 @@
 // Settings › Appearance (delivery 8, then issue #118): the light/dark/system choice, the theme gallery (presets, your
 // own, New theme, Import and Export), Shape and type, and the accent. Opening a theme in the editor replaces the page's
 // body: the editor lives inside Settings, never over the chat. Every control saves where it stands.
-import { useEffect, useState } from "react";
+import { useEffect, useState, useContext } from "react";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../../lib/fullscreen";
 import { newTheme, type KinbotTheme } from "../../../../shared/theme.mts";
 import { PRESET_IDS } from "../../../../shared/theme-presets.mts";
@@ -15,7 +15,16 @@ import { CheckIcon, MonitorIcon, MoonIcon, SunIcon, type IconComponent } from ".
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { Avatar } from "../Avatar";
-import { entryOf, FieldStatus, SegmentedSetting, SettingsCard, SwitchSetting } from "./SettingRows";
+import {
+  entryOf,
+  FieldStatus,
+  SegmentedSetting,
+  SettingsCard,
+  SettingsView,
+  SwitchSetting,
+  useRowMatch,
+} from "./SettingRows";
+import { Highlight } from "./Highlight";
 import { IconTile } from "./SettingsKit";
 import { KinbotMark } from "./KinbotMark";
 import { ThemeEditor } from "./ThemeEditor";
@@ -143,6 +152,8 @@ function AccentSetting({ settings }: { settings: Settings }) {
 }
 
 export function AppearanceSection({ settings }: { settings: Settings }) {
+  const { query } = useContext(SettingsView);
+  const modeHit = useRowMatch("appearance.theme");
   const compact = useApp((state) => state.sidebarCompact);
   const [full, setFull] = useState(fullscreenWanted);
   const narrow = useNarrow();
@@ -187,7 +198,21 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
   return (
     <>
       <AppearancePreview />
-      <section data-setting="appearance.theme" aria-label={entryOf("appearance.theme").label} className="mb-7">
+      <section
+        data-setting="appearance.theme"
+        data-match={modeHit || undefined}
+        aria-label={entryOf("appearance.theme").label}
+        className={modeHit ? "mb-7 rounded-[16px] bg-bot-bg p-2.5" : "mb-7"}
+      >
+        {/* The three cards speak for themselves; the row's name shows when a search lands on it. */}
+        <div className={modeHit ? "mb-2 pl-1" : "sr-only"}>
+          <h3 className="text-[15.5px] leading-6 font-semibold">
+            <Highlight text={entryOf("appearance.theme").label} query={modeHit ? query : null} />
+          </h3>
+          <p className="text-[12.5px] text-text-subtle">
+            <Highlight text={entryOf("appearance.theme").helper} query={modeHit ? query : null} />
+          </p>
+        </div>
         <Tiles
           label={entryOf("appearance.theme").label}
           className="grid grid-cols-3 gap-3 max-sm:grid-cols-1"

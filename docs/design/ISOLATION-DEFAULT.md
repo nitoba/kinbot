@@ -31,7 +31,7 @@ Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tel
 
 - **Condição:** um valor do Vault, um token do Kinbot ou algo com forma de credencial que um bot imprime aparece mascarado no chat, no audit e no log; "Show" revela só ao dono, por 10 s (ver "O que o bot alcança e os segredos mascarados" em ISOLATION.md).
 - **Como se confere:** o mascarador está rodando e leu o Vault (`known` mostra quantos segredos ele conhece). Pendente se a leitura do Vault falhou (o log diz `[mask]`).
-- **Limites que não impedem o critério:** segredo cortado entre deltas (#179) e as portas que ainda não passam pelo mascarador (#180).
+- **Limites que não impedem o critério:** nenhum aberto; o segredo cortado entre deltas (#179) e as outras portas (#180) foram fechados.
 
 ### 4. Duas semanas ligado, sem bot quebrado, no Linux
 

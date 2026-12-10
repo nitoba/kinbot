@@ -66,9 +66,12 @@ export function createBotRoutes({
   readBody,
   requireJson,
   maskValue = (value) => value,
+  restore = (value) => value,
 }: {
   /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
   maskValue?: <T>(value: T) => T;
+  /** (#180) A save puts back each mark the tab was shown as the value the file holds there, never the mark over it. */
+  restore?: <T>(incoming: T, original: unknown) => T;
   appDir: string;
   listBots: () => Promise<Bot[]>;
   getBot: (slug: string) => Promise<Bot | null>;
@@ -226,11 +229,23 @@ export function createBotRoutes({
     const body = await readBody(req);
     const bot = await getBot(String(body?.slug ?? ""));
     if (!bot) return send(res, 404, { error: "Bot not found" });
+    const scope = body?.scope === "shared" ? "shared" : "bot";
+    const text =
+      typeof body?.text === "string" && body.text.includes("⟦")
+        ? restore(
+            body.text,
+            await readMemoryFiles({
+              botDir: bot.dataDir,
+              sharedFile: path.join(appDir, "shared-memory.md"),
+              botPath: bot.adopted ? ".bot/memory/MEMORY.md" : undefined,
+            }),
+          )
+        : body?.text;
     const result = await saveMemoryFile({
       botDir: bot.dataDir,
       sharedFile: path.join(appDir, "shared-memory.md"),
-      scope: body?.scope === "shared" ? "shared" : "bot",
-      text: body?.text,
+      scope,
+      text,
       expectedRevision: body?.expectedRevision,
       source: "user",
     });

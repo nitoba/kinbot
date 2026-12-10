@@ -28,7 +28,20 @@ import {
 } from "./preview-gate.mts";
 
 /** (#67) What the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
-export type TextMask = { maskBody: (body: Buffer) => Buffer; maskJsonText: (raw: string) => string };
+export type TextMask = {
+  maskBody: (body: Buffer) => Buffer;
+  maskJsonText: (raw: string) => string;
+  mask: (text: string) => string;
+};
+
+/**
+ * (#180) The header the page sends when it fetches a file to show it as text (`WorkspaceResource`): the answer is masked. A download
+ * or an "Open" of the same file doesn't send it and gets the file as it is, so nothing masked is ever saved over the original.
+ */
+export const PREVIEW_HEADER = "x-kinbot-preview";
+/** How much of a file a text preview reads and masks; a larger one is shown up to here. */
+const PREVIEW_MASK_MAX = 4 * 1024 * 1024;
+const PREVIEW_TEXT = /^(?:text\/|application\/(?:json|xml|javascript|x-ndjson|yaml|x-yaml|toml|x-sh)\b)/u;
 
 // ---------- T3 HTTP proxy ----------
 export async function proxyT3(
@@ -47,6 +60,8 @@ export async function proxyT3(
   const abort = new AbortController(); // a page that left stops the read from T3
   res.once("close", () => abort.abort());
   const headers = { ...req.headers };
+  const preview = headers[PREVIEW_HEADER] === "text";
+  delete headers[PREVIEW_HEADER];
   delete headers.host;
   delete headers.cookie;
   delete headers.connection;
@@ -84,6 +99,38 @@ export async function proxyT3(
       ...(encoded ? { "content-encoding": encoding } : {}),
       "content-length": body.length,
     });
+    return res.end(body);
+  }
+  if (
+    mask &&
+    preview &&
+    req.method === "GET" &&
+    upstream.status === 200 &&
+    PREVIEW_TEXT.test(out["content-type"] ?? "")
+  ) {
+    // Read up to the cap. A larger file is shown up to its last whole line before the cap: what was read is masked, the rest
+    // never reaches the page this way (its download is whole).
+    const reader = upstream.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let cut = false;
+    while (reader) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+      if (size > PREVIEW_MASK_MAX) {
+        cut = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+    let received = Buffer.concat(chunks);
+    if (cut) received = received.subarray(0, Math.max(0, received.lastIndexOf(10, PREVIEW_MASK_MAX) + 1));
+    const text = received.toString("utf8");
+    const masked = mask.mask(text);
+    const body = masked === text ? received : Buffer.from(masked, "utf8");
+    res.writeHead(200, { ...out, "cache-control": "no-store", "content-length": body.length });
     return res.end(body);
   }
   res.writeHead(upstream.status, out);

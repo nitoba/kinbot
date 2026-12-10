@@ -214,14 +214,20 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
       }
       // An iframe load event also fires for HTTP error pages; verify documents.
       stage = "fetch";
-      const response = await fetch(url, { signal: controller.signal, redirect: "error" });
+      // (#180) A file shown as text comes back with its secrets masked; its download and "Open" stay whole.
+      const asText = resolvedFileKind === "text" || resolvedFileKind === "html";
+      const response = await fetch(url, {
+        signal: controller.signal,
+        redirect: "error",
+        ...(asText ? { headers: { "x-kinbot-preview": "text" } } : {}),
+      });
       if (!response.ok) throw new Error(`Asset HTTP ${response.status}`);
       if (["pdf", "sheet", "doc"].includes(resolvedFileKind)) {
         const bytes = await response.arrayBuffer();
         if (live) setState({ kind: "ready", url, content: null, bytes });
         return;
       }
-      const content = resolvedFileKind === "text" || resolvedFileKind === "html" ? await response.text() : null;
+      const content = asText ? await response.text() : null;
       if (content === null) await response.body?.cancel();
       if (live) setState({ kind: "ready", url, content });
     })().catch((error: unknown) => {

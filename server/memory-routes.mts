@@ -13,10 +13,13 @@ export function createMemoryRoutes({
   search,
   botExists,
   send,
+  mask = (value) => value,
 }: {
   search: MemorySearch;
   botExists: (slug: string) => Promise<boolean>;
   send: SendFn;
+  /** (#180) What a hit or a page may show: a secret a bot wrote in its memory comes out as a mark. */
+  mask?: <T>(value: T) => T;
 }) {
   const router = createRouter();
   const noStore = { "cache-control": "no-store" };
@@ -33,7 +36,7 @@ export function createMemoryRoutes({
     const scopeParam = url.searchParams.get("scope");
     const scope: "all" | MemoryHitScope = scopeParam === "bot" || scopeParam === "shared" ? scopeParam : "all";
     try {
-      return send(res, 200, await search.search(slug, url.searchParams.get("q") ?? "", { scope }), noStore);
+      return send(res, 200, mask(await search.search(slug, url.searchParams.get("q") ?? "", { scope })), noStore);
     } catch (error) {
       return fail(res, error);
     }
@@ -44,7 +47,9 @@ export function createMemoryRoutes({
     if (!(await botExists(slug))) return send(res, 404, { error: "No such bot." }, noStore);
     try {
       const page = await search.read(slug, url.searchParams.get("scope"), url.searchParams.get("path"));
-      return page ? send(res, 200, page, noStore) : send(res, 404, { error: "That page isn't in memory." }, noStore);
+      return page
+        ? send(res, 200, mask(page), noStore)
+        : send(res, 404, { error: "That page isn't in memory." }, noStore);
     } catch (error) {
       return fail(res, error);
     }

@@ -21,6 +21,7 @@ export function createMemoryWire({
   store: storeOverrides = {},
   sync: syncOptions = {},
   judge = null,
+  mask,
 }: {
   home: string;
   keysDir: string;
@@ -38,6 +39,8 @@ export function createMemoryWire({
   sync?: { recheckMs?: number; now?: () => number };
   /** (#66) What the review ledger judged; the rest of a file stays out of the search copy. */
   judge?: SyncJudge | null;
+  /** (#180) Masks a secret in a search hit or a page on its way to the Memory tab. */
+  mask?: <T>(value: T) => T;
 }) {
   // The sync is made after the store, but the store's `onReady` needs it: one late-bound call.
   let sync: ReturnType<typeof createMemorySync> | null = null;
@@ -76,7 +79,7 @@ export function createMemoryWire({
     /** The bot tools, or null while memory search isn't on this machine (off, or not installed). */
     tools: createMemoryMcpTools({ search, log }),
     enabled: () => store.enabled(),
-    routes: createMemoryRoutes({ search, botExists, send }),
+    routes: createMemoryRoutes({ search, botExists, send, mask }),
     status: () => store.status(),
   };
 }

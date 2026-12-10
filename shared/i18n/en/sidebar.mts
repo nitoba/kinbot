@@ -2,7 +2,6 @@
 export const EN_SIDEBAR = {
   "sidebar.home": "Home",
   "sidebar.chats": "All chats",
-  "sidebar.routines": "Routines",
   "sidebar.work": "Work",
   "sidebar.map": "Bot map",
   "sidebar.navigation": "Navigation",

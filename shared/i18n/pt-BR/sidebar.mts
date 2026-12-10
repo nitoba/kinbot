@@ -4,7 +4,6 @@ import type { EN_SIDEBAR } from "../en/sidebar.mts";
 export const PT_SIDEBAR: Record<keyof typeof EN_SIDEBAR, string> = {
   "sidebar.home": "Início",
   "sidebar.chats": "Conversas",
-  "sidebar.routines": "Rotinas",
   "sidebar.work": "Trabalho",
   "sidebar.map": "Mapa dos bots",
   "sidebar.navigation": "Navegação",

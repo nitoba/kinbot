@@ -1,8 +1,12 @@
-// The Work board's cards and columns ("06 · Work" in docs/design). A card is a link: it opens where the work
-// lives today (its thread in the app, or T3 Code when it only exists on another machine), like Kinbot's own Work list.
+// The Work board's cards and columns ("31 · Work" in docs/design). A card is a link: it opens where the work lives
+// today (its thread in the app, or T3 Code when it only exists on another machine). The three columns carry different
+// weight: what needs you is a short card with its one button, what is working is a large card in the bot's colour with
+// its step and its clock, and what is done is a compact row, the failures first. The cards wear the rich card's tokens
+// (rich.css) and the styles are in routines-work.css.
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRightIcon, HandIcon, TriangleAlertIcon } from "../../icons";
+import { CircleCheckIcon, MonitorIcon, MonitorOffIcon } from "../../icons";
+import { t } from "../../lib/i18n";
 import { botReferenceKey, selectThread, useApp } from "../../store";
 import { workingPhrases } from "../../lib/transcript";
 import {
@@ -19,12 +23,14 @@ import {
   type WorkingCard,
 } from "../../lib/kinbot/workBoard";
 import { botTokens } from "../../lib/kinbot/botTokens";
+import { labels } from "../../lib/kinbot/labels";
 import { threadTarget } from "../../lib/t3";
 import { Avatar } from "../Avatar";
 import { enterOnce } from "../../lib/kinbot/enter";
 import { DismissFailure, RetryRoutine } from "./RetryRoutine";
 import { ShimmerText, Skeleton } from "./Shimmer";
 import { StuckChip } from "./StuckNotice";
+import type { useOrderGuard } from "./useClickGuard";
 
 function href(item: BoardItem, handoff = false) {
   const target = threadTarget(item.id);
@@ -34,6 +40,7 @@ function href(item: BoardItem, handoff = false) {
     return `?${route}`;
   }
   const query = `environmentId=${encodeURIComponent(target.environmentId ?? "")}&threadId=${encodeURIComponent(target.threadId)}`;
+  // i18n-ok: an address, not words
   return `/api/thread-link?${query}${handoff ? "&handoff=t3" : ""}`;
 }
 
@@ -52,109 +59,119 @@ function openProps(item: BoardItem) {
   };
 }
 
-/** The card, as a link. */
-function CardLink({ item, className, children }: { item: BoardItem; className: string; children: ReactNode }) {
+/** The card, as a link, in the rich card's skin. */
+function CardLink({
+  item,
+  tone,
+  className,
+  children,
+}: {
+  item: BoardItem;
+  tone?: "warn" | "danger";
+  className?: string;
+  children: ReactNode;
+}) {
   return (
     <a
       {...openProps(item)}
       ref={enterOnce}
       data-board-card={item.id}
       data-column={item.column}
+      data-tone={tone ?? "bot"}
+      data-waiting={tone === "warn" ? "" : undefined}
       style={botTokens(item.bot.color)}
-      className={clsx(
-        "group block min-w-0 rounded-xl border bg-card p-3 text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus",
-        className,
-      )}
+      className={clsx("rich-card work-card group", className)}
     >
       {children}
     </a>
   );
 }
 
+/** The face, the name and the line under it: the bot (in its colour), then what it is and where it runs. */
 function Top({
   item,
   state,
+  size = 40,
+  aside,
   metaClass,
+  badge = true,
 }: {
   item: BoardItem;
-  state: "waiting" | "working" | "happy" | "failed";
+  state: "waiting" | "working" | "sleeping" | "failed";
+  badge?: boolean | "offline";
+  size?: number;
+  aside?: ReactNode;
   metaClass?: string;
 }) {
   const { bot } = item;
   return (
-    <span className="flex min-w-0 items-start gap-2.5">
+    <span className="rich-head work-head">
       <Avatar
         shape={bot.shape}
         color={bot.color}
         material={bot.material}
         picture={bot.avatarImage}
-        size={28}
+        size={size}
         state={state}
-        badge
+        badge={badge}
       />
-      <span className="min-w-0 flex-1">
-        <span className="font-display block break-words text-[13.5px] leading-[18px] font-semibold">{item.title}</span>
-        <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4">
+      <span className="rich-head-text">
+        <span className="rich-title block" title={item.title}>
+          {item.title}
+        </span>
+        <span className="rich-sub flex min-w-0 items-baseline gap-1.5">
           <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
-          <span className={clsx("min-w-0 truncate", metaClass ?? "text-muted")}>· {item.meta}</span>
+          <span className={clsx("min-w-0 truncate", metaClass)}>· {item.meta}</span>
         </span>
       </span>
+      {aside}
     </span>
   );
 }
 
-/** Every card ends in the same mark: it opens where the work lives (it nudges up and right under the pointer). */
-function OpenMark() {
-  return (
-    <ArrowUpRightIcon
-      size={14}
-      aria-hidden="true"
-      className="kin-open-mark shrink-0 text-muted group-hover:text-fg group-focus-visible:text-fg"
-    />
-  );
-}
-
-const chip = "tabular inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium";
+const ACTION = { approval: "work.action.viewRequest", question: "work.action.answer" } as const;
 
 /**
- * A failed run: its own red state, apart from the amber of approvals and questions (DESIGN 2026-12-07). The card's
- * face is a link; "Try again" runs the routine that opened it again, and "Open" goes to the thread.
+ * A failed run: its own red state, apart from the amber of approvals and questions (DESIGN 2026-12-07). The card's face is
+ * the link to its thread; under it, "Dismiss" and "Try again" (for one a routine opened) on one line. It stays on top of
+ * the column until it is seen or dismissed.
  */
 function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
-  const button =
-    "kin-state-btn inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] font-medium focus-visible:outline-2 focus-visible:outline-focus";
   return (
     <div
       ref={enterOnce}
       data-board-card={item.id}
       data-column="needs"
       data-ask="failed"
+      data-tone="danger"
       style={botTokens(item.bot.color)}
-      className="min-w-0 rounded-xl border border-danger bg-card p-3 text-left"
+      className="rich-card work-card"
     >
-      <a {...openProps(item)} className="group block rounded-md focus-visible:outline-2 focus-visible:outline-focus">
-        <Top item={item} state="failed" metaClass="text-danger-text" />
-      </a>
-      <span className="mt-2.5 flex flex-wrap items-center gap-1.5">
-        <span key="failed" data-ask="failed" className={clsx(chip, "kin-tag bg-danger-bg text-danger-text")}>
-          <TriangleAlertIcon size={12} aria-hidden="true" />
-          {ASK_LABEL.failed}
+      <a {...openProps(item)} className="work-card-face group focus-visible:outline-2 focus-visible:outline-focus">
+        <span data-ask="failed" className="sr-only">
+          {ASK_LABEL.failed}.{" "}
         </span>
-        <span className="flex-1" />
-        <time dateTime={item.at} className="tabular text-[11.5px] text-muted">
-          {ageText(item.at, now)}
-        </time>
-      </span>
-      <span className="mt-2.5 flex items-center gap-1.5">
-        {item.taskId && (
-          <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="h-7 px-2.5 text-[12px]" />
-        )}
-        <a {...openProps(item)} className={clsx(button, "border-line-strong bg-fill-1 text-fg hover:bg-hover")}>
-          Open
-          <ArrowUpRightIcon size={12} aria-hidden="true" />
-        </a>
+        <Top
+          item={item}
+          state="failed"
+          metaClass="text-danger-text"
+          aside={
+            <time dateTime={item.at} className="work-when tabular">
+              {ageText(item.at, now)}
+            </time>
+          }
+        />
+      </a>
+      <span className="work-foot work-foot-actions">
         {/* Dismissed, the run leaves Needs you and shows in Done with its red badge. */}
-        <DismissFailure id={item.id} at={item.at} className="h-7 px-2 text-[12px]" />
+        <DismissFailure id={item.id} at={item.at} className="work-btn work-btn-quiet" />
+        {item.taskId ? (
+          <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="work-btn" />
+        ) : (
+          <a {...openProps(item)} className="work-btn">
+            {t("work.action.open")}
+          </a>
+        )}
       </span>
     </div>
   );
@@ -162,35 +179,41 @@ function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
 
 export function NeedsCardView({ item, now }: { item: NeedsCard; now: number }) {
   if (item.ask === "failed") return <FailedCardView item={item} now={now} />;
+  const action = t(item.ask === "approval" || item.ask === "question" ? ACTION[item.ask] : "work.action.open");
   return (
-    <CardLink item={item} className="border-warn">
+    <CardLink item={item} tone="warn">
       <Top item={item} state="waiting" />
-      <span className="mt-2.5 flex items-center gap-1.5">
-        <span key={item.ask} data-ask={item.ask} className={clsx(chip, "kin-tag bg-warn-bg text-warn-text")}>
-          <HandIcon size={12} aria-hidden="true" />
-          {ASK_LABEL[item.ask]}
+      <span className="work-foot">
+        <span key={item.ask} data-ask={item.ask} className="sr-only">
+          {ASK_LABEL[item.ask]}.{" "}
         </span>
-        <span className="flex-1" />
-        <time dateTime={item.at} className="tabular text-[11.5px] text-muted">
+        <time dateTime={item.at} className="tabular text-[12px] text-muted">
           {ageText(item.at, now)}
         </time>
-        <OpenMark />
+        <span className="flex-1" />
+        <span className="work-btn rich-primary">{action}</span>
       </span>
     </CardLink>
   );
 }
 
-/** The running clock. It ticks each second, and stops where it was when the machine went away. */
+/** The running clock: seconds for the first minute, then minutes. It stops where it was when the machine went away. */
 function Elapsed({ since, until, frozen = false }: { since: string | null; until?: number; frozen?: boolean }) {
   const [now, setNow] = useState(Date.now);
+  const start = since ? Date.parse(since) : NaN;
+  const young = now - start < 60_000;
   useEffect(() => {
     if (frozen) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), young ? 1000 : 10_000);
     return () => window.clearInterval(timer);
-  }, [frozen]);
-  const start = since ? Date.parse(since) : NaN;
+  }, [frozen, young]);
   if (!Number.isFinite(start)) return null;
-  return <span className="font-mono text-[11.5px] tabular-nums text-muted">{elapsedText((until ?? now) - start)}</span>;
+  return (
+    <span className="work-elapsed">
+      <span className="tabular">{elapsedText((until ?? now) - start)}</span>
+      <span className="work-elapsed-label">{frozen ? t("work.stopped") : t("work.working")}</span>
+    </span>
+  );
 }
 
 /** What a working item with no progress of its own says it is doing: the same phrases its chat shows. */
@@ -201,32 +224,44 @@ function useLiveLine(id: string) {
     const active = runs
       .filter((run) => ["preparing", "starting", "running"].includes(run.status))
       .toSorted((a, b) => b.ordinal - a.ordinal)[0];
-    if (!active) return "Working…";
-    return `${workingPhrases(Object.values(data?.items ?? {}), active.id)[0] ?? "Working"}…`;
+    if (!active) return t("work.live.working");
+    return t("work.live.phrase", {
+      phrase: workingPhrases(Object.values(data?.items ?? {}), active.id)[0] ?? t("work.live.working"),
+    });
   }, [data]);
 }
 
-function Bar({ fraction, label }: { fraction: number; label: string }) {
-  const percent = Math.round(fraction * 100);
+/**
+ * The bar under a working card. With a count in the item's own words ("6 of ~10") it fills to that fraction; with none it
+ * is a band that goes back and forth: never a percentage nobody said. A machine that went away freezes it where it was,
+ * and where nobody said how far that was, its track is empty.
+ */
+function Bar({ fraction, text, frozen }: { fraction: number | null; text: string; frozen: boolean }) {
+  if (fraction === null && frozen) return <span data-frozen="" aria-hidden="true" className="work-bar" />;
+  const percent = fraction === null ? null : Math.round(fraction * 100);
   return (
     <span
       role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent}
-      className="block h-1 overflow-hidden rounded-sm bg-fill-2"
+      aria-label={t("work.progress")}
+      aria-valuemin={percent === null ? undefined : 0}
+      aria-valuemax={percent === null ? undefined : 100}
+      aria-valuenow={percent ?? undefined}
+      aria-valuetext={percent === null ? text : undefined}
+      data-indeterminate={percent === null ? "" : undefined}
+      data-frozen={frozen ? "" : undefined}
+      className="work-bar"
     >
-      <span className="block h-full rounded-sm bg-bot" style={{ width: `${percent}%` }} />
+      <span className="work-bar-fill" style={percent === null ? undefined : { width: `${percent}%` }} />
     </span>
   );
 }
 
 function MachineChip({ machine }: { machine: BoardMachine }) {
+  const Icon = machine.offline ? MonitorOffIcon : MonitorIcon;
   return (
-    <span className={clsx(chip, machine.offline ? "bg-warn-bg text-warn-text" : "bg-fill-1 text-muted")}>
-      {machine.label}
-      {machine.offline && " offline"}
+    <span className="rich-chip work-machine" data-tone={machine.offline ? "warn" : undefined}>
+      <Icon size={12} aria-hidden="true" />
+      {machine.offline ? t("work.machineOffline", { label: machine.label }) : machine.label}
     </span>
   );
 }
@@ -238,111 +273,139 @@ export function WorkingCardView({ item, now }: { item: WorkingCard; now: number 
   const lastSeen = machine?.lastSeenAt ? Date.parse(machine.lastSeenAt) : undefined;
   const away =
     machine &&
-    (machine.lastSeenAt ? lastSeenText(machine.lastSeenAt, machine.label, now) : `${machine.label} is offline`);
+    (machine.lastSeenAt ? lastSeenText(machine.lastSeenAt, now) : t("work.machineAway", { label: machine.label }));
+  const line = offline ? away : (progress?.text ?? live);
   return (
-    <CardLink item={item} className={offline ? "border-warn/60" : "border-line"}>
-      <Top item={item} state="working" metaClass={offline ? "text-warn-text" : undefined} />
-      <span className="mt-2.5 flex flex-col gap-1.5">
-        <span className="flex items-baseline gap-2">
+    <CardLink item={item} className="work-card-working">
+      <Top
+        item={item}
+        state={offline ? "sleeping" : "working"}
+        badge={offline ? "offline" : true}
+        size={46}
+        aside={<Elapsed since={item.at} frozen={offline} until={offline ? lastSeen : undefined} />}
+      />
+      <span className="work-body">
+        <span className="work-line" data-away={offline ? "" : undefined}>
           {offline ? (
-            <span className="min-w-0 flex-1 truncate text-[12px] text-muted">{away}</span>
+            <span className="text-[13px] text-muted">{line}</span>
           ) : (
-            <ShimmerText className="block min-w-0 flex-1 truncate text-[12px]">{progress?.text ?? live}</ShimmerText>
+            <ShimmerText className="block min-w-0 flex-1 truncate text-[13px] text-muted">{line}</ShimmerText>
           )}
-          <Elapsed since={item.at} frozen={offline} until={offline ? lastSeen : undefined} />
-          {!machine && <OpenMark />}
+          {machine && <MachineChip machine={machine} />}
         </span>
-        {progress?.fraction != null && <Bar fraction={progress.fraction} label={progress.text} />}
-      </span>
-      <span className="empty:hidden mt-2.5 flex">
-        <StuckChip threadId={item.id} />
-      </span>
-      {machine && (
-        <span className="mt-2.5 flex items-center gap-1.5">
-          <MachineChip machine={machine} />
-          <span className="flex-1" />
-          <OpenMark />
+        <Bar fraction={progress?.fraction ?? null} text={progress?.text ?? live} frozen={offline} />
+        <span className="empty:hidden flex">
+          <StuckChip threadId={item.id} />
         </span>
-      )}
+      </span>
     </CardLink>
   );
 }
 
-export function DoneCardView({ item, now }: { item: DoneCard; now: number }) {
+/** A finished run: one compact row. A failure is tinted and says how it ended; the others say where and for how long. */
+export function DoneCardView({ item }: { item: DoneCard }) {
   const failed = item.outcome === "failed";
+  const { bot } = item;
   return (
-    <CardLink item={item} className={failed ? "border-danger" : "border-line"}>
-      <Top item={item} state={failed ? "failed" : "happy"} metaClass={failed ? "text-danger-text" : undefined} />
-      <span className="mt-2.5 flex items-center gap-1.5">
-        {failed && (
-          <span className={clsx(chip, "bg-danger-bg text-danger-text")}>
-            <TriangleAlertIcon size={12} aria-hidden="true" />
-            Open to see why
-          </span>
-        )}
-        <span className="flex-1" />
-        <time dateTime={item.at} className="tabular text-[11.5px] text-muted">
-          {finishedText(item.at, now)}
-        </time>
-        <OpenMark />
+    <a
+      {...openProps(item)}
+      ref={enterOnce}
+      data-board-card={item.id}
+      data-column="done"
+      data-outcome={item.outcome}
+      style={botTokens(bot.color)}
+      className="work-done-row group"
+    >
+      <Avatar
+        shape={bot.shape}
+        color={bot.color}
+        material={bot.material}
+        picture={bot.avatarImage}
+        size={34}
+        state={failed ? "failed" : "happy"}
+        badge={failed ? true : undefined}
+      />
+      <span className="min-w-0 flex-1">
+        <span className="font-display block truncate text-[13.5px] leading-[18px] font-semibold">{item.title}</span>
+        <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4">
+          <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+          <span className={clsx("min-w-0 truncate", failed ? "text-danger-text" : "text-muted")}>· {item.meta}</span>
+        </span>
       </span>
-    </CardLink>
+      <time dateTime={item.at} className="tabular shrink-0 text-[12px] text-muted">
+        {finishedText(item.at)}
+      </time>
+    </a>
   );
 }
 
-export const COLUMN_LABEL: Record<BoardColumn, string> = { needs: "Needs you", working: "Working", done: "Done" };
+export const COLUMN_LABEL = labels(["needs", "working", "done"] as const, (column) => `work.column.${column}`);
+/** The phone's tabs are shorter: "Espera", "Prontos". */
+export const TAB_LABEL = labels(["needs", "working", "done"] as const, (column) => `work.tab.${column}`);
 
-/** A column: a coloured dot, its name and count, then its cards. */
+/** A column: a coloured dot, its name and count, then its cards. An empty one is a single short line. */
 export function Column({
   column,
   count,
   children,
   empty,
+  guard,
 }: {
   column: BoardColumn;
   count: number;
   children: ReactNode;
+  /** Drops a click that lands on a card that has just moved (`useOrderGuard`). */
+  guard: ReturnType<typeof useOrderGuard>;
   empty: ReactNode;
 }) {
   return (
-    <section
-      aria-labelledby={`work-${column}`}
-      className="flex min-h-0 min-w-0 flex-col gap-2 rounded-xl border border-line bg-sidebar p-2.5"
-    >
-      <h2 className="flex shrink-0 items-center gap-2 px-1 pt-0.5 pb-1.5">
+    <section aria-labelledby={`work-${column}`} data-column-section={column} className="work-column">
+      <h2 className="work-column-head">
         <span
           aria-hidden="true"
-          className={clsx("size-2 rounded-full", column === "needs" ? "bg-warn" : "bg-success")}
+          className={clsx(
+            "size-2 rounded-full",
+            column === "needs" ? "bg-warn" : column === "working" ? "bg-success" : "bg-text-subtle",
+          )}
         />
-        <span
-          id={`work-${column}`}
-          className={clsx("text-[13px] font-semibold", column === "needs" && "text-warn-text")}
-        >
-          {COLUMN_LABEL[column]}
-        </span>
-        <span className="tabular text-[12px] font-normal text-muted">{count}</span>
+        <span id={`work-${column}`}>{COLUMN_LABEL[column]}</span>
+        <span className="tabular text-[13px] font-normal text-muted">{count}</span>
       </h2>
-      <div className="scroll-thin flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
-        {count === 0 ? <p className="px-1 py-2 text-[12.5px] text-muted">{empty}</p> : children}
-      </div>
+      {count === 0 ? (
+        <EmptyLine>{empty}</EmptyLine>
+      ) : (
+        <div className="work-column-body" {...guard}>
+          {children}
+        </div>
+      )}
     </section>
+  );
+}
+
+/** What stands where a column has nothing: a quiet line with a check, not a blank. */
+export function EmptyLine({ children }: { children: ReactNode }) {
+  return (
+    <p className="work-empty">
+      <CircleCheckIcon size={15} aria-hidden="true" />
+      <span>{children}</span>
+    </p>
   );
 }
 
 /** Placeholders in the cards' final layout, sharing one sweep. */
 export function BoardSkeleton() {
   return (
-    <div role="status" aria-label="Loading work" className="shimmer-container flex flex-col gap-2">
+    <div role="status" aria-label={t("work.loading")} className="shimmer-container flex flex-col gap-3">
       {[0, 1].map((index) => (
-        <div key={index} className="flex flex-col gap-2 rounded-xl bg-card p-3">
-          <div className="flex items-center gap-2.5">
-            <Skeleton width={28} height={28} radius={14} />
+        <div key={index} className="flex flex-col gap-3 rounded-[20px] bg-card p-4">
+          <div className="flex items-center gap-3">
+            <Skeleton width={40} height={40} radius={20} />
             <div className="flex flex-col gap-1.5">
               <Skeleton width={180} height={10} radius={5} />
               <Skeleton width={120} height={8} radius={4} />
             </div>
           </div>
-          <Skeleton width="100%" height={4} radius={2} />
+          <Skeleton width="100%" height={5} radius={3} />
         </div>
       ))}
     </div>

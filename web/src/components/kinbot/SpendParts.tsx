@@ -3,37 +3,35 @@
 // `useSpend()` alone; the gateway keeps the caps and does the pausing.
 import { clsx } from "clsx";
 import { useId, useState } from "react";
+import { t } from "../../lib/i18n";
 import {
   type CapView,
   botCapKey,
   capNotCounting,
   capStanding,
+  costUnknown,
+  isCapPaused,
   parseLimit,
   routineCapKey,
   spendLine,
   spendText,
   type Spend,
 } from "../../lib/kinbot/spend";
-import { CLAUDE_VIA_T3_NOTE } from "../../lib/kinbot/quota";
 import { continueAnyway, setCapLimit, useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
 import { Pill } from "../ui";
 import { useBudgetAction } from "./useBudgetAction";
 
-const WINDOWS = [
-  ["today", "Today"],
-  ["week", "7 days"],
-  ["month", "This month"],
-] as const;
+const WINDOWS = ["today", "week", "month"] as const;
 
 /** One spend as money over tokens. When no price is known the tokens lead and it says so. */
 export function SpendFigure({ spend, label }: { spend: Spend; label: string }) {
   const text = spendText(spend);
-  const unknown = text.money === "Cost unknown";
+  const unknown = costUnknown(spend);
   return (
     <div className="kin-spend-figure" data-unknown={unknown || undefined}>
       <span className="text-[11.5px] text-muted">{label}</span>
       <span className="tabular kin-spend-money text-[17px] font-medium">{unknown ? text.tokens : text.money}</span>
-      <span className="tabular text-[11.5px] text-muted">{unknown ? "cost unknown" : text.tokens}</span>
+      <span className="tabular text-[11.5px] text-muted">{unknown ? t("spend.costUnknownLower") : text.tokens}</span>
       {text.detail && <span className="text-[11.5px] text-muted">{text.detail}</span>}
     </div>
   );
@@ -46,9 +44,9 @@ export function SpendWindows({ slug }: { slug: string }) {
   const empty: Spend = { tokens: 0, usd: 0, pricedTokens: 0, unpricedTokens: 0, turns: 0 };
   if (!loaded) return null;
   return (
-    <div className="kin-spend-windows" role="group" aria-label="Spending">
-      {WINDOWS.map(([id, label]) => (
-        <SpendFigure key={id} label={label} spend={windows?.[id] ?? empty} />
+    <div className="kin-spend-windows" role="group" aria-label={t("spend.title")}>
+      {WINDOWS.map((id) => (
+        <SpendFigure key={id} label={t(`spend.${id}`)} spend={windows?.[id] ?? empty} />
       ))}
     </div>
   );
@@ -62,7 +60,7 @@ export function CapMeter({ cap, name }: { cap: CapView; name: string }) {
       <div
         className="kin-cap-bar"
         role="meter"
-        aria-label={`${name} spending against its limit`}
+        aria-label={t("spend.meter", { name })}
         aria-valuenow={Math.min(100, standing.percent)}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -75,38 +73,60 @@ export function CapMeter({ cap, name }: { cap: CapView; name: string }) {
   );
 }
 
+/** A routine's limit as typed and not saved yet: what it would become, and whether the form has it to save. */
+export function capDraft(text: string | null, cap: Pick<CapView, "limitUsd"> | undefined) {
+  const parsed = parseLimit(text ?? (cap ? String(cap.limitUsd) : ""));
+  return {
+    parsed,
+    invalid: parsed === undefined,
+    dirty: text !== null && (parsed === undefined || parsed !== (cap?.limitUsd ?? null)),
+  };
+}
+
+/** What about a routine's spending needs the person's eye, in a word or two, where the form keeps it out of sight. */
+export function spendProblem(cap: CapView | undefined, draft: ReturnType<typeof capDraft>): string | null {
+  if (draft.invalid) return t("spend.problem.invalid");
+  if (isCapPaused(cap)) return t(cap.state.cause.kind === "budget" ? "spend.problem.paused" : "spend.problem.stuck");
+  if (draft.dirty) return t("spend.problem.unsaved");
+  return cap && capNotCounting(cap) ? t("spend.problem.notCounting") : null;
+}
+
 /** A cap as the person edits it. `unit` is what the limit counts: "a month" for a bot, "a run" for a routine. */
 export function CapEditor({
   capKey,
   name,
   unit,
   autoFocus,
+  typed,
 }: {
   capKey: string;
   name: string;
   unit: "a month" | "a run";
   autoFocus?: boolean;
+  /** The text being typed, held by the form around it (a routine's Save saves it too); left out, the field holds its own. */
+  typed?: { text: string | null; set: (text: string | null) => void };
 }) {
   useWatchSpend();
   const cap = useSpend((s) => s.view?.caps[capKey]);
   const priced = useSpend((s) => s.view?.pricedModels);
   const id = useId();
-  const [draft, setDraft] = useState<string | null>(null);
+  const [own, setOwn] = useState<string | null>(null);
+  const draft = typed ? typed.text : own;
+  const setDraft = typed ? typed.set : setOwn;
   const [error, setError] = useState("");
   const resume = useBudgetAction();
-  const saved = cap ? String(cap.limitUsd) : "";
-  const text = draft ?? saved;
-  const parsed = parseLimit(text);
-  const dirty = parsed !== undefined && parsed !== (cap?.limitUsd ?? null);
+  const text = draft ?? (cap ? String(cap.limitUsd) : "");
+  const { parsed, dirty: changed, invalid } = capDraft(draft, cap);
+  const dirty = changed && !invalid;
 
   const save = async () => {
-    if (parsed === undefined) return setError("Type a limit in dollars, like 20 or 12.50.");
+    if (parsed === undefined) return setError(t("spend.invalid"));
     setError("");
     try {
       await setCapLimit(capKey, parsed);
       setDraft(null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't save the limit.");
+      setError(cause instanceof Error ? cause.message : t("spend.saveFailed"));
     }
   };
 
@@ -114,7 +134,7 @@ export function CapEditor({
     <div className="kin-cap-editor flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <label htmlFor={id} className="text-[13px]">
-          Limit
+          {t("spend.limit")}
         </label>
         <span className="kin-cap-input">
           <span aria-hidden="true">$</span>
@@ -123,9 +143,9 @@ export function CapEditor({
             inputMode="decimal"
             autoComplete="off"
             autoFocus={autoFocus}
-            placeholder="No limit"
+            placeholder={t("spend.noLimit")}
             value={text}
-            aria-label={`${name} limit, in dollars per ${unit.replace("a ", "")}`}
+            aria-label={t(unit === "a month" ? "spend.limitLabel.month" : "spend.limitLabel.run", { name })}
             aria-invalid={parsed === undefined || undefined}
             onChange={(event) => {
               setDraft(event.target.value);
@@ -136,30 +156,32 @@ export function CapEditor({
             }}
           />
         </span>
-        <span className="text-[12.5px] text-muted">{unit === "a month" ? "per month" : "per run"}</span>
+        <span className="text-[12.5px] text-muted">{t(unit === "a month" ? "spend.perMonth" : "spend.perRun")}</span>
         {dirty && (
           <Pill variant="soft" onClick={save} className="kin-cap-save">
-            {parsed === null ? "Remove limit" : "Save limit"}
+            {t(parsed === null ? "spend.remove" : "spend.save")}
           </Pill>
         )}
       </div>
       {(error || parsed === undefined) && (
         <p role="alert" className="text-[12.5px] text-danger-text">
-          {error || "Type a limit in dollars, like 20 or 12.50."}
+          {error || t("spend.invalid")}
         </p>
       )}
       {cap && <CapMeter cap={cap} name={name} />}
       {cap?.state.phase === "paused" && (
         <div className="flex flex-wrap items-center gap-2">
           <Pill loading={resume.pending} onClick={() => resume.run(() => continueAnyway(capKey))}>
-            {resume.pending ? "Continuing…" : "Continue anyway"}
+            {t(resume.pending ? "spend.continuing.busy" : "spend.continue")}
           </Pill>
           <span className="text-[12.5px] text-muted">
-            {cap.state.cause.kind === "budget"
-              ? "Works again until the period ends. A stuck run is still stopped."
-              : cap.state.pastBudgetAt
-                ? "Works again, and the budget stays quiet until the period ends. A stuck run is still stopped."
-                : "Works again. The limit still stops it when it is reached."}
+            {t(
+              cap.state.cause.kind === "budget"
+                ? "spend.after.budget"
+                : cap.state.pastBudgetAt
+                  ? "spend.after.quiet"
+                  : "spend.after.stuck",
+            )}
           </span>
           {resume.error && (
             <p role="alert" className="basis-full text-[12.5px] text-danger-text">
@@ -174,30 +196,24 @@ export function CapEditor({
           data-warning="not-counting"
           className="kin-cap-warning rounded-xl px-3 py-2 text-[12.5px] leading-5"
         >
-          This limit isn't counting anything yet. T3 has no price for the model this has been using, so $0.00 here means
-          unpriced, not free. Set its price in T3 Code under Settings › Usage and the limit starts to count.
+          {t("spend.warn.notCounting")}
         </p>
       )}
       {cap && cap.unpricedTokens > 0 && !capNotCounting(cap) && (
-        <p className="text-[12.5px] text-muted">
-          Some use has no price from T3 (cost unknown), so the limit can't count it.
-        </p>
+        <p className="text-[12.5px] text-muted">{t("spend.warn.partial")}</p>
       )}
       {cap && unit === "a run" && (
         <p data-note="cap-timing" className="text-[12.5px] text-muted">
-          {cap.live === "reported"
-            ? "While a run goes its usage is checked about every 15 seconds, and the limit stops the run that passes it."
-            : cap.live === "none"
-              ? "This provider doesn't report usage while a run goes, so the limit applies from the next run."
-              : "Checked while a run goes when the provider reports usage; otherwise the limit applies from the next run."}
+          {t(
+            cap.live === "reported"
+              ? "spend.timing.reported"
+              : cap.live === "none"
+                ? "spend.timing.none"
+                : "spend.timing.unknown",
+          )}
         </p>
       )}
-      {!cap && priced === 0 && (
-        <p className="text-[12.5px] text-muted">
-          T3 hasn't priced any model yet, so a limit in dollars has nothing to count. Set prices in T3 Code under
-          Settings › Usage.
-        </p>
-      )}
+      {!cap && priced === 0 && <p className="text-[12.5px] text-muted">{t("spend.noPrices")}</p>}
     </div>
   );
 }
@@ -220,22 +236,24 @@ export function RoutineSpend({
   taskId,
   title,
   provider,
+  typed,
 }: {
   taskId: string | null;
   title: string;
   provider: string | null | undefined;
+  typed?: Parameters<typeof CapEditor>[0]["typed"];
 }) {
   return (
-    <section aria-label="Spending" className="kin-spend-card flex flex-col gap-2 rounded-2xl bg-card p-3.5">
-      <h3 className="text-[13px] font-medium">Spending</h3>
+    <section aria-label={t("spend.title")} className="kin-spend-card flex flex-col gap-2">
+      <h3 className="text-[13px] font-medium">{t("spend.title")}</h3>
       {taskId ? (
-        <CapEditor capKey={routineCapKey(taskId)} name={title} unit="a run" />
+        <CapEditor capKey={routineCapKey(taskId)} name={title} unit="a run" typed={typed} />
       ) : (
-        <p className="text-[12.5px] text-muted">Save the routine first, then you can set a limit per run.</p>
+        <p className="text-[12.5px] text-muted">{t("spend.saveFirst")}</p>
       )}
       {provider === "claudeAgent" && (
         <p className="text-[12.5px] text-muted" data-note="claude-weight">
-          {CLAUDE_VIA_T3_NOTE}
+          {t("spend.claudeNote")}
         </p>
       )}
     </section>

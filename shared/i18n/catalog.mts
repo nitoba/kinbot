@@ -14,6 +14,12 @@ import { EN_ONBOARDING } from "./en/onboarding.mts";
 import { PT_ONBOARDING } from "./pt-BR/onboarding.mts";
 import { EN_REQUESTS } from "./en/requests.mts";
 import { PT_REQUESTS } from "./pt-BR/requests.mts";
+import { EN_SPEND } from "./en/spend.mts";
+import { PT_SPEND } from "./pt-BR/spend.mts";
+import { EN_WORK } from "./en/work.mts";
+import { PT_WORK } from "./pt-BR/work.mts";
+import { EN_ROUTINES } from "./en/routines.mts";
+import { PT_ROUTINES } from "./pt-BR/routines.mts";
 import { EN_SETTINGS } from "./en/settings.mts";
 import { PT_SETTINGS } from "./pt-BR/settings.mts";
 import { EN_SETTINGS_ROWS } from "./en/settings-rows.mts";
@@ -49,6 +55,9 @@ export const EN = {
   ...EN_ONBOARDING,
   ...EN_PUSH,
   ...EN_REQUESTS,
+  ...EN_ROUTINES,
+  ...EN_SPEND,
+  ...EN_WORK,
   ...EN_SKILLS,
   ...EN_APPS,
   ...EN_SIGNIN,
@@ -72,6 +81,9 @@ const PT: Record<MessageKey, string> = {
   ...PT_ONBOARDING,
   ...PT_PUSH,
   ...PT_REQUESTS,
+  ...PT_ROUTINES,
+  ...PT_SPEND,
+  ...PT_WORK,
   ...PT_SKILLS,
   ...PT_APPS,
   ...PT_SIGNIN,

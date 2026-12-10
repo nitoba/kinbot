@@ -262,7 +262,8 @@ function AccessRow({ bot }: { bot: Bot }) {
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={accessLabel(level)}
+              // The segment shows a short word; its name is the level's, and says when it is only the default.
+              aria-label={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
               disabled={access.busy}
               onClick={() => access.choose(level)}
               title={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}

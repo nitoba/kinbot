@@ -23,7 +23,9 @@
 
 /* A face's halo is for the one that leads the crew. In a row or a card it would spill over the text and be cut by the edge. */
 .home-page .kin-face[data-lit]::before,
-.needs-page .kin-face[data-lit]::before {
+.needs-page .kin-face[data-lit]::before,
+.work-page .kin-face[data-lit]::before,
+.routines-page .kin-face[data-lit]::before {
   content: none;
 }
 .home-crew > [data-lead] .kin-face[data-lit]::before {
@@ -32,7 +34,9 @@
 }
 /* A bot's name on a light page: its colour, dark enough to read. */
 :root:not(.dark) .home-page [style*="--bot-fill"],
-:root:not(.dark) .needs-page [style*="--bot-fill"] {
+:root:not(.dark) .needs-page [style*="--bot-fill"],
+:root:not(.dark) .work-page [style*="--bot-fill"],
+:root:not(.dark) .routines-page [style*="--bot-fill"] {
   --bot-text: color-mix(in srgb, var(--bot-ink) 56%, black);
 }
 

@@ -54,7 +54,8 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { ChatComposer as Composer } from ${JSON.stringify(chatPath)};
-      export { forgetAsides } from ${JSON.stringify(`${src}lib/kinbot/questionDock.ts`)};
+      export { forgetRecords } from ${JSON.stringify(`${src}lib/kinbot/composerField.ts`)};
+      export { deleteChat } from ${JSON.stringify(`${src}lib/kinbot/chatActions.ts`)};
       export { chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};
       export { QuestionCard } from ${JSON.stringify(`${src}components/Cards.tsx`)};
       export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};
@@ -74,7 +75,8 @@ const {
   act,
   buildEntries,
   chatDraft,
-  forgetAsides,
+  forgetRecords,
+  deleteChat,
   Composer,
   createElement: h,
   createRoot,
@@ -130,7 +132,7 @@ function ask(name: string, questions: Question[], when = at, capability = "live"
 beforeEach(() => {
   sent.length = 0;
   localStorage.clear();
-  forgetAsides();
+  forgetRecords();
   offlineNow = false;
   const leftover = chatDraft(bot, bot.mainThreadId); // a draft outlives a test, as it outlives a screen
   leftover
@@ -140,7 +142,7 @@ beforeEach(() => {
   host = document.createElement("main");
   document.body.append(host);
   root = createRoot(host);
-  useApp.setState({ bots: { [bot.slug]: bot }, threads: {}, threadData: {}, offline: false });
+  useApp.setState({ bots: { [bot.slug]: bot }, threads: {}, archivedThreads: {}, threadData: {}, offline: false });
   useApp.setState((state: { runtimeFeatures: object }) => ({
     runtimeFeatures: { ...state.runtimeFeatures, questionAttachments: false },
   }));
@@ -213,7 +215,8 @@ test("a waiting question rises from the composer, and the transcript does not dr
   assert.equal(host.querySelectorAll('[data-question-status="pending"]').length, 0);
   assert.match(card()?.textContent ?? "", /Which example\?/);
   assert.equal(field().placeholder, "Or write another answer…");
-  assert.equal(host.querySelector("[data-kin-trusted]"), null, "a bot's question is bot text: no Kinbot seal");
+  assert.ok(card()?.querySelector(".kin-qd-card")?.hasAttribute("data-kin-trusted"), "a theme's CSS never reaches it");
+  assert.ok(!card()?.querySelector(".rich-seal"), "a bot's question is bot text: no Kinbot seal");
 });
 
 test("a question drawn where nothing docks it (Needs you, Home) is still a card of its own", async () => {
@@ -263,7 +266,7 @@ test("what is written in the composer is the answer, sent with Enter", async () 
   const resolved = { ...pending.request, status: "resolved" as const, answers: { [question.id]: answer } };
   await render({ item: { ...pending.item, status: "completed" }, request: resolved });
   await leave();
-  assert.equal(card(), null, "the card goes back behind the composer");
+  assert.ok(!card(), "the card goes back behind the composer");
   assert.match(host.querySelector('[aria-label="Answered question"]')?.textContent ?? "", /A different example/);
   assert.equal(field().value, "");
 });
@@ -310,6 +313,7 @@ test("a digit pressed in another field, or in the first half second, answers not
   assert.equal(sent.length, 0);
   const second = ask("second", [{ ...question, id: "later" }], "2026-11-23T00:00:05Z");
   await render(second);
+  await leave();
   await press("1", document.body);
   assert.equal(sent.length, 0, "the question that just came is deaf for half a second");
   passTime(600);
@@ -336,6 +340,7 @@ test("opening the offered question sets the draft aside and gives it back after 
   await write("my message");
   await render(pending);
   await act(async () => void host.querySelector<HTMLButtonElement>(".kin-qd-see")?.click());
+  await leave();
   assert.equal(field().value, "");
   assert.match(host.querySelector(".kin-qd-notes")?.textContent ?? "", /my message/);
   assert.match(localStorage.getItem("bot.question.aside.example:main") ?? "", /my message/);
@@ -355,6 +360,7 @@ test("a question answered somewhere else gives the draft back too, with an unsen
   await write("my message");
   await render(pending);
   await act(async () => void host.querySelector<HTMLButtonElement>(".kin-qd-see")?.click());
+  await leave();
   await write("half an answer");
   const resolved = { ...pending.request, status: "resolved" as const, answers: { [question.id]: "second" } };
   await render({ item: { ...pending.item, status: "completed" }, request: resolved });
@@ -365,7 +371,15 @@ test("the draft set aside survives a reload while the question is open", async (
   const pending = ask("pending", [question]);
   localStorage.setItem(
     "bot.question.aside.example:main",
-    JSON.stringify({ requestId: pending.request.id, text: "kept" }),
+    JSON.stringify({
+      threadId: "main",
+      requestId: pending.request.id,
+      step: 0,
+      owner: "answer",
+      aside: "kept",
+      given: "",
+      sent: "",
+    }),
   );
   await render(pending);
   assert.ok(card()?.textContent?.includes("Which example?"), "open, not offered: the draft is already aside");
@@ -454,7 +468,7 @@ test("files: a T3 that takes them gets them with the answer", async () => {
   passTime(600);
   await write(answer);
   await attach();
-  assert.equal(host.querySelector(".kin-qd-notes"), null);
+  assert.ok(!host.querySelector(".kin-qd-notes"));
   await press("Enter");
   assert.deepEqual(answers()[0]?.attachmentsByQuestionId, { [question.id]: [file] });
   assert.equal(messages().length, 0);
@@ -479,4 +493,443 @@ test("composer sends a normal message when no question waits", async () => {
   await write(answer);
   await press("Enter");
   assert.equal(messages()[0]?.text, answer);
+});
+
+// ---- The review of #233: one test per finding ----
+
+const see = async () => {
+  await act(async () => void host.querySelector<HTMLButtonElement>(".kin-qd-see")?.click());
+  await leave();
+};
+const option = (label: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>(".kin-qd-option")].find((row) => row.textContent?.includes(label));
+const button = (label: string) =>
+  [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+    (one) => one.textContent?.trim() === label || one.getAttribute("aria-label") === label,
+  );
+const click = (element: Element | null | undefined) => {
+  assert.ok(element, "the button is on screen");
+  return act(
+    async () => void element.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true })),
+  );
+};
+const done = (one: Asked, status = "completed"): Asked => ({
+  item: { ...one.item, status },
+  request: { ...one.request, status: "resolved" },
+});
+const data = (...list: Asked[]) => ({
+  [bot.mainThreadId]: {
+    items: Object.fromEntries(list.map(({ item }) => [item.id, item])),
+    requests: Object.fromEntries(list.map(({ request }) => [request.id, request])),
+    loaded: true,
+    runs: {},
+    subagents: {},
+  },
+});
+const choices: Question = { ...question, id: "choices", question: "Pick one", allowCustomAnswer: false };
+const boxes: Question = { ...question, id: "boxes", question: "Pick some", multiSelect: true };
+const withFiles = () =>
+  useApp.setState((state: { runtimeFeatures: object }) => ({
+    runtimeFeatures: { ...state.runtimeFeatures, questionAttachments: true },
+  }));
+
+test("P1: the draft stays when T3 says the question is resolved before it answers the command", async () => {
+  const pending = ask("pending", [question]);
+  let answerRpc = () => {};
+  t3.dispatch = async (command: Record<string, unknown>) => {
+    sent.push(command);
+    await new Promise<void>((resolve) => (answerRpc = resolve));
+    return { sequence: 1 };
+  };
+  await render();
+  await write("my message");
+  await render(pending);
+  await see();
+  passTime(600);
+  await write(answer);
+  await press("Enter");
+  assert.equal(field().value, "", "the answer is on its way");
+  await act(async () => useApp.setState({ threadData: data(done(pending)) }));
+  assert.equal(field().value, "my message");
+  await act(async () => answerRpc());
+  assert.equal(field().value, "my message", "the command's answer takes nothing from the field");
+  assert.equal(answers().length, 1);
+});
+
+test("P1: a message written under choices is not lost with the tap that answers", async () => {
+  const pending = ask("pending", [choices]);
+  await render(pending);
+  passTime(600);
+  await write("a message");
+  await click(option("Second"));
+  assert.deepEqual(answers()[0]?.answers, { choices: "second" });
+  await render(done(pending));
+  assert.equal(field().value, "a message");
+});
+
+test("P1: a message written under choices waits through the step that takes text", async () => {
+  const pending = ask("pending", [choices, question]);
+  await render(pending);
+  passTime(600);
+  await write("a message");
+  await click(option("First"));
+  await leave();
+  passTime(600);
+  assert.equal(field().value, "");
+  assert.match(host.querySelector(".kin-qd-notes")?.textContent ?? "", /a message/);
+  await write(answer);
+  await press("Enter");
+  assert.deepEqual(answers()[0]?.answers, { choices: "first", [question.id]: answer });
+  await render(done(pending));
+  assert.equal(field().value, "a message");
+});
+
+test("P1: an answer never becomes a message when the next step, or Back, has only choices", async () => {
+  await render(ask("pending", [choices, question, { ...choices, id: "last" }]));
+  passTime(600);
+  await click(option("First"));
+  await leave();
+  passTime(600);
+  await write("answer two");
+  await click(button("Back"));
+  assert.equal(field().value, "", "Back");
+  await press("Enter");
+  await leave();
+  passTime(600);
+  await click(button("Next"));
+  await leave();
+  passTime(600);
+  assert.equal(field().value, "answer two", "its step brings it back");
+  await press("Enter");
+  assert.equal(field().value, "", "Next");
+  await press("Enter");
+  assert.equal(messages().length, 0);
+  assert.equal(sent.length, 0);
+});
+
+test("P1: an Enter in the first half second of a choices step never sends the draft that came back", async () => {
+  await render();
+  await write("my draft");
+  await render(ask("pending", [question, choices]));
+  await see();
+  passTime(600);
+  await write("one");
+  await press("Enter");
+  assert.equal(field().value, "my draft");
+  await press("Enter");
+  assert.equal(messages().length, 0);
+});
+
+test("P1: Try again sends what is chosen now", async () => {
+  t3.dispatch = async (command: Record<string, unknown>) => {
+    sent.push(command);
+    if (sent.length === 1) throw new Error("offline");
+    return { sequence: 1 };
+  };
+  await render(ask("pending", [boxes]));
+  passTime(600);
+  await click(option("First"));
+  await click(option("Second"));
+  await click(button("Answer"));
+  await click(option("First"));
+  await click(button("Retry"));
+  assert.deepEqual(
+    answers().map((command) => command.answers),
+    [{ boxes: ["first", "second"] }, { boxes: ["second"] }],
+  );
+});
+
+test("P1: Try again still works after a chat switch, and a failed text is back in the field", async () => {
+  const pending = ask("pending", [question]);
+  t3.dispatch = async (command: Record<string, unknown>) => {
+    sent.push(command);
+    if (sent.length === 1) throw new Error("offline");
+    return { sequence: 1 };
+  };
+  await render(pending);
+  passTime(600);
+  await write(answer);
+  await press("Enter");
+  assert.equal(field().value, answer);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await render(pending);
+  passTime(600);
+  assert.equal(field().value, answer);
+  await click(button("Retry"));
+  assert.deepEqual(
+    answers().map((command) => command.answers),
+    [{ [question.id]: answer }, { [question.id]: answer }],
+  );
+});
+
+test("P1: the × of a card that is leaving never dismisses the next question", async () => {
+  const first = ask("first", [question], "2026-11-23T00:00:00Z", "message");
+  const second = ask("second", [{ ...question, question: "Next?" }], "2026-11-23T00:00:09Z", "message");
+  await render(first, second);
+  passTime(600);
+  await act(async () => useApp.setState({ threadData: data(done(first), second) }));
+  assert.ok(card()?.hasAttribute("inert"), "the card that leaves takes no click and no focus");
+  await click(button("Dismiss the question"));
+  assert.equal(sent.length, 0);
+  await leave();
+  await click(button("Dismiss the question"));
+  assert.equal(sent.length, 0, "deaf for its first half second");
+  passTime(600);
+  await click(button("Dismiss the question"));
+  assert.deepEqual(
+    sent.map(({ type, requestId }) => ({ type, requestId })),
+    [{ type: "thread.user-input.dismiss", requestId: second.request.id }],
+  );
+});
+
+test("P1: an older question that loads later never writes over the draft put aside", async () => {
+  const newer = ask("newer", [question], "2026-11-23T00:00:09Z");
+  const older = ask("older", [{ ...question, question: "Older?" }], "2026-11-23T00:00:00Z");
+  await render();
+  await write("my draft");
+  await render(newer);
+  await see();
+  await render(older, newer);
+  await leave();
+  assert.match(card()?.textContent ?? "", /Older\?/, "nothing was started on the newer one: the oldest first");
+  passTime(600);
+  await write(answer);
+  await press("Enter");
+  assert.equal(answers()[0]?.requestId, older.request.id);
+  await render(done(older), done(newer));
+  assert.equal(field().value, "my draft");
+});
+
+test("a question the person started on is never swapped for an older one", async () => {
+  const newer = ask("newer", [question], "2026-11-23T00:00:09Z");
+  await render(newer);
+  passTime(600);
+  await write("half");
+  await render(ask("older", [{ ...question, question: "Older?" }]), newer);
+  await leave();
+  assert.match(card()?.textContent ?? "", /Which example\?/);
+  await press("Enter");
+  assert.equal(answers()[0]?.requestId, newer.request.id);
+});
+
+test("P2: a file, a quote, a chip or 'start fresh' is a message on its way: the question waits behind the offer", async () => {
+  const draft = chatDraft(bot, bot.mainThreadId);
+  for (const [start, stop] of [
+    [() => draft.setReply({ author: "Example", text: "earlier" }), () => draft.setReply(null)],
+    [() => draft.addRef({ threadId: "other", title: "Other" }), () => draft.removeRef("other")],
+    [() => draft.setFresh(true), () => draft.setFresh(false)],
+  ]) {
+    await render();
+    await act(async () => start());
+    await render(ask("pending", [question]));
+    assert.ok(host.querySelector(".kin-qd-see"));
+    await act(async () => stop());
+    await render();
+    await leave();
+  }
+  await attach();
+  await render(ask("pending", [question]));
+  assert.ok(host.querySelector(".kin-qd-see"));
+});
+
+test("P2: a command is a command and a quoted text is a message, with a question open", async () => {
+  await render(ask("pending", [question]));
+  passTime(600);
+  await write("/clear");
+  assert.equal(sendButton()?.getAttribute("title"), "Send");
+  await press("Enter");
+  await write("/side hello");
+  await press("Enter");
+  assert.equal(answers().length, 0);
+  await write("a reply");
+  await act(async () => chatDraft(bot, bot.mainThreadId).setReply({ author: "Example", text: "earlier" }));
+  await press("Enter");
+  assert.equal(answers().length, 0);
+  assert.equal(messages().length, 1);
+  assert.match(String(messages()[0]?.text), /a reply/);
+});
+
+test("P2: the half second starts when the card is on screen, not while the last one leaves", async () => {
+  await render(ask("pending", [question, choices]));
+  passTime(600);
+  await write("one");
+  await press("Enter");
+  passTime(600);
+  await press("1", document.body);
+  assert.equal(sent.length, 0, "the next step is not drawn yet");
+  await leave();
+  await press("1", document.body);
+  assert.equal(sent.length, 0, "nor armed");
+  passTime(600);
+  await press("1", document.body);
+  assert.equal(answers().length, 1);
+});
+
+test("P2: Enter at the moment the question goes away does not send the answer as a message", async () => {
+  const pending = ask("pending", [question]);
+  await render(pending);
+  passTime(600);
+  await write("half an answer");
+  await render(done(pending));
+  await press("Enter");
+  assert.equal(sent.length, 0);
+  assert.equal(field().value, "half an answer");
+  passTime(600);
+  await press("Enter");
+  assert.equal(messages().length, 1, "after that it is the message it looks like");
+});
+
+test("P2: one choice is sent as one, also after Back and Next", async () => {
+  await render(ask("pending", [question, { ...question, id: "second" }]));
+  passTime(600);
+  await click(option("First"));
+  await leave();
+  passTime(600);
+  await click(button("Back"));
+  await leave();
+  passTime(600);
+  await click(button("Next"));
+  await leave();
+  passTime(600);
+  await click(option("Second"));
+  assert.deepEqual(answers()[0]?.answers, { [question.id]: "first", second: "second" });
+});
+
+test("P2: the question's own starting text is in the field, and is not left there as a message", async () => {
+  const pending = ask("pending", [{ ...question, options: [], initialAnswer: "Hi Ana," }]);
+  await render(pending);
+  assert.equal(field().value, "Hi Ana,");
+  await render(done(pending));
+  assert.equal(field().value, "");
+});
+
+test("P2: what was typed in Needs you is in the field when the chat opens", async () => {
+  const pending = ask("pending", [question]);
+  await act(async () => {
+    useApp.setState({ threadData: data(pending) });
+    const [entry] = buildEntries([pending.item], {
+      bot,
+      requests: { [pending.request.id]: pending.request },
+      botsByThread: new Map(),
+      tasks: [],
+    });
+    root.render(h(QuestionCard, { entry, threadId: bot.mainThreadId }));
+  });
+  await click(host.querySelector(".question-custom-trigger"));
+  const input = host.querySelector("input");
+  assert.ok(input);
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set.call(input, "from Needs you");
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+  await render(pending);
+  assert.equal(field().value, "from Needs you");
+});
+
+test("P2: a file still going up holds the answer, and goes with it", async () => {
+  withFiles();
+  let finish = () => {};
+  globalThis.fetch = async () => {
+    await new Promise<void>((resolve) => (finish = resolve));
+    return Response.json({});
+  };
+  await render(ask("pending", [question]));
+  passTime(600);
+  await write(answer);
+  await attach();
+  await press("Enter");
+  assert.equal(sent.length, 0);
+  assert.match(host.querySelector(".kin-qd-notes")?.textContent ?? "", /finish uploading/);
+  await act(async () => finish());
+  await act(async () => {});
+  await press("Enter");
+  assert.deepEqual(answers()[0]?.attachmentsByQuestionId, { [question.id]: [file] });
+  assert.equal(chatDraft(bot, bot.mainThreadId).getSnapshot().attachments.length, 0);
+});
+
+test("P2: a file with no words says what it waits for, and Send is off", async () => {
+  withFiles();
+  await render(ask("pending", [question]));
+  passTime(600);
+  await attach();
+  assert.equal(sendButton()?.disabled, true);
+  assert.match(host.querySelector(".kin-qd-notes")?.textContent ?? "", /Write or choose an answer/);
+});
+
+test("P2: Stop is at the composer while the question is an offer or folded, and Esc never stops the run", async () => {
+  const pending = ask("pending", [question]);
+  const shell = {
+    id: "main",
+    projectId: null,
+    status: "running",
+    pendingRuntimeRequest: { id: pending.request.id, kind: "user_input" },
+  };
+  useApp.setState({ threads: { main: shell } });
+  await render(pending);
+  assert.equal(host.querySelectorAll(".kin-composer-status").length, 0, "the open card has its own");
+  passTime(600);
+  await press("Escape");
+  assert.equal(host.querySelectorAll(".kin-composer-status .kin-stop").length, 1);
+  await press("Escape");
+  assert.equal(sent.length, 0);
+  await click(host.querySelector(".kin-composer-status .kin-stop"));
+  assert.equal(sent[0]?.type, "thread.stop");
+});
+
+test("P2: the card that leaves is the last one drawn, with the row chosen", async () => {
+  const pending = ask("pending", [question]);
+  await render(pending);
+  passTime(600);
+  await click(option("Second"));
+  await render(done(pending));
+  assert.ok(card()?.hasAttribute("data-leaving"));
+  assert.ok(option("Second")?.hasAttribute("data-selected"));
+});
+
+test("P3: deleting the chat deletes the draft put aside for it", async () => {
+  useApp.setState({ archivedThreads: { main: { id: "main", archivedAt: at } } });
+  await render();
+  await write("a secret draft");
+  await render(ask("pending", [question]));
+  await see();
+  assert.ok(localStorage.getItem("bot.question.aside.example:main"));
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await act(async () => void (await deleteChat(bot, "main")));
+  assert.equal(localStorage.getItem("bot.question.aside.example:main"), null);
+});
+
+test("P3: a tab with nothing aside writes nothing over the draft another tab keeps", async () => {
+  const pending = ask("pending", [question]);
+  await render(pending);
+  localStorage.setItem("bot.draft.example", "the other tab's draft");
+  await render(done(pending));
+  assert.equal(localStorage.getItem("bot.draft.example"), "the other tab's draft");
+});
+
+test("P3: what is typed while the answer goes out is kept", async () => {
+  const pending = ask("pending", [question]);
+  t3.dispatch = async (command: Record<string, unknown>) => {
+    sent.push(command);
+    await new Promise(() => {});
+  };
+  await render(pending);
+  passTime(600);
+  await click(option("First"));
+  await write("a thought");
+  assert.equal(field().value, "a thought");
+  await press("Enter");
+  assert.equal(messages().length, 0, "held until the answer is in");
+  await render(done(pending));
+  assert.equal(field().value, "a thought");
+});
+
+test("P3: the offer is said to a screen reader, in a region that was there before its words", async () => {
+  await render();
+  const region = host.querySelector(".chat-composer .sr-only[role=status]");
+  assert.equal(region?.textContent, "");
+  await write("my message");
+  await render(ask("pending", [question]));
+  assert.equal(region?.textContent, "Example has a question");
 });

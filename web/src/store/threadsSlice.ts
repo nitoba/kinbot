@@ -1,3 +1,4 @@
+import { forgetChatAside } from "../lib/kinbot/composerField";
 import { postWithProgress } from "../lib/uploadProgress";
 import { api } from "../lib/api";
 import { queueOutboxMessage, flushOutbox } from "../lib/outbox";
@@ -1460,6 +1461,7 @@ export async function bringBackSideChat(threadId: string, parentThreadId: string
 export async function deleteSideChat(threadId: string) {
   await t3.dispatch({ type: "thread.delete", threadId });
   forgetThreadCopy([threadId]);
+  forgetChatAside([threadId]); // (#227) the draft a question put aside
   if (get().sideChat?.threadId === threadId) set({ sideChat: null });
 }
 

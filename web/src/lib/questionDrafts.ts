@@ -29,7 +29,7 @@ class QuestionDraft {
 
   constructor(
     readonly identity: Identity,
-    questions: Question[],
+    private questions: Question[],
   ) {
     this.snapshot = { step: 0, answers: {}, ...editor(questions[0]), response: "idle" };
   }
@@ -49,6 +49,14 @@ class QuestionDraft {
 
   get editable() {
     return this.active && this.snapshot.response !== "submitting" && this.snapshot.response !== "submitted";
+  }
+
+  /** The person has started on it: a step done, something chosen or typed, an answer sent. */
+  get touched() {
+    const { step, answers, custom, response } = this.snapshot;
+    return (
+      step > 0 || response !== "idle" || Object.keys(answers).length > 0 || custom !== editor(this.questions[0]).custom
+    );
   }
 
   setCustom = ({ custom, question }: { custom: string; question: Question }) => {

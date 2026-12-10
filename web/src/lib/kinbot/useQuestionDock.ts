@@ -1,10 +1,12 @@
 // The state behind the question that rises from behind the composer (issue #227): which question shows, whether it is open
-// or waiting behind a one-line offer, what the composer's text means (the answer, or a message), the keys, the draft set
-// aside while it is open and given back after it, and the answer going out through the same draft and commands the
-// question card of Needs you and Home use. The rules themselves are in questionDock.ts; QuestionDock.tsx only draws.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+// or waiting behind a one-line offer, the keys, and the answer going out through the same draft and commands the question
+// card of Needs you and Home use. The rules themselves are in questionDock.ts. What the composer's text is (a message, or the
+// answer) is decided only in composerField.ts: nothing here writes the field except through `move`. QuestionDock.tsx only draws.
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { t } from "../i18n";
 import { botOfProject } from "./access";
+import { botTokens } from "./botTokens";
+import { getRecord, setRecord, subscribeRecords, turn, type FieldEvent, type FieldStep } from "./composerField";
 import { hasOpenOverlay } from "./overlayExit";
 import { questionDraft } from "../questionDrafts";
 import { customQuestionAnswer, requestStatus, type Question, type QuestionAnswers } from "../runtimeRequests";
@@ -15,20 +17,16 @@ import {
   dockMode,
   draftQuote,
   enterAction,
-  giveBack,
   isFolded,
   markAnsweredElsewhere,
   markAnsweredHere,
   forgetAnsweredHere,
-  getAside,
   pendingQuestions,
   pendingSignature,
   QUESTION_ARM_MS,
   registerDocked,
-  setAside,
   setFolded,
   settled,
-  subscribeAside,
   subscribeFolded,
   TYPING_GRACE_MS,
   wasAnsweredHere,
@@ -41,9 +39,14 @@ import {
 export type DockComposer = {
   text: string;
   setText: (text: string) => void;
-  /** The files ready to go with the next message. */
+  /** The files ready to go with the next message, and whether one is still going up. */
   files: Attachment[];
-  clearFiles: () => void;
+  uploading: boolean;
+  removeFile: (id: string) => void;
+  /** A message is on its way besides the text: a file, a quote, a conversation's chip, "start fresh". A question waits for it. */
+  engaged: boolean;
+  /** Whatever is open, the text in the field is a message: a command, or words with a quote, a chip or "start fresh" on them. */
+  message: boolean;
   /** The text field, to move the caret to it (never called on a phone: that would open the keyboard). */
   field: { current: HTMLTextAreaElement | null };
 };
@@ -68,20 +71,21 @@ export type DockCard = {
   textAnswers: boolean;
   hasText: boolean;
   response: Response;
+  /** There is an answer to send again after a failure. */
+  retryable: boolean;
   offline: boolean;
   dismissable: boolean;
   takeOver: boolean;
 };
 
+/** Each one names the card (or the offer) it was drawn on: one that is not on screen any more, or is leaving, does nothing. */
 export type DockActions = {
-  choose: (value: string) => void;
-  confirm: () => void;
-  back: () => void;
-  collapse: () => void;
-  expand: () => void;
-  see: () => void;
-  dismiss: () => void;
-  retry: () => void;
+  choose: (key: string, value: string) => void;
+  collapse: (key: string) => void;
+  expand: (key: string) => void;
+  see: (key: string) => void;
+  dismiss: (key: string) => void;
+  retry: (key: string) => void;
 };
 
 export type QuestionDockApi = {
@@ -91,22 +95,30 @@ export type QuestionDockApi = {
   /** The one line that offers the question to someone who is typing a message. */
   offer: { key: string; bot: Bot | undefined; name: string; threadId: string } | null;
   actions: DockActions;
+  /** The card (or the offer) is on screen now: its first half second starts. */
+  shown: (key: string) => void;
   /** The composer's own words while the question is up (null: its usual ones). */
   placeholder: string | null;
   /** The text in the field is an answer now, not a message. */
   answering: boolean;
+  /** The asking bot's colours, for the composer's own buttons while the text is an answer. */
+  tint: CSSProperties | undefined;
+  /** Stop is not on the question (it is an offer, or folded; a phone's card never has it): the composer shows its own. */
+  stopOutside: boolean;
   /** The words under the options and on the composer's hint line. */
   hint: string | null;
   /** What the composer's main button does: "Answer" for a box list, Next, nothing else. */
   primary: { label: string; disabled: boolean; onClick: () => void } | null;
   backButton: { label: string; disabled: boolean; onClick: () => void } | null;
-  /** The draft set aside, quoted, and whether the files stay for the next message. */
-  notes: { draft: string | null; filesKept: boolean };
+  /** The draft set aside, quoted, and what becomes of the files. */
+  notes: { draft: string | null; files: string | null };
   /** A key went into the composer: a question that arrives in the next moment waits behind the offer. Call it from the field's onChange. */
   typed: () => void;
   /** Enter in the composer: true when the question took it (it answered, or held it), false when it is a message. */
   submit: () => boolean;
-  /** Esc in the composer: true when it folded the question. */
+  /** Send can't do anything now: a question is up, and there is no answer to send yet. */
+  held: boolean;
+  /** Esc in the composer: true when the question took it (it folds the question, and never stops the run). */
   escape: (event: { key: string; preventDefault: () => void }) => boolean;
   sending: boolean;
 };
@@ -143,6 +155,7 @@ export function useQuestionDock({
   composer,
   offline,
   dictating,
+  mobile = false,
   roomName,
 }: {
   scope: string;
@@ -150,24 +163,33 @@ export function useQuestionDock({
   composer: DockComposer;
   offline: boolean;
   dictating: boolean;
+  /** One line of input: the hint in it is short. */
+  mobile?: boolean;
   roomName?: string;
 }): QuestionDockApi {
   const idsKey = threadIds.join("|");
   const ids = useMemo(() => (idsKey ? idsKey.split("|") : []), [idsKey]);
   const signature = useApp((state) => pendingSignature(ids, state.threadData));
-  const ready = useApp((state) => settled(ids, state.threadData));
   const supported = useApp((state) => state.runtimeFeatures.questionAttachments === true);
   // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- the signature names exactly what in the data matters here
   const queue = useMemo<OpenQuestion[]>(() => waitingNow(ids), [ids, signature]);
-  const current = queue[0];
   useEffect(() => registerDocked(ids), [ids]);
 
-  // The set-aside draft belongs to the scope (a chat or a room) and is kept on disk.
-  const aside = useSyncExternalStore(
-    subscribeAside,
-    () => getAside(scope),
+  // Who owns the field (composerField.ts): the record belongs to the scope, a chat or a room, and is kept on disk.
+  const record = useSyncExternalStore(
+    subscribeRecords,
+    () => getRecord(scope),
     () => null,
   );
+  // The oldest first, unless the person already started on the one that is open: it is never changed under their finger.
+  const open = record && queue.find((waiting) => waiting.requestId === record.requestId);
+  const openDraft = open ? questionDraft(open, open.questions) : null;
+  const started = useSyncExternalStore(
+    openDraft?.subscribe ?? IDLE.subscribe,
+    () => openDraft?.touched ?? false,
+    () => false,
+  );
+  const current = open && started ? open : queue[0];
   const draft = useMemo(
     () =>
       // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- a draft belongs to its request
@@ -192,7 +214,10 @@ export function useQuestionDock({
   const question = current?.questions[step];
   const total = current?.questions.length ?? 0;
   const textAnswers = !!question?.allowCustomAnswer;
-  const hasText = textAnswers && composer.text.trim().length > 0;
+  const opened = !!current && record?.requestId === current.requestId;
+  // The words in the field are the answer: the field is this step's, and they are not a command or a quoted message.
+  const answering = opened && textAnswers && record?.owner !== "message" && !composer.message;
+  const hasText = answering && record?.owner === "answer" && composer.text.trim().length > 0;
 
   // A key typed in the composer: a question that arrives in the next moment waits instead of taking the sentence.
   const [quiet, setQuiet] = useState(true);
@@ -203,73 +228,95 @@ export function useQuestionDock({
     quietTimer.current = window.setTimeout(() => setQuiet(true), TYPING_GRACE_MS);
   };
   useEffect(() => () => window.clearTimeout(quietTimer.current), []);
-  const opened = !!current && aside?.requestId === current.requestId;
-  const mode: DockMode | null = !current ? null : dockMode({ opened, hasText, quiet });
+  const writing = composer.text.trim().length > 0 || composer.engaged || dictating;
+  const mode: DockMode | null = !current ? null : dockMode({ opened, writing, quiet });
 
-  // Opening: a question with nothing in the composer opens by itself, and the text (if any) is put aside for the length of it.
-  useEffect(() => {
-    if (!current || mode !== "open" || opened) return;
-    setAside(scope, { requestId: current.requestId, text: textAnswers ? composer.text : "" });
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- once per question that opens
-    if (textAnswers && composer.text) composer.setText(snap.custom);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- once per question that opens
-  }, [current?.requestId, mode, opened]);
-
-  // Over: the set-aside draft comes back (with an unsent answer after it), unless another question follows at once.
-  useEffect(() => {
-    if (!aside || !ready || queue.some((open) => open.requestId === aside.requestId)) return;
-    const here = wasAnsweredHere(aside.requestId);
-    const next = queue[0];
-    if (next && (here || !composer.text.trim())) {
-      if (here) composer.setText("");
-      setAside(scope, { requestId: next.requestId, text: aside.text });
+  // ---- The field: every change of who owns it is one event of composerField.ts ----
+  const at: FieldStep | null =
+    current && question
+      ? {
+          threadId: current.threadId,
+          requestId: current.requestId,
+          step,
+          takesText: textAnswers,
+          answer: snap.custom,
+          given: question.initialAnswer ?? "",
+        }
+      : null;
+  const holdUntil = useRef(0);
+  const move = (event: FieldEvent) => {
+    const before = { record: getRecord(scope), text: composer.text };
+    const next = turn(before, event);
+    // Only a change is written: another tab on the same chat may be keeping its own words.
+    if (next.text !== before.text) composer.setText(next.text);
+    if (next.record !== before.record) setRecord(scope, next.record);
+    // An answer that became a message because the question ended: the Enter meant for the question must not send it.
+    if (event.type === "over" && before.record && before.record.owner !== "message")
+      holdUntil.current = performance.now() + QUESTION_ARM_MS;
+  };
+  // "It is not waiting any more" is only believed of a thread that is loaded and live (or that left the room).
+  const recordGone = useApp(
+    (state) =>
+      !!record &&
+      !queue.some((waiting) => waiting.requestId === record.requestId) &&
+      (!ids.includes(record.threadId) || settled(record.threadId, state.threadData)),
+  );
+  const response = snap.response;
+  useLayoutEffect(() => {
+    const now = getRecord(scope);
+    if (now && now.requestId !== current?.requestId) {
+      const waits = queue.some((waiting) => waiting.requestId === now.requestId);
+      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- as the dependency list below says
+      if (waits || recordGone) move({ type: "over", next: dictating ? null : at });
       return;
     }
-    composer.setText(giveBack(aside.text, composer.text, here));
-    setAside(scope, null);
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- reads the composer's text at the moment the question ended
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- reads the composer at the moment the question ends
-  }, [aside, ready, queue]);
+    if (!at || mode !== "open") return;
+    if (!now) move({ type: "open", at });
+    else if (now.step !== at.step)
+      move({ type: "step", at, restarted: at.step === 0 && !!draft && !draft.touched && now.step > 0 });
+    else if (now.owner === "sent" && (response === "error" || response === "idle")) move({ type: "failed", at });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- reads the composer's text at the moment the question changes, and writes only then
+  }, [scope, record, recordGone, queue, current?.requestId, step, mode, response]);
 
   // A question that stopped waiting without this screen answering it was answered somewhere else.
-  const before = useRef<Set<string>>(new Set());
+  const seen = useRef<Map<string, string>>(new Map());
   useEffect(() => {
-    const now = new Set(queue.map((open) => open.requestId));
-    if (ready) {
-      const data = useApp.getState().threadData;
-      for (const id of before.current) {
-        if (now.has(id) || wasAnsweredHere(id)) continue;
-        const gone = ids
-          .flatMap((threadId) => Object.values(data[threadId]?.items ?? {}))
-          .find((item) => item.type === "user_input_request" && item.requestId === id);
-        const requests = ids.flatMap((threadId) => Object.values(data[threadId]?.requests ?? {}));
-        const request = requests.find((candidate) => candidate.id === id);
-        if (gone && requestStatus(gone, request) === "resolved") markAnsweredElsewhere(id);
+    const now = new Map(queue.map((waiting) => [waiting.requestId, waiting.threadId]));
+    const data = useApp.getState().threadData;
+    for (const [id, threadId] of seen.current) {
+      if (now.has(id) || wasAnsweredHere(id)) continue;
+      if (!ids.includes(threadId)) continue;
+      if (!settled(threadId, data)) {
+        now.set(id, threadId); // ask again when the thread is live
+        continue;
       }
+      const { items, requests } = data[threadId];
+      const gone = Object.values(items).find((item) => item.type === "user_input_request" && item.requestId === id);
+      if (gone && requestStatus(gone, requests[id]) === "resolved") markAnsweredElsewhere(id);
     }
-    before.current = now;
-  }, [queue, ready, ids]);
+    seen.current = now;
+  }, [queue, ids]);
 
-  // The text in the field is what the question's draft keeps as the typed answer (and a typed answer clears the boxes).
+  // The answer typed in the field is what the question's draft keeps (and a typed answer clears the boxes).
+  const typedAnswer = composer.message ? "" : composer.text;
   useEffect(() => {
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- follows the text and the step
-    if (!draft || !question || mode !== "open" || !textAnswers || snap.custom === composer.text) return;
-    draft.setCustom({ custom: composer.text, question });
-    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- follows the text and the step
-  }, [composer.text, mode, step, draft]);
+    const now = getRecord(scope);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- as the dependency list below says
+    if (!draft || !question || !answering || now?.owner !== "answer" || now.step !== step) return;
+    if (snap.custom !== typedAnswer) draft.setCustom({ custom: typedAnswer, question });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- follows the text and who owns it
+  }, [typedAnswer, answering, record, step, draft]);
 
   const expanded = mode === "open" && !!current && !folded;
-  const viewKey = current && mode === "open" ? `${current.requestId}:${step}` : "";
-  const armedAt = useRef(0);
-  const armedKey = useRef("");
-  useLayoutEffect(() => {
-    if (armedKey.current === viewKey) return;
-    armedKey.current = viewKey;
-    if (viewKey) armedAt.current = performance.now() + QUESTION_ARM_MS;
-  }, [viewKey]);
-  const armed = () => performance.now() >= armedAt.current;
+  const liveKey =
+    !current || !mode ? "" : mode === "open" ? `${current.requestId}:${step}` : `offer:${current.requestId}`;
+  // The half second starts when the card is on screen (the one before it takes a moment to leave), not when it is due.
+  const onScreen = useRef({ key: "", armedAt: 0 });
+  const shown = (key: string) => {
+    if (onScreen.current.key !== key) onScreen.current = { key, armedAt: performance.now() + QUESTION_ARM_MS };
+  };
+  const armed = () => onScreen.current.key === liveKey && performance.now() >= onScreen.current.armedAt;
 
-  const response = snap.response;
   const busy = response === "submitting" || response === "submitted" || offline;
   const asker = useApp((state) => (current ? askerOf(state, current.threadId) : undefined));
   const caption = useApp((state): string | null => {
@@ -288,37 +335,41 @@ export function useQuestionDock({
     return null;
   });
   const askerName = asker?.name ?? "";
+  // A room's bot or a helper is named in the hint too: the answer goes to it, not to the room or to its parent.
+  const helper = useApp((state) => {
+    const shell = current ? state.threads[current.threadId] : undefined;
+    return shell?.lineage?.parentThreadId && shell.lineage.sideChat !== true ? (shell.title?.trim() ?? "") : "";
+  });
+  const recipient = helper || (roomName ? askerName : "");
   const inRoom = roomName && asker ? t("qd.inRoom", { bot: asker.name, room: roomName }) : null;
 
-  const pendingFiles = useRef<Attachment[]>([]);
-  useEffect(() => {
-    pendingFiles.current = composer.files;
-  });
-  const retryWith = useRef<(() => Promise<void>) | null>(null);
+  // Files go with a written answer when T3 takes them: then one still going up holds the answer.
+  const takesFiles = supported && textAnswers && !composer.message && step === total - 1;
+  const uploading = takesFiles && composer.uploading;
 
-  const dispatch = (answers: QuestionAnswers, text: string | null) => {
+  const canAct = () => !!draft && !!question && mode === "open" && draft.editable && !offline && !uploading && armed();
+  const dispatch = (answers: QuestionAnswers) => {
     if (!draft || !current || !question) return;
     const questions = current.questions;
     if (step < questions.length - 1) {
       draft.advance({ fromStep: step, answers, question, nextQuestion: questions[step + 1] });
-      if (questions[step + 1].allowCustomAnswer) composer.setText(draft.getSnapshot().custom);
       return;
     }
     draft.setAnswers(answers);
-    const files = supported && pendingFiles.current.length ? { [question.id]: pendingFiles.current } : undefined;
+    const files = takesFiles ? composer.files : [];
     const request = current.request?.id ?? current.requestId;
-    const go = async () => {
-      markAnsweredHere(current.requestId);
-      const sent = await draft.send(() => answerQuestion(current.threadId, request, answers, files));
-      if (!sent) return void forgetAnsweredHere(current.requestId);
-      if (files) composer.clearFiles();
-      if (text !== null) composer.setText("");
-    };
-    retryWith.current = go;
-    void go();
+    markAnsweredHere(current.requestId);
+    move({ type: "sending" });
+    void draft
+      .send(() =>
+        answerQuestion(current.threadId, request, answers, files.length ? { [question.id]: files } : undefined),
+      )
+      .then((sent) => {
+        if (!sent) return forgetAnsweredHere(current.requestId);
+        for (const file of files) composer.removeFile(file.id);
+      });
   };
 
-  const canAct = () => !!draft && !!question && mode === "open" && draft.editable && !offline && armed();
   const answer = snap.answers[question?.id ?? ""];
   const selected: string[] = Array.isArray(answer) ? answer : typeof answer === "string" && !hasText ? [answer] : [];
 
@@ -333,23 +384,25 @@ export function useQuestionDock({
     }
     answers[question.id] = picked;
     draft!.selectAnswers(answers);
-    dispatch(answers, null);
+    dispatch(answers);
+  };
+  /** What would be sent now: the words in the field, or what is chosen (by "Answer", and by "Try again" too). */
+  const ready = (): QuestionAnswers[string] | null => {
+    if (!question) return null;
+    if (hasText) return customQuestionAnswer(question, composer.text);
+    if (question.multiSelect) return Array.isArray(answer) && answer.length ? answer : null;
+    return typeof answer === "string" && answer ? answer : null;
   };
   const confirm = () => {
-    if (!canAct() || !question) return;
-    if (hasText) {
-      const typedAnswer = customQuestionAnswer(question, composer.text);
-      if (typedAnswer === null) return;
-      draft!.setCustom({ custom: composer.text, question });
-      dispatch({ ...draft!.getSnapshot().answers, [question.id]: typedAnswer }, composer.text);
-      return;
-    }
-    if (selected.length) dispatch({ ...draft!.getSnapshot().answers, [question.id]: selected }, null);
+    const value = ready();
+    if (value === null || !canAct() || !question) return;
+    if (hasText) draft!.setCustom({ custom: composer.text, question });
+    dispatch({ ...draft!.getSnapshot().answers, [question.id]: value });
   };
   const back = () => {
     if (!draft || !current || !question || step === 0 || !draft.editable || !armed()) return;
+    if (hasText) draft.setCustom({ custom: composer.text, question });
     draft.back({ question, previousQuestion: current.questions[step - 1] });
-    if (current.questions[step - 1].allowCustomAnswer) composer.setText(draft.getSnapshot().custom);
   };
 
   // Keys: 1 to 9 choose from the empty composer or the card, with nothing else in the way.
@@ -388,7 +441,7 @@ export function useQuestionDock({
           locked: false,
           dictating,
           options: question.options.length,
-          text: hasText,
+          text: composer.text.trim().length > 0,
         },
       );
       if (index === null) return;
@@ -404,15 +457,15 @@ export function useQuestionDock({
   }, [expanded]);
 
   const see = () => {
-    if (!current || !question) return;
-    setAside(scope, { requestId: current.requestId, text: textAnswers ? composer.text : "" });
+    if (!current || !at) return;
     setFolded(current.requestId, false);
-    if (textAnswers) composer.setText(draft?.getSnapshot().custom ?? "");
+    move({ type: "open", at });
     if (!window.matchMedia("(pointer: coarse), (max-width: 760px)").matches)
       composer.field.current?.focus({ preventScroll: true });
   };
 
   const submit = () => {
+    if (performance.now() < holdUntil.current) return true;
     if (!current || !question) return false;
     const action = enterAction({
       open: mode === "open",
@@ -420,6 +473,7 @@ export function useQuestionDock({
       armed: armed(),
       busy: busy || !draft?.editable,
       dictating,
+      uploading,
       text: composer.text,
     });
     if (action === "answer") confirm();
@@ -428,7 +482,6 @@ export function useQuestionDock({
 
   const multi = question?.multiSelect === true;
   const last = step === total - 1;
-  const answering = mode === "open" && textAnswers;
   const card: DockCard | null =
     current && question && mode === "open"
       ? {
@@ -444,8 +497,9 @@ export function useQuestionDock({
           multi,
           chosen: selected,
           textAnswers,
-          hasText,
+          hasText: hasText || (record?.owner === "sent" && !!record.sent.trim()),
           response,
+          retryable: ready() !== null,
           offline,
           dismissable: current.request?.responseCapability?.type === "message",
           takeOver: !!asker && TAKE_OVER.test(`${question.header ?? ""} ${question.question}`),
@@ -454,7 +508,11 @@ export function useQuestionDock({
 
   const primary =
     mode === "open" && !hasText && (multi || total > 1)
-      ? { label: last ? t("qd.answer") : t("card.q.next"), disabled: busy || !selected.length, onClick: confirm }
+      ? {
+          label: last ? t("qd.answer") : t("card.q.next"),
+          disabled: busy || uploading || !selected.length,
+          onClick: confirm,
+        }
       : null;
   const options = question?.options.length ?? 0;
   const hint =
@@ -481,44 +539,72 @@ export function useQuestionDock({
         ? { key: `offer:${current.requestId}`, bot: asker, name: askerName, threadId: current.threadId }
         : null,
     actions: {
-      choose,
-      confirm,
-      back,
-      collapse: () => current && setFolded(current.requestId, true),
-      expand: () => current && setFolded(current.requestId, false),
-      see,
-      dismiss: () => {
-        if (!draft || !current || !draft.editable || offline) return;
+      choose: (key, value) => {
+        if (key === liveKey) choose(value);
+      },
+      collapse: (key) => {
+        if (key === liveKey && current) setFolded(current.requestId, true);
+      },
+      expand: (key) => {
+        if (key === liveKey && current) setFolded(current.requestId, false);
+      },
+      see: (key) => {
+        if (key === liveKey) see();
+      },
+      dismiss: (key) => {
+        if (key !== liveKey || !current || !canAct()) return;
         markAnsweredHere(current.requestId);
-        void draft
+        void draft!
           .send(() => dismissQuestion(current.threadId, current.request?.id ?? current.requestId), true)
           .then((sent) => {
             if (!sent) forgetAnsweredHere(current.requestId);
           });
       },
-      retry: () => (hasText ? confirm() : void retryWith.current?.()),
+      retry: (key) => {
+        if (key === liveKey) confirm();
+      },
     },
+    shown,
     placeholder:
       mode !== "open" || !question || !textAnswers
         ? null
-        : !expanded
-          ? t("qd.placeholderCollapsed", { name: askerName })
-          : question.options.length
-            ? t("qd.placeholderPick")
-            : t("qd.placeholderText"),
-    answering,
+        : mobile
+          ? t(expanded && question.options.length ? "qd.placeholderPickShort" : "qd.placeholderTextShort")
+          : !expanded
+            ? t("qd.placeholderCollapsed", { name: askerName })
+            : question.options.length
+              ? recipient
+                ? t("qd.placeholderPickTo", { name: recipient })
+                : t("qd.placeholderPick")
+              : t("qd.placeholderText"),
+    answering: mode === "open" && answering,
+    tint: mode === "open" && asker ? botTokens(asker.color) : undefined,
+    stopOutside: mode !== "open" || !expanded || mobile,
     hint,
     primary,
     backButton: mode === "open" && step > 0 ? { label: t("needs.back"), disabled: busy, onClick: back } : null,
     notes: {
-      draft: mode === "open" && aside?.text.trim() ? t("qd.draftBack", { text: draftQuote(aside.text) }) : null,
-      filesKept: mode === "open" && composer.files.length > 0 && !supported,
+      draft:
+        opened && record?.owner !== "message" && record?.aside.trim()
+          ? t("qd.draftBack", { text: draftQuote(record.aside) })
+          : null,
+      files:
+        mode !== "open" || !answering || !(composer.files.length || composer.uploading)
+          ? null
+          : !supported
+            ? t("qd.filesKept")
+            : uploading
+              ? t("qd.filesUploading")
+              : takesFiles && !hasText
+                ? t("qd.filesWith")
+                : null,
     },
     typed,
     submit,
+    held: mode === "open" && answering && (busy || uploading || !hasText),
     escape: (event) => {
-      if (event.key !== "Escape" || mode !== "open" || !current || !expanded) return false;
-      event.preventDefault();
+      if (event.key !== "Escape" || mode !== "open" || !current) return false;
+      event.preventDefault(); // folded already: still not a Stop
       setFolded(current.requestId, true);
       return true;
     },

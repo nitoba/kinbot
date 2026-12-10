@@ -70,6 +70,17 @@
     }
   }
 
+  /* the question and its options scroll together: a long question never hides what it can be answered with */
+  .kin-qd-scroll {
+    position: relative;
+    display: flex;
+    min-height: 0;
+    flex: 0 1 auto;
+    flex-direction: column;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: 18px 18px 0 0;
+  }
   .kin-qd-head {
     display: flex;
     flex: none;
@@ -227,13 +238,10 @@
 
   .kin-qd-body {
     display: flex;
-    min-height: 0;
-    flex: 1 1 auto;
+    flex: none;
     flex-direction: column;
     gap: 6px;
-    overflow-y: auto;
     padding: 0 12px 16px;
-    overscroll-behavior: contain;
   }
   .kin-qd-options {
     display: grid;
@@ -243,6 +251,7 @@
   .kin-qd-option {
     min-height: 46px;
     padding: 7px 14px 7px 9px;
+    border: 1px solid var(--border-strong);
     border-radius: 13px;
     animation: kin-qd-up 340ms var(--qd-out) both;
     animation-delay: calc(100ms + min(var(--i, 0), 8) * 50ms);
@@ -251,6 +260,14 @@
       background-color 150ms ease-out,
       opacity 200ms ease-out,
       scale 150ms ease-out;
+  }
+  /* Chosen or not, the entrance stays the same animation: replaced by the pick's (rich.css) it ran again when a box was cleared,
+     and the row blinked. */
+  .kin-qd-options .kin-qd-option[data-selected] {
+    animation:
+      kin-qd-up 340ms var(--qd-out) both,
+      rich-pick 160ms ease-out;
+    animation-delay: calc(100ms + min(var(--i, 0), 8) * 50ms), 0ms;
   }
   @keyframes kin-qd-up {
     from {
@@ -300,7 +317,7 @@
     flex: none;
     padding: 0 14px;
     border: 1px solid var(--border);
-    border-radius: 999px;
+    border-radius: 9px;
     background: transparent;
     color: var(--fg);
     font-size: 13px;
@@ -341,30 +358,41 @@
     font-size: 11.5px;
     line-height: 1.4;
   }
-  .kin-qd-notes p {
+  .kin-qd-draft {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .kin-qd-draft > svg {
+    flex: none;
+  }
+  .kin-qd-draft > span {
+    min-width: 0;
+  }
+  .kin-qd-notes p,
+  .kin-qd-draft > span {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* the sticky "more options" under a list that scrolls */
+  /* "more options", under a list that scrolls */
   .kin-qd-scrollmore {
-    position: sticky;
-    bottom: -16px;
+    display: flex;
     flex: none;
-    align-self: center;
-    margin-top: -2px;
-    padding: 3px 10px;
-    border-radius: 999px;
-    display: inline-flex;
     align-items: center;
+    justify-content: center;
     gap: 4px;
+    min-height: 32px;
+    padding: 4px 10px 8px;
     border: 0;
-    background: var(--surface-raised);
+    background: transparent;
     color: var(--fg-muted);
     font-size: 11.5px;
-    box-shadow: 0 0 0 6px var(--surface-raised);
     animation: kin-qd-hint-in 200ms ease-out;
+  }
+  .kin-qd-scrollmore:hover {
+    color: var(--fg);
   }
 
   @media (max-width: 760px) {
@@ -388,6 +416,9 @@
     .kin-qd-option {
       min-height: 52px;
     }
+    .kin-qd-scrollmore {
+      min-height: 44px;
+    }
     .kin-qd-pill {
       height: 44px;
       padding: 0 12px;
@@ -400,6 +431,7 @@
   @media (prefers-reduced-motion: reduce) {
     .kin-qd,
     .kin-qd *,
+    .kin-jump,
     .kin-qd-card::after,
     .kin-qd ~ .composer-shell,
     .kin-qd-hint,
@@ -408,4 +440,10 @@
       transition: none !important;
     }
   }
+}
+
+/* The send button while its text is an answer wears the asking bot's colour (unlayered: it beats the button's own). */
+.composer-controls button[data-answer]:not(:disabled) {
+  background: var(--bot);
+  color: var(--on-bot, #0b0d10);
 }

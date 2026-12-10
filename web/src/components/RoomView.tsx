@@ -39,6 +39,7 @@ import { RoomActivity } from "./kinbot/RoomActivity";
 import { RoomMentionMenu } from "./kinbot/RoomMentionMenu";
 import { ComposerTools } from "./kinbot/ComposerTools"; // The @ and / buttons
 import { ComposerQuestionBar, ComposerQuestionNotes, QuestionDock } from "./kinbot/QuestionDock"; // (#227)
+import { roomScope } from "../lib/kinbot/composerField";
 import { useQuestionDock } from "../lib/kinbot/useQuestionDock";
 import { useDictation } from "../lib/kinbot/useDictation"; // The mic
 import { rememberReplies } from "../lib/kinbot/replyContext";
@@ -767,9 +768,19 @@ function RoomComposer({
   // (#227) A member's question rises from behind this composer, naming the bot; what is written here is then the answer.
   const threadKey = members.flatMap((member) => (member.threadId ? [member.threadId] : []));
   const dock = useQuestionDock({
-    scope: `room:${roomId}`,
+    scope: roomScope(roomId),
     threadIds: threadKey,
-    composer: { text, setText, files: attachments.ready, clearFiles: attachments.clear, field: ta },
+    composer: {
+      text,
+      setText,
+      files: attachments.ready,
+      uploading: attachments.busy,
+      removeFile: attachments.remove,
+      engaged: attachments.items.length > 0,
+      message: false,
+      field: ta,
+    },
+    mobile,
     offline: offline || savedCopy,
     dictating: dictation.listening || dictation.transcribing,
     roomName,
@@ -959,7 +970,7 @@ function RoomComposer({
           )}
           <RoomActivity room={{ id: roomId, name: roomName, members }} />
           {/* Who is at work, and on what */}
-          {(addressed.length > 0 || focused) && (
+          {(addressed.length > 0 || focused) && !dock.answering && (
             <div className="flex min-h-[24px] flex-wrap items-center gap-1.5 px-3 pt-2 text-[11.5px]">
               {addressed.length > 0 ? (
                 <>
@@ -1029,7 +1040,7 @@ function RoomComposer({
                 { key: "start-over", label: "Start over", icon: RefreshCwIcon, onSelect: () => setConfirmReset(true) },
               ]}
             />
-            {wide && (
+            {wide && !dock.answering && (
               <ComposerTools
                 onAt={insertAt}
                 sideChat={false}
@@ -1056,7 +1067,6 @@ function RoomComposer({
                 setMention(null);
               }}
               onChange={(event) => {
-                if (dock.sending) return; // the answer is on its way: the words in the field are the ones sent
                 dock.typed();
                 dismissed.current = null;
                 const target = event.currentTarget;
@@ -1147,24 +1157,28 @@ function RoomComposer({
                 {stopping ? <Spinner /> : <SquareIcon size={13} className="kin-icon-solid" />}
               </IconButton>
             )}
-            {!dock.primary && (wide || text.trim().length > 0 || attachments.items.length > 0 || sending) && (
-              <IconButton
-                onClick={() => void submit()}
-                disabled={
-                  offline ||
-                  savedCopy ||
-                  sending ||
-                  resetting ||
-                  attachments.busy ||
-                  (!text.trim() && attachments.ready.length === 0)
-                }
-                className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-                title={offline ? "You're offline. Reconnect to send." : "Send"}
-                aria-label={offline ? "You're offline. Reconnect to send." : "Send"}
-              >
-                {sending ? <Spinner /> : <ArrowUpIcon size={17} />}
-              </IconButton>
-            )}
+            {(!dock.primary || (!dock.answering && !!text.trim())) &&
+              (wide || text.trim().length > 0 || attachments.items.length > 0 || sending) && (
+                <IconButton
+                  onClick={() => void submit()}
+                  style={dock.answering && text.trim() ? dock.tint : undefined}
+                  data-answer={dock.answering && text.trim() ? "" : undefined}
+                  disabled={
+                    dock.held ||
+                    offline ||
+                    savedCopy ||
+                    sending ||
+                    resetting ||
+                    attachments.busy ||
+                    (!text.trim() && attachments.ready.length === 0)
+                  }
+                  className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
+                  title={offline ? "You're offline. Reconnect to send." : "Send"}
+                  aria-label={offline ? "You're offline. Reconnect to send." : "Send"}
+                >
+                  {sending ? <Spinner /> : <ArrowUpIcon size={17} />}
+                </IconButton>
+              )}
           </div>
         </div>
       </div>

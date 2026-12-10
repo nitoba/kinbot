@@ -7,12 +7,12 @@ import {
   dockMode,
   draftQuote,
   enterAction,
-  giveBack,
   pendingQuestions,
   QUESTION_ARM_MS,
   TYPING_GRACE_MS,
   settled,
 } from "../src/lib/kinbot/questionDock.ts";
+import { giveBack } from "../src/lib/kinbot/composerField.ts";
 import type { RuntimeRequest, TurnItem } from "../src/lib/types.ts";
 
 const question = { id: "q", question: "Which?", options: [{ label: "A" }, { label: "B" }], allowCustomAnswer: true };
@@ -80,19 +80,35 @@ test("questions of several threads (a room) are in one line, oldest first", () =
   );
 });
 
-test("a record of the draft is only believed once every thread is loaded and live", () => {
-  assert.equal(settled(["t1"], { t1: { items: {}, loaded: false } }), false);
-  assert.equal(settled(["t1"], { t1: { items: {}, loaded: true, stale: true } }), false);
-  assert.equal(settled(["t1"], { t1: { items: {}, loaded: true } }), true);
+test("a question that stopped waiting is only believed of a thread that is loaded and live", () => {
+  assert.equal(settled("t1", { t1: { items: {}, loaded: false } }), false);
+  assert.equal(settled("t1", { t1: { items: {}, loaded: true, stale: true } }), false);
+  assert.equal(settled("t1", { t1: { items: {}, loaded: true }, t2: { items: {}, loaded: false } }), true);
+  assert.equal(settled("t1", {}), false);
+});
+
+test("a thread's questions are read again only when its items or its requests change", () => {
+  let reads = 0;
+  const a = ask("a", "2026-12-09T10:00:00Z", 1);
+  const items = new Proxy({ [a.id]: a }, { ownKeys: (target) => (reads++, Reflect.ownKeys(target)) });
+  const requests = { a: pending("a") };
+  pendingQuestions(["t1"], { t1: { items, requests } });
+  pendingQuestions(["t1"], { t1: { items, requests, loaded: true } });
+  assert.equal(reads, 1);
+  assert.equal(
+    pendingQuestions(["t1"], { t1: { items, requests: { a: { ...pending("a"), status: "resolved" } } } }).length,
+    0,
+  );
+  assert.equal(reads, 2);
 });
 
 test("a question opens when nothing is being written, and waits behind the offer when something is", () => {
-  assert.equal(dockMode({ opened: false, hasText: false, quiet: true }), "open");
-  assert.equal(dockMode({ opened: false, hasText: true, quiet: true }), "offer");
+  assert.equal(dockMode({ opened: false, writing: false, quiet: true }), "open");
+  assert.equal(dockMode({ opened: false, writing: true, quiet: true }), "offer");
   // a key a moment ago: the sentence is not finished, even if the field is empty for a second
-  assert.equal(dockMode({ opened: false, hasText: false, quiet: false }), "offer");
+  assert.equal(dockMode({ opened: false, writing: false, quiet: false }), "offer");
   // once it was opened, writing goes on as the answer
-  assert.equal(dockMode({ opened: true, hasText: true, quiet: false }), "open");
+  assert.equal(dockMode({ opened: true, writing: true, quiet: false }), "open");
   assert.equal(TYPING_GRACE_MS > 500, true);
 });
 
@@ -152,7 +168,16 @@ test("the half second of arming is half a second", () => {
 });
 
 const enter = (patch: Partial<Parameters<typeof enterAction>[0]> = {}) =>
-  enterAction({ open: true, textAnswers: true, armed: true, busy: false, dictating: false, text: "hello", ...patch });
+  enterAction({
+    open: true,
+    textAnswers: true,
+    armed: true,
+    busy: false,
+    dictating: false,
+    uploading: false,
+    text: "hello",
+    ...patch,
+  });
 
 test("Enter answers the open question with what is written, and nothing else does", () => {
   assert.equal(enter(), "answer");
@@ -165,15 +190,16 @@ test("Enter answers the open question with what is written, and nothing else doe
   assert.equal(enter({ busy: true }), "hold");
   assert.equal(enter({ dictating: true }), "hold");
   assert.equal(enter({ text: "   " }), "hold");
+  assert.equal(enter({ uploading: true }), "hold", "a file that goes with the answer is still going up");
+  // the first half second of a step that takes no text: that Enter may have been the last step's
+  assert.equal(enter({ textAnswers: false, armed: false }), "hold");
+  assert.equal(enter({ textAnswers: false, busy: true }), "message");
 });
 
-test("the draft comes back after the question, with an unsent answer after it, never the answer that was sent", () => {
-  assert.equal(giveBack("my draft", "", false), "my draft");
-  assert.equal(giveBack("my draft", "half an answer", false), "my draft\n\nhalf an answer");
-  assert.equal(giveBack("", "half an answer", false), "half an answer");
-  // the answer this screen sent is not text to keep
-  assert.equal(giveBack("my draft", "the answer", true), "my draft");
-  assert.equal(giveBack("", "the answer", true), "");
+test("the draft comes back after the question, with an unsent answer after it", () => {
+  assert.equal(giveBack("my draft", ""), "my draft");
+  assert.equal(giveBack("my draft", "half an answer"), "my draft\n\nhalf an answer");
+  assert.equal(giveBack("", "half an answer"), "half an answer");
 });
 
 test("the quote of the draft is one line", () => {

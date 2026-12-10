@@ -1,6 +1,7 @@
 // The rules of the question that rises from behind the composer (issue #227, board 38), kept apart from React so each one
 // can be tested alone: which question is first, whether it opens or waits behind a one-line offer, whether a key answers,
-// and where the draft goes while the question is open. The pieces that draw it are QuestionDock.tsx and useQuestionDock.ts.
+// and what this screen remembers about it. Who owns the composer's text meanwhile is composerField.ts; the pieces that draw
+// the question are QuestionDock.tsx and useQuestionDock.ts.
 import { findRequest, requestQuestions, requestStatus, type Question } from "../runtimeRequests.ts";
 import type { RuntimeRequest, TurnItem } from "../types";
 
@@ -27,34 +28,45 @@ type ThreadSlice = {
 
 const stamp = (item: TurnItem) => Date.parse(item.startedAt ?? item.updatedAt) || 0;
 
+type Waiting = OpenQuestion & { at: number; order: number };
+/** A thread's questions, read again only when its items or its requests changed (a screen asks on every change of the store). */
+const read = new WeakMap<object, { requests: unknown; found: Waiting[] }>();
+
+function waitingIn(threadId: string, data: ThreadSlice): Waiting[] {
+  const known = read.get(data.items);
+  if (known && known.requests === data.requests) return known.found;
+  const found: Waiting[] = [];
+  for (const item of Object.values(data.items)) {
+    if (item.type !== "user_input_request") continue;
+    const request = findRequest(data.requests ?? {}, item.requestId);
+    if (requestStatus(item, request) !== "pending") continue;
+    const questions = requestQuestions(item.questions);
+    if (!questions.length) continue; // a question without a readable text can't be answered from here
+    const requestId = typeof item.requestId === "string" && item.requestId ? item.requestId : item.id;
+    found.push({
+      threadId,
+      itemId: item.id,
+      requestId,
+      item,
+      request,
+      questions,
+      at: stamp(item),
+      order: item.ordinal,
+    });
+  }
+  read.set(data.items, { requests: data.requests, found });
+  return found;
+}
+
 /** The questions waiting on the person in these threads, the oldest first (the one asked first is the one shown first). */
 export function pendingQuestions(
   threadIds: readonly string[],
   threadData: Record<string, ThreadSlice | undefined>,
 ): OpenQuestion[] {
-  const found: (OpenQuestion & { at: number; order: number })[] = [];
-  for (const threadId of threadIds) {
+  const found = threadIds.flatMap((threadId) => {
     const data = threadData[threadId];
-    if (!data) continue;
-    for (const item of Object.values(data.items)) {
-      if (item.type !== "user_input_request") continue;
-      const request = findRequest(data.requests ?? {}, item.requestId);
-      if (requestStatus(item, request) !== "pending") continue;
-      const questions = requestQuestions(item.questions);
-      if (!questions.length) continue; // a question without a readable text can't be answered from here
-      const requestId = typeof item.requestId === "string" && item.requestId ? item.requestId : item.id;
-      found.push({
-        threadId,
-        itemId: item.id,
-        requestId,
-        item,
-        request,
-        questions,
-        at: stamp(item),
-        order: item.ordinal,
-      });
-    }
-  }
+    return data ? waitingIn(threadId, data) : [];
+  });
   found.sort((a, b) => a.at - b.at || a.order - b.order || a.requestId.localeCompare(b.requestId));
   return found.map(({ at: _at, order: _order, ...question }) => question);
 }
@@ -66,20 +78,21 @@ export function pendingSignature(threadIds: readonly string[], threadData: Recor
     .join("|");
 }
 
-/** Every thread is loaded and live: only then can "this question is not waiting any more" be believed. */
-export function settled(threadIds: readonly string[], threadData: Record<string, ThreadSlice | undefined>) {
-  return threadIds.every((id) => threadData[id]?.loaded === true && threadData[id]?.stale !== true);
+/** The thread is loaded and live: only then can "this question is not waiting any more" be believed. */
+export function settled(threadId: string, threadData: Record<string, ThreadSlice | undefined>) {
+  return threadData[threadId]?.loaded === true && threadData[threadId]?.stale !== true;
 }
 
 export type DockMode = "offer" | "open";
 
 /**
- * Whether the question takes the composer or waits. Opened already (a record of it): open. Text in the field, or a key
- * pressed a moment ago (not `quiet`): the person is writing a message, so only the one-line offer shows and Enter still sends it.
+ * Whether the question takes the composer or waits. Opened already (a record of it): open. A message on its way (text, a file,
+ * a quote, a chip, a dictation, "start fresh") or a key pressed a moment ago (not `quiet`): only the one-line offer shows
+ * and Enter still sends the message.
  */
-export function dockMode(facts: { opened: boolean; hasText: boolean; quiet: boolean }): DockMode {
+export function dockMode(facts: { opened: boolean; writing: boolean; quiet: boolean }): DockMode {
   if (facts.opened) return "open";
-  return facts.hasText || !facts.quiet ? "offer" : "open";
+  return facts.writing || !facts.quiet ? "offer" : "open";
 }
 
 /** Where a key went. */
@@ -122,69 +135,26 @@ export function digitChoice(
 /** What the composer's Enter does while a question is up. */
 export type EnterAction = "message" | "answer" | "hold";
 
-/** Enter answers only a question that can take the text, only once it is armed, only when nothing is still being typed in by voice. */
+/**
+ * Enter answers only a question that can take the text, only once it is armed, only when nothing is still being typed in by
+ * voice or uploaded to go with it. A step that takes no text leaves Enter to messages, but not in its first half second: that
+ * Enter may have been meant for the step before it.
+ */
 export function enterAction(facts: {
   open: boolean;
   textAnswers: boolean;
   armed: boolean;
   busy: boolean;
   dictating: boolean;
+  uploading: boolean;
   text: string;
 }): EnterAction {
-  if (!facts.open || !facts.textAnswers) return "message";
-  if (!facts.armed || facts.busy || facts.dictating || !facts.text.trim()) return "hold";
+  if (!facts.open) return "message";
+  if (!facts.armed) return "hold";
+  if (!facts.textAnswers) return "message";
+  if (facts.uploading || facts.busy || facts.dictating || !facts.text.trim()) return "hold";
   return "answer";
 }
-
-/** What is back in the composer when the question is over: the set-aside draft, with an unsent answer after it. */
-export function giveBack(aside: string, composer: string, sentByUs: boolean) {
-  const typed = sentByUs ? "" : composer;
-  if (!typed.trim()) return aside || typed;
-  if (!aside.trim()) return typed;
-  return `${aside}\n\n${typed}`;
-}
-
-/** The set-aside draft of one conversation or room: what was in the composer when the question opened. */
-export type Aside = { requestId: string; text: string };
-
-const asideKey = (scope: string) => `bot.question.aside.${scope}`;
-
-function readAside(scope: string): Aside | null {
-  try {
-    const value: unknown = JSON.parse(localStorage.getItem(asideKey(scope)) ?? "null");
-    if (value && typeof value === "object" && "requestId" in value && "text" in value) {
-      const { requestId, text } = value;
-      if (typeof requestId === "string" && typeof text === "string") return { requestId, text };
-    }
-  } catch {
-    // storage may be unavailable or hold an older value
-  }
-  return null;
-}
-
-/** The records live here (and on disk), outside React: the screens read them, the effects that open and close a question write them. */
-const asides = new Map<string, Aside | null>();
-const asideListeners = new Set<() => void>();
-export function getAside(scope: string): Aside | null {
-  if (!asides.has(scope)) asides.set(scope, readAside(scope));
-  return asides.get(scope) ?? null;
-}
-export function setAside(scope: string, aside: Aside | null) {
-  asides.set(scope, aside);
-  try {
-    if (aside) localStorage.setItem(asideKey(scope), JSON.stringify(aside));
-    else localStorage.removeItem(asideKey(scope));
-  } catch {
-    // the record still holds in memory for this visit
-  }
-  asideListeners.forEach((listener) => listener());
-}
-export const subscribeAside = (listener: () => void) => {
-  asideListeners.add(listener);
-  return () => void asideListeners.delete(listener);
-};
-/** Forget what is held in memory, so the next read goes to the disk (a test, a storage that changed under us). */
-export const forgetAsides = () => asides.clear();
 
 /** A short quote of the draft for the line "Your draft comes back after". */
 export function draftQuote(text: string, max = 48) {

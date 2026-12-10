@@ -38,14 +38,18 @@ export const GAPS: readonly Gap[] = [
   },
   {
     id: "running-sessions",
-    sources: [
-      "Arquivos reescritos por",
-      "Sessões que já rodavam",
-      "`profiles.json` e `personal-profile.json` trocados",
-    ],
+    sources: ["Sessões que já rodavam"],
     title: "Running sessions keep the old mounts",
+    status: "closed",
+    issues: [],
+    note: "Done in #160: Kinbot lists them and a button restarts them.",
+  },
+  {
+    id: "replaced-files",
+    sources: ["Arquivos reescritos por", "`profiles.json` e `personal-profile.json` trocados"],
+    title: "A file the gateway replaces shows up in a session already running",
     status: "tracked",
-    issues: [160],
+    issues: [248],
   },
   {
     id: "config-links",

@@ -10,7 +10,7 @@ A opção é experimental: vem desligada, a interface a marca como "Experimental
 - **Servidores MCP e hooks rodam fora do sandbox do Claude:** alcançam a rede e o loopback, inclusive serviços locais sem autenticação.
 - **As pastas do PATH do usuário** (`~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global` e afins) continuam graváveis de dentro; o shell do usuário roda o que um bot plantar ali.
 - **Arquivos reescritos por `rename`** (`profiles.json`, `personal-profile.json`) reaparecem sem esconder numa sessão que já rodava; a seguinte os esconde.
-- **Sessões que já rodavam guardam as montagens antigas** (ou nenhuma, se abertas com a opção desligada): depois de ligar a opção ou atualizar o Kinbot, reinicie as threads de bot.
+- **Sessões que já rodavam guardam as montagens antigas** (ou nenhuma, se abertas com a opção desligada): depois de ligar a opção ou atualizar o Kinbot, o Kinbot lista as que ficaram e as reinicia por um botão ("Reiniciar as sessões que ficaram").
 - **Links são recusados** (`~/.config`, `KINBOT_HOME`/`~/.kinbot`, o `.env` e os outros escondidos): quem mantém dotfiles por link não liga a opção até trocar o link por pasta ou arquivo de verdade.
 - **Se a configuração vira link depois de ligar, a API inteira responde 503**, inclusive a tela que desliga a opção; a saída é `kinbot isolation off` no terminal.
 - **Bots no Codex não são isolados** e seguem o que bots no Claude deixam em `.botapp`; macOS e Windows não têm camada nenhuma.
@@ -373,14 +373,14 @@ Um bot ainda pode usar o nome de **outro bot** seu; só os nomes do Kinbot são 
 **O que quebra e como foi tratado** (olhado no código e provado com bubblewrap de verdade, `server/isolation-own-folder.test.mts`):
 
 - *Criar bot escrevendo a pasta:* quebra de propósito; o `AGENTS.md` agora manda usar `bot_create`. O gateway segue achando a pasta de um bot posta ali à mão pelo dono (fora de uma sessão de bot), como antes.
-- *Falar com outro bot (`t3_thread_send`) lendo o `mainThreadId` na pasta dele:* com a opção ligada o bot não lê mais o id na pasta do outro; com o id dado pelo dono, a mensagem passa pelo Kinbot (ver "As ferramentas do T3 pelo Kinbot"). Sem a opção, nada muda.
+- *Falar com outro bot (`t3_thread_send`) lendo na pasta dele a cópia do `mainThreadId`:* com a opção ligada o bot não lê mais o id na pasta do outro; com o id dado pelo dono, a mensagem passa pelo Kinbot (ver "As ferramentas do T3 pelo Kinbot"). Sem a opção, nada muda.
 - *Salas:* as mensagens e as menções passam pelo gateway e pelo T3, nunca por arquivo de outro bot; uma busca no código das salas (`room-turn`, `room-*`, `rooms`) não acha nenhuma leitura da pasta de um colega. **Não medi** uma sala de ponta a ponta com o bubblewrap ligado (a fixture não roda o `claude`).
 - *Um bot que lê arquivos de outro de propósito* (um relatório em `library/` do colega, a memória dele): **quebra**, pelo desenho do #169. Nenhum caminho do produto faz isso (os cartões de arquivo e os links são lidos pelo dono, no navegador, pelo gateway; `memory_search` e `memory_read` rodam no gateway). O que vale ser compartilhado vai em `.botapp/shared-memory.md` (por `memory_remember` com `everyBot`).
 - *Skills e memória:* ficam na pasta do próprio bot (`.agents/skills`, `.claude/skills`, `memory/`); o gateway as grava, o cache de skills é somente leitura como era. Provados na sessão: o bot escreve `memory/MEMORY.md` e uma skill nova.
 - *Rotinas:* rodam numa sessão do bot dono na pasta dele, o mesmo caso; as notas de progresso ficam em `.bot/routines/` por ferramenta do gateway.
 - *Worktrees:* um worktree de um repositório do bot fica em `~/.t3/worktrees`, mas o diretório git (`.git/worktrees/<nome>`) fica na pasta do próprio bot, que segue gravável: `git add` e `git commit` funcionam na pasta do bot, numa subpasta dela e no worktree (testado). **A pasta do bot de uma sessão num worktree vem só da lista do gateway** (`BOT_WORKTREES_NAME`, refeita a cada 45 s), nunca do arquivo `.git` do worktree, que o bot reescreve: antes ele servia de pista e podia nomear a pasta de um irmão, que ficaria gravável. **Um worktree cujo `.git` não leva a uma pasta git falha fechado** (#205): ver "Worktree com `.git` quebrado". O gateway não cria worktrees (o T3 cria), então **observa as pastas onde o T3 os faz** (`~/.t3/worktrees/<projeto>/<ramo>`, dois níveis, `server/worktree-watch.mts`) e refaz a lista assim que aparece uma pasta nova, e de novo 0,2 s, 1,5 s, 5 s e 15 s depois (o registro do T3, de onde a lista vem, pode ser escrito depois da pasta). Uma sessão que sobe antes de a lista ter o worktree (a corrida entre o T3 criar a pasta e já lançar o `claude`) ainda é uma sessão de bot **sem** pasta de bot (só `.botapp`, somente leitura) e o `git` dela falha; sessões seguintes acham a lista pronta. Um ramo com barra (`feat/x`) feito dentro de uma pasta que já existia só aparece na volta normal de 45 s. Um worktree de um bot feito de um projeto não está nessa lista; vale o que está dito acima.
 - *Habilidades do dono que lêem logs* (a skill `kinbot`, "leia o fim de `~/.kinbot/logs/gateway.log`"): servem à sessão do dono; numa sessão de bot o log lê vazio.
-- *Sessões que já rodavam* guardam as montagens antigas (ou nenhuma): depois de atualizar, reinicie as threads de bot, como em toda mudança do wrapper.
+- *Sessões que já rodavam* guardam as montagens antigas (ou nenhuma): depois de atualizar, a lista embaixo da opção mostra quais reiniciar, como em toda mudança do wrapper.
 - *Links físicos (hard links), anterior ao #169:* o wrapper esconde por caminho, então um arquivo com um segundo nome (`nlink > 1`) numa pasta que o bot grava segue legível pelo outro nome. Não há varredura; fica documentado (decisão do dono, revisão do #194).
 
 **Testes.** `server/isolation-own-folder.test.mts` (bubblewrap de verdade: o irmão não existe, `kinbot.db`, `logs/` e `trash/` lêem vazios, nada se cria na pasta dos bots nem se move, `adopted.json`, `settings.json` e `main-bot.json` não se escrevem, trocam, apagam nem se criam outros em `.botapp`, a pasta do bot, um worktree e uma subpasta funcionam, um `.git` que nomeia um irmão não o monta, a sessão do dono fica como era e a de um projeto adotado tem `.botapp` somente leitura e os dados vazios, e o `allowWrite` e o `denyRead` do Claude); `server/main-bot.test.mts` (entradas plantadas em `adopted.json`); `server/provisioner.test.mts` (o `brief` chega como "From <criador>: ..." e sem criador nunca como do dono); `server/access-view.test.mts` (a aba lê tudo do plano); `server/helper-bot-mcp.test.mts` e `scripts/helper-bot-fixture.test.mts` (o gateway real faz o auxiliar, o limite de 5 e o audit, e uma criação recusada não deixa pasta).
@@ -396,7 +396,7 @@ O T3 dá a toda sessão as ferramentas dele (o servidor MCP `t3-code`), com um e
 1. **O relay** (`server/t3-tools-relay.mts`, copiado para `$KINBOT_HOME/bin`). Numa sessão de bot o wrapper passa o stdin por ele, **fora** do bwrap: ele troca, nessa mensagem, o endereço do T3 pelo do Kinbot e o bearer por um só da sessão; o resto passa byte a byte. O endereço e o bearer de verdade vão para o gateway, pelo loopback, com uma chave que só os dois têm (`t3-tools.json` na pasta das chaves, escondida; nova a cada vez que o gateway sobe). O bearer do T3 **nunca entra no sandbox**: nem memória de processo, nem arquivo, e o `/proc` de lá não mostra processos de fora. É um pipe nomeado, apagado depois de aberto, então `bwrap` continua sendo o processo que o T3 lançou (PID, código de saída, sinais). O relay sobe em `/`, sem as variáveis da sessão: o Bun roda o `bunfig.toml` da pasta onde sobe, e a do bot é do bot. `--mcp-config` (que o T3 não usa hoje) é tirado do argv de um bot.
 2. **O proxy** (`/mcp/t3`, `server/t3-tools-proxy.mts`): só do próprio computador, com o bearer da sessão. Uma mensagem por pedido (lote é recusado), e o T3 recebe o JSON que foi conferido, escrito de novo. Streams e chamadas longas passam sem prazo.
 3. **As regras** (`server/t3-tools-rules.mts`): **negado por padrão**. Ferramenta fora da lista não aparece em `tools/list` nem roda. Todo argumento com nome de máquina, projeto ou thread é conferido, em qualquer nível, inclusive um que um T3 novo acrescente.
-4. **De quem é** (`server/t3-tools-owner.mts`): o bot é o da pasta onde a sessão sobe (ou, num worktree, o do projeto da thread); o projeto dele é o que **o T3** diz estar nessa pasta. Nunca o `bot.json`, que o bot edita (o #236 diz que o `projectId` e o `mainThreadId` de lá ainda são confiados em outros lugares; aqui não). Uma thread é dele se está no projeto dele ou descende de uma que está.
+4. **De quem é** (`server/t3-tools-owner.mts`): o bot é o da pasta onde a sessão sobe (ou, num worktree, o do projeto da thread); o projeto dele é o que **o T3** diz estar nessa pasta. Nunca o `bot.json`, que o bot edita. Desde o #241, em lugar nenhum: o projeto e a conversa principal de um bot moram em `bot-homes.json`, na pasta das chaves (`server/bot-homes.mts`). Uma thread é dele se está no projeto dele ou descende de uma que está.
 
 | O bot usa | Como |
 |---|---|
@@ -424,7 +424,7 @@ A conferência do repositório evita engano, não é uma barreira contra o GitHu
 
 - **Com a opção desligada, no macOS e no Windows**: nada muda; o bot alcança todas as conversas. Um bot **no Codex** (ou outro provedor) idem, ligada ou não. A aba Acesso diz isso.
 - **Um bot feito de um projeto**: a sessão dele e a do dono são a mesma pasta, e o wrapper não as distingue. Continua como antes (as ferramentas negadas e o guard), e lê todas as conversas. A aba diz "todas", e as instruções dele (e as de um bot no Codex) dizem o que vale para ele (`BotIsolation` em `server/bot-template.mts`).
-- **Sessões que já rodavam** guardam o bearer do T3: reinicie as threads de bot.
+- **Sessões que já rodavam** guardam o bearer do T3 até reiniciar (a lista embaixo da opção as mostra).
 - **As threads do dono no projeto do bot** contam como do bot.
 - **Imagens locais numa página** (`html_render`): o T3 embute as que o HTML aponta por caminho absoluto, lendo como o dono; só imagens.
 - **O navegador** continua um só, com os logins do dono.
@@ -432,6 +432,35 @@ A conferência do repositório evita engano, não é uma barreira contra o GitHu
 - **Um T3 que entregue as ferramentas de outro jeito** (nem essa mensagem, nem `--mcp-config`) passaria sem o Kinbot ver. Conferir a cada versão nova do T3.
 
 **Prova.** `server/t3-tools.test.mts` (as regras, a posse e o proxy na frente de um T3 de mentira), `server/t3-tools-wrapper.test.mts` (bubblewrap de verdade: o `claude` de mentira nunca vê o bearer do T3), `server/t3-tools-gateway.test.mts` (o gateway de verdade). Medido uma vez com o Claude Code instalado, sem login, e um T3 de mentira: ele conecta pelo proxy, lista as ferramentas filtradas e o T3 só vê o bearer de verdade. **Não medido** com o T3 real.
+
+## Reiniciar as sessões que ficaram (#160)
+
+Uma sessão guarda as montagens com que começou. Embaixo da opção, e na aba Acesso de cada bot, o Kinbot lista as que não têm o isolamento de agora e as reinicia por um botão (`server/bot-sessions.mts`).
+
+**De onde vem o que uma sessão tem.** Da tabela de processos do sistema, lida a cada vez; nada é gravado. O wrapper põe na linha de comando do `bwrap` uma marca (`KINBOT_SETUP`): a versão do que ele esconde, se tomou a sessão por uma de bot ou de projeto, e se escondeu os sockets de contêiner. Só vale a do `bwrap` de fora do namespace, que o bot isolado não alcança: ele vê outro `/proc`. Por isso reiniciar o T3 ou o Kinbot não deixa registro velho. A thread vem de `T3CODE_THREAD_ID`, que o T3 põe no ambiente do processo; numa sessão no sandbox, ela e a pasta são lidas desse mesmo `bwrap` de fora, porque um bot pode abrir lá dentro um `claude` com a thread de outro bot.
+
+| Motivo | O que é |
+|---|---|
+| `open` | Fora do sandbox com a opção ligada |
+| `never` | Fora, e reiniciar não muda: o Codex, ou um Claude que o T3 lança sem o wrapper. Sem botão |
+| `older` | Começou com outra versão do wrapper (ou uma de antes da marca) |
+| `unrecognized` | No sandbox, mas tratada como de ninguém (um worktree ainda fora da lista, um projeto adotado depois) |
+| `containers`, `no-containers` | Ainda alcança o Podman e o Docker, ou ainda não |
+| `still-isolated` | No sandbox com a opção desligada |
+
+Quando o T3 ou a tabela não respondem, ou a tabela não mostra nenhum processo do T3 (ele está em outro computador, num contêiner ou em outro usuário), a tela diz que não deu para verificar, e o cartão da aba Acesso não diz que o bot está no sandbox.
+
+**Reiniciar** é o `provider-session.detach` do T3, o que ele mesmo usa ao arquivar ou encerrar o acompanhamento de uma thread: o processo acaba, a conversa fica, e a próxima mensagem abre outro processo que a retoma. Um bot que trabalha, espera resposta ou tem comandos rodando só é interrompido (`thread.stop`, sem parar os ajudantes) depois de uma confirmação que diz o que se perde.
+
+**As sessões do dono** nunca entram: nem as abertas num terminal, nem as de uma thread que não é de um bot. Num projeto de que se fez um bot só entram as conversas, salas e ajudantes do bot; uma rotina ou uma thread solta ali pode ser do dono, então fica de fora.
+
+**O que não cobre.**
+
+- Um bot **sem** sandbox roda como o dono e pode mexer no que quiser, inclusive se disfarçar na tabela de processos. A lista acerta o caso comum, não o de um bot que já está contra o dono.
+- Um arquivo que o gateway troca por `rename` (`profiles.json`) numa sessão que está em dia: ela não aparece na lista (#248).
+- Uma sessão que o Codex divide entre várias threads não diz de qual é; só aparece quando a pasta dela é a do bot.
+- Um T3 em outro lugar **e** outro neste computador: o Kinbot vê o daqui e acha que verificou.
+- macOS: não há isolamento, então não há lista.
 
 ## O que não está coberto
 
@@ -458,7 +487,7 @@ O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`;
 - **Voltar para uma versão anterior à mudança.** A versão antiga lê `.botapp/keys/` (ou, mais antiga, `.botapp/access.json` e `.botapp/push.json`), que a migração apagou: depois de um `kinbot rollback` ela não acha a senha definida no app, as rotas do Tailscale e do túnel nem as inscrições de push (e cria segredos novos, então todo mundo entra de novo). Ao atualizar outra vez, `~/.config/kinbot/keys/` vence: o que a versão antiga gravou em `.botapp` (uma senha trocada durante o rollback, por exemplo) é apagado, não movido. Não há camada de compatibilidade.
 - **`~/.config` ou `KINBOT_HOME` por link, com a opção ligada.** Recusado (ver "Onde as chaves moram"): quem mantém `~/.config` como link de dotfiles, ou os dados noutro disco por um link `~/.kinbot`, não liga a opção até trocar o link por uma pasta de verdade (ou apontar `KINBOT_HOME` para o caminho real). Um link numa pasta que só o root grava (o `/home` do Silverblue) não é trocável pelo bot e é seguido. Links abaixo de `.botapp` (a própria `.botapp` noutro disco) continuam aceitos: ali não há chave.
 - **Links de nome fixo que o gateway não abre.** `replaceFile` não confere as pastas acima do arquivo: um bot que troca `.botapp/machines` por um link faz o gateway gravar `cache.json`, `outages.json` e afins na pasta para onde o link aponta (nenhum com o nome de uma chave: na pasta das chaves, um `cache.json` a mais não muda nada; noutra pasta, é um arquivo JSON do gateway a mais). O SQLite (`kinbot.db` e os `-wal`/`-shm`) abre seus arquivos seguindo links; um link plantado ali estraga o arquivo alvo, mas não com conteúdo que o bot escolhe, e uma chave estragada vira chave nova (só 64 dígitos hexadecimais são aceitos). O `gateway.log` é aberto pelo systemd (`StandardOutput=append:`), que segue links; o gateway não escreve chaves nem o endereço do túnel no log.
-- **Sessões que já rodavam.** O wrapper vale para sessões que sobem depois dele: uma sessão aberta com a opção desligada continua sem sandbox, e uma aberta por um wrapper anterior guarda as montagens antigas (uma versão que escondia `.botapp/keys/` não esconde `~/.config/kinbot/keys/`, e lê as chaves novas, inclusive as trocadas ao ligar). **Depois de atualizar o Kinbot ou de ligar a opção, reinicie as threads de bot que estavam rodando.** A linha embaixo da opção ligada diz isso.
+- **Sessões que já rodavam.** O wrapper vale para sessões que sobem depois dele: uma sessão aberta com a opção desligada continua sem sandbox, e uma aberta por um wrapper anterior guarda as montagens antigas (uma versão que escondia `.botapp/keys/` não esconde `~/.config/kinbot/keys/`, e lê as chaves novas, inclusive as trocadas ao ligar). **A lista embaixo da opção diz quais são, e o botão as reinicia** ("Reiniciar as sessões que ficaram").
 - **Arquivos de inicialização que não existem, só com o wrapper.** Um `~/.zlogin` ou `~/.bash_login` que ainda não existe não pode ser travado pelo bwrap sem criar o arquivo; quem segura é o endurecimento (o Bash só grava na pasta dos bots, a Write tem `Edit(...)`). Num bot sem endurecimento (settings rastreado pelo git, arquivo que não é JSON), o bot ainda cria esse arquivo.
 - **Outras pastas no PATH e links mais fundos.** `~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global` e afins continuam graváveis dentro do sandbox; só os links diretos de uma pasta travada têm o alvo travado (um link dentro de `~/.config/x/` não). O gateway e o CLI não rodam mais nada dali com a opção ligada (ver "O que o gateway executa"), mas o **shell do usuário** roda: um `git` ou `tailscale` plantado em `~/.bun/bin`, à frente de `/usr/bin` no PATH, roda quando o usuário digita o nome no terminal. `kinbot up` acha o `t3` pelo PATH do terminal (é o usuário rodando). Ponha essas pastas depois das do sistema no PATH, ou mantenha-as fora dele.
 - **`profiles.json` e `personal-profile.json` trocados de fora.** O gateway os grava por arquivo temporário e `rename`; numa sessão que já rodava, o arquivo novo não está escondido (a "Lacuna" acima). A sessão seguinte o esconde de novo.
@@ -526,7 +555,8 @@ Toda lacuna listada acima (em "Status: experimental", em "O que não está cober
 | `os-user` | Bots run as the same OS user | em issue: #157 |
 | `mcp-hooks` | MCP servers and hooks run outside Claude's sandbox | em issue: #158 |
 | `path-folders` | PATH folders stay writable | em issue: #159 |
-| `running-sessions` | Running sessions keep the old mounts | em issue: #160 |
+| `running-sessions` | Running sessions keep the old mounts | fechada: Done in #160: Kinbot lists them and a button restarts them. |
+| `replaced-files` | A file the gateway replaces shows up in a session already running | em issue: #248 |
 | `config-links` | A config link blocks turning it on | em issue: #161 |
 | `config-changes` | The config folder changes under a running gateway | em issue: #162 |
 | `codex` | Codex bots aren't isolated | em issue: #163 |

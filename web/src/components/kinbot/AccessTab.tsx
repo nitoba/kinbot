@@ -37,12 +37,15 @@ import {
 } from "../../lib/kinbot/accessView";
 import { getAccessView } from "../../lib/kinbot/accessApi";
 import { accessLabel } from "../../lib/kinbot/accessWords";
+import { exposed, useRunningSessions } from "../../lib/kinbot/runningSessions";
 import { loadApprovalRules, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
 import { t } from "../../lib/i18n";
 import type { Bot } from "../../lib/types";
 import { openSettings, useApp } from "../../store";
 import { useMcpList } from "../McpServers";
 import { ContainerRow } from "./ContainerAccess";
+import { Skeleton } from "./Shimmer";
+import { RunningSessions } from "./RunningSessions";
 import { AccessRow, AccessSection, AccessShimmer, HiddenRows, LockedRows, RemoteCard, StateCard } from "./AccessRows";
 
 /** The gateway's answer for `slug`, asked again while the tab is open, with the folders that arrived since the last answer. */
@@ -106,6 +109,12 @@ function AccessBody({ bot }: { bot: Bot }) {
   const { answer, error, fresh, changed } = useAccessView(bot.slug, remote !== null);
   const rules = useApprovalRules((state) => rulesOf(state, bot.slug));
   const { list } = useMcpList();
+  const seen = answer && !answer.remote ? answer : null;
+  // (#160) Read again when what a session should have changes here.
+  const sessions = useRunningSessions(
+    `${seen?.isolation.state}:${seen?.isolation.active}:${seen?.containers}`,
+    remote !== null,
+  );
   useEffect(() => void loadApprovalRules(), []);
   if (remote)
     return (
@@ -133,6 +142,11 @@ function AccessBody({ bot }: { bot: Bot }) {
     );
   const view = answer;
   const pending = view.isolation.state === "on" && view.isolation.active === false;
+  const running = !sessions.answer?.checked
+    ? "unknown"
+    : sessions.answer.sessions.some((session) => session.slug === bot.slug && exposed(session))
+      ? "old"
+      : "current";
   const level = effectiveAccessLevel(parseAccessLevel(bot.accessLevel) ?? null, globalRuntimeMode(settings));
   const servers = enabledMcpServers(list, bot.projectId);
   const never = rules.filter((rule) => rule.effect === "never");
@@ -140,7 +154,21 @@ function AccessBody({ bot }: { bot: Bot }) {
   return (
     <div className="kin-acc" data-kin-trusted="">
       <div className="kin-acc-sec" style={{ ["--i" as string]: 0 }}>
-        <StateCard view={view} name={bot.name} onTurnOn={() => openSettings("permissions")} />
+        {view.isolation.state === "on" && !sessions.answer ? (
+          <div className="shimmer-container" role="status" aria-label={t("access.sessions.loading")}>
+            <Skeleton width="100%" height={72} radius={12} />
+          </div>
+        ) : (
+          <StateCard view={view} name={bot.name} running={running} onTurnOn={() => openSettings("permissions")} />
+        )}
+        {view.isolation.state !== "unavailable" && sessions.answer?.checked && (
+          <RunningSessions
+            answer={sessions.answer}
+            onAnswer={sessions.setAnswer}
+            slug={bot.slug}
+            launching={view.isolation.state === "off" || view.isolation.active !== false}
+          />
+        )}
       </div>
       <AccessSection title={t("acc.sec.folders")} index={1}>
         {view.folders.map((folder) => (

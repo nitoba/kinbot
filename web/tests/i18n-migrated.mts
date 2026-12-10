@@ -167,6 +167,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/lib/kinbot/settingsModel.ts",
   "web/src/lib/kinbot/sidebar.ts",
   "web/src/lib/kinbot/isolation.ts",
+  "web/src/components/kinbot/RunningSessions.tsx",
   "web/src/lib/kinbot/updateOutcome.ts",
   "web/src/lib/kinbot/accessWords.ts",
   "web/src/components/UsagePanel.tsx",

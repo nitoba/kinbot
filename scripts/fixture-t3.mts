@@ -1,5 +1,5 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
-import { existsSync, mkdirSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import http from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -942,6 +942,7 @@ export async function startFakeT3(
         []) /* a queued message has no turn item */,
     ],
     runs: runs.get(threadId) ?? [],
+    providerSessions: [{ id: `fixture-session-${threadId}`, status: "ready" }], // (#160)
     runtimeRequests: interactions?.requests.get(threadId) ?? discussionRequests.get(threadId) ?? [],
     ...(latest?.usage.get(threadId) ?? spend?.usage.get(threadId) ?? contextFx?.usage(threadId) ?? {}),
   });
@@ -1676,6 +1677,18 @@ export async function startFakeT3(
           if (typeof payload.archived === "boolean")
             project.archivedAt = payload.archived ? (project.archivedAt ?? new Date().toISOString()) : null;
           publish();
+          return exit(ws, id, { sequence: ++sequence });
+        }
+        // (#160) Ending a thread's session: what the made-up process table (`root/proc`) says runs for it is gone.
+        if (tag === "orchestration.dispatchCommand" && payload.type === "provider-session.detach") {
+          if (payload.providerSessionId !== `fixture-session-${payload.threadId}`)
+            return fail(ws, id, "Provider session does not belong to this fixture thread");
+          const table = path.join(root, "proc");
+          for (const pid of readdirSync(table))
+            if (
+              readFileSync(path.join(table, pid, "environ"), "utf8").includes(`T3CODE_THREAD_ID=${payload.threadId}\0`)
+            )
+              rmSync(path.join(table, pid), { recursive: true });
           return exit(ws, id, { sequence: ++sequence });
         }
         // Scripted ACK and running/Stop lifecycle only. Never starts a provider.

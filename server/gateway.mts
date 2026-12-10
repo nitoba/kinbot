@@ -257,6 +257,7 @@ import { createProfileClear } from "./preview-clear.mts";
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createMasker } from "./secret-mask.mts";
 import { createSecretRoutes } from "./secret-routes.mts";
+import { createBotSessionRoutes, createBotSessions, type SessionBot, type SessionThread } from "./bot-sessions.mts";
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
@@ -357,6 +358,8 @@ import {
   guardCommand,
   hardeningRecordFile,
   containerSocketsOf,
+  SETUP_MARK,
+  setupOf,
   isolationPlan,
   linkedSecret,
   makeHiddenPaths,
@@ -386,7 +389,7 @@ import { isTaggedBotChat } from "../shared/bot-chat.mts";
 import { parseCapKey } from "../shared/spend-cap.mts";
 import { createKeyRotation, type TokenTarget } from "./rotate-keys.mts";
 import { blockOf, createRotationRoutes, refusal, type RotationFacts } from "./rotate-keys-routes.mts";
-import { unsandboxedSessions } from "./unsandboxed-sessions.mts";
+import { t3Sessions, unsandboxedSessions } from "./unsandboxed-sessions.mts";
 import { maskKeyFileContent, stableMaskKey } from "./mask-key.mts";
 import { createRevealOnce } from "./reveal-once.mts";
 import { createRetiredTokens } from "./retired-tokens.mts";
@@ -3959,8 +3962,9 @@ async function replaceKeys() {
   await refreshMaskKnown().catch(() => {});
   return { outcome, ...(fresh["webhook-token"] ? { reveal: { webhookToken: fresh["webhook-token"] } } : {}) };
 }
-/** The bots with a Claude Code session outside the sandbox, from the process table (Linux), by the programs the wrappers run. */
-async function sessionsOutsideSandbox() {
+/** The programs the wrappers run, the bubblewrap they run them in, and the setup they start a session with. */
+function wrapperPrograms() {
+  const setups: string[] = [];
   const known: Record<string, string> = {};
   const bwrap = new Set<string>();
   const real = (file: string) => {
@@ -3978,7 +3982,10 @@ async function sessionsOutsideSandbox() {
       if (entry.claude) known.claude = real(entry.claude);
       // The bubblewrap the wrapper itself runs: a parent called `bwrap` that is another program (Flatpak's) doesn't make a session sandboxed.
       try {
-        const shown = /^BWRAP=(?:'([^']*)'|"([^"]*)"|(\S+))/m.exec(readFileSync(entry.wrapper ?? "", "utf8"));
+        const wrapper = readFileSync(entry.wrapper ?? "", "utf8");
+        const setup = setupOf(wrapper);
+        if (setup) setups.push(setup);
+        const shown = /^BWRAP=(?:'([^']*)'|"([^"]*)"|(\S+))/m.exec(wrapper);
         const file = shown?.[1] ?? shown?.[2] ?? shown?.[3];
         if (file) bwrap.add(real(file));
       } catch {}
@@ -3986,6 +3993,11 @@ async function sessionsOutsideSandbox() {
   } catch {}
   const found = findBwrap();
   if (found) bwrap.add(real(found));
+  return { known, bwrap: [...bwrap], setups };
+}
+/** The bots with a Claude Code session outside the sandbox, from the process table (Linux), by the programs the wrappers run. */
+async function sessionsOutsideSandbox() {
+  const { known, bwrap } = wrapperPrograms();
   const listed = await listBots();
   // The bot's folder, and the git worktrees T3 made for it: a session there is the bot's too.
   const bots = listed.flatMap((bot) =>
@@ -3996,12 +4008,51 @@ async function sessionsOutsideSandbox() {
         ].map((root) => ({ slug: bot.slug, name: bot.name, root }))
       : [],
   );
-  const sessions = await unsandboxedSessions({ known, bwrap: [...bwrap], bots });
+  const sessions = await unsandboxedSessions({ known, bwrap, bots });
   const rows = new Map<string, { slug: string; name: string; program: string; cwd: string; own: boolean }>();
   for (const { slug, name, program, cwd, own } of sessions)
     if (!rows.has(`${slug}:${own}`)) rows.set(`${slug}:${own}`, { slug, name, program, cwd, own });
   return [...rows.values()];
 }
+// (#160) The bot sessions still running with an isolation setup that isn't the one now, and restarting them.
+const procRoot = process.env.KINBOT_PROC_ROOT || "/proc"; // the fixture's made-up one
+const botSessions = createBotSessions({
+  supported: () => process.platform === "linux",
+  sessions: async () => {
+    const { known, bwrap } = wrapperPrograms();
+    return t3Sessions({ procRoot, known, bwrap, mark: SETUP_MARK });
+  },
+  threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as SessionThread[],
+  archived: async () => ((await t3Adapter.getShellSnapshot(true)).threads ?? []) as SessionThread[],
+  bots: async () => (await listBots()) as SessionBot[],
+  rooms: () => rooms.list(),
+  setup: async () => {
+    const allowed = await Promise.all(
+      (await listBots()).map(async ({ slug }) => ((await containerAccess.allowed(slug)) ? [slug] : [])),
+    );
+    return {
+      on: isolationEnabled(dataRoot),
+      setups: wrapperPrograms().setups,
+      instances: isolatedInstances(dataRoot) ?? [],
+      containers: new Set(allowed.flat()),
+    };
+  },
+  t3: {
+    dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
+    providerSessions: async (threadId) => {
+      const projection = await t3Adapter.getThreadProjection(threadId);
+      return (projection?.providerSessions ?? []) as { id: string; status?: string }[];
+    },
+  },
+  log: (line) => console.warn(`[isolation] ${line}`),
+});
+const botSessionRoutes = createBotSessionRoutes({
+  control: botSessions,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 /** What stops "Replace the keys" now: other computers that sync this one's vault, or a session outside the sandbox. */
 async function rotationBlock() {
   return blockOf({ peers: (await nodeSync.status()).peers.length, sessions: await sessionsOutsideSandbox() });
@@ -5259,6 +5310,7 @@ const server = http.createServer(async (req, res) => {
     if (await approvalRuleRoutes.handle(req, res, url)) return;
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
     if (await isolationRoutes.handle(req, res, url)) return;
+    if (await botSessionRoutes.handle(req, res, url)) return; // (#160) /api/isolation/sessions
     if (await containerAccessRoutes.handle(req, res, url)) return; // (#168) PUT /api/bots/:slug/containers
     if (await accessViewRoutes.handle(req, res, url)) return; // (#67) /api/bots/:slug/access, /api/isolation/criteria
     if (await secretRoutes.handle(req, res, url)) return; // (#67) POST /api/secrets/reveal

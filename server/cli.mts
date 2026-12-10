@@ -79,6 +79,7 @@ import {
 } from "./runtime.mts";
 import { repairWindowsRunner } from "./windows-runner.mts";
 import { appKeysDir, assertAppKeys, prepareAppKeys } from "./app-keys.mts";
+import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
 import { createIsolation, isolationEnabled } from "./isolation-control.mts";
 import { isolationPlan, type IsolationPaths } from "./isolation.mts";
 import { binary, guardBinaries, lockedOf } from "./binaries.mts";
@@ -156,10 +157,16 @@ Usage: ${CLI_NAME} <command> [options]
   service <install|uninstall|start|stop|restart|status|migrate>
                        install --runtime <node|bun> writes the service for that runtime (node is the way back).
                        migrate moves a service on node to bun, and back to node if bun never answers.
-  tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve.
-  tunnel <on|off|status>      Public Cloudflare quick-tunnel link. Needs a password.
+  tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve. Needs an account.
+  tunnel <on|off|status>      Public Cloudflare quick-tunnel link. Needs an account.
   bridge <install|uninstall|status>  Configure Antigravity's global MCP bridge.
-  password           Set the password the app asks for (reads it from the terminal or stdin).
+  setup-link         A one-use link, good for a day, to create this ${PRODUCT_NAME}'s account in the browser.
+                       --url <base>     The address to open it at (default this computer's)
+                       --if-needed      Print nothing when nobody is waiting for one
+  password           With an account: a one-use link to choose a new password, good for 30 minutes.
+                       --url <base>     The address to open it at (default this computer's)
+                       --reset-2fa      The link also turns two steps off (lost phone and backup codes)
+                     With no account yet: set the password the app asks for (reads it from the terminal or stdin).
   isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
   memory <install|status>     Memory search for the bots (ai-memory, a pinned release): download it, or say if it is there.
@@ -198,7 +205,7 @@ function parseArgs(argv: string[]) {
     else if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime"].includes(k))
+      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime", "url"].includes(k))
         flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
@@ -426,7 +433,9 @@ PORT=${port}
     say(`Warning: T3 Code doesn't answer at ${t3Url}. Start it (\`t3 up\` or the desktop app) before creating Bots.`);
   }
 
-  if (flags.tailscale) await tailscaleCommand(["on"], { restart: false });
+  if (flags.tailscale && accountSummary()?.state === "ready") await tailscaleCommand(["on"], { restart: false });
+  else if (flags.tailscale)
+    say(`Tailscale comes after your account: create it, then run \`${CLI_NAME} tailscale on\`.`);
 
   if (flags.service === false) {
     say("Settings are ready. Start Kinbot with `kinbot serve`.");
@@ -458,6 +467,8 @@ PORT=${port}
       `The service started but the app doesn't answer on port ${port}. Logs: ${path.join(home, "logs", "gateway.log")}`,
     );
   say(`\n${PRODUCT_NAME} ${h.version} is running: http://127.0.0.1:${port}`);
+  if (accountSummary()?.state === "setup")
+    say(`To create your account, open the link \`${CLI_NAME} setup-link\` prints.`);
   const note = loginNote(process.platform); // Linux's linger line as it was, and what a Mac does instead
   if (note) say(note);
   say("Reach it from your phone: Settings → Remote access, or `kinbot tailscale on`.");
@@ -622,6 +633,7 @@ async function status(flags: Flags) {
   const h = await health();
   const saved = await (await accessStore({ read: true })).read();
   const launchd = await launchdOf(); // Null off macOS
+  const account = accountSummary();
   const out = {
     version: currentVersion(),
     home,
@@ -633,6 +645,8 @@ async function status(flags: Flags) {
     },
     gateway: h ? { running: true, version: h.version, url: `http://127.0.0.1:${portOf()}` } : { running: false },
     t3: { url: settings().T3_URL || "http://127.0.0.1:3773" },
+    account: account?.state ?? "none",
+    ...(account?.state === "ready" ? { twoSteps: account.twoSteps } : {}),
     access: {
       password: Boolean(saved.password) || Boolean(settings().BOT_PASSWORD),
       tailscale: Boolean(saved.tailscale?.enabled),
@@ -647,7 +661,18 @@ async function status(flags: Flags) {
   );
   say(`Gateway:   ${h ? `running ${h.version} at ${out.gateway.url}` : "not running"}`);
   say(`T3 Code:   ${out.t3.url}`);
-  say(`Password:  ${out.access.password ? "set" : "none"}`);
+  say(
+    `Account:   ${
+      account?.state === "ready"
+        ? `yes${account.twoSteps ? ", with two steps" : ""}`
+        : account?.state === "setup"
+          ? `not set up yet (\`${CLI_NAME} setup-link\`)`
+          : account
+            ? "can't be read; the gateway's log says why"
+            : "none"
+    }`,
+  );
+  if (!account) say(`Password:  ${out.access.password ? "set" : "none"}`);
   say(
     `Tailscale: ${out.access.tailscale ? `on${saved.tailscale!.httpsPort ? ` (HTTPS port ${saved.tailscale!.httpsPort})` : ""}` : "off"}`,
   );
@@ -1214,6 +1239,13 @@ async function restartIfManaged() {
   return false;
 }
 
+/** Kinbot is opened to other devices only once it has an account, as in the app. */
+function requireAccount(why: string) {
+  const state = accountSummary()?.state;
+  if (state === "unreadable") fail("The account can't be read; the gateway's log says why.");
+  if (state !== "ready") fail(`${why} Create your account first: \`${CLI_NAME} setup-link\` prints the link to do it.`);
+}
+
 async function tailscaleCommand([action = "status"]: string[], { restart = true }: { restart?: boolean } = {}) {
   const store = await accessStore();
   const ts = createTailscale();
@@ -1238,6 +1270,7 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
     return;
   }
   if (action !== "on") fail(`Unknown tailscale action: ${action}`);
+  requireAccount("A Tailscale link opens Kinbot on your other devices.");
   if (!state.installed) fail("Install Tailscale first: https://tailscale.com/download");
   if (!state.running)
     fail(
@@ -1270,8 +1303,7 @@ async function tunnelCommand([action = "status"]: string[]) {
     return void (await restartIfManaged());
   }
   if (action !== "on") fail(`Unknown tunnel action: ${action}`);
-  if (!saved.password && !settings().BOT_PASSWORD)
-    fail("A Cloudflare link is public. Set a password first with `kinbot password`.");
+  requireAccount("A Cloudflare link is public.");
   if (!findCloudflared(home)) {
     say("Downloading cloudflared");
     await installCloudflared(home);
@@ -1287,7 +1319,78 @@ async function tunnelCommand([action = "status"]: string[]) {
   }
 }
 
-async function passwordCommand() {
+/** (#240) The accounts, shared with a gateway that may be running. */
+async function accounts() {
+  const keys = await keysDirOf();
+  return openAccountStore(keys, { beforeWrite: () => checkKeys(keys) });
+}
+/** What `status` says of the account, without making anything: null when there is none, and "unreadable". */
+function accountSummary() {
+  const keys = appKeysDir(homedir(), home);
+  if (!existsSync(path.join(keys, ACCOUNT_DB))) return null;
+  try {
+    const store = openAccountStore(keys);
+    try {
+      const owner = store.owner();
+      if (owner) return { state: "ready" as const, twoSteps: owner.twoSteps };
+      // BOT_PASSWORD closes the install meanwhile (gateway.mts).
+      const closed = Boolean(settings().BOT_PASSWORD) && !existsSync(path.join(home, ".has-account"));
+      return store.meta("setup") === "required" && !closed ? { state: "setup" as const } : null;
+    } finally {
+      store.close();
+    }
+  } catch {
+    return { state: "unreadable" as const };
+  }
+}
+/** The app's address with a one-use token after `#`, where no server or log sees it. */
+function linkTo(name: "setup" | "password", token: string) {
+  const base = typeof flags.url === "string" ? flags.url : `http://127.0.0.1:${portOf()}/`;
+  let url: URL;
+  try {
+    url = new URL(base);
+  } catch {
+    fail(`Not an address: ${base}`);
+  }
+  if (!/^https?:$/.test(url.protocol)) fail(`Not a web address: ${base}`);
+  url.hash = `${name}=${token}`;
+  return url.href;
+}
+// The link alone goes to stdout, so the installer can open it; what it is for, to stderr.
+const explain = (line: string) => void process.stderr.write(line + "\n");
+
+async function setupLinkCommand(flags: Flags) {
+  if (flags["if-needed"] && accountSummary()?.state !== "setup") return;
+  const store = await accounts();
+  try {
+    if (store.owner())
+      fail(`This ${PRODUCT_NAME} already has an account. For a new password: \`${CLI_NAME} password\`.`);
+    const link = linkTo("setup", store.mintLink("setup"));
+    explain("Open this link to create your account. It works once, for a day; another setup-link replaces it.");
+    say(link);
+  } finally {
+    store.close();
+  }
+}
+
+async function passwordCommand(flags: Flags) {
+  const store = await accounts();
+  try {
+    const owner = store.owner();
+    if (owner) {
+      const resetTwoSteps = Boolean(flags["reset-2fa"]);
+      const link = linkTo("password", store.mintLink("password", { resetTwoSteps }));
+      explain(
+        `Open this link to choose a new password${resetTwoSteps ? " and turn two steps off" : ""}. It works once, for 30 minutes, and signs out every device.`,
+      );
+      // The next sign-in asks for it. Only to the person at the terminal: never to a file or a log.
+      if (process.stderr.isTTY) explain(`The account's e-mail: ${owner.email}`);
+      return say(link);
+    }
+    if (flags["reset-2fa"]) fail(`This ${PRODUCT_NAME} has no account yet, so it has no two steps to turn off.`);
+  } finally {
+    store.close();
+  }
   const first = await ask("New password: ", { secret: true });
   if (first.length < MIN_PASSWORD) fail(`Use at least ${MIN_PASSWORD} characters.`);
   if (process.stdin.isTTY && (await ask("Again: ", { secret: true })) !== first) fail("The passwords don't match.");
@@ -1418,7 +1521,8 @@ try {
   else if (command === "tailscale") await tailscaleCommand(args);
   else if (command === "tunnel") await tunnelCommand(args);
   else if (command === "bridge") await bridgeCommand(args);
-  else if (command === "password") await passwordCommand();
+  else if (command === "password") await passwordCommand(flags);
+  else if (command === "setup-link") await setupLinkCommand(flags);
   else if (command === "isolation") await isolationCommand(args);
   else if (command === "uninstall") await uninstallCommand(flags);
   else if (command === "memory")

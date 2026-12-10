@@ -112,8 +112,13 @@ const VERSION = "0.2.0";
 // RESTART_RUNTIME is a restart whose new gateway still comes up on that runtime (a service file that didn't change).
 const FAKE_CLI = `import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 const argv = process.argv.slice(2);
+if (argv[0] === "setup-link" && process.env.SETUP_LINK === undefined) process.exit(0); // (#240) this Kinbot needs none
 if (process.env.CALLS_FILE) appendFileSync(process.env.CALLS_FILE, "kinbot " + argv.join(" ") + "\\n");
 if (argv[0] === "memory" && process.env.MEMORY_FAIL) process.exit(1); // (#112) a download that fails
+if (argv[0] === "setup-link") { // the first access's one-use link
+  console.log(process.env.SETUP_LINK.replace("URL", argv[argv.indexOf("--url") + 1]));
+  process.exit(0);
+}
 const restart = argv.join(" ") === "service restart";
 const runtime = (restart && process.env.RESTART_RUNTIME) || (process.versions.bun ? "bun" : "node");
 if (process.env.HEALTH_FILE && (restart || (argv[0] === "up" && !existsSync(process.env.HEALTH_FILE)))) writeFileSync(process.env.HEALTH_FILE, JSON.stringify({ ok: true, version: "${VERSION}", runtime }));
@@ -393,6 +398,32 @@ test(
     );
     assert.ok(calls.includes("xdg-open https://kinbot.localhost/?welcome=1"), calls.join("\n"));
     rmSync(m.root, { recursive: true, force: true });
+  },
+);
+
+test(
+  "a first install opens the one-use link that makes its owner, or prints it where there is no screen",
+  posix,
+  () => {
+    const url = "http://127.0.0.1:3780/?welcome=1";
+    const m = machine({ browser: true });
+    const result = m.run([], { SETUP_LINK: "URL#setup=abc" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(m.log().includes(`kinbot setup-link --if-needed --url ${url}`), m.log().join("\n"));
+    assert.ok(m.log().includes(`xdg-open ${url}#setup=abc`), m.log().join("\n"));
+    assert.ok(!result.stdout.includes("setup=abc"), "a link that was opened isn't left in the terminal too");
+    rmSync(m.root, { recursive: true, force: true });
+
+    const headless = machine();
+    const printed = headless.run([], { SETUP_LINK: "URL#setup=abc" });
+    assert.match(printed.stdout, /abra este link no navegador.*\n\s+http:\/\/127\.0\.0\.1:3780\/\?welcome=1#setup=abc/);
+    rmSync(headless.root, { recursive: true, force: true });
+
+    // Anything that isn't a link to this app is never opened.
+    const other = machine({ browser: true });
+    other.run([], { SETUP_LINK: "https://evil.example/#setup=abc" });
+    assert.ok(other.log().includes(`xdg-open ${url}`), other.log().join("\n"));
+    rmSync(other.root, { recursive: true, force: true });
   },
 );
 

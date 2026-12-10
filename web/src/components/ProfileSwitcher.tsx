@@ -141,7 +141,7 @@ export function ProfileSwitcher() {
                     </span>
                   ),
                   disabled: profile.id === current.id,
-                  onSelect: () => location.assign(profileDestination(profile)),
+                  onSelect: () => location.assign(profileDestination(profile, current.id)),
                 };
               }),
             "divider",

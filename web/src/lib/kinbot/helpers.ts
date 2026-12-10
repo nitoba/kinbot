@@ -66,6 +66,12 @@ export function helperName(value: unknown): string {
   return line.length > NAME_CAP ? `${line.slice(0, NAME_CAP).trimEnd()}…` : line;
 }
 
+/** A value a bot chose, as Kinbot shows it in a card of its own (the name of the key it asks for): one line, short. */
+export function dataLine(value: unknown, cap = 120): string {
+  const line = helperLine(value).trim();
+  return line.length > cap ? `${line.slice(0, cap).trimEnd()}…` : line;
+}
+
 /** The thread is a helper's own: another conversation started it (on this computer or another). */
 export const isHelperShell = (shell: Pick<ThreadShell, "lineage" | "delegatedFrom"> | undefined): boolean =>
   shell?.lineage?.relationshipToParent === "subagent" || !!shell?.delegatedFrom;

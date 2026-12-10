@@ -97,7 +97,29 @@ func run(background bool) error {
 		logPath := filepath.Join(home, "logs", "gateway.log")
 		return fmt.Errorf("the gateway didn't answer on %s\n\n%s", appURL, diagnostic(logPath))
 	}
+	if link := setupLink(appDir, nodeExe, home); link != "" {
+		openURL = link
+	}
 	return openWindow(installDir, home)
+}
+
+// openURL is where the window opens: the app, or on a new install the one-use link that makes the person its owner.
+var openURL = appURL
+
+// setupLink asks the CLI for that link. It prints nothing once there is an account, and anything that isn't an address
+// of this app is ignored.
+func setupLink(appDir, nodeExe, home string) string {
+	rt := bundleruntime.FromExe(nodeExe)
+	cmd := exec.Command(nodeExe, rt.Args(filepath.Join(appDir, "server", "cli.mjs"), "setup-link", "--if-needed", "--url", appURL+"?welcome=1")...)
+	cmd.Dir = home
+	cmd.Env = rt.Env(append(cleanGatewayEnv(), "KINBOT_HOME="+home))
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	out, err := cmd.Output()
+	link := strings.TrimSpace(string(out))
+	if err != nil || !strings.HasPrefix(link, appURL+"?welcome=1#setup=") {
+		return ""
+	}
+	return link
 }
 
 // ---------- where things live ----------
@@ -721,7 +743,7 @@ func applyWindowBranding(pid int, title, icoPath string) {
 func windowArgs(home string) []string {
 	browserDir := filepath.Join(home, "browser")
 	return []string{
-		"--app=" + appURL,
+		"--app=" + openURL,
 		"--user-data-dir=" + browserDir,
 		"--class=" + appName,
 		"--window-size=1360,900",
@@ -839,7 +861,7 @@ func openWebView2Window(installDir, home string) (err error) {
 		setWindowIcon(hwnd, iconPath(installDir))
 	}
 
-	w.Navigate(appURL)
+	w.Navigate(openURL)
 	w.Run()
 	return nil
 }
@@ -861,7 +883,7 @@ func openChromiumWindow(installDir, home string) error {
 			return nil
 		}
 	}
-	cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", appURL)
+	cmd := exec.Command("rundll32", "url.dll,FileProtocolHandler", openURL)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
 	return cmd.Start()
 }

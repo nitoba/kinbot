@@ -540,12 +540,19 @@ case ":$PATH:" in *":$BIN_DIR:"*) ;; *) path_hint ;; esac
 [ "$OS" != Darwin ] || say "No Mac, o Kinbot roda enquanto você estiver logado. Para uso contínuo, deixe a sessão aberta e o Mac sem dormir (Ajustes › Bateria/Energia)."
 # Only when Kinbot was not running yet (a first install, or one that stopped halfway), and only where a screen exists.
 if [ -z "$RUNNING" ]; then
+  # The one-use link that makes whoever opens it the owner (issue #240). Nothing when this Kinbot needs none, and an answer
+  # that isn't one is never opened.
+  LINK="$(PATH="$TOOLS_PATH:$PATH" "$BIN_DIR/kinbot" setup-link --if-needed --url "$APP_URL/?welcome=1" </dev/null 2>/dev/null || true)"
+  case "$LINK" in "$APP_URL/?welcome=1#setup="*) ;; *) LINK="" ;; esac
   OPEN=""
   if [ "$OS" = Darwin ]; then OPEN="$(command -v open 2>/dev/null || true)"
   elif [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then OPEN="$(command -v xdg-open 2>/dev/null || true)"; fi
   if [ -n "$OPEN" ]; then
     say "Abrindo o Kinbot no navegador..."
-    "$OPEN" "$APP_URL/?welcome=1" </dev/null >/dev/null 2>&1 &
+    "$OPEN" "${LINK:-$APP_URL/?welcome=1}" </dev/null >/dev/null 2>&1 &
+  elif [ -n "$LINK" ]; then
+    say "Para começar, abra este link no navegador. Ele vale por 24 horas e só funciona uma vez; para outro: kinbot setup-link"
+    say "  $LINK"
   else
     say "Abra o endereço acima no navegador para começar."
   fi

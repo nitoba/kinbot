@@ -1125,6 +1125,7 @@ test("hardening starts only the gateway's MCP servers and keeps every bot's .mcp
   assert.deepEqual(settings.sandbox.filesystem.denyWrite, [
     "/h/.kb/bots/alpha/.mcp.json",
     "/h/.claude.json",
+    "/h/.claude/.claude.json",
     "/h/.cursor/mcp.json",
   ]);
   for (const rule of ["Edit(/.mcp.json)", "Edit(//h/.kb/bots/alpha/.mcp.json)", "Edit(//h/.kb/bots/*/.mcp.json)"])
@@ -1137,7 +1138,10 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
   for (const rule of ["Edit(//h/.claude.json)", "Edit(//h/.kb/bots/*/.claude/**)"])
     assert.ok(settings.permissions.deny.includes(rule), rule);
   assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.claude.json"));
-  assert.ok(!settings.permissions.deny.includes("Read(//h/.claude.json)"), "Claude reads it, and so may the bot");
+  // (#178) And the owner's projects and prompts, which only Claude itself reads there; a project's session (no `privacy`) is the owner's too.
+  assert.ok(settings.permissions.deny.includes("Read(//h/.claude.json)"));
+  const owners = applyClaudeHardening({}, { ...OPTIONS, privacy: false }) as { settings: any };
+  assert.ok(!owners.settings.permissions.deny.includes("Read(//h/.claude.json)"));
   // Cursor's user-wide MCP file is the same kind of place (#102): a server a bot wrote there would start in the user's own Cursor.
   assert.ok(settings.permissions.deny.includes("Edit(//h/.cursor/mcp.json)"));
   assert.ok(settings.sandbox.filesystem.denyWrite.includes("/h/.cursor/mcp.json"));

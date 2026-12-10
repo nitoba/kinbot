@@ -402,7 +402,7 @@ test("the accounts' folders: ~/.claude-* that look like one, and those T3 names"
     claudeAccounts(home, [path.join(home, "other"), path.join(home, "none"), path.join(home, ".claude"), "x"]),
     [path.join(home, ".claude-two"), path.join(home, "other")],
   );
-  const found = {
+  const told = {
     a: { config: { homePath: "~/.claude-a" } },
     b: { environment: [{ name: "CLAUDE_CONFIG_DIR", value: "/b" }] },
   };

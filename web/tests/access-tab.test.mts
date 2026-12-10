@@ -424,7 +424,7 @@ test("a folder that appeared elsewhere comes in marked new on the next read, and
   const fresh = [...host.querySelectorAll("[data-new]")];
   assert.equal(fresh.length, 1);
   assert.match(fresh[0]!.textContent.replace(/\u200b/g, ""), /Documents\/clientes/);
-  assert.match(fresh[0]!.textContent, /new · read$/);
+  assert.match(fresh[0]!.textContent, /new · read only$/);
 });
 
 test("the level row goes to the Details tab, where the level is changed", async () => {

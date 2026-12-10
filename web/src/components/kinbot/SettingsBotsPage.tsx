@@ -26,9 +26,10 @@ import { Pill } from "../ui";
 import { SettingBlock, useRowMatch } from "./SettingRows";
 import { Group, ListRow, MoreMenu, Panel, type MenuItem } from "./SettingsKit";
 import { SpendingLimits } from "./SpendingLimits";
+import { t } from "../../lib/i18n";
 
 const report = (operation: Promise<unknown>) =>
-  operation.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update the bots"));
+  operation.catch((error: unknown) => toast(error instanceof Error ? error.message : t("botsPage.updateFailed")));
 
 /** Puts the focus on something that is on the page once the change that removed its old place has landed. */
 const focusLater = (selector: string) =>
@@ -84,19 +85,19 @@ function BotRow({
   const role = botRole(bot);
   const items: MenuItem[] = [
     ...sections.map((name) => ({
-      label: `Move to ${name}`,
+      label: t("botsPage.moveTo", { section: name }),
       checked: bot.section === name,
       onSelect: () => void report(moveBot(bot.slug, name)).then(() => focusMenu(bot.slug)),
     })),
     {
-      label: "No section",
+      label: t("botsPage.noSection"),
       checked: !bot.section,
       onSelect: () => void report(moveBot(bot.slug, null)).then(() => focusMenu(bot.slug)),
     },
     ...(bot.adopted
       ? [
           {
-            label: "Turn back into a plain project",
+            label: t("botsPage.plainProject"),
             onSelect: () => openDialog({ kind: "delete-bot", slug: bot.slug }),
           },
         ]
@@ -120,18 +121,18 @@ function BotRow({
       title={
         <>
           <span className="truncate">{bot.name}</span>
-          {bot.adopted && <span className="text-[11.5px] font-normal text-text-subtle">From a project</span>}
+          {bot.adopted && <span className="text-[11.5px] font-normal text-text-subtle">{t("botsPage.fromProject")}</span>}
         </>
       }
-      sub={[bot.label, `${chats} ${chats === 1 ? "chat" : "chats"}`].filter(Boolean).join(" · ")}
+      sub={[bot.label, t("botsPage.chats", { count: chats })].filter(Boolean).join(" · ")}
       end={
         <>
           {role && (
             <span title={role} className="rounded-md bg-fill-2 px-2 py-0.5 text-[11.5px] text-text-subtle">
-              {role === "Main Bot" ? "Lead" : role}
+              {role === "Main Bot" ? t("botsPage.lead") : role}
             </span>
           )}
-          <MoreMenu label={`${bot.name} options`} items={items} />
+          <MoreMenu label={t("botsPage.optionsOf", { name: bot.name })} items={items} />
           <GripVerticalIcon size={16} aria-hidden="true" className="shrink-0 cursor-grab text-text-placeholder" />
         </>
       }
@@ -165,7 +166,7 @@ export function BotsSection() {
   const lead = list.filter((bot) => botRole(bot) && !(bot.section && sections.includes(bot.section)));
   const unsectioned = list.filter((bot) => !botRole(bot) && !(bot.section && sections.includes(bot.section)));
   const groups: { key: string; name: string | null; title: string; members: Bot[] }[] = [
-    ...(lead.length ? [{ key: "lead", name: null, title: "Lead", members: lead }] : []),
+    ...(lead.length ? [{ key: "lead", name: null, title: t("botsPage.lead"), members: lead }] : []),
     ...sections.map((name) => ({
       key: `s:${name}`,
       name,
@@ -177,7 +178,7 @@ export function BotsSection() {
           {
             key: "none",
             name: null,
-            title: sections.length || lead.length ? "No section" : "Your Bots",
+            title: sections.length || lead.length ? t("botsPage.noSection") : t("botsPage.yourBots"),
             members: unsectioned,
           },
         ]
@@ -216,28 +217,28 @@ export function BotsSection() {
           icon={<PlusIcon size={15} aria-hidden="true" />}
           onClick={() => openDialog("new-bot")}
         >
-          New bot
+          {t("botsPage.newBot")}
         </Action>
         <Action
           id="bots.adopt"
           icon={<FolderGit2Icon size={15} aria-hidden="true" />}
           onClick={() => openDialog("adopt-project")}
         >
-          From a project
+          {t("botsPage.fromProject")}
         </Action>
         <Action id="bots.section" icon={<FolderPlusIcon size={15} aria-hidden="true" />} onClick={() => setNaming("")}>
-          New section
+          {t("botsPage.newSection")}
         </Action>
         <Action
           id="bots.import"
           icon={<UploadIcon size={15} aria-hidden="true" />}
-          label="Import Bot from ZIP file"
+          label={t("botsPage.importZip")}
           onClick={() => setImporting(true)}
         >
-          Import Bot…
+          {t("botsPage.import")}
         </Action>
         <Action id="bots.skills" icon={<SparklesIcon size={15} aria-hidden="true" />} onClick={() => setSkills(true)}>
-          Skills
+          {t("botsPage.skills")}
         </Action>
         {naming !== null && (
           <form
@@ -250,10 +251,10 @@ export function BotsSection() {
             <input
               ref={nameField}
               autoFocus
-              aria-label="Section name"
+              aria-label={t("botsPage.sectionName")}
               value={naming}
               maxLength={60}
-              placeholder="Section name, e.g. Work"
+              placeholder={t("botsPage.sectionExample")}
               onChange={(event) => setNaming(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
@@ -264,19 +265,19 @@ export function BotsSection() {
               className="settings-input w-64 max-w-full"
             />
             <Pill type="submit" disabled={!naming.trim()}>
-              Add section
+              {t("botsPage.addSection")}
             </Pill>
             <Pill type="button" variant="ghost" onClick={() => setNaming(null)}>
-              Cancel
+              {t("botsPage.cancel")}
             </Pill>
           </form>
         )}
       </div>
       <SettingBlock id="bots.list" bare>
         {list.length === 0 && (
-          <Group title="Your Bots">
+          <Group title={t("botsPage.yourBots")}>
             <Panel>
-              <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">No Bots yet</p>
+              <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">{t("botsPage.noBots")}</p>
             </Panel>
           </Group>
         )}
@@ -289,19 +290,19 @@ export function BotsSection() {
               (deleting === group.name ? (
                 <span
                   role="group"
-                  aria-label={`Delete ${group.name}?`}
+                  aria-label={t("botsPage.deleteAsk", { name: group.name ?? "" })}
                   className="flex items-center gap-2 text-[12.5px]"
                 >
-                  <span className="text-text-subtle">Its bots move to no section.</span>
+                  <span className="text-text-subtle">{t("botsPage.movesOut")}</span>
                   <Pill
                     variant="ghost"
                     autoFocus
                     onClick={() => {
                       setDeleting(null);
-                      focusLater(`[aria-label="${group.name} section options"]`);
+                      focusLater(`[aria-label="${t("botsPage.sectionOptions", { name: group.name ?? "" })}"]`);
                     }}
                   >
-                    Cancel
+                    {t("botsPage.cancel")}
                   </Pill>
                   <Pill
                     variant="danger"
@@ -317,28 +318,28 @@ export function BotsSection() {
                       );
                     }}
                   >
-                    Delete section
+                    {t("botsPage.deleteSection")}
                   </Pill>
                 </span>
               ) : (
                 <MoreMenu
-                  label={`${group.name} section options`}
+                  label={t("botsPage.sectionOptions", { name: group.name ?? "" })}
                   items={[
                     {
-                      label: "Move up",
+                      label: t("botsPage.moveUp"),
                       onSelect: () =>
                         void report(moveSection(sections, group.name!, -1)).then(() =>
-                          focusLater(`[aria-label="${group.name} section options"]`),
+                          focusLater(`[aria-label="${t("botsPage.sectionOptions", { name: group.name ?? "" })}"]`),
                         ),
                     },
                     {
-                      label: "Move down",
+                      label: t("botsPage.moveDown"),
                       onSelect: () =>
                         void report(moveSection(sections, group.name!, 1)).then(() =>
-                          focusLater(`[aria-label="${group.name} section options"]`),
+                          focusLater(`[aria-label="${t("botsPage.sectionOptions", { name: group.name ?? "" })}"]`),
                         ),
                     },
-                    { label: "Delete section", danger: true, onSelect: () => setDeleting(group.name) },
+                    { label: t("botsPage.deleteSection"), danger: true, onSelect: () => setDeleting(group.name) },
                   ]}
                 />
               ))
@@ -357,7 +358,7 @@ export function BotsSection() {
                   />
                 ))}
                 {group.members.length === 0 && (
-                  <p className="px-4 py-4 text-[13px] text-text-subtle">Drag a bot here, or use its “…”.</p>
+                  <p className="px-4 py-4 text-[13px] text-text-subtle">{t("botsPage.dragHere")}</p>
                 )}
               </Panel>
             </div>
@@ -372,7 +373,7 @@ export function BotsSection() {
               className="flex h-11 w-full items-center gap-2.5 rounded-[14px] border border-dashed border-line-strong px-3.5 text-left text-[13px] text-text-subtle hover:bg-hover"
             >
               <ArchiveIcon size={15} aria-hidden="true" />
-              <span className="flex-1">Archived bots · {archived.length}</span>
+              <span className="flex-1">{t("botsPage.archived", { count: archived.length })}</span>
               <ChevronRightIcon
                 size={15}
                 aria-hidden="true"
@@ -401,9 +402,9 @@ export function BotsSection() {
                       end={
                         <Pill
                           variant="soft"
-                          onClick={() => void report(unarchiveBotProject(bot).then(() => toast(`${bot.name} is back`)))}
+                          onClick={() => void report(unarchiveBotProject(bot).then(() => toast(t("botsPage.isBack", { name: bot.name }))))}
                         >
-                          Restore
+                          {t("botsPage.restore")}
                         </Pill>
                       }
                     />

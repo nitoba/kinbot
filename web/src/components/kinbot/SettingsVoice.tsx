@@ -1,5 +1,5 @@
 // (#75) Settings › Voice (boards "23 · Voice · Settings" and the state sheet). Three cards: Dictation (the
-// language and a Try it), Reading replies aloud (the device's voices, the speed, "Read new replies aloud" and a
+// language and a Try it), Reading replies aloud (the device's voices, the speed, t("voice.readNew") and a
 // preview), and Transcription (this device, or an OpenAI-compatible service with Test & save). The voice, the speed and
 // the choices live on this device; the service is the gateway's, and its key never reaches this page: it shows the dots
 // and the last four characters.
@@ -36,6 +36,7 @@ import { Slider } from "./Slider";
 import { Chips, DictationNoticeBar } from "./DictationPanel";
 import { Setting, SettingsCard, Target } from "./SettingRows";
 import { CardSkeleton, Segmented } from "./SettingsKit";
+import { t } from "../../lib/i18n";
 
 // ── Dictation ────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -95,7 +96,7 @@ function TryIt() {
           )}
         >
           {dictation.transcribing ? <Spinner /> : <MicIcon size={15} aria-hidden="true" />}
-          {dictation.listening ? "Release to stop" : dictation.transcribing ? "Transcribing…" : "Hold to talk"}
+          {dictation.listening ? t("voice.release") : dictation.transcribing ? t("voice.transcribing") : t("voice.hold")}
         </button>
       </Setting>
       {dictation.notice && (
@@ -103,14 +104,14 @@ function TryIt() {
           <DictationNoticeBar notice={dictation.notice} onDismiss={dictation.dismissNotice} />
         </div>
       )}
-      <div className="kin-voice-try" role="status" aria-label="What was heard" data-heard={shown ? "" : undefined}>
+      <div className="kin-voice-try" role="status" aria-label={t("voice.heard")} data-heard={shown ? "" : undefined}>
         {shown ? (
           <>
             {!dictation.listening && <CheckIcon size={14} aria-hidden="true" className="mr-1.5 text-success-text" />}
             <Chips segments={segments} />
           </>
         ) : (
-          <span className="text-text-subtle">What you say shows here, with the English words marked.</span>
+          <span className="text-text-subtle">{t("voice.heardHint")}</span>
         )}
       </div>
     </>
@@ -121,10 +122,10 @@ function DictationCard() {
   const { dictation } = useVoicePrefs();
   const { other, label } = dictationSetup(dictation, useVoiceSettings().lang, navigator.language);
   return (
-    <SettingsCard title="Dictation">
+    <SettingsCard title={t("voice.dictation")}>
       <Setting id="voice.language">
         <Segmented
-          label="Dictation language"
+          label={t("voice.dictationLanguage")}
           value={dictation}
           options={DICTATION_MODES.map((mode) => [mode, DICTATION_LABELS[mode]] as const)}
           onChange={(next: DictationMode) => saveVoicePrefs({ dictation: next })}
@@ -136,8 +137,7 @@ function DictationCard() {
           className="flex items-center gap-2 border-b border-line px-4 py-3 text-[12.5px] text-text-subtle"
         >
           <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
-          General › Voice language is set to {label}, so the microphone listens in it. Set that to Browser default to
-          use the choice above.
+          {t("voice.override", { language: label })}
         </p>
       )}
       <TryIt />
@@ -174,6 +174,7 @@ export function sortVoices<T extends { lang: string; name: string }>(voices: rea
   return voices.toSorted((a, b) => rank(a) - rank(b) || a.lang.localeCompare(b.lang) || a.name.localeCompare(b.name));
 }
 
+// i18n-ok: each sample is spoken in its own language
 const SAMPLES = {
   pt: "Achei. O commit a3f9c21 reduziu o pool do Postgres de 20 para 5 conexões.",
   en: "Found it. Commit a3f9c21 dropped the Postgres pool from 20 to 5 connections.",
@@ -189,7 +190,7 @@ function ReadingCard() {
   const browser = typeof navigator !== "undefined" ? navigator.language : "en-US";
   const chosen = voices.find((voice) => voice.voiceURI === settings.voice);
   const options: (readonly [string, string])[] = [
-    ["", "Automatic · by the reply's language"],
+    ["", t("voice.automatic")],
     ...sortVoices(voices, browser).map(
       (voice) => [voice.voiceURI, `${voice.name} · ${voiceLanguage(voice.lang)}`] as const,
     ),
@@ -200,10 +201,10 @@ function ReadingCard() {
     void listen().play({ id: PREVIEW_ID, text: pt ? SAMPLES.pt : SAMPLES.en });
   };
   return (
-    <SettingsCard title="Reading replies aloud">
+    <SettingsCard title={t("voice.reading")}>
       <Setting id="voice.voice">
         <Select
-          label="Voice"
+          label={t("voice.voice")}
           value={settings.voice ?? ""}
           options={options}
           onChange={(voice) => saveVoiceSettings({ voice: voice || null })}
@@ -212,7 +213,7 @@ function ReadingCard() {
       <Setting id="voice.speed">
         <div className="flex items-center gap-3">
           <Slider
-            aria-label="Speed"
+            aria-label={t("voice.speed")}
             className="w-[min(220px,40vw)]"
             min={0.7}
             max={1.6}
@@ -226,7 +227,7 @@ function ReadingCard() {
       <Setting id="voice.read-aloud">
         <Switch
           checked={prefs.readAloud}
-          label="Read new replies aloud"
+          label={t("voice.readNew")}
           onChange={(readAloud) => saveVoicePrefs({ readAloud })}
         />
       </Setting>
@@ -237,7 +238,7 @@ function ReadingCard() {
           ) : (
             <PlayIcon size={13} aria-hidden="true" />
           )}
-          {playing ? "Stop" : "Listen to a sample"}
+          {playing ? t("voice.stop") : t("voice.listen")}
         </Pill>
       </Setting>
     </SettingsCard>
@@ -275,7 +276,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
       const answer = await voiceServiceApi.save(input());
       if (!answer.saved) {
         setState("idle");
-        setProblem(answer.result.ok ? "The service didn't answer." : answer.result.message);
+        setProblem(answer.result.ok ? t("voice.noAnswer") : answer.result.message);
         return;
       }
       clearServiceFailure();
@@ -288,7 +289,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
       saved.current = window.setTimeout(() => setState("idle"), 1600);
     } catch (error) {
       setState("idle");
-      setProblem(error instanceof VoiceServiceFailure ? error.message : "Something went wrong. Try again.");
+      setProblem(error instanceof VoiceServiceFailure ? error.message : t("voice.wentWrong"));
     }
   };
   const mask = keyMask(view.keyLast4);
@@ -296,7 +297,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
     <div className="px-4 pb-4" data-voice-service-form>
       <div className="mt-1 flex flex-col gap-3 rounded-[14px] bg-fill-1 p-3.5">
         <label className="flex flex-col gap-1.5 text-[12.5px] text-text-subtle">
-          Address
+          {t("voice.address")}
           <input
             className="settings-input w-full font-mono text-[13px] text-fg"
             inputMode="url"
@@ -308,13 +309,13 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
           />
         </label>
         <label className="flex flex-col gap-1.5 text-[12.5px] text-text-subtle">
-          Key
+          {t("voice.key")}
           <input
             className="settings-input w-full font-mono text-[13px] text-fg"
             type={editingKey || !mask ? "password" : "text"}
             autoComplete="off"
             spellCheck={false}
-            placeholder={mask ? "Paste a new key to replace it" : "Paste the service's key"}
+            placeholder={mask ? t("voice.newKey") : t("voice.pasteKey")}
             value={editingKey || !mask ? key : mask}
             onFocus={() => {
               if (mask && !editingKey) {
@@ -329,7 +330,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
           />
         </label>
         <label className="flex flex-col gap-1.5 text-[12.5px] text-text-subtle">
-          Model
+          {t("voice.model")}
           <input
             className="settings-input w-full font-mono text-[13px] text-fg"
             autoComplete="off"
@@ -342,7 +343,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
         <div className="flex flex-wrap items-center gap-3">
           <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] text-text-subtle">
             <LockIcon size={13} aria-hidden="true" className="shrink-0" />
-            The key stays in Kinbot's key folder
+            {t("voice.keyStays")}
           </span>
           <button
             type="button"
@@ -353,23 +354,22 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
           >
             {state === "testing" ? (
               <>
-                <Spinner /> Testing…
+                <Spinner /> {t("voice.testing")}
               </>
             ) : state === "saved" ? (
               <>
-                <CheckIcon size={14} aria-hidden="true" className="kin-saved-check" /> Saved
+                <CheckIcon size={14} aria-hidden="true" className="kin-saved-check" /> {t("voice.saved")}
               </>
             ) : (
               <>
-                <CheckIcon size={14} aria-hidden="true" /> Test &amp; save
+                <CheckIcon size={14} aria-hidden="true" /> {t("voice.testSave")}
               </>
             )}
           </button>
         </div>
       </div>
       <p data-voice-hint className="mt-2.5 px-1 text-[12.5px] leading-5 text-text-subtle">
-        In Português + English terms mode, words from your bot's recent replies go to the service with the audio, as a
-        hint.
+        {t("voice.hint")}
       </p>
       {problem && (
         <div
@@ -378,32 +378,34 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
           className="kin-swap mt-3 flex items-center gap-3 rounded-[12px] bg-danger-bg px-3.5 py-2.5 text-[13px] text-danger-text"
         >
           <TriangleAlertIcon size={15} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 flex-1">{problem} Nothing was saved.</span>
+          <span className="min-w-0 flex-1">
+            {problem} {t("voice.nothingSaved")}
+          </span>
           <button
             type="button"
             onClick={() => void testAndSave()}
             className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg max-md:h-11"
           >
-            <RotateCwIcon size={13} aria-hidden="true" /> Try again
+            <RotateCwIcon size={13} aria-hidden="true" /> {t("voice.tryAgain")}
           </button>
         </div>
       )}
       {(problem || !view.enabled) && (
         <p className="kin-swap mt-2.5 flex items-center gap-2 rounded-[10px] bg-fill-1 px-3.5 py-2.5 text-[12.5px] text-text-subtle">
           <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
-          Until it works, dictation keeps using this device.
+          {t("voice.until")}
         </p>
       )}
       {view.configured && view.enabled && !problem && (
         <p className="mt-2.5 flex items-center gap-2 px-1 text-[12.5px] text-text-subtle" data-voice-service-saved>
           <CheckIcon size={14} aria-hidden="true" className="text-success-text" />
-          Saved{view.lastTest ? ` · answered in ${view.lastTest.ms} ms` : ""}.{" "}
+          {view.lastTest ? t("voice.savedIn", { ms: view.lastTest.ms }) : t("voice.savedDot")}{" "}
           <button
             type="button"
             className="underline underline-offset-2"
             onClick={() => void voiceServiceApi.remove().then(onChange)}
           >
-            Remove
+            {t("voice.remove")}
           </button>
         </p>
       )}
@@ -455,7 +457,7 @@ function TranscriptionCard() {
           try {
             setView(await voiceServiceApi.setEnabled(false));
           } catch (error) {
-            setProblem(error instanceof VoiceServiceFailure ? error.message : "Couldn't switch. Try again.");
+            setProblem(error instanceof VoiceServiceFailure ? error.message : t("voice.switchFailed"));
           }
         }
         return;
@@ -464,7 +466,7 @@ function TranscriptionCard() {
         try {
           setView(await voiceServiceApi.setEnabled(true));
         } catch (error) {
-          setProblem(error instanceof VoiceServiceFailure ? error.message : "Couldn't switch. Try again.");
+          setProblem(error instanceof VoiceServiceFailure ? error.message : t("voice.switchFailed"));
         }
       }
       setOpened(true);
@@ -473,29 +475,29 @@ function TranscriptionCard() {
   );
   if (failed)
     return (
-      <SettingsCard title="Transcription">
+      <SettingsCard title={t("voice.transcription")}>
         <p role="alert" className="px-4 py-3.5 text-[12.5px] text-danger-text">
-          Couldn't load this setting from the gateway.
+          {t("voice.loadFailed")}
         </p>
       </SettingsCard>
     );
-  if (!view) return <CardSkeleton label="Loading transcription" />;
+  if (!view) return <CardSkeleton label={t("voice.loading")} />;
   const service = view.enabled || opened;
   return (
-    <SettingsCard title="Transcription">
-      <div role="radiogroup" aria-label="Transcription">
+    <SettingsCard title={t("voice.transcription")}>
+      <div role="radiogroup" aria-label={t("voice.transcription")}>
         <RadioRow
           id="voice.device"
           checked={!service}
-          title="This device"
-          helper="Free, private, works offline. Good for most people."
+          title={t("voice.thisDevice")}
+          helper={t("voice.deviceText")}
           onSelect={() => void select(false)}
         />
         <RadioRow
           id="voice.service"
           checked={service}
-          title="An OpenAI-compatible service"
-          helper="Better with mixed languages. Your audio goes to that service."
+          title={t("voice.service")}
+          helper={t("voice.serviceText")}
           onSelect={() => void select(true)}
         />
       </div>

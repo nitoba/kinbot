@@ -24,6 +24,10 @@ import { EN_SETTINGS_SYSTEM } from "./en/settings-system.mts";
 import { PT_SETTINGS_SYSTEM } from "./pt-BR/settings-system.mts";
 import { EN_SIDEBAR } from "./en/sidebar.mts";
 import { PT_SIDEBAR } from "./pt-BR/sidebar.mts";
+import { EN_SETTINGS_YOU } from "./en/settings-you.mts";
+import { PT_SETTINGS_YOU } from "./pt-BR/settings-you.mts";
+import { EN_SETTINGS_ACCESS } from "./en/settings-access.mts";
+import { PT_SETTINGS_ACCESS } from "./pt-BR/settings-access.mts";
 import { EN_SETTINGS_PAGES } from "./en/settings-pages.mts";
 import { PT_SETTINGS_PAGES } from "./pt-BR/settings-pages.mts";
 import { EN_TOOLS } from "./en/tools.mts";
@@ -50,6 +54,8 @@ export const EN = {
   ...EN_SETTINGS,
   ...EN_SETTINGS_ROWS,
   ...EN_SETTINGS_PAGES,
+  ...EN_SETTINGS_ACCESS,
+  ...EN_SETTINGS_YOU,
   ...EN_SIDEBAR,
   ...EN_SETTINGS_SYSTEM,
   ...EN_SETTINGS_BOTS,
@@ -70,6 +76,8 @@ const PT: Record<MessageKey, string> = {
   ...PT_SETTINGS,
   ...PT_SETTINGS_ROWS,
   ...PT_SETTINGS_PAGES,
+  ...PT_SETTINGS_ACCESS,
+  ...PT_SETTINGS_YOU,
   ...PT_SIDEBAR,
   ...PT_SETTINGS_SYSTEM,
   ...PT_SETTINGS_BOTS,

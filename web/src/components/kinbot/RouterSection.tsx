@@ -22,12 +22,13 @@ import { Setting } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
 import { KeptNote, ProviderCard, TestNotice } from "./RouterParts";
 import { RouterForm } from "./RouterForm";
+import { t } from "../../lib/i18n";
 
 function FirstTime({ onAdd }: { onAdd: () => void }) {
   const lines = [
-    [KeyRoundIcon, "Bring a key from TypeSafe, OpenRouter, Google or OpenAI, or your own address"],
-    [GaugeIcon, "It decides in a fraction of a second, before any bot starts"],
-    [ShieldIcon, "Bots never see the key, and it only reads the room's last few messages"],
+    [KeyRoundIcon, t("router.line.key")],
+    [GaugeIcon, t("router.line.fast")],
+    [ShieldIcon, t("router.line.safe")],
   ] as const;
   return (
     <div data-router-first className="settings-card rounded-[16px] p-4">
@@ -40,10 +41,10 @@ function FirstTime({ onAdd }: { onAdd: () => void }) {
         </span>
         <div className="min-w-0">
           <div className="text-[14px] font-semibold">
-            Smarter replies in rooms <span className="text-text-subtle">· optional</span>
+            {t("router.smarter")} <span className="text-text-subtle">{t("router.optional")}</span>
           </div>
           <div className="text-[12.5px] text-text-subtle">
-            Rooms work without this. The lead answers when nobody is @mentioned.
+            {t("router.without")}
           </div>
         </div>
       </div>
@@ -56,7 +57,7 @@ function FirstTime({ onAdd }: { onAdd: () => void }) {
         ))}
       </ul>
       <Pill variant="soft" onClick={onAdd} className="mt-3.5 max-md:h-11 max-md:w-full">
-        <PlusIcon size={14} aria-hidden="true" /> Add a decision model
+        <PlusIcon size={14} aria-hidden="true" /> {t("router.add")}
       </Pill>
     </div>
   );
@@ -76,7 +77,7 @@ function LimitRow({ view, inputRef }: { view: RouterView; inputRef: React.Ref<HT
     const next = Number(draft);
     if (String(next) === String(view.limit)) return setInvalid(null);
     if (!Number.isInteger(next) || next < MIN_LIMIT || next > MAX_LIMIT) {
-      setInvalid(`Between ${MIN_LIMIT} and ${MAX_LIMIT}`);
+      setInvalid(t("router.between", { min: MIN_LIMIT, max: MAX_LIMIT }));
       return;
     }
     setInvalid(null);
@@ -93,7 +94,7 @@ function LimitRow({ view, inputRef }: { view: RouterView; inputRef: React.Ref<HT
         <input
           ref={inputRef}
           inputMode="numeric"
-          aria-label="Daily limit"
+          aria-label={t("router.dailyLimit")}
           aria-invalid={!!invalid || undefined}
           value={draft}
           onChange={(event) => setDraft(event.target.value.replace(/[^0-9]/g, ""))}
@@ -101,7 +102,7 @@ function LimitRow({ view, inputRef }: { view: RouterView; inputRef: React.Ref<HT
           onKeyDown={(event) => event.key === "Enter" && commit()}
           className="settings-input h-8 w-20 text-right font-mono text-[12.5px]"
         />
-        <span className="font-mono text-[12px] text-text-subtle max-md:hidden">decisions</span>
+        <span className="font-mono text-[12px] text-text-subtle max-md:hidden">{t("router.decisions")}</span>
       </span>
     </Setting>
   );
@@ -118,7 +119,7 @@ function RemoveConfirm({ view, onKeep, onRemoved }: { view: RouterView; onKeep: 
       routerChanged();
       onRemoved();
     } catch (error) {
-      setProblem(error instanceof RouterFailure ? error.message : "Couldn't remove it. Try again.");
+      setProblem(error instanceof RouterFailure ? error.message : t("router.removeFailed"));
       setBusy(false);
     }
   };
@@ -139,10 +140,10 @@ function RemoveConfirm({ view, onKeep, onRemoved }: { view: RouterView; onKeep: 
       )}
       <div className="mt-3 flex justify-end gap-2">
         <Pill variant="soft" onClick={onKeep} disabled={busy} className="max-md:h-11">
-          Keep it
+          {t("router.keep")}
         </Pill>
         <Pill variant="soft" onClick={() => void remove()} loading={busy} className="text-danger-text max-md:h-11">
-          Remove
+          {t("router.remove")}
         </Pill>
       </div>
     </div>
@@ -172,8 +173,8 @@ export function RouterSection() {
         result: {
           ok: false,
           kind: "unreachable",
-          title: "Kinbot couldn't do that",
-          detail: error instanceof RouterFailure ? error.message : "Something went wrong.",
+          title: t("router.cantDo"),
+          detail: error instanceof RouterFailure ? error.message : t("router.wentWrong"),
         },
       });
     } finally {
@@ -204,12 +205,12 @@ export function RouterSection() {
     setMode({ kind: "view" });
   };
 
-  if (!loaded) return <CardSkeleton label="Loading the room router" />;
+  if (!loaded) return <CardSkeleton label={t("router.loading")} />;
 
   if (mode.kind === "add" || (mode.kind === "edit" && provider))
     return (
-      <div data-setting="room-router.model" role="group" aria-label="Decision model" className="fade-up">
-        <Group title={mode.kind === "add" ? "Add a decision model" : "Edit the decision model"}>
+      <div data-setting="room-router.model" role="group" aria-label={t("router.model")} className="fade-up">
+        <Group title={mode.kind === "add" ? t("router.add") : t("router.edit")}>
           <RouterForm
             saved={mode.kind === "edit" ? provider : null}
             focusKey={mode.kind === "edit" ? mode.focusKey : false}
@@ -223,15 +224,15 @@ export function RouterSection() {
 
   if (!provider || !view)
     return (
-      <div data-setting="room-router.model" role="group" aria-label="Decision model">
+      <div data-setting="room-router.model" role="group" aria-label={t("router.model")}>
         <FirstTime onAdd={() => setMode({ kind: "add" })} />
       </div>
     );
 
   return (
     <>
-      <div data-setting="room-router.model" role="group" aria-label="Decision model">
-        <Group title="Decision model">
+      <div data-setting="room-router.model" role="group" aria-label={t("router.model")}>
+        <Group title={t("router.model")}>
           {mode.kind === "remove" ? (
             <RemoveConfirm
               view={view}
@@ -256,7 +257,7 @@ export function RouterSection() {
           )}
         </Group>
       </div>
-      <Group title="Limits">
+      <Group title={t("router.limits")}>
         <div className="settings-card overflow-hidden rounded-[16px]">
           <LimitRow view={view} inputRef={limit} />
         </div>

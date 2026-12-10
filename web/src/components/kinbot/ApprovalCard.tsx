@@ -5,6 +5,7 @@ import { t } from "../../lib/i18n";
 import { botOfProject } from "../../lib/kinbot/access";
 import { sameApproval } from "../../lib/kinbot/approvalGuard";
 import { describeScope, useApprovalRules } from "../../lib/kinbot/approvalRules";
+import { helperName, isHelperShell } from "../../lib/kinbot/helpers";
 import { staleKind } from "../../lib/kinbot/staleRequests";
 import { approvalAnchor } from "../../lib/kinbot/toolCall"; // a call waiting on this card scrolls to it
 import { approvalDecision, approvalOptions, requestStatus, type ApprovalDecision } from "../../lib/runtimeRequests";
@@ -12,34 +13,48 @@ import type { Entry } from "../../lib/transcript";
 import { respondRequest, toast, useApp } from "../../store";
 import { AlwaysForBot } from "./AccessLevel";
 import { ApprovalFrame, type ApprovalOutcome } from "./ApprovalFrame";
+import { reasonOf, Says } from "./HelperAsk";
 import { ResponseError, ResponseHint, useRequestResponse } from "./requestResponse";
 import { StaleRequest } from "./StaleRequest";
 import { useNow } from "./WorkLog";
 
-const kindLabel = (kind: string) =>
-  kind === "command" ||
-  kind === "file-change" ||
-  kind === "file-read" ||
-  kind === "permission" ||
-  kind === "mcp-elicitation"
-    ? t(`approval.kind.${kind}`)
-    : undefined;
-
 type ApprovalProps = {
   entry: Extract<Entry, { kind: "approval" }>;
   threadId: string;
-  /** (#226) The helper that asks: the title names it and its own words stay out of this card (see ApprovalFrame). */
-  asker?: string;
+  /** The helper that asks, by the name its team gives it. Left out, the thread says whether a helper asks and its title names it. */
+  helper?: string;
   /** The panel draws a card the conversation draws too: it leaves out the element id the other one owns. */
   anchor?: false;
 };
-export function ApprovalCard(props: ApprovalProps) {
+
+/** Kinbot's sealed card, and above it, outside the seal, what the bot or the helper says about its request (#226). */
+export function ApprovalCard({ entry, threadId, helper, anchor }: ApprovalProps) {
+  const own = useApp((state) => {
+    const shell = state.threads[threadId];
+    return isHelperShell(shell) ? helperName(shell?.title) || t("helper.title.fallback") : null;
+  });
+  const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId)?.name);
+  const asker = helper === undefined ? own : helperName(helper);
   return (
-    <ApprovalRequestCard key={`${props.threadId}:${props.entry.item.id}:${props.entry.item.requestId}`} {...props} />
+    <div className="kin-ask">
+      <Says name={asker ?? bot ?? t("approval.theBot")} text={reasonOf(entry.item)} named={asker !== null} />
+      <ApprovalRequestCard
+        key={`${threadId}:${entry.item.id}:${entry.item.requestId}`}
+        entry={entry}
+        threadId={threadId}
+        byHelper={asker !== null}
+        anchor={anchor}
+      />
+    </div>
   );
 }
 
-function ApprovalRequestCard({ entry, threadId, asker, anchor }: ApprovalProps) {
+function ApprovalRequestCard({
+  entry,
+  threadId,
+  byHelper,
+  anchor,
+}: Omit<ApprovalProps, "helper"> & { byHelper: boolean }) {
   const { item, request } = entry;
   const status = requestStatus(item, request);
   const pending = status === "pending";
@@ -87,11 +102,9 @@ function ApprovalRequestCard({ entry, threadId, asker, anchor }: ApprovalProps) 
     // The card is drawn by ApprovalFrame; the request, its response and what each button sends stay here
     <ApprovalFrame
       threadId={threadId}
-      asker={asker}
+      byHelper={byHelper}
       anchor={anchor === false ? undefined : approvalAnchor(item.id)}
       requestKind={item.requestKind}
-      title={item.title || kindLabel(item.requestKind)}
-      reason={item.reason}
       command={item.prompt}
       wrapAnywhere={item.requestKind === "command" && item.nativeItemRef?.driver === "antigravity"}
       pending={pending}

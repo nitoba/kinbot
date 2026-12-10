@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { CheckIcon, ChevronsUpDownIcon, CopyIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { highlightCode, type CodeToken } from "../../lib/highlightCode";
+import { fmt, t } from "../../lib/i18n";
 import { copyText } from "../../lib/t3";
 import { usePhone } from "../../lib/kinbot/usePhone";
 import {
@@ -23,7 +24,7 @@ import type { WorkStep } from "../../lib/kinbot/workLog";
 import { MaskedText } from "./SecretMark"; // (#67) a masked secret in a command or its output
 
 /** "Copy" that says "Copied" for two seconds; it never moves the row it sits in (the label has a fixed slot). */
-function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+function CopyButton({ text, label = t("call.copy") }: { text: string; label?: string }) {
   const [state, setState] = useState<"idle" | "copied" | "error">("idle");
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -43,10 +44,10 @@ function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) 
       type="button"
       className="kin-call-action"
       onClick={copy}
-      aria-label={`${label} ${state === "idle" ? "" : `(${state})`}`.trim()}
+      aria-label={state === "idle" ? label : `${label} (${t(state === "copied" ? "call.copied" : "call.copyFailed")})`}
     >
       {state === "copied" ? <CheckIcon size={13} aria-hidden="true" /> : <CopyIcon size={13} aria-hidden="true" />}
-      <span>{state === "copied" ? "Copied" : state === "error" ? "Couldn't copy" : label}</span>
+      <span>{state === "copied" ? t("call.copied") : state === "error" ? t("call.copyFailed") : label}</span>
     </button>
   );
 }
@@ -67,7 +68,7 @@ function ShowAll({ all, onToggle, label }: { all: boolean; onToggle: () => void;
   return (
     <button type="button" className="kin-call-action" aria-pressed={all} onClick={onToggle}>
       <ChevronsUpDownIcon size={13} aria-hidden="true" />
-      <span>{all ? "Show less" : label}</span>
+      <span>{all ? t("call.showLess") : label}</span>
     </button>
   );
 }
@@ -104,7 +105,7 @@ function ShellBody({ step }: { step: WorkStep }) {
   return (
     <>
       {body.command && (
-        <Section title="Command" actions={<CopyButton text={body.command} />}>
+        <Section title={t("call.command")} actions={<CopyButton text={body.command} />}>
           <pre className="kin-call-pre kin-call-command" tabIndex={0}>
             <code>
               <span aria-hidden="true" className="kin-call-prompt">
@@ -116,15 +117,19 @@ function ShellBody({ step }: { step: WorkStep }) {
         </Section>
       )}
       {step.state === "waiting" ? null : binary ? (
-        <p className="kin-call-note">Binary output · {byteSize(body.output)}</p>
+        <p className="kin-call-note">{t("call.binary", { size: byteSize(body.output) })}</p>
       ) : lines.length === 0 ? (
-        <p className="kin-call-note">{running ? "No output yet" : "No output"}</p>
+        <p className="kin-call-note">{t(running ? "call.noOutputYet" : "call.noOutput")}</p>
       ) : (
         <Section
-          title={cut ? `Output · last ${shown.length} of ${lines.length.toLocaleString("en-US")} lines` : "Output"}
+          title={
+            cut ? t("call.outputLast", { shown: shown.length, total: fmt.number(lines.length) }) : t("call.output")
+          }
           actions={
             <>
-              {lines.length > 12 && <ShowAll all={all} onToggle={() => setAll((value) => !value)} label="Show all" />}
+              {lines.length > 12 && (
+                <ShowAll all={all} onToggle={() => setAll((value) => !value)} label={t("call.showAll")} />
+              )}
               <CopyButton text={lines.join("\n")} />
             </>
           }
@@ -196,7 +201,7 @@ function DiffBlock({ lines, fileName }: { lines: DiffLine[]; fileName: string })
     <div
       className="kin-diff"
       role="group"
-      aria-label={`Changes to ${fileName || "the file"}`}
+      aria-label={t("call.changes", { file: fileName || t("call.theFile") })}
       tabIndex={0}
       style={{ ["--kin-gutter" as string]: `${width}ch` } as CSSProperties}
     >
@@ -224,7 +229,7 @@ function DiffBlock({ lines, fileName }: { lines: DiffLine[]; fileName: string })
             </span>
             <span className="kin-diff-code">
               <span className="sr-only">
-                {line.type === "add" ? "Added: " : line.type === "del" ? "Removed: " : ""}
+                {line.type === "add" ? `${t("call.added")} ` : line.type === "del" ? `${t("call.removed")} ` : ""}
               </span>
               {tokens?.length
                 ? tokens.map((token, k) => (
@@ -265,7 +270,7 @@ function EditBody({ step }: { step: WorkStep }) {
       {body.fileName && (
         <Section
           title={<span className="kin-call-path">{body.fileName}</span>}
-          actions={<CopyButton text={body.fileName} label="Copy path" />}
+          actions={<CopyButton text={body.fileName} label={t("call.copyPath")} />}
         >
           {diff ? (
             <>
@@ -277,14 +282,14 @@ function EditBody({ step }: { step: WorkStep }) {
                   onClick={() => setAll((value) => !value)}
                   aria-pressed={all}
                 >
-                  {all ? "Show less" : `Show all ${total.toLocaleString("en-US")} lines`}
+                  {all ? t("call.showLess") : t("call.showLines", { total: fmt.number(total) })}
                 </button>
               )}
             </>
           ) : rawText ? (
             <TextResult lines={outputLines(rawText)} />
           ) : (
-            <p className="kin-call-note">No changes to show</p>
+            <p className="kin-call-note">{t("call.noChanges")}</p>
           )}
         </Section>
       )}
@@ -306,7 +311,7 @@ function TextResult({ lines }: { lines: readonly string[] }) {
           <ShowAll
             all={all}
             onToggle={() => setAll((value) => !value)}
-            label={`Show all ${lines.length.toLocaleString("en-US")} lines`}
+            label={t("call.showLines", { total: fmt.number(lines.length) })}
           />
           <CopyButton text={lines.join("\n")} />
         </span>
@@ -323,7 +328,7 @@ function FieldsBody({ step }: { step: WorkStep }) {
   return (
     <>
       {body.args.length > 0 && (
-        <Section title={asked ? "Input" : "Asked"}>
+        <Section title={t(asked ? "call.input" : "call.asked")}>
           <dl className="kin-kv">
             {body.args.map(([key, value]) => (
               <div key={key} className="kin-kv-row">
@@ -335,17 +340,13 @@ function FieldsBody({ step }: { step: WorkStep }) {
         </Section>
       )}
       {errorLines.length > 0 && (
-        <Section title="Error" actions={<CopyButton text={errorLines.join("\n")} />}>
+        <Section title={t("call.error")} actions={<CopyButton text={errorLines.join("\n")} />}>
           <Lines lines={errorLines} tone="danger" animate />
         </Section>
       )}
       {result && errorLines.length === 0 && (
         <Section
-          title={
-            result.kind === "table"
-              ? `Got · ${result.total.toLocaleString("en-US")} ${result.total === 1 ? "row" : "rows"}`
-              : "Got"
-          }
+          title={result.kind === "table" ? t("call.gotRows", { count: result.total }) : t("call.got")}
           actions={
             result.kind === "table" ? (
               <CopyButton text={[result.columns, ...result.rows].map((row) => row.join("\t")).join("\n")} />
@@ -353,7 +354,7 @@ function FieldsBody({ step }: { step: WorkStep }) {
           }
         >
           {result.kind === "table" ? (
-            <div className="kin-table" role="group" aria-label="Result rows" tabIndex={0}>
+            <div className="kin-table" role="group" aria-label={t("call.rows")} tabIndex={0}>
               <table>
                 <thead>
                   <tr>
@@ -380,7 +381,9 @@ function FieldsBody({ step }: { step: WorkStep }) {
           )}
         </Section>
       )}
-      {body.args.length === 0 && !result && errorLines.length === 0 && <p className="kin-call-note">Nothing to show</p>}
+      {body.args.length === 0 && !result && errorLines.length === 0 && (
+        <p className="kin-call-note">{t("call.nothing")}</p>
+      )}
     </>
   );
 }

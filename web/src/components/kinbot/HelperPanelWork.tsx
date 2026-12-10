@@ -2,7 +2,7 @@
 // detail a click away, the text being written, and, when the helper waits on someone, what it waits on. Everything a helper wrote
 // (what was asked of it, its reason, its question, its text, the targets of its steps) is plain text, never inside a card with
 // Kinbot's seal: the one sealed card here is the approval request, and the helper's own reason sits above it (#226).
-import { useId, useState } from "react";
+import { memo, useId, useState } from "react";
 import {
   CircleAlertIcon,
   ChevronRightIcon,
@@ -29,7 +29,9 @@ import { elapsed, type StepKind, type WorkStep } from "../../lib/kinbot/workLog"
 import type { Entry } from "../../lib/transcript";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
-import { HelperApproval, HelperSays } from "./HelperAsk";
+import { useHoldsEnter } from "../../lib/kinbot/useEnterApproves";
+import { ApprovalCard } from "./ApprovalCard";
+import { Says } from "./HelperAsk";
 import { MaskedText } from "./SecretMark";
 import { ShimmerText } from "./Shimmer";
 import { CallBody, hasBody } from "./ToolBodies";
@@ -39,7 +41,7 @@ const KIND_ICON: Record<StepKind, typeof TerminalIcon> = {
   edit: SquarePenIcon,
   read: FileTextIcon,
   search: SearchIcon,
-  web: GlobeIcon,
+  web: SearchIcon,
   fetch: GlobeIcon,
   tool: WrenchIcon,
   app: PanelsTopLeftIcon,
@@ -56,10 +58,10 @@ export function AskedBlock({ bot, text }: { bot: Bot; text: string }) {
   const long = text.split("\n").length > ASK_LINES || text.length > 240;
   return (
     <section className="kin-hp-asked" aria-labelledby={`${id}-who`}>
-      <span className="kin-hp-asked-who" id={`${id}-who`}>
-        <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={22} still />
+      <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={28} still />
+      <h3 className="kin-hp-asked-who" id={`${id}-who`}>
         {t("panel.asked", { bot: bot.name })}
-      </span>
+      </h3>
       {text ? (
         <>
           <p className="kin-hp-asked-text" data-folded={long && !open ? "" : undefined} id={`${id}-text`}>
@@ -110,7 +112,7 @@ export function NoticeStrip({ notice, view }: { notice: Exclude<PanelNotice, nul
       reason ? (
         <>
           <span className="sr-only">{t("panel.notice.failed")}: </span>
-          {reason}
+          <MaskedText text={reason} interactive={false} />
         </>
       ) : (
         t("panel.notice.failedNoReason")
@@ -158,19 +160,21 @@ export function WaitsBlock({
   armed: boolean;
 }) {
   const kind = view.state.kind;
+  // The panel's card is the second one that could take ↵: while it waits, ↵ answers neither, here or in the chat.
+  useHoldsEnter(kind === "needs-you" && approvals.length > 0 && !!child);
   if (kind === "needs-you" && approvals.length > 0 && child)
     return (
       // Inert for a moment after it appears: a click that was on its way to something else never approves.
       <div className="kin-hp-wait" data-wait="approval" inert={armed}>
         {approvals.map((entry) => (
-          <HelperApproval key={entry.id} entry={entry} threadId={child} name={view.name} anchor={false} />
+          <ApprovalCard key={entry.id} entry={entry} threadId={child} helper={view.name} anchor={false} />
         ))}
       </div>
     );
   if (kind === "needs-you")
     return (
       <div className="kin-hp-wait" data-wait="question">
-        <HelperSays name={view.name} text={asking || view.record.progress} />
+        <Says named name={view.name} text={asking || view.record.progress} />
         <p className="kin-hp-notice" data-notice="question" role="status">
           <HandIcon size={15} aria-hidden="true" />
           <span>
@@ -186,7 +190,7 @@ export function WaitsBlock({
   if (kind === "waits-bot")
     return (
       <div className="kin-hp-wait" data-wait="bot">
-        <HelperSays name={view.name} text={asking || view.record.progress} />
+        <Says named name={view.name} text={asking || view.record.progress} />
         <p className="kin-hp-notice" data-notice="bot" role="status">
           <span>{t("panel.waitsBot", { bot: bot.name })}</span>
         </p>
@@ -214,7 +218,8 @@ function stepMeta(step: WorkStep, state: StepState): string {
   return step.ms !== null && state !== "running" ? callTime(step.ms, elapsed) : "";
 }
 
-function StepRow({ step, armed }: { step: WorkStep; armed: boolean }) {
+/** One step. A memo: the steps keep their objects, so a word the helper writes doesn't draw the whole list again. */
+const StepRow = memo(function StepRow({ step, armed }: { step: WorkStep; armed: boolean }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const state = step.state;
@@ -264,7 +269,7 @@ function StepRow({ step, armed }: { step: WorkStep; armed: boolean }) {
       ) : null}
     </li>
   );
-}
+});
 
 /**
  * The steps in the order T3 recorded them, each a sentence, with its technical detail on demand. While the helper writes, the
@@ -277,16 +282,18 @@ export function StepsList({
   writing,
   hasMore,
   onOlder,
+  onRetry,
   armed,
 }: {
   steps: readonly WorkStep[];
   /** The helper's conversation has arrived. */
   loaded: boolean;
-  /** Why there is no conversation to read: T3 doesn't send this helper's steps, its work is gone, or its computer is off. */
-  unavailable: "noThread" | "gone" | "away" | null;
+  /** Why there is no conversation to read: T3 doesn't send this helper's steps, its work is gone, its computer is off, or it could not be opened. */
+  unavailable: "noThread" | "gone" | "away" | "failed" | null;
   writing: boolean;
   hasMore: boolean;
   onOlder: () => void;
+  onRetry: () => void;
   armed: boolean;
 }) {
   const done = finishedSteps(steps);
@@ -320,7 +327,7 @@ export function StepsList({
             </li>
           ) : null}
         </ol>
-      ) : !loaded && !unavailable ? (
+      ) : unavailable === "failed" ? null : !loaded && !unavailable ? (
         <div className="kin-hp-skel" aria-hidden="true">
           <i data-round="" />
           <i />
@@ -338,7 +345,20 @@ export function StepsList({
           )}
         </p>
       )}
+      {unavailable === "failed" ? <Unread onRetry={onRetry} /> : null}
     </section>
+  );
+}
+
+/** Its conversation could not be opened: that is not "no steps" or "no files", so it says so, with another try. */
+export function Unread({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="kin-hp-unread" role="status">
+      <p className="kin-hp-quiet">{t("panel.unread")}</p>
+      <button type="button" className="kin-ht-btn" onClick={onRetry}>
+        {t("panel.unread.retry")}
+      </button>
+    </div>
   );
 }
 

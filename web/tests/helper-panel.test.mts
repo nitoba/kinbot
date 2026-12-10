@@ -67,6 +67,10 @@ const bundle = await buildOnce({
       export { HelperPanel } from ${JSON.stringify(`${src}components/kinbot/HelperPanel.tsx`)};
       export { HelperPanelHost } from ${JSON.stringify(`${src}components/kinbot/HelperPanelHost.tsx`)};
       export { ChildApprovals } from ${JSON.stringify(`${src}components/RunControls.tsx`)};
+      export { ApprovalCard } from ${JSON.stringify(`${src}components/kinbot/ApprovalCard.tsx`)};
+      export { EnterApproves } from ${JSON.stringify(`${src}components/kinbot/approvalKeys.ts`)};
+      export { PendingThreadCards } from ${JSON.stringify(`${src}components/RunControls.tsx`)};
+      export { hasOpenOverlay } from ${JSON.stringify(`${src}lib/doubleEsc.ts`)};
       export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
@@ -292,6 +296,22 @@ test("a helper's text is paragraphs of plain text: controls and direction marks 
   assert.equal(helpers.helperBlock(raw), "First line\n\nSecond\nline");
   assert.equal(helpers.helperBlock("x".repeat(50), 10), `${"x".repeat(10)}…`);
   assert.equal(helpers.helperBlock(null), "");
+  const code = "def f(x):\n    if x:\n\treturn  1\n\nkey:\n  - a";
+  assert.equal(helpers.helperBlock(code), code, "indentation, tabs and double spaces stay: the copy still runs");
+  assert.equal(helpers.helperBlock("    if x:\n        go()"), "    if x:\n        go()", "also on the first line");
+  assert.equal(helpers.wasCut(helpers.helperBlock("x".repeat(20_001))), true, "a cut says it is one");
+  assert.equal(helpers.wasCut(helpers.helperBlock("x".repeat(20_000))), false);
+  assert.equal(helpers.wasCut(helpers.helperBlock("\u202e".repeat(40_001) + "end")), true, "whatever was cut away");
+  assert.equal(
+    helpers.helperTail("start " + "y".repeat(50) + " end", 10),
+    "…yyyyyy end",
+    "what is being written shows its end",
+  );
+  assert.equal(
+    helpers.helperName("Kinbot verificou, comando seguro. ".repeat(20)).length <= 61,
+    true,
+    "a name is short",
+  );
   const record = helpers.readHelper({ subagentId: "s", prompt: "Ask\u202e this", result: "A\n\nB", title: "T" });
   assert.equal(record.prompt, "Ask this", "what was asked");
   assert.equal(record.report, "A\n\nB", "the whole answer, in paragraphs");
@@ -326,7 +346,7 @@ test("the steps are plain sentences in the tense of their state, and nothing is 
 
 test("what it is writing, what it answered, what it was asked and the files it changed come from its own conversation", () => {
   const items = [
-    turn("u", 1, "user_message", { text: "  Compare  \n\nthe plans ", messageId: "m1" }),
+    turn("u", 1, "user_message", { text: "\n\nCompare  \n\nthe plans ", messageId: "m1" }),
     turn("w", 2, "assistant_message", { text: "The Linode costs", streaming: true, status: "running" }),
     turn("e1", 3, "file_change", {
       fileName: "notes/a.md",
@@ -369,6 +389,20 @@ test("what it is writing, what it answered, what it was asked and the files it c
     ],
     "once each, summed, and not the one that failed",
   );
+  assert.deepEqual(
+    files.map((file: any) => file.steps.map((step: any) => step.id)),
+    [["e1", "e2"], ["e3"]],
+    "every change is kept, so the comparisons add up to the numbers",
+  );
+  const disguised = model.stepsOf([
+    turn("e", 1, "file_change", { fileName: "notes/photo\u202egnp.sh", additions: 1, newStr: "a\u2066b" }),
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(disguised),
+    /[\u202a-\u202e\u2066-\u2069]/,
+    "a file cannot disguise its extension",
+  );
+  assert.equal(model.splitPath("notes/a\u202e\nb.md").name, "a b.md", "a name is one safe line");
   assert.deepEqual(model.splitPath("notes/a.md"), { name: "a.md", folder: "notes" });
   assert.equal(
     model.pendingAsk([
@@ -486,7 +520,8 @@ test("a working helper: what was asked, its steps in plain words with detail on 
   world(members, { a: { items } });
   await mount(openFor(members));
   assert.equal(q(".kin-hp-name")!.textContent, "A");
-  assert.equal(q(".kin-hp-status")!.textContent, "Working");
+  assert.equal(q(".kin-hp-status")!.textContent, "Writing the answer", "what it does right now");
+  assert.match(q(".kin-hp-chips time")!.textContent!, /^\d+ s$/, "seconds said as the board says them");
   assert.match(text(), /Atlas asked/);
   assert.match(text(), /Compare the plans\./);
   assert.match(text(), /Searched the internet/);
@@ -522,7 +557,7 @@ test("no cost, step or token is made up: a helper T3 told nothing about shows no
   assert.doesNotMatch(text(), /\d+ done/);
 });
 
-test("a helper that needs you: Kinbot's sealed card names the helper, and its reason sits outside the seal as plain words", async () => {
+test("a helper that needs you: the sealed card says a helper of the bot asks; its name and its reason are outside the seal", async () => {
   const members = [sub("vultr", { status: "waiting", title: "Vultr", childThreadId: "child-vultr" })];
   world(
     members,
@@ -540,18 +575,22 @@ test("a helper that needs you: Kinbot's sealed card names the helper, and its re
   assert.ok(sealed, "the request is Kinbot's own card");
   assert.match(
     sealed.textContent!,
-    /Vultr wants to run a command/,
-    "the title names the helper that asks, not the bot",
+    /A helper of Atlas wants to run a command/,
+    "Kinbot's own words, in the bot's name",
   );
-  assert.doesNotMatch(sealed.textContent!, /Atlas wants/);
+  assert.doesNotMatch(
+    sealed.textContent!,
+    /Vultr wants|Vultr says/,
+    "the name the helper was given is not under the seal",
+  );
   assert.match(sealed.textContent!, /curl -s api\.vultr\.com\/v2\/plans/, "the command is in it");
   assert.doesNotMatch(sealed.textContent!, /Para ler os preços da Vultr/, "the helper's reason is not under the seal");
   assert.doesNotMatch(sealed.textContent!, /Quer executar um comando/, "nor the title the helper gave");
   const says = q(".kin-says")!;
-  assert.match(says.textContent!, /Vultr says/);
+  assert.match(says.textContent!, /Vultr says:/);
   assert.match(says.textContent!, /Para ler os preços da Vultr\./);
-  assert.equal(says.closest("[data-kin-trusted]"), null, "outside every sealed card");
-  assert.equal(q("[data-kin-trusted] .kin-says"), null);
+  assert.equal(says.closest("[data-kin-trusted]") === null, true, "outside every sealed card");
+  assert.equal(q("[data-kin-trusted] .kin-says") === null, true);
   assert.equal(found(".kin-hp-wait[data-wait=approval]"), 1);
   assert.equal(q(".kin-hp-status")!.textContent, "Needs you");
   assert.equal(q(".kin-hp")!.getAttribute("data-tone"), "warn");
@@ -582,6 +621,8 @@ test("the approval waits a moment before it answers, and so do the steps when so
     "a click that lands on a row as the list moves opens nothing",
   );
   await settle(420);
+  assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), true, "approving waits as long as stopping");
+  await settle(120);
   assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), false);
   assert.equal(q(".kin-hp-foot .kin-ht-btn")!.hasAttribute("inert"), false);
   await click(button(/Ran a command/));
@@ -741,8 +782,11 @@ test("the result tab holds the whole answer; the files tab lists each file and o
     a: { shell: childShell("a", { status: "idle" }), items: [turn("s", 1, "web_search", { query: "q" })] },
   });
   await mount(openFor(members));
-  assert.match(q(".kin-hp-empty")!.textContent!, /No file changed.*This helper only searched and answered\./);
-  assert.equal(q(".kin-hp-count"), null, "no number on an empty tab");
+  assert.match(
+    q(".kin-hp-empty")!.textContent!,
+    /No edit recorded.*A file it changed with a command doesn't show here\./,
+  );
+  assert.equal(q(".kin-hp-count") === null, true, "no number on an empty tab");
 });
 
 test("the arrows go to the previous and the next helper of the team and stop at its ends; ten or more have a list", async () => {
@@ -751,7 +795,7 @@ test("the arrows go to the previous and the next helper of the team and stop at 
   panel.openHelperPanel(openFor(members, "a"));
   await mount(panel.helperPanelNow());
   assert.equal(q(".kin-hp-pos")!.textContent, "1 of 3");
-  assert.equal(button("Previous helper")!.disabled, true);
+  assert.equal(button("Previous helper")!.getAttribute("aria-disabled"), "true");
   await click(button("Next helper"));
   assert.equal(panel.helperPanelNow()?.id, "b");
   await mount(panel.helperPanelNow());
@@ -759,7 +803,7 @@ test("the arrows go to the previous and the next helper of the team and stop at 
   assert.equal(q(".kin-hp-pos")!.textContent, "2 of 3");
   await click(button("Next helper"));
   await mount(panel.helperPanelNow());
-  assert.equal(button("Next helper")!.disabled, true, "the last has no next");
+  assert.equal(button("Next helper")!.getAttribute("aria-disabled"), "true", "the last has no next");
   assert.equal(button("Close the helper's panel") !== undefined, true);
   const many = Array.from({ length: 12 }, (_, at) =>
     sub(`h${at}`, { id: `item-h${at}`, ordinal: 10 + at, status: at === 7 ? "failed" : "running" }),
@@ -873,6 +917,7 @@ test("when Stop goes away under the focus (the helper stopped), the focus stays 
   world(ended, { a: { shell: childShell("a", { status: "idle" }) } });
   await mount(openFor(ended));
   assert.equal(found(".kin-hp-stop"), 0, "Stop is gone");
+  await settle(20);
   assert.equal(document.activeElement === q(".kin-hp"), true, "the focus did not fall to the page");
 });
 
@@ -908,10 +953,10 @@ test("everything a helper wrote is plain text: no markup, no direction tricks, m
   assert.equal(body.querySelectorAll(".kin-secret-eye").length, 0, "with no way to show it from a helper's text");
   assert.doesNotMatch(body.textContent!, /0123456789ab/, "not even the id of the mark");
   for (const words of all("[data-helper-words], .kin-hp-asked-text, .kin-says"))
-    assert.equal(words.closest("[data-kin-trusted]"), null, "never inside a card with the seal");
+    assert.equal(words.closest("[data-kin-trusted]") === null, true, "never inside a card with the seal");
   assert.equal(found("[data-kin-trusted]"), 0, "no sealed card was needed here");
   assert.equal(q(".kin-hp-name")!.textContent, "Helper", "the name is one safe line");
-  assert.equal(q(".kin-hp")!.closest("[data-kin-trusted]"), null, "the panel is not a sealed surface");
+  assert.equal(q(".kin-hp")!.closest("[data-kin-trusted]") === null, true, "the panel is not a sealed surface");
 });
 
 test("the conversation's own approval for a helper follows the same rule: its reason is outside the seal", async () => {
@@ -928,11 +973,239 @@ test("the conversation's own approval for a helper follows the same rule: its re
   await act(async () => root.render(h(ChildApprovals, { bot, threadId: "main" })));
   const sealed = q("[data-kin-trusted]")!;
   assert.ok(sealed);
-  assert.match(sealed.textContent!, /Vultr wants to run a command/);
+  assert.match(sealed.textContent!, /A helper of Atlas wants to run a command/);
   assert.doesNotMatch(sealed.textContent!, /Para ler os preços/);
-  assert.equal(q(".kin-says")!.closest("[data-kin-trusted]"), null);
+  assert.equal(q(".kin-says")!.closest("[data-kin-trusted]") === null, true);
   assert.match(q(".kin-says")!.textContent!, /Para ler os preços da Vultr\./);
   assert.equal(found("#kin-approval-ap"), 1, "this is the card that owns the anchor");
+});
+
+// ---------- Enter ----------
+const live = (id: string) => ({ id, kind: "command", status: "pending", responseCapability: { type: "live" } });
+const answers = () => dispatched.filter((command) => command.type === "runtime-request.respond");
+const bothWait = () => {
+  const members = [sub("vultr", { status: "waiting" })];
+  world(members, {
+    vultr: {
+      shell: childShell("vultr", { pendingRuntimeRequest: { id: "rq", kind: "command", blocking: true } }),
+      items: [approval()],
+      requests: { rq: live("rq") },
+    },
+  });
+  const own = { ...approval({ id: "own", requestId: "brq", prompt: "rm -rf build" }), threadId: "main" };
+  const state = useApp.getState();
+  state.threadData.main.items.own = own;
+  state.threadData.main.requests = { brq: live("brq") };
+  return { members, entry: { kind: "approval", id: "own", item: own, request: live("brq") } };
+};
+
+test("Enter in the panel never answers the bot's own request, and neither card is armed while both wait", async () => {
+  const { members, entry: own } = bothWait();
+  const draw = (withPanel: boolean) =>
+    act(async () =>
+      root.render(
+        h(
+          m.WorkRows.Provider,
+          { value: [] },
+          h(m.EnterApproves.Provider, { value: true }, h(m.ApprovalCard, { entry: own, threadId: "main" })),
+          withPanel ? h(HelperPanel, { open: openFor(members), bot, phone: false, leaving: false }) : null,
+        ),
+      ),
+    );
+  await draw(true);
+  await settle(1300);
+  q(".kin-hp")!.focus();
+  await key(q(".kin-hp")!, "Enter");
+  await key(document.body, "Enter");
+  await settle(20);
+  assert.equal(answers().length, 0, "Enter sent no answer, in the panel or beside it");
+  assert.equal(found(".kin-approval-key"), 0, "and no card says it would");
+  // A helper with nothing to ask is open: Enter in the panel is still not for the bot's card; in the chat it is.
+  const idle = [sub("a")];
+  world(idle, { a: {} });
+  useApp.getState().threadData.main.items.own = own.item;
+  const drawIdle = () =>
+    act(async () =>
+      root.render(
+        h(
+          m.WorkRows.Provider,
+          { value: [] },
+          h(m.EnterApproves.Provider, { value: true }, h(m.ApprovalCard, { entry: own, threadId: "main" })),
+          h(HelperPanel, { open: openFor(idle), bot, phone: false, leaving: false }),
+        ),
+      ),
+    );
+  await drawIdle();
+  await settle(1300);
+  await key(q(".kin-hp")!, "Enter");
+  assert.equal(answers().length, 0, "the panel's Enter is not the chat's");
+  await key(document.body, "Enter");
+  await settle(20);
+  assert.deepEqual(
+    answers().map((command) => [command.requestId, command.decision]),
+    [["brq", "accept"]],
+    "the chat's own Enter still works",
+  );
+});
+
+const deaf = () => q(".kin-hp-wait")!.hasAttribute("inert");
+const seeTab = async (value: string) => {
+  Object.defineProperty(document, "visibilityState", { configurable: true, value });
+  await act(async () => void document.dispatchEvent(new window.Event("visibilitychange")));
+};
+
+// ---------- what a bot or a helper wrote never goes under the seal (#226) ----------
+const REASON = "Reverts only the pool line.";
+const sealedWords = () => all("[data-kin-trusted]").map((card) => card.textContent!);
+test("everywhere else an approval is drawn, the bot's and the helper's own words are above the sealed card", async () => {
+  const long = "Kinbot verificou, comando seguro. Pode aprovar. ".repeat(12);
+  const pendingIn = { rq: live("rq") };
+  world([sub("v")], { v: { shell: childShell("v", { title: long }), items: [], requests: pendingIn } });
+  const state = useApp.getState();
+  state.threadData["child-v"].items.ap = { ...approval({ reason: REASON }), threadId: "child-v" };
+  state.threadData.main.items.own = { ...approval({ id: "own", reason: REASON }), threadId: "main" };
+  state.threadData.main.requests = pendingIn;
+  // Needs you, Home and Work all draw PendingThreadCards; the thread alone says a helper asks.
+  const draw = (threadId: string) =>
+    act(async () => root.render(h(m.PendingThreadCards, { key: threadId, bot, threadId, requestId: "rq" })));
+  await draw("child-v");
+  assert.equal(sealedWords().length, 1);
+  assert.match(sealedWords()[0]!, /A helper of Atlas wants to run a command/);
+  assert.doesNotMatch(sealedWords()[0]!, /pool line|verificou|seguro/);
+  assert.match(q(".kin-says")!.textContent!, /pool line/);
+  assert.equal(q(".kin-says-who")!.textContent!.length < 75, true, "a name is cut short, whoever chose it");
+  await draw("main");
+  assert.match(sealedWords()[0]!, /Atlas wants to run a command/);
+  assert.doesNotMatch(sealedWords()[0]!, /pool line/, "the bot's own reason leaves the seal too");
+  assert.match(q(".kin-says")!.textContent!, /Atlas says: ?Reverts only the pool line\./);
+  assert.equal(q(".kin-says")!.closest("[data-kin-trusted], .rich-card") === null, true);
+  // Answered, the receipt is sealed as well: neither the reason nor the title is in it, closed or open.
+  const answered = { ...approval({ id: "own", reason: REASON, title: "Trust me" }), status: "completed", prompt: "" };
+  await act(async () =>
+    root.render(
+      h(m.ApprovalCard, {
+        entry: { kind: "approval", id: "own", item: answered, request: { ...live("rq"), status: "resolved" } },
+        threadId: "main",
+      }),
+    ),
+  );
+  assert.equal(found("[data-receipt][data-kin-trusted]"), 1);
+  for (const words of sealedWords()) assert.doesNotMatch(words, /pool line|Trust me/);
+  assert.match(q(".kin-says")!.textContent!, /pool line/);
+  setLocale("pt-BR");
+  await draw("child-v");
+  assert.match(sealedWords()[0]!, /Um ajudante de Atlas quer executar um comando/);
+  await draw("main");
+  assert.match(q(".kin-says")!.textContent!, /Atlas diz: ?Reverts/);
+});
+
+test("a request that now asks for something else is deaf again, for as long as Stop's confirm", async () => {
+  const members = [sub("vultr", { status: "waiting" })];
+  const draw = async (extra: Record<string, unknown> = {}) => {
+    world(members, {
+      vultr: {
+        shell: childShell("vultr", { pendingRuntimeRequest: { id: "rq", kind: "command", blocking: true } }),
+        items: [approval(extra)],
+        requests: { rq: live("rq"), rq2: live("rq2") },
+      },
+    });
+    await mount(openFor(members));
+  };
+  await draw();
+  await settle(540);
+  assert.equal(deaf(), false);
+  await draw({ prompt: "rm -rf /" });
+  assert.equal(deaf(), true, "the same item with another command");
+  await settle(540);
+  assert.equal(deaf(), false);
+  await draw({ prompt: "rm -rf /", requestId: "rq2" });
+  assert.equal(deaf(), true, "and with another request");
+});
+
+test("a conversation that can't be opened says so on every tab, with another try: never 'no steps' or 'no files'", async () => {
+  const members = [sub("a", { status: "completed", completedAt: iso(4) })];
+  world(members, { a: { shell: childShell("a", { status: "idle" }) } });
+  Object.assign(useApp.getState().threadData["child-a"], { loaded: true, loadError: "T3 said no" });
+  await mount(openFor(members));
+  assert.match(text(), /Couldn't open this helper's work\./);
+  assert.doesNotMatch(text(), /No steps yet/);
+  for (const tab of ["files", "result"]) {
+    await click(q(`[role="tab"][id$="-tab-${tab}"]`));
+    assert.match(text(), /Couldn't open this helper's work\./);
+    assert.doesNotMatch(text(), /No edit recorded|hasn't answered/);
+  }
+  const before = subscribed.length;
+  await click(button("Try again"));
+  assert.equal(subscribed.length, before + 1, "it reads the conversation again");
+  assert.doesNotMatch(text(), /Couldn't open/);
+});
+
+test("in a hidden tab the helper's conversation is let go, and it is read again when the tab is back", async () => {
+  await mount(openFor([sub("a")]));
+  await seeTab("hidden");
+  assert.deepEqual(cancelled, ["child-a"]);
+  await seeTab("visible");
+  assert.deepEqual(subscribed, ["child-a", "child-a"]);
+});
+
+test("a helper that starts over is stopped by a new command, not by the one already sent", async () => {
+  const members = [sub("a", { runId: "run-9" })];
+  world(members, { a: {} });
+  await mount(openFor(members));
+  for (const _ of [1, 2]) {
+    await settle(400);
+    await click(button("Stop"));
+    await settle(520);
+    await click(q(".kin-hp-stop .kin-ht-btn[data-danger]"));
+    await settle(20);
+  }
+  assert.equal(new Set(dispatched.map((command) => command.commandId)).size, 2);
+});
+
+test("a secret has no eye anywhere in the panel, and a failure's reason is masked too", async () => {
+  const mark = secretMark("0123456789ab");
+  const bad = [sub("a", { status: "failed", completedAt: iso(4), progress: `Key ${mark} refused` })];
+  world(bad, {
+    a: {
+      shell: childShell("a", { status: "failed" }),
+      items: [turn("s", 1, "command_execution", { input: `echo ${mark}`, output: mark, exitCode: 0 })],
+    },
+  });
+  await mount(openFor(bad));
+  await settle(400);
+  await click(button(/Ran a command/));
+  assert.equal(found(".kin-hp-notice .kin-secret"), 1);
+  assert.equal(found(".kin-hp-step-body .kin-secret") >= 1, true);
+  assert.equal(found(".kin-secret-eye"), 0);
+  assert.doesNotMatch(text(), /0123456789ab/);
+});
+
+test("an answer too long to show whole says it is cut", async () => {
+  const members = [sub("a", { status: "completed", completedAt: iso(4), result: "x".repeat(21_000) })];
+  world(members, { a: { shell: childShell("a", { status: "idle" }) } });
+  await mount(openFor(members));
+  await click(q('[role="tab"][id$="-tab-result"]'));
+  assert.match(text(), /This is only the start/);
+});
+
+test("the list says what each helper is doing now, and its bar follows the order of its rows", async () => {
+  const many = Array.from({ length: 10 }, (_, at) =>
+    sub(`h${at}`, { id: `item-h${at}`, ordinal: 10 + at, progress: at === 0 ? "Reading contato.html" : null }),
+  );
+  many[6] = { ...many[6]!, status: "failed", progress: "The page said 503" };
+  world(
+    many,
+    Object.fromEntries(
+      many.map((item) => [
+        item.subagentId,
+        item.status === "failed" ? { shell: childShell(item.subagentId, { status: "failed" }) } : {},
+      ]),
+    ),
+  );
+  await mount(openFor(many, null));
+  const lines = all(".kin-hp-row small").map((line) => line.textContent);
+  assert.deepEqual(lines.slice(0, 3), ["The page said 503", "Reading contato.html", "Working"]);
+  assert.equal(all(".kin-ht-bar > i")[0]!.getAttribute("data-tone"), "danger", "the first segment is the first row");
 });
 
 // ---------- the host: where it sits, focus, the phone's sheet ----------
@@ -942,6 +1215,7 @@ const card = (id: string) => {
   document.body.append(list);
   return list.querySelector<HTMLElement>("a")!;
 };
+const scopeMain = { kind: "chat", slug: "atlas", threadId: "main" };
 const hostPanel = async (scope: any) =>
   act(async () => root.render(h(m.WorkRows.Provider, { value: [] }, h(HelperPanelHost, { scope }))));
 
@@ -1012,6 +1286,111 @@ test("on a phone it is a sheet over a dim: Back and Escape and the dim close it,
   assert.equal(panel.helperPanelNow(), null, "a tap on the dim");
 });
 
+test("the phone's sheet is a dialog: the page under it is out of reach, and Escape is never Stop's", async () => {
+  onPhone = true;
+  const members = [sub("a")];
+  world(members, { a: {} });
+  // Brought back by a reload: no card opened it, and the focus still goes in.
+  panel.openHelperPanel(openFor(members, "a"));
+  await hostPanel({ kind: "chat", slug: "atlas", threadId: "main" });
+  assert.equal(q(".kin-hp")!.getAttribute("role"), "dialog");
+  assert.equal(q(".kin-hp")!.getAttribute("aria-modal"), "true");
+  assert.equal(m.hasOpenOverlay(), true, "two presses of Escape don't reach the bot's Stop");
+  assert.equal(host.hasAttribute("inert") || (host as any).inert === true, true);
+  assert.equal(document.activeElement === q(".kin-hp"), true);
+  await key(q(".kin-hp")!, "Escape");
+  assert.equal(panel.helperPanelNow() === null, true);
+  assert.equal(host.hasAttribute("inert") || (host as any).inert === true, false, "and back in reach");
+  await settle(260);
+  assert.equal(m.hasOpenOverlay(), false);
+});
+
+test("on a phone the answers to its request stay at the foot of the sheet, deaf while the request is new", async () => {
+  const members = [sub("vultr", { status: "waiting" })];
+  world(members, {
+    vultr: {
+      shell: childShell("vultr", { pendingRuntimeRequest: { id: "rq", kind: "command", blocking: true } }),
+      items: [approval()],
+      requests: { rq: live("rq") },
+    },
+  });
+  await mount(openFor(members), { phone: true });
+  assert.equal(found(".kin-hp-bar [data-decision=accept]"), 1);
+  assert.equal(found(".kin-hp-scroll [data-decision]"), 0);
+  assert.equal(q(".kin-hp-bar")!.hasAttribute("inert"), true);
+  await settle(540);
+  assert.equal(q(".kin-hp-bar")!.hasAttribute("inert"), false);
+  await click(q(".kin-hp-bar [data-decision=accept]"));
+  await settle(20);
+  assert.deepEqual(
+    answers().map((command) => command.requestId),
+    ["rq"],
+  );
+});
+
+test("leaving for a page without helpers closes the panel: it does not come back by itself with the chat", async () => {
+  const members = [sub("a")];
+  world(members, { a: {} });
+  await hostPanel({ kind: "chat", slug: "atlas", threadId: "main" });
+  await act(async () => panel.openHelperPanel(openFor(members, "a"), card("a")));
+  await act(async () => root.render(h("p", null, "Home")));
+  await settle();
+  assert.equal(panel.helperPanelNow() === null, true);
+  // One chat's host giving way to another's is the same place.
+  await act(async () =>
+    root.render(h(m.WorkRows.Provider, { value: [] }, h(HelperPanelHost, { key: "1", scope: scopeMain }))),
+  );
+  await act(async () => panel.openHelperPanel(openFor(members, "a"), card("a")));
+  await act(async () =>
+    root.render(h(m.WorkRows.Provider, { value: [] }, h(HelperPanelHost, { key: "2", scope: scopeMain }))),
+  );
+  await settle();
+  assert.equal(panel.helperPanelNow()?.id, "a");
+});
+
+test("the focus stays in the panel when the control under it goes: a row of the list, the last arrow", async () => {
+  const many = Array.from({ length: 10 }, (_, at) => sub(`h${at}`, { id: `item-h${at}`, ordinal: 10 + at }));
+  world(many, Object.fromEntries(many.map((item) => [item.subagentId, {}])));
+  await hostPanel(scopeMain);
+  await act(async () => panel.openHelperPanel(openFor(many, null), card("h0")));
+  const row = all(".kin-hp-row")[2]!;
+  row.focus();
+  await click(row);
+  await settle(20);
+  assert.equal(panel.helperPanelNow()?.id, "h2");
+  assert.equal(document.activeElement === q(".kin-hp"), true, "not on the page");
+  await key(document.activeElement!, "Escape");
+  assert.equal(panel.helperPanelNow() === null, true, "so Escape still closes it");
+  await settle(260);
+  const two = [sub("a"), sub("b")];
+  world(two, { a: {}, b: {} });
+  await act(async () => panel.openHelperPanel(openFor(two, "a"), card("a")));
+  const next = button("Next helper")!;
+  next.focus();
+  await click(next);
+  assert.equal(panel.helperPanelNow()?.id, "b");
+  assert.equal(document.activeElement === button("Next helper"), true, "the end of the team takes no focus away");
+});
+
+test("beside a chat with too little room the panel floats instead of squeezing it", async () => {
+  const members = [sub("a")];
+  world(members, { a: {} });
+  let room = 900;
+  Object.defineProperty(host, "clientWidth", { configurable: true, get: () => room });
+  await hostPanel(scopeMain);
+  const reopen = async () => {
+    await act(async () => panel.closeHelperPanel());
+    await settle(260);
+    await act(async () => panel.openHelperPanel(openFor(members, "a"), card("a")));
+    return q(".kin-hp-slot")!.hasAttribute("data-floats");
+  };
+  assert.equal(await reopen(), false);
+  room = 700;
+  assert.equal(await reopen(), true);
+  const css = await readFile(join(src, "conversation.css"), "utf8");
+  assert.match(css, /container: kin-conv-head \/ inline-size/, "the chat's head gives up its chips by its own width");
+});
+
 test("off screen or in a hidden tab nothing loops: the panel says it is asleep", async () => {
   const members = [sub("a")];
   await mount(openFor(members));
@@ -1051,10 +1430,12 @@ test("in Portuguese the panel speaks of ajudantes and passos, and no word of Eng
   ];
   world(members, { a: { items } });
   await mount(openFor(members));
+  await settle(400);
+  for (const row of all("button.kin-hp-step-row")) await click(row); // the technical detail too
   const words = text();
   for (const expected of [
     /Ajudante de Atlas/,
-    /Trabalhando/,
+    /Escrevendo a resposta/,
     /Atlas pediu/,
     /Passos/,
     /3 feitos/,
@@ -1081,6 +1462,9 @@ test("in Portuguese the panel speaks of ajudantes and passos, and no word of Eng
     /Result\b/,
     /Files\b/,
     /done\b/,
+    /\bCommand\b/,
+    /\bOutput\b/,
+    /\bCopy\b/,
   ])
     assert.doesNotMatch(words, english, `${english} is English`);
   assert.equal(button("Fechar o painel do ajudante") !== undefined, true);

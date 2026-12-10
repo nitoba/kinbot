@@ -341,6 +341,23 @@ export function plainText(text: string): string {
   return out.replace(/\s+/g, " ").trim();
 }
 
+/** Text without its direction marks and zero-width characters, spaces and breaks as they are: for code and for what is copied. */
+export function withoutDirectionMarks(text: string): string {
+  let out = "";
+  for (const ch of text) if (!isBidi(ch.codePointAt(0) ?? 0)) out += ch;
+  return out.length === text.length ? text : out;
+}
+
+/** A line of plain text with its spaces and tabs kept (indentation): control characters become spaces, direction tricks are removed. */
+export function plainLine(text: string): string {
+  let out = "";
+  for (const ch of withoutDirectionMarks(text)) {
+    const code = ch.codePointAt(0) ?? 0;
+    out += (code < 32 && code !== 9) || (code >= 127 && code < 160) ? " " : ch;
+  }
+  return out.trimEnd();
+}
+
 const asHex = (value: string) => {
   const c = parseColor(value);
   return c ? toHex({ ...c, a: 1 }).slice(0, 7) : value;

@@ -20,21 +20,24 @@ export type Work = {
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
-/** Alpha's price-comparison helpers do the same few things, so the panel looks alike across them. */
-export const PRICES: Move[] = [
-  { kind: "web", query: "linode dedicado preço", ago: 30, took: 2 },
-  { kind: "page", url: "https://linode.com/pricing", ago: 27, took: 4 },
+/** A price-comparison helper does these few things, each on the provider it was called for. */
+export const pricesOf = (id: string): Move[] => [
+  { kind: "web", query: `${id} dedicado preço`, ago: 30, took: 2 },
+  { kind: "page", url: `https://${id}.com/pricing`, ago: 27, took: 4 },
   {
     kind: "command",
-    command: "curl -s api.linode.com/v4/types",
+    command: `curl -s api.${id}.com/v4/types`,
     output: "g6-dedicated-4  4 CPU  8 GB  $36\ng6-dedicated-8  8 CPU  16 GB  $72",
     ago: 22,
     took: 3,
   },
 ];
 
-export const ASKED =
-  "Compare o Linode dedicado com o nosso plano atual: 4 processadores, 8 GB e 160 GB de disco. Diga os extras pagos.";
+/** What each helper was asked: its own job, by its name, so a helper never shows another's request. */
+export const askedOf = (title: string): string =>
+  ["Hetzner", "DigitalOcean", "Vultr", "Linode"].includes(title)
+    ? `Compare o plano dedicado de ${title} com o nosso plano atual: 4 processadores, 8 GB e 160 GB de disco. Diga os extras pagos.`
+    : `Revise "${title}" e diga em uma frase o que encontrou.`;
 
 /** The items of a helper's conversation, in order. `at` is how many seconds ago it started. */
 export function workItems(childId: string, runId: string, at: number, work: Work, ended: boolean): FixtureItem[] {

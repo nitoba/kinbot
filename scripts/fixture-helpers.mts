@@ -10,7 +10,7 @@ import type {
   FixtureThread,
 } from "./fixture-scenarios.mts";
 
-import { ASKED, PRICES, workItems, type Move, type Work } from "./fixture-helper-work.mts";
+import { askedOf, pricesOf, workItems, type Move, type Work } from "./fixture-helper-work.mts";
 
 type Child = "approval" | "question" | "plain" | "gone" | "none";
 
@@ -338,24 +338,25 @@ const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOStri
 function defaultWork(helper: Helper): Work {
   const at = helper.started ?? 0;
   const moves: Move[] = [];
+  const prices = pricesOf(helper.id);
   if (helper.status === "failed")
     moves.push(
-      { kind: "web", query: "vultr preços", ago: at - 1, took: 2 },
-      { kind: "page", url: "https://vultr.com/pricing", failed: "erro 503", ago: at - 4, took: 8 },
+      { kind: "web", query: `${helper.id} preços`, ago: at - 1, took: 2 },
+      { kind: "page", url: `https://${helper.id}.com/pricing`, failed: "erro 503", ago: at - 4, took: 8 },
     );
-  else if (helper.status === "cancelled") moves.push(PRICES[0]!, PRICES[1]!);
-  else if (helper.status === "waiting") moves.push({ kind: "web", query: "vultr preços", ago: at - 1, took: 2 });
+  else if (helper.status === "cancelled") moves.push(prices[0]!, prices[1]!);
+  else if (helper.status === "waiting") moves.push({ kind: "web", query: `${helper.id} preços`, ago: at - 1, took: 2 });
   else if (helper.status === "running" || helper.status === "completed") {
-    moves.push(...PRICES);
+    moves.push(...prices);
     if (helper.status === "completed" || helper.id === "linode")
       moves.push(
-        { kind: "edit", path: "notas/linode.md", added: 42, removed: 0, created: true, ago: 12 },
+        { kind: "edit", path: `notas/${helper.id}.md`, added: 42, removed: 0, created: true, ago: 12 },
         { kind: "edit", path: "notas/comparacao.md", added: 6, removed: 2, ago: 8 },
       );
   }
   const progress = (helper.progress ?? "").replace(/^…/, "");
   return {
-    prompt: ASKED,
+    prompt: askedOf(helper.title),
     moves,
     writing:
       helper.status !== "running" || !(helper.id === "linode" || helper.progress?.startsWith("…"))
@@ -481,7 +482,7 @@ export function seedHelpers({
           : childId
             ? { childThreadId: childId }
             : {}),
-        prompt: helper.noPrompt ? null : (helper.work?.prompt ?? ASKED),
+        prompt: helper.noPrompt ? null : (helper.work?.prompt ?? askedOf(helper.title)),
         executedModel: helper.model ?? "claude-sonnet-5-5",
         progress: helper.progress ?? null,
         result: helper.result ? (helper.work?.answer ?? defaultWork(helper).answer ?? helper.result) : null,
@@ -588,7 +589,7 @@ export function seedHelpers({
                 parentItemId: null,
                 requestId: request.id,
                 requestKind: "command",
-                reason: "Para ler os preços da Vultr.",
+                reason: helper.id === "vultr" ? "Para ler os preços da Vultr." : "Para conferir a seção.",
                 prompt: "curl -s api.vultr.com/v2/plans",
                 options: [
                   { decision: "accept", label: "Allow once" },

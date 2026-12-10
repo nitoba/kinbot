@@ -3,8 +3,9 @@
 // progress and result, so every field is read defensively and every text goes through `plainText` (one line, no control
 // or direction characters) before anything draws it. Nothing is invented: a count, a step or a token is shown only when
 // the record carries it.
+import type { ThreadShell } from "../types";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
-import { plainText } from "../../../../shared/theme.mts";
+import { plainLine, plainText } from "../../../../shared/theme.mts";
 
 /** A record held to what it can really say. Times are epoch milliseconds, text is one safe line. */
 export type HelperRecord = {
@@ -56,23 +57,49 @@ export function helperLine(value: unknown): string {
   return line.length > TEXT_CAP ? `${line.slice(0, TEXT_CAP)}…` : line;
 }
 
-/** The panel shows a helper's whole answer; it is still bounded. */
-const BLOCK_CAP = 20_000;
+/** A helper picks its own name, so where the name stands next to Kinbot's own words it is short. */
+const NAME_CAP = 60;
 
-/**
- * What a helper wrote, as paragraphs of plain text: control and direction characters gone (as `helperLine`), a line break
- * kept, long runs of blank lines squeezed, cut at `cap`. Never markup: the panel draws it as text.
- */
-export function helperBlock(value: unknown, cap = BLOCK_CAP): string {
-  const lines = text(value)
-    .slice(0, cap * 2)
+/** A helper's name as one short line. */
+export function helperName(value: unknown): string {
+  const line = helperLine(value);
+  return line.length > NAME_CAP ? `${line.slice(0, NAME_CAP).trimEnd()}…` : line;
+}
+
+/** The thread is a helper's own: another conversation started it (on this computer or another). */
+export const isHelperShell = (shell: Pick<ThreadShell, "lineage" | "delegatedFrom"> | undefined): boolean =>
+  shell?.lineage?.relationshipToParent === "subagent" || !!shell?.delegatedFrom;
+
+/** The panel shows a helper's whole answer; it is still bounded. */
+export const BLOCK_CAP = 20_000;
+
+const cleanLines = (raw: string): string =>
+  raw
     .split(/\r\n|\r|\n|\u2028|\u2029/)
-    .map((line) => plainText(line));
-  const block = lines
+    .map(plainLine)
     .join("\n")
     .replace(/\n{3,}/g, "\n\n")
-    .trim();
-  return block.length > cap ? `${block.slice(0, cap)}…` : block;
+    .replace(/^\n+|\n+$/g, "");
+
+/**
+ * What a helper wrote, as paragraphs of plain text: control and direction characters gone (as `helperLine`), line breaks
+ * and the spaces of a line kept (code stays code), long runs of blank lines squeezed, cut at `cap` (`wasCut` says so).
+ * Never markup: the panel draws it as text.
+ */
+export function helperBlock(value: unknown, cap = BLOCK_CAP): string {
+  const raw = text(value);
+  const block = cleanLines(raw.slice(0, cap * 2));
+  return block.length > cap || raw.length > cap * 2 ? `${block.slice(0, cap).padEnd(cap)}…` : block;
+}
+
+/** A block from `helperBlock` that is only the start of what was written. */
+export const wasCut = (block: string, cap = BLOCK_CAP): boolean => block.length > cap;
+
+/** The end of a text that is still being written: what it says now, not the start it wrote long ago. */
+export function helperTail(value: unknown, cap: number): string {
+  const raw = text(value);
+  const block = cleanLines(raw.slice(-cap * 2));
+  return block.length > cap || raw.length > cap * 2 ? `…${block.slice(-cap)}` : block;
 }
 
 const sum = (values: (number | null)[]): number | null =>
@@ -100,9 +127,20 @@ function fromWorkflow(workflow: unknown): Pick<HelperRecord, "steps" | "tokens" 
   };
 }
 
+// The records are never changed in place, so each is read once: an update of one helper doesn't read its siblings' answers again.
+const read = new WeakMap<object, HelperRecord>();
+
 /** What a record says, held to what it can say. `value` is a subagent record or the turn item that carries one. */
 export function readHelper(value: unknown): HelperRecord {
   const raw = record(value) ?? {};
+  const held = read.get(raw);
+  if (held) return held;
+  const made = recordOf(raw);
+  read.set(raw, made);
+  return made;
+}
+
+function recordOf(raw: Record<string, unknown>): HelperRecord {
   const remote = record(raw.remoteChild);
   const model =
     text(raw.executedModel) ||

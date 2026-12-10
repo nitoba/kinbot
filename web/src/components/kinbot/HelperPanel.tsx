@@ -9,7 +9,9 @@ import { fmt, t } from "../../lib/i18n";
 import { registerBackGuard } from "../../lib/backGuard";
 import { buildEntries, type Entry } from "../../lib/transcript";
 import { requestStatus } from "../../lib/runtimeRequests";
-import { helperElapsed, clock } from "../../lib/kinbot/helpers";
+import { helperElapsed } from "../../lib/kinbot/helpers";
+import { elapsed } from "../../lib/kinbot/workLog";
+import { useKeepFocus } from "../../lib/kinbot/useKeepFocus";
 import { useClock } from "../../lib/kinbot/helperClock";
 import {
   closeHelperPanel,
@@ -38,11 +40,16 @@ import { useHelperViews, type HelperView } from "../../lib/kinbot/useHelperViews
 import { trapTarget } from "../../lib/kinbot/sheetGestures";
 import type { Bot, TurnItem } from "../../lib/types";
 import { useApp } from "../../store";
+import { ApprovalSlot } from "./approvalKeys";
+import { SecretsCanShow } from "./SecretMark";
 import { HelperFace } from "./HelperFace";
 import { statusText } from "./HelperCard";
 import { useAwake } from "./helperMotion";
 import { AskedBlock, NoticeStrip, StepsList, WaitsBlock, WritingBlock } from "./HelperPanelWork";
 import { FilesTab, ListSegments, ListTab, listTally, PanelFoot, ResultTab } from "./HelperPanelTabs";
+
+/** As long as Stop's confirm (HelperTeamParts): approving waits no less than stopping. */
+const APPROVAL_ARM_MS = 500;
 
 const TAB_KEY = { work: "panel.tab.work", result: "panel.tab.result", files: "panel.tab.files" } as const;
 
@@ -51,7 +58,7 @@ function PanelTime({ view }: { view: HelperView }) {
   const live = !view.state.terminal && view.record.startedAt !== null;
   const now = useClock(live);
   const ms = helperElapsed(view.record, view.state.terminal, now);
-  return ms === null ? null : <time className="kin-hp-roll">{clock(ms)}</time>;
+  return ms === null ? null : <time className="kin-hp-roll">{elapsed(ms)}</time>;
 }
 
 function Chips({ view }: { view: HelperView }) {
@@ -172,7 +179,7 @@ export function HelperPanel({
   const files = useMemo(() => filesOf(steps), [steps]);
   const writing = useMemo(() => writingNow(detail.items), [detail.items]);
   const asked = view ? askedOf(view.record, detail.items) : "";
-  const answer = view ? answerOf(view.record, detail.items) : "";
+  const answer = useMemo(() => (view ? answerOf(view.record, detail.items) : ""), [view, detail.items]);
   const asking = useMemo(() => pendingAsk(detail.items), [detail.items]);
   const approvals = useMemo(() => {
     if (!view || view.state.kind !== "needs-you" || !view.childId || archived || offline) return [];
@@ -193,8 +200,18 @@ export function HelperPanel({
         kind: view.state.kind,
       })
     : null;
-  // A request that appears is deaf for a moment, and so are the rows when something comes in above them.
-  const approvalsArmed = useArmed(approvals.map((entry) => entry.id).join());
+  // A request that appears, or that now asks for something else, is deaf for as long as Stop's confirm; the rows are for a moment when
+  // something comes in above them.
+  const approvalsArmed = useArmed(
+    JSON.stringify([
+      view?.id,
+      tab,
+      approvals.map(({ item }) => [item.id, item.requestId, item.requestKind, item.prompt]),
+    ]),
+    APPROVAL_ARM_MS,
+  );
+  // On a phone the answers to its request stay at the foot of the sheet, under the thumb.
+  const [bar, setBar] = useState<HTMLElement | null>(null);
   const rowsArmed = useArmed(`${view?.id}|${approvals.length}|${notice}|${view?.state.kind}`);
 
   // ---- which way the face goes when the helper changes ----
@@ -206,8 +223,10 @@ export function HelperPanel({
   // ---- keyboard, focus, and Back on a phone ----
   useEffect(() => {
     // Opened by the person (not brought back by a reload): the focus goes in, so the keyboard and a screen reader start here.
-    if (helperPanelTrigger()) root.current?.focus({ preventScroll: true });
-  }, []);
+    // A phone's sheet always takes it: the chat under it is out of reach.
+    if (phone || helperPanelTrigger()) root.current?.focus({ preventScroll: true });
+  }, [phone]);
+  useKeepFocus(root);
   useEffect(() => {
     if (!phone) return;
     return registerBackGuard(() => {
@@ -218,7 +237,13 @@ export function HelperPanel({
   useEffect(() => {
     if (!phone) return;
     // A sheet is modal: Escape closes it wherever the focus is, and Tab stays inside.
-    const onKey = (event: KeyboardEvent | globalThis.KeyboardEvent) => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      // What opened over the sheet (the Always menu, its confirmation) has its own keys.
+      const on = event.target instanceof Element ? event.target : null;
+      if (
+        on?.closest("[role=dialog], [role=alertdialog], [role=menu], [role=listbox]")?.contains(root.current) === false
+      )
+        return;
       if (event.key === "Escape" && !event.defaultPrevented) {
         event.preventDefault();
         closeHelperPanel();
@@ -262,7 +287,12 @@ export function HelperPanel({
   const total = open.ids.length;
   const tone = view ? toneOf(view) : "live";
   const label = view ? t("panel.label", { name: view.name, bot: bot.name }) : t("panel.listLabel", { bot: bot.name });
-  const status = view ? statusText(view, bot.name) : "";
+  const showWriting = !!writing && !!view?.state.active;
+  const status = !view
+    ? ""
+    : showWriting && view.state.kind === "working"
+      ? t("panel.steps.writing")
+      : statusText(view, bot.name);
 
   const header = (
     <header className="kin-hp-head">
@@ -292,7 +322,7 @@ export function HelperPanel({
             type="button"
             className="kin-hp-icon"
             aria-label={t("panel.prev")}
-            disabled={!prev.prev}
+            aria-disabled={!prev.prev}
             onClick={() => prev.prev && showHelper(prev.prev)}
           >
             <ChevronLeftIcon size={16} aria-hidden="true" />
@@ -304,7 +334,7 @@ export function HelperPanel({
             type="button"
             className="kin-hp-icon"
             aria-label={t("panel.next")}
-            disabled={!prev.next}
+            aria-disabled={!prev.next}
             onClick={() => prev.next && showHelper(prev.next)}
           >
             <ChevronRightIcon size={16} aria-hidden="true" />
@@ -338,7 +368,7 @@ export function HelperPanel({
     const { stats, words } = listTally(views);
     body = (
       <>
-        <div className="kin-hp-scroll">
+        <div className="kin-hp-scroll" key="list">
           <div className="kin-hp-listhead">
             <h2 className="kin-hp-name">{t("panel.list.title", { count: stats.total })}</h2>
             <p className="kin-hp-status">{words}</p>
@@ -358,11 +388,11 @@ export function HelperPanel({
     );
   } else {
     const noThread = detail.key === null;
-    const showWriting = !!writing && view.state.active;
+    const retry = detail.failed ? detail.retry : null;
     body = (
       <>
-        <div className="kin-hp-scroll">
-          <div className="kin-hp-swap" key={view.id} data-dir={direction || undefined}>
+        <div className="kin-hp-scroll" key={`scroll:${view.id}`}>
+          <div className="kin-hp-swap" data-dir={direction || undefined}>
             <div className="kin-hp-hero" data-tone={tone}>
               <span className="kin-hp-face">
                 <HelperFace
@@ -393,22 +423,35 @@ export function HelperPanel({
               {tab === "work" ? (
                 <>
                   {notice ? <NoticeStrip notice={notice} view={view} /> : null}
-                  <WaitsBlock
-                    view={view}
-                    bot={bot}
-                    approvals={approvals}
-                    child={view.childId}
-                    asking={asking}
-                    armed={approvalsArmed}
-                  />
+                  <ApprovalSlot.Provider value={phone && approvals.length === 1 ? bar : null}>
+                    <WaitsBlock
+                      view={view}
+                      bot={bot}
+                      approvals={approvals}
+                      child={view.childId}
+                      asking={asking}
+                      armed={approvalsArmed}
+                    />
+                  </ApprovalSlot.Provider>
                   <AskedBlock bot={bot} text={asked} />
                   <StepsList
                     steps={steps}
-                    loaded={detail.loaded || detail.failed}
-                    unavailable={notice === "gone" ? "gone" : notice === "away" ? "away" : noThread ? "noThread" : null}
+                    loaded={detail.loaded}
+                    unavailable={
+                      notice === "gone"
+                        ? "gone"
+                        : notice === "away"
+                          ? "away"
+                          : noThread
+                            ? "noThread"
+                            : detail.failed
+                              ? "failed"
+                              : null
+                    }
                     writing={showWriting}
                     hasMore={detail.hasMore}
                     onOlder={() => void detail.older()}
+                    onRetry={detail.retry}
                     armed={rowsArmed}
                   />
                   {showWriting ? <WritingBlock text={writing.text} /> : null}
@@ -418,14 +461,15 @@ export function HelperPanel({
                   {notice && notice !== "failed" && notice !== "stopped" ? (
                     <NoticeStrip notice={notice} view={view} />
                   ) : null}
-                  <ResultTab view={view} answer={answer} writing={showWriting ? writing.text : null} />
+                  <ResultTab view={view} answer={answer} writing={showWriting ? writing.text : null} onRetry={retry} />
                 </>
               ) : (
-                <FilesTab view={view} bot={bot} files={files} known={detail.loaded && !noThread} />
+                <FilesTab view={view} bot={bot} files={files} known={detail.loaded && !noThread} onRetry={retry} />
               )}
             </div>
           </div>
         </div>
+        {phone ? <div ref={setBar} className="kin-hp-bar" inert={approvalsArmed} /> : null}
         <PanelFoot
           key={view.id}
           bot={bot}
@@ -445,6 +489,8 @@ export function HelperPanel({
       ref={root}
       className="kin-hp"
       style={botTokens(bot.color)}
+      role={phone ? "dialog" : undefined}
+      aria-modal={phone && !leaving ? true : undefined}
       aria-label={label}
       tabIndex={-1}
       data-phone={phone ? "" : undefined}
@@ -457,7 +503,7 @@ export function HelperPanel({
       onKeyDown={onKeyDown}
     >
       {header}
-      {body}
+      <SecretsCanShow.Provider value={false}>{body}</SecretsCanShow.Provider>
       <div role="status" aria-live="polite" className="sr-only">
         {view ? t("helper.label", { name: view.name, status }) : ""}
       </div>

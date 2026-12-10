@@ -1,27 +1,38 @@
 // The other two tabs of a helper's panel, its list of ten or more and its footer (board "37 · Helpers · Panel"). The result and every
 // word of the helper are plain text; the files open the comparison the work log already draws; the footer holds the two things a
 // person can do to a helper: open its conversation and stop it (in place, the confirm armed for half a second).
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { CheckIcon, ChevronRightIcon, CopyIcon, FileTextIcon } from "../../icons";
-import { t } from "../../lib/i18n";
-import { stopAll, stopTargets, teamStats } from "../../lib/kinbot/helpers";
+import { fmt, t } from "../../lib/i18n";
+import { stopAll, stopTargets, teamStats, wasCut } from "../../lib/kinbot/helpers";
 import { listOrder, splitPath, type FileRow } from "../../lib/kinbot/helperPanelModel";
 import type { HelperView } from "../../lib/kinbot/useHelperViews";
 import { useArmed } from "../../lib/kinbot/useArmed";
 import { runtimeWork } from "../../lib/runtimeApi";
 import { t3, uuid } from "../../lib/t3";
 import type { Bot } from "../../lib/types";
-import { statusText, HelperTime } from "./HelperCard";
+import { lineText, statusText, HelperTime } from "./HelperCard";
 import { HelperFace } from "./HelperFace";
 import { Segments, StopControls, tally, type StopStage } from "./HelperTeamParts";
 import { MaskedText } from "./SecretMark";
 import { CallBody } from "./ToolBodies";
-import { WritingBlock } from "./HelperPanelWork";
+import { Unread, WritingBlock } from "./HelperPanelWork";
 
 // ---------- result ----------
 
 /** The helper's whole answer, as paragraphs of plain text (never markup). While it still writes, what it has written so far is here too. */
-export function ResultTab({ view, answer, writing }: { view: HelperView; answer: string; writing: string | null }) {
+export function ResultTab({
+  view,
+  answer,
+  writing,
+  onRetry,
+}: {
+  view: HelperView;
+  answer: string;
+  writing: string | null;
+  /** Set when its conversation could not be opened: tries again. */
+  onRetry: (() => void) | null;
+}) {
   const kind = view.state.kind;
   const paragraphs = answer ? answer.split(/\n{2,}/) : [];
   return (
@@ -36,9 +47,12 @@ export function ResultTab({ view, answer, writing }: { view: HelperView; answer:
               </p>
             ))}
           </div>
+          {wasCut(answer) ? <p className="kin-hp-quiet">{t("panel.result.cut")}</p> : null}
         </section>
       ) : writing ? (
         <WritingBlock text={writing} />
+      ) : onRetry ? (
+        <Unread onRetry={onRetry} />
       ) : (
         <p className="kin-hp-quiet">
           {t(
@@ -84,7 +98,7 @@ export function CopyAnswer({ text, inert }: { text: string; inert?: boolean }) {
 
 // ---------- files ----------
 
-const signed = (n: number) => n.toLocaleString();
+const signed = (n: number) => fmt.number(n);
 
 function FileItem({ row }: { row: FileRow }) {
   const id = useId();
@@ -118,7 +132,9 @@ function FileItem({ row }: { row: FileRow }) {
       </button>
       {open ? (
         <div className="kin-hp-step-body" id={`${id}-body`}>
-          <CallBody step={row.step} />
+          {row.steps.map((step) => (
+            <CallBody key={step.id} step={step} />
+          ))}
         </div>
       ) : null}
     </li>
@@ -131,18 +147,22 @@ export function FilesTab({
   bot,
   files,
   known,
+  onRetry,
 }: {
   view: HelperView;
   bot: Bot;
   files: readonly FileRow[];
   /** Its conversation was read: an empty list means it changed none. Otherwise it only means nothing could be read. */
   known: boolean;
+  /** Set when its conversation could not be opened: tries again. */
+  onRetry: (() => void) | null;
 }) {
+  if (files.length === 0 && onRetry) return <Unread onRetry={onRetry} />;
   if (files.length === 0)
     return (
       <div className="kin-hp-empty">
         <HelperFace shape={view.shape} color={view.color} material={bot.material} kind="queued" size={52} still />
-        <b>{t("panel.files.empty")}</b>
+        <b>{t(known ? "panel.files.empty" : "panel.files.unknownTitle")}</b>
         <p>{t(known ? "panel.files.emptyWhy" : "panel.files.unknown")}</p>
       </div>
     );
@@ -157,6 +177,17 @@ export function FilesTab({
 
 // ---------- the list of ten or more ----------
 
+/** What a row of the list says: what the helper is doing now or why it failed, in its own words, else its state. */
+function rowText(view: HelperView, botName: string): string {
+  const { kind } = view.state;
+  const own = kind === "working" || kind === "starting" || kind === "failed" ? lineText(view, "") : "";
+  return (!view.gone && own) || statusText(view, botName);
+}
+
+/** The helpers in the order of the list. */
+export const inListOrder = (views: readonly HelperView[]): HelperView[] =>
+  listOrder(views.map((view) => view.state.kind)).map((at) => views[at]!);
+
 /** Ten helpers or more: who needs the person first, then what failed, then the rest. A row opens that helper. */
 export function ListTab({
   views,
@@ -167,12 +198,11 @@ export function ListTab({
   bot: Bot;
   onOpen: (id: string) => void;
 }) {
-  const order = listOrder(views.map((view) => view.state.kind));
   return (
     <ul className="kin-hp-list">
-      {order.map((at) => {
-        const view = views[at]!;
-        const status = statusText(view, bot.name, true);
+      {inListOrder(views).map((view) => {
+        const status = statusText(view, bot.name);
+        const line = rowText(view, bot.name);
         return (
           <li key={view.id}>
             <button
@@ -180,7 +210,10 @@ export function ListTab({
               className="kin-hp-row"
               data-helper={view.id}
               data-kind={view.state.kind}
-              aria-label={t("panel.list.row", { name: view.name, status })}
+              aria-label={t("panel.list.row", {
+                name: view.name,
+                status: line === status ? status : `${status}, ${line}`,
+              })}
               onClick={() => onOpen(view.id)}
             >
               <HelperFace
@@ -193,7 +226,9 @@ export function ListTab({
               />
               <span className="kin-hp-row-text">
                 <b>{view.name}</b>
-                <small>{status}</small>
+                <small>
+                  <MaskedText text={line} interactive={false} />
+                </small>
               </span>
               <HelperTime view={view} />
               <ChevronRightIcon size={14} className="kin-hp-step-caret" aria-hidden="true" />
@@ -215,7 +250,7 @@ export function listTally(views: readonly HelperView[]) {
 }
 
 export function ListSegments({ views }: { views: readonly HelperView[] }) {
-  return <Segments views={views} />;
+  return <Segments views={inListOrder(views)} />;
 }
 
 // ---------- the footer ----------
@@ -254,30 +289,12 @@ export function useStopOne(threadId: string, view: HelperView) {
     void runtimeWork(threadId)
       .refresh()
       .catch(() => {});
+    // The same command id goes again only after a failure: a helper that starts over is stopped by a new command.
+    if (outcome.failed.length === 0) ids.current.clear();
     setStage("idle");
     setNote(outcome.failed.length > 0 ? "failed" : "done");
   };
   return { stage, note, ask, cancel, confirm };
-}
-
-/**
- * Where Stop lives. When it goes (the helper stopped or ended) while the focus is on it, the focus would fall to the page and Escape
- * would stop closing the panel: it goes to the panel instead.
- */
-function StopSlot({ children }: { children: ReactNode }) {
-  const slot = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const element = slot.current;
-    return () => {
-      if (element?.contains(document.activeElement))
-        element.closest<HTMLElement>(".kin-hp")?.focus({ preventScroll: true });
-    };
-  }, []);
-  return (
-    <span ref={slot} className="kin-hp-stop">
-      {children}
-    </span>
-  );
 }
 
 export function PanelFoot({
@@ -329,7 +346,7 @@ export function PanelFoot({
           </button>
         )}
         {canStop ? (
-          <StopSlot>
+          <span className="kin-hp-stop">
             <StopControls
               stage={stop.stage}
               offline={offline}
@@ -338,7 +355,7 @@ export function PanelFoot({
               onCancel={stop.cancel}
               onConfirm={() => void stop.confirm()}
             />
-          </StopSlot>
+          </span>
         ) : null}
       </div>
     </footer>

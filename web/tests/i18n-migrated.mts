@@ -52,6 +52,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/SilentTurn.tsx",
   "web/src/components/kinbot/StuckNotice.tsx",
   "web/src/components/kinbot/ApprovalFrame.tsx",
+  "web/src/components/kinbot/ToolBodies.tsx",
   "web/src/components/kinbot/ruleActions.ts",
   "web/src/components/kinbot/ApprovalCard.tsx",
   "web/src/components/kinbot/QuestionCard.tsx",

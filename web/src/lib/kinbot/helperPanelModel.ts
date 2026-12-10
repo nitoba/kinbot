@@ -5,7 +5,8 @@
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { getTriggerDisplayModelName } from "../modelTraits";
 import type { Provider, TurnItem } from "../types";
-import { helperBlock, type HelperRecord } from "./helpers";
+import { plainText, withoutDirectionMarks } from "../../../../shared/theme.mts";
+import { helperBlock, helperTail, type HelperRecord } from "./helpers";
 import { stepRows, stepsByRun, type StepKind, type StepState, type WorkStep } from "./workLog";
 
 // ---------- steps in plain words ----------
@@ -92,9 +93,28 @@ export const stepWords = (kind: StepKind, state: StepState): MessageKey => {
           : words.done;
 };
 
+const unmarked = (value: unknown): unknown =>
+  typeof value === "string"
+    ? withoutDirectionMarks(value)
+    : Array.isArray(value)
+      ? value.map(unmarked)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).map(([name, held]) => [name, unmarked(held)]))
+        : value;
+
+const plainSteps = new WeakMap<WorkStep, WorkStep>();
+/** A step with no direction marks in anything it shows or copies: they can disguise a file's extension or a command. */
+function plainStep(step: WorkStep): WorkStep {
+  let plain = plainSteps.get(step);
+  if (!plain) plainSteps.set(step, (plain = unmarked(step) as WorkStep));
+  return plain;
+}
+
 /** Every step of the helper's conversation, in the order T3 recorded them; a helper's own helpers are the card's, not rows. */
 export const stepsOf = (items: readonly TurnItem[]): WorkStep[] =>
-  stepRows([...stepsByRun(items).values()].flat()).toSorted((a, b) => a.ordinal - b.ordinal);
+  stepRows([...stepsByRun(items).values()].flat())
+    .toSorted((a, b) => a.ordinal - b.ordinal)
+    .map(plainStep);
 
 /** How many steps came to an end (done, failed or stopped): "4 done". */
 export const finishedSteps = (steps: readonly WorkStep[]) =>
@@ -107,12 +127,15 @@ const messages = (items: readonly TurnItem[]) =>
     .filter((item) => item.type === "assistant_message" && !item.parentItemId && typeof item.text === "string")
     .toSorted((a, b) => a.ordinal - b.ordinal);
 
+/** How much of the text being written is shown: its end, so it never stands still however long it gets. */
+const WRITING_CAP = 4000;
+
 /** The message the helper is writing right now: the one T3 marks as streaming. Null when it is not writing. */
 export function writingNow(items: readonly TurnItem[]): { id: string; text: string } | null {
   const live = messages(items).findLast((item) => item.streaming === true);
   if (!live) return null;
-  const text = helperBlock(live.text);
-  return text ? { id: live.id, text } : null;
+  const text = helperTail(live.text, WRITING_CAP);
+  return text.trim() ? { id: live.id, text } : null;
 }
 
 /** The last thing it wrote that is finished: its answer when the record does not carry one (a conversation read in full). */
@@ -143,8 +166,8 @@ export type FileRow = {
   path: string;
   added: number;
   removed: number;
-  /** The last change to it, whose opened body is the comparison. */
-  step: WorkStep;
+  /** Every change to it, in order: opened, each shows its comparison, so they add up to the numbers on the row. */
+  steps: WorkStep[];
   created: boolean;
 };
 
@@ -159,7 +182,7 @@ export function filesOf(steps: readonly WorkStep[]): FileRow[] {
       path: step.target,
       added: (held?.added ?? 0) + (step.changes?.added ?? 0),
       removed: (held?.removed ?? 0) + (step.changes?.removed ?? 0),
-      step,
+      steps: [...(held?.steps ?? []), step],
       created: held ? held.created : created,
     });
   }
@@ -168,7 +191,7 @@ export function filesOf(steps: readonly WorkStep[]): FileRow[] {
 
 /** A path as a name and the folder it is in: "linode.md", "notas/linode.md". */
 export function splitPath(path: string): { name: string; folder: string } {
-  const clean = path.replace(/\/+$/, "");
+  const clean = plainText(path).replace(/\/+$/, "");
   const at = clean.lastIndexOf("/");
   return at < 0 ? { name: clean, folder: "" } : { name: clean.slice(at + 1), folder: clean.slice(0, at) };
 }

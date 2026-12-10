@@ -29,7 +29,8 @@
     overflow: hidden;
     border: 1px solid var(--border-strong);
     border-radius: 26px;
-    background: var(--surface-raised);
+    /* One glow behind the head, the face and the chips; what scrolls passes over it. */
+    background: radial-gradient(420px 300px at 64px 56px, var(--tint-bg), transparent) no-repeat var(--surface-raised);
     color: var(--fg);
     outline: none;
   }
@@ -66,19 +67,28 @@
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
-  /* Beside a room's channel, or where a chat has no room to spare, the panel floats over the right edge. */
-  @media (max-width: 1099px) {
-    .kin-hp-slot {
-      position: fixed;
-      inset: 0 0 0 auto;
-      z-index: 35;
-      padding: 12px;
-      pointer-events: none;
-    }
-    .kin-hp-slot > .kin-hp {
-      pointer-events: auto;
-      box-shadow: var(--shadow-pop);
-    }
+  /* Beside the chat both give: the chat keeps 340 px, the panel 360, and what is left goes to the panel up to its 440. */
+  .kin-hp-slot:not([data-room], [data-floats]) {
+    flex: 0 1 452px;
+    min-width: 372px;
+  }
+  .kin-hp-slot:not([data-room], [data-floats]) > .kin-hp {
+    width: 100%;
+  }
+  .chat-view:has(~ .kin-hp-slot:not([data-room], [data-floats])) {
+    min-width: 340px;
+  }
+  /* Beside a room's channel, or where a chat has no room to spare (`useFloats`), the panel floats over the right edge. */
+  .kin-hp-slot[data-floats] {
+    position: fixed;
+    inset: 0 0 0 auto;
+    z-index: 35;
+    padding: 12px;
+    pointer-events: none;
+  }
+  .kin-hp-slot[data-floats] > .kin-hp {
+    pointer-events: auto;
+    box-shadow: var(--shadow-pop);
   }
   .kin-hp-slot[data-room] {
     position: absolute;
@@ -201,17 +211,16 @@
     flex: none;
     place-items: center;
     border-radius: 11px;
-    background: var(--fill-1);
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
     color: var(--fg);
   }
-  .kin-hp-icon:hover:not(:disabled) {
-    background: var(--bg-hover);
+  .kin-hp-icon:hover:not([aria-disabled="true"]) {
+    background: color-mix(in srgb, var(--fg) 14%, transparent);
   }
-  .kin-hp-icon:disabled {
-    opacity: 0.4;
-  }
-  .kin-hp-icon[data-close] {
-    background: var(--fill-2);
+  .kin-hp-icon[aria-disabled="true"] {
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    color: color-mix(in srgb, var(--fg) 40%, transparent);
+    cursor: default;
   }
 
   /* ---- The middle scrolls; the head above and the footer below stay ---- */
@@ -236,8 +245,6 @@
     gap: 16px;
     margin: 0 -22px 0 -22px;
     padding: 10px 22px 12px;
-    background: radial-gradient(80% 160% at 6% 0, var(--tint-bg), transparent);
-    transition: background-color 200ms var(--ease-kin);
   }
   .kin-hp-listhead {
     display: block;
@@ -380,12 +387,13 @@
     flex-direction: column;
     gap: 10px;
   }
-  /* The helper's own words, as a quote: no seal, no frame, no card. */
+  /* What a bot or a helper says about its request, as a quote above Kinbot's card: no seal, no frame, no card. */
+  .kin-ask {
+    min-width: 0;
+  }
   .kin-says {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    margin-bottom: 10px;
+    max-width: 640px;
+    margin-bottom: 8px;
     padding-left: 12px;
     border-left: 2px solid var(--border-strong);
     font-size: 14px;
@@ -394,33 +402,46 @@
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
+  /* A name somebody else chose: one line, and never more of it than that. */
   .kin-says-who {
-    font-size: 12.5px;
+    display: inline-block;
+    max-width: min(100%, 280px);
+    overflow: hidden;
+    margin-right: 6px;
     font-weight: 600;
     color: var(--fg-muted);
+    text-overflow: ellipsis;
+    vertical-align: bottom;
+    white-space: nowrap;
   }
-  .kin-helper-ask {
-    min-width: 0;
+  .kin-says-text {
+    unicode-bidi: isolate;
   }
   .kin-hp-wait .kin-approval {
     margin: 0;
   }
 
   .kin-hp-asked {
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr);
+    gap: 3px 12px;
     padding: 14px 16px;
     border-radius: 18px;
     background: var(--hp-inset);
   }
+  /* The face beside, the words to its right; in the bot's colour whatever happens to its helper. */
+  .kin-hp-asked > :first-child {
+    grid-row: 1 / span 3;
+  }
+  .kin-hp-asked > :not(:first-child) {
+    grid-column: 2;
+    justify-self: start;
+  }
   .kin-hp-asked-who {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 13px;
+    font-size: 14px;
+    line-height: 20px;
     font-weight: 600;
-    color: var(--tint-text);
+    color: var(--bot-text);
   }
   .kin-hp-asked-text {
     font-size: 15px;
@@ -456,6 +477,14 @@
     overflow-wrap: anywhere;
   }
 
+  .kin-hp-unread {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+  }
+
   /* ---- The steps ---- */
   .kin-hp-steps-head {
     display: flex;
@@ -486,7 +515,7 @@
     left: 15px;
     width: 2px;
     border-radius: 1px;
-    background: color-mix(in srgb, var(--tint) 22%, transparent);
+    background: color-mix(in srgb, var(--bot) 30%, transparent);
   }
   .kin-hp-step-row {
     position: relative;
@@ -510,9 +539,9 @@
     height: 32px;
     flex: none;
     place-items: center;
-    border-radius: 50%;
+    border-radius: 10px;
     background: var(--hp-inset);
-    color: var(--tint-text);
+    color: var(--bot-text);
     transition: background-color 200ms var(--ease-kin);
   }
   .kin-hp-node[data-accent] {
@@ -786,6 +815,24 @@
     padding: 0;
   }
 
+  /* ---- A phone: the answers to the helper's request, at the foot of the sheet ---- */
+  .kin-hp-bar {
+    flex: none;
+    padding: 12px 16px 0 22px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-raised);
+  }
+  .kin-hp-bar:empty {
+    display: none;
+  }
+  .kin-hp-bar:not(:empty) + .kin-hp-foot {
+    border-top: 0;
+    padding-top: 8px;
+  }
+  .kin-hp-bar:not(:empty) + .kin-hp-foot:not([data-asking]) .kin-hp-foot-text:not([data-note]) {
+    display: none;
+  }
+
   /* ---- The footer ---- */
   .kin-hp-foot {
     display: flex;
@@ -866,7 +913,7 @@
   .kin-hp-skel i[data-round] {
     width: 32px;
     height: 32px;
-    border-radius: 50%;
+    border-radius: 10px;
   }
   .kin-hp-skel i:last-child {
     width: 60%;
@@ -878,10 +925,9 @@
       width: 44px;
       height: 44px;
     }
-    .kin-hp-tab {
-      min-height: 40px;
-    }
+    .kin-hp-tab,
     .kin-hp-back,
+    .kin-hp-unread .kin-ht-btn,
     .kin-hp-foot .kin-ht-btn,
     .kin-hp-link {
       min-height: 44px;

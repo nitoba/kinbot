@@ -318,3 +318,31 @@
     font-size: 15px;
   }
 }
+
+/* The chat's head measures itself: beside the panel (or Details) it gives up what can wait before anything overlaps.
+ * Outside the layers: it has to win over the utilities on these elements. */
+.kin-conv-head {
+  container: kin-conv-head / inline-size;
+}
+.kin-conv-head > nav {
+  overflow: hidden;
+}
+.kin-conv-head > nav > .kin-crumb {
+  flex-shrink: 1;
+}
+.kin-conv-bot {
+  flex-shrink: 4;
+}
+@container kin-conv-head (max-width: 620px) {
+  .kin-conv-head .kin-conv-model,
+  .kin-conv-head .kin-ctx-chip,
+  .kin-conv-head .kin-conv-status {
+    display: none;
+  }
+}
+@container kin-conv-head (max-width: 380px) {
+  .kin-conv-head .kin-conv-bot,
+  .kin-conv-head .kin-conv-bot + svg {
+    display: none;
+  }
+}

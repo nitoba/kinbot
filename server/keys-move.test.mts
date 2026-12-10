@@ -1,0 +1,381 @@
+// (#170) The vault key and the tokens moving into the keys' folder (keys-move.mts), on real folders of an old layout in a
+// temp HOME: the first move, a cut at every step, a full or read-only folder, a rollback that wrote the old files, the
+// drop once no older version can come back. The vault key must open the vault after every one of them.
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import {
+  findMovedVaultKey,
+  keyPlaces,
+  moveEnvSecrets,
+  MOVED_FILE,
+  readSecretsEnv,
+  rollbackReachesOldLayout,
+  settleKeys,
+  type KeyPlaces,
+} from "./keys-move.mts";
+import { decrypt, encrypt } from "./vault.mts";
+
+const quiet = () => {};
+const root = process.getuid?.() === 0;
+
+/** A HOME with an install laid out as before the move: the vault, its key, the bots' token, the T3 token, a `.env`. */
+function oldInstall(t: TestContext, { env = {} as NodeJS.ProcessEnv } = {}) {
+  const home = mkdtempSync(path.join(tmpdir(), "keys-move-"));
+  t.after(() => {
+    chmodTree(home);
+    rmSync(home, { recursive: true, force: true });
+  });
+  const kinbotHome = path.join(home, ".kinbot");
+  const keysDir = path.join(home, ".config", "kinbot", "keys", "abc");
+  mkdirSync(kinbotHome, { recursive: true });
+  mkdirSync(keysDir, { recursive: true, mode: 0o700 });
+  const key = randomBytes(32);
+  writeFileSync(path.join(kinbotHome, ".vault-key"), key, { mode: 0o600 });
+  writeFileSync(path.join(kinbotHome, "vault.enc"), JSON.stringify(encrypt(key, { items: [{ id: "a" }] })));
+  writeFileSync(path.join(kinbotHome, ".bot-mcp-token"), randomBytes(32).toString("hex") + "\n");
+  writeFileSync(path.join(kinbotHome, "t3-token"), "t3-old-token\n");
+  writeFileSync(
+    path.join(kinbotHome, ".env"),
+    `# Kinbot settings\nT3_URL=http://127.0.0.1:3773\nT3_TOKEN_FILE=${path.join(kinbotHome, "t3-token")}\nBOT_PASSWORD=hunter2\nPORT=3780\n`,
+  );
+  const places = keyPlaces({ kinbotHome, keysDir, env: { T3_TOKEN_FILE: path.join(kinbotHome, "t3-token"), ...env } });
+  return { home, kinbotHome, keysDir, key, places };
+}
+
+function chmodTree(dir: string) {
+  try {
+    chmodSync(dir, 0o700);
+    for (const entry of readdirSync(dir, { withFileTypes: true }))
+      if (entry.isDirectory()) chmodTree(path.join(dir, entry.name));
+  } catch {}
+}
+
+const vaultOpens = (places: KeyPlaces, keyFile: string) => {
+  const envelope = JSON.parse(readFileSync(places.vaultFile, "utf8"));
+  return (decrypt(readFileSync(keyFile), envelope).items as unknown[]).length === 1;
+};
+
+const move = (places: KeyPlaces, id: string) => places.moves.find((entry) => entry.id === id)!;
+
+class Cut extends Error {
+  killed = true;
+}
+
+test("the first start copies each file into the keys' folder and keeps the old one while an older version can come back", async (t) => {
+  const { places, kinbotHome, keysDir, key } = oldInstall(t);
+  const settled = await settleKeys(places, { mirror: true, warn: quiet });
+  assert.equal(settled.use["vault-key"], path.join(keysDir, "vault-key"));
+  assert.equal(settled.use["bot-mcp-token"], path.join(keysDir, "bot-mcp-token"));
+  assert.equal(settled.use["t3-token"], path.join(keysDir, "t3-token"));
+  assert.deepEqual(readFileSync(path.join(keysDir, "vault-key")), key);
+  assert.deepEqual(readFileSync(path.join(kinbotHome, ".vault-key")), key);
+  assert.ok(vaultOpens(places, path.join(kinbotHome, ".vault-key")));
+  assert.ok(vaultOpens(places, path.join(keysDir, "vault-key")));
+  assert.ok(existsSync(path.join(keysDir, MOVED_FILE)));
+  if (!root && process.platform !== "win32") assert.equal(statSync(path.join(keysDir, "vault-key")).mode & 0o077, 0);
+  // A second start changes nothing.
+  const again = await settleKeys(places, { mirror: true, warn: quiet });
+  assert.deepEqual(again.stale, []);
+});
+
+test("a cut at any step of the move leaves a vault key that opens the vault, and the next start finishes it", async (t) => {
+  const points = [
+    "vault-key:copy",
+    "vault-key:copied",
+    "vault-key:recorded",
+    "bot-mcp-token:copy",
+    "bot-mcp-token:copied",
+    "t3-token:copy",
+    "t3-token:recorded",
+  ];
+  for (const at of points) {
+    const { places, kinbotHome, keysDir, key } = oldInstall(t);
+    await assert.rejects(
+      settleKeys(places, {
+        mirror: true,
+        warn: quiet,
+        crashAt: (point) => {
+          if (point === at) throw new Cut(at);
+        },
+      }),
+      Cut,
+    );
+    // Whatever was cut, the old key is still there and whole.
+    assert.deepEqual(readFileSync(path.join(kinbotHome, ".vault-key")), key, at);
+    const settled = await settleKeys(places, { mirror: true, warn: quiet });
+    assert.deepEqual(readFileSync(settled.use["vault-key"]!), key, at);
+    assert.deepEqual(readFileSync(path.join(keysDir, "vault-key")), key, at);
+    assert.equal(
+      readFileSync(path.join(keysDir, "bot-mcp-token"), "utf8"),
+      readFileSync(path.join(kinbotHome, ".bot-mcp-token"), "utf8"),
+    );
+    assert.equal(readdirSync(keysDir).filter((name) => name.endsWith(".tmp")).length, 0, at);
+  }
+});
+
+test("a keys' folder it can't write (full or read-only) leaves every file where it was, read from there", async (t) => {
+  if (root || process.platform === "win32") return t.skip("needs a folder the user can't write");
+  const { places, kinbotHome, keysDir, key } = oldInstall(t);
+  chmodSync(keysDir, 0o500);
+  const lines: string[] = [];
+  const settled = await settleKeys(places, { mirror: true, warn: (line) => lines.push(line) });
+  chmodSync(keysDir, 0o700);
+  assert.equal(settled.use["vault-key"], path.join(kinbotHome, ".vault-key"));
+  assert.equal(settled.use["bot-mcp-token"], path.join(kinbotHome, ".bot-mcp-token"));
+  assert.deepEqual(readFileSync(path.join(kinbotHome, ".vault-key")), key);
+  assert.ok(lines.some((line) => line.includes("read where it is")));
+  // Writable again: the next start moves them.
+  const next = await settleKeys(places, { mirror: true, warn: quiet });
+  assert.equal(next.use["vault-key"], path.join(keysDir, "vault-key"));
+});
+
+test("a key replaced in the keys' folder is written over the old copy in place, so a running session keeps it hidden", async (t) => {
+  const { places, kinbotHome, keysDir } = oldInstall(t);
+  await settleKeys(places, { mirror: true, warn: quiet });
+  const inode = statSync(path.join(kinbotHome, ".vault-key")).ino;
+  // What "Replace the keys" does: a new key, the vault sealed again with it.
+  const fresh = randomBytes(32);
+  writeFileSync(places.vaultFile, JSON.stringify(encrypt(fresh, { items: [{ id: "a" }] })));
+  writeFileSync(path.join(keysDir, "vault-key"), fresh);
+  const settled = await settleKeys(places, { mirror: true, warn: quiet });
+  assert.deepEqual(settled.stale, []);
+  assert.deepEqual(readFileSync(path.join(kinbotHome, ".vault-key")), fresh);
+  assert.equal(statSync(path.join(kinbotHome, ".vault-key")).ino, inode);
+  assert.ok(vaultOpens(places, path.join(kinbotHome, ".vault-key")));
+});
+
+test("a rollback whose older version replaced the key: going forward again takes the older version's key in", async (t) => {
+  const { places, kinbotHome, keysDir } = oldInstall(t);
+  await settleKeys(places, { mirror: true, warn: quiet });
+  // The older version ran, replaced the keys, and wrote only the old files.
+  const fresh = randomBytes(32);
+  writeFileSync(places.vaultFile, JSON.stringify(encrypt(fresh, { items: [{ id: "a" }] })));
+  writeFileSync(path.join(kinbotHome, ".vault-key"), fresh);
+  writeFileSync(path.join(kinbotHome, ".bot-mcp-token"), "newer-token\n");
+  const settled = await settleKeys(places, { mirror: true, warn: quiet });
+  assert.deepEqual(readFileSync(path.join(keysDir, "vault-key")), fresh);
+  assert.ok(vaultOpens(places, settled.use["vault-key"]!));
+  assert.equal(readFileSync(path.join(keysDir, "bot-mcp-token"), "utf8"), "newer-token\n");
+});
+
+test("while bots are isolated, an old token that changed is never taken in; a vault key that opens the real vault is", async (t) => {
+  const { places, kinbotHome, keysDir } = oldInstall(t);
+  await settleKeys(places, { mirror: true, warn: quiet });
+  const ours = readFileSync(path.join(keysDir, "bot-mcp-token"), "utf8");
+  writeFileSync(path.join(kinbotHome, ".bot-mcp-token"), "a-bots-token\n");
+  writeFileSync(path.join(kinbotHome, ".vault-key"), randomBytes(32)); // opens nothing
+  await settleKeys(places, { mirror: true, isolated: true, warn: quiet });
+  assert.equal(readFileSync(path.join(keysDir, "bot-mcp-token"), "utf8"), ours);
+  // The old copy is put back, and what was there is kept aside, never lost.
+  assert.equal(readFileSync(path.join(kinbotHome, ".bot-mcp-token"), "utf8"), ours);
+  assert.ok(vaultOpens(places, path.join(kinbotHome, ".vault-key")));
+  assert.ok(readdirSync(path.join(keysDir, "aside")).length >= 2);
+  // A rollback's key replacement opens the vault: that one is taken in even while isolated.
+  const fresh = randomBytes(32);
+  writeFileSync(places.vaultFile, JSON.stringify(encrypt(fresh, { items: [{ id: "a" }] })));
+  writeFileSync(path.join(kinbotHome, ".vault-key"), fresh);
+  await settleKeys(places, { mirror: true, isolated: true, warn: quiet });
+  assert.deepEqual(readFileSync(path.join(keysDir, "vault-key")), fresh);
+});
+
+test("once no older version can come back, the old files go, after one more compare, and .env's secrets move", async (t) => {
+  const { places, kinbotHome, keysDir, key } = oldInstall(t);
+  await settleKeys(places, { mirror: true, warn: quiet });
+  const settled = await settleKeys(places, { mirror: false, warn: quiet });
+  assert.deepEqual(readFileSync(settled.use["vault-key"]!), key);
+  assert.equal(existsSync(path.join(kinbotHome, ".vault-key")), false);
+  assert.equal(existsSync(path.join(kinbotHome, ".bot-mcp-token")), false);
+  assert.equal(existsSync(path.join(kinbotHome, "t3-token")), false);
+  const written: string[] = [];
+  await moveEnvSecrets(places, {
+    write: async (file, text) => {
+      written.push(text);
+      writeFileSync(file, text);
+    },
+    warn: quiet,
+  });
+  const env = readFileSync(path.join(kinbotHome, ".env"), "utf8");
+  assert.doesNotMatch(env, /hunter2/);
+  assert.match(env, /^PORT=3780$/m);
+  assert.match(env, new RegExp(`^T3_TOKEN_FILE=${path.join(keysDir, "t3-token").replace(/[\\.]/g, "\\$&")}$`, "m"));
+  assert.deepEqual(readSecretsEnv(places.secretsEnvFile), { BOT_PASSWORD: "hunter2" });
+  // A secret set in .env again moves at the next start, and wins over the one kept.
+  writeFileSync(path.join(kinbotHome, ".env"), env + "BOT_PASSWORD=changed\n");
+  await moveEnvSecrets(places, { write: async (file, text) => writeFileSync(file, text), warn: quiet });
+  assert.deepEqual(readSecretsEnv(places.secretsEnvFile), { BOT_PASSWORD: "changed" });
+});
+
+test("a cut drop leaves the key in the keys' folder, and the old copy is gone or equal", async (t) => {
+  for (const at of ["vault-key:drop", "bot-mcp-token:drop"]) {
+    const { places, kinbotHome, keysDir, key } = oldInstall(t);
+    await settleKeys(places, { mirror: true, warn: quiet });
+    await assert.rejects(
+      settleKeys(places, {
+        mirror: false,
+        warn: quiet,
+        crashAt: (point) => {
+          if (point === at) throw new Cut(at);
+        },
+      }),
+      Cut,
+    );
+    assert.deepEqual(readFileSync(path.join(keysDir, "vault-key")), key);
+    await settleKeys(places, { mirror: false, warn: quiet });
+    assert.equal(existsSync(path.join(kinbotHome, ".vault-key")), false);
+    // A rollback back to an older version after all: `kinbot rollback` makes the old copies again first.
+    await settleKeys(places, { mirror: true, warn: quiet });
+    assert.ok(vaultOpens(places, path.join(kinbotHome, ".vault-key")));
+  }
+});
+
+test("an old copy Kinbot can't write (a read-only data folder) is reported, so a rollback stops", async (t) => {
+  if (root || process.platform === "win32") return t.skip("needs a folder the user can't write");
+  const { places, kinbotHome, keysDir } = oldInstall(t);
+  await settleKeys(places, { mirror: true, warn: quiet });
+  const fresh = randomBytes(32);
+  writeFileSync(places.vaultFile, JSON.stringify(encrypt(fresh, { items: [{ id: "a" }] })));
+  writeFileSync(path.join(keysDir, "vault-key"), fresh);
+  chmodSync(path.join(kinbotHome, ".vault-key"), 0o400);
+  const settled = await settleKeys(places, { mirror: true, warn: quiet });
+  assert.deepEqual(settled.stale, [path.join(kinbotHome, ".vault-key")]);
+  assert.deepEqual(readFileSync(path.join(keysDir, "vault-key")), fresh);
+});
+
+test("VAULT_KEY_FILE, a T3_TOKEN_FILE of one's own and a profile's gateway keep their files where they are", (t) => {
+  const { kinbotHome, keysDir } = oldInstall(t);
+  const custom = keyPlaces({
+    kinbotHome,
+    keysDir,
+    env: { VAULT_KEY_FILE: "/data/secrets/key", T3_TOKEN_FILE: "/data/t3" },
+  });
+  assert.equal(custom.vaultKeyFile, "/data/secrets/key");
+  assert.equal(custom.legacyDir, "/data/secrets");
+  assert.equal(custom.t3TokenFile, null);
+  assert.deepEqual(
+    custom.moves.map((entry) => [entry.id, entry.from]),
+    [["bot-mcp-token", "/data/secrets/.bot-mcp-token"]],
+  );
+  const profile = keyPlaces({ kinbotHome, keysDir, env: {}, secondary: true });
+  assert.deepEqual(profile.moves, []);
+  assert.equal(profile.vaultKeyFile, path.join(kinbotHome, ".vault-key"));
+});
+
+test("an old key that is a link (dotfiles) is read through, never written or deleted", async (t) => {
+  if (process.platform === "win32") return t.skip("links need rights on Windows");
+  const { places, kinbotHome, keysDir, home, key } = oldInstall(t);
+  const real = path.join(home, "dotfiles-key");
+  writeFileSync(real, key);
+  rmSync(path.join(kinbotHome, ".vault-key"));
+  symlinkSync(real, path.join(kinbotHome, ".vault-key"));
+  await settleKeys(places, { mirror: false, warn: quiet });
+  assert.deepEqual(readFileSync(path.join(keysDir, "vault-key")), key);
+  assert.deepEqual(readFileSync(real), key);
+  assert.ok(existsSync(path.join(kinbotHome, ".vault-key")));
+});
+
+test("a data folder that moved finds its vault key in the keys' folder of its old place", async (t) => {
+  const { places, keysDir, key } = oldInstall(t);
+  await settleKeys(places, { mirror: false, warn: quiet });
+  // KINBOT_HOME moved: a new keys' folder, empty, and no old copy beside the vault.
+  const movedKeys = path.join(path.dirname(keysDir), "def");
+  mkdirSync(movedKeys, { mode: 0o700 });
+  const moved = { ...places, keysDir: movedKeys, moves: places.moves.map((m) => ({ ...m, to: path.join(movedKeys, path.basename(m.to)) })) };
+  assert.equal(await findMovedVaultKey(moved, quiet), true);
+  assert.deepEqual(readFileSync(path.join(movedKeys, "vault-key")), key);
+});
+
+test("rollbackReachesOldLayout: only an installed runtime whose previous version never ran this code needs the old files", async (t) => {
+  const { kinbotHome, keysDir } = oldInstall(t);
+  const versions = path.join(kinbotHome, "runtime", "versions");
+  const current = path.join(versions, "0.3.0");
+  const older = path.join(versions, "0.2.9");
+  mkdirSync(current, { recursive: true });
+  mkdirSync(older, { recursive: true });
+  // A checkout, not an installed runtime: kept for good.
+  assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: kinbotHome }), true);
+  // No previous version: nothing to go back to.
+  assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), false);
+  if (process.platform === "win32") return;
+  symlinkSync(older, path.join(kinbotHome, "runtime", "previous"));
+  assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), true);
+  // The previous version ran this code too (it recorded itself): no old file needed.
+  await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: older });
+  assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), false);
+});
+
+const ROTATION_POINTS = ["staging", "staged", "swapping", "applied:vault", "applied:bot-token", "applied:key", "committed"];
+
+/** "Replace the keys" (rotate-keys.mts) on the given files, cut at `crash` (or not at all). */
+async function replaceKeys(places: KeyPlaces, keyFile: string, tokenFile: string, crash: string | null) {
+  const { createKeyRotation, Killed } = await import("./rotate-keys.mts");
+  const rotation = createKeyRotation({
+    dir: path.join(places.keysDir, "rotation"),
+    keyFile,
+    sealed: [{ id: "vault", label: "The vault", file: places.vaultFile }],
+    files: [tokenFile],
+    tokens: () => [{ id: "bot-token", label: "Bot keys", where: { file: tokenFile } }],
+    isolated: () => false,
+    crashAt: (point) => {
+      if (point === crash) throw new Killed(point);
+    },
+  });
+  if (crash) await assert.rejects(rotation.run(), Killed);
+  else await rotation.run();
+  return rotation;
+}
+
+test("keys replaced in the keys' folder, cut at any step: after the start's recovery, the old copy opens the vault too", async (t) => {
+  for (const crash of [...ROTATION_POINTS, null]) {
+    const { places, kinbotHome, keysDir } = oldInstall(t);
+    await settleKeys(places, { mirror: true, warn: quiet });
+    const rotation = await replaceKeys(places, path.join(keysDir, "vault-key"), path.join(keysDir, "bot-mcp-token"), crash);
+    await rotation.recover();
+    await settleKeys(places, { mirror: true, warn: quiet });
+    assert.ok(vaultOpens(places, path.join(keysDir, "vault-key")), String(crash));
+    // What `kinbot rollback` hands the older version.
+    assert.ok(vaultOpens(places, path.join(kinbotHome, ".vault-key")), String(crash));
+    assert.equal(
+      readFileSync(path.join(kinbotHome, ".bot-mcp-token"), "utf8"),
+      readFileSync(path.join(keysDir, "bot-mcp-token"), "utf8"),
+    );
+  }
+});
+
+test("a replacement an older version left cut off is finished on the old files, then they move", async (t) => {
+  for (const crash of ROTATION_POINTS) {
+    const { places, kinbotHome, keysDir } = oldInstall(t);
+    const oldKey = path.join(kinbotHome, ".vault-key");
+    const oldToken = path.join(kinbotHome, ".bot-mcp-token");
+    await replaceKeys(places, oldKey, oldToken, crash);
+    // What the gateway does first: the journal names the old files, so it is recovered on them (gateway.mts recoverOldRotation).
+    const journal = readFileSync(path.join(keysDir, "rotation", "journal.json"), "utf8");
+    assert.ok(journal.includes(oldKey) || journal.includes(oldToken), crash);
+    const { createKeyRotation } = await import("./rotate-keys.mts");
+    await createKeyRotation({
+      dir: path.join(keysDir, "rotation"),
+      keyFile: oldKey,
+      sealed: [{ id: "vault", label: "The vault", file: places.vaultFile }],
+      files: [oldToken],
+      tokens: () => [],
+      isolated: () => false,
+    }).recover();
+    const settled = await settleKeys(places, { mirror: true, warn: quiet });
+    assert.ok(vaultOpens(places, settled.use["vault-key"]!), crash);
+    assert.ok(vaultOpens(places, oldKey), crash);
+  }
+});

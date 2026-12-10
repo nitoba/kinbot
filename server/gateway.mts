@@ -120,6 +120,7 @@ import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
 import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
+import { findMovedVaultKey, keyPlaces, moveEnvSecrets, rollbackReachesOldLayout, settleKeys } from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
@@ -172,6 +173,7 @@ import {
   replaceFile,
   replaceFileSync,
   writeInside,
+  writeUserFile,
 } from "./safe-write.mts";
 import { safeEqual } from "./safe-equal.mts";
 import {
@@ -188,6 +190,7 @@ import {
   createUpdateChecker,
   currentVersion,
   installedRuntime,
+  packageRoot,
   runtimePaths,
   startUpdateChecks,
   startUpdater,
@@ -521,12 +524,6 @@ cfg.executorMcpUrl = (process.env.BOT_EXECUTOR_MCP_URL ?? cfg.botMcpUrl.replace(
   /\/$/,
   "",
 );
-// Where the T3 token lives: what the settings say, else the CLI's copy in the data folder, else a
-// token dropped beside the server (how installer releases ship it).
-const tokenPath =
-  process.env.T3_TOKEN_FILE ??
-  (existsSync(path.join(dataRoot, "t3-token")) ? path.join(dataRoot, "t3-token") : path.join(here, ".t3-token"));
-const token = (process.env.T3_TOKEN ?? readIfExists(tokenPath) ?? "").trim();
 const appDir = path.join(cfg.botsRoot, ".botapp");
 const routeFiles = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDir)].filter((file): file is string =>
   Boolean(file),
@@ -537,12 +534,6 @@ async function configuredRoutes() {
     (routes, source) => Object.assign(routes, source),
     {},
   );
-}
-const remoteOnly =
-  process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
-if (!token && !remoteOnly) {
-  console.error("No T3 token: set T3_TOKEN or T3_TOKEN_FILE");
-  process.exit(1);
 }
 const firstStart = !existsSync(appDir); // a new install updates itself (auto-update.mts seedNewInstall)
 /**
@@ -576,6 +567,91 @@ const keysDir = await prepareAppKeys({
 }).catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** Every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// (#170) The vault key, the bots' token and the T3 token's copy live in the keys' folder too (keys-move.mts). A replacement
+// of the keys that an older version left cut off is finished first, on the files it was writing; then each file is moved
+// (copied, read back, recorded), and the old one kept equal while `kinbot rollback` could start a version that reads it.
+const keyPlacesNow = keyPlaces({ kinbotHome: dataRoot, keysDir, env: process.env, secondary: secondaryProfile });
+cfg.vaultKeyFile = keyPlacesNow.vaultKeyFile;
+const keepOldKeys = await rollbackReachesOldLayout({
+  keysDir,
+  runtimeHome: profileRoot,
+  packageRoot,
+}).catch(() => true);
+let oldLayoutRecovered = null as { old: Record<string, string>; fresh: Record<string, string> } | null;
+await recoverOldRotation();
+const settledKeys = await settleKeys(keyPlacesNow, { mirror: keepOldKeys, isolated: isolatedAtStart });
+if (!settledKeys.use["vault-key"] || !existsSync(settledKeys.use["vault-key"]))
+  await findMovedVaultKey(keyPlacesNow).catch(() => false);
+/**
+ * A replacement of the keys (#165) that a crash cut off while the vault key was still in the data folder (an older version,
+ * or this one before its copy): its journal names the old files, so it is finished or undone on those, before they move.
+ */
+async function recoverOldRotation() {
+  let journal: { ops?: { target?: unknown; file?: unknown }[] } | null = null;
+  try {
+    journal = JSON.parse(readFileSync(path.join(keysDir, "rotation", "journal.json"), "utf8"));
+  } catch {
+    return;
+  }
+  const olds = new Set(keyPlacesNow.moves.map((move) => move.from));
+  const names = (journal?.ops ?? []).flatMap((op) => [op?.target, op?.file]).filter((v) => typeof v === "string");
+  if (!names.some((name) => olds.has(name as string))) return;
+  const oldKey = keyPlacesNow.moves.find((move) => move.id === "vault-key")?.from ?? keyPlacesNow.vaultKeyFile;
+  const oldRotation = createKeyRotation({
+    dir: path.join(keysDir, "rotation"),
+    keyFile: oldKey,
+    sealed: [
+      { id: "vault", label: "The vault", file: cfg.vaultFile },
+      { id: "transcription", label: "The transcription key", file: path.join(keyPlacesNow.legacyDir, "transcription.json") },
+      { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
+      { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
+    ],
+    files: [
+      keyPlacesNow.moves.find((move) => move.id === "bot-mcp-token")?.from ?? keyPlacesNow.botMcpTokenFile,
+      path.join(dataRoot, ".env"),
+      path.join(keysDir, "mask-key"),
+    ],
+    maskKey: { file: path.join(keysDir, "mask-key"), content: maskKeyFileContent },
+    tokens: () => [],
+    isolated: () => isolationEnabled(dataRoot),
+    checkKeys,
+  });
+  const finished = await oldRotation.recover().catch((error) => {
+    console.warn("[keys] Couldn't finish replacing the keys a crash cut off:", error instanceof Error ? error.message : error);
+    return null;
+  });
+  if (finished?.result === "done") oldLayoutRecovered = oldRotation.takeRecovery();
+  if (finished) console.warn(`[keys] A replacement of the keys from before they moved was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}.`);
+}
+/** Runs the move again after something wrote one of the files, so an older version still finds the same key. */
+async function settleKeysAgain() {
+  await settleKeys(keyPlacesNow, { mirror: keepOldKeys, isolated: isolationEnabled(dataRoot) }).catch((error) =>
+    console.warn("[keys] Couldn't keep the old copies of the keys equal:", error instanceof Error ? error.message : error),
+  );
+}
+if (settledKeys.use["vault-key"]) cfg.vaultKeyFile = settledKeys.use["vault-key"];
+// Once no older version can come back, the secrets `.env` carries move to the keys' folder too (the CLI reads them there).
+if (!keepOldKeys && !secondaryProfile)
+  await moveEnvSecrets(keyPlacesNow, {
+    write: (file, text) => writeUserFile(file, text, { isolated: isolationEnabled(dataRoot) }),
+  }).catch((error) =>
+    console.warn("[keys] Couldn't move the secrets out of .env:", error instanceof Error ? error.message : error),
+  );
+// Where the T3 token lives: what the settings say (Kinbot's own copy, now in the keys' folder), else a token dropped
+// beside the server (how installer releases ship it).
+const tokenPath = (() => {
+  const own = settledKeys.use["t3-token"] ?? keyPlacesNow.t3TokenFile;
+  if (!own) return process.env.T3_TOKEN_FILE!;
+  if (existsSync(own) || process.env.T3_TOKEN_FILE) return own;
+  return path.join(here, ".t3-token");
+})();
+const token = (process.env.T3_TOKEN ?? readIfExists(tokenPath) ?? "").trim();
+const remoteOnly =
+  process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
+if (!token && !remoteOnly) {
+  console.error("No T3 token: set T3_TOKEN or T3_TOKEN_FILE");
+  process.exit(1);
+}
 // (#240) The owner's account. One that can't be read (made by a newer version, a broken file) opens nothing: every request
 // of the app is refused until it can, so going back to an older Kinbot never opens an install that has an account.
 // The data folder says it has an account, so data that loses its keys' folder (moved, restored from a backup) asks for a
@@ -625,27 +701,36 @@ await onboarding
   .catch((error) => console.error("onboarding: couldn't save its first state", error));
 // "Replace the keys a bot could have copied" (docs/design/ISOLATION.md). Its journal is in the keys' folder, and a run
 // a crash cut off is finished or undone here, before anything opens the vault or reads the bots' key.
-const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
+const botMcpTokenPath = settledKeys.use["bot-mcp-token"] ?? keyPlacesNow.botMcpTokenFile;
 const envFilePath = path.join(dataRoot, ".env");
 const maskKeyPath = path.join(keysDir, "mask-key");
-/** Whether the `.env` holds `key` with the value the process runs with: only then can Kinbot replace it. */
-const envHolds = (key: string) => {
-  try {
-    const value = parseEnv(readFileSync(envFilePath, "utf8"))[key];
-    return value !== undefined && value.trim() === (process.env[key] ?? "").trim();
-  } catch {
-    return false;
+/**
+ * The settings file that holds `key` with the value the process runs with: the `.env`, or (#170) `secrets.env` in the keys'
+ * folder once the secrets moved there. Only then can Kinbot replace it.
+ */
+const envFileHolding = (key: string) => {
+  for (const file of [envFilePath, keyPlacesNow.secretsEnvFile]) {
+    try {
+      const value = parseEnv(readFileSync(file, "utf8"))[key];
+      if (value !== undefined) return value.trim() === (process.env[key] ?? "").trim() ? file : null;
+    } catch {}
   }
+  return null;
 };
+const envHolds = (key: string) => envFileHolding(key) !== null;
 /** The keys Kinbot can replace, asked when a run starts. One set outside the `.env` (a service unit) isn't here, and the page says so. */
 function replaceableKeys(): TokenTarget[] {
   const keys: TokenTarget[] = [];
   if (!process.env.BOT_MCP_TOKEN?.trim())
     keys.push({ id: "bot-token", label: "Bot keys", where: { file: botMcpTokenPath } });
   else if (envHolds("BOT_MCP_TOKEN"))
-    keys.push({ id: "bot-token", label: "Bot keys", where: { env: "BOT_MCP_TOKEN", file: envFilePath } });
+    keys.push({ id: "bot-token", label: "Bot keys", where: { env: "BOT_MCP_TOKEN", file: envFileHolding("BOT_MCP_TOKEN")! } });
   if (process.env.KINBOT_WEBHOOK_TOKEN?.trim() && envHolds("KINBOT_WEBHOOK_TOKEN"))
-    keys.push({ id: "webhook-token", label: "Webhook key", where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFilePath } });
+    keys.push({
+      id: "webhook-token",
+      label: "Webhook key",
+      where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFileHolding("KINBOT_WEBHOOK_TOKEN")! },
+    });
   return keys;
 }
 const keyRotation = createKeyRotation({
@@ -656,12 +741,12 @@ const keyRotation = createKeyRotation({
     {
       id: "transcription",
       label: "The transcription key",
-      file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"),
+      file: path.join(keyPlacesNow.legacyDir, "transcription.json"),
     },
     { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
     { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
   ],
-  files: [botMcpTokenPath, envFilePath, maskKeyPath],
+  files: [botMcpTokenPath, envFilePath, keyPlacesNow.secretsEnvFile, maskKeyPath],
   maskKey: { file: maskKeyPath, content: maskKeyFileContent },
   tokens: replaceableKeys,
   // Every writer of what is sealed waits, and each drops what it cached when the files have changed: a router that writes its
@@ -683,6 +768,7 @@ let startupRecovered: ReturnType<typeof keyRotation.takeRecovery> = null;
     return null;
   });
   startupRecovered = finished?.result === "done" ? keyRotation.takeRecovery() : null;
+  if (finished) await settleKeysAgain();
   if (finished)
     console.warn(
       `[keys] A replacement of the keys was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}${finished.error ? ` (${finished.error})` : ""}.`,
@@ -690,8 +776,8 @@ let startupRecovered: ReturnType<typeof keyRotation.takeRecovery> = null;
 }
 {
   // A swap finished at start: the process was started with the .env as it was before, so the keys it holds in its environment are the old ones.
-  const fresh = startupRecovered?.fresh ?? {};
-  const old = startupRecovered?.old ?? {};
+  const fresh = startupRecovered?.fresh ?? oldLayoutRecovered?.fresh ?? {};
+  const old = startupRecovered?.old ?? oldLayoutRecovered?.old ?? {};
   for (const [id, name] of [
     ["bot-token", "BOT_MCP_TOKEN"],
     ["webhook-token", "KINBOT_WEBHOOK_TOKEN"],
@@ -751,6 +837,7 @@ const isolationPaths: IsolationPaths = {
   botsRoot: cfg.botsRoot,
   vaultFile: cfg.vaultFile,
   vaultKeyFile: cfg.vaultKeyFile,
+  secretsDir: keyPlacesNow.legacyDir,
   t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir:
@@ -776,7 +863,10 @@ async function prepareHidden() {
   if (linked) throw new Error(linked);
   await makeHiddenPaths(isolationPaths);
   // Only where there is no vault yet: a vault whose key is gone must stay as it is (vault.mts says so when opened).
-  if (!existsSync(cfg.vaultFile)) await loadOrCreateKey(cfg.vaultKeyFile);
+  if (!existsSync(cfg.vaultFile)) {
+    await loadOrCreateKey(cfg.vaultKeyFile);
+    await settleKeysAgain();
+  }
 }
 if (isolatedAtStart) await prepareHidden().catch(holdClosed);
 function requireLocalT3() {
@@ -860,6 +950,7 @@ if (!botMcpToken) {
   botMcpToken = randomBytes(32).toString("hex");
   await fs.mkdir(path.dirname(botMcpTokenPath), { recursive: true });
   await replaceFile(botMcpTokenPath, botMcpToken + "\n", 0o600); // Never through a link
+  await settleKeysAgain();
 }
 const nodeSync = createNodeSync({
   botsRoot: cfg.botsRoot,
@@ -869,6 +960,7 @@ const nodeSync = createNodeSync({
   sessionSecretFile: secretPath,
   onJoined: async () => {
     sessionSecret = (await fs.readFile(secretPath, "utf8")).trim();
+    await settleKeysAgain();
     await vault.reload();
   },
   beforeManifest: () => Promise.all([rooms.flushSnapshot(), projects.flushSnapshot()]),
@@ -882,7 +974,7 @@ function syncAfter<Args extends unknown[], Result>(change: (...args: Args) => Pr
   };
 }
 
-const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
+const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile, onKeyMade: settleKeysAgain });
 // (#67) The mask learns a new or changed password before the call that saved it returns, so the next thing a bot prints is masked.
 const maskAfter =
   <A extends unknown[], R>(change: (...args: A) => Promise<R>) =>
@@ -900,7 +992,7 @@ const vault = {
   saveLogin: maskAfter(syncAfter(vaultStore.saveLogin)),
 };
 const cloudTranscription = createCloudTranscription({
-  file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"),
+  file: path.join(keyPlacesNow.legacyDir, "transcription.json"),
   keyFile: cfg.vaultKeyFile,
 });
 const events = createEventStream();
@@ -3310,7 +3402,7 @@ const botTools = createBotTools({
   listTabs: listServerTabs,
   typeIntoTab,
   secretsDir: cfg.t3SecretsDir,
-  tokenDir: path.join(path.dirname(cfg.vaultKeyFile), "bot-secrets"),
+  tokenDir: path.join(keyPlacesNow.legacyDir, "bot-secrets"),
   log: (line) => {
     console.log(line);
     const m = /^(\S+):\s+(\S+)\s*(.*)$/.exec(line);
@@ -3898,6 +3990,7 @@ async function replaceKeys() {
     ...bots.map((bot) => ({ token: workspaceToken(bot.slug), slug: bot.slug as string | null })),
   ];
   const { outcome, fresh } = await keyRotation.run();
+  await settleKeysAgain(); // an older version must find the new vault key too (#170)
   if (outcome.result !== "done") return { outcome };
   // The disk has the new keys: this process switches to them, and the old ones are remembered (their hash) to tell a bot that holds one.
   if (fresh["bot-token"]) {

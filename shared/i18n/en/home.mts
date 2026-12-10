@@ -32,6 +32,8 @@ export const EN_HOME = {
   "home.ask.send": "Send",
   "home.ask.bots": "Bots",
   "home.ask.failed": "Couldn't start a chat with {bot}",
+  "home.ask.started": "Started a chat with {bot}.",
+  "home.ask.open": "Open",
 
   "home.needs.clearTitle": "All clear",
   "home.needs.clearText": "No bot needs you right now",

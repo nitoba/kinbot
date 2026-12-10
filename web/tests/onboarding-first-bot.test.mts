@@ -72,6 +72,11 @@ let noConversation: boolean;
 /** The access call waits here until the test lets it go, so what the page shows meanwhile can be read. */
 let accessGate: Promise<void> | null;
 let accessStatus: number;
+/** The chats the page asked for, the answer they get and what holds it. */
+let chats: string[];
+let chatStatus: number;
+let chatGate: Promise<void> | null;
+let dispatched: any[];
 
 const answer = async (path: string, init: RequestInit = {}) => {
   const method = init.method ?? "GET";
@@ -100,6 +105,13 @@ const answer = async (path: string, init: RequestInit = {}) => {
     return accessStatus === 200 ? json({ ok: true }) : json({ error: "The gateway is busy." }, accessStatus);
   }
   if (/^\/api\/bots\/[^/]+$/.test(path) && method === "PUT") return json({});
+  if (/^\/api\/bots\/[^/]+\/chats$/.test(path) && method === "POST") {
+    chats.push(path);
+    await chatGate;
+    if (chatStatus !== 200) return json({ error: "The gateway is busy." }, chatStatus);
+    useApp.setState({ threads: { [body.threadId]: { id: body.threadId, projectId: "p-atlas", title: "New chat" } } });
+    return json({ threadId: body.threadId });
+  }
   return json({});
 };
 
@@ -112,8 +124,12 @@ beforeEach(() => {
   noConversation = false;
   accessGate = null;
   accessStatus = 200;
+  chats = [];
+  chatStatus = 200;
+  chatGate = null;
+  dispatched = [];
   t3.call = async () => ({});
-  t3.dispatch = async () => ({ sequence: 1 });
+  t3.dispatch = async (command: unknown) => (dispatched.push(command), { sequence: 1 });
   t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
   globals.fetch = answer;
   env.window.matchMedia = ((query: string) => {
@@ -262,4 +278,53 @@ test('"Not now" skips the first bot: nothing is made, and the guide goes on', as
   assert.deepEqual(posted, [{ op: "skip", step: "bot" }, passedOver]);
   assert.deepEqual(Object.keys(bots), []);
   assert.equal(title(), "Install the app");
+});
+
+// ---------- the three first requests ----------
+
+const ready = async () => {
+  bots = { atlas: botOf("atlas", "Atlas", { primary: true }) };
+  useApp.setState({ bots });
+  server = { ...server, at: "ready", botSlug: "atlas", outcomes: { t3: "done", providers: "done", bot: "done" } };
+  await show();
+};
+const request = (id: string) => document.querySelector<HTMLButtonElement>(`[data-request="${id}"]`)!;
+const finishes = () => posted.filter((action: any) => action.op === "finish").length;
+const sent = () =>
+  dispatched.filter((command) => /plan my week/i.test(JSON.stringify(command.message ?? command.text ?? "")));
+
+test("pressing a first request makes one chat, sends its message once and ends the guide; nothing goes before that", async () => {
+  await ready();
+  assert.deepEqual([chats, dispatched, posted], [[], [], []], "showing the page asks for nothing");
+  let release!: () => void;
+  chatGate = new Promise((resolve) => (release = resolve));
+  const card = request("week");
+  // Two presses in the same instant, as a double click lands before the page can redraw.
+  await env.act(async () => (card.click(), card.click(), await flush()));
+  assert.equal(chats.length, 1, "a double click makes one chat");
+  assert.ok(card.disabled && request("mail").disabled, "and no card can be pressed while it goes");
+  assert.ok(primary().disabled, "nor Say hi");
+  assert.equal(finishes(), 0, "the guide isn't over before the chat exists");
+  await env.act(async () => (release(), await flush(), await flush()));
+  await settle();
+  assert.equal(chats.length, 1);
+  assert.equal(sent().length, 1, "the message is sent once");
+  assert.equal(finishes(), 1);
+});
+
+test("a first request whose chat can't be made says why, sends nothing, and can be tried again", async () => {
+  await ready();
+  chatStatus = 503;
+  await click(request("week"));
+  await settle();
+  assert.match(String(useApp.getState().toast), /The gateway is busy/);
+  assert.deepEqual(sent(), []);
+  assert.equal(finishes(), 0);
+  assert.equal(title(), "You're ready, Maria!", "the person stays with the cards");
+  assert.ok(!request("week").disabled && !primary().disabled);
+  chatStatus = 200;
+  await click(request("week"));
+  await settle();
+  assert.equal(sent().length, 1);
+  assert.equal(finishes(), 1);
 });

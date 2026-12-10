@@ -12,6 +12,8 @@
 // `server.refreshProviders` for that instance finds, as T3 would.
 
 export const PROVIDERS_SCENARIO = "providers";
+/** The `providers` scenario's providers as Settings › Models shows them in use (`accountsSeed`). */
+export const ACCOUNTS_SCENARIO = "accounts";
 
 type Raw = Record<string, any>;
 type AuthState = Record<string, any>;
@@ -89,6 +91,59 @@ const seed = (): Raw[] => [
   },
 ];
 
+/** What is left of a plan, the shape T3 reports it in. */
+const limits = (session: number, week: number) => ({
+  checkedAt: new Date().toISOString(),
+  windows: [
+    {
+      id: "five-hour",
+      label: "Session",
+      usedPercent: session,
+      resetsAt: new Date(Date.now() + 2 * 3_600_000).toISOString(),
+    },
+    {
+      id: "weekly",
+      label: "Weekly",
+      usedPercent: week,
+      resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
+    },
+  ],
+});
+
+/**
+ * Every state an account's card can be in: a plan with room (Claude), one nearly used up and a second account of the same
+ * provider (Codex), and two signed out (Antigravity and Grok Build, whose sign-in `fail-sign-in` turns down).
+ */
+const accountsSeed = (): Raw[] => {
+  const [claude, codex, cursor, antigravity] = seed();
+  return [
+    {
+      ...claude,
+      status: "ready",
+      message: undefined,
+      auth: { status: "authenticated", type: "claude", label: "Claude Max", email: "sample@example.invalid" },
+      usageLimits: limits(38, 21),
+    },
+    { ...codex, usageLimits: limits(82, 40) },
+    {
+      ...codex,
+      instanceId: "codex_work",
+      displayName: "Codex",
+      auth: { status: "authenticated", type: "chatgpt", label: "ChatGPT Pro", email: "work@example.invalid" },
+    },
+    { ...antigravity, installed: true, version: "1.5.25", auth: { status: "unauthenticated" } },
+    {
+      ...cursor,
+      enabled: true,
+      installed: true,
+      version: "1.0.0",
+      status: "warning",
+      message: undefined,
+      auth: { status: "unauthenticated" },
+    },
+  ] as Raw[];
+};
+
 const INSTALL_STEPS = ["downloading", "extracting", "verifying", "succeeded"] as const;
 
 const idleAuth = (id: string): AuthState => ({
@@ -108,8 +163,8 @@ const setupError = (id: string, operation: string, detail: string) => ({
   detail,
 });
 
-export function createProviderFixture() {
-  const providers = seed();
+export function createProviderFixture(scenario: string = PROVIDERS_SCENARIO) {
+  const providers = scenario === ACCOUNTS_SCENARIO ? accountsSeed() : seed();
   const auth = new Map<string, AuthState>();
   const install = new Map<string, InstallState>();
   const watchers = new Set<{ key: string; send: (value: unknown) => void }>();

@@ -294,7 +294,7 @@ button.kin-profile-card:active {
   width: 22px;
   height: 22px;
   place-items: center;
-  border: 1.5px solid var(--border-strong);
+  border: 1.5px solid color-mix(in srgb, var(--fg) 42%, transparent);
   border-radius: 999px;
   transition:
     background-color var(--motion-fast, 140ms) ease,
@@ -465,7 +465,7 @@ button.kin-profile-card:active {
 
 /* Colours, as the board's strip of small cards: the swatch, the name, and the check on the one you wear. */
 .kin-settings .kin-gallery-grid {
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
   gap: 10px;
 }
 .kin-settings .kin-gallery-grid .kin-thumb {
@@ -491,11 +491,46 @@ button.kin-profile-card:active {
   border-radius: 999px;
   background: var(--tp-accent, var(--bot));
 }
-.kin-settings .kin-gallery-grid .kin-gcard-note {
-  display: none;
-}
 @media (max-width: 760px) {
   .kin-settings .kin-gallery-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A light page: a bot's name and the bot-coloured words are its colour made dark enough to read, as Home does. */
+:root:not(.dark) .kin-settings[style*="--bot-fill"],
+:root:not(.dark) .kin-settings [style*="--bot-fill"],
+:root:not(.dark) .kin-ob[style*="--bot-fill"],
+:root:not(.dark) .kin-ob [style*="--bot-fill"] {
+  --bot-text: color-mix(in srgb, var(--bot-ink) 56%, black);
+}
+
+/* What a row chooses from a list: every one the same width, on a ground you can see. */
+.kin-settings .settings-select {
+  justify-content: space-between;
+  padding-right: 12px;
+}
+.kin-settings .settings-select,
+.kin-settings .model-trigger {
+  border-color: var(--border);
+  background: var(--fill-2);
+  transition: background-color var(--motion-fast, 140ms) ease;
+}
+.kin-settings .settings-select:hover:not(:disabled),
+.kin-settings .model-trigger:hover {
+  background: color-mix(in srgb, var(--fg) 5%, var(--fill-2));
+}
+@media (min-width: 761px) {
+  .kin-settings .kin-set-row .settings-select,
+  .kin-settings .kin-set-row .model-trigger {
+    width: 252px;
+    height: 40px;
+  }
+  .kin-settings .backup-model-actions {
+    flex: none;
+  }
+  .kin-settings .backup-model-actions > .model-trigger {
+    flex: none;
+    order: 1;
   }
 }

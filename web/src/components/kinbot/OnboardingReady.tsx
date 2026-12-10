@@ -1,6 +1,6 @@
 // The last step ("35 · First run · Ready"): a celebration, three first requests to send to the new bot with one tap, and
 // "Say hi". What was set up and what was skipped is under "What's set up". A request is sent only when its card is pressed.
-import { useState, type CSSProperties } from "react";
+import { useRef, useState } from "react";
 import {
   ArrowRightIcon,
   CalendarDaysIcon,
@@ -29,29 +29,26 @@ const REQUESTS = [
   { id: "trip", icon: PlaneIcon, tint: "#9b6bff" },
 ] as const;
 
-/** Eight bits of paper, once. Decoration: gone under reduced motion. */
-function Confetti() {
-  return (
-    <span className="kin-ob-confetti" aria-hidden="true">
-      {Array.from({ length: 8 }, (_, index) => (
-        <i key={index} style={{ "--i": index } as CSSProperties} />
-      ))}
-    </span>
-  );
-}
-
-function Requests({ bot, finish }: { bot: Bot; finish: () => void }) {
+function Requests({ bot, finish, onSending }: { bot: Bot; finish: () => void; onSending: (sending: boolean) => void }) {
   const [sending, setSending] = useState<string | null>(null);
+  // One request per visit: a second press in the same instant, or after the first one went, sends nothing.
+  const taken = useRef(false);
   const ask = async (id: (typeof REQUESTS)[number]["id"]) => {
+    if (taken.current) return;
+    taken.current = true;
     setSending(id);
+    onSending(true);
     try {
       // askBot opens the new chat only from Home. The chat is made first: if it can't be, the person stays here with the cards.
       openHome();
       await askBot(bot, t(`onboarding.ready.request.${id}.message`), []);
+      onSending(false);
       finish();
     } catch (error) {
       toast(error instanceof Error ? error.message : t("home.ask.failed", { bot: bot.name }));
+      taken.current = false;
       setSending(null);
+      onSending(false);
     }
   };
   return (
@@ -84,6 +81,7 @@ function Requests({ bot, finish }: { bot: Bot; finish: () => void }) {
 export function ReadyStep() {
   const step = useStep();
   const { state, live } = step;
+  const [sending, setSending] = useState(false);
   // The bot this guide made; with none (Set up again on an install that has bots) the main bot is the one to say hi to.
   const bot = useApp((s) =>
     state.botSlug ? s.bots[state.botSlug] : Object.values(s.bots).find((entry) => entry.primary),
@@ -131,19 +129,19 @@ export function ReadyStep() {
         primary: {
           label: name && !chatless ? t("onboarding.ready.hi", { name }) : t("onboarding.ready.home"),
           onClick: sayHi,
+          disabled: sending,
           icon: name && !chatless ? <MessageCircleIcon size={15} aria-hidden="true" /> : undefined,
           arrow: !name || chatless,
         },
       }}
     >
-      <Confetti />
       {chatless && (
         <Card tone="warn" className="kin-ob-warn-chat">
           <p className="kin-ob-card-title">{t("onboarding.ready.warn", { name: name ?? "" })}</p>
           <p className="kin-ob-card-text">{t("onboarding.ready.warnText")}</p>
         </Card>
       )}
-      {bot?.projectId && !chatless && <Requests bot={bot} finish={finish} />}
+      {bot?.projectId && !chatless && <Requests bot={bot} finish={finish} onSending={setSending} />}
       <details className="kin-ob-recap">
         <summary>
           {t("onboarding.ready.summary")} <ChevronDownIcon size={14} aria-hidden="true" />

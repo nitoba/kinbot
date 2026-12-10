@@ -58,7 +58,7 @@ const ProviderRow = memo(function ProviderRow({
   /** How many models T3 lists for it now, or null when it lists none (it isn't running). */
   models: number | null;
   onOpen: (kind: FlowKind) => void;
-  /** The onboarding's list: a progress bar on an install, t("provider.notOnComputer"), and the slow words. */
+  /** The onboarding's list: a progress bar on an install, "Not installed on this computer", and the slow words. */
   guide?: boolean;
   slow?: boolean;
 }) {
@@ -181,9 +181,7 @@ export function ProvidersList({ guide = false, only }: { guide?: boolean; only?:
             models={models.find((entry) => entry.instanceId === provider.id)?.models.length || null}
             onOpen={(kind) => setFlow({ id: provider.id, kind })}
             guide={guide}
-            slow={
-              guide && isActive(provider.task) && slowAt - Date.parse(provider.task?.startedAt ?? "") > SLOW_AFTER_MS
-            }
+            slow={guide && isSlow(provider, slowAt)}
           />
         ))}
       {flow && <ProviderFlowDialog providerId={flow.id} kind={flow.kind} onClose={() => setFlow(null)} />}
@@ -191,8 +189,12 @@ export function ProvidersList({ guide = false, only }: { guide?: boolean; only?:
   );
 }
 
+/** Whether a provider's install or sign-in has run for long enough to say it is still working. */
+export const isSlow = (provider: ProviderInfo, now: number) =>
+  isActive(provider.task) && now - Date.parse(provider.task?.startedAt ?? "") > SLOW_AFTER_MS;
+
 /** The time, redrawn every 5 s while the onboarding lists providers: "slow" is a matter of how long a task has run. */
-function useSlowClock(on: boolean) {
+export function useSlowClock(on: boolean) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!on) return;

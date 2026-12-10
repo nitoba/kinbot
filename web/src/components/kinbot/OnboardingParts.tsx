@@ -49,7 +49,7 @@ export type FooterProps = {
     /** A softer button, for "Not now". */
     quiet?: boolean;
     arrow?: boolean;
-    /** Instead of the arrow. */
+    /** Before the label, instead of the arrow after it. */
     icon?: ReactNode;
   };
 };
@@ -83,11 +83,13 @@ export function StepFooter({ back, secondary, note, primary }: FooterProps) {
         onClick={primary.onClick}
       >
         {primary.busy && <Spinner size={14} />}
+        {primary.icon}
         <span key={primary.label} className="kin-swap kin-ob-label">
           {primary.label}
         </span>
-        {primary.icon}
-        {primary.arrow !== false && !primary.icon && !primary.busy && <ArrowRightIcon size={15} aria-hidden="true" />}
+        {primary.arrow !== false && !primary.quiet && !primary.icon && !primary.busy && (
+          <ArrowRightIcon size={15} aria-hidden="true" />
+        )}
       </Pill>
     </footer>
   );

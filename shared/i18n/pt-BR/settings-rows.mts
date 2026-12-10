@@ -8,17 +8,17 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
     "Um aviso nos seus aparelhos quando um bot precisa de você ou termina o que você pediu.",
   "settings.sub.voice": "Fale com seus bots e ouça as respostas.",
   "settings.sub.bots": "As seções agrupam os bots na barra lateral e no mapa. Arraste para mudar a ordem.",
-  "settings.sub.permissions":
-    "O que cada bot pode fazer antes de perguntar. As regras Nunca permitir são garantidas pelo Kinbot; a sua lista Sempre perguntar vai para todos os bots como uma instrução que o T3 não garante.",
+  "settings.sub.permissions": "O que cada bot pode fazer sem perguntar antes.",
   "settings.sub.models": "As contas de IA que seus bots usam para pensar, e o modelo de cada coisa.",
   "settings.sub.room-router":
     "Opcional. Numa sala, quando ninguém é @mencionado, um modelo pequeno escolhe qual bot responde. Sem ele, quem responde é o líder da sala, como hoje.",
   "settings.sub.vault":
     "Logins e dados de contato que seus bots podem usar. Ficam criptografados neste computador; os bots nunca veem uma senha, só a usam.",
-  "settings.sub.machines": "Os computadores ligados a este Kinbot. O trabalho de programação roda onde você escolher.",
+  "settings.sub.machines":
+    "Os computadores vinculados a este Kinbot. O trabalho de programação é executado onde você escolher.",
   "settings.sub.remote-access":
     "Abra o Kinbot no celular e em outros computadores. Escolha um jeito de entrar; dá para ligar mais de um.",
-  "settings.sub.computer": "Uma área de trabalho remota que os bots veem e controlam, para apps sem API.",
+  "settings.sub.computer": "Uma área de trabalho remota que os bots veem e controlam, para aplicativos sem API.",
   "settings.sub.updates":
     "O Kinbot procura versões novas todo dia. Instalar reinicia o serviço e volta para a versão anterior se ele não abrir.",
   "settings.sub.usage-stats": "Estatísticas anônimas ajudam o projeto Kinbot. Ficam desligadas até você ligar.",
@@ -27,23 +27,19 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.general.name": "Seu nome",
   "settings.row.general.name.help": "Seus bots usam o nome quando falam com você.",
   "settings.row.general.timezone": "Fuso horário",
-  "settings.row.general.timezone.help": "Pego deste computador. As rotinas rodam no relógio do servidor do T3 Code.",
+  "settings.row.general.timezone.help": "Pego deste computador. As rotinas seguem o do servidor T3.",
   "settings.row.general.voice-language": "Idioma da voz",
-  "settings.row.general.voice-language.help":
-    "Para conversas por voz. O ditado tem o seu próprio em Voz. Um idioma que não seja português nem inglês também vale para o ditado. Só neste aparelho.",
+  "settings.row.general.voice-language.help": "Para conversas por voz, só neste aparelho.",
   "settings.row.general.t3-transcription": "Transcrever no T3 Code",
-  "settings.row.general.t3-transcription.help":
-    "O ditado grava aqui e o seu servidor T3 Code transcreve e descarta o áudio. Entra sozinho quando este navegador não tem entrada de voz.",
+  "settings.row.general.t3-transcription.help": "Grava aqui; o seu servidor T3 Code transcreve e descarta o áudio.",
   "settings.row.general.cloud-transcription": "Transcrição na nuvem",
-  "settings.row.general.cloud-transcription.help":
-    "Beta. Mais precisa. Transcreve com OpenAI ou Gemini: o gateway manda o áudio para o serviço que você escolher. Desligada, vale o navegador ou o T3 Code.",
+  "settings.row.general.cloud-transcription.help": "Beta. O áudio vai para o serviço que você escolher.",
   "settings.row.general.cloud-key": "Chave da API",
   "settings.row.general.cloud-key.help": "Fica salva e criptografada no gateway. Cole uma nova para trocar.",
   "settings.row.general.cloud-model": "Modelo de transcrição",
   "settings.row.general.cloud-model.help": "O modelo que o serviço usa para escrever suas palavras.",
   "settings.row.general.setup-guide": "Configurar de novo",
-  "settings.row.general.setup-guide.help":
-    "Refaz os passos do começo: T3 Code, contas de IA, um bot novo, o aplicativo e as notificações. O que já está pronto continua pronto.",
+  "settings.row.general.setup-guide.help": "Refaz os passos do começo. O que já está pronto continua pronto.",
   "settings.row.general.sign-out": "Sair",
   "settings.row.general.sign-out.help": "Sai deste aparelho. Seus bots continuam trabalhando.",
 
@@ -59,7 +55,7 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
     "O quanto os botões, cartões e campos são arredondados: retos, suaves ou redondos.",
   "settings.row.appearance.font": "Fonte",
   "settings.row.appearance.font.help":
-    "O texto do app: Geist, Inter ou a do sistema. O código continua em monoespaçada.",
+    "O texto do aplicativo: Geist, Inter ou a do sistema. O código continua em monoespaçada.",
   "settings.row.appearance.accent": "Cor dos botões",
   "settings.row.appearance.accent.help": "Use a cor de cada bot nos botões dele, ou deixe tudo neutro.",
   "settings.row.appearance.sidebar": "Barra lateral",
@@ -128,19 +124,17 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
     "As conversas que seus bots e outras conversas abrem ou respondem agem nesses pedidos como se fossem você, sem pedir que você confirme de novo.",
   "settings.row.permissions.isolation": "Isolar os bots dos segredos do Kinbot",
   "settings.row.permissions.isolation.help":
-    "Só no Linux, e pede uma senha do Kinbot. Deixa a chave do cofre e os tokens do Kinbot mais difíceis de um bot alcançar: o Claude Code roda numa área isolada que os esconde e deixa só para leitura os arquivos que um bot poderia usar para desfazer isso. Enquanto está ligado, os bots não podem abrir nem responder outras conversas, bots ou computadores; as rotinas só postam na conversa do próprio bot; bots novos começam no Claude; suas pastas de configuração (~/.config, ~/.local/bin) ficam só para leitura; e os comandos de terminal de um bot não alcançam servidores deste computador (localhost) e só gravam dentro da pasta dele. O Kinbot pede a sua senha neste computador também, e as pastas de perfil dos navegadores comuns e os cookies salvos de outros apps ficam escondidos dos bots. A internet continua ligada. Reduz o risco, não elimina: bots no Codex não ficam isolados e podem ler o que os bots do Claude deixam na pasta dos bots, e todo bot ainda pode usar o navegador com login e os seus aplicativos conectados. Ao desligar, as configurações do Claude de cada bot voltam como estavam.",
+    "Só no Linux, e pede uma senha do Kinbot. Deixa a chave do cofre e os tokens do Kinbot mais difíceis de um bot alcançar: o Claude Code é executado numa área isolada que os esconde e deixa só para leitura os arquivos que um bot poderia usar para desfazer isso. Enquanto está ligado, os bots não podem abrir nem responder outras conversas, bots ou computadores; as rotinas só postam na conversa do próprio bot; bots novos começam no Claude; suas pastas de configuração (~/.config, ~/.local/bin) ficam só para leitura; e os comandos de terminal de um bot não alcançam servidores deste computador (localhost) e só gravam dentro da pasta dele. O Kinbot pede a sua senha neste computador também, e as pastas de perfil dos navegadores comuns e os cookies salvos de outros aplicativos ficam escondidos dos bots. A internet continua ligada. Reduz o risco, não elimina: bots no Codex não ficam isolados e podem ler o que os bots do Claude deixam na pasta dos bots, e todo bot ainda pode usar o navegador com login e os seus aplicativos conectados. Ao desligar, as configurações do Claude de cada bot voltam como estavam.",
   "settings.row.permissions.isolation.tag": "Experimental",
   "settings.row.permissions.isolation.caution":
-    "Reduz o risco de um bot ler os segredos do Kinbot, mas não elimina: o bot continua rodando como o seu usuário.",
+    "Reduz o risco de um bot ler os segredos do Kinbot, mas não elimina: o bot continua sendo executado como o seu usuário.",
 
   "settings.row.models.default": "Modelo padrão",
-  "settings.row.models.default.help": "Para bots e conversas novas. Cada bot pode trocar nos detalhes dele.",
+  "settings.row.models.default.help": "Para bots e conversas novas.",
   "settings.row.models.backup": "Reserva",
-  "settings.row.models.backup.help":
-    "O T3 Code usa quando o padrão chega no limite, nas conversas novas. Rotinas em conversa própria mantêm o modelo delas.",
+  "settings.row.models.backup.help": "Quando o padrão chega no limite, nas conversas novas.",
   "settings.row.models.avatar": "Desenhar rostos",
-  "settings.row.models.avatar.help":
-    "Cria as caras que você descreve no editor de avatar de um bot, em Desenhado pelos seus bots.",
+  "settings.row.models.avatar.help": "Cria as caras que você descreve no editor de avatar.",
   "settings.row.models.providers": "Contas de IA",
   "settings.row.models.providers.help": "Entre numa conta de IA, ou instale o programa dela, para seus bots usarem.",
   "settings.row.models.usage": "Uso do plano",
@@ -154,11 +148,11 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
 
   "settings.row.vault.items": "Itens do cofre",
   "settings.row.vault.items.help":
-    "Busque, adicione, importe de um CSV, mostre, copie e exporte seus logins e dados de contato.",
-  "settings.row.machines.linked": "Computadores ligados",
+    "Busque, adicione, importe de um CSV, mostre, copie e exporte suas senhas, logins e dados de contato.",
+  "settings.row.machines.linked": "Computadores vinculados",
   "settings.row.machines.linked.help":
-    "Os computadores que o seu T3 Code liga ou o Tailscale encontra, e a troca entre nós do Kinbot.",
-  "settings.row.machines.work": "Onde o trabalho roda",
+    "Os computadores que o seu T3 Code vincula ou o Tailscale encontra, e a troca entre nós do Kinbot.",
+  "settings.row.machines.work": "Onde o trabalho é executado",
   "settings.row.machines.work.help":
     "Onde o trabalho de programação começa (repositórios, builds, testes), e para onde vai enquanto esse computador está fora. Cada bot pode escolher diferente nos detalhes dele.",
   "settings.row.remote.ways": "Jeitos de entrar",
@@ -185,15 +179,15 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.updates.auto.help":
     "Instala as versões novas quando nenhum bot está trabalhando nem esperando por você, e reinicia o Kinbot.",
   "settings.row.updates.t3": "T3 Code",
-  "settings.row.updates.t3.help": "O servidor T3 Code com que este app conversa.",
+  "settings.row.updates.t3.help": "O servidor T3 Code com que este aplicativo conversa.",
   "settings.row.usage-stats.share": "Compartilhar estatísticas de uso anônimas",
   "settings.row.usage-stats.share.help": "Uma vez por dia. Nunca vão mensagens, nomes, arquivos nem logins.",
   "settings.row.beta.projects": "Quadro de projetos",
   "settings.row.beta.projects.help":
-    "Um quadro ao vivo dos seus projetos, tarefas, computadores e do que roda onde, mantido por você e pelos seus bots.",
+    "Um quadro ao vivo dos seus projetos, tarefas, computadores e do que é executado onde, mantido por você e pelos seus bots.",
   "settings.row.beta.settleBotThreads": "Arrumar as conversas dos bots no T3 Code",
   "settings.row.beta.settleBotThreads.help":
-    "Deixa a barra lateral do T3 Code só para as suas conversas. As conversas dos bots, os subagentes e as rotinas são arrumados quando ficam quietos; uma mensagem nova acorda a conversa como sempre.",
+    "Deixa a barra lateral do T3 Code só para as suas conversas. As conversas dos bots, os ajudantes e as rotinas são arrumados quando ficam quietos; uma mensagem nova acorda a conversa como sempre.",
   "settings.row.beta.profiles": "Perfis de usuário",
   "settings.row.beta.profiles.help":
     "Perfis separados neste computador, cada um com seus bots, salas, configurações e cofre. Os perfis abrem só neste aparelho.",

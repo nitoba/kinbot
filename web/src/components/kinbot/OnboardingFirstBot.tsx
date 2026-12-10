@@ -136,7 +136,7 @@ function Form() {
     >
       <div className="kin-ob-bot" style={botTokens(draft.avatar.color)} onKeyDown={onKeyDown}>
         <div className="kin-ob-bot-card">
-          <PreviewCard draft={draft} size={148}>
+          <PreviewCard draft={draft} size={step.narrow ? 92 : 148}>
             {label ? (
               <span className="kin-ob-chip">{label}</span>
             ) : (

@@ -1,5 +1,5 @@
 // Settings › Notifications (board "07 · Settings · Notifications"): a banner when the browser can't notify, this
-// device's switch, and the devices that get the push with t("notify.sendTest"). The state of the device and the calls behind it
+// device's switch, and the devices that get the push with "Send a test". The state of the device and the calls behind it
 // are `useNotifySetup` (the same the Home card and the onboarding use), so there is one place that knows how push works.
 import { BellOffIcon, LaptopIcon, SendIcon, SmartphoneIcon, TrashIcon } from "../../icons";
 import { clsx } from "clsx";

@@ -26,14 +26,9 @@ import { MoreMenu } from "./SettingsKit";
 import { entryOf } from "./SettingRows";
 import { ThemeThumb } from "./ThemeParts";
 
-const presetNote = (id: PresetId): string =>
-  id === "kinbot"
-    ? t("theme.note.default")
-    : id === "amoled" || id === "graphite"
-      ? t("theme.note.darkOnly")
-      : id === "midnight"
-        ? t("theme.note.lightPairs")
-        : t("theme.note.preset");
+/** What a person must know before picking a preset: that it has no light face. */
+const presetNote = (id: PresetId): string | undefined =>
+  id === "amoled" || id === "graphite" ? t("theme.note.darkOnly") : undefined;
 
 /** A preset's name in the current language (the name kept in a theme file stays what PRESET_LABELS says). */
 const presetName = (id: PresetId): string => t(`theme.preset.${id}`);
@@ -79,7 +74,7 @@ function Card({
   small,
 }: {
   label: string;
-  note: string;
+  note?: string;
   thumb: React.ReactNode;
   selected: boolean;
   onPick: () => void;
@@ -98,15 +93,17 @@ function Card({
         data-picked={selected}
       >
         {thumb}
-        <span className="kin-gcard-label">
-          <span className="min-w-0 flex-1 truncate">{label}</span>
+        <span className="kin-gcard-foot">
+          <span className="min-w-0 flex-1">
+            <span className="kin-gcard-label">{label}</span>
+            {note && <span className="kin-gcard-note">{note}</span>}
+          </span>
           {selected && (
             <span className="kin-gcard-check" aria-hidden="true">
-              <CheckIcon size={13} />
+              <CheckIcon size={15} />
             </span>
           )}
         </span>
-        <span className="kin-gcard-note">{note}</span>
       </button>
       {menu && <span className="kin-gcard-menu">{menu}</span>}
     </div>
@@ -216,9 +213,9 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
           <PlusIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">{t("theme.new")}</span>
         </button>
       </div>
-      <div className="settings-card rounded-[16px] p-3.5">
+      <div>
         <div role="radiogroup" aria-label={t("theme.themes")}>
-          <h4 className="kin-gallery-head">{t("theme.presets")}</h4>
+          <h4 className="sr-only">{t("theme.presets")}</h4>
           <div className="kin-gallery-grid">
             {PRESET_IDS.map((id) => (
               <Card

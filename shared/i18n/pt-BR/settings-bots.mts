@@ -71,7 +71,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
     "Ligado. O T3 Code não está respondendo, então o Kinbot não consegue confirmar que ele está usando o sandbox.",
   "isolation.notLaunching": "Ligado, mas o T3 Code não está abrindo o sandbox. Desligue e ligue de novo para aplicar.",
   "isolation.on":
-    "Ligado. As sessões do Claude Code que começam agora rodam no sandbox; uma sessão já aberta continua sem ele, então reinicie as conversas de bots em andamento (também depois de atualizar o Kinbot). O Kinbot pede a sua senha neste computador também. Um bot que rodou antes pode ter copiado a sua senha do Kinbot, a chave do cofre e os tokens do Kinbot: troque as chaves abaixo e mude a sua senha (o Kinbot não consegue saber se ela foi copiada).",
+    "Ligado. As sessões do Claude Code que começam agora são executadas no sandbox; uma sessão já aberta continua sem ele, então reinicie as conversas de bots em andamento (também depois de atualizar o Kinbot). O Kinbot pede a sua senha neste computador também. Um bot executado antes pode ter copiado a sua senha do Kinbot, a chave do cofre e os tokens do Kinbot: troque as chaves abaixo e mude a sua senha (o Kinbot não consegue saber se ela foi copiada).",
   "isolation.criteria.title": "Quando passa a vir ligado",
   "isolation.criteria.failed": "Não deu para ler os critérios deste computador.",
   "isolation.criteria.loading": "Carregando os critérios",

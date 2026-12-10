@@ -105,7 +105,7 @@ export function rosterState(roster: BotRoster): RosterState {
 /**
  * The status the face is told (ActivityAvatar's resolved `status`), so its pose and its badge follow the same state as
  * the line, from every chat of the bot. Undefined lets the main conversation's own clock pick rest, drowsy or asleep,
- * the same rule `rosterOf` reads for t("sidebar.line.asleep").
+ * the same rule `rosterOf` reads for "Asleep".
  */
 export function rosterFace(state: RosterState): "waiting" | "failed" | "working" | "unread" | undefined {
   return state === "sleeping" || state === "idle" ? undefined : state;
@@ -133,7 +133,7 @@ export const ROSTER_SPOKEN: Record<RosterState, string> = {
 export function rosterLine(roster: BotRoster, phrase?: string | null): RosterLine {
   const state = rosterState(roster);
   if (state === "waiting") {
-    // A question is t("sidebar.line.answer") here (the guide's words); an approval says what it wants to do.
+    // A question is "Waits on your answer" here (the guide's words); an approval says what it wants to do.
     const text =
       requestKindOf(roster.waitingKind) === "question" ? t("sidebar.line.answer") : requestLine(roster.waitingKind);
     return { text, tone: "waiting" };

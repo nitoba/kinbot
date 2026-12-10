@@ -424,14 +424,20 @@ export type SearchResult = {
   rows: ReadonlyMap<SectionId, ReadonlySet<string>>;
 };
 
-/** A query of nothing keeps the whole nav. Otherwise a section stays when its name or any of its rows matches. */
+/** Whether the query is the start of a group's name ("Adv", "Advanced"): the group's sections all stay then. */
+const namesGroup = (id: GroupId, query: string) => {
+  const typed = fold(query.trim()).text;
+  return typed.length > 2 && fold(t(`settings.group.${id}`)).text.startsWith(typed);
+};
+
+/** A query of nothing keeps the whole nav. Otherwise a section stays when its name, its group's name or any of its rows matches. */
 export function searchSettings(query: string, env: Env): SearchResult {
   const rows = new Map<SectionId, Set<string>>();
   if (!query.trim()) return { sections: [...SECTIONS], rows };
   const sections = SECTIONS.filter((section) => {
     const hits = rowsOf(section, env).filter((entry) => rowMatches(entry, query));
     if (hits.length) rows.set(section.id, new Set(hits.map((hit) => hit.id)));
-    return hits.length > 0 || matches(section.label, query);
+    return hits.length > 0 || matches(section.label, query) || namesGroup(section.group, query);
   });
   return { sections, rows };
 }

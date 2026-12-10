@@ -265,3 +265,11 @@ test("Connectors has the apps and the MCP servers, and Computer keeps a link to 
   assert.deepEqual([...found.rows.get("connectors")!], ["connectors.mcp"]);
   assert.deepEqual([...found.rows.get("computer")!], ["computer.connectors"]);
 });
+
+const ids = (query: string) => searchSettings(query, EVERYTHING).sections.map((section) => section.id);
+
+test("a group's name finds its sections, and a password is found in the Vault", () => {
+  for (const id of ["room-router", "machines", "computer", "usage-stats", "beta"] as const)
+    assert.ok(ids("advanced").includes(id) && ids("Adv").includes(id), id);
+  assert.ok(ids("password").includes("vault"));
+});

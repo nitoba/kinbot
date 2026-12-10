@@ -1,4 +1,4 @@
-// (#67) The card under the isolation switch: t("isolation.criteria.title") (board "24 · Access · State sheet"). Each criterion of
+// (#67) The card under the isolation switch: "When it turns on by default" (board "24 · Access · State sheet"). Each criterion of
 // docs/design/ISOLATION-DEFAULT.md is a row with a check (met) or a dash (waiting) and what the gateway read on this computer.
 import { CheckIcon, MinusIcon } from "../../icons";
 import type { CSSProperties } from "react";

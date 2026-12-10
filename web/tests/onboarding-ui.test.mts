@@ -294,7 +294,7 @@ test("Escape closes the provider sign-in dialog opened from the guide", async ()
     target.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await flush();
   });
-  assert.equal(dialog(), null, "Escape reached the dialog's own listener and closed it");
+  assert.ok(!dialog(), "Escape reached the dialog's own listener and closed it");
   assert.equal(title(), "Connect an AI account", "and the guide stays where it was");
 });
 
@@ -376,7 +376,7 @@ test("a T3 that answers is no step at all: the guide settles it and goes to the 
   await settle();
   assert.deepEqual(posted, [{ op: "complete", step: "t3" }]);
   assert.equal(title(), "Connect an AI account");
-  assert.equal(railItem("t3"), null);
+  assert.ok(!railItem("t3"));
 });
 
 test("a T3 that didn't answer and came back says so, and lets Continue through", async () => {
@@ -400,7 +400,7 @@ test("Back goes to the step before on the path; a settled step can be reopened f
   await click(railItem("providers").querySelector("button"));
   await settle();
   assert.equal(title(), "Connect an AI account");
-  assert.equal(buttonNamed("Back"), undefined, "the first step of the path has nothing before it");
+  assert.ok(!buttonNamed("Back"), "the first step of the path has nothing before it");
 });
 
 test("Skip setup for now pauses the guide", async () => {
@@ -442,7 +442,7 @@ test("the last step names what is set and what was skipped, and says hi to the b
   );
   assert.match(text(rows[1]), /Claude\s*maria@example\.com/);
   assert.match(text(rows[5]), /Settings › Notifications/);
-  assert.match(text(document.querySelector(".kin-crew-tag")), /NEW · ATLAS/);
+  assert.match(text(document.querySelector(".kin-crew[data-party] .kin-crew-tag")), /new here/);
   assert.match(text(document.querySelector(".kin-crew-line")), /You did it, Maria!/);
   await click(buttonNamed("Say hi to Atlas"));
   await settle();
@@ -506,17 +506,17 @@ test("any step's primary label is the same: Create <name> on the first-bot step"
 test("the ready step has no Back and no Skip, on a desktop and on a phone", async () => {
   withLongBot();
   await readyAt();
-  assert.equal(buttonNamed("Back"), undefined);
-  assert.equal(buttonNamed("Skip setup for now"), undefined);
-  assert.equal(document.querySelector("[data-skip]"), null);
-  assert.equal(document.querySelector(".kin-ob-rail-foot"), null);
+  assert.ok(!buttonNamed("Back"));
+  assert.ok(!buttonNamed("Skip setup for now"));
+  assert.ok(!document.querySelector("[data-skip]"));
+  assert.ok(!document.querySelector(".kin-ob-rail-foot"));
   await env.unmount();
   phone = true;
   await readyAt();
   assert.ok(document.querySelector('[data-testid="onboarding"][data-narrow]'));
-  assert.equal(buttonNamed("Back"), undefined);
-  assert.equal(buttonNamed("Skip"), undefined);
-  assert.equal(document.querySelector(".kin-ob-top .kin-ob-skip"), null);
+  assert.ok(!buttonNamed("Back"));
+  assert.ok(!buttonNamed("Skip"));
+  assert.ok(!document.querySelector(".kin-ob-top .kin-ob-skip"));
   assert.ok(document.querySelector(".kin-ob-top"), "the progress stays");
 });
 
@@ -891,4 +891,87 @@ test("a first bot step that can't be saved doesn't skip past the step after it",
   await settle();
   assert.deepEqual(posted, [{ op: "skip", step: "bot" }]);
   assert.equal(title(), "Meet your first bot");
+});
+
+test("the number of steps is settled before the first one is drawn, and a search that fails counts as nothing to bring", async () => {
+  foundSources = foundTools();
+  const real = globals.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/mcp/import/sources") await held;
+    return real(url, init);
+  }) as typeof fetch;
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.equal(title(), "", "no step and no total while the search runs");
+  assert.equal(document.querySelectorAll(".kin-ob-rail li").length, 0);
+  await env.act(async () => (release(), await flush(), await flush()));
+  await settle();
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 6/);
+  await env.unmount();
+  sourcesStatus = 500;
+  globals.fetch = real;
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
+});
+
+test("a search of the other apps that takes too long stops holding the guide, and its late answer changes nothing", async () => {
+  foundSources = foundTools();
+  const real = globals.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/mcp/import/sources") await held;
+    return real(url, init);
+  }) as typeof fetch;
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  await env.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 1_700))));
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
+  await env.act(async () => (release(), await flush(), await flush()));
+  await settle();
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
+});
+
+const installing = (seconds: number) =>
+  provider({
+    installed: false,
+    signedIn: false,
+    account: null,
+    canInstall: true,
+    task: {
+      kind: "install",
+      via: "t3",
+      phase: "running",
+      step: "downloading",
+      progress: { downloadedBytes: 10, totalBytes: 100 },
+      interaction: null,
+      message: null,
+      startedAt: new Date(Date.now() - seconds * 1_000).toISOString(),
+      expiresAt: null,
+    },
+  });
+
+const claudeCard = () => text(document.querySelector('.kin-ob-account[data-provider="claudeAgent"]'));
+
+test("an install of Claude or ChatGPT that takes over 45 s says it is still working", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [installing(5)]);
+  assert.doesNotMatch(claudeCard(), /[Ss]till/);
+  await env.unmount();
+  await open({ at: "providers", outcomes: { t3: "done" } }, [installing(60)]);
+  assert.match(claudeCard(), /[Ss]till/);
+});
+
+test("a phone's first bot leaves the whole screen to the form: no crew, and Not now beside Create", async () => {
+  phone = true;
+  await open({ at: "bot", outcomes: { t3: "done", providers: "done" } }, [provider()]);
+  assert.ok(!document.querySelector(".kin-crew"));
+  assert.ok(document.querySelector(".kin-ob-bot"));
+  assert.ok(buttonNamed("Not now", document.querySelector(".kin-ob-footer")!));
+});
+
+test("notifications: what one looks like and the state of this device are one card", async () => {
+  await open({ at: "notify", outcomes: { t3: "done", providers: "done", bot: "done", app: "done" } }, [provider()]);
+  const card = document.querySelector(".kin-ob-notify")!;
+  assert.ok(card.querySelector(".kin-ob-samples"));
+  assert.ok(card.querySelector("[data-notify-stage], [role=status]"));
 });

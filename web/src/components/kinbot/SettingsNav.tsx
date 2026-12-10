@@ -138,12 +138,17 @@ function groupsOf(sections: readonly SettingsSection[]) {
 
 /**
  * "Advanced" holds what most people never open (room router, computers, computer control, usage stats, beta). It is closed
- * until a section in it is the open one or a search lands in it; a person's own tap on it also opens it. Search still finds
- * every row in it.
+ * until a person opens it or a section in it becomes the open one (`inside`); its button always closes and opens it. While a
+ * search runs it stays open, since the search may have found something in it.
  */
-function useAdvancedOpen(forced: boolean) {
-  const [own, setOwn] = useState(false);
-  return { open: own || forced, toggle: () => setOwn((was) => !(was || forced)), forced };
+function useAdvancedOpen(searching: boolean, inside = false) {
+  const [own, setOwn] = useState(inside);
+  const [was, setWas] = useState(inside);
+  if (was !== inside) {
+    setWas(inside);
+    if (inside) setOwn(true);
+  }
+  return { open: own || searching, toggle: () => setOwn(!own) };
 }
 
 function NavItem({
@@ -167,10 +172,10 @@ function NavItem({
       onClick={() => onPick(section.id)}
       className={clsx(
         "kin-nav-item flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[14px] font-medium",
-        !active && "hover:bg-hover",
+        active ? "text-fg" : "text-text-subtle hover:bg-hover hover:text-fg",
       )}
     >
-      <Icon size={16} aria-hidden="true" className="shrink-0 text-text-subtle" />
+      <Icon size={16} aria-hidden="true" className="shrink-0" />
       <span className="min-w-0 flex-1 truncate">{section.label}</span>
       {section.id === "updates" && <NewBadge />}
     </button>
@@ -194,7 +199,8 @@ export function SideNav({
   ref?: Ref<HTMLElement>;
 }) {
   const advanced = sections.filter((section) => section.group === "advanced");
-  const { open, toggle, forced } = useAdvancedOpen(searching || advanced.some((section) => section.id === active));
+  const inside = advanced.some((section) => section.id === active);
+  const { open, toggle } = useAdvancedOpen(searching, inside);
   return (
     <nav
       ref={ref}
@@ -211,11 +217,11 @@ export function SideNav({
               data-advanced-toggle
               aria-expanded={open}
               aria-controls="kin-advanced-sections"
-              disabled={forced && open && searching}
+              disabled={searching}
               onClick={toggle}
-              className="kin-nav-item flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[14px] font-medium hover:bg-hover"
+              className="kin-nav-item flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[14px] font-medium text-text-subtle hover:bg-hover hover:text-fg"
             >
-              <Settings2Icon size={16} aria-hidden="true" className="shrink-0 text-text-subtle" />
+              <Settings2Icon size={16} aria-hidden="true" className="shrink-0" />
               <span className="min-w-0 flex-1 truncate">{group.label}</span>
               <ChevronRightIcon
                 size={16}
@@ -264,7 +270,7 @@ export function SectionList({
   profile?: React.ReactNode;
 }) {
   const advanced = sections.filter((section) => section.group === "advanced");
-  const { open, toggle, forced } = useAdvancedOpen(searching);
+  const { open, toggle } = useAdvancedOpen(searching);
   const row = (section: SettingsSection, tab = true) => {
     const Icon = SECTION_ICON[section.id];
     const shown = value(section.id);
@@ -319,7 +325,7 @@ export function SectionList({
               data-advanced-toggle
               aria-expanded={open}
               aria-controls="kin-advanced-sections-phone"
-              disabled={forced}
+              disabled={searching}
               onClick={toggle}
               className="flex min-h-[56px] w-full items-center gap-3 px-3.5 text-left text-[15px] hover:bg-hover active:bg-hover"
             >

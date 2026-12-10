@@ -90,7 +90,9 @@ function Guide({
     [shown, live.t3, locked, person, bot?.name],
   );
   const { view, send } = useCrew(rest);
-  const rail = railOf(state, live);
+  // Which steps there are waits for the look at the other apps, a moment at most: the total never changes mid-way.
+  const known = live.toolsFound !== null;
+  const rail = known ? railOf(state, live) : [];
 
   // The T3 Code step is only for a T3 that doesn't answer: one that answers settles it, with nothing to press. A person who
   // saw it down is left on the card that says it is back.
@@ -175,6 +177,8 @@ function Guide({
     void onboard({ op: "pause" });
   };
   const Body = BODIES[shown];
+  // A phone's first bot needs the whole screen for the face and the form.
+  const crew = !(narrow && shown === "bot" && !locked);
   return (
     <Step.Provider value={context}>
       <div
@@ -191,7 +195,7 @@ function Guide({
           <Rail items={rail} onGo={context.go} onSkip={canPause(state.at) ? pause : undefined} current={state.at} />
         )}
         <main className={clsx("kin-ob-panel", !narrow && "kin-inset")} data-inset={narrow ? undefined : ""}>
-          {narrow && <TopBar state={state} live={live} onSkip={canPause(state.at) ? pause : undefined} />}
+          {narrow && <TopBar state={state} live={live} known={known} onSkip={canPause(state.at) ? pause : undefined} />}
           {!online && (
             <div className="kin-ob-offline" role="status">
               <WifiOffIcon size={15} aria-hidden="true" />
@@ -202,27 +206,30 @@ function Guide({
             </div>
           )}
           <div className="kin-ob-col" inert={!online || undefined}>
-            <OnboardingCrew
-              view={view}
-              lamp={live.t3 === "open" ? "ok" : live.t3 === "down" ? "down" : "reconnecting"}
-              newcomer={
-                shown === "ready" && bot
-                  ? {
-                      name: bot.name,
-                      shape: bot.shape,
-                      color: bot.color,
-                      material: bot.material,
-                      picture: bot.avatarImage,
-                    }
-                  : null
-              }
-              narrow={narrow}
-            />
+            {crew && (
+              <OnboardingCrew
+                view={view}
+                lamp={live.t3 === "open" ? "ok" : live.t3 === "down" ? "down" : "reconnecting"}
+                newcomer={
+                  shown === "ready" && bot
+                    ? {
+                        name: bot.name,
+                        shape: bot.shape,
+                        color: bot.color,
+                        material: bot.material,
+                        picture: bot.avatarImage,
+                      }
+                    : null
+                }
+                narrow={narrow}
+                party={shown === "ready"}
+              />
+            )}
             {elsewhere ? (
               <Elsewhere />
             ) : (
               <div key={shown} className="kin-ob-swap" data-leaving={leaving || undefined}>
-                <Body />
+                {known && <Body />}
               </div>
             )}
           </div>
@@ -331,10 +338,13 @@ function Rail({
 function TopBar({
   state,
   live,
+  known,
   onSkip,
 }: {
   state: Parameters<typeof progressOf>[0];
   live: Parameters<typeof progressOf>[1];
+  /** Which steps there are is settled; until then there is no progress to draw. */
+  known: boolean;
   onSkip?: () => void;
 }) {
   const { at, total } = progressOf(state, live);
@@ -350,21 +360,23 @@ function TopBar({
           </button>
         )}
       </div>
-      <div
-        className="kin-ob-progress"
-        role="progressbar"
-        aria-label={t("onboarding.top.progress")}
-        aria-valuemin={1}
-        aria-valuemax={total}
-        aria-valuenow={at}
-      >
-        <div className="kin-ob-segs">
-          {pathOf(state, live).map((id, index) => (
-            <span key={id} data-state={index + 1 < at ? "done" : index + 1 === at ? "current" : "next"} />
-          ))}
+      {known && (
+        <div
+          className="kin-ob-progress"
+          role="progressbar"
+          aria-label={t("onboarding.top.progress")}
+          aria-valuemin={1}
+          aria-valuemax={total}
+          aria-valuenow={at}
+        >
+          <div className="kin-ob-segs">
+            {pathOf(state, live).map((id, index) => (
+              <span key={id} data-state={index + 1 < at ? "done" : index + 1 === at ? "current" : "next"} />
+            ))}
+          </div>
+          <span className="kin-ob-count">{t("onboarding.top.count", { at, total })}</span>
         </div>
-        <span className="kin-ob-count">{t("onboarding.top.count", { at, total })}</span>
-      </div>
+      )}
     </header>
   );
 }

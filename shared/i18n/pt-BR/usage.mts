@@ -8,7 +8,7 @@ export const PT_USAGE: Record<keyof typeof EN_USAGE, string> = {
   "usage.resetsInMinutes": "Renova em {count, plural, one {# minuto} other {# minutos}}",
   "usage.sessionLimits": "Limites da sessão",
   "usage.weeklyLimits": "Limites da semana",
-  "usage.providerLimits": "Limites do {provider}",
+  "usage.providerLimits": "Limites de {provider}",
   "usage.source.you": "Você",
   "usage.source.routine": "Rotinas",
   "usage.source.bot": "Outros bots",

@@ -1,5 +1,5 @@
 // The expanded sidebar's BOTS list (Guide · Sidebar): one row per bot with its face (and status badge), its name and
-// the live line from lib/kinbot/sidebar.ts, a count bubble, then t("sidebar.newBot"). The section folds with an animation, and a row
+// the live line from lib/kinbot/sidebar.ts, a count bubble, then "New bot". The section folds with an animation, and a row
 // arrives once. Kinbot's roster rows, kept for the phone's full-screen list, stay in Sidebar.tsx.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clsx } from "clsx";

@@ -35,6 +35,8 @@ export const PT_HOME: Record<keyof typeof EN_HOME, string> = {
   "home.ask.send": "Enviar",
   "home.ask.bots": "Bots",
   "home.ask.failed": "Não foi possível começar uma conversa com {bot}",
+  "home.ask.started": "Conversa com {bot} começou.",
+  "home.ask.open": "Abrir",
 
   "home.needs.clearTitle": "Tudo em dia",
   "home.needs.clearText": "Nenhum bot precisa de você agora",

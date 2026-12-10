@@ -6,7 +6,7 @@ export const PT_SETTINGS_YOU: Record<keyof typeof EN_SETTINGS_YOU, string> = {
   "notify.wall.blocked.text": "Libere na barra de endereço (cadeado › Notificações) e volte aqui.",
   "notify.wall.insecure.title": "As notificações precisam de um endereço seguro",
   "notify.wall.insecure.text":
-    "Abra o Kinbot pelo endereço HTTPS (Tailscale ou um link do Cloudflare), ou neste computador em 127.0.0.1.",
+    "Abra o Kinbot pelo endereço HTTPS (Tailscale ou um link da Cloudflare), ou neste computador em 127.0.0.1.",
   "notify.wall.unsupported.title": "Este navegador não avisa com o aplicativo fechado",
   "notify.wall.unsupported.text":
     "Use Chrome, Edge ou Brave, ou instale o Kinbot como aplicativo. No iPhone e no iPad, antes adicione o Kinbot à Tela de Início.",

@@ -8,8 +8,7 @@ export const EN_SETTINGS_ROWS = {
   "settings.sub.notifications": "Push to your devices when a bot needs you or finishes something you asked.",
   "settings.sub.voice": "Talk to your bots and hear them answer.",
   "settings.sub.bots": "Sections group bots in the sidebar and the bot map. Drag to reorder.",
-  "settings.sub.permissions":
-    "How much each bot can do before it asks you. Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce.",
+  "settings.sub.permissions": "What each bot can do without asking first.",
   "settings.sub.models": "Defaults for new bots and chats. Each bot and routine can pick its own.",
   "settings.sub.room-router":
     "Optional. In a room, when nobody is @mentioned, a small decision model picks which bot answers. Without it, the room's lead answers, as today.",
@@ -27,23 +26,20 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.general.name": "Your name",
   "settings.row.general.name.help": "Your Bots use it when they talk to you.",
   "settings.row.general.timezone": "Time zone",
-  "settings.row.general.timezone.help": "Set automatically from this computer. Routines run on the T3 server's clock.",
+  "settings.row.general.timezone.help": "From this computer. Routines follow the T3 server's.",
   "settings.row.general.voice-language": "Voice language",
-  "settings.row.general.voice-language.help":
-    "For voice calls. Dictation has its own in Voice. A language that isn't Portuguese or English also sets dictation. Only on this device.",
+  "settings.row.general.voice-language.help": "For voice calls, only on this device.",
   "settings.row.general.t3-transcription": "Transcribe on T3 Code",
   "settings.row.general.t3-transcription.help":
-    "Dictation records here and your T3 Code server transcribes it, then discards the audio. Used automatically when this browser has no voice input.",
+    "Records here; your T3 Code server transcribes, then discards the audio.",
   "settings.row.general.cloud-transcription": "Cloud transcription",
-  "settings.row.general.cloud-transcription.help":
-    "Beta. Transcribe with OpenAI or Gemini: the gateway sends the audio to the provider you pick. Off keeps the browser or T3 Code.",
+  "settings.row.general.cloud-transcription.help": "Beta. The audio goes to the provider you pick.",
   "settings.row.general.cloud-key": "API key",
   "settings.row.general.cloud-key.help": "Saved and encrypted on the gateway. Paste a new one to replace it.",
   "settings.row.general.cloud-model": "Transcription model",
   "settings.row.general.cloud-model.help": "Which model the provider uses to write your words.",
   "settings.row.general.setup-guide": "Setup guide",
-  "settings.row.general.setup-guide.help":
-    "Walk through T3 Code, AI accounts, a new bot, the app and notifications again. What's done stays done.",
+  "settings.row.general.setup-guide.help": "Walk through the first steps again. What's done stays done.",
   "settings.row.general.sign-out": "Sign out",
   "settings.row.general.sign-out.help": "Leave this device. Your Bots keep running.",
 
@@ -136,13 +132,11 @@ export const EN_SETTINGS_ROWS = {
 
   // Models
   "settings.row.models.default": "Default model",
-  "settings.row.models.default.help": "Used for new Bots. Each Bot can switch in its details.",
+  "settings.row.models.default.help": "For new Bots and chats.",
   "settings.row.models.backup": "Backup model",
-  "settings.row.models.backup.help":
-    "T3 uses it for new threads when the default model is out of usage. Routines in their own conversation keep their model.",
+  "settings.row.models.backup.help": "When the default is out of usage, in new chats.",
   "settings.row.models.avatar": "Avatar drawing model",
-  "settings.row.models.avatar.help":
-    "Draws the avatars you describe in a Bot's avatar editor, under Drawn by your Bots.",
+  "settings.row.models.avatar.help": "Draws the avatars you describe in the avatar editor.",
   "settings.row.models.providers": "Providers",
   "settings.row.models.providers.help": "Sign in to a provider, or install it, so your bots can use it.",
   "settings.row.models.usage": "Plan usage",
@@ -158,7 +152,7 @@ export const EN_SETTINGS_ROWS = {
   // Vault, machines, remote access, computer
   "settings.row.vault.items": "Vault items",
   "settings.row.vault.items.help":
-    "Search, add, import from a CSV, reveal, copy and export your logins and contact info.",
+    "Search, add, import from a CSV, reveal, copy and export your passwords, logins and contact info.",
   "settings.row.machines.linked": "Linked computers",
   "settings.row.machines.linked.help":
     "The computers your T3 Code links or Tailscale finds, and failover between Kinbot nodes.",

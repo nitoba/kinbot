@@ -133,7 +133,14 @@ function AccountCard({
   const failed = provider.task?.phase === "failed";
   // The tightest window is the one that stops the bots first.
   const ring = usable ? (quota?.rings ?? []).toSorted((a, b) => b.percent - a.percent)[0] : undefined;
-  const sub = row.detail && !signedOut ? row.detail : row.label;
+  // Why something failed comes first, signed out or not. A connected account says its plan and whose it is, so two
+  // accounts of one provider can be told apart.
+  const lines = failed
+    ? [row.detail ?? row.label]
+    : row.status === "connected"
+      ? [...new Set([provider.account?.label, provider.account?.email].filter((line): line is string => !!line))]
+      : [row.label];
+  if (lines.length === 0) lines.push(row.label);
   return (
     <div
       data-provider={provider.id}
@@ -156,14 +163,16 @@ function AccountCard({
         <div className="min-w-0 flex-1 basis-24">
           <div className="truncate text-[15px] leading-5 font-semibold">{provider.name}</div>
           <div
-            key={sub}
-            title={row.label}
+            key={lines.join(" ")}
+            data-account-line
             className={clsx(
-              "kin-swap truncate text-[12.5px]",
+              "kin-swap text-[12.5px] leading-[18px] wrap-anywhere",
               failed ? "text-danger-text" : signedOut ? "text-warn-text" : "text-text-subtle",
             )}
           >
-            {sub}
+            {lines.map((line) => (
+              <div key={line}>{line}</div>
+            ))}
           </div>
         </div>
         {row.action && (

@@ -87,7 +87,36 @@ test("Models: with no account set up, nothing is hidden behind a button", async 
   await env.mount(h(ModelsSection, { settings }));
   await settle();
   assert.deepEqual(ids(), ["antigravity"]);
-  assert.equal(document.querySelector("[data-add-account]"), null);
+  assert.ok(!document.querySelector("[data-add-account]"));
+});
+
+test("Models: a sign-in that failed says why, on a signed-out account too", async () => {
+  const task = { kind: "sign-in", via: "cli", phase: "failed", step: null, progress: null, interaction: null };
+  setProviders(
+    [
+      {
+        ...signedOut(),
+        task: { ...task, message: "The code expired.", startedAt: "2026-12-09T00:00:00Z", expiresAt: null },
+      },
+    ],
+    true,
+  );
+  await env.mount(h(ModelsSection, { settings }));
+  await settle();
+  const card = document.querySelector('[data-provider="codex"]')!;
+  assert.match(card.querySelector("[data-account-line]")!.textContent!, /The code expired\./);
+  assert.ok(card.querySelector('[aria-label="Try again ChatGPT"]'));
+});
+
+const line = (id: string) => document.querySelector(`[data-provider="${id}"] [data-account-line]`)!.textContent!;
+
+test("Models: a connected account shows its plan and its email, so two of one provider can be told apart", async () => {
+  const second = { email: "work@example.com", label: "Pro", type: null };
+  setProviders([provider(), provider({ id: "claude-work", account: second })], true);
+  await env.mount(h(ModelsSection, { settings }));
+  await settle();
+  assert.match(line("claudeAgent"), /Max plan.*sample@example\.com/);
+  assert.match(line("claude-work"), /Pro.*work@example\.com/);
 });
 
 test("Permissions: the three levels are explained, the default is marked, and opening the page writes nothing", async () => {

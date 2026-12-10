@@ -1,4 +1,4 @@
-// Settings › Permissions › t("rules.perBot") (issue #62): each bot's "Always allow" and "Never allow" rules, editable and removable.
+// Settings › Permissions › "Rules per bot" (issue #62): each bot's "Always allow" and "Never allow" rules, editable and removable.
 // These are enforced: the gateway answers T3's approval requests with them (server/approval-enforcer.mts), and a bot with a
 // Never rule runs where T3 asks about every action, so "Never" holds at every level, Full access included. The "Always ask" and
 // "Allow without asking" lists below are different: they are instructions in a bot's prompt, and the page says so.

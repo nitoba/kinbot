@@ -252,13 +252,8 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       />
       {/* Keyed by section, so each one opens at its top. */}
       <div key={shown?.id ?? "none"} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
-        {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
-        <div
-          className={clsx(
-            "mx-auto w-full px-10 py-8",
-            editingTheme ? "max-w-[1180px]" : ownHead ? "max-w-[880px]" : "max-w-[800px]",
-          )}
-        >
+        {/* The block is 800 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
+        <div className={clsx("mx-auto w-full px-10 py-8", editingTheme ? "max-w-[1180px]" : "max-w-[880px]")}>
           {banner}
           {/* A section arrives with the page's usual fade-up each time another is picked. */}
           <div key={shown?.id ?? "none"} className="fade-up">

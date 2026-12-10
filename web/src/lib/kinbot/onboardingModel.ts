@@ -21,7 +21,7 @@ export type Live = {
   notifying: boolean;
   /** The first bot's name, when it exists. */
   botName: string | null;
-  /** How many tools other apps on this computer hold that could be imported; null until the search answers (or if it failed). */
+  /** How many tools other apps on this computer hold that could be imported; null until the search is over (0 if it failed), and where nobody asked. */
   toolsFound: number | null;
 };
 

@@ -287,33 +287,35 @@ export function NotifyStep() {
       }}
     >
       {/* What a notification looks like: a sample, with your bot's face. */}
-      <div className="kin-ob-samples" role="img" aria-label={t("onboarding.notify.preview")}>
-        {(["asks", "done"] as const).map((kind) => (
-          <div key={kind} className="kin-ob-preview" data-kind={kind}>
-            <span className="kin-ob-preview-icon">
-              {made ? (
-                <Avatar shape={made.shape} color={made.color} picture={made.avatarImage} size={32} state="waiting" />
-              ) : (
-                <KinbotMark size={30} />
-              )}
-            </span>
-            <div className="kin-ob-card-main">
-              <p className="kin-ob-card-title">
-                {kind === "asks"
-                  ? t("onboarding.notify.previewTitle", { bot })
-                  : t("onboarding.notify.doneTitle", { bot })}
-              </p>
-              <p className="kin-ob-card-text">
-                {kind === "asks" ? t("onboarding.notify.previewText") : t("onboarding.notify.doneText")}
-              </p>
+      <div className="kin-ob-notify">
+        <div className="kin-ob-samples" role="img" aria-label={t("onboarding.notify.preview")}>
+          {(["asks", "done"] as const).map((kind) => (
+            <div key={kind} className="kin-ob-preview" data-kind={kind}>
+              <span className="kin-ob-preview-icon">
+                {made ? (
+                  <Avatar shape={made.shape} color={made.color} picture={made.avatarImage} size={32} state="waiting" />
+                ) : (
+                  <KinbotMark size={30} />
+                )}
+              </span>
+              <div className="kin-ob-card-main">
+                <p className="kin-ob-card-title">
+                  {kind === "asks"
+                    ? t("onboarding.notify.previewTitle", { bot })
+                    : t("onboarding.notify.doneTitle", { bot })}
+                </p>
+                <p className="kin-ob-card-text">
+                  {kind === "asks" ? t("onboarding.notify.previewText") : t("onboarding.notify.doneText")}
+                </p>
+              </div>
+              <span className="kin-ob-quiet">
+                {kind === "asks" ? t("onboarding.notify.previewMeta") : t("onboarding.notify.doneMeta")}
+              </span>
             </div>
-            <span className="kin-ob-quiet">
-              {kind === "asks" ? t("onboarding.notify.previewMeta") : t("onboarding.notify.doneMeta")}
-            </span>
-          </div>
-        ))}
+          ))}
+        </div>
+        <NotificationsStep flat onStage={report} />
       </div>
-      <NotificationsStep compact onStage={report} />
     </StepFrame>
   );
 }

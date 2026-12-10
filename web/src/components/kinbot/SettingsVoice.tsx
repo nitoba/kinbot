@@ -1,5 +1,5 @@
 // (#75) Settings › Voice (boards "23 · Voice · Settings" and the state sheet). Three cards: Dictation (the
-// language and a Try it), Reading replies aloud (the device's voices, the speed, t("voice.readNew") and a
+// language and a Try it), Reading replies aloud (the device's voices, the speed, "Read new replies aloud" and a
 // preview), and Transcription (this device, or an OpenAI-compatible service with Test & save). The voice, the speed and
 // the choices live on this device; the service is the gateway's, and its key never reaches this page: it shows the dots
 // and the last four characters.

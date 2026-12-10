@@ -382,10 +382,7 @@ test("Permissions says what is true: Never rules are enforced by Kinbot, the Alw
   m.useApp.setState({ settingsSection: "permissions" });
   await mount(h(m.SettingsPage, { narrow: false, onBack: () => {} }));
   await settle();
-  assert.match(
-    text(),
-    /Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce\./,
-  );
+  assert.match(text(), /They are instructions the bots follow; Kinbot doesn't enforce them\./);
   assert.match(text(), /Kinbot enforces the Always allow and Never allow rules above/);
   assert.match(text(), /nothing stops one that doesn't/);
   assert.match(text(), /Bots are told to stop and ask when an action matches, even with full access\./);

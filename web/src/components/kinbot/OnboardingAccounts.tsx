@@ -12,7 +12,7 @@ import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Pill, Spinner } from "../ui";
 import { StepFrame, useStep } from "./OnboardingParts";
 import { ProviderFlowDialog } from "./ProviderFlow";
-import { providerText, ProvidersList } from "./ProvidersList";
+import { isSlow, providerText, ProvidersList, useSlowClock } from "./ProvidersList";
 
 /** The two most people already pay for, in the order the page shows them, with the colour of their card. */
 const FIRST: readonly { id: string; tint: string }[] = [
@@ -27,6 +27,7 @@ export function ProvidersStep() {
   const list = useProviders((state) => state.list);
   const models = useApp((state) => state.providers);
   const [flow, setFlow] = useState<{ id: string; kind: FlowKind } | null>(null);
+  const now = useSlowClock(true);
   const first = FIRST.flatMap(({ id, tint }) => {
     const provider = list?.find((entry) => entry.id === id);
     return provider ? [{ provider, tint }] : [];
@@ -80,6 +81,7 @@ export function ProvidersStep() {
                   provider={provider}
                   tint={tint}
                   models={models.find((entry) => entry.instanceId === provider.id)?.models.length || null}
+                  slow={isSlow(provider, now)}
                   onOpen={(kind) => setFlow({ id: provider.id, kind })}
                 />
               ))}
@@ -100,11 +102,14 @@ function Account({
   provider,
   tint,
   models,
+  slow,
   onOpen,
 }: {
   provider: ProviderInfo;
   tint: string;
   models: number | null;
+  /** The install has run long enough to say it is still working. */
+  slow: boolean;
   onOpen: (kind: FlowKind) => void;
 }) {
   const row = rowOf(provider);
@@ -155,6 +160,7 @@ function Account({
           <span style={{ transform: `scaleX(${percent / 100})` }} />
         </div>
       )}
+      {installing && slow && <p className="kin-swap text-[12.5px] text-text-subtle">{t("provider.slow")}</p>}
       {row.action ? (
         <Pill
           variant="soft"

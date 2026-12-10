@@ -404,6 +404,16 @@ test("the side navigation: four groups and Advanced, sixteen sections, the open 
   assert.equal($("h1")!.textContent, "Beta");
 });
 
+test("Advanced closes and opens by hand while one of its sections is the open one", async () => {
+  await open("beta");
+  const advanced = $("[data-advanced-toggle]")!;
+  assert.equal(advanced.getAttribute("aria-expanded"), "true", "its open section is in view");
+  await click(advanced);
+  assert.equal(advanced.getAttribute("aria-expanded"), "false");
+  await click(advanced);
+  assert.equal(advanced.getAttribute("aria-expanded"), "true");
+});
+
 test("with no section chosen a wide screen shows General", async () => {
   await open(null);
   assert.equal($("h1")!.textContent, "General");
@@ -1083,7 +1093,7 @@ test("the open section is the one filled pill in the nav, and it moves with the 
 test("on a wide screen the content is one 720 px block centred beside the nav, and a section arrives with a fade", async () => {
   await open("general");
   const block = $("h1")!.closest(".fade-up")!.parentElement!;
-  assert.ok(block.className.includes("max-w-[800px]") && block.className.includes("px-10"), "800 less 2 x 40 is 720");
+  assert.ok(block.className.includes("max-w-[880px]") && block.className.includes("px-10"), "880 less 2 x 40 is 800");
   assert.ok(block.className.includes("mx-auto"), "centred, not pushed to a side");
   const before = $("h1")!.closest(".fade-up");
   await click($("[data-section=appearance]"));

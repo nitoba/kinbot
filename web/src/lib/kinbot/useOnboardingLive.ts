@@ -15,18 +15,36 @@ export function t3LinkOf(connection: "connecting" | "open" | "closed", offline: 
   return connection === "closed" && offline ? "down" : "connecting";
 }
 
-/** One look at what other apps on this computer could bring. Only the guide asks (`on`): Home's card doesn't need it. */
+/** How long the search of the other apps may keep the guide waiting. */
+export const TOOLS_WAIT_MS = 1_500;
+
+/**
+ * One look at what other apps on this computer could bring. Only the guide asks (`on`): Home's card doesn't need it. The first
+ * answer stands: a search that fails or takes too long found nothing, so the number of steps never changes under the person.
+ */
 function useToolsFound(on: boolean) {
   const [found, setFound] = useState<number | null>(null);
   useEffect(() => {
     if (!on) return;
     const request = new AbortController();
+    let open = true;
+    const settle = (count: number) => {
+      if (!open) return;
+      open = false;
+      clearTimeout(late);
+      setFound(count);
+    };
+    const late = setTimeout(() => settle(0), TOOLS_WAIT_MS);
     importApi.sources(request.signal).then(
       ({ sources, unavailable }) =>
-        setFound(unavailable ? 0 : sources.reduce((sum, source) => sum + importable(source).length, 0)),
-      () => {},
+        settle(unavailable ? 0 : sources.reduce((sum, source) => sum + importable(source).length, 0)),
+      () => settle(0),
     );
-    return () => request.abort();
+    return () => {
+      open = false;
+      clearTimeout(late);
+      request.abort();
+    };
   }, [on]);
   return found;
 }

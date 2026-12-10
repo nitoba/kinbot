@@ -14,6 +14,7 @@ import {
   ListChecksIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
+  WandSparklesIcon,
   ZapIcon,
 } from "../../icons";
 import {
@@ -40,7 +41,7 @@ import { botTokens } from "../../lib/kinbot/botTokens";
 
 const ICON: Record<AccessLevel, typeof HandIcon> = {
   "ask-first": HandIcon,
-  "auto-review": ShieldCheckIcon,
+  "auto-review": WandSparklesIcon,
   "full-access": ZapIcon,
 };
 
@@ -268,7 +269,7 @@ function AccessRow({ bot }: { bot: Bot }) {
               onClick={() => access.choose(level)}
               title={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
               className={clsx(
-                "flex min-h-9 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] transition-colors disabled:opacity-60 max-sm:min-h-11",
+                "flex min-h-9 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] transition-colors disabled:opacity-60 max-md:min-h-11",
                 selected
                   ? level === "full-access"
                     ? "bg-warn-bg text-warn-text"

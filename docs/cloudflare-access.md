@@ -71,6 +71,8 @@ APP_URL=https://bot.example.com
 
 ## Good to know
 
+- **Your Kinbot account comes after Google.** Once you create one, Google is only the outer door: you then sign in to Kinbot too, on this machine as well.
+
 - **Opening it on this machine.** With Access on, a request without a Cloudflare token only gets in with the app password. So `http://127.0.0.1:3780` stops working unless you set a password in **Settings → Remote access**. With one, the sign-in screen there asks for the password, and your own domain still goes through Google. The Tailscale link keeps working either way, because it signs you in with your Tailscale identity.
 - **On your phone,** add `https://bot.example.com` to the home screen. Notifications work because it's HTTPS. Google sign-in happens inside the app the first time, then again when the Access session runs out.
 - **The quick-tunnel link** in Settings isn't behind Access, so it still uses the password. You don't need it once your own domain works.

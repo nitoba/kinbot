@@ -97,7 +97,7 @@ import { T3Client } from "./t3rpc.mts";
 import { runImportCommand } from "./import-cli.mts";
 import { portBusyMessage, strangerOnPort } from "./port-busy.mts";
 import { ownerEnvironment } from "./unit-env.mts";
-import { replaceFile, writeUserFile } from "./safe-write.mts";
+import { finishSaves, replaceFile, writeUserFile } from "./safe-write.mts";
 import {
   applyService,
   bunIsNewEnough,
@@ -1543,6 +1543,7 @@ async function bridgeCommand(args: string[]) {
 
 // Every command reads KINBOT_HOME/.env, without overriding the real environment.
 // While bots are isolated, only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
+await finishSaves(home); // (#248) a save of it a power cut stopped
 const fromEnvFile = envFileSettings(readEnvFile(), { isolated: isolationEnabled(home) });
 for (const [k, v] of Object.entries(fromEnvFile.settings)) if (process.env[k] === undefined) process.env[k] = v;
 // (#170) The secrets `.env` no longer carries are in the keys' folder; a line set in `.env` again wins (and moves there at the next start).

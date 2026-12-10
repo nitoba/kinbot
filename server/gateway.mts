@@ -167,6 +167,7 @@ import { localName } from "./local-names.mts"; // The name a request came throug
 import { createProfileNames } from "./profile-names.mts";
 import {
   createFileOnce,
+  finishSaves,
   holdsFolder,
   removeInside,
   unreadableFolder,
@@ -501,6 +502,8 @@ function listenerFromParent() {
   });
 }
 const profileRoot = secondaryProfile ? process.env.KINBOT_PROFILE_ROOT! : dataRoot;
+// (#248) A save of .env or profiles.json a power cut stopped. A profile's own are the default gateway's to finish.
+if (!secondaryProfile) await finishSaves(dataRoot);
 const profileRootPort = secondaryProfile ? Number(process.env.KINBOT_PROFILE_ROOT_PORT) : cfg.port;
 function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);

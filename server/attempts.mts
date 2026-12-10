@@ -45,7 +45,7 @@ export function createAttempts({
         .split(",")
         .pop()!
         .trim() || peer;
-    return LOOPBACK.test(client) ? "127.0.0.1" : client; // [::1] is the same computer, not five more tries (#245)
+    return client === "::1" ? "127.0.0.1" : client.replace(/^::ffff:(?=127\.)/i, ""); // [::1] is the same computer, not five more tries (#245)
   }
 
   /** How long this client still waits, in milliseconds; 0 when it may try. `device`: the device it is known to be. */

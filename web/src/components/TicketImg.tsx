@@ -42,10 +42,10 @@ export function TicketImg({
 }: { src: string; onBroken?: () => void } & Omit<ComponentProps<"img">, "src" | "onError">) {
   const { src, onError } = usePicture(url);
   const broken = src === null;
-  const told = useRef(onBroken);
-  told.current = onBroken;
+  const told = useRef(false);
   useEffect(() => {
-    if (broken) told.current?.();
-  }, [broken]);
+    if (broken && !told.current) onBroken?.(); // once, whichever render brought the handler
+    told.current = broken;
+  }, [broken, onBroken]);
   return broken ? null : <img {...props} src={src} onError={onError} />;
 }

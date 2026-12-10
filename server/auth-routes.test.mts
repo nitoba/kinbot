@@ -85,6 +85,14 @@ test("behind a proxy on this machine, each forwarded client gets its own lockout
   assert.equal((await login("127.0.0.1", PASSWORD)).status, 200);
 });
 
+test("localhost's two addresses are one client, with one count", async () => {
+  const { login } = setup();
+  const tries = ["127.0.0.1", "::1", "::ffff:127.0.0.1", "127.0.0.1", "::1", "127.0.0.1", "::1"];
+  const answers: number[] = [];
+  for (const address of tries) answers.push((await login(address, "wrong")).status);
+  assert.deepEqual(answers, [401, 401, 401, 401, 401, 429, 429]);
+});
+
 test("one client cannot lock a known device out of a key they share", async () => {
   const { login } = setup();
   // A device signs in once and keeps the device cookie it is given.

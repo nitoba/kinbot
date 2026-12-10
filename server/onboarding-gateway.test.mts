@@ -48,6 +48,7 @@ async function firstState({
     T3_TOKEN: "fixture-only",
     BOT_MCP_TOKEN: "fixture-only",
     BOT_PASSWORD: "",
+    KINBOT_ACCOUNT_SETUP: "off",
     VAULT_FILE: path.join(root, "vault.enc"),
     VAULT_KEY_FILE: path.join(root, "vault-key"),
     KINBOT_HOME: path.join(root, "home"),

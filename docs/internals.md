@@ -92,6 +92,42 @@ Settings › Models lists **every** provider the gateway knows (`GET /api/provid
 - **Two races the store handles.** A reply to a request is older than any task event that arrived while it was out (the CLI re-prompts before the reply to the pasted code lands), so `act()` drops it; and a list read before a task began must not wipe the running task (`keepRunning`).
 - Fixture: `node scripts/fixture.mts --scenario providers` (Claude signed out through the CLI, Codex signed in, Grok Build off, Antigravity not installed, T3 installs and signs it in). A running fixture finishes a flow over HTTP on the fake T3's port: `POST /fixture/providers/:id/finish-sign-in | fail-sign-in | step-install | credentials`. The fixture's gateway runs inside a sandbox that forbids processes, so Claude's CLI flow can't start there; to walk it, run a second gateway without the sandbox on the same folder, with a fake `claude` in `<fixture>/home/.local/bin` that curls `/fixture/providers/claudeAgent/credentials` when it is given the code, and never a real one.
 
+## The owner's account
+
+Issue #240. Server only so far: the pages are part 2. Types and error codes are in `shared/account.mts`.
+
+- **Files.** `server/account-store.mts` (the SQLite file, its schema and every change, sync, one transaction each), `account-auth.mts` (better-auth: password hash, sessions, two steps), `account.mts` (who a request is, cookies, open connections), `routes/account.mts` (the API), `attempts.mts` (the limit on tries, shared with `routes/auth.mts`).
+- **better-auth is a library here** (pinned, pure JavaScript, on `node:sqlite` under Bun and Node). None of its routes is mounted, its sign-up and telemetry are off, and it is imported only once there is something to check. A test compares the store's tables with the ones it wants, so a bump that needs a new column fails there: raise `ACCOUNT_SCHEMA` and add a step.
+- **Where.** `account.db` in the keys' folder (`~/.config/kinbot/keys/<install>/`), 0600: hidden from isolated bots, never synced, moved by what moves that folder.
+- **Who.** `who(req): Person | null` in the gateway; `authed` is `who(req) !== null`. With an account only its session gets in, loopback included, and the Tailscale listener still wants its user first. Bots' bearers, `/mcp/*`, `/api/health`, webhooks and cluster peers are as before.
+- **Status** (`AccountStatus`): `none` (an install from before accounts: today's rules), `setup` (a new install, remembered in the database until there is an account), `ready`, `unreadable` (a newer schema or a broken file: the app answers 503 until it is fixed).
+- **What counts as new.** An install ran before when it has both `.botapp` and `session-secret`; with either missing (a first start, data or keys that were lost) it waits for a setup link. The gateway records that before it makes either, so a first start that fails or is killed stays closed. `BOT_PASSWORD` stands in for the link while it is set; the wait is recorded underneath.
+- **Profiles.** A new one waits for its own link too. `GET /api/profiles/<id>/open` on the default profile, signed in, redirects to the profile, with its setup link when it waits for one: the app's links to a profile go through it. From another profile the link is the plain address.
+- **Development.** `KINBOT_ACCOUNT_SETUP=off` opens a new install, and its profiles, with no account, only while it is set; the fixture and the tests that spawn a gateway set it. `FIXTURE_ACCOUNT=setup node scripts/fixture.mts` starts as a new install does. From a checkout, `bun server/cli.mjs setup-link` prints the link. It never opens an install that has an account.
+- **Going back to a version without accounts.** Making an account replaces the app password with a random one and ends the old sessions, so an older Kinbot asks for a password nobody knows instead of opening; its own `kinbot password` sets one. Kinbot puts it back if it was taken off. `KINBOT_HOME/.has-account` does the same for data that loses its keys' folder: it asks for a setup link.
+- **Connections.** The gateway holds every open `/api` and `/t3` response and WebSocket under its device (`account.hold`). Ending or signing out a device closes them at once; one that ran out, or that the CLI ended, within 15 s. Its push subscription goes too.
+- **Sessions.** 90 days with `remember`, else a browser-session cookie and a day on the server; both start over while used. Device and session cookies are named after the install, so a fixture on another port doesn't sign the app out. Turning isolation on gives this browser new tokens and ends every other device.
+
+**The API.** JSON in and out; a refusal is `{ error, code }` (`AccountErrorCode`), `error` in English for a log, `code` for the page's words. `wait` carries `retryAfterMs`. Any route of the app answers 401 with `signed-out` or `not-set-up`, or 503 with `account-unreadable`.
+
+| Route | Takes | Answers |
+|---|---|---|
+| `GET /api/account` | no sign-in | `AccountState`: what to show (`status`, `needs`), whose device it is (`known`), `insecure`, `retryAfterMs` |
+| `POST /api/account/link` | `kind` (`setup`, `password`), `token` (what follows `#setup=` or `#password=`) | `{ valid }` |
+| `POST /api/account` | `name`, `email`, `password`, `color?`, `remember?` (default yes) and the link's `token`. On an install from before accounts, with `canCreate`: no token, and `appPassword` when the state asks; without `password` that one is kept | 201, signed in. `bad-link`, `exists`, `name`, `email`, `password`, `color`, `wrong` |
+| `POST /api/account/sign-in` | `password`, `email` (a known device may leave it out), `remember?` | `{ signedIn: true }` or `{ signedIn: false, needs: "code" }`. Also what an expired session uses |
+| `POST /api/account/code` | `code`, `backup?`, `trust?` (30 days without codes) | signed in. `wrong`, or `code-expired`: start again |
+| `POST /api/account/sign-out` | | the device stays known |
+| `POST /api/account/password/reset` | the link's `token`, `password` | every device signed out; then sign in |
+| `GET /api/account/me` | | `AccountDetails`: person, two steps, devices |
+| `PATCH /api/account/me` | `name?`, `color?`, `email?` (needs `password`) | `AccountDetails` |
+| `PUT /api/account/password` | `password`, `next`, `signOutOthers?` | |
+| `POST /api/account/sign-out-others`, `DELETE /api/account/devices/<id>` | | `AccountDetails` |
+| `POST /api/account/two-steps` | `password` | `TwoStepsSetup`, shown once; on only after `…/confirm { code }` |
+| `POST /api/account/two-steps/codes`, `DELETE /api/account/two-steps` | `password` | new `backupCodes`; two steps off |
+
+A wrong e-mail, password or code all say `wrong`, and take as long. Five wrong tries per address (thirty in all) wait 15 minutes; a device that signed in before waits only for its own, a minute after ten. Turning Tailscale or the Cloudflare link on without an account answers 409 `needs-account`.
+
 ## Isolating bots from Kinbot's secrets
 
 **Experimental:** the switch stays off by default and is tagged Experimental in Settings; `docs/design/ISOLATION.md` ("Status: experimental") lists the known gaps, and hardening continues in later PRs.

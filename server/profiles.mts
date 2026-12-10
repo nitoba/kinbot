@@ -71,7 +71,7 @@ export function personalProfile(home: string) {
   const file = personalFile(home);
   return existsSync(file) ? { ...primary, ...profileStyle(JSON.parse(readFileSync(file, "utf8"))) } : primary;
 }
-const profileHome = (home: string, id: string) => path.join(home, "profiles", id);
+export const profileHome = (home: string, id: string) => path.join(home, "profiles", id);
 const profileHost = (id: string) => `${id}.kinbot.localhost`;
 export const profileUrl = (p: { id: string; port: number }) =>
   `http://${p.id === primary.id ? "127.0.0.1" : profileHost(p.id)}:${p.port}`;
@@ -1052,7 +1052,7 @@ export function startProfileGateways({
   const gateway = fileURLToPath(new URL("./gateway.mjs", import.meta.url));
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(([key]) =>
-      /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|TZ|TMP(DIR)?|TEMP|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|XDG_RUNTIME_DIR|NODE_EXTRA_CA_CERTS|KINBOT_SANDBOX_.*|KINBOT_TELEMETRY|DO_NOT_TRACK)$/i.test(
+      /^(PATH|HOME|USER|LOGNAME|LANG|LC_.*|TZ|TMP(DIR)?|TEMP|SYSTEMROOT|SYSTEMDRIVE|COMSPEC|USERPROFILE|APPDATA|LOCALAPPDATA|XDG_RUNTIME_DIR|NODE_EXTRA_CA_CERTS|KINBOT_SANDBOX_.*|KINBOT_TELEMETRY|KINBOT_ACCOUNT_SETUP|DO_NOT_TRACK)$/i.test(
         key,
       ),
     ),

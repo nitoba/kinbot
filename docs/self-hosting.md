@@ -20,7 +20,7 @@ Each step prints one short line, and a step that is already right is skipped, so
 2. **T3 Code.** If something answers at `http://127.0.0.1:3773/.well-known/t3/environment` (the desktop app, or a service from an earlier install), it is used as it is: no service is installed and T3 Code isn't restarted. If nothing answers but the T3 Code desktop app is installed, the installer asks you to open it and waits 30 seconds (`KINBOT_T3_WAIT`); with no token saved yet it stops and asks you to open T3 Code and run the command again. If nothing answers and T3 Code isn't there, the `t3` command comes from `https://t3.codes/install.sh` (stable channel) when it is missing, and `t3 service install` runs T3 Code in the background. The `t3` command is also installed when T3 Code runs but Kinbot has no token yet, to ask for one.
 3. **Kinbot**: the release is downloaded, checked against `SHA256SUMS` and unpacked in `~/.kinbot/runtime/versions/<version>`; a version that is already there isn't downloaded again.
 4. **`kinbot up`**: the T3 token, the background service (systemd user unit on Linux) and the address. When an older Kinbot is already running, it is restarted onto the new version, the same as `kinbot update`. `loginctl enable-linger` runs where the system allows, so Kinbot and T3 Code keep running after you log out.
-5. **The browser** opens at `http://127.0.0.1:3780/?welcome=1` on a first install (nothing opens on a machine without a screen; the address is printed).
+5. **The browser** opens on a first install at a one-use link that makes you the owner (on a machine without a screen, the link is printed). See [Your account](#your-account).
 
 Afterwards the `kinbot` command (`kinbot` still works) is there:
 
@@ -88,15 +88,27 @@ Restart=on-failure
 WantedBy=default.target
 ```
 
+## Your account
+
+A new install belongs to whoever opens its **setup link**: the installer opens it, it works once and for a day, and `kinbot setup-link` makes another (`--url https://bot.example.com` for the address you will open it at). Until it is used, nothing else answers, on the same computer too.
+
+An install from before accounts keeps working as it did until you create yours. From then on nobody gets in without signing in, not even on the computer Kinbot runs on: bots run there. Opening Kinbot to other devices (Tailscale, the Cloudflare link) asks for an account first; one that was already open stays open.
+
+- **Forgot the password:** `kinbot password` on the computer prints a link to choose another, good for 30 minutes. It signs out every device, and shows the e-mail the account has. With the phone and the backup codes lost too: `kinbot password --reset-2fa`.
+- **Where it is:** `account.db` in `~/.config/kinbot/keys/<install>/`, outside KINBOT_HOME. Back it up too, or keep the recovery in mind: data without its keys, or keys without their data, ask for a setup link again, whether there was an account or not.
+- **Going back to an older Kinbot:** it doesn't know accounts, so it asks for a password that nobody knows. Run that version's `kinbot password` to set one. Your account is there when you update again.
+- **Plain http across a network** sends the password in the open. Use Tailscale, the Cloudflare link or your own https.
+- **From a checkout or a container:** `KINBOT_ACCOUNT_SETUP=off` in the environment starts a new install with no account, as before. `BOT_PASSWORD` does too.
+
 ## Reaching it from your phone
 
 **Settings → Remote access** sets these up in one click, and so do `kinbot tailscale on` and `kinbot tunnel on`:
 
 - **Tailscale.** Kinbot opens its Tailscale listener on `PORT + 1` and runs `tailscale serve --bg --https=<port>` on the first free port of 443, 8443, 8444, 8445 and 9443, leaving routes it didn't make alone. Only the Tailscale user this machine is signed in as gets in. Your tailnet needs [HTTPS certificates](https://login.tailscale.com/admin/dns) turned on. Turning it off removes only Kinbot's route.
 - **Shared failover URL (Tailscale Service).** With Tailscale on, the same pane can also host a [Tailscale Service](https://tailscale.com/kb/1552/tailscale-services), `svc:kinbot`, at `https://kinbot.<tailnet>.ts.net`. Turn it on on every machine that runs Kinbot and that one address opens whichever is up. Kinbot runs `tailscale serve --service=svc:kinbot --https=443` to the same listener, so the same users get in, and `tailscale serve clear svc:kinbot` when you turn it off; it never touches a Service route it didn't make. Tailscale's own rules apply: it needs Tailscale 1.86 or later, the machine has to be [tagged](https://tailscale.com/kb/1068/tags) (a machine signed in as a person can't host a Service), the Service has to exist in the [admin console](https://login.tailscale.com/admin/services) with `tcp:443`, and an admin (or `autoApprovers.services`) has to approve each host. A tagged machine has no Tailscale user of its own, so set `TAILNET_PORT` and `TAILNET_USERS` in `.env` there (below). Tailscale moves traffic when a host goes offline or stops hosting; it does not check that Kinbot itself is answering.
-- **Cloudflare quick tunnel.** `cloudflared tunnel --protocol http2 --url http://127.0.0.1:<PORT>` gives a public `https://*.trycloudflare.com` link, with no account. It only starts once the app has a password, and the link changes each time Kinbot restarts. If `cloudflared` isn't installed, Kinbot downloads the same pinned version T3 Code uses, checked against its SHA-256, into `~/.kinbot/bin/tools/`. For a fixed address on your own domain, use a named tunnel with Cloudflare Access instead (below).
+- **Cloudflare quick tunnel.** `cloudflared tunnel --protocol http2 --url http://127.0.0.1:<PORT>` gives a public `https://*.trycloudflare.com` link, with no account. It only starts once you have an account, and the link changes each time Kinbot restarts. If `cloudflared` isn't installed, Kinbot downloads the same pinned version T3 Code uses, checked against its SHA-256, into `~/.kinbot/bin/tools/`. For a fixed address on your own domain, use a named tunnel with Cloudflare Access instead (below).
 
-The password set in the app is stored as an scrypt hash in `~/.config/kinbot/keys/<install>/access.json`; `BOT_PASSWORD` in `.env` takes its place if set. Changing it signs every other device out.
+With no account yet, the password set in the app is stored as an scrypt hash in `~/.config/kinbot/keys/<install>/access.json`; `BOT_PASSWORD` in `.env` takes its place if set. Changing it signs every other device out.
 
 Five wrong passwords lock that client out of signing in for 15 minutes. The client is the address that connected, or, when the connection comes from this machine (`cloudflared`, `tailscale serve`, or another proxy on the same host), the last address in its `X-Forwarded-For` header. A proxy on another machine is not trusted, so everyone behind it shares one lockout; run the proxy on the same host, or have it add `X-Forwarded-For` and connect from loopback. A browser that has signed in before keeps a `bot_device` cookie, and its attempts are counted on its own, so someone sharing its address cannot lock it out.
 
@@ -114,7 +126,7 @@ Set the `EXECUTOR_*` values in `.env` to use [Executor](https://executor.sh), se
 
 ## Back up
 
-Back up `KINBOT_HOME`. It holds your Bots, memory and the encrypted Vault. `vault.enc` is useless without `.vault-key`, so keep the key somewhere separate and safe.
+Back up `KINBOT_HOME`, and `~/.config/kinbot/keys` for your account. KINBOT_HOME holds your Bots, memory and the encrypted Vault. `vault.enc` is useless without `.vault-key`, so keep the key somewhere separate and safe.
 
 ## Updating
 
@@ -196,7 +208,8 @@ gateway and its own T3 Code environment. It never gets the default profile's T3 
 or sessions, and it only opens on this computer: remote access links always open the default
 profile. To add one, open the profile menu, choose **Add profile**, and enter a name and the T3 Code
 environment's URL and access token. You can also give its secrets directory for Bot login secret
-cards.
+cards. A new profile has an account of its own: open it from the default profile the first time, which
+takes you to create it. Opened any other way it says it isn't set up.
 
 **Manage profiles** lets you edit the appearance, open profiles side by side, archive them, and
 restore their data later. **Show on startup** displays the picker in new tabs. The manager also

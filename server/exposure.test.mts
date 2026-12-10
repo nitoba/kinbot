@@ -42,6 +42,7 @@ async function startGateway(env: Record<string, string>) {
       T3_TOKEN: "fixture-only",
       BOT_MCP_TOKEN: "fixture-only",
       BOT_PASSWORD: "",
+      KINBOT_ACCOUNT_SETUP: "off",
       VAULT_FILE: path.join(root, "vault.enc"),
       VAULT_KEY_FILE: path.join(root, "vault-key"),
       CF_ACCESS_TEAM_DOMAIN: "fixture.invalid",

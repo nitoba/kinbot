@@ -368,7 +368,7 @@ test("the panel lists discussions as Needs you, Active and Resolved, and a pendi
   const disc = [
     discussion("ask", "Free up backup disk", { lastActivityAt: at(60) }),
     discussion("live", "Server update", { replies: 12, running: true }),
-    discussion("quiet", "Backup failure", { follow: "muted" }),
+    discussion("quiet", "Backup failure", { follow: "muted", lastActivityAt: at(5) }),
     discussion("done", "Renew TLS certificates", { state: resolvedState }),
   ];
   const summary = { ...list()[0], discussions: disc };

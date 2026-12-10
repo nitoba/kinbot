@@ -604,6 +604,7 @@ export function createRemoteAccess({
   urlFile = null,
   exposure,
   envPassword = "",
+  closed = () => false,
   envTailnet = false,
   openTailnet,
   closeTailnet,
@@ -619,6 +620,8 @@ export function createRemoteAccess({
   urlFile?: string | null;
   exposure: { tailnetPort: number; tailnetUsers: Iterable<string> };
   envPassword?: string;
+  /** Something other than the app password keeps strangers out (the owner's account). */
+  closed?: () => boolean;
   envTailnet?: boolean;
   openTailnet: (port: number, users: string[]) => Promise<unknown>;
   closeTailnet: () => Promise<unknown>;
@@ -646,7 +649,7 @@ export function createRemoteAccess({
   const tailnetPort = () => exposure.tailnetPort || localPort + 1;
 
   async function hasPassword() {
-    return Boolean(envPassword) || Boolean((await store.read()).password);
+    return closed() || Boolean(envPassword) || Boolean((await store.read()).password);
   }
 
   async function status() {

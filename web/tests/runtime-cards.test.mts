@@ -991,7 +991,7 @@ test("stale pending secret is not actionable after item cancellation", async () 
   value.item.status = "cancelled";
   await render("secret", value);
   assert.equal(document.querySelectorAll("input,button").length, 0);
-  assert.match(document.body.textContent, /Cancelled/);
+  assert.match(document.body.textContent, /Request cancelled/);
 });
 
 test("secret hides its value, locks decline while saving and retains draft on sanitized failure", async () => {
@@ -1091,22 +1091,22 @@ test("secret with fields shows one input per field, masks secret ones and sends 
   assert.deepEqual(
     [...document.querySelectorAll("input")].map((el) => [el.getAttribute("aria-label"), el.type, el.placeholder]),
     [
-      ["Email", "text", "you@example.test"],
-      ["Password", "password", ""],
-      ["Recovery code", "password", ""],
+      ["Field 1: Email", "text", "Paste it here"],
+      ["Field 2: Password", "password", "Paste it here"],
+      ["Field 3: Recovery code", "password", "Paste it here"],
     ],
   );
-  assert.equal(labelled("Show Email"), undefined, "a visible field has no show/hide toggle");
+  assert.equal(labelled("Show Field 1: Email"), undefined, "a visible field has no show/hide toggle");
   const save = button("Save securely");
   assert.ok(save.disabled);
   const password = globalThis.crypto.randomUUID();
   const otp = globalThis.crypto.randomUUID();
-  await input(field("Email"), "  someone@example.test ");
-  await input(field("Password"), password);
+  await input(field("Field 1: Email"), "  someone@example.test ");
+  await input(field("Field 2: Password"), password);
   assert.ok(save.disabled, "every field must be filled");
-  await input(field("Recovery code"), "   ");
+  await input(field("Field 3: Recovery code"), "   ");
   assert.ok(save.disabled, "a blank value doesn't count");
-  await input(field("Recovery code"), otp);
+  await input(field("Field 3: Recovery code"), otp);
   assert.ok(!save.disabled);
   assert.ok(!document.body.innerHTML.includes(password), "typed values stay out of the markup");
   await submit();
@@ -1129,13 +1129,13 @@ test("secret with fields shows one input per field, masks secret ones and sends 
 test("secret show/hide toggle reveals only its own field and resets when the card closes", async () => {
   const value = fieldsSecret();
   await render("secret", value);
-  await click(labelled("Show Password"));
-  assert.equal(field("Password").type, "text");
-  assert.equal(field("Recovery code").type, "password");
-  assert.ok(labelled("Hide Password"), "the label says what a click does");
-  await click(labelled("Hide Password"));
-  assert.equal(field("Password").type, "password");
-  await click(labelled("Show Password"));
+  await click(labelled("Show Field 2: Password"));
+  assert.equal(field("Field 2: Password").type, "text");
+  assert.equal(field("Field 3: Recovery code").type, "password");
+  assert.ok(labelled("Hide Field 2: Password"), "the label says what a click does");
+  await click(labelled("Hide Field 2: Password"));
+  assert.equal(field("Field 2: Password").type, "password");
+  await click(labelled("Show Field 2: Password"));
   const inputs = [...document.querySelectorAll("input")];
   const sensitive = globalThis.crypto.randomUUID();
   for (const el of inputs) await input(el, sensitive);
@@ -1154,10 +1154,10 @@ test("secret show/hide toggle reveals only its own field and resets when the car
 test("secret without fields keeps the single masked value, with a toggle, and sends secret", async () => {
   await render("secret");
   assert.equal(document.querySelectorAll("input").length, 1);
-  const el = field("Example credential");
+  const el = field("Password or key");
   assert.equal(el.type, "password");
   assert.equal(el.placeholder, "Paste it here");
-  await click(labelled("Show Example credential"));
+  await click(labelled("Show Password or key"));
   assert.equal(el.type, "text");
   const sensitive = globalThis.crypto.randomUUID();
   await input(el, sensitive);

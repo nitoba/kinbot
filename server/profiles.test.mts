@@ -117,6 +117,7 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     T3_URL: `http://127.0.0.1:${t3Personal.port}`,
     T3_TOKEN: PERSONAL_TOKEN,
     KINBOT_TELEMETRY_URL: "http://127.0.0.1:9/v1/ping",
+    KINBOT_ACCOUNT_SETUP: "off",
   };
   let gateway: ChildProcess | undefined;
   let logs = "";

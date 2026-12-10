@@ -411,6 +411,11 @@ test("what it is writing, what it answered, what it was asked and the files it c
     "Which region?",
   );
   assert.equal(
+    model.pendingAsk([turn("k", 1, "secret_request", { status: "waiting", label: "Key", reason: "To\u202e publish" })]),
+    "To publish",
+    "a secret it asks for: its reason",
+  );
+  assert.equal(
     model.pendingAsk([turn("q", 1, "user_input_request", { status: "completed", questions: [{ question: "Old" }] })]),
     "",
   );

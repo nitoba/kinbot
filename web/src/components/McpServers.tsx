@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import { CopyIcon, ExternalLinkIcon, KeyRoundIcon, LockIcon, PlusIcon, RefreshCwIcon, TrashIcon } from "../icons";
 import { Group } from "./SettingsParts";
 import { t } from "../lib/i18n";
+import { SaidValue } from "./kinbot/HelperAsk";
 import { RequestSeal } from "./kinbot/RequestSeal";
 import { RowCard } from "./kinbot/Receipt";
 import { IconTile } from "./kinbot/RichCard";
@@ -1603,8 +1604,12 @@ export function McpSignInCard({ notice }: { notice: McpSignInNotice }) {
           <KeyRoundIcon size={18} />
         </IconTile>
       }
-      title={notice.server}
-      subtitle={signedIn ? t("signin.mcp.done") : t("signin.mcp.needs")}
+      title={t("signin.mcp.title")} // Kinbot's words; the server's name came from a config file, so it is shown as data
+      subtitle={
+        <>
+          <SaidValue value={notice.server} cap={60} /> · {signedIn ? t("signin.mcp.done") : t("signin.mcp.needs")}
+        </>
+      }
       aside={
         !signedIn && (
           <>

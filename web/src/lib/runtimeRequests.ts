@@ -154,7 +154,11 @@ export function questionAnswerMessageId(item: TurnItem): string | undefined {
 function webPage(value: string): URL | null {
   try {
     const url = new URL(value);
-    return (url.protocol === "https:" || url.protocol === "http:") && url.host !== "" ? url : null;
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.host === "") return null;
+    // "https://accounts.google.com@example.test" is example.test: the part before the @ only misleads.
+    url.username = "";
+    url.password = "";
+    return url;
   } catch {
     return null;
   }

@@ -12,6 +12,7 @@
     "node": ">=22.18"
   },
   "dependencies": {
+    "better-auth": "1.7.30",
     "linkedom": "^0.18.14",
     "open-bot-avatar": "0.5.2",
     "open-bot-avatar-legacy": "npm:open-bot-avatar@0.2.0",

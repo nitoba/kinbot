@@ -4,8 +4,10 @@ import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/kinbot/isolation";
 import { getIsolation, setIsolation } from "../../lib/kinbot/isolationApi";
+import { useRunningSessions } from "../../lib/kinbot/runningSessions";
 import { IsolationCriteria } from "./IsolationCriteria";
 import { IsolationRotation } from "./IsolationRotation";
+import { RunningSessions } from "./RunningSessions";
 import { entryOf, SwitchSetting } from "./SettingRows";
 
 const TONE = {
@@ -41,6 +43,7 @@ export function IsolationSetting() {
       throw error;
     }
   };
+  const sessions = useRunningSessions(`${status?.enabled}:${status?.active}`);
   const note = isolationNote(status, loadError);
   return (
     <>
@@ -58,6 +61,14 @@ export function IsolationSetting() {
       >
         {note.text}
       </p>
+      {/* (#160) With the switch off, only the ones still in the sandbox; nothing to say where it can't run. */}
+      {status?.supported && (status.enabled || sessions.answer?.checked) ? (
+        <RunningSessions
+          answer={sessions.answer}
+          onAnswer={sessions.setAnswer}
+          launching={!status.enabled || status.active !== false}
+        />
+      ) : null}
       {status?.enabled ? <IsolationRotation fresh={justOn} /> : null}
       <IsolationCriteria key={`${status?.enabled}:${status?.active}:${status?.error}`} />
     </>

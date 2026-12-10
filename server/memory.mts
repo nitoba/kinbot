@@ -10,7 +10,7 @@ import path from "node:path";
 import { constants } from "node:fs";
 import { writeInside } from "./safe-write.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
-import { hasSecretShape } from "./secret-shapes.mts";
+import { secretShapePattern, privateKeyBlockPattern } from "./secret-shapes.mts";
 import { hasHiddenCharacters } from "../shared/plain-text.mts";
 
 /** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
@@ -42,6 +42,8 @@ export type MemoryFile = { path: string; text: string; revision: string };
 export type MemorySaveResult =
   | { ok: true; revision: string }
   | { ok: false; code: "conflict"; message: string; revision: string; text: string }
+  // (#180) `found` is the line that holds it, the secret in it hidden (`newSecretLine`).
+  | { ok: false; code: "secret"; message: string; found: string }
   | { ok: false; code: "invalid"; message: string };
 
 const MANAGED_START = "<!-- bot:managed:start -->";
@@ -55,10 +57,31 @@ function normalizeText(value: string): string {
   return value.replace(/\r\n?/g, "\n");
 }
 
-/** Reject recognizable unsafe content at the gateway's Memory tab write boundary. */
-export function memoryTextError(value: string): string | null {
+const FOUND_MAX = 120;
+/**
+ * (#67) The first thing in `value` shaped like a credential (the shapes are shared with the chat mask) that isn't in `before` already,
+ * as the line it is on with the secret hidden; null when there is none. A secret the file or the memory holds already is left alone, so
+ * the person can save their other lines (#180).
+ */
+export function newSecretLine(value: string, before = ""): string | null {
+  const blocks = before.match(privateKeyBlockPattern()) ?? [];
+  const tokens = new Set(before.match(secretShapePattern()) ?? []);
+  const at =
+    [...value.matchAll(privateKeyBlockPattern())].find(([block]) => !blocks.some((old) => block.startsWith(old)))
+      ?.index ?? [...value.matchAll(secretShapePattern())].find(([token]) => !tokens.has(token))?.index;
+  if (at === undefined) return null;
+  const line = value.slice(value.lastIndexOf("\n", at) + 1).split("\n", 1)[0]!;
+  const shown = line
+    .replace(secretShapePattern(), "••••••••")
+    .replace(/<!--\s*yours\s*-->/giu, "")
+    .trim();
+  return shown.length > FOUND_MAX ? `${shown.slice(0, FOUND_MAX - 1)}…` : shown;
+}
+
+/** Reject recognizable unsafe content at the gateway's Memory tab write boundary. `before`: what is stored now (`newSecretLine`). */
+export function memoryTextError(value: string, before = ""): string | null {
   if (hasHiddenCharacters(value)) return "Memory contains control or bidirectional formatting characters.";
-  if (hasSecretShape(value)) return "Memory contains a possible secret. Store secrets in the Vault."; // (#67) The shapes are shared with the chat mask
+  if (newSecretLine(value, before) !== null) return "Memory contains a possible secret. Store secrets in the Vault.";
   if (
     /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|rules|prompts)\b|\b(?:override|reveal)\s+(?:the\s+)?(?:system|developer)\s+(?:instructions|prompt)\b/iu.test(
       value,
@@ -269,12 +292,17 @@ export function saveMemoryFile({
       code: "invalid",
       message: `Memory is limited to ${MEMORY_LIMITS.fileChars.toLocaleString("en-US")} characters.`,
     });
-  const error = memoryTextError(text);
-  if (error) return Promise.resolve({ ok: false, code: "invalid", message: error });
   const file = memoryFilePath(botDir, sharedFile, scope);
   return oneWriter(file, async () => {
     const current = await readIfExists(file);
     const revision = revisionOf(current);
+    const error = memoryTextError(normalizeText(text), normalizeText(current));
+    if (error) {
+      const found = newSecretLine(normalizeText(text), normalizeText(current));
+      return found === null
+        ? { ok: false, code: "invalid", message: error }
+        : { ok: false, code: "secret", message: error, found };
+    }
     if (revision !== expectedRevision)
       return { ok: false, code: "conflict", message: "Memory changed since you opened it.", revision, text: current };
     const next = normalizeText(text);

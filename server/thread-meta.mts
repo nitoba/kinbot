@@ -23,6 +23,8 @@ export type TurnItem = {
   startedAt?: string | null;
   updatedAt?: string | null;
   text?: unknown;
+  /** An assistant reply T3 is still writing. */
+  streaming?: boolean;
   attachments?: unknown[] | null;
   questions?: unknown;
   input?: unknown;
@@ -90,7 +92,22 @@ function parsed(value: unknown): any {
 const CONTINUED = /^<continued-from thread="[\w:%.-]{1,300}" title="([^"\n]*)">\n[\s\S]*?\n<\/continued-from>\s*/;
 
 /** One line of Markdown as it reads, without its syntax or T3's hidden context. */
-export function previewText(value: unknown): string {
+/** How long a preview is. */
+const PREVIEW_MAX = 200;
+/**
+ * (#180) How much of a message a preview keeps until it is masked: the cut to `PREVIEW_MAX` comes after the mask, so it never cuts a
+ * secret into a piece the mask can't recognise.
+ */
+const PREVIEW_READ = 2000;
+/** A masked preview cut to its length, before a mark rather than through one. */
+function cutPreview(text: string): string {
+  if (text.length <= PREVIEW_MAX) return text;
+  const cut = text.slice(0, PREVIEW_MAX);
+  const open = cut.lastIndexOf("⟦");
+  return (open > cut.lastIndexOf("⟧") ? cut.slice(0, open) : cut).trimEnd();
+}
+
+export function previewText(value: unknown, max = PREVIEW_MAX): string {
   return String(value ?? "")
     .replace(/^Ultrathink:\s*/i, "")
     .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // @conversation chips
@@ -104,7 +121,7 @@ export function previewText(value: unknown): string {
     .replace(/(\*\*|__|`)/g, "")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, 200);
+    .slice(0, max);
 }
 
 function routineForRun(projection: ThreadProjection | null | undefined, run: ProjectionRun | undefined) {
@@ -202,7 +219,10 @@ export function latestPreview(
       return withRoutine({ kind: "text", role: "user", text: `Continued from ${continued[1]}`.slice(0, 200), at });
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
-      const text = previewText(room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text);
+      const text = previewText(
+        room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text,
+        PREVIEW_READ,
+      );
       if (text)
         return withRoutine({
           kind: "text",
@@ -215,11 +235,11 @@ export function latestPreview(
         });
       if (item.attachments?.length) return withRoutine({ kind: "attachment", role, text: "Attachment", at });
     } else if (item.type === "user_input_request") {
-      const text = previewText(parsed(item.questions)?.[0]?.question);
+      const text = previewText(parsed(item.questions)?.[0]?.question, PREVIEW_READ);
       if (text) return withRoutine({ kind: "question", role: "assistant", text, at });
     } else if (item.type === "dynamic_tool" && item.status === "completed" && toolName(item) === "t3_thread_send") {
       const input = parsed(item.input);
-      const text = previewText(input.message);
+      const text = previewText(input.message, PREVIEW_READ);
       if (text)
         return withRoutine({
           kind: "sent",
@@ -232,6 +252,16 @@ export function latestPreview(
   return null;
 }
 
+/** A projection with the text of each item T3 is still streaming passed through `hold`. */
+function heldBack(projection: ThreadProjection | null | undefined, hold: (text: string) => string) {
+  if (!projection) return projection;
+  const held = <T extends Partial<TurnItem>>(item: T): T =>
+    item.streaming === true && typeof item.text === "string" ? { ...item, text: hold(item.text) } : item;
+  const rows = (list: ProjectionRow[] | null | undefined) =>
+    list?.map((row) => (!row ? row : row.item ? { ...row, item: held(row.item) } : held(row)));
+  return { ...projection, turnItems: rows(projection.turnItems), visibleTurnItems: rows(projection.visibleTurnItems) };
+}
+
 /** Previews are recomputed only for threads whose `updatedAt` stamp moved. */
 export function createThreadPreviews({
   projection,
@@ -239,7 +269,10 @@ export function createThreadPreviews({
   roomThreads = async () => new Set(),
   concurrency = 4,
   mask = (value) => value,
+  hold = (text) => text,
 }: {
+  /** (#179) A reply still streaming, as a preview may read it: its tail that could be the start of a secret left out (`holdTail`). */
+  hold?: (text: string) => string;
   /** (#67) What a preview may say: a secret a bot printed comes out as a mark (`createMasker().maskValue`). The cache keeps the text as read, so a secret saved later is masked at once. */
   mask?: <T>(value: T) => T;
   projection: (threadId: string) => Promise<ThreadProjection | null | undefined>;
@@ -250,7 +283,11 @@ export function createThreadPreviews({
 }): (stamps: unknown) => Promise<Record<string, Preview>> {
   const cache = new Map<string, { stamp: string; preview: Preview | null }>();
   const load = async (threadId: string, stamp: string) => {
-    const preview = latestPreview(await projection(threadId), await nameFor(), (await roomThreads()).has(threadId));
+    const preview = latestPreview(
+      heldBack(await projection(threadId), hold),
+      await nameFor(),
+      (await roomThreads()).has(threadId),
+    );
     cache.set(threadId, { stamp, preview });
   };
   return async (stamps: unknown) => {
@@ -270,12 +307,16 @@ export function createThreadPreviews({
         }
       }),
     );
-    return mask(
-      Object.fromEntries(
-        entries.flatMap(([id, stamp]) =>
-          cache.get(id)?.stamp === stamp && cache.get(id)?.preview ? [[id, cache.get(id)!.preview!]] : [],
+    return Object.fromEntries(
+      Object.entries(
+        mask(
+          Object.fromEntries(
+            entries.flatMap(([id, stamp]) =>
+              cache.get(id)?.stamp === stamp && cache.get(id)?.preview ? [[id, cache.get(id)!.preview!]] : [],
+            ),
+          ),
         ),
-      ),
+      ).map(([id, preview]) => [id, { ...preview, text: cutPreview(preview.text) }]),
     );
   };
 }

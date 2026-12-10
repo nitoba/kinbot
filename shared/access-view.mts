@@ -33,7 +33,7 @@ export type IsolationState = "on" | "off" | "unavailable";
 export type AccessFolder = {
   path: string;
   mode: "write" | "read";
-  /** `bot`: its own folder; `project`: the folder of a project it was made from; `shared`: `.botapp`, the one folder beside its own that holds what the gateway trusts and every bot shares (read-only); `attachments`: where it hands files to T3. */
+  /** `bot`: its own folder; `project`: the folder of a project it was made from; `shared`: the memory every bot shares (a project's bot: all of `.botapp`), read-only; `attachments`: T3's, only its own conversation's and read-only (a project's bot: everyone's). */
   kind: "bot" | "project" | "shared" | "attachments";
 };
 

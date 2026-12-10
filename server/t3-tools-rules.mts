@@ -15,8 +15,8 @@ export type T3ToolContext = {
   ownsRoutine: (id: string) => Promise<boolean>;
   /** The Claude instances that run in the sandbox: a helper may run on no other. */
   instances: readonly string[];
-  /** Whether T3 may open this file for the bot. */
-  mayOpen: (file: string) => boolean;
+  /** The page T3 should show for the bot, as the arguments that name it, or why not (`wholePage`). */
+  page: (args: Args) => { html: string } | { path: string } | { refused: string };
 };
 type Rule = {
   /** Why the call is refused, or nothing; it may change `args`. Runs after the checks every tool gets. */
@@ -35,11 +35,16 @@ const NOT_YOURS =
 const HERE_ONLY = "Other machines are out of reach while Kinbot isolates bots: leave environmentId out.";
 const any: Rule = {};
 const named = (rule: Rule, names: string[]) => Object.fromEntries(names.map((name) => [name, rule]));
-const opensFile: Rule = {
-  args: ({ path }, { mayOpen }) =>
-    path === undefined || (typeof path === "string" && mayOpen(path))
-      ? undefined
-      : "While Kinbot isolates bots, this opens only files in your own folder.",
+/** T3 opens a page's file and images as the owner, so it gets one the gateway made whole. */
+const showsPage: Rule = {
+  args: (args, { page }) => {
+    const made = page(args);
+    if ("refused" in made) return made.refused;
+    delete args.html;
+    delete args.path;
+    Object.assign(args, made);
+    return undefined;
+  },
 };
 /** The repository T3 knows the bot's project as, split, and whether a web address is inside it. `null` when it knows none. */
 function ownRepositoryOf(repository: string | null) {
@@ -216,8 +221,8 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
   create_issue: newIssue,
   ...named(ownIssue, ["read_issue", "comment_on_issue", "set_issue_state", "link_issue", "unlink_issue"]),
   // What it shows and asks the person.
-  html_preview: opensFile,
-  html_render: opensFile,
+  html_preview: showsPage,
+  html_render: showsPage,
   request_secret: any,
   send_to_user: any,
   // The preview browser: T3 looks a tab up among the calling thread's.

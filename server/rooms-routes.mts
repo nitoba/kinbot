@@ -73,6 +73,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   withAccess,
   discussions,
   discussionFlow,
+  mask = (value) => value,
 }: {
   rooms: RoomsStore;
   engine: RoomEngine;
@@ -98,6 +99,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   discussions?: RoomDiscussions;
   /** a message that @mentions a Bot from outside the room adds it first. */
   discussionFlow?: RoomDiscussionFlow;
+  /**
+   * (#180) What a bot wrote that the page shows (a member's failure, a discussion's title) comes out masked. The room's own name,
+   * description, guidance and the person's messages are theirs, and are edited from what the page holds: never masked.
+   */
+  mask?: <T>(value: T) => T;
 }) {
   const bySlug = async (): Promise<Map<string, RoomBotView>> => new Map((await bots()).map((bot) => [bot.slug, bot]));
 
@@ -124,6 +130,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     const known = roster ?? (await bySlug());
     return {
       ...room,
+      turns: room.turns.map((turn) => ({ ...turn, runs: mask(turn.runs) })),
       members: room.members.map((member) => memberView(member, known)),
       formerMembers: room.formerMembers.map((member) => memberView(member, known, true)),
     };
@@ -262,7 +269,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
                   rooms: await Promise.all(
                     (nested?.channels ?? list).map(async (candidate) => ({
                       ...(await summary(candidate, roster)),
-                      ...nested?.extras(candidate),
+                      ...mask(nested?.extras(candidate)),
                       threadIds: threadIds(candidate),
                     })),
                   ),

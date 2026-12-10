@@ -22,6 +22,7 @@ import {
   WRAPPER_NAME,
   wrapperName,
 } from "./isolation.mts";
+import { claudeAccounts } from "./own-files.mts";
 import { replaceFileSync } from "./safe-write.mts";
 
 type Rpc = { call: (tag: string, payload: object, options?: { timeoutMs?: number }) => Promise<any> };
@@ -35,6 +36,8 @@ type State = {
   /** Each instance's wrapper, and the Claude it runs (the instance's own, so two instances can run two Claudes). */
   wrappers: Record<string, { wrapper: string; claude: string }>;
   error: string | null;
+  /** (#178) The folders of the Claude accounts T3's instances run on, where T3 says so (`claudeFoldersOf`). */
+  claudeFolders?: string[];
   /** (#67) When it went on, kept while it stays on: Settings › Isolation counts the days it has run (`since`). */
   since?: string | null;
 };
@@ -68,6 +71,32 @@ export function isolatedInstances(kinbotHome: string): string[] | null {
   } catch {
     return null;
   }
+}
+
+/** (#178) The Claude accounts' folders T3 names, as the state last held them. */
+export function claudeFolders(kinbotHome: string): string[] {
+  try {
+    const { claudeFolders: held } = JSON.parse(readFileSync(stateFileOf(kinbotHome), "utf8"));
+    return Array.isArray(held) ? held.filter((dir) => typeof dir === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/** `CLAUDE_CONFIG_DIR` as T3's instances set it: by their own field for it (`homePath`), or among their variables. */
+export function claudeFoldersOf(instances: Record<string, Instance | undefined>, home: string): string[] {
+  const told = Object.values(instances).flatMap((instance) => [
+    instance?.config?.homePath,
+    ...(Array.isArray(instance?.environment) ? instance.environment : [])
+      .filter((variable: Instance) => variable?.name === "CLAUDE_CONFIG_DIR")
+      .map((variable: Instance) => variable.value),
+  ]);
+  const dirs = told.flatMap((dir) => {
+    if (typeof dir !== "string" || /[\r\n]/.test(dir)) return [];
+    const full = dir.startsWith("~/") ? path.join(home, dir.slice(2)) : dir;
+    return path.isAbsolute(full) ? [path.resolve(full)] : [];
+  });
+  return [...new Set(dirs)].toSorted();
 }
 
 /** `model` when it runs on an isolated instance (or isolation is off), else `fallback` on one that is. */
@@ -249,11 +278,12 @@ export function createIsolation({
     };
   }
 
-  const install = (bwrap: string, id: string, claude: string) => {
+  const install = (bwrap: string, id: string, claude: string, folders: string[]) => {
+    const plan = isolationPlan({ ...paths, claudeAccounts: claudeAccounts(paths.home, folders) });
     const name = wrapperName(id);
     const { runtime, t3ToolsInfo: info } = paths;
     const relay = runtime && info ? { runtime, script: installRelay(binDir), info, dir: binDir } : undefined;
-    installWrapper({ binDir, name, script: renderWrapper({ bwrap, claude, plan: isolationPlan(paths), relay }) });
+    installWrapper({ binDir, name, script: renderWrapper({ bwrap, claude, plan, relay }) });
     return path.join(binDir, name);
   };
 
@@ -273,6 +303,7 @@ export function createIsolation({
       client = await connect();
       const instances = await claudeInstances(client, ms);
       const wrappers: State["wrappers"] = {};
+      const folders = claudeFoldersOf(instances, paths.home);
       for (const [id, instance] of Object.entries(instances)) {
         const current: string | null = instance?.config?.binaryPath || null;
         // Already one of ours: keep what the first run remembered, never wrap a wrapper.
@@ -284,7 +315,7 @@ export function createIsolation({
           throw failure(
             "Claude Code was not found, so there is nothing to wrap. Install it or set its Binary path in T3 Code first.",
           );
-        wrappers[id] = { wrapper: install(bwrap.bwrap, id, claude), claude };
+        wrappers[id] = { wrapper: install(bwrap.bwrap, id, claude, folders), claude };
       }
       installGuard(binDir);
       for (const [id, instance] of Object.entries(instances)) {
@@ -296,6 +327,7 @@ export function createIsolation({
         enabled: true,
         previous,
         wrappers,
+        claudeFolders: folders,
         error: null,
         since: state.enabled && state.since ? state.since : new Date().toISOString(),
       });
@@ -342,9 +374,20 @@ export function createIsolation({
         searchPath: claudeSearchPath,
         home: paths.home,
       });
-      if (claude) install(bwrap.bwrap, id, claude);
+      if (claude) install(bwrap.bwrap, id, claude, state.claudeFolders ?? []);
     }
     installGuard(binDir);
+  }
+
+  /** (#178) Asks T3 which folders its Claude accounts use, and hides one that is new from the next sessions. Runs in `exclusive`. */
+  async function learnFolders() {
+    if (!readState().enabled) return;
+    const folders = claudeFoldersOf(await claudeInstances(await connect(), ms), paths.home);
+    const state = readState();
+    if (!state.enabled || JSON.stringify(folders) === JSON.stringify(state.claudeFolders ?? [])) return;
+    writeState({ ...state, claudeFolders: folders });
+    refresh();
+    await onChange?.();
   }
 
   // One change at a time: an "off" sent while "on" is still running would read the old state and leave T3 on the wrapper.
@@ -394,6 +437,7 @@ export function createIsolation({
       }),
     disable: () => serial(disable),
     refresh,
+    learnFolders,
     exclusive: serial,
   };
 }

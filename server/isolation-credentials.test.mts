@@ -387,9 +387,18 @@ test("gpg-agent's sockets are out of reach, but for the one SSH goes through", n
 // The whole thing with a real key: `git commit -S` works for the owner, and for a bot it stops with gpg's own reason and no commit.
 // `/run/user` is an empty folder of the test's (an outer bubblewrap), so gpg never meets the real agent.
 const hasGpg = spawnSync("gpg", ["--version"]).status === 0;
+/** Why the wrapper's bubblewrap can't start inside the test's own here, or "" when it can (GitHub's Ubuntu runners refuse it). */
+const nesting = (): string => {
+  if (!bwrap.ok) return bwrap.reason;
+  const inner = ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--", "true"];
+  const run = spawnSync(bwrap.bwrap, [...inner.slice(0, -1), bwrap.bwrap, ...inner], { encoding: "utf8" });
+  return run.status === 0
+    ? ""
+    : `bubblewrap can't start inside another one here (${(run.stderr || `exit ${run.status}`).trim()})`;
+};
 test(
   "signing a commit with GPG works in the owner's session and fails clearly in a bot's",
-  { skip: needsBwrap.skip || (!hasGpg && "gpg is not installed") },
+  { skip: needsBwrap.skip || (!hasGpg && "gpg is not installed") || nesting() || false },
   (t) => {
     const runtimeDir = `/run/user/${process.getuid!()}`;
     const l = install(t, { runtimeDir });

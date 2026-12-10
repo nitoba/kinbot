@@ -483,13 +483,18 @@ spawn(program, args, { cwd, stdio: "inherit" }).on("exit", (code) => process.exi
   const startAll = async (cwd: string, id: string, count: number, command: string, args: string[]) => {
     const child = spawn(process.execPath, [launcher, command, cwd, ...args], {
       env: { PATH: process.env.PATH, HOME: home, T3CODE_THREAD_ID: id },
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     });
-    const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    let said = "";
+    child.stderr!.on("data", (chunk) => (said += chunk));
+    let exited: number | null | undefined;
+    const gone = new Promise<void>((resolve) => child.once("exit", (code) => resolve(void (exited = code))));
     let all: T3Session[] = [];
     let found: T3Session[] = [];
     for (let tries = 0; found.length < count && tries < 100; tries++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
+      // A session that ended at once never ran: say why, not that no T3 was there.
+      if (exited !== undefined) assert.fail(`the session ended at once (exit ${exited}): ${said.trim()}`);
       all = await t3Sessions({ known: { claude: program }, bwrap: [bubblewrap], mark: SETUP_MARK });
       found = all.filter(({ threadId }) => threadId === id);
     }

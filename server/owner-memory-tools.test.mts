@@ -23,6 +23,7 @@ import {
   openCodeUserConfigs,
 } from "./owner-memory-tools.mts";
 import { hardeningRecordFile, isolationPlan, syncClaudeHardening } from "./isolation.mts";
+import { later } from "./test-cleanup.mts";
 
 const opencode = findBinary("opencode");
 
@@ -97,7 +98,7 @@ test("a bot's Kiro MCP file holds the owner's memory server disabled, with the o
 
 test("the files are written inside the bot's folder, tracked for the commit, and the owner's files are only read", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "owner-tools-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
   const bot = path.join(root, "bot");
   mkdirSync(bot, { recursive: true });
@@ -133,7 +134,7 @@ test("the files are written inside the bot's folder, tracked for the commit, and
 
 test("commitFiles commits only the files it is given, and only when they changed", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "commit-files-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const run = (...args: string[]) => {
     const result = spawnSync(
       "git",
@@ -168,7 +169,7 @@ test("commitFiles commits only the files it is given, and only when they changed
 
 function bot116(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "repair-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
   const paths = {
     home,
@@ -235,12 +236,12 @@ test(
   { skip: !opencode && "opencode is not installed", timeout: 240_000 },
   async (t) => {
     const root = mkdtempSync(path.join(tmpdir(), "owner-opencode-"));
-    t.after(() => rmSync(root, { recursive: true, force: true }));
+    later(t, () => rmSync(root, { recursive: true, force: true }));
     const home = path.join(root, "home");
     const config = path.join(home, ".config");
     mkdirSync(path.join(config, "opencode"), { recursive: true });
     const server = await counter();
-    t.after(() => server.close());
+    later(t, () => server.close());
     const url = (name: string) => `http://127.0.0.1:${server.port}/${name}`;
     writeFileSync(
       path.join(config, "opencode", "opencode.json"),

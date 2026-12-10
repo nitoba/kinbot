@@ -20,6 +20,7 @@ import {
   removeProfile,
   startProfileGateways,
 } from "./profiles.mts";
+import { later } from "./test-cleanup.mts";
 
 const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
 
@@ -95,7 +96,7 @@ async function waitFor(check: () => Promise<boolean>, message: string) {
 
 test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 connections, and login", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-profiles-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   // Personal's token is its own, so any request carrying it to another environment is a leak.
   const PERSONAL_TOKEN = "fixture-personal";
   const seenByOthers: string[] = [];
@@ -726,12 +727,12 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
 
 test("editProfile updates t3Token alongside name, supports t3Url changes, and enforces secrets isolation", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-edit-token-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
 
   const t3Primary = await startFakeT3(root, 0, { environmentId: "env-p", tokens: ["tok-p"] });
   const t3Work = await startFakeT3(root, 0, { environmentId: "env-w", tokens: ["tok-old", "tok-new"] });
   const t3Alt = await startFakeT3(root, 0, { environmentId: "env-alt", tokens: ["tok-alt"] });
-  t.after(async () => {
+  later(t, async () => {
     await Promise.all([t3Primary.close(), t3Work.close(), t3Alt.close()]);
   });
 
@@ -786,7 +787,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
       if (request.authorization) seenByNext.push(request.authorization);
     },
   });
-  t.after(() => t3Next.close());
+  later(t, () => t3Next.close());
   const nextUrl = `http://127.0.0.1:${t3Next.port}`;
   const edit = { primaryT3Url: `http://127.0.0.1:${t3Primary.port}`, primaryToken: "tok-p" };
   await assert.rejects(
@@ -833,7 +834,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
       if (request.authorization) seenByAlt.push(request.authorization);
     },
   });
-  t.after(() => t3AltWatched.close());
+  later(t, () => t3AltWatched.close());
   await assert.rejects(
     editProfile(
       root,
@@ -865,7 +866,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
 
 test("startProfileGateways records backoff crash diagnostics, supports restart, and resolves stopAndWait cleanly", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-gw-diag-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
 
   const portRes = await reservePort();
   const primaryPort = portRes.port;
@@ -895,7 +896,7 @@ test("startProfileGateways records backoff crash diagnostics, supports restart, 
     primaryT3Url: sameT3Url,
     staticDir: root,
   });
-  t.after(() => mgr.stop());
+  later(t, () => mgr.stop());
 
   await waitFor(async () => Boolean(mgr.status().broken?.gatewayError), "Gateway diagnostic error was not recorded");
   const diag = mgr.status().broken;

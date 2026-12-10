@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { appKeysDir } from "./app-keys.mts";
+import { later } from "./test-cleanup.mts";
 
 const post = (at: string, bearer: string, body: unknown) =>
   fetch(at, {
@@ -21,7 +22,7 @@ const post = (at: string, bearer: string, body: unknown) =>
 
 test("the gateway serves a bot's session T3's tools, for the relay's key only, and without a login", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-gateway-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const botsRoot = path.join(root, "bots");
   const bot = path.join(botsRoot, "alpha");
   mkdirSync(path.join(bot, ".bot"), { recursive: true });
@@ -36,7 +37,7 @@ test("the gateway serves a bot's session T3's tools, for the relay's key only, a
     res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
   });
   await new Promise<void>((resolve) => tools.listen(0, "127.0.0.1", resolve));
-  t.after(() => (tools.closeAllConnections(), tools.close()));
+  later(t, () => (tools.closeAllConnections(), tools.close()));
   const fakeT3 = await startFakeT3(root);
   const home = path.join(root, "home");
   const dataRoot = path.join(root, "data");
@@ -59,7 +60,7 @@ test("the gateway serves a bot's session T3's tools, for the relay's key only, a
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
-  t.after(async () => {
+  later(t, async () => {
     if (child.exitCode === null) {
       child.kill();
       await once(child, "exit");

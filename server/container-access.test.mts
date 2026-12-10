@@ -31,6 +31,7 @@ import {
   writeBotWorktrees,
   writeContainerBots,
 } from "./isolation.mts";
+import { later } from "./test-cleanup.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -44,7 +45,7 @@ function install(t: TestContext, { bin = (bwrap as { bwrap: string }).bwrap }: {
   // Apart from the home, under a folder that isn't the user's (a TMPDIR can be): what is above the home is held in place, which would
   // cover this one, and the real one is `/run`.
   const system = mkdtempSync("/tmp/cont-sys-");
-  t.after(() => [root, runtime, system].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+  later(t, () => [root, runtime, system].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
   const home = path.join(root, "home");
   const kinbotHome = path.join(home, ".kinbot");
   const botsRoot = path.join(kinbotHome, "bots");
@@ -101,7 +102,7 @@ async function socket(t: TestContext, file: string) {
   mkdirSync(path.dirname(file), { recursive: true });
   const server = net.createServer((one) => one.end()).listen(file);
   await new Promise<void>((resolve) => server.once("listening", resolve));
-  t.after(() => void server.close());
+  later(t, () => void server.close());
   return file;
 }
 
@@ -187,7 +188,7 @@ test("a socket made, or made again, while the session runs isn't there either", 
     `echo ready; while [ ! -e '${go}' ]; do sleep 0.05; done; ${files.map((file) => `[ -S '${file}' ] && echo '${file}'`).join("; ")}; echo end`,
   );
   const child = spawn(l.wrapper, [], { cwd: l.alpha, env: l.env() });
-  t.after(() => void child.kill());
+  later(t, () => void child.kill());
   let out = "";
   child.stdout.on("data", (chunk) => (out += chunk));
   while (!out.includes("ready")) await new Promise((resolve) => setTimeout(resolve, 20));
@@ -250,7 +251,7 @@ test(
       ["*podman*|*--perms*", false],
     ] as const) {
       const dir = mkdtempSync(path.join(tmpdir(), "cont-bw-"));
-      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      later(t, () => rmSync(dir, { recursive: true, force: true }));
       const bin = path.join(dir, "bwrap");
       writeFileSync(
         bin,
@@ -293,7 +294,7 @@ test("Claude's own sandbox lets the allowed bot open a socket, and takes it back
 /** The store on a temp folder, with the bots `alpha` and `beta`. */
 function store(t: TestContext, over: Partial<Parameters<typeof createContainerAccess>[0]> = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "cont-store-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "container-access.json");
   const lists: string[][] = [];
   const access = createContainerAccess({
@@ -362,7 +363,7 @@ test("the route: only from the page, confirmed, for a bot of this machine", asyn
     void routes.handle(req, res, new URL(req.url!, "http://x")).then((done) => done || res.writeHead(418).end("{}"));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => void server.close());
+  later(t, () => void server.close());
   const call = async (slug: string, body: unknown, method = "PUT") => {
     const res = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}/api/bots/${slug}/containers`, {
       method,

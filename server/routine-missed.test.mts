@@ -20,6 +20,7 @@ import {
   type RoutineHistoryRow,
   type RoutineTask,
 } from "./routine-history.mts";
+import { later } from "./test-cleanup.mts";
 
 const MIN = 60_000;
 const T0 = Date.parse("2026-12-07T08:00:00.000Z");
@@ -52,7 +53,7 @@ const t3Missed = (over: Partial<RoutineTask> = {}): RoutineTask =>
 
 async function root(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "routine-missed-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   return dir;
 }
 /** One gateway life: a history on `file` whose clock reads `minutes` after T0, and the slots it reported missed. */
@@ -417,7 +418,7 @@ test("without the fields T3 sends a task is never judged (older T3 versions, the
 test("a missed slot is saved in the database with the runs already there, and what is remembered survives a restart", async (t) => {
   const dir = await root(t);
   const db = createDatabase(join(dir, "t.db"));
-  t.after(() => db.close());
+  later(t, () => db.close());
   const file = join(dir, "history.json");
   const before = life(file, 30, { db });
   await before.history.consumeTasks([task()]);
@@ -474,7 +475,7 @@ test("a table from before the numbers a run carries gets its column, and its row
     .run(at(-60));
   old.close();
   const db = createDatabase(join(dir, "t.db"));
-  t.after(() => db.close());
+  later(t, () => db.close());
   const history = createRoutineHistory({ file: join(dir, "h.json"), db, now: () => at(0) });
   assert.deepEqual(await statuses(history), ["completed"]);
   await history.consumeTasks([t3Missed()]);
@@ -526,7 +527,7 @@ async function serve(t: TestContext, routes: ReturnType<typeof createRoutineHist
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => {
+  later(t, () => {
     routes.close();
     server.closeAllConnections();
     server.close();

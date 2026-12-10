@@ -21,6 +21,7 @@ import { createSkillsJobs, type Job } from "./skills-bots.mts";
 import { createSkillsPlacer, inProcessPlacer, type SkillsPlacer } from "./skills-placer.mts";
 import { createSkillRecords } from "./skills-records.mts";
 import { folderHash } from "./skills-tree.mts";
+import { later } from "./test-cleanup.mts";
 
 const bwrap = process.platform === "linux" ? findBwrap() : null;
 const sandboxWorks =
@@ -40,7 +41,7 @@ const canExchange = (() => {
 
 function lab(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "skills-placer-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const dataRoot = path.join(root, "data");
   const source = path.join(dataRoot, "skills-cache", "trees", "a__b", "c".repeat(40), ".agents", "skills", "demo");
   mkdirSync(path.join(source, "sub"), { recursive: true });
@@ -101,7 +102,7 @@ test(
         stdio: "ignore",
       },
     );
-    t.after(() => void racer.kill("SIGKILL"));
+    later(t, () => void racer.kill("SIGKILL"));
     const precious = path.join(l.victim, "skills", "demo", "precious.txt");
     const touched: string[] = [];
     for (let i = 0; i < 200; i++) {

@@ -1,6 +1,7 @@
 // Failed sign-ins, counted per client (routes/auth.mts, routes/account.mts): too many and that client waits. Bounded and
 // pruned, so a gateway that runs for months doesn't grow.
 import type { IncomingMessage } from "node:http";
+import { createPeerCheck, type PeerCheck } from "./loopback-peer.mts";
 
 const WINDOW_MS = 15 * 60 * 1000;
 const MAX_FAILURES = 5;
@@ -12,13 +13,18 @@ const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
 
 type Limit = { max?: number; windowMs?: number };
 
+const defaultPeerCheck = createPeerCheck();
+
 export function createAttempts({
   isolated = () => false,
   now = Date.now,
+  proxyPeer = defaultPeerCheck,
 }: {
   /** Bots are isolated (docs/design/ISOLATION.md): a process on this computer may be a bot's, not a proxy. */
   isolated?: () => boolean;
   now?: () => number;
+  /** (#173) Whether the loopback client is a proxy no bot can be (`loopback-peer.mts`); a test hands in its own. */
+  proxyPeer?: PeerCheck;
 } = {}) {
   const attempts = new Map<string, { count: number; last: number }>();
   let all = { count: 0, since: 0 };
@@ -38,8 +44,9 @@ export function createAttempts({
     // It appends the client it saw as the last hop; earlier entries come from the client and can be anything.
     if (!LOOPBACK.test(peer)) return peer;
     // While bots are isolated, a bot's process on the loopback could name any client it likes, so every loopback
-    // request shares one count (and every 127.x address is the same machine).
-    if (isolated()) return "loopback";
+    // request shares one count (and every 127.x address is the same machine), unless the kernel says the other end is a
+    // proxy no bot can be (#173): then a browser coming through it has its own count, which a bot can't use up.
+    if (isolated() && !proxyPeer(req.socket)) return "loopback";
     return (
       String(req.headers["x-forwarded-for"] ?? "")
         .split(",")

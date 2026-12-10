@@ -831,7 +831,8 @@ export function Chat({
               const el = scroller.current;
               if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
             }}
-            className="absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
+            style={{ marginBottom: "var(--kin-qd-h, 0px)" }} // (#227) rides over the question's card
+            className="kin-jump absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
             aria-label="Scroll to latest"
           >
             <ArrowDownIcon size={15} />
@@ -1189,8 +1190,8 @@ function EntryViewRow({
     case "approval":
       return <ApprovalCard entry={entry} threadId={threadId} />;
     case "question":
-      // Archived conversations pass no reply handler: they are read-only.
-      return <QuestionCard entry={entry} threadId={threadId} readOnly={!onReply} />;
+      // Archived conversations (a bot put away, or a chat) are read-only.
+      return <QuestionCard entry={entry} threadId={threadId} readOnly={!onReply || putAway} transcript />;
     case "secret":
       return <SecretCard entry={entry} threadId={threadId} />;
     case "mcp-sign-in":

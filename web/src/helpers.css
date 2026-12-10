@@ -616,6 +616,16 @@
   .kin-hc-text[data-empty] {
     visibility: hidden;
   }
+  /* A lone helper that is over and left no words keeps no room for them (one at work does, so its card never jumps). */
+  .kin-hc[data-variant="one"]:is(
+      [data-kind="done"],
+      [data-kind="failed"],
+      [data-kind="stopped"],
+      [data-kind="interrupted"]
+    )
+    > .kin-hc-text[data-empty] {
+    display: none;
+  }
   .kin-hc-text > span {
     min-width: 0;
     flex: none;

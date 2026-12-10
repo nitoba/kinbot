@@ -136,6 +136,13 @@ export function stepsByRun(items: readonly TurnItem[]): Map<string, WorkStep[]> 
   return out;
 }
 
+/**
+ * The steps drawn as rows. A helper is not one: the team card in the chat is where it shows (lib/kinbot/helpers.ts). A call
+ * held on an approval stays, whatever it is, because its row carries the request.
+ */
+export const stepRows = (steps: readonly WorkStep[]): WorkStep[] =>
+  steps.filter((step) => step.kind !== "agent" || step.approvalId !== null);
+
 /** A run's first bot message: it wears the run's head, and the steps recorded before it go under that head. */
 export type RunHead = { id: string; ordinal: number };
 
@@ -230,12 +237,13 @@ export function workedLine(run: Parameters<typeof runElapsed>[0], now: number): 
 
 const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
-/** The phone's collapsed row: "4 steps · 1 subagent · 1 min 3 s". Null when there is nothing to fold. */
+/** The phone's collapsed row: "4 steps · 1 helper · 1 min 3 s". Null when there is nothing to fold. */
 export function stepsSummary(steps: readonly WorkStep[], ms: number | null): string | null {
   if (steps.length === 0) return null;
   const agents = steps.filter((step) => step.kind === "agent").length;
+  const rows = stepRows(steps).length;
   return [
-    plural(steps.length, "step"),
+    rows ? plural(rows, "step") : null,
     agents ? t("log.helperFold", { count: agents }) : null,
     ms !== null && ms >= 1000 ? elapsed(ms) : null,
   ]

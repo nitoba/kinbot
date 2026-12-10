@@ -12,6 +12,7 @@ import { isBrowserItem } from "./kinbot/browserActions";
 import { isCompactMessage, isIdleCompaction } from "./kinbot/contextUsage";
 import { parseContinued } from "./kinbot/continuation";
 import { joinsTeam } from "./kinbot/helpers";
+import { t } from "./i18n";
 import { fromPerson } from "../../../shared/turn.mts";
 
 // Turns T3 turn items into chat entries: bubbles, cards and
@@ -692,7 +693,7 @@ export function workingPhrases(items: TurnItem[], runId: string | null): string[
     case "file_search":
       return ["Doing some reading", "Digging around"];
     case "subagent":
-      return ["Checking with another Bot", ...GENERIC];
+      return [t("log.helperPhrase"), ...GENERIC];
     case "assistant_message":
       return THINKING;
     case "dynamic_tool": {

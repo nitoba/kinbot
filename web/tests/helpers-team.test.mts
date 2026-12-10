@@ -608,6 +608,96 @@ test("all back but the bot still writing: the footer says it is putting the answ
   assert.match(text(), /2 of 2/);
 });
 
+// ---------- the rest of the state sheet ----------
+const running = () => ({
+  threads: {
+    main: {
+      id: "main",
+      projectId: "p",
+      title: "Main",
+      status: "running",
+      updatedAt: iso(1),
+      activeRunId: "run-1",
+      lineage: { parentThreadId: null },
+    },
+  },
+  threadData: { main: { runs: { "run-1": { id: "run-1", ordinal: 1, status: "running" } }, subagents: {} } },
+});
+
+test("while nobody is at work yet the card only splits up the tasks: nothing to stop, nothing to put together", async () => {
+  await mount(team([sub("a", { status: "pending" }), sub("b", { status: "pending", startedAt: null })]));
+  assert.match(text(), /Splitting up the tasks/);
+  assert.equal(Boolean(buttonNamed("Stop all")), false);
+  assert.equal(found(".kin-ht-foot"), 0);
+  assert.equal(found(".kin-ht-bar i[data-fill=none]"), 2, "empty segments");
+  await mount(team([sub("a"), sub("b", { status: "pending", startedAt: null })]));
+  assert.ok(buttonNamed("Stop all"), "one starts to work and the card is whole");
+  assert.equal(found(".kin-ht-foot"), 1);
+});
+
+test("a helper that called helpers of its own says how many", async () => {
+  const mine = (id: string, parent: string) =>
+    child(id, { lineage: { parentThreadId: parent, relationshipToParent: "subagent", rootThreadId: "main" } });
+  state({
+    threads: {
+      main: {
+        id: "main",
+        projectId: "p",
+        title: "Main",
+        status: "running",
+        updatedAt: iso(1),
+        lineage: { parentThreadId: null },
+      },
+      "child-a": child("a"),
+      "child-x": mine("x", "child-a"),
+      "child-y": mine("y", "child-a"),
+    },
+  });
+  await mount(team([sub("a", { childThreadId: "child-a" }), sub("b")]));
+  assert.match(card("a").textContent!, /Called 2 helpers/);
+  assert.match(card("b").textContent!, /Working/);
+});
+
+test("the header says what matters: who failed, where one runs, and when they all failed", async () => {
+  state(running());
+  await mount(team([sub("a", { status: "failed", completedAt: iso(20) }), sub("b", { startedAt: iso(130) })]));
+  assert.match(text(), /1 failed · 2 min ago/, "no seconds past the first minute");
+  await mount(
+    team([sub("a", { status: "failed", completedAt: iso(65) }), sub("b", { status: "failed", completedAt: iso(70) })]),
+  );
+  assert.match(text(), /All 2 helpers failed1 min ago/);
+});
+
+test("the receipt's badge says how it went", async () => {
+  const done = (id: string) => sub(id, { status: "completed", completedAt: iso(5), result: "ok" });
+  await mount(team([done("a"), done("b")], { answered: true }));
+  assert.equal(found(".kin-ht-receipt-face [data-chip=done]"), 1);
+  await remount();
+  await mount(team([done("a"), sub("b", { status: "failed", completedAt: iso(5) })], { answered: true }));
+  assert.equal(found(".kin-ht-receipt-face [data-chip=failed]"), 1);
+  await remount();
+  await mount(
+    team(
+      [sub("a", { status: "cancelled", completedAt: iso(5) }), sub("b", { status: "cancelled", completedAt: iso(5) })],
+      { answered: true },
+    ),
+  );
+  assert.equal(found(".kin-ht-receipt-face [data-chip=stopped]"), 1);
+  assert.match(text(), /You stopped 2 helpers/);
+});
+
+test("until the list of threads arrives the card is its own shape, empty, and then fills in place", async () => {
+  state({ shellPending: true });
+  await mount(team([sub("a"), sub("b"), sub("c")]));
+  const section = document.querySelector<HTMLElement>(".kin-ht")!;
+  assert.equal(section.getAttribute("aria-busy"), "true");
+  assert.equal(found(".kin-ht-skel-cards i"), 3);
+  assert.equal(found(".kin-hc"), 0);
+  await act(async () => useApp.setState({ shellPending: false }));
+  assert.equal(found(".kin-hc"), 3);
+  assert.ok(document.querySelector(".kin-ht") === section, "the same element: nothing remounts");
+});
+
 // ---------- the light, motion and the page's reading ----------
 test("the light is drawn for a helper at work and not at all under reduced motion", async () => {
   await mount(team([sub("a", { progress: "x" }), sub("b", { status: "completed", completedAt: iso(5), result: "y" })]));

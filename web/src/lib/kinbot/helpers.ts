@@ -297,7 +297,10 @@ export function teamTitle(stats: TeamStats): { key: MessageKey; count: number } 
 }
 
 /** The segment under the header, one per helper: what to draw, and whether it fills, moves or stays empty. */
-export type Segment = { tone: "ok" | "live" | "warn" | "danger" | "quiet"; fill: "full" | "moving" | "none" };
+export type Segment = {
+  tone: "ok" | "live" | "warn" | "danger" | "quiet";
+  fill: "full" | "moving" | "waiting" | "none";
+};
 
 export function segmentOf(kind: HelperKind): Segment {
   switch (kind) {
@@ -309,10 +312,14 @@ export function segmentOf(kind: HelperKind): Segment {
     case "interrupted":
       return { tone: "quiet", fill: "full" };
     case "needs-you":
+    case "retrying":
     case "silent":
-      return { tone: "warn", fill: "moving" };
+      return { tone: "warn", fill: "full" };
     case "queued":
       return { tone: "live", fill: "none" };
+    case "waits-bot":
+    case "waiting":
+      return { tone: "live", fill: "waiting" }; // it stands still: dim, nothing moves
     default:
       return { tone: "live", fill: "moving" };
   }
@@ -321,7 +328,7 @@ export function segmentOf(kind: HelperKind): Segment {
 /** The face's mood for a state: engine states of shared/avatar-config.json. */
 export function faceOf(
   kind: HelperKind,
-): "sleeping" | "waking" | "working" | "waiting" | "thinking" | "happy" | "failed" | "confused" {
+): "sleeping" | "waking" | "working" | "waiting" | "idle" | "happy" | "failed" | "confused" {
   switch (kind) {
     case "queued":
     case "stopped":
@@ -336,7 +343,7 @@ export function faceOf(
       return "waiting";
     case "waits-bot":
     case "waiting":
-      return "thinking";
+      return "idle"; // eyes open, a speech bubble for a badge (the engine's "thinking" hides the face behind dots)
     case "done":
       return "happy";
     case "failed":
@@ -394,6 +401,13 @@ export function clock(ms: number): string {
   const s = seconds % 60;
   return h > 0 ? `${h}:${two(m)}:${two(s)}` : `${m}:${two(s)}`;
 }
+
+/** A length of time as the header says it, without seconds past the first minute: "há 38 s", "há 2 min". */
+export const coarse = (ms: number) => (ms < 60_000 ? ms : Math.floor(ms / 60_000) * 60_000);
+
+/** Nobody is at work yet: every helper is in line or starting. The card is "splitting up the tasks". */
+export const isOpening = (stats: TeamStats, kinds: readonly HelperKind[]) =>
+  stats.total > 0 && kinds.every((kind) => kind === "queued" || kind === "starting");
 
 /** How long a helper has worked, or went: from its start to its end (or to `now` while it goes). Null without a start. */
 export function helperElapsed(rec: Pick<HelperRecord, "startedAt" | "completedAt">, terminal: boolean, now: number) {

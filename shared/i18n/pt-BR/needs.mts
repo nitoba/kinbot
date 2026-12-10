@@ -59,7 +59,7 @@ export const PT_NEEDS: Record<keyof typeof EN_NEEDS, string> = {
   "needs.kindLabel.signin": "Entrar",
   "needs.kindLabel.limit": "Limite",
   "needs.kindLabel.health": "Espaço",
-  "needs.kindLabel.helper": "Bot ajudante",
+  "needs.kindLabel.helper": "Novo bot",
   "needs.signins.title": "{count, plural, one {# app pede login} other {# apps pedem login}}",
   "needs.signins.waiting": "{count, plural, one {# conversa esperando} other {# conversas esperando}}",
   "needs.signins.onMachine": "Em {machine}",

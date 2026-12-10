@@ -1,8 +1,8 @@
 // The pieces of the team card that are not a helper: the header's stop buttons, the segments, the footer with its slots,
 // the ten-or-more summary and the one-line receipt.
-import { useEffect, useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type CSSProperties, type KeyboardEvent } from "react";
 import { Avatar } from "../Avatar";
-import { CheckIcon, ChevronDownIcon, GitForkIcon, SquareIcon } from "../../icons";
+import { ChevronDownIcon, GitForkIcon, SquareIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { useStepArming } from "../../lib/kinbot/useStepArming";
 import { segmentOf, type ReceiptFacts } from "../../lib/kinbot/helpers";
@@ -10,7 +10,7 @@ import { elapsed } from "../../lib/kinbot/workLog";
 import { fmt } from "../../lib/i18n";
 import type { HelperView } from "../../lib/kinbot/useHelperViews";
 import type { Bot } from "../../lib/types";
-import { HelperFace } from "./HelperFace";
+import { FaceChip, HelperFace } from "./HelperFace";
 
 export type StopStage = "idle" | "confirm" | "sending";
 
@@ -89,13 +89,35 @@ export function StopControls({
 }
 
 /** One segment per helper under the header: it shows state only (full, moving, empty), never a share of the work. */
-export function Segments({ views }: { views: readonly HelperView[] }) {
+export function Segments({ views, empty = false }: { views: readonly HelperView[]; empty?: boolean }) {
   return (
     <div className="kin-ht-bar" aria-hidden="true">
       {views.map((view) => {
-        const segment = segmentOf(view.state.kind);
+        const segment = segmentOf(empty ? "queued" : view.state.kind);
         return <i key={view.id} data-tone={segment.tone} data-fill={segment.fill} />;
       })}
+    </div>
+  );
+}
+
+/** The card's final shape while the list of threads is still on its way, so nothing jumps when it arrives. */
+export function Skeleton({ count }: { count: number }) {
+  return (
+    <div className="kin-ht-skel" aria-hidden="true">
+      <span className="kin-ht-skel-head">
+        <i data-round="" />
+        <span>
+          <i />
+          <i />
+        </span>
+      </span>
+      {count > 1 && count < 10 ? (
+        <span className="kin-ht-skel-cards" data-compact={count > 4 ? "" : undefined}>
+          {Array.from({ length: count }, (_, at) => (
+            <i key={at} />
+          ))}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -159,7 +181,7 @@ export function FaceGrid({
   onOpen: (id: string) => void;
 }) {
   return (
-    <ul className="kin-ht-faces">
+    <ul className="kin-ht-faces" style={{ "--cols": Math.min(12, Math.ceil(views.length / 2)) } as CSSProperties}>
       {views.map((view) => (
         <li key={view.id}>
           <button
@@ -257,6 +279,8 @@ export function Receipt({
   onToggle: () => void;
 }) {
   const allDone = facts.done === facts.total;
+  // The receipt's badge says how it went: something failed, you stopped it, or it all came back.
+  const chip = facts.failed > 0 ? "failed" : facts.done === 0 ? "stopped" : "done";
   const title = allDone
     ? t("team.receipt.title", { count: facts.total })
     : facts.done === 0
@@ -293,12 +317,10 @@ export function Receipt({
           material={bot.material}
           picture={bot.avatarImage}
           size={40}
-          state={facts.failed > 0 && facts.done === 0 ? "failed" : "happy"}
+          state={chip === "failed" ? "failed" : chip === "stopped" ? "sleeping" : "happy"}
           still
         />
-        <span className="kin-hface-done">
-          <CheckIcon size={11} />
-        </span>
+        <FaceChip kind={chip} size={40} />
       </span>
       <span className="kin-ht-receipt-text">
         <b>{title}</b>

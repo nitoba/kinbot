@@ -242,7 +242,7 @@ test("the setting offers Always, Ask me first and Never, shows Ask me first when
   await settle();
   const put = calls.find((call) => call.url === "/api/settings" && call.init?.method === "PUT");
   assert.deepEqual(JSON.parse(String(put?.init?.body)), { helperBots: "never" });
-  assert.match(host.textContent, /Bots can't make helpers\./);
+  assert.match(host.textContent, /Bots can't make new bots\./);
 });
 
 test("a saved value shows, and a value that isn't one of the three is the default", async () => {

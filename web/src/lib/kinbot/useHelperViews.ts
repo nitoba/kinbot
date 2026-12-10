@@ -36,6 +36,8 @@ export type HelperView = {
   machine: string | null;
   /** The thread it points to is not in the list anymore. */
   gone: boolean;
+  /** How many helpers it called itself (its thread's own subagent threads). */
+  called: number;
 };
 
 /** What a shell's pending request is, for a helper: the person's approval or question, or a question its bot answers. */
@@ -49,15 +51,68 @@ export function questionOf(shell: ThreadShell | undefined): HelperQuestion {
 
 const ACTIVE_STATUS = new Set(["pending", "preparing", "queued", "starting", "running", "waiting", "idle"]);
 
+type Threads = Record<string, ThreadShell>;
+
+// How many helpers each thread called itself, worked out once for each version of the thread list and shared by every card.
+const calledCache = new WeakMap<Threads, Map<string, number>>();
+function calledCounts(threads: Threads) {
+  let counts = calledCache.get(threads);
+  if (counts) return counts;
+  counts = new Map();
+  for (const shell of Object.values(threads)) {
+    const parent = shell.lineage?.relationshipToParent === "subagent" ? shell.lineage.parentThreadId : null;
+    if (parent) counts.set(parent, (counts.get(parent) ?? 0) + 1);
+  }
+  calledCache.set(threads, counts);
+  return counts;
+}
+
+/** What a card reads of the thread list, as one string: a refresh that changes none of it draws nothing again. */
+function shellKey(bot: Bot, threadId: string, childIds: (string | null)[], threads: Threads) {
+  return JSON.stringify([
+    threadIdentity(bot, threadId, threads).shape,
+    childIds.map((id) => {
+      const child = id ? threads[id] : undefined;
+      if (!child) return null;
+      return [
+        child.title,
+        child.status,
+        child.activityRunStatus,
+        child.updatedAt,
+        child.pendingRuntimeRequest,
+        child.archivedAt,
+        child.settledOverride,
+        child.settledAt,
+        child.lineage,
+        child.delegatedFrom,
+        threadIdentity(bot, child.id, threads).shape,
+        calledCounts(threads).get(child.id) ?? 0,
+      ];
+    }),
+  ]);
+}
+
+const threadsAt = (key: string) => ({ key, list: useApp.getState().threads });
+
 export function useHelperViews(members: TurnItem[], threadId: string, bot: Bot) {
   const updates = useApp((s) => s.threadData[threadId]?.subagents);
-  const threads = useApp((s) => s.threads);
   const machines = useApp((s) => s.machines);
   const threadsReady = useApp((s) => !s.shellPending);
   const merged = useMemo(
     () => members.map((item) => mergeRecord(item, updates?.[String(item.subagentId ?? item.id)]) as TurnItem),
     [members, updates],
   );
+  const childIds = useMemo(
+    () =>
+      merged.map((item) => {
+        const target = subagentTarget(item);
+        return target?.kind === "local" ? target.threadId : null;
+      }),
+    [merged],
+  );
+  const key = useApp((s) => shellKey(bot, threadId, childIds, s.threads));
+  // The list as it was when `key` last changed: everything the card reads from it is in the key.
+  const threads = useMemo(() => threadsAt(key), [key]).list;
   // The clock runs while any helper might still be going (its status says so, or its thread does): the silent-for rule needs it.
   const going = merged.some((item) => ACTIVE_STATUS.has(String(item.status)));
   const now = useClock(going, 15_000);
@@ -113,6 +168,7 @@ export function useHelperViews(members: TurnItem[], threadId: string, bot: Bot) 
         childId: child?.id ?? null,
         machine,
         gone: target?.kind === "local" && !child && threadsReady && state.terminal,
+        called: child ? (calledCounts(threads).get(child.id) ?? 0) : 0,
       };
     });
   }, [merged, threads, machines, bot, threadId, threadsReady, now]);

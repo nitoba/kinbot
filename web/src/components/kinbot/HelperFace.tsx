@@ -1,8 +1,8 @@
 // A helper's face: a shape in the bot's colour (the variant shape the thread would have), in the mood of its state, with its
-// badge. The engine's own badge says working, needs you, failed and no news; a finished helper wears a green check that
-// pops in once. A stopped or finished-off helper rests in grey.
+// badge. The engine's own badge says working, needs you, failed and no news; the card's own say done (a check that pops in
+// once), waiting for the bot (a speech bubble) and stopped (a square, on a face resting in grey).
 import { Avatar } from "../Avatar";
-import { CheckIcon } from "../../icons";
+import { CheckIcon, MessageCircleIcon, SquareIcon, XIcon } from "../../icons";
 import { faceOf, type HelperKind } from "../../lib/kinbot/helpers";
 import type { FaceBadgeKind } from "../../lib/kinbot/faceBadge";
 import type { AvatarMaterialName } from "../../../../shared/avatar-material.mts";
@@ -10,12 +10,32 @@ import type { AvatarMaterialName } from "../../../../shared/avatar-material.mts"
 const BADGE: Partial<Record<HelperKind, FaceBadgeKind>> = {
   working: "working",
   retrying: "working",
-  "waits-bot": "working",
-  waiting: "working",
   "needs-you": "waiting",
   silent: "stuck",
   failed: "failed",
 };
+
+export type FaceChipKind = "done" | "waits" | "stopped" | "failed";
+
+const CHIP: Partial<Record<HelperKind, FaceChipKind>> = {
+  done: "done",
+  "waits-bot": "waits",
+  waiting: "waits",
+  stopped: "stopped",
+  interrupted: "stopped",
+};
+
+const CHIP_ICON = { done: CheckIcon, waits: MessageCircleIcon, stopped: SquareIcon, failed: XIcon };
+
+/** The card's own badge at a face's bottom corner, where the engine has none for the state. */
+export function FaceChip({ kind, size }: { kind: FaceChipKind; size: number }) {
+  const Icon = CHIP_ICON[kind];
+  return (
+    <span className="kin-hface-chip" data-chip={kind} aria-hidden="true">
+      <Icon size={Math.max(8, Math.round(size * 0.3))} />
+    </span>
+  );
+}
 
 export function HelperFace({
   shape,
@@ -37,6 +57,7 @@ export function HelperFace({
   label?: string;
 }) {
   const resting = kind === "stopped" || kind === "interrupted";
+  const chip = CHIP[kind];
   return (
     <span
       className="kin-hface"
@@ -58,11 +79,7 @@ export function HelperFace({
         badgeSilent
         still={still || kind === "done" || resting}
       />
-      {kind === "done" && (
-        <span className="kin-hface-done" key="done">
-          <CheckIcon size={Math.max(8, Math.round(size * 0.3))} />
-        </span>
-      )}
+      {chip ? <FaceChip kind={chip} size={size} /> : null}
     </span>
   );
 }

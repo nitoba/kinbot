@@ -57,7 +57,7 @@ export const EN_NEEDS = {
   "needs.kindLabel.signin": "Sign in",
   "needs.kindLabel.limit": "Limit",
   "needs.kindLabel.health": "Space",
-  "needs.kindLabel.helper": "Helper bot",
+  "needs.kindLabel.helper": "New bot",
   "needs.signins.title": "{count, plural, one {# app needs you to sign in} other {# apps need you to sign in}}",
   "needs.signins.waiting": "{count, plural, one {# chat waiting} other {# chats waiting}}",
   "needs.signins.onMachine": "On {machine}",

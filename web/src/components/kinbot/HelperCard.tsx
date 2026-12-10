@@ -9,6 +9,7 @@ import {
   CheckIcon,
   CircleAlertIcon,
   ClockIcon,
+  GitForkIcon,
   HandIcon,
   HourglassIcon,
   MessageCircleIcon,
@@ -19,7 +20,7 @@ import {
 } from "../../icons";
 import { t } from "../../lib/i18n";
 import { useApp } from "../../store";
-import { clock, helperElapsed, type HelperKind } from "../../lib/kinbot/helpers";
+import { clock, coarse, helperElapsed, type HelperKind } from "../../lib/kinbot/helpers";
 import { useClock } from "../../lib/kinbot/helperClock";
 import { helperHref } from "../../lib/kinbot/helperOpen";
 import { elapsed } from "../../lib/kinbot/workLog";
@@ -45,8 +46,11 @@ const ICON: Record<HelperKind, typeof ActivityIcon> = {
   interrupted: SquareIcon,
 };
 
-/** The word for a helper's state: what the status row says. */
-export function statusText(view: HelperView, botName: string): string {
+/** It is at work and called helpers of its own: the row says so. */
+const calledOthers = (view: HelperView) => view.state.kind === "working" && view.called > 0;
+
+/** The word for a helper's state: what the status row says. A compact card has no room for the steps (`short`). */
+export function statusText(view: HelperView, botName: string, short = false): string {
   const { kind, silentMs } = view.state;
   if (view.gone) return t("helper.status.gone");
   switch (kind) {
@@ -55,11 +59,11 @@ export function statusText(view: HelperView, botName: string): string {
     case "starting":
       return t("helper.status.starting");
     case "working":
-      return t("helper.status.working");
+      return calledOthers(view) ? t("helper.status.called", { count: view.called }) : t("helper.status.working");
     case "retrying":
       return t("helper.status.retrying");
     case "silent":
-      return t("helper.status.silent", { time: elapsed(silentMs ?? 0) });
+      return t("helper.status.silent", { time: elapsed(coarse(silentMs ?? 0)) });
     case "needs-you":
       return t("helper.status.needs");
     case "waits-bot":
@@ -67,7 +71,7 @@ export function statusText(view: HelperView, botName: string): string {
     case "waiting":
       return t("helper.status.waiting");
     case "done":
-      return view.record.steps && view.record.steps > 0
+      return !short && view.record.steps && view.record.steps > 0
         ? t("helper.status.doneSteps", { count: view.record.steps })
         : t("helper.status.done");
     case "failed":
@@ -142,12 +146,12 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
   const { view, bot, botName, variant, lead, onOpen, onSee, light, lightDelay, onLightDone, awake, trunk, tree } =
     props;
   const { kind } = view.state;
-  const Icon = ICON[kind];
+  const Icon = calledOthers(view) ? GitForkIcon : ICON[kind];
   const machines = useApp((s) => s.machines);
   const approval = useApp((s) =>
     kind === "needs-you" && view.childId ? pendingApprovalTitle(s.threadData[view.childId]?.items) : "",
   );
-  const status = statusText(view, botName);
+  const status = statusText(view, botName, variant === "compact");
   const line = variant === "compact" ? "" : lineText(view, approval);
   const href = helperHref(bot, view.target, machines);
   const openable = !!view.target && !view.gone;

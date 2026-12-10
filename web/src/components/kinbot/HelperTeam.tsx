@@ -14,6 +14,8 @@ import { runtimeWork } from "../../lib/runtimeApi";
 import { t3, uuid } from "../../lib/t3";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import {
+  coarse,
+  isOpening,
   receiptOf,
   stopAll,
   stopTargets,
@@ -32,11 +34,13 @@ import { isActiveRun, type Entry } from "../../lib/transcript";
 import { elapsed } from "../../lib/kinbot/workLog";
 import type { Bot } from "../../lib/types";
 import { HelperCard } from "./HelperCard";
+import { FaceChip } from "./HelperFace";
 import { easeHeight, flyFace, useAwake } from "./helperMotion";
 import {
   FaceGrid,
   Receipt,
   Segments,
+  Skeleton,
   StopControls,
   TeamFooter,
   returned,
@@ -64,6 +68,8 @@ export const HelperTeam = memo(
   }) {
     const { views } = useHelperViews(entry.members, threadId, bot);
     const offline = useApp((s) => s.offline);
+    // The conversation is here but the list of threads is not yet: the faces and states would jump as it arrives.
+    const loading = useApp((s) => s.shellPending && !s.offline);
     // Read only: the bot was archived, or this conversation was.
     const archived = useApp(
       (s) => s.bots[bot.slug]?.mainThreadId !== bot.mainThreadId || !!s.threads[threadId]?.archivedAt,
@@ -234,19 +240,46 @@ export const HelperTeam = memo(
     const facts = useMemo(() => receiptOf(views), [views]);
     const remote = views.filter((view) => view.machine);
     const started = views.map((view) => view.record.startedAt).filter((at): at is number => at !== null);
+    const ended = views.map((view) => view.record.completedAt).filter((at): at is number => at !== null);
+    // Nobody at work yet: the card is only splitting up the tasks, with nothing to stop or to put together.
+    const opening =
+      phase === "live" &&
+      isOpening(
+        stats,
+        views.map((view) => view.state.kind),
+      );
     const sub = (() => {
       if (stage !== "idle") return t("team.stopAll.hint");
       if (offline) return t("team.sub.offline");
-      if (stats.active === 0 && facts.durationMs !== null && stats.done > 0)
-        return t("team.sub.back", { time: elapsed(facts.durationMs) });
-      if (stats.queued === stats.total) return t("team.sub.splitting");
-      if (stats.active === 0 && facts.durationMs !== null) return elapsed(facts.durationMs);
-      return null;
+      if (opening) return t("team.sub.splitting");
+      if (tier === "summary")
+        return tally({ ...stats, stopped: stats.cancelled + stats.interrupted, working: stats.working });
+      if (stats.active === 0) {
+        if (stats.done > 0 && facts.durationMs !== null) return t("team.sub.back", { time: elapsed(facts.durationMs) });
+        // Nothing came back: say when it ended. A receipt opened days later says how long it took instead.
+        if (phase === "joining" && ended.length) return <TeamAgo since={Math.max(...ended)} live />;
+        return facts.durationMs === null ? null : elapsed(coarse(facts.durationMs));
+      }
+      const when = started.length ? <TeamAgo since={Math.min(...started)} live /> : null;
+      if (remote.length)
+        return remote.length === 1
+          ? t("team.sub.remote", { machine: remote[0]!.machine ?? "" })
+          : t("team.sub.remoteMany", { count: remote.length });
+      if (stats.failed > 0)
+        return (
+          <>
+            {t("team.sub.failed", { count: stats.failed })}
+            {when ? " · " : null}
+            {when}
+          </>
+        );
+      return when;
     })();
     const heading =
       stage !== "idle"
         ? t("team.stopAll.title", { count: targets.length })
         : t(title.key, { bot: bot.name, count: title.count });
+    // The bot's face: it waits on the person, failed, was stopped, works (also while it writes the answer) or is happy.
     const mood =
       tone === "warn"
         ? "waiting"
@@ -254,10 +287,10 @@ export const HelperTeam = memo(
           ? "failed"
           : tone === "quiet"
             ? "sleeping"
-            : phase === "live"
-              ? "working"
-              : "happy";
-    const stopVisible = !readonly && stats.active > 0 && !archived;
+            : phase === "receipt"
+              ? "happy"
+              : "working";
+    const stopVisible = !readonly && !opening && stats.active > 0;
     const trailing = (
       <StopControls
         stage={stage}
@@ -290,6 +323,22 @@ export const HelperTeam = memo(
       />
     );
 
+    if (loading)
+      return (
+        <section
+          ref={root}
+          className="kin-ht"
+          style={botTokens(bot.color)}
+          aria-label={t("team.loading")}
+          aria-busy="true"
+          data-helper-team={entry.id}
+          data-tier={tier}
+          data-view="loading"
+        >
+          <Skeleton count={views.length} />
+        </section>
+      );
+
     return (
       <section
         ref={root}
@@ -320,29 +369,15 @@ export const HelperTeam = memo(
                   picture={bot.avatarImage}
                   size={40}
                   state={mood}
-                  badge
+                  badge={tone !== "quiet"} // stopped: the card's own square, below
                   badgeSurface="elevated"
                   badgeSilent
                 />
+                {tone === "quiet" ? <FaceChip kind="stopped" size={40} /> : null}
               </span>
               <span className="kin-ht-head-text">
                 <b className="kin-ht-title">{heading}</b>
-                <small className="kin-ht-sub">
-                  {sub ?? (started.length ? <TeamAgo since={Math.min(...started)} live={stats.active > 0} /> : null)}
-                  {stage === "idle" && remote.length ? (
-                    <>
-                      {" · "}
-                      {remote.length === 1
-                        ? t("team.sub.remote", { machine: remote[0]!.machine ?? "" })
-                        : t("team.sub.remoteMany", { count: remote.length })}
-                    </>
-                  ) : null}
-                </small>
-                {tier === "summary" && stage === "idle" ? (
-                  <small className="kin-ht-tally">
-                    {tally({ ...stats, stopped: stats.cancelled + stats.interrupted, working: stats.working })}
-                  </small>
-                ) : null}
+                <small className="kin-ht-sub">{sub}</small>
               </span>
               <span className="kin-ht-aside">
                 {tier === "summary" && stage === "idle" ? (
@@ -364,7 +399,7 @@ export const HelperTeam = memo(
                 ) : null}
               </span>
             </header>
-            <Segments views={views} />
+            <Segments views={views} empty={opening} />
             {note ? (
               <p className="kin-ht-note" data-kind={note.kind} role="status">
                 {note.kind === "partial"
@@ -387,7 +422,7 @@ export const HelperTeam = memo(
                 </ul>
               </div>
             )}
-            {tier !== "summary" && (stats.done > 0 || stats.active > 0) ? (
+            {tier !== "summary" && !opening && (stats.done > 0 || stats.active > 0) ? (
               <TeamFooter bot={bot} views={views} joining={phase !== "live"} />
             ) : null}
           </>

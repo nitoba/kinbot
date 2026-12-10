@@ -56,7 +56,8 @@
   .kin-ht[data-offline] {
     opacity: 0.62;
   }
-  .kin-ht ul {
+  /* `:where` keeps this reset weaker than the lists' own padding (the tree, the faces, the list). */
+  :where(.kin-ht) ul {
     margin: 0;
     padding: 0;
     list-style: none;
@@ -105,6 +106,7 @@
     background: radial-gradient(70% 170% at 4% 0, var(--tint-bg), transparent);
   }
   .kin-ht-lead {
+    position: relative;
     display: grid;
     flex-shrink: 0;
     place-items: center;
@@ -121,8 +123,7 @@
     font-weight: 600;
     overflow-wrap: anywhere;
   }
-  .kin-ht-sub,
-  .kin-ht-tally {
+  .kin-ht-sub {
     font-size: 12.5px;
     line-height: 17px;
     color: var(--fg-muted);
@@ -194,8 +195,12 @@
     border-radius: inherit;
     background: var(--bot);
   }
-  .kin-ht-bar i[data-fill="none"]::after {
+  .kin-ht-bar i[data-fill="none"]::after,
+  .kin-ht-bar i[data-fill="waiting"]::after {
     display: none;
+  }
+  .kin-ht-bar i[data-fill="waiting"] {
+    background: color-mix(in srgb, var(--bot) 30%, transparent);
   }
   .kin-ht-bar i[data-tone="live"][data-fill="moving"] {
     background: color-mix(in srgb, var(--bot) 25%, transparent);
@@ -496,9 +501,7 @@
   }
   .kin-hc[data-kind="queued"] .kin-hc-ic,
   .kin-hc[data-kind="stopped"] .kin-hc-ic,
-  .kin-hc[data-kind="interrupted"] .kin-hc-ic,
-  .kin-hc[data-kind="waits-bot"] .kin-hc-ic,
-  .kin-hc[data-kind="waiting"] .kin-hc-ic {
+  .kin-hc[data-kind="interrupted"] .kin-hc-ic {
     background: var(--ht-track);
     color: var(--fg-muted);
   }
@@ -507,6 +510,7 @@
     color: var(--success-text);
   }
   .kin-hc[data-tone="warn"] .kin-hc-ic,
+  .kin-hc[data-kind="retrying"] .kin-hc-ic,
   .kin-hc[data-kind="silent"] .kin-hc-ic {
     background: var(--warn-bg);
     color: var(--warn-text);
@@ -527,6 +531,9 @@
   }
   .kin-hc[data-kind="done"] .kin-hc-word {
     color: var(--success-text);
+  }
+  .kin-hc[data-kind="waits-bot"] .kin-hc-word {
+    color: var(--bot-text);
   }
   .kin-hc[data-tone="warn"] .kin-hc-word,
   .kin-hc[data-kind="silent"] .kin-hc-word {
@@ -743,7 +750,11 @@
   /* ---- Ten or more: every face ---- */
   .kin-ht-faces {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
+    /* Two rows on a wide card (`--cols`), more when it is narrow; a face never gets under 44 px. */
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(max(44px, calc((100% - (var(--cols) - 1) * 6px) / var(--cols))), 1fr)
+    );
     gap: 6px;
     padding: 4px 18px 18px;
   }
@@ -767,6 +778,59 @@
     display: grid;
     gap: 8px;
     padding: 0 18px 18px;
+  }
+
+  /* ---- Loading: the shape the card will have ---- */
+  .kin-ht-skel {
+    display: grid;
+    gap: 16px;
+    padding: 15px 18px 18px;
+  }
+  .kin-ht-skel i {
+    display: block;
+    border-radius: 6px;
+    background: var(--ht-track);
+    animation: kin-ht-pulse 1.6s ease-in-out infinite alternate;
+  }
+  .kin-ht-skel-head {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .kin-ht-skel-head i[data-round] {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+  .kin-ht-skel-head > span {
+    display: grid;
+    flex: 1;
+    gap: 8px;
+  }
+  .kin-ht-skel-head > span i {
+    width: 40%;
+    height: 11px;
+  }
+  .kin-ht-skel-head > span i + i {
+    width: 24%;
+    height: 9px;
+  }
+  .kin-ht-skel-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 40px;
+  }
+  .kin-ht-skel-cards i {
+    height: 138px;
+    border-radius: 16px;
+  }
+  .kin-ht-skel-cards[data-compact] i {
+    height: 56px;
+  }
+  @keyframes kin-ht-pulse {
+    to {
+      opacity: 0.5;
+    }
   }
 
   /* ---- The receipt ---- */
@@ -798,7 +862,7 @@
     flex-shrink: 0;
     place-items: center;
   }
-  .kin-ht-receipt-face .kin-hface-done {
+  .kin-ht-receipt-face .kin-hface-chip {
     width: 17px;
   }
   .kin-ht-receipt-text {
@@ -854,7 +918,7 @@
     filter: grayscale(1);
     opacity: 0.85;
   }
-  .kin-hface-done {
+  .kin-hface-chip {
     position: absolute;
     right: -4px;
     bottom: -4px;
@@ -865,9 +929,20 @@
     place-items: center;
     border: 2px solid var(--surface-raised);
     border-radius: 50%;
+    background: var(--ht-inset);
+    color: var(--fg-muted);
+  }
+  .kin-hface-chip[data-chip="done"] {
     background: var(--success);
     color: var(--on-bot);
     animation: kin-ht-pop 0.42s var(--ease-kin);
+  }
+  .kin-hface-chip[data-chip="waits"] {
+    color: var(--bot-text);
+  }
+  .kin-hface-chip[data-chip="failed"] {
+    background: var(--danger);
+    color: var(--on-bot);
   }
   @keyframes kin-ht-pop {
     0% {
@@ -959,6 +1034,10 @@
     .kin-ht-slots {
       display: none;
     }
+    .kin-ht-skel-cards {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
   }
   @media (pointer: coarse), (max-width: 760px) {
     .kin-ht-btn,
@@ -976,7 +1055,8 @@
     .kin-hc-word[data-shimmer],
     .kin-hc-text u,
     .kin-ht-slot-face,
-    .kin-hface-done,
+    .kin-ht-skel i,
+    .kin-hface-chip,
     .kin-ht[data-phase="joining"] .kin-hc[data-kind="done"] {
       animation: none;
     }

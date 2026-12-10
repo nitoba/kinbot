@@ -1,5 +1,6 @@
 // The helpers' team card, its rules without a screen (issue #220 part 1): what a record can say, the state of a helper, how helpers
 // are grouped into teams, the tally, the receipt and the stop. The rules are pure, so each one is a plain assertion.
+import avatar from "../../shared/avatar-config.json" with { type: "json" };
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -316,7 +317,9 @@ test("a segment shows state, never a share: it is full, moving or empty", () => 
   assert.deepEqual(segmentOf("done"), { tone: "ok", fill: "full" });
   assert.deepEqual(segmentOf("working"), { tone: "live", fill: "moving" });
   assert.deepEqual(segmentOf("queued"), { tone: "live", fill: "none" });
-  assert.deepEqual(segmentOf("needs-you"), { tone: "warn", fill: "moving" });
+  assert.deepEqual(segmentOf("needs-you"), { tone: "warn", fill: "full" });
+  assert.deepEqual(segmentOf("retrying"), { tone: "warn", fill: "full" });
+  assert.deepEqual(segmentOf("waits-bot"), { tone: "live", fill: "waiting" });
   assert.deepEqual(segmentOf("failed"), { tone: "danger", fill: "full" });
   assert.deepEqual(segmentOf("stopped"), { tone: "quiet", fill: "full" });
   const kinds: HelperKind[] = [
@@ -333,11 +336,11 @@ test("a segment shows state, never a share: it is full, moving or empty", () => 
     "stopped",
     "interrupted",
   ];
-  for (const kind of kinds) assert.ok(["full", "moving", "none"].includes(segmentOf(kind).fill), kind);
+  for (const kind of kinds) assert.ok(["full", "moving", "waiting", "none"].includes(segmentOf(kind).fill), kind);
 });
 
 test("every state has a face mood the engine has", () => {
-  const moods = new Set(["sleeping", "waking", "working", "waiting", "thinking", "happy", "failed", "confused"]);
+  const moods = new Set<string>(Object.keys(avatar.states));
   const kinds: HelperKind[] = [
     "queued",
     "starting",

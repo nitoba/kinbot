@@ -29,6 +29,8 @@ type Helper = {
   workflow?: { toolCalls?: number; totalTokens?: number; attempt?: number };
   /** Seconds since its last news; the card says "no news" after ten minutes. */
   news?: number;
+  /** How many helpers it called itself. */
+  calls?: number;
 };
 
 type Team = {
@@ -152,6 +154,15 @@ const TEAMS: Team[] = [
     ],
   },
   {
+    slug: "called-others",
+    title: "Helpers · Called others",
+    run: "running",
+    helpers: [
+      live("digitalocean", "DigitalOcean", "…esperando os dois voltarem", 38, { calls: 2 }),
+      live("linode", "Linode", "…o plano dedicado custa US$ 36 por mês", 38),
+    ],
+  },
+  {
     slug: "asks-bot",
     title: "Helpers · Waits for the bot",
     run: "running",
@@ -226,8 +237,8 @@ const TEAMS: Team[] = [
     title: "Helpers · All back",
     run: "running",
     helpers: [
-      done("hetzner", "Hetzner", "Sai 38% mais barata", 41, 10),
-      done("linode", "Linode", "US$ 36 por mês, cópia à parte", 41, 0),
+      done("hetzner", "Hetzner", "Sai 38% mais barata", 41, 31),
+      done("linode", "Linode", "US$ 36 por mês, cópia à parte", 41, 41),
     ],
   },
   {
@@ -237,14 +248,14 @@ const TEAMS: Team[] = [
     answer:
       "A Hetzner vale a troca: sai 38% mais barata com a mesma configuração. Posso preparar a mudança para o fim de semana?",
     helpers: [
-      done("hetzner", "Hetzner", "Sai 38% mais barata", 400, 359, { workflow: { toolCalls: 6, totalTokens: 21500 } }),
-      done("digitalocean", "DigitalOcean", "Inclui 2 TB de tráfego", 400, 362, {
+      done("hetzner", "Hetzner", "Sai 38% mais barata", 400, 31, { workflow: { toolCalls: 6, totalTokens: 21500 } }),
+      done("digitalocean", "DigitalOcean", "Inclui 2 TB de tráfego", 400, 38, {
         workflow: { toolCalls: 7, totalTokens: 24700 },
       }),
-      done("vultr", "Vultr", "Desconto só no plano anual", 400, 360, {
+      done("vultr", "Vultr", "Desconto só no plano anual", 400, 36, {
         workflow: { toolCalls: 5, totalTokens: 18300 },
       }),
-      done("linode", "Linode", "US$ 36 por mês", 400, 359, { workflow: { toolCalls: 5, totalTokens: 21500 } }),
+      done("linode", "Linode", "US$ 36 por mês", 400, 41, { workflow: { toolCalls: 5, totalTokens: 21500 } }),
     ],
   },
   {
@@ -253,10 +264,10 @@ const TEAMS: Team[] = [
     run: "completed",
     answer: "Três de quatro voltaram. A Vultr falhou, então não sei o preço dela.",
     helpers: [
-      done("hetzner", "Hetzner", "Sai 38% mais barata", 400, 359),
-      done("digitalocean", "DigitalOcean", "Inclui 2 TB de tráfego", 400, 362),
+      done("hetzner", "Hetzner", "Sai 38% mais barata", 400, 41),
+      done("digitalocean", "DigitalOcean", "Inclui 2 TB de tráfego", 400, 38),
       { id: "vultr", title: "Vultr", status: "failed", started: 400, ended: 360, progress: "a página não respondeu" },
-      done("linode", "Linode", "US$ 36 por mês", 400, 359),
+      done("linode", "Linode", "US$ 36 por mês", 400, 41),
     ],
   },
   {
@@ -425,6 +436,13 @@ export function seedHelpers({
         lineage: { parentThreadId: id, relationshipToParent: "subagent", rootThreadId: id },
       };
       threads.push(child);
+      for (let n = 1; n <= (helper.calls ?? 0); n++)
+        threads.push({
+          ...child,
+          id: `${childId}-sub${n}`,
+          title: `atlas/${helper.id}/${n}`,
+          lineage: { parentThreadId: childId, relationshipToParent: "subagent", rootThreadId: id },
+        });
       items.set(childId, []);
       runs.set(childId, [
         {

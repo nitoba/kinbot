@@ -1,4 +1,5 @@
 import type { TurnItem } from "./types";
+import { t } from "./i18n";
 import { workspaceFileKind, workspaceFilePath, workspaceLinkPath, type LibraryResource } from "./workspaceLinks";
 
 export type LibraryEntry =
@@ -16,26 +17,27 @@ export function libraryAge(at: string, now = new Date()): string | null {
   const time = Date.parse(at);
   if (!Number.isFinite(time) || time > now.getTime()) return null;
   const days = Math.floor((now.getTime() - time) / 86400000);
-  return days ? `${days}d` : `${Math.floor((now.getTime() - time) / 3600000)}h`;
+  return days ? t("library.ageDays", { n: days }) : t("library.ageHours", { n: Math.floor((now.getTime() - time) / 3600000) });
 }
 
 export function libraryGroups<T extends LibraryEntry>(entries: T[], now = new Date()) {
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const week = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7)).getTime();
   const groups = new Map<string, T[]>();
+  const [todayLabel, weekLabel, olderLabel] = [t("library.today"), t("library.week"), t("library.older")];
   for (const entry of entries) {
     const time = Date.parse(entry.at);
     const label =
       !Number.isFinite(time) || time > now.getTime()
         ? ""
         : time >= today
-          ? "Today"
+          ? todayLabel
           : time >= week
-            ? "This week"
-            : "Older";
+            ? weekLabel
+            : olderLabel;
     groups.set(label, [...(groups.get(label) ?? []), entry]);
   }
-  return ["Today", "This week", "Older", ""].flatMap((label) =>
+  return [todayLabel, weekLabel, olderLabel, ""].flatMap((label) =>
     groups.has(label) ? [{ label, entries: groups.get(label) ?? [] }] : [],
   );
 }
@@ -51,7 +53,7 @@ export function workspaceLibraryEntry(path: string, workspace: LibraryWorkspace,
       ? validated.slice(libraryDirOf(workspace).length + 1)
       : validated,
     resource: { _tag: "workspace-file", threadId: workspace.threadId, path: validated },
-    detail: kind === "image" ? "Image" : kind === "video" ? "Video" : "Workspace file",
+    detail: kind === "image" ? t("library.image") : kind === "video" ? t("library.video") : t("library.file"),
     at,
   };
 }
@@ -101,7 +103,7 @@ export function conversationLibrary(items: TurnItem[], workspace?: LibraryWorksp
         kind: media ? "media" : "file",
         id: `attachment:${value.id}`,
         title: name,
-        detail: media ? (mime.startsWith("video/") ? "Video" : "Image") : "File",
+        detail: media ? (mime.startsWith("video/") ? t("library.video") : t("library.image")) : t("library.file"),
         resource: { _tag: "attachment", attachmentId: value.id },
         at,
       });
@@ -135,7 +137,7 @@ export function filterLibraryEntries(entries: LibraryEntry[], filter: string): L
 
 export function workspaceListingEntries(result: unknown, workspace: LibraryWorkspace): LibraryEntry[] {
   if (!result || typeof result !== "object" || !("entries" in result) || !Array.isArray(result.entries))
-    throw new Error("Couldn't load workspace files.");
+    throw new Error(t("library.listFailed"));
   const entries: LibraryEntry[] = [];
   for (const value of result.entries) {
     if (
@@ -146,13 +148,13 @@ export function workspaceListingEntries(result: unknown, workspace: LibraryWorks
       !("kind" in value) ||
       typeof value.kind !== "string"
     )
-      throw new Error("Couldn't load workspace files.");
+      throw new Error(t("library.listFailed"));
     if (value.kind !== "file") continue;
     // The listing API returns workspace-relative paths, not host filesystem paths.
     if (value.path.startsWith("/") || !value.path.startsWith(`${libraryDirOf(workspace)}/`))
-      throw new Error("Couldn't load workspace files.");
+      throw new Error(t("library.listFailed"));
     const entry = workspaceLibraryEntry(value.path, workspace);
-    if (!entry) throw new Error("Couldn't load workspace files.");
+    if (!entry) throw new Error(t("library.listFailed"));
     entries.push(entry);
   }
   return entries;

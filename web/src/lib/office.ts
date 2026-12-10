@@ -1,5 +1,6 @@
 import { Inflate } from "fflate";
 
+import { fmt, t } from "./i18n";
 export const OFFICE_LIMITS = {
   entries: 2000,
   totalBytes: 100 * 1024 * 1024,
@@ -41,7 +42,7 @@ const MB = 1024 * 1024;
 const INFLATE_STEP = 16 * 1024;
 const notOffice = (label: string) =>
   new OfficeFileError(
-    `This isn't a readable ${label} file. It may be password-protected, damaged or in an older format.`,
+    t("office.notReadable", { label }),
   );
 
 /** The central directory, which is authoritative for names and sizes. ZIP64 is refused: Office files under 100 MB never need it. */
@@ -54,7 +55,7 @@ function zipEntries(data: Uint8Array, label: string): ZipEntry[] {
   const count = view.getUint16(end + 10, true);
   if (count > OFFICE_LIMITS.entries)
     throw new OfficeFileError(
-      `This file has more than ${OFFICE_LIMITS.entries.toLocaleString("en-US")} parts, so it isn't previewed.`,
+      t("office.tooManyParts", { n: fmt.number(OFFICE_LIMITS.entries) }),
     );
   const entries: ZipEntry[] = [];
   for (let at = view.getUint32(end + 16, true), i = 0; i < count; i++) {
@@ -97,7 +98,7 @@ function inflateEntry(data: Uint8Array, entry: ZipEntry, label: string): Uint8Ar
   let length = 0;
   const inflater = new Inflate((chunk) => {
     if (length + chunk.length > out.length)
-      throw new OfficeFileError("A part of this file unpacks to more than its declared size, so it isn't previewed.");
+      throw new OfficeFileError(t("office.partTooBig"));
     out.set(chunk, length);
     length += chunk.length;
   });
@@ -117,23 +118,23 @@ function inflateEntry(data: Uint8Array, entry: ZipEntry, label: string): Uint8Ar
 /** Declared sizes bound memory: each part inflates into a buffer of its declared size and is refused if it runs past it. */
 async function openZip(data: Uint8Array, label: string): Promise<Zip> {
   if (data.byteLength > OFFICE_LIMITS.totalBytes)
-    throw new OfficeFileError(`This file is larger than ${OFFICE_LIMITS.totalBytes / MB} MB, so it isn't previewed.`);
+    throw new OfficeFileError(t("office.tooBig", { mb: OFFICE_LIMITS.totalBytes / MB }));
   const names = new Map<string, ZipEntry>();
   let total = 0;
   for (const entry of zipEntries(data, label)) {
     if (entry.name.includes("\\"))
-      throw new OfficeFileError("This file has a part name with a backslash, so it isn't previewed.");
+      throw new OfficeFileError(t("office.backslash"));
     const key = entry.name.toLowerCase();
-    if (names.has(key)) throw new OfficeFileError("This file has two parts with the same name, so it isn't previewed.");
+    if (names.has(key)) throw new OfficeFileError(t("office.sameName"));
     const size = Math.max(entry.packed, entry.size);
     if (size > OFFICE_LIMITS.partBytes)
       throw new OfficeFileError(
-        `A part of this file is larger than ${OFFICE_LIMITS.partBytes / MB} MB, so it isn't previewed.`,
+        t("office.partLarge", { mb: OFFICE_LIMITS.partBytes / MB }),
       );
     total += size;
     if (total > OFFICE_LIMITS.totalBytes)
       throw new OfficeFileError(
-        `This file unpacks to more than ${OFFICE_LIMITS.totalBytes / MB} MB, so it isn't previewed.`,
+        t("office.unpacksLarge", { mb: OFFICE_LIMITS.totalBytes / MB }),
       );
     names.set(key, entry);
   }

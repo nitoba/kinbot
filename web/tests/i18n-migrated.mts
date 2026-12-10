@@ -187,4 +187,18 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/UiPieces.tsx",
   "web/src/components/kinbot/UiChart.tsx",
   "web/src/lib/kinbot/uiCardModel.ts",
+  // files, images, diagrams, the Library, dev servers, goals and the audit list (#68)
+  "web/src/components/AuditTimeline.tsx",
+  "web/src/components/DevServers.tsx",
+  "web/src/components/EmojiPicker.tsx",
+  "web/src/components/GoalCard.tsx",
+  "web/src/components/ImageViewer.tsx",
+  "web/src/components/Library.tsx",
+  "web/src/components/MarkdownCodeBlock.tsx",
+  "web/src/components/MermaidDiagram.tsx",
+  "web/src/components/MessageFileStack.tsx",
+  "web/src/components/OfficeDocument.tsx",
+  "web/src/lib/library.ts",
+  "web/src/lib/librarySearch.ts",
+  "web/src/lib/office.ts",
 ];

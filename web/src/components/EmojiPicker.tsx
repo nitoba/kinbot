@@ -1,7 +1,22 @@
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeftIcon, SearchIcon } from "../icons";
+import { t } from "../lib/i18n";
+import type { MessageKey } from "../../../shared/i18n/index.mts";
 
 type EmojiGroup = { name: string; emojis: { emoji: string; name: string; slug: string }[] };
+
+const GROUP_NAMES: Record<string, MessageKey> = {
+  "Smileys & Emotion": "emoji.group.smileys",
+  "People & Body": "emoji.group.people",
+  "Animals & Nature": "emoji.group.animals",
+  "Food & Drink": "emoji.group.food",
+  "Travel & Places": "emoji.group.travel",
+  Activities: "emoji.group.activities",
+  Objects: "emoji.group.objects",
+  Symbols: "emoji.group.symbols",
+  Flags: "emoji.group.flags",
+};
+const groupName = (name: string) => (GROUP_NAMES[name] ? t(GROUP_NAMES[name]) : name);
 
 // The catalog is large and rarely opened, so it stays out of the main bundle.
 let catalog: Promise<EmojiGroup[]> | null = null;
@@ -41,7 +56,7 @@ export function EmojiPicker({ onBack, onPick }: { onBack: () => void; onPick: (e
   return (
     <div className="emoji-picker" data-popover>
       <div className="emoji-picker-search">
-        <button type="button" aria-label="Back to actions" onClick={onBack}>
+        <button type="button" aria-label={t("emoji.back")} onClick={onBack}>
           <ChevronLeftIcon size={26} aria-hidden="true" />
         </button>
         <label>
@@ -49,8 +64,8 @@ export function EmojiPicker({ onBack, onPick }: { onBack: () => void; onPick: (e
           <input
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search emoji"
-            aria-label="Search emoji"
+            placeholder={t("emoji.search")}
+            aria-label={t("emoji.search")}
           />
         </label>
       </div>
@@ -58,20 +73,20 @@ export function EmojiPicker({ onBack, onPick }: { onBack: () => void; onPick: (e
         {groups?.length === 0 && (
           <p role="alert">
             {navigator.onLine === false
-              ? "Emoji need a connection the first time. Reload once you're back online."
-              : "Couldn't load emoji. Go back and try again."}
+              ? t("emoji.offline")
+              : t("emoji.failed")}
           </p>
         )}
-        {groups && groups.length > 0 && visible.length === 0 && <p>No emoji found</p>}
+        {groups && groups.length > 0 && visible.length === 0 && <p>{t("emoji.none")}</p>}
         {visible.map((group) => (
-          <section key={group.name} aria-label={group.name}>
-            <h3>{group.name.replace(" & Emotion", " & People")}</h3>
+          <section key={group.name} aria-label={groupName(group.name)}>
+            <h3>{groupName(group.name)}</h3>
             <div>
               {group.emojis.map((item) => (
                 <button
                   key={item.slug}
                   type="button"
-                  aria-label={`React with ${item.name}`}
+                  aria-label={t("emoji.react", { name: item.name })}
                   onClick={() => onPick(item.emoji)}
                 >
                   {item.emoji}

@@ -5,6 +5,7 @@ import { copyText } from "../lib/t3";
 import { Modal } from "./ui";
 import "./MermaidDiagram.css";
 import { ShimmerText, Spinner } from "./kinbot/Shimmer"; // Shimmer instead of spinners
+import { t } from "../lib/i18n";
 
 type Theme = "light" | "dark";
 type DiagramState = { source: string; theme: Theme } & (
@@ -17,7 +18,7 @@ let queue: Promise<unknown> = Promise.resolve();
 export function renderMermaid(source: string, theme: Theme, id: string, signal?: AbortSignal): Promise<string> {
   const result = queue.then(async () => {
     signal?.throwIfAborted();
-    if (!source.trim() || source.length > 20000) throw new Error("Diagram source is empty or too large.");
+    if (!source.trim() || source.length > 20000) throw new Error("Diagram source is empty or too large."); // i18n-ok
     const [{ default: mermaid }, { default: purifier }] = await Promise.all([import("mermaid"), import("dompurify")]);
     signal?.throwIfAborted();
     const config = {
@@ -63,7 +64,7 @@ export function renderMermaid(source: string, theme: Theme, id: string, signal?:
       signal?.throwIfAborted();
       const parsed = new DOMParser().parseFromString(svg, "image/svg+xml");
       if (parsed.querySelector("parsererror") || parsed.documentElement.localName !== "svg")
-        throw new Error("Invalid diagram output.");
+        throw new Error("Invalid diagram output."); // i18n-ok
       // Keep generated SVG styles and fragment markers, but remove external CSS loads.
       const unsafeCss = (css: string) =>
         /\\|@(?:import|font-face|namespace|document|charset)\b|expression\s*\(|(?:behavior|-moz-binding)\s*:/i.test(
@@ -96,7 +97,7 @@ export function renderMermaid(source: string, theme: Theme, id: string, signal?:
         ],
         FORBID_ATTR: ["href", "xlink:href", "target", "tabindex"],
       });
-      if (!clean.includes("<svg")) throw new Error("Diagram output was unavailable.");
+      if (!clean.includes("<svg")) throw new Error("Diagram output was unavailable."); // i18n-ok
       return clean;
     } finally {
       staging.remove();
@@ -140,7 +141,7 @@ export function MermaidDiagram({ source }: { source: string }) {
       const svg = parsed.documentElement;
       const viewBox = svg.getAttribute("viewBox")?.split(/[ ,]+/).map(Number);
       if (!viewBox || viewBox.length !== 4 || !viewBox.every(Number.isFinite) || viewBox[2] <= 0 || viewBox[3] <= 0)
-        throw new Error("Invalid diagram size");
+        throw new Error("Invalid diagram size"); // i18n-ok
       const scale = Math.min(2, 4096 / Math.max(viewBox[2], viewBox[3]));
       const width = Math.ceil(viewBox[2] * scale),
         height = Math.ceil(viewBox[3] * scale);
@@ -156,10 +157,10 @@ export function MermaidDiagram({ source }: { source: string }) {
       canvas.width = width;
       canvas.height = height;
       const context = canvas.getContext("2d");
-      if (!context) throw new Error("Canvas unavailable");
+      if (!context) throw new Error("Canvas unavailable"); // i18n-ok
       context.drawImage(image, 0, 0, width, height);
       const png = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("PNG unavailable"))), "image/png"),
+        canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("PNG unavailable"))), "image/png"), // i18n-ok
       );
       downloadUrl = URL.createObjectURL(png);
       const link = document.createElement("a");
@@ -238,13 +239,13 @@ export function MermaidDiagram({ source }: { source: string }) {
       }
     }
   };
-  const copyLabel = copyState === "copied" ? "Copied" : copyState === "copying" ? "Copying…" : "Copy diagram source";
+  const copyLabel = copyState === "copied" ? t("code.copied") : copyState === "copying" ? t("code.copying") : t("diagram.copySource");
   return (
-    <section className="mermaid-card" aria-label="Mermaid diagram" data-diagram-state={state.kind}>
+    <section className="mermaid-card" aria-label={t("diagram.mermaid")} data-diagram-state={state.kind}>
       <div className="mermaid-toolbar">
-        <span>Diagram</span>
+        <span>{t("diagram.title")}</span>
         <button type="button" aria-pressed={sourceVisible} onClick={() => setSourceVisible(!sourceVisible)}>
-          Source
+          {t("diagram.source")}
         </button>
         <button
           type="button"
@@ -267,25 +268,25 @@ export function MermaidDiagram({ source }: { source: string }) {
           <button
             type="button"
             className="mermaid-canvas"
-            aria-label="Open diagram preview"
+            aria-label={t("diagram.openPreview")}
             onClick={() => {
               setZoom(1);
               setPreviewOpen(true);
             }}
           >
-            <span role="img" aria-label="Rendered diagram" dangerouslySetInnerHTML={{ __html: state.svg }} />
+            <span role="img" aria-label={t("diagram.rendered")} dangerouslySetInnerHTML={{ __html: state.svg }} />
           </button>
         ) : state.kind === "loading" ? (
           <div className="mermaid-status" role="status">
-            <ShimmerText>Rendering diagram…</ShimmerText>
+            <ShimmerText>{t("diagram.rendering")}</ShimmerText>
           </div>
         ) : (
           <div className="mermaid-status" role="alert">
             {navigator.onLine === false
-              ? "Diagrams need a connection the first time. Reload once you're back online."
-              : "Couldn't render this diagram."}
+              ? t("diagram.offline")
+              : t("diagram.failed")}
             <button type="button" onClick={() => setAttempt((value) => value + 1)}>
-              <RotateCcwIcon size={13} aria-hidden="true" /> Try again
+              <RotateCcwIcon size={13} aria-hidden="true" /> {t("diagram.tryAgain")}
             </button>
           </div>
         ))}
@@ -296,41 +297,41 @@ export function MermaidDiagram({ source }: { source: string }) {
       )}
       {copyState === "error" && (
         <div className="mermaid-copy-error" role="alert">
-          Couldn't copy source. Try again.
+          {t("diagram.copyFailed")}
         </div>
       )}
       <span role="status" className="sr-only">
-        {copyState === "copied" ? "Diagram source copied." : ""}
+        {copyState === "copied" ? t("diagram.copiedSr") : ""}
       </span>
       {previewOpen && state.kind === "ready" && (
-        <Modal title="Diagram" onClose={() => setPreviewOpen(false)} className="mermaid-preview">
+        <Modal title={t("diagram.title")} onClose={() => setPreviewOpen(false)} className="mermaid-preview">
           <div className="mermaid-preview-tools">
             <button
               type="button"
-              aria-label="Zoom out"
+              aria-label={t("diagram.zoomOut")}
               disabled={zoom <= 0.5}
               onClick={() => setZoom((value) => Math.max(0.5, value - 0.25))}
             >
               −
             </button>
-            <button type="button" aria-label="Reset zoom" onClick={() => setZoom(1)}>
-              <span aria-label="Zoom level">{Math.round(zoom * 100)}%</span>
+            <button type="button" aria-label={t("diagram.resetZoom")} onClick={() => setZoom(1)}>
+              <span aria-label={t("diagram.zoomLevel")}>{Math.round(zoom * 100)}%</span>
             </button>
             <button
               type="button"
-              aria-label="Zoom in"
+              aria-label={t("diagram.zoomIn")}
               disabled={zoom >= 3}
               onClick={() => setZoom((value) => Math.min(3, value + 0.25))}
             >
               +
             </button>
-            <button type="button" aria-label="Fit to screen" title="Fit to screen" onClick={fit}>
+            <button type="button" aria-label={t("diagram.fit")} title={t("diagram.fit")} onClick={fit}>
               <MaximizeIcon size={18} />
             </button>
             <button
               type="button"
-              aria-label="Download diagram as PNG"
-              title="Download diagram as PNG"
+              aria-label={t("diagram.downloadPng")}
+              title={t("diagram.downloadPng")}
               disabled={exporting}
               onClick={() => void download()}
             >
@@ -339,15 +340,15 @@ export function MermaidDiagram({ source }: { source: string }) {
           </div>
           {exportError && (
             <p role="alert" className="mermaid-copy-error">
-              Couldn't export diagram
+              {t("diagram.exportFailed")}
             </p>
           )}
-          <div ref={stage} className="mermaid-preview-stage" tabIndex={0} aria-label="Diagram preview">
+          <div ref={stage} className="mermaid-preview-stage" tabIndex={0} aria-label={t("diagram.previewLabel")}>
             <div
               className="mermaid-preview-drawing"
               style={{ width: `${zoom * 100}%` }}
               role="img"
-              aria-label="Rendered diagram"
+              aria-label={t("diagram.rendered")}
               dangerouslySetInnerHTML={{ __html: state.svg }}
             />
           </div>

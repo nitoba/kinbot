@@ -2,6 +2,7 @@ import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type Rea
 import { ChevronDownIcon, ChevronUpIcon } from "../icons";
 import type { DocBlock, DocParagraph, DocRun, DocumentData, Workbook } from "../lib/office";
 
+import { fmt, t } from "../lib/i18n";
 type Parsed =
   | { kind: "sheet"; workbook: Workbook }
   | { kind: "doc"; document: DocumentData }
@@ -60,7 +61,7 @@ export default function OfficeDocument({
   if (!parsed)
     return (
       <p role="status" className="p-6 text-center text-[14px] text-muted">
-        Loading file…
+        {t("office.loading")}
       </p>
     );
   if (parsed.kind === "refused")
@@ -122,11 +123,13 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
   useEffect(() => {
     onRows?.(sheet?.rows.length ?? 0, !!sheet?.truncatedRows);
   }, [sheet, onRows]);
-  if (!sheet) return <p className="p-6 text-center text-[14px] text-muted">This workbook has no sheets to show.</p>;
+  if (!sheet) return <p className="p-6 text-center text-[14px] text-muted">{t("office.noSheets")}</p>;
   const columns = Array.from({ length: sheet.columns }, (_, column) => columnName(column));
-  const note = [sheet.truncatedRows && "the first 1,000 rows", sheet.truncatedColumns && "the first 100 columns"]
-    .filter(Boolean)
-    .join(" and ");
+  const note = fmt.list(
+    [sheet.truncatedRows && t("office.firstRows"), sheet.truncatedColumns && t("office.firstColumns")].filter(
+      (part): part is string => Boolean(part),
+    ),
+  );
   const inSelection = (row: number, column: number) => {
     if (!selection) return false;
     const top = Math.min(selection.anchor[0], selection.focus[0]);
@@ -177,13 +180,13 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
       <div className="office-hint">
         {!hintCollapsed && (
           <span className="min-w-0">
-            Click a cell to select it. Move with the arrow keys, extend with Shift, copy with {copyKeyLabel()}.
+            {t("office.hint", { key: copyKeyLabel() })}
           </span>
         )}
         <button
           type="button"
           aria-expanded={!hintCollapsed}
-          aria-label={hintCollapsed ? "Show selection help" : "Hide selection help"}
+          aria-label={hintCollapsed ? t("office.showHelp") : t("office.hideHelp")}
           onClick={() => {
             setHintCollapsed(!hintCollapsed);
             storeHintCollapsed(!hintCollapsed);
@@ -196,7 +199,7 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
           )}
         </button>
       </div>
-      <div role="tablist" aria-label="Sheets" className="office-sheet-tabs scroll-thin">
+      <div role="tablist" aria-label={t("office.sheets")} className="office-sheet-tabs scroll-thin">
         {workbook.sheets.map((item, i) => (
           <button
             key={i}
@@ -247,12 +250,12 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
             </tbody>
           </table>
         ) : (
-          !note && <p className="p-6 text-center text-[14px] text-muted">This sheet is empty.</p>
+          !note && <p className="p-6 text-center text-[14px] text-muted">{t("office.empty")}</p>
         )}
       </div>
       {note && (
         <p role="status" className="office-note">
-          Showing {note}. Open the original file for the rest.
+          {t("office.showing", { what: note })}
         </p>
       )}
     </div>

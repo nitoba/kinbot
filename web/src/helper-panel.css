@@ -1,0 +1,1064 @@
+/* A helper's panel (issue #220 part 2; board "37 · Helpers · Panel"; docs/design/motion/helpers.html lists the motion): beside the chat,
+ * in the place Details takes, or beside a room's channel; on a phone a sheet from the bottom. Colour comes from tokens only: the bot's
+ * (--bot, from botTokens), amber for what waits on the person (--warn), red for a failure (--danger), neutral for what stopped.
+ * What a helper wrote is plain text: `.kin-says` and `[data-helper-words]` are drawn as words, never as a card, and nothing here carries the
+ * Kinbot seal or `data-kin-trusted` (the sealed approval card is ApprovalFrame's own).
+ * Motion: the panel slides 24 px in 280 ms and out in 200 ms; a switch of helper slides the face 180 ms; numbers roll 120 ms; a failure turns red
+ * in 200 ms without shaking. All of it stops under reduced motion, and `data-awake="false"` (off screen, hidden tab) pauses every loop.
+ * Layers: in Tailwind's `components` layer, so a utility on an element still wins. */
+
+@layer components {
+  /* ---- Where it sits ---- */
+  .kin-hp-slot {
+    display: flex;
+    height: 100%;
+    flex: none;
+    padding: 12px 12px 12px 0;
+  }
+  .kin-hp {
+    --tint: var(--bot);
+    --tint-bg: var(--bot-bg);
+    --tint-text: var(--bot-text);
+    --hp-inset: var(--fill-1);
+    position: relative;
+    display: flex;
+    width: min(440px, 38vw);
+    min-width: 360px;
+    height: 100%;
+    flex-direction: column;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: 26px;
+    background: var(--surface-raised);
+    color: var(--fg);
+    outline: none;
+  }
+  .dark .kin-hp {
+    --hp-inset: color-mix(in srgb, #000 34%, var(--surface-raised));
+  }
+  .kin-hp[data-tone="warn"] {
+    --tint: var(--warn);
+    --tint-bg: var(--warn-bg);
+    --tint-text: var(--warn-text);
+  }
+  .kin-hp[data-tone="danger"] {
+    --tint: var(--danger);
+    --tint-bg: var(--danger-bg);
+    --tint-text: var(--danger-text);
+  }
+  .kin-hp[data-tone="quiet"] {
+    --tint: var(--fg-muted);
+    --tint-bg: color-mix(in srgb, var(--fg) 6%, transparent);
+    --tint-text: var(--fg-muted);
+  }
+  .kin-hp[data-offline] .kin-hp-scroll {
+    opacity: 0.72;
+  }
+  .kin-hp :where(ul, ol) {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .kin-hp :where(h2, h3, p) {
+    margin: 0;
+  }
+  .kin-hp :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  /* Beside a room's channel, or where a chat has no room to spare, the panel floats over the right edge. */
+  @media (max-width: 1099px) {
+    .kin-hp-slot {
+      position: fixed;
+      inset: 0 0 0 auto;
+      z-index: 35;
+      padding: 12px;
+      pointer-events: none;
+    }
+    .kin-hp-slot > .kin-hp {
+      pointer-events: auto;
+      box-shadow: var(--shadow-pop);
+    }
+  }
+  .kin-hp-slot[data-room] {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 30;
+    padding: 12px;
+    pointer-events: none;
+  }
+  .kin-hp-slot[data-room] > .kin-hp {
+    pointer-events: auto;
+    box-shadow: var(--shadow-pop);
+  }
+  @media (min-width: 1500px) {
+    .kin-hp-slot[data-room] {
+      position: relative;
+      inset: auto;
+      pointer-events: auto;
+      padding: 12px 12px 12px 0;
+    }
+    .kin-hp-slot[data-room] > .kin-hp {
+      box-shadow: none;
+    }
+  }
+
+  /* ---- A phone: the sheet ---- */
+  .kin-hp-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 45;
+    display: flex;
+    align-items: flex-end;
+  }
+  .kin-hp-scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--overlay);
+  }
+  .kin-hp[data-phone] {
+    width: 100%;
+    min-width: 0;
+    height: min(90dvh, 780px);
+    border-width: 1px 0 0;
+    border-radius: 24px 24px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    box-shadow: var(--shadow-pop);
+  }
+  .kin-hp-handle {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    width: 72px;
+    height: 24px;
+    margin-left: -36px;
+    cursor: grab;
+    touch-action: none;
+  }
+  .kin-hp-handle::after {
+    content: "";
+    position: absolute;
+    top: 8px;
+    left: 18px;
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--border-strong);
+  }
+
+  /* ---- The head: whose helper, the arrows, close ---- */
+  .kin-hp-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    padding: 14px 14px 6px 22px;
+  }
+  .kin-hp[data-phone] .kin-hp-head {
+    padding-top: 22px;
+  }
+  .kin-hp-of,
+  .kin-hp-back {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    font-size: 14px;
+    color: var(--fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hp-back {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 4px;
+    margin-left: -8px;
+    padding: 0 8px;
+    border-radius: 10px;
+    text-align: left;
+  }
+  .kin-hp-back:hover {
+    background: var(--bg-hover);
+    color: var(--fg);
+  }
+  .kin-hp-nav {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+  }
+  .kin-hp-pos {
+    min-width: 46px;
+    font-size: 13.5px;
+    text-align: center;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-hp-icon {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    flex: none;
+    place-items: center;
+    border-radius: 11px;
+    background: var(--fill-1);
+    color: var(--fg);
+  }
+  .kin-hp-icon:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .kin-hp-icon:disabled {
+    opacity: 0.4;
+  }
+  .kin-hp-icon[data-close] {
+    background: var(--fill-2);
+  }
+
+  /* ---- The middle scrolls; the head above and the footer below stay ---- */
+  .kin-hp-scroll {
+    min-height: 0;
+    flex: 1;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 18px 16px 22px;
+    scrollbar-width: thin;
+  }
+  .kin-hp-swap {
+    min-width: 0;
+  }
+
+  /* ---- The hero ---- */
+  .kin-hp-hero,
+  .kin-hp-listhead {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    margin: 0 -22px 0 -22px;
+    padding: 10px 22px 12px;
+    background: radial-gradient(80% 160% at 6% 0, var(--tint-bg), transparent);
+    transition: background-color 200ms var(--ease-kin);
+  }
+  .kin-hp-listhead {
+    display: block;
+    padding-top: 6px;
+  }
+  .kin-hp-face {
+    position: relative;
+    display: grid;
+    flex: none;
+    place-items: center;
+  }
+  .kin-hp-id {
+    min-width: 0;
+    flex: 1;
+  }
+  .kin-hp-name {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .kin-hp-status {
+    margin-top: 2px;
+    font-size: 14.5px;
+    line-height: 20px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+    transition: color 200ms var(--ease-kin);
+  }
+  .kin-hp-status[data-tone="ok"],
+  .kin-hp-status[data-tone="live"] {
+    color: var(--tint-text);
+  }
+  .kin-hp-status[data-tone="warn"] {
+    color: var(--warn-text);
+  }
+  .kin-hp-status[data-tone="danger"] {
+    color: var(--danger-text);
+  }
+  .kin-hp-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 4px 0 14px;
+  }
+  .kin-hp-chips li {
+    display: inline-flex;
+    max-width: 100%;
+    min-height: 32px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border-radius: 10px;
+    background: var(--hp-inset);
+    font-size: 13.5px;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-hp-chips li svg {
+    flex: none;
+    color: var(--fg-muted);
+  }
+  .kin-hp-chips li span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ---- Tabs ---- */
+  .kin-hp-tabs {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: inline-flex;
+    max-width: 100%;
+    gap: 2px;
+    margin-bottom: 14px;
+    padding: 3px;
+    border-radius: 12px;
+    background: var(--hp-inset);
+  }
+  .kin-hp-tab {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border-radius: 9px;
+    font-size: 14px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .kin-hp-tab[aria-selected="true"] {
+    background: var(--surface-raised);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 14%, transparent);
+    color: var(--fg);
+    font-weight: 500;
+  }
+  .kin-hp-count {
+    font-size: 13px;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-hp-tabpanel {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* ---- What it says and what it waits on ---- */
+  .kin-hp-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 9px;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--hp-inset);
+    font-size: 13.5px;
+    line-height: 19px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+    animation: kin-hp-fade 200ms var(--ease-kin);
+  }
+  .kin-hp-notice svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  .kin-hp-notice[data-notice="failed"] {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .kin-hp-notice[data-notice="silent"],
+  .kin-hp-notice[data-notice="question"] {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .kin-hp-wait {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  /* The helper's own words, as a quote: no seal, no frame, no card. */
+  .kin-says {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin-bottom: 10px;
+    padding-left: 12px;
+    border-left: 2px solid var(--border-strong);
+    font-size: 14px;
+    line-height: 20px;
+    color: var(--fg);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .kin-says-who {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg-muted);
+  }
+  .kin-helper-ask {
+    min-width: 0;
+  }
+  .kin-hp-wait .kin-approval {
+    margin: 0;
+  }
+
+  .kin-hp-asked {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    padding: 14px 16px;
+    border-radius: 18px;
+    background: var(--hp-inset);
+  }
+  .kin-hp-asked-who {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--tint-text);
+  }
+  .kin-hp-asked-text {
+    font-size: 15px;
+    line-height: 22px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .kin-hp-asked-text[data-folded] {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
+  }
+  .kin-hp-asked-text[data-empty] {
+    color: var(--fg-muted);
+    font-size: 13.5px;
+  }
+  .kin-hp-link {
+    align-self: flex-start;
+    padding: 4px 0;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--tint-text);
+  }
+  .kin-hp-link:hover {
+    text-decoration: underline;
+  }
+  .kin-hp-quiet {
+    padding: 4px 0;
+    font-size: 13.5px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+
+  /* ---- The steps ---- */
+  .kin-hp-steps-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .kin-hp-steps-head h3 {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg-muted);
+  }
+  .kin-hp-steps-head span {
+    font-size: 13px;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-hp-step {
+    position: relative;
+    animation: kin-hp-step-in 160ms var(--ease-kin);
+  }
+  .kin-hp-step:not(:last-child)::before {
+    content: "";
+    position: absolute;
+    top: 38px;
+    bottom: -4px;
+    left: 15px;
+    width: 2px;
+    border-radius: 1px;
+    background: color-mix(in srgb, var(--tint) 22%, transparent);
+  }
+  .kin-hp-step-row {
+    position: relative;
+    display: flex;
+    width: 100%;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 6px 4px 8px 0;
+    border-radius: 12px;
+    text-align: left;
+  }
+  button.kin-hp-step-row:hover,
+  button.kin-hp-file-row:hover {
+    background: var(--bg-hover);
+  }
+  .kin-hp-node {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    width: 32px;
+    height: 32px;
+    flex: none;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--hp-inset);
+    color: var(--tint-text);
+    transition: background-color 200ms var(--ease-kin);
+  }
+  .kin-hp-node[data-accent] {
+    background: var(--bot);
+    color: var(--bot-fg, #fff);
+  }
+  .kin-hp-step[data-state="failed"] .kin-hp-node {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .kin-hp-step[data-state="waiting"] .kin-hp-node {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .kin-hp-step[data-state="stopped"] .kin-hp-node {
+    color: var(--fg-muted);
+  }
+  .kin-hp-step-text {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-hp-step-words {
+    font-size: 15px;
+    line-height: 21px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .kin-hp-step[data-state="failed"] .kin-hp-step-words {
+    color: var(--danger-text);
+  }
+  .kin-hp-step-detail {
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hp-step[data-state="failed"] .kin-hp-step-detail {
+    color: var(--danger-text);
+  }
+  .kin-hp-step-meta {
+    flex: none;
+    padding-top: 2px;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--fg-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-hp-step[data-state="waiting"] .kin-hp-step-meta {
+    color: var(--warn-text);
+    font-family: inherit;
+  }
+  .kin-hp-step-caret {
+    flex: none;
+    margin-top: 8px;
+    color: var(--fg-muted);
+    transition: rotate 140ms var(--ease-kin);
+  }
+  [aria-expanded="true"] > .kin-hp-step-caret {
+    rotate: 90deg;
+  }
+  .kin-hp-step-body {
+    margin: 0 0 8px 44px;
+    min-width: 0;
+    overflow-x: auto;
+    animation: kin-hp-fade 140ms var(--ease-kin);
+  }
+
+  /* ---- The text it is writing ---- */
+  .kin-hp-writing {
+    padding: 14px 16px 16px;
+    border: 1px solid color-mix(in srgb, var(--tint) 45%, transparent);
+    border-radius: 18px;
+    background: var(--hp-inset);
+  }
+  .kin-hp-writing h3 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--tint-text);
+  }
+  .kin-hp-text {
+    font-size: 15px;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .kin-hp-text u {
+    display: inline-block;
+    width: 7px;
+    height: 17px;
+    margin-left: 3px;
+    vertical-align: -3px;
+    border-radius: 1px;
+    background: var(--fg);
+    text-decoration: none;
+    animation: kin-hp-caret 1.05s steps(1) infinite;
+  }
+
+  /* ---- Result ---- */
+  .kin-hp-h {
+    margin-bottom: 8px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--fg-muted);
+  }
+  .kin-hp-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    font-size: 15px;
+    line-height: 24px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  /* ---- Files ---- */
+  .kin-hp-files {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .kin-hp-file {
+    min-width: 0;
+    border-radius: 16px;
+    background: var(--hp-inset);
+  }
+  .kin-hp-file-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    text-align: left;
+  }
+  .kin-hp-file-ic {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    flex: none;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--tint-bg);
+    color: var(--tint-text);
+  }
+  .kin-hp-file-text {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-hp-file-name {
+    font-size: 15px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .kin-hp-file-name em {
+    margin-left: 8px;
+    font-size: 12px;
+    font-style: normal;
+    color: var(--tint-text);
+  }
+  .kin-hp-file-text code {
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    color: var(--fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hp-file-delta {
+    display: inline-flex;
+    flex: none;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-hp-file-delta [data-sign="+"] {
+    color: var(--success-text);
+  }
+  .kin-hp-file-delta [data-sign="-"] {
+    color: var(--danger-text);
+  }
+  .kin-hp-file .kin-hp-step-body {
+    margin: 0 14px 12px;
+  }
+  .kin-hp-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 48px 12px;
+    text-align: center;
+  }
+  .kin-hp-empty b {
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .kin-hp-empty p {
+    font-size: 13.5px;
+    color: var(--fg-muted);
+  }
+
+  /* ---- The list of ten or more ---- */
+  .kin-hp-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .kin-hp-row {
+    display: flex;
+    width: 100%;
+    min-height: 56px;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 14px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    text-align: left;
+  }
+  .kin-hp-row:hover {
+    background: var(--bg-hover);
+  }
+  .kin-hp-row[data-kind="needs-you"] {
+    border-color: var(--warn);
+  }
+  .kin-hp-row[data-kind="failed"] {
+    border-color: color-mix(in srgb, var(--danger) 60%, transparent);
+  }
+  .kin-hp-row-text {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-hp-row-text b {
+    overflow: hidden;
+    font-size: 14.5px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hp-row-text small {
+    overflow: hidden;
+    font-size: 12.5px;
+    color: var(--fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hp-row[data-kind="needs-you"] small {
+    color: var(--warn-text);
+  }
+  .kin-hp-row[data-kind="failed"] small {
+    color: var(--danger-text);
+  }
+  .kin-hp-row .kin-hc-time {
+    align-self: center;
+  }
+  .kin-hp-listhead + .kin-ht-bar,
+  .kin-hp-scroll > .kin-ht-bar {
+    margin: 0;
+  }
+
+  /* ---- The footer ---- */
+  .kin-hp-foot {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 12px;
+    padding: 14px 16px 16px 22px;
+    border-top: 1px solid var(--border);
+    background: var(--surface-raised);
+  }
+  .kin-hp-foot-text {
+    min-width: 0;
+    flex: 1 1 150px;
+    font-size: 13px;
+    line-height: 18px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .kin-hp-foot-text[data-note="failed"] {
+    color: var(--danger-text);
+  }
+  .kin-hp-foot-actions {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-left: auto;
+  }
+  .kin-hp-foot .kin-ht-btn {
+    min-height: 40px;
+    padding: 0 16px;
+    font-size: 14px;
+  }
+  .kin-hp-stop {
+    display: inline-flex;
+  }
+  .kin-hp-stop > .kin-ht-btn:not([data-danger]) {
+    border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .kin-hp-stop .kin-ht-ask {
+    gap: 8px;
+  }
+  .kin-hp-stop .kin-ht-btn[data-danger] {
+    min-width: 76px;
+    justify-content: center;
+  }
+  /* The conversation's name for a helper that has no conversation to link to is a button that looks like the link. */
+  button.kin-hc-open {
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  /* ---- A skeleton while it loads ---- */
+  .kin-hp-skel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 10px 0;
+  }
+  .kin-hp-skel i {
+    display: block;
+    height: 14px;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+    animation: kin-hp-pulse 1.4s ease-in-out infinite;
+  }
+  .kin-hp-skel i[data-round] {
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+  }
+  .kin-hp-skel i:last-child {
+    width: 60%;
+  }
+
+  /* ---- Phone and touch: 44 px targets ---- */
+  @media (pointer: coarse), (max-width: 760px) {
+    .kin-hp-icon {
+      width: 44px;
+      height: 44px;
+    }
+    .kin-hp-tab {
+      min-height: 40px;
+    }
+    .kin-hp-back,
+    .kin-hp-foot .kin-ht-btn,
+    .kin-hp-link {
+      min-height: 44px;
+    }
+    .kin-hp-step-row,
+    .kin-hp-file-row,
+    .kin-hp-row {
+      min-height: 44px;
+    }
+    .kin-hp-foot-actions {
+      flex: 1 1 100%;
+    }
+    .kin-hp-foot-actions > * {
+      flex: 1 1 0;
+    }
+    .kin-hp-stop,
+    .kin-hp-stop .kin-ht-ask {
+      display: flex;
+    }
+    .kin-hp-stop .kin-ht-ask {
+      flex: 1;
+    }
+    .kin-hp-stop .kin-ht-btn,
+    .kin-hp-foot-actions .kin-ht-btn {
+      flex: 1 1 0;
+      justify-content: center;
+    }
+    .kin-hp-name {
+      font-size: 21px;
+    }
+  }
+
+  /* ---- Motion (only where the person has not asked for less) ---- */
+  @media (prefers-reduced-motion: no-preference) {
+    .kin-hp-slot:not([data-leaving]) {
+      animation: kin-hp-in 280ms var(--ease-kin);
+    }
+    .kin-hp-slot[data-leaving] {
+      pointer-events: none;
+      animation: kin-hp-out 200ms ease-in forwards;
+    }
+    .kin-hp-sheet:not([data-leaving]) > .kin-hp {
+      animation: kin-hp-sheet-in 280ms var(--ease-kin);
+    }
+    .kin-hp-sheet:not([data-leaving]) > .kin-hp-scrim {
+      animation: kin-hp-fade 200ms ease-out;
+    }
+    .kin-hp-sheet[data-leaving] {
+      pointer-events: none;
+    }
+    .kin-hp-sheet[data-leaving] > .kin-hp {
+      animation: kin-hp-sheet-out 200ms ease-in forwards;
+    }
+    .kin-hp-sheet[data-leaving] > .kin-hp-scrim {
+      animation: kin-hp-fade-out 200ms ease-in forwards;
+    }
+    /* Another helper: its face slides in from the side it came from, the rest fades. */
+    .kin-hp-swap[data-dir] .kin-hp-face {
+      animation: kin-hp-face 180ms var(--ease-kin);
+    }
+    .kin-hp-swap[data-dir="1"] {
+      --dir: 1;
+    }
+    .kin-hp-swap[data-dir="-1"] {
+      --dir: -1;
+    }
+    .kin-hp-swap[data-dir] .kin-hp-id,
+    .kin-hp-swap[data-dir] .kin-hp-tabpanel {
+      animation: kin-hp-fade 180ms var(--ease-kin);
+    }
+    /* A number that changed rolls in. */
+    .kin-hp-roll {
+      display: inline-block;
+      animation: kin-hp-roll 120ms var(--ease-kin);
+    }
+    .kin-hp-chips time.kin-hp-roll {
+      animation: none;
+    }
+  }
+  @keyframes kin-hp-in {
+    from {
+      opacity: 0;
+      translate: 24px 0;
+    }
+  }
+  @keyframes kin-hp-out {
+    to {
+      opacity: 0;
+      translate: 24px 0;
+    }
+  }
+  @keyframes kin-hp-sheet-in {
+    from {
+      opacity: 0;
+      translate: 0 28px;
+    }
+  }
+  @keyframes kin-hp-sheet-out {
+    to {
+      opacity: 0;
+      translate: 0 28px;
+    }
+  }
+  @keyframes kin-hp-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes kin-hp-fade-out {
+    to {
+      opacity: 0;
+    }
+  }
+  @keyframes kin-hp-face {
+    from {
+      opacity: 0;
+      translate: calc(var(--dir, 1) * 22px) 0;
+    }
+  }
+  @keyframes kin-hp-roll {
+    from {
+      opacity: 0;
+      translate: 0 6px;
+    }
+  }
+  @keyframes kin-hp-step-in {
+    from {
+      opacity: 0;
+      translate: 0 5px;
+    }
+  }
+  @keyframes kin-hp-caret {
+    50% {
+      opacity: 0;
+    }
+  }
+  @keyframes kin-hp-pulse {
+    50% {
+      opacity: 0.5;
+    }
+  }
+  /* Off screen or a hidden tab: nothing loops. */
+  .kin-hp[data-awake="false"] *,
+  .kin-hp[data-awake="false"] *::before,
+  .kin-hp[data-awake="false"] *::after {
+    animation-play-state: paused !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kin-hp *,
+    .kin-hp *::before,
+    .kin-hp *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+    .kin-hp-text u {
+      opacity: 1;
+    }
+  }
+}
+
+@layer components {
+  /* A face in the receipt opens its helper (the pointer's shortcut; the row and the cards are the keyboard's way). */
+  .kin-ht-receipt-face-hit {
+    display: inline-flex;
+    border-radius: 50%;
+    cursor: pointer;
+    transition: transform 140ms var(--ease-kin);
+  }
+  .kin-ht-receipt-face-hit:hover {
+    transform: translateY(-2px);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kin-ht-receipt-face-hit {
+      transition: none;
+    }
+    .kin-ht-receipt-face-hit:hover {
+      transform: none;
+    }
+  }
+}

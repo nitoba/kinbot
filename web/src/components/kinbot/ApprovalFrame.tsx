@@ -109,8 +109,11 @@ export function ApprovalFrame({
   levelNote,
   old,
   anchor,
+  asker,
 }: {
   threadId: string;
+  /** (#226) A helper asks, not the bot: the card names it, and nothing it wrote (its reason, its title) goes under the seal. */
+  asker?: string;
   /** The element id the card wears, so a call waiting on it can scroll here ("See below"). */
   anchor?: string;
   requestKind: string | undefined;
@@ -147,14 +150,15 @@ export function ApprovalFrame({
   old?: ReactNode;
 }) {
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
-  const headline = approvalTitle(bot?.name, requestKind);
+  const headline = approvalTitle(asker ?? bot?.name, requestKind);
   const keys = useContext(ApprovalKeys);
   const slot = useContext(ApprovalSlot);
   const latest = useRef({ onAct, disabled });
   useEffect(() => {
     latest.current = { onAct, disabled };
   });
-  const subtitle = reason || (command ? "" : title);
+  // A helper's reason and title are its own words: the sealed card shows the request (who, what, the command), they sit outside it.
+  const subtitle = asker ? "" : reason || (command ? "" : title);
   const yes = options.filter((option, index) => optionRole(option, index) === "yes");
   const no = options.filter((option, index) => optionRole(option, index) === "no");
   const other = options.filter((option, index) => optionRole(option, index) === "other");
@@ -249,10 +253,10 @@ export function ApprovalFrame({
   ) : null;
   const key = pending ? "pending" : "resolved";
   if (!pending) {
-    const what = command ?? reason ?? title;
+    const what = asker ? command : (command ?? reason ?? title);
     const firstLine = what?.split("\n")[0];
     // The reason the bot gave sits behind Show when the row already names the command; the level's reason stays on the row.
-    const reasonInDetails = command && reason ? reason : null;
+    const reasonInDetails = !asker && command && reason ? reason : null;
     return (
       <Settle stateKey={key}>
         <Receipt

@@ -14,6 +14,7 @@ import { RoomView } from "../RoomView";
 import { PANEL_LEAVE_MS, usePresence } from "../../lib/kinbot/presence";
 import { Spinner } from "../ui";
 import { DiscussionPanel } from "./DiscussionPanel";
+import { HelperPanelHost } from "./HelperPanelHost";
 import { RoomPanel } from "./RoomPanel";
 
 export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () => void }) {
@@ -58,6 +59,7 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
       {room && panelMounted && (open ?? held) && (
         <DiscussionPanel channel={room} discussionId={(open ?? held)!} leaving={panelLeaving} />
       )}
+      {room && <HelperPanelHost scope={{ kind: "room", roomId }} />}
     </div>
   );
 }

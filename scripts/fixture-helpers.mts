@@ -10,7 +10,9 @@ import type {
   FixtureThread,
 } from "./fixture-scenarios.mts";
 
-type Child = "approval" | "question" | "plain";
+import { ASKED, PRICES, workItems, type Move, type Work } from "./fixture-helper-work.mts";
+
+type Child = "approval" | "question" | "plain" | "gone" | "none";
 
 /** One helper, in seconds ago, the way the card reads it. */
 type Helper = {
@@ -31,6 +33,11 @@ type Helper = {
   news?: number;
   /** How many helpers it called itself. */
   calls?: number;
+  /** What its own conversation holds (its steps, the text it writes); a helper that has started gets the price-comparison steps. */
+  work?: Work;
+  /** The model T3 says it ran on, and what the record says it was asked (an older record has none: its conversation does). */
+  model?: string;
+  noPrompt?: boolean;
 };
 
 type Team = {
@@ -271,6 +278,49 @@ const TEAMS: Team[] = [
     ],
   },
   {
+    slug: "long-ask",
+    title: "Helpers · Long request",
+    run: "running",
+    helpers: [
+      {
+        ...live("linode", "Linode", "…o plano dedicado custa US$ 36 por mês", 38),
+        work: {
+          prompt:
+            "Compare o Linode dedicado com o nosso plano atual de 4 processadores, 8 GB de memória e 160 GB de disco.\n\nTraga o preço por mês, o que é cobrado à parte (cópia diária, tráfego, IP extra, suporte) e quanto custa cada extra.\n\nDiga também onde ficam os servidores, o que muda se a gente migrar do Brasil e se há desconto para pagar o ano todo.\n\nNo fim, resuma em três linhas para eu colar numa planilha, sem inventar número que a página não mostra.",
+        },
+      },
+      live("hetzner", "Hetzner", "…lendo a tabela de preços", 30),
+    ],
+  },
+  {
+    slug: "no-steps",
+    title: "Helpers · Without its steps",
+    run: "running",
+    helpers: [
+      done("hetzner", "Hetzner", "Sai 38% mais barata", 90, 31, { child: "none" }),
+      live("linode", "Linode", "…o plano dedicado custa US$ 36 por mês", 38, { child: "none", noPrompt: true }),
+    ],
+  },
+  {
+    slug: "gone",
+    title: "Helpers · Work is gone",
+    run: "completed",
+    answer: "Os dois voltaram, mas o trabalho da Hetzner foi apagado.",
+    helpers: [
+      done("hetzner", "Hetzner", "Sai 38% mais barata", 400, 31, { child: "gone" }),
+      done("linode", "Linode", "US$ 36 por mês, cópia à parte", 400, 41),
+    ],
+  },
+  {
+    slug: "no-prompt",
+    title: "Helpers · Asked in its conversation",
+    run: "running",
+    helpers: [
+      { ...live("linode", "Linode", "…o plano dedicado custa US$ 36 por mês", 38), noPrompt: true },
+      live("hetzner", "Hetzner", "…lendo a tabela de preços", 30),
+    ],
+  },
+  {
     slug: "archived",
     title: "Helpers · Archived",
     run: "running",
@@ -283,6 +333,39 @@ const TEAMS: Team[] = [
 ];
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
+
+/** What a helper did, by how its record ends: a search and a page and a command; the files too when it finished or writes; a failure on the page. */
+function defaultWork(helper: Helper): Work {
+  const at = helper.started ?? 0;
+  const moves: Move[] = [];
+  if (helper.status === "failed")
+    moves.push(
+      { kind: "web", query: "vultr preços", ago: at - 1, took: 2 },
+      { kind: "page", url: "https://vultr.com/pricing", failed: "erro 503", ago: at - 4, took: 8 },
+    );
+  else if (helper.status === "cancelled") moves.push(PRICES[0]!, PRICES[1]!);
+  else if (helper.status === "waiting") moves.push({ kind: "web", query: "vultr preços", ago: at - 1, took: 2 });
+  else if (helper.status === "running" || helper.status === "completed") {
+    moves.push(...PRICES);
+    if (helper.status === "completed" || helper.id === "linode")
+      moves.push(
+        { kind: "edit", path: "notas/linode.md", added: 42, removed: 0, created: true, ago: 12 },
+        { kind: "edit", path: "notas/comparacao.md", added: 6, removed: 2, ago: 8 },
+      );
+  }
+  const progress = (helper.progress ?? "").replace(/^…/, "");
+  return {
+    prompt: ASKED,
+    moves,
+    writing:
+      helper.id === "linode"
+        ? "O Linode dedicado custa US$ 36 por mês com 4 processadores, 8 GB e 160 GB de disco, o mesmo que vocês usam hoje. A cópia diária sai por mais US$ 5"
+        : progress || undefined,
+    answer: helper.result
+      ? `${helper.result}.\n\nEntrega o mesmo que vocês usam hoje. A cópia diária é paga à parte: mais US$ 5 por mês.`
+      : undefined,
+  };
+}
 
 export function seedHelpers({
   threads,
@@ -367,7 +450,8 @@ export function seedHelpers({
     };
     runs.set(id, [run]);
     team.helpers.forEach((helper, at) => {
-      const childId = helper.child || helper.remote === undefined ? `${id}-${helper.id}` : null;
+      const childId =
+        helper.child === "none" ? null : helper.child || helper.remote === undefined ? `${id}-${helper.id}` : null;
       const started = helper.started ?? null;
       const ended = helper.ended ?? null;
       const updated = ago(helper.news ?? Math.min(ended ?? 5, 20));
@@ -395,8 +479,10 @@ export function seedHelpers({
           : childId
             ? { childThreadId: childId }
             : {}),
+        prompt: helper.noPrompt ? null : (helper.work?.prompt ?? ASKED),
+        executedModel: helper.model ?? "claude-sonnet-5-5",
         progress: helper.progress ?? null,
-        result: helper.result ?? null,
+        result: helper.result ? (helper.work?.answer ?? defaultWork(helper).answer ?? helper.result) : null,
         workflow: helper.workflow
           ? {
               toolCalls: helper.workflow.toolCalls,
@@ -412,7 +498,7 @@ export function seedHelpers({
           : undefined,
       } as unknown as FixtureItem;
       list.push(record);
-      if (!childId || helper.remote) return;
+      if (!childId || helper.remote || helper.child === "gone") return;
       const status =
         helper.child === "approval" || helper.child === "question"
           ? "waiting"
@@ -443,7 +529,19 @@ export function seedHelpers({
           title: `atlas/${helper.id}/${n}`,
           lineage: { parentThreadId: childId, relationshipToParent: "subagent", rootThreadId: id },
         });
-      items.set(childId, []);
+      // Its own conversation: what it was asked and the steps it took, so the panel has something to say about each state.
+      items.set(
+        childId,
+        started === null || helper.status === "pending"
+          ? []
+          : workItems(
+              childId,
+              `${childId}-1`,
+              started,
+              { ...defaultWork(helper), ...helper.work },
+              helper.status !== "running" && helper.status !== "waiting",
+            ),
+      );
       runs.set(childId, [
         {
           id: `${childId}-1`,
@@ -477,7 +575,7 @@ export function seedHelpers({
             ? ({
                 id: `${childId}-1`,
                 threadId: childId,
-                ordinal: 1,
+                ordinal: 90,
                 type: "approval_request",
                 runId: `${childId}-1`,
                 status: "waiting",
@@ -498,7 +596,7 @@ export function seedHelpers({
             : ({
                 id: `${childId}-1`,
                 threadId: childId,
-                ordinal: 1,
+                ordinal: 90,
                 type: "user_input_request",
                 runId: `${childId}-1`,
                 status: "waiting",

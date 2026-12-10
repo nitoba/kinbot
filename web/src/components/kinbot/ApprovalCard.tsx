@@ -25,14 +25,21 @@ const kindLabel = (kind: string) =>
     ? t(`approval.kind.${kind}`)
     : undefined;
 
-type ApprovalProps = { entry: Extract<Entry, { kind: "approval" }>; threadId: string };
+type ApprovalProps = {
+  entry: Extract<Entry, { kind: "approval" }>;
+  threadId: string;
+  /** (#226) The helper that asks: the title names it and its own words stay out of this card (see ApprovalFrame). */
+  asker?: string;
+  /** The panel draws a card the conversation draws too: it leaves out the element id the other one owns. */
+  anchor?: false;
+};
 export function ApprovalCard(props: ApprovalProps) {
   return (
     <ApprovalRequestCard key={`${props.threadId}:${props.entry.item.id}:${props.entry.item.requestId}`} {...props} />
   );
 }
 
-function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
+function ApprovalRequestCard({ entry, threadId, asker, anchor }: ApprovalProps) {
   const { item, request } = entry;
   const status = requestStatus(item, request);
   const pending = status === "pending";
@@ -80,7 +87,8 @@ function ApprovalRequestCard({ entry, threadId }: ApprovalProps) {
     // The card is drawn by ApprovalFrame; the request, its response and what each button sends stay here
     <ApprovalFrame
       threadId={threadId}
-      anchor={approvalAnchor(item.id)}
+      asker={asker}
+      anchor={anchor === false ? undefined : approvalAnchor(item.id)}
       requestKind={item.requestKind}
       title={item.title || kindLabel(item.requestKind)}
       reason={item.reason}

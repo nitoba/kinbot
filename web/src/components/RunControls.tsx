@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { SquareIcon } from "../icons";
 import { forceStopThread, selectThread, useApp, watchThread } from "../store";
 import { ApprovalCard, QuestionCard, SecretCard } from "./Cards";
+import { HelperApproval } from "./kinbot/HelperAsk";
+import { helperLine } from "../lib/kinbot/helpers";
 import { IconButton, Pill } from "./ui";
 import { buildEntries, isActiveRun, type Entry } from "../lib/transcript";
 import { requestStatus, secretStatus } from "../lib/runtimeRequests";
@@ -57,7 +59,7 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
     );
   }, [data?.items, data?.requests, bot]);
   if (!approvals.length) return null;
-  const name = child.title || t("run.subagent");
+  const name = helperLine(child.title) || t("run.subagent"); // the helper wrote its title: plain text
   return (
     <div
       aria-label={t("run.approvalFrom", { name })}
@@ -73,7 +75,7 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
         {t("run.from", { name })}
       </button>
       {approvals.map((entry) => (
-        <ApprovalCard key={entry.id} entry={entry} threadId={child.id} />
+        <HelperApproval key={entry.id} entry={entry} threadId={child.id} name={name} />
       ))}
     </div>
   );

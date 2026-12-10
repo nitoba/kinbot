@@ -16,6 +16,9 @@ export type HelperRecord = {
   remote: { threadId: string; environmentId: string; label: string } | null;
   progress: string;
   result: string;
+  /** What the bot asked it, and what it answered, kept as paragraphs for the panel (the card shows only the first line). */
+  prompt: string;
+  report: string;
   startedAt: number | null;
   completedAt: number | null;
   updatedAt: number | null;
@@ -51,6 +54,25 @@ export function helperLine(value: unknown): string {
   const first = raw.split(/\r?\n/).find((line) => plainText(line) !== "") ?? "";
   const line = plainText(first);
   return line.length > TEXT_CAP ? `${line.slice(0, TEXT_CAP)}…` : line;
+}
+
+/** The panel shows a helper's whole answer; it is still bounded. */
+const BLOCK_CAP = 20_000;
+
+/**
+ * What a helper wrote, as paragraphs of plain text: control and direction characters gone (as `helperLine`), a line break
+ * kept, long runs of blank lines squeezed, cut at `cap`. Never markup: the panel draws it as text.
+ */
+export function helperBlock(value: unknown, cap = BLOCK_CAP): string {
+  const lines = text(value)
+    .slice(0, cap * 2)
+    .split(/\r\n|\r|\n|\u2028|\u2029/)
+    .map((line) => plainText(line));
+  const block = lines
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return block.length > cap ? `${block.slice(0, cap)}…` : block;
 }
 
 const sum = (values: (number | null)[]): number | null =>
@@ -104,6 +126,8 @@ export function readHelper(value: unknown): HelperRecord {
         : null,
     progress: helperLine(raw.progress),
     result: HANDBACK_NOTE.test(result) ? "" : helperLine(result),
+    prompt: helperBlock(raw.prompt, 4000),
+    report: HANDBACK_NOTE.test(result) ? "" : helperBlock(result),
     startedAt: when(raw.startedAt),
     completedAt: when(raw.completedAt),
     updatedAt: when(raw.updatedAt),

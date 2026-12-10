@@ -476,6 +476,7 @@ Toda lacuna listada acima (em "Status: experimental", em "O que não está cober
 | `config-changes` | The config folder changes under a running gateway | em issue: #162 |
 | `codex` | Codex bots aren't isolated | em issue: #163 |
 | `browser` | Shared browser and connected apps; browser profiles not hidden | em issue: #164 |
+| `cookie-ports` | A page a bot serves on another port receives the owner's sign-in cookie | em issue: #245 |
 | `credentials-off` | Credentials read while it was off are not rotated | fechada: Done in #165: one step replaces the vault key and the bot and webhook keys; T3's token and the password stay with the owner, and the step says so. |
 | `persistence` | Places a bot can plant something that runs later | em issue: #167, #168 |
 | `login-limit` | One bot can use up the login limit | em issue: #173 |

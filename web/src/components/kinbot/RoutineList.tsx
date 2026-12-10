@@ -3,43 +3,16 @@
 // state) and a switch in the bot's colour. The state is the colour and the words of that last column, and it is said
 // to a screen reader too (`sr-only`); there is no chip.
 import { clsx } from "clsx";
-import { ClockIcon, RepeatIcon, WebhookIcon, type IconComponent } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
+import { botCapKey, isCapPaused, routineCapKey } from "../../lib/kinbot/spend";
+import { useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
 import { STATUS_LABEL, type RoutineGroup, type RoutineStatus, type RoutineView } from "../../lib/kinbot/routines";
 import { ROW_COLUMNS, TITLE_MIN_PX, type RoutinesLayout } from "../../lib/kinbot/routinesLayout";
 import { Avatar } from "../Avatar";
 import { BotSwitch } from "./BotSwitch";
 import { RoutineHealth } from "./RoutineHealth";
 import { ShimmerText } from "./Shimmer";
-
-/** The chip's look by state. "Needs you" is amber on every bot; "Running now" is the bot's own colour. */
-const CHIP: Record<RoutineStatus, string> = {
-  "on-schedule": "bg-success-bg text-success-text",
-  running: "bg-bot-bg text-bot-text",
-  failed: "bg-danger-bg text-danger-text",
-  missed: "bg-warn-bg text-warn-text",
-  "needs-you": "bg-warn-bg text-warn-text",
-  paused: "bg-fill-2 text-muted",
-  blocked: "bg-warn-bg text-warn-text",
-};
-
-/** A routine's state as a small tag: the Home page and the editor's banners use it. */
-export function StatusChip({ status }: { status: RoutineStatus }) {
-  return (
-    <span
-      key={status}
-      data-status={status}
-      className={clsx(
-        "kin-tag tabular inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap",
-        CHIP[status],
-      )}
-    >
-      {status === "on-schedule" && <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />}
-      {status === "running" ? <ShimmerText>{STATUS_LABEL[status]}</ShimmerText> : STATUS_LABEL[status]}
-    </span>
-  );
-}
 
 /** The colour of the last column by state; the soonest routine that is on schedule reads green. */
 const NEXT_TONE: Partial<Record<RoutineStatus, string>> = {
@@ -49,13 +22,6 @@ const NEXT_TONE: Partial<Record<RoutineStatus, string>> = {
   blocked: "text-warn-text",
   running: "text-bot-text",
 };
-
-/** What the schedule text is about: a repeat, a webhook, or a single run. */
-const WHEN_ICON: Record<string, { icon: IconComponent; label: "routines.when.event" | "routines.when.once" }> = {
-  webhook: { icon: WebhookIcon, label: "routines.when.event" },
-  once: { icon: ClockIcon, label: "routines.when.once" },
-};
-const REPEAT = { icon: RepeatIcon, label: "routines.when.repeats" } as const;
 
 const FACE = { running: "working", "needs-you": "waiting", failed: "failed", missed: "sleeping" } as const;
 
@@ -86,13 +52,23 @@ function Row({
   onToggle: (enabled: boolean) => void;
 }) {
   const { bot, status } = view;
-  const { icon: WhenIcon, label: whenLabel } = WHEN_ICON[view.task.schedule.type] ?? REPEAT;
+  // A limit that stopped the routine is why it is paused; the person didn't pause it.
+  const limited = useSpend(
+    (s) =>
+      status === "paused" &&
+      (isCapPaused(s.view?.caps[routineCapKey(view.id)]) || isCapPaused(s.view?.caps[botCapKey(bot.slug)])),
+  );
   const stacked = rows === "stacked";
-  const tone = NEXT_TONE[status] ?? (soonest && status === "on-schedule" ? "text-success-text" : "text-muted");
+  const tone = limited
+    ? "text-warn-text"
+    : (NEXT_TONE[status] ?? (soonest && status === "on-schedule" ? "text-success-text" : "text-muted"));
   const next = (
     <>
-      <span className="sr-only">{STATUS_LABEL[status]}: </span>
-      {view.next}
+      {/* The colour's meaning, said; not where the words already are the state. */}
+      {(status === "failed" || status === "on-schedule" || status === "running") && (
+        <span className="sr-only">{STATUS_LABEL[status]}: </span>
+      )}
+      {limited ? t("routines.next.pausedLimit") : status === "paused" ? t("routines.next.paused") : view.next}
     </>
   );
   return (
@@ -104,14 +80,8 @@ function Row({
       data-selected={selected ? "" : undefined}
       className={clsx(
         "kin-routine-row routine-row flex items-center gap-3 rounded-2xl border px-3.5 py-3",
-        // A failure stays red; a missed run is dashed amber; the routine open in the editor is marked in its bot's colour.
-        status === "failed"
-          ? "border-danger"
-          : status === "missed"
-            ? "border-dashed border-warn"
-            : selected
-              ? "border-bot"
-              : "border-line",
+        // The routine open in the editor is marked in its bot's colour; a state is the colour of the last column's words.
+        selected ? "border-bot" : "border-line",
         !view.enabled && !selected && "opacity-90",
       )}
     >
@@ -146,12 +116,6 @@ function Row({
               <span aria-hidden="true" className="text-text-placeholder">
                 ·
               </span>
-              <WhenIcon
-                size={12}
-                role="img"
-                aria-label={t(whenLabel)}
-                className="shrink-0 self-center text-text-subtle"
-              />
               <span className="min-w-0 truncate text-muted">{view.when}</span>
             </span>
           )}
@@ -165,7 +129,7 @@ function Row({
         {!stacked && (
           <>
             <span className="flex shrink-0 items-center justify-end" style={{ width: ROW_COLUMNS.health }}>
-              <RoutineHealth taskId={view.id} title={view.title} now={now} zone={zone} />
+              <RoutineHealth places taskId={view.id} title={view.title} now={now} zone={zone} />
             </span>
             {/* The next run gives way first: it shrinks and wraps to two lines before the name loses its room. */}
             <span
@@ -212,6 +176,7 @@ export function RoutineList({
   onSelect: (id: string) => void;
   onToggle: (view: RoutineView, enabled: boolean) => void;
 }) {
+  useWatchSpend({ passive: true }); // a routine its spending limit paused says so
   // The routine that runs soonest, among those on schedule: its time reads green.
   const soonest = groups
     .flatMap((group) => group.views)

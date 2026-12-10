@@ -4,6 +4,8 @@
 import { CloudOffIcon, TriangleAlertIcon } from "../../icons";
 import type { ReactNode } from "react";
 import { t } from "../../lib/i18n";
+import { capStanding, type PausedCap } from "../../lib/kinbot/spend";
+import { continueAnyway } from "../../lib/kinbot/spendStore";
 import type { RoutineView } from "../../lib/kinbot/routines";
 import type { Bot } from "../../lib/types";
 import { openNeeds, selectThread } from "../../store";
@@ -11,6 +13,7 @@ import { Avatar } from "../Avatar";
 import { Pill } from "../ui";
 import { RowCard } from "./Receipt";
 import { IconTile } from "./RichCard";
+import { useBudgetAction } from "./useBudgetAction";
 
 export type StateTone = "danger" | "warn" | "plain";
 
@@ -31,7 +34,7 @@ export function StateRow({
   return (
     <RowCard
       role={tone === "danger" ? "alert" : "status"}
-      tone={tone === "warn" ? "warn" : "bot"}
+      tone={tone === "plain" ? "bot" : tone}
       data-state-tone={tone}
       className="routine-state"
       tile={tile}
@@ -42,20 +45,20 @@ export function StateRow({
   );
 }
 
-/** A button of a state row: the main answer is the filled one. */
+/** A button of a state row: the main answer is the filled one. A way to try again is filled but neutral, not red. */
 export function StateButton({
   onClick,
   children,
   disabled,
-  main = false,
+  look = "outline",
 }: {
   onClick: () => void;
   children: string;
   disabled?: boolean;
-  main?: boolean;
+  look?: "outline" | "soft" | "primary";
 }) {
   return (
-    <Pill onClick={onClick} disabled={disabled} className={main ? "rich-primary h-9" : "rich-outline h-9"}>
+    <Pill onClick={onClick} disabled={disabled} className={`rich-${look} h-9`}>
       {children}
     </Pill>
   );
@@ -71,7 +74,11 @@ const alertTile = (tone: StateTone) => (
 export function Failure({ what, why, onRetry }: { what: string; why: string; onRetry: (() => void) | null }) {
   return (
     <StateRow tone="danger" tile={alertTile("danger")} title={what} detail={why}>
-      {onRetry && <StateButton onClick={onRetry}>{t("routines.state.tryAgain")}</StateButton>}
+      {onRetry && (
+        <StateButton onClick={onRetry} look="soft">
+          {t("routines.state.tryAgain")}
+        </StateButton>
+      )}
     </StateRow>
   );
 }
@@ -96,7 +103,7 @@ export function DeletedElsewhere({
       detail={t("routines.deleted.body")}
     >
       <StateButton onClick={onDiscard}>{t("routines.discard.discard")}</StateButton>
-      <StateButton onClick={onSaveNew} disabled={locked} main>
+      <StateButton onClick={onSaveNew} disabled={locked} look="primary">
         {saving ? t("routines.saving") : t("routines.deleted.saveNew")}
       </StateButton>
     </StateRow>
@@ -111,6 +118,7 @@ export function StateBanner({
   onRun,
   onResume,
   bot,
+  limit = null,
 }: {
   view: RoutineView;
   offline: boolean;
@@ -118,10 +126,13 @@ export function StateBanner({
   onRun: () => void;
   onResume: () => void;
   bot: Bot;
+  /** The spending limit (the routine's, or its bot's) that stopped it: the real reason it doesn't run. */
+  limit?: PausedCap | null;
 }) {
   const open = view.threadId ? () => selectThread(bot, view.threadId as string) : null;
   const webhook = view.task.schedule.type === "webhook";
-  const face = (state: "failed" | "waiting" | "working" | "idle" | "sleeping") => (
+  const action = useBudgetAction();
+  const face = (state: "failed" | "waiting" | "working" | "sleeping" | "drowsy") => (
     <IconTile bare size={40}>
       <Avatar
         shape={bot.shape}
@@ -130,10 +141,36 @@ export function StateBanner({
         picture={bot.avatarImage}
         size={40}
         state={state}
-        badge
+        badge={state === "drowsy" ? "paused" : true}
       />
     </IconTile>
   );
+  // What goes on now speaks for itself; anything else is stopped, and the limit is why.
+  if (limit && view.status !== "running" && view.status !== "needs-you") {
+    const budget = limit.state.cause.kind === "budget";
+    const standing = capStanding(limit).text.split(" · ").at(-1) ?? "";
+    const why = !budget
+      ? t("routines.limited.body")
+      : limit.key.startsWith("bot:")
+        ? t("routines.limited.bot", { bot: bot.name, standing })
+        : t("routines.limited.run", { standing });
+    return (
+      <StateRow
+        tone="warn"
+        tile={face("drowsy")}
+        title={t(budget ? "routines.limited.title" : "routines.limited.stuck")}
+        detail={action.error || why}
+      >
+        <StateButton
+          onClick={() => void action.run(() => continueAnyway(limit.key))}
+          disabled={offline || action.pending}
+          look="primary"
+        >
+          {t(action.pending ? "spend.continuing.busy" : "spend.continue")}
+        </StateButton>
+      </StateRow>
+    );
+  }
   switch (view.status) {
     case "failed":
       return (
@@ -145,7 +182,7 @@ export function StateBanner({
         >
           {open && <StateButton onClick={open}>{t("routines.openRun")}</StateButton>}
           {!webhook && (
-            <StateButton onClick={onRun} disabled={locked} main>
+            <StateButton onClick={onRun} disabled={locked} look="soft">
               {t("routines.tryNow")}
             </StateButton>
           )}
@@ -159,7 +196,7 @@ export function StateBanner({
           title={view.ask === "question" ? t("routines.waits.answer") : t("routines.waits.approval")}
           detail={t("routines.waits.body")}
         >
-          <StateButton onClick={openNeeds} main>
+          <StateButton onClick={() => openNeeds(view.threadId)} look="primary">
             {t("routines.waits.review")}
           </StateButton>
         </StateRow>
@@ -183,7 +220,7 @@ export function StateBanner({
           title={t("routines.paused.title")}
           detail={webhook ? t("routines.paused.webhook") : t("routines.paused.body")}
         >
-          <StateButton onClick={onResume} disabled={locked || offline}>
+          <StateButton onClick={onResume} disabled={locked || offline} look="soft">
             {t("routines.paused.resume")}
           </StateButton>
         </StateRow>

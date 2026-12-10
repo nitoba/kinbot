@@ -4,7 +4,7 @@
 // nothing saved changes. The grid is a roving-focus calendar: arrows move by day and week, Home/End to the week's ends,
 // PageUp/PageDown by month (with Shift, by year), Enter or Space chooses, Escape closes.
 import { clsx } from "clsx";
-import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon } from "../../icons";
+import { CalendarDaysIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon } from "../../icons";
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   firstWeekday,
@@ -21,13 +21,22 @@ import {
   todayYmd,
   type Ymd,
 } from "../../lib/kinbot/dateFields";
-import { t } from "../../lib/i18n";
+import { getLocale, t } from "../../lib/i18n";
 import { Popup } from "./Popup";
+
+/** The language dates are named in: the app's, in the browser's own variety of it (an English reader's en-GB). */
+const dateLanguage = () => {
+  const browser = typeof navigator === "undefined" ? "" : (navigator.language ?? "");
+  return browser.split("-")[0] === getLocale().split("-")[0] ? browser : getLocale();
+};
+
+/** "7:30", the way a time is read; the value keeps its "07:30". */
+const readable = (value: string) => value.replace(/^0(?=\d:)/, "");
 
 const sameDay = (a: Ymd, b: Ymd) => a.y === b.y && a.m === b.m && a.d === b.d;
 
 const dayLabel = (date: Ymd) =>
-  new Date(date.y, date.m - 1, date.d).toLocaleDateString(undefined, { dateStyle: "full" });
+  new Date(date.y, date.m - 1, date.d).toLocaleDateString(dateLanguage(), { dateStyle: "full" });
 
 export function DatePicker({
   value,
@@ -77,7 +86,7 @@ export function DatePicker({
         <CalendarDaysIcon size={14} aria-hidden="true" className="shrink-0 text-muted" />
         <span className="min-w-0 flex-1 truncate">
           {chosen
-            ? new Date(chosen.y, chosen.m - 1, chosen.d).toLocaleDateString(undefined, { dateStyle: "medium" })
+            ? new Date(chosen.y, chosen.m - 1, chosen.d).toLocaleDateString(dateLanguage(), { dateStyle: "medium" })
             : placeholder}
         </span>
       </button>
@@ -117,13 +126,13 @@ function Calendar({
 }) {
   const today = useMemo(() => todayYmd(), []);
   const [cursor, setCursor] = useState<Ymd>(chosen ?? today);
-  const first = useMemo(() => firstWeekday(), []);
+  const first = useMemo(() => firstWeekday(dateLanguage()), []);
   const grid = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const titleId = useId();
   const weeks = monthGrid(cursor.y, cursor.m, first);
   const weekdays = weeks[0].map((day) =>
-    new Date(day.y, day.m - 1, day.d).toLocaleDateString(undefined, { weekday: "short" }),
+    new Date(day.y, day.m - 1, day.d).toLocaleDateString(dateLanguage(), { weekday: "short" }),
   );
 
   useEffect(() => {
@@ -172,7 +181,7 @@ function Calendar({
           <ChevronLeftIcon size={16} aria-hidden="true" />
         </button>
         <div id={titleId} aria-live="polite" className="kin-calendar-title">
-          {new Date(cursor.y, cursor.m - 1, 1).toLocaleDateString(undefined, { month: "long", year: "numeric" })}
+          {new Date(cursor.y, cursor.m - 1, 1).toLocaleDateString(dateLanguage(), { month: "long", year: "numeric" })}
         </div>
         <button
           type="button"
@@ -241,7 +250,7 @@ export function TimeField({
   className,
   invalid,
   disabled,
-  "aria-label": ariaLabel = "Time",
+  "aria-label": ariaLabel = t("date.time"),
   "aria-describedby": describedBy,
 }: {
   /** "HH:mm" (24 hours), or "" until a whole time is typed. */
@@ -255,7 +264,7 @@ export function TimeField({
   "aria-label"?: string;
   "aria-describedby"?: string;
 }) {
-  const [text, setText] = useState(value);
+  const [text, setText] = useState(() => readable(value));
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const clock = useRef<HTMLButtonElement>(null);
@@ -263,7 +272,7 @@ export function TimeField({
   const [seen, setSeen] = useState(value);
   if (value !== seen) {
     setSeen(value);
-    if ((parseTime(text) ?? "") !== value) setText(value);
+    if ((parseTime(text) ?? "") !== value) setText(readable(value));
   }
   const emit = (next: string) => {
     setText(next);
@@ -283,8 +292,9 @@ export function TimeField({
         onClick={() => setOpen((now) => !now)}
         className="kin-time-button"
       >
-        <ClockIcon size={14} aria-hidden="true" />
+        <ClockIcon size={17} aria-hidden="true" />
       </button>
+      <ChevronDownIcon size={15} aria-hidden="true" className="kin-time-chevron" data-open={open || undefined} />
       <input
         id={id}
         type="text"
@@ -300,7 +310,7 @@ export function TimeField({
         onChange={(event) => emit(event.target.value)}
         onBlur={() => {
           const whole = parseTime(text);
-          if (whole) setText(whole);
+          if (whole) setText(readable(whole));
         }}
         onKeyDown={(event) => {
           if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
@@ -309,9 +319,9 @@ export function TimeField({
             parseTime(text) ?? "",
             (event.key === "ArrowUp" ? 1 : -1) * (event.shiftKey ? 60 : 1),
           );
-          emit(shifted);
+          emit(readable(shifted));
         }}
-        className={clsx("kin-time-field pl-9 font-mono", className)}
+        className={clsx("kin-time-field tabular pr-9 pl-10", className)}
       />
       {open && (
         <Popup
@@ -328,13 +338,13 @@ export function TimeField({
               label={t("date.hours")}
               items={HOURS}
               current={parts ? HOURS[parts.h] : null}
-              onPick={(hour) => emit(`${hour}:${parts ? MINUTES[parts.m] : "00"}`)}
+              onPick={(hour) => emit(readable(`${hour}:${parts ? MINUTES[parts.m] : "00"}`))}
             />
             <TimeColumn
               label={t("date.minutes")}
               items={MINUTES}
               current={parts ? MINUTES[parts.m] : null}
-              onPick={(minute) => emit(`${parts ? HOURS[parts.h] : "09"}:${minute}`)}
+              onPick={(minute) => emit(readable(`${parts ? HOURS[parts.h] : "09"}:${minute}`))}
             />
           </div>
           <button
@@ -437,7 +447,7 @@ export function DateTimeField({
         aria-describedby={describedBy}
         className={clsx(className, "w-[150px]")}
       />
-      <span className="block w-[110px]">
+      <span className="block w-[122px]">
         <TimeField
           value={parts.time}
           onChange={(time) => set({ ...parts, time })}

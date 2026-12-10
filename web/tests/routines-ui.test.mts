@@ -67,6 +67,7 @@ const bundle = await buildOnce({
              export { navigationFor, navigationUrl, readNavigation, restoreNavigation } from ${JSON.stringify(`${src}lib/navigation.ts`)};
              export { Sidebar } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
              export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
+             export { useSpend } from ${JSON.stringify(`${src}lib/kinbot/spendStore.ts`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
              export { subscribeTasks } from ${JSON.stringify(`${src}store/botsSlice.ts`)};
              export { receiveRoutineHealth } from ${JSON.stringify(`${src}lib/kinbot/routineHealthStore.ts`)};
@@ -93,6 +94,7 @@ const {
   restoreNavigation,
   Sidebar,
   WorkRows,
+  useSpend,
   useApp,
   subscribeTasks,
   receiveRoutineHealth,
@@ -214,6 +216,7 @@ const rowsFor = (): WorkRow[] => [
 let root, calls, tasks, rows, fetched, health;
 let host: HTMLElement;
 beforeEach(() => {
+  useSpend.setState({ view: null, error: null });
   mock.timers.enable({ apis: ["Date"], now });
   calls = [];
   // What the gateway says about how each routine has been doing (#58): the last runs, oldest first.
@@ -435,9 +438,9 @@ test("the list has each group, and each routine says what it is and where it sta
   assert.match(text("brief"), /Daily brief.*Atlas.*Weekdays at 7:30 AM.*On schedule: Tomorrow 7:30 AM/);
   assert.match(text("sweep"), /Afternoon inbox sweep.*Atlas.*Every day at 4:00 PM.*Running now: Started 40 s ago/);
   assert.match(text("backups"), /Check backups.*Dev.*Weekdays at 3:15 AM.*Failed: Disk full · 3:15 AM/);
-  assert.match(text("review"), /Weekly health summary.*Saúde.*Sundays at 8:00 AM.*Needs you: Waits for approval/);
+  assert.match(text("review"), /Weekly health summary.*Saúde.*Sundays at 8:00 AMWaits for approval$/);
   assert.match(text("bills"), /Pay the bills.*Finanças.*Every 30 days.*On schedule: Jan 5 9:00 AM/);
-  assert.match(text("papers"), /Summarize new papers.*Pesquisa.*Webhook.*Paused: Paused · last ran Dec 1 9:00 AM/);
+  assert.match(text("papers"), /Summarize new papers.*Pesquisa.*WebhookPaused$/);
   assert.equal(
     listRow("brief").querySelector(".kin-tag"),
     null,
@@ -447,8 +450,13 @@ test("the list has each group, and each routine says what it is and where it sta
     ["brief", "sweep", "backups", "review", "bills", "papers"].map((id) => listRow(id).dataset.status),
     ["on-schedule", "running", "failed", "needs-you", "on-schedule", "paused"],
   );
-  assert.ok(listRow("backups").className.includes("border-danger"), "a failed row has a red border");
-  assert.ok(!listRow("brief").className.includes("border-danger"));
+  for (const id of ["backups", "review", "brief"])
+    assert.doesNotMatch(
+      listRow(id).className,
+      /border-(danger|warn)/,
+      "a state colours its words, not the row's border",
+    );
+  assert.ok(listRow("backups").querySelector("[data-next].text-danger-text, .text-danger-text"), "red words");
   assert.equal(listRow("papers").querySelector('[role="switch"]').getAttribute("aria-checked"), "false");
   assert.equal(listRow("brief").querySelector('[role="switch"]').getAttribute("aria-checked"), "true");
 });
@@ -491,11 +499,11 @@ test("the top routine is open beside the list; picking another opens it", async 
   );
   await pick("brief");
   assert.match(editor().getAttribute("aria-label"), /Edit Daily brief/);
-  assert.match(editor().querySelector("header").textContent, /Weekdays at 7:30 AM · Atlas's chat/);
+  assert.match(editor().querySelector("header").textContent, /Weekdays at 7:30 AM, in Atlas's chat/);
   await pick("backups");
   assert.match(editor().getAttribute("aria-label"), /Edit Check backups/);
   assert.equal(listRow("backups").querySelector("button").getAttribute("aria-current"), "true");
-  assert.match(editor().textContent, /What Dev should do/);
+  assert.match(editor().textContent, /Instructions/);
   assert.equal(editor().querySelector("textarea").value, "Do the Check backups thing.");
   // The failure is said, with what to do about it.
   assert.match(editor().textContent, /Couldn't run Check backups/);
@@ -519,7 +527,7 @@ test("the editor shows the schedule as a form: frequency, days, time and the day
     days.map((el) => el.getAttribute("aria-pressed")),
     ["true", "true", "true", "true", "true", "false", "false"],
   );
-  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "07:30");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "7:30");
   assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
   assert.match(
     editor().textContent,
@@ -572,7 +580,7 @@ test("with T3 in another zone, a schedule, its next run and the editor read on T
     /Times are in America\/Fortaleza \(GMT-3\), the T3 server's time zone/,
   );
   await pick("brief");
-  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "07:30");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "7:30");
   assert.match(editor().textContent, /Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9/);
   assert.match(editor().textContent, /In America\/Fortaleza \(GMT-3\), the T3 server's time zone/);
   await pick("trip");
@@ -580,7 +588,7 @@ test("with T3 in another zone, a schedule, its next run and the editor read on T
     editor().querySelector('[role="group"][aria-label="Date and time"]').getAttribute("data-value"),
     "2026-12-07T08:30",
   );
-  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "08:30");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "8:30");
   assert.match(editor().textContent, /Runs Mon Dec 7 at 8:30 AM/);
   // A zone whose clock reads the same as the person's isn't named.
   await act(async () => onItem({ tasks, timeZone: "UTC" }));
@@ -1014,11 +1022,9 @@ test("a routine whose time passed with nothing run says Missed, not 'On schedule
   });
   const bills = listRow("bills");
   assert.equal(bills.getAttribute("data-status"), "missed");
-  assert.match(bills.textContent, /Missed.*Missed · 10:00 AM/);
-  assert.ok(
-    bills.className.includes("border-dashed") && bills.className.includes("border-warn"),
-    "amber and dashed, not the red of a failure",
-  );
+  assert.match(bills.textContent, /Every 30 daysMissed · 10:00 AM$/, "said once");
+  assert.ok(bills.querySelector(".text-warn-text"), "amber words, not the red of a failure");
+  assert.doesNotMatch(bills.className, /border-(dashed|warn|danger)/);
   assert.equal(listRow("brief").getAttribute("data-status"), "on-schedule", "the others are as they were");
   // The routine ran again: the gateway says nothing is missed, and the row is on schedule again.
   health = {
@@ -1106,7 +1112,7 @@ test("History lists the runs the gateway has seen, newest first, and opens one",
   assert.match(runs[3].textContent, /Missed.*Its time passed and nothing ran/);
   assert.ok(!byText("Open the run", runs[3]), "a run that never started has no conversation to open");
   assert.match(runs[4].textContent, /Ran twice.*It ran twice for the same time/);
-  assert.match(editor().textContent, /42 runs/);
+  assert.match(editor().textContent, /Ran 42 times · last today/);
   assert.match(editor().textContent, /Some history may be missing/);
   await click(byText("Open the run", runs[0]));
   assert.equal(useApp.getState().page, null, "the run opens in its bot's chat");
@@ -1133,7 +1139,7 @@ test("with no routines the page invites you to start one, with ideas that open a
   assert.match(editor().getAttribute("aria-label"), /New routine/);
   assert.equal(editor().querySelector<HTMLInputElement>("input:not([type])").value, "Daily brief");
   assert.match(editor().querySelector("textarea").value, /Read my calendar and unread email/);
-  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "08:00");
+  assert.equal(editor().querySelector<HTMLInputElement>('input[aria-label="Time"]').value, "8:00");
   await click(byText("Create routine", editor()));
   const [upsert] = calledWith("scheduledTasks.upsert");
   assert.equal(upsert.payload.id, undefined, "a new routine has no id until T3 makes one");
@@ -1364,25 +1370,18 @@ test("until T3 has answered, an empty list is loading, not an invitation", async
 });
 
 // ---- round 6a (frames kDhqZ, xLhVN) ----
-test("the routine open in the editor is marked in its bot's colour; a failed one stays red", async () => {
+test("the routine open in the editor is marked in its bot's colour, a failed one too", async () => {
   await render();
   await pick("brief");
   assert.ok(listRow("brief").className.includes("border-bot"), "the open routine");
   assert.ok(!listRow("sweep").className.includes("border-bot"), "the others are quiet");
   assert.ok(listRow("brief").hasAttribute("data-selected"));
   await pick("backups");
-  assert.ok(listRow("backups").className.includes("border-danger"), "a failure keeps its red border when open");
+  assert.ok(
+    listRow("backups").className.includes("border-bot"),
+    "a failure's words are red, its border the open one's",
+  );
   assert.ok(!listRow("brief").className.includes("border-bot"), "and the marker moved");
-});
-
-test("a row says how it repeats before its schedule text: a repeat, or a webhook", async () => {
-  await render();
-  const icon = (id: string) => listRow(id).querySelector('svg[role="img"]')?.getAttribute("aria-label");
-  assert.equal(icon("brief"), "Repeats");
-  assert.equal(icon("sweep"), "Repeats");
-  assert.equal(icon("papers"), "On an event");
-  const icon0 = listRow("brief").querySelector('svg[role="img"]')!;
-  assert.equal(icon0.nextElementSibling!.textContent, "Weekdays at 7:30 AM", "the icon comes right before the text");
 });
 
 test("Daily shows the weekday chips, all on; turning a day off makes it weekly and saves those days", async () => {
@@ -1410,7 +1409,7 @@ test("Daily shows the weekday chips, all on; turning a day off makes it weekly a
   });
 });
 
-test("the time field has its clock, the footer has an icon-only trash and Save with a check, and there is no Access field", async () => {
+test("the time field has its clock, the footer has an icon-only trash and Save, and there is no Access field", async () => {
   await render();
   await pick("brief");
   const time = editor().querySelector('input[aria-label="Time"]');
@@ -1420,7 +1419,7 @@ test("the time field has its clock, the footer has an icon-only trash and Save w
   assert.ok(trash.querySelector("svg[data-icon=trash]"));
   await click(editor().querySelector('input[aria-label="Time"]'));
   const save = byText("Save routine", editor());
-  assert.ok(save.querySelector("svg[data-icon=check]"), "Save carries the check");
+  assert.equal(save.querySelectorAll("svg").length, 0, "Save is its word");
   assert.ok(!/Access/.test(editor().textContent), "routines have no access setting of their own: the bot's governs");
 });
 
@@ -1557,10 +1556,10 @@ test("at 1280 px with the editor open, every row shows its name and schedule on 
       const title = line.querySelector("[data-routine-title]");
       assert.ok(title?.textContent.trim(), `${line.dataset.routine} shows its name`);
       assert.equal(line.dataset.rows, "stacked", `${line.dataset.routine}: state and next run go under the name`);
-      assert.ok(
-        line.querySelector(
-          '[data-routine-text] [aria-label="Repeats"], [data-routine-text] [aria-label="On an event"]',
-        ),
+      assert.match(
+        line.querySelector("[data-routine-text]").textContent,
+        /Every|Weekdays|Sundays|Webhook/,
+        `${line.dataset.routine} says when it runs`,
       );
     }
     // The row the name sits in: the list beside the 440 px editor, less its padding.
@@ -1585,4 +1584,161 @@ test("at 1024 px the editor slides over the list instead of squeezing it, and cl
     assert.ok(!editor(), "its close button closes it");
     assert.ok(listRow("brief"), "the list is still there");
   });
+});
+
+// ---- what "More options" keeps out of sight is said where it is closed ----
+const capOf = (taskId: string, over: Record<string, unknown> = {}) => ({
+  key: `routine:${taskId}`,
+  limitUsd: 5,
+  period: "r1",
+  state: { phase: "ok" },
+  spentUsd: 1,
+  unpricedTokens: 0,
+  ...over,
+});
+/** The gateway's spend answer, with these caps; what the page sends to it is kept in `sent`. */
+const withCaps = (caps: Record<string, unknown>[]) => {
+  const sent: { url: string; method: string; body: unknown }[] = [];
+  const before = globalThis.fetch;
+  const view = { bots: {}, runs: {}, caps: Object.fromEntries(caps.map((cap) => [cap.key, cap])), pricedModels: 3 };
+  globalThis.fetch = async (url, init) => {
+    const target = String(url);
+    if (!target.startsWith("/api/spend")) return before(url, init);
+    if (init?.method && init.method !== "GET")
+      sent.push({ url: target, method: init.method, body: init.body ? JSON.parse(String(init.body)) : null });
+    return Response.json(view);
+  };
+  return sent;
+};
+const settle = () =>
+  act(async () => {
+    for (let n = 0; n < 6; n++) await flush();
+  });
+const moreToggle = () => buttons(editor()).find((el) => el.textContent.trim().startsWith("More options"));
+const problem = () => moreToggle().querySelector("[data-more-problem]")?.textContent ?? null;
+const limitInput = () => editor().querySelector<HTMLInputElement>(".kin-cap-input input");
+
+test("a routine its spending limit paused says the limit is why, with Continue anyway in reach and More options closed", async () => {
+  const sent = withCaps([
+    capOf("papers", { state: { phase: "paused", at: ago(HOUR), cause: { kind: "budget" } }, spentUsd: 5.2 }),
+  ]);
+  await render();
+  await pick("papers");
+  await settle();
+  const state = editor().querySelector(".routine-state");
+  assert.match(state.textContent, /Paused by the spending limit/);
+  assert.match(state.textContent, /\$5\.20 of \$5\.00/);
+  assert.doesNotMatch(state.textContent, /Resume/, "resuming it would only stop it again");
+  assert.equal(moreToggle().getAttribute("aria-expanded"), "false");
+  assert.equal(problem(), "paused by the limit");
+  assert.match(listRow("papers").textContent, /Paused by the limit/, "and so does its row");
+  await click(byText("Continue anyway", state));
+  assert.deepEqual(
+    sent.map((call) => call.url),
+    ["/api/spend/caps/routine%3Apapers/continue"],
+  );
+});
+
+test("a limit that counts nothing is said on the closed More options", async () => {
+  withCaps([capOf("brief", { spentUsd: 0, unpricedTokens: 900 })]);
+  await render();
+  await pick("brief");
+  await settle();
+  assert.equal(problem(), "limit isn't counting");
+  await click(moreToggle());
+  assert.equal(problem(), null, "open, it is in plain sight");
+});
+
+test("a limit typed and not saved counts as an unsaved change, and Save saves it", async () => {
+  const sent = withCaps([capOf("brief")]);
+  await render();
+  await pick("brief");
+  await settle();
+  assert.ok(byText("Save routine", editor()).disabled, "nothing to save yet");
+  await click(moreToggle());
+  await type(limitInput(), "12.50");
+  await click(moreToggle());
+  assert.equal(problem(), "limit not saved");
+  assert.ok(!byText("Save routine", editor()).disabled);
+  await pick("backups");
+  assert.ok(host.querySelector('[role="alertdialog"]'), "leaving asks first");
+  await click(byText("Keep editing", host.querySelector('[role="alertdialog"]')));
+  await click(byText("Save routine", editor()));
+  await settle();
+  assert.deepEqual(sent, [{ url: "/api/spend/caps/routine%3Abrief", method: "PUT", body: { limitUsd: 12.5 } }]);
+  assert.deepEqual(calledWith("scheduledTasks.upsert"), [], "the routine itself didn't change");
+});
+
+test("a limit that isn't one stops the save and opens More options on it", async () => {
+  const sent = withCaps([capOf("brief")]);
+  await render();
+  await pick("brief");
+  await settle();
+  await click(moreToggle());
+  await type(limitInput(), "a lot");
+  await click(moreToggle());
+  assert.equal(problem(), "invalid limit");
+  await click(byText("Save routine", editor()));
+  assert.equal(moreToggle().getAttribute("aria-expanded"), "true", "the field is on screen");
+  assert.match(editor().textContent, /Type a limit in dollars/);
+  assert.deepEqual(sent, []);
+});
+
+const historyRow = (id: string, status: string, state: string | null, source = "execution") => ({
+  id,
+  taskId: "brief",
+  at: ago(HOUR),
+  status,
+  trigger: "scheduled",
+  threadId: "atlas-main",
+  runId: id,
+  source,
+  state,
+});
+
+test("History gives the check only to a run that ended well; one that waits, waits in line or was stopped says so", async () => {
+  const before = globalThis.fetch;
+  globalThis.fetch = async (url, init) =>
+    /routine-history\?task=/.test(String(url))
+      ? Response.json({
+          observingSince: ago(DAY),
+          incomplete: false,
+          observing: true,
+          rows: [
+            historyRow("w", "waiting", "running"),
+            historyRow("q", "queued", "running"),
+            historyRow("r", "running", "running"),
+            historyRow("c", "cancelled", null),
+            historyRow("d", "dispatched", null, "dispatch"),
+            historyRow("u", "somewhere_new", null),
+            historyRow("o", "completed", "ok"),
+          ],
+        })
+      : before(url, init);
+  await render();
+  await pick("brief");
+  await click(editor().querySelector('[role="tab"]:nth-child(2)'));
+  await settle();
+  const runs = [...editor().querySelectorAll<HTMLElement>("[data-run]")];
+  assert.deepEqual(
+    runs.map((run) => run.dataset.state),
+    ["waiting", "queued", "running", "cancelled", "dispatched", "unknown", "ok"],
+  );
+  assert.deepEqual(
+    runs.map((run) => !!run.querySelector(".run-row-icon svg[data-icon=check]")),
+    [false, false, false, false, false, false, true],
+  );
+  assert.deepEqual(
+    runs.map((run) => run.querySelector(".font-medium").textContent),
+    ["Waits for you", "In line", "Running now", "Stopped by you", "Started", "No result known", "Ran"],
+    "never a raw status",
+  );
+});
+
+test("the waiting routine's button opens Needs you on its own request", async () => {
+  await render();
+  await pick("review");
+  await click(byText("Review in Needs you", editor()));
+  assert.equal(useApp.getState().page, "needs");
+  assert.equal(useApp.getState().needsFocus, "own-review");
 });

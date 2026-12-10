@@ -3,14 +3,14 @@
 // which of the five states each run was; routineHealth.ts keeps it. The same strip draws on the Routines list and in the editor.
 import { clsx } from "clsx";
 import { t } from "../../lib/i18n";
-import { dotLabel, STATE_LABEL, type HealthDot } from "../../lib/kinbot/routineHealth";
+import { dotLabel, HEALTH_DOTS, STATE_LABEL, type HealthDot } from "../../lib/kinbot/routineHealth";
 import { useRoutineHealth } from "../../lib/kinbot/routineHealthStore";
 
 /** One dot, drawn by `.kin-health-dot[data-state]` (lists.css). */
 function Dot({ dot, index, now, zone }: { dot: HealthDot; index: number; now: number; zone: string }) {
   const label = dotLabel(dot, now, zone);
   return (
-    <li className="grid h-3 min-w-[11px] place-items-center">
+    <li className="grid h-3 min-w-[9px] place-items-center">
       <span
         role="img"
         aria-label={label}
@@ -41,15 +41,26 @@ export function RoutineHealth({
   now,
   zone,
   className,
+  places = false,
 }: {
   taskId: string;
   title: string;
   now: number;
   zone: string;
   className?: string;
+  /** Draw the seven places even for a routine with no runs yet (the list, where the strip is a column). */
+  places?: boolean;
 }) {
   const dots = useRoutineHealth((state) => state.tasks[taskId]?.dots);
-  if (!dots?.length) return null;
+  if (!dots?.length)
+    return places ? (
+      <span aria-hidden="true" className={clsx("kin-health flex items-center gap-[5px]", className)}>
+        {Array.from({ length: HEALTH_DOTS }, (_, index) => (
+          <span key={index} className="kin-health-empty" />
+        ))}
+      </span>
+    ) : null;
+  const toCome = Math.max(0, HEALTH_DOTS - dots.length);
   return (
     <ul
       aria-label={healthSummary(title, dots)}
@@ -58,6 +69,12 @@ export function RoutineHealth({
     >
       {dots.map((dot, index) => (
         <Dot key={dot.id} dot={dot} index={index} now={now} zone={zone} />
+      ))}
+      {/* The runs still to come, so every row's strip has the same seven places. */}
+      {Array.from({ length: toCome }, (_, index) => (
+        <li key={`empty-${index}`} aria-hidden="true" className="grid h-3 min-w-[9px] place-items-center">
+          <span className="kin-health-empty" />
+        </li>
       ))}
     </ul>
   );

@@ -1,13 +1,15 @@
 // The Work page (delivery 7; "31 · Work" in docs/design). What the bots opened, in three columns that weigh differently:
-// Needs you (short cards with one button), Working (large cards in the bot's colour) and Done (compact rows, the
-// failures first). On a phone one column at a time, behind three tabs. The range switch bounds Done; what is live
+// Needs you (short cards with one button), Working (large cards in the bot's colour) and Done (compact rows by day, each
+// day's failures first). On a phone one column at a time, behind three tabs. The range switch bounds Done; what is live
 // is never hidden by it.
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { ArrowLeftIcon, ChevronDownIcon, LayoutGridIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { select, useApp } from "../../store";
 import {
+  dayLabel,
+  doneDays,
   OLDER_PAGE,
   pageDone,
   RANGES,
@@ -16,6 +18,7 @@ import {
   type BoardRange,
 } from "../../lib/kinbot/workBoard";
 import { Avatar } from "../Avatar";
+import { useOrderGuard } from "./useClickGuard";
 import { useWorkBoard } from "./useWorkBoard";
 import { loadMoreHistory, showRange, useWorkHistory } from "./workHistory";
 import {
@@ -62,6 +65,15 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
   const loading = !loaded && connection !== "open";
   const [picked, setPicked] = useState<BoardColumn | null>(null);
   const done = pageDone(board.done, pages);
+  // The board is live: while a press is on its way to a button, the card under it can give its place to another.
+  const guards: Record<BoardColumn, ReturnType<typeof useOrderGuard>> = {
+    needs: useOrderGuard(board.needs.map((item) => `${item.id}:${item.ask}`)),
+    working: useOrderGuard(board.working.map((item) => item.id)),
+    done: useOrderGuard(
+      done.shown.map((item) => item.id),
+      range,
+    ),
+  };
   const counts: Record<BoardColumn, number> = {
     needs: board.needs.length,
     working: board.working.length,
@@ -79,8 +91,14 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
     done: (
       <>
         <div className="work-done-list">
-          {done.shown.map((item) => (
-            <DoneCardView key={item.id} item={item} now={now} />
+          {doneDays(done.shown).map(({ day, cards }) => (
+            <Fragment key={day}>
+              {/* Today alone needs no heading: it is the range's own name. */}
+              {range !== "today" && <h3 className="work-day">{dayLabel(day, now)}</h3>}
+              {cards.map((item) => (
+                <DoneCardView key={item.id} item={item} />
+              ))}
+            </Fragment>
           ))}
           {done.remaining > 0 && (
             <button type="button" onClick={() => setPaging({ range, pages: pages + 1 })} className="work-more">
@@ -105,7 +123,7 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="work-page flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5">
         {narrow ? (
           <button
@@ -168,13 +186,19 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
         ) : nothing ? (
           <NothingRunning />
         ) : narrow ? (
-          <div role="tabpanel" id="work-panel" aria-labelledby={`work-tab-${tab}`} className="work-column-body">
+          <div
+            role="tabpanel"
+            id="work-panel"
+            aria-labelledby={`work-tab-${tab}`}
+            className="work-column-body"
+            {...guards[tab]}
+          >
             {counts[tab] === 0 ? <EmptyLine>{empty[tab]}</EmptyLine> : body[tab]}
           </div>
         ) : (
           <div className="work-grid min-h-full">
             {COLUMNS.map((column) => (
-              <Column key={column} column={column} count={counts[column]} empty={empty[column]}>
+              <Column key={column} column={column} count={counts[column]} empty={empty[column]} guard={guards[column]}>
                 {body[column]}
               </Column>
             ))}

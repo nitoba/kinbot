@@ -14,7 +14,7 @@ import {
   TriangleAlertIcon,
   type IconComponent,
 } from "../../icons";
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import {
   DAY_TOGGLES,
@@ -42,7 +42,7 @@ import { RoutineSpend } from "./SpendParts";
 const caret = (error: string | undefined) => (error ? "border-danger" : undefined);
 
 const field =
-  "w-full rounded-xl border border-line bg-fill-1 px-3.5 text-[14px] text-fg outline-none focus-visible:border-focus";
+  "w-full rounded-xl border border-line bg-[var(--rw-fill)] px-3.5 text-[14px] text-fg outline-none focus-visible:border-focus";
 
 /** One of the three blocks: its icon and name, then what it holds. */
 function Block({ icon: Icon, title, children }: { icon: IconComponent; title: string; children: ReactNode }) {
@@ -62,20 +62,17 @@ function Field({
   htmlFor,
   error,
   hint,
-  hideLabel,
   children,
 }: {
   label: string;
   htmlFor?: string;
   error?: string;
   hint?: ReactNode;
-  /** The block's heading already says what the field is. */
-  hideLabel?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <label htmlFor={htmlFor} className={hideLabel ? "sr-only" : "text-[12.5px] font-medium text-muted"}>
+      <label htmlFor={htmlFor} className="text-[12.5px] font-medium text-muted">
         {label}
       </label>
       {children}
@@ -119,7 +116,19 @@ export type SetupProps = {
   notifications: boolean;
   disabled: boolean;
   /** The routine's spending limit, for the "More options" block; null for a routine deleted elsewhere. */
-  spend: { taskId: string | null; title: string; provider: string | null | undefined } | null;
+  spend: {
+    taskId: string | null;
+    title: string;
+    provider: string | null | undefined;
+    /** The limit as typed, and how to change it: the form's Save saves it. */
+    text: string | null;
+    onText: (text: string | null) => void;
+    /** What about the spending needs the person ("paused by the limit"), said where "More options" is closed. */
+    problem: string | null;
+  } | null;
+  /** Whether "More options" is open: the form opens it when what stops a save is in it. */
+  more: boolean;
+  onMore: (open: boolean) => void;
 };
 
 /** The address, shortened: enough to tell it from another, never the private part. */
@@ -147,13 +156,15 @@ export function RoutineSetup({
   notifications,
   disabled,
   spend,
+  more,
+  onMore,
 }: SetupProps) {
   const id = useId();
-  const [more, setMore] = useState(false);
   const notify = routineNotifyCopy(notifications, bot.name);
   const set = (patch: Partial<RoutineDraft>) => onChange({ ...draft, ...patch });
   const preview = previewText(draft, now);
   const kept = draft.kept?.type === "interval" && !everyEditable(draft.kept) ? draft.kept : null;
+  const attention = spend?.problem ?? (model.check ? t("routines.more.attention") : null);
   const clock = zoneNote ? t("routines.clock.zone", { zone: zoneNote }) : t("routines.clock.server");
   return (
     <div className="flex flex-col gap-6">
@@ -180,18 +191,14 @@ export function RoutineSetup({
             className={clsx(field, "h-[42px]", caret(errors.title))}
           />
         </Field>
-        <Field
-          label={t("routines.field.prompt", { bot: bot.name })}
-          htmlFor={`${id}-prompt`}
-          error={errors.prompt}
-          hideLabel
-        >
+        <Field label={t("routines.field.promptLabel")} htmlFor={`${id}-prompt`} error={errors.prompt}>
           <textarea
             id={`${id}-prompt`}
             value={draft.prompt}
             onChange={(event) => set({ prompt: event.target.value })}
             disabled={disabled}
             rows={4}
+            placeholder={t("routines.field.promptPlaceholder")}
             aria-invalid={errors.prompt ? true : undefined}
             className={clsx(field, "resize-y py-3 leading-[1.5]", caret(errors.prompt))}
           />
@@ -238,7 +245,7 @@ export function RoutineSetup({
                     }
                     className={clsx(
                       "kin-day routine-day grid flex-1 place-items-center rounded-xl border text-[13.5px] font-semibold",
-                      on ? "border-bot-ring bg-bot-bg text-bot-text" : "border-line bg-fill-1 text-muted",
+                      on ? "border-bot bg-bot-bg text-bot-text" : "border-line bg-[var(--rw-fill)] text-muted",
                     )}
                   >
                     {letter}
@@ -341,10 +348,12 @@ export function RoutineSetup({
               )}
             </div>
           )}
-          {(draft.frequency === "daily" || draft.frequency === "weekly" || draft.frequency === "once") &&
-            !errors.time &&
-            !errors.onceAt && <p className="text-[12.5px] text-muted">{clock}</p>}
-          {preview && <p className="text-[12.5px] text-muted">{preview}</p>}
+          <div className="routine-preview">
+            {preview && <p>{preview}</p>}
+            {(draft.frequency === "daily" || draft.frequency === "weekly" || draft.frequency === "once") &&
+              !errors.time &&
+              !errors.onceAt && <p className="text-[12px] text-text-subtle">{clock}</p>}
+          </div>
         </fieldset>
       </Block>
 
@@ -382,19 +391,18 @@ export function RoutineSetup({
           type="button"
           aria-expanded={more}
           aria-controls={`${id}-more`}
-          onClick={() => setMore((open) => !open)}
+          onClick={() => onMore(!more)}
           className="routine-more-toggle"
         >
           <Settings2Icon size={17} aria-hidden="true" className="shrink-0 text-muted" />
           <span className="text-[14px] font-medium">{t("routines.more.title")}</span>
-          <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">{t("routines.more.hint")}</span>
-          {model.check && !more && (
-            <TriangleAlertIcon
-              size={15}
-              role="img"
-              aria-label={t("routines.more.attention")}
-              className="shrink-0 text-warn-text"
-            />
+          {attention && !more ? (
+            <span data-more-problem="" className="routine-more-problem">
+              <TriangleAlertIcon size={15} aria-hidden="true" className="shrink-0" />
+              <span className="min-w-0 truncate">{attention}</span>
+            </span>
+          ) : (
+            <span className="min-w-0 flex-1 truncate text-[12.5px] text-muted">{t("routines.more.hint")}</span>
           )}
           <ChevronDownIcon size={16} aria-hidden="true" className="routine-more-caret shrink-0 text-muted" />
         </button>
@@ -406,7 +414,7 @@ export function RoutineSetup({
                   value={draft.model}
                   onChange={(selection: ModelSelection) => set({ model: selection })}
                   title={t("routines.model.pickTitle")}
-                  triggerClassName="min-h-[42px]"
+                  triggerClassName="routine-model"
                 />
               ) : (
                 <div className="routine-readonly">
@@ -442,7 +450,14 @@ export function RoutineSetup({
                 </p>
               )}
             </Field>
-            {spend && <RoutineSpend taskId={spend.taskId} title={spend.title} provider={spend.provider} />}
+            {spend && (
+              <RoutineSpend
+                taskId={spend.taskId}
+                title={spend.title}
+                provider={spend.provider}
+                typed={{ text: spend.text, set: spend.onText }}
+              />
+            )}
           </div>
         </div>
       </section>

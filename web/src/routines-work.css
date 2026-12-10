@@ -3,6 +3,11 @@
  * their own. Motion is 120-200 ms from motion.css's variables, which `prefers-reduced-motion` sets to 0 s; the
  * keyframes that never stop (the band of an unknown progress, the dots of a run) say so under the same query. */
 
+/* A field's or a switch's fill: seen on the page's colour, on a card and on a phone's grey alike, in both themes. */
+:root {
+  --rw-fill: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+
 /* ================= Work ================= */
 
 .work-grid {
@@ -81,11 +86,20 @@ a.work-card:focus-visible {
   outline-offset: 2px;
 }
 .work-card[data-tone="danger"] {
-  --tint: var(--danger);
-  --tint-bg: var(--danger-bg);
-  --tint-text: var(--danger-text);
-  --tint-ink: #fff;
   border-color: var(--danger);
+}
+/* A card that needs you is short: what it asks is one line, the whole of it on its thread. */
+.work-card[data-column="needs"] .rich-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-when {
+  flex-shrink: 0;
+  padding-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
 }
 .work-head {
   align-items: flex-start;
@@ -103,8 +117,39 @@ a.work-card:focus-visible {
   gap: 8px;
   padding: 2px 16px 14px;
 }
+/* Dismiss and Try again: one line, however narrow the column. */
 .work-foot-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
   padding-top: 0;
+}
+.work-foot-actions .work-btn {
+  flex: 0 1 auto;
+  padding-inline: 12px;
+}
+.work-foot-actions .work-btn > .kin-icon {
+  display: none;
+}
+.work-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.work-line > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+/* The machine went away: what it says is read whole, and its chip takes a line of its own where there is no room. */
+.work-line[data-away] {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.work-line[data-away] > :first-child {
+  flex: 0 1 auto;
+}
+.work-line[data-away] > .work-machine {
+  margin-left: auto;
 }
 .work-body {
   display: flex;
@@ -149,13 +194,6 @@ a.work-card:focus-visible {
 .work-btn-quiet {
   border-color: var(--border-strong);
   background: transparent;
-}
-.work-ask {
-  font-weight: 600;
-}
-.work-ask[data-tone="danger"] {
-  background: var(--danger-bg);
-  color: var(--danger-text);
 }
 .work-machine {
   display: inline-flex;
@@ -244,6 +282,17 @@ a.work-card:focus-visible {
   border-radius: 20px;
   background: var(--surface-raised);
 }
+.work-day {
+  margin: 0;
+  padding: 8px 12px 4px;
+  font-size: 12.5px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+.work-day:not(:first-child) {
+  padding-top: 14px;
+}
 .work-done-row {
   display: flex;
   min-width: 0;
@@ -292,7 +341,7 @@ a.work-card:focus-visible {
   gap: 2px;
   padding: 3px;
   border-radius: 12px;
-  background: var(--fill-1);
+  background: var(--rw-fill);
 }
 .work-range-item {
   min-height: 28px;
@@ -306,7 +355,7 @@ a.work-card:focus-visible {
   color: var(--fg);
 }
 .work-range-item[aria-pressed="true"] {
-  background: var(--fill-2);
+  background: var(--bg-chat);
   color: var(--fg);
 }
 .work-tabs {
@@ -326,7 +375,7 @@ a.work-card:focus-visible {
   font-weight: 600;
 }
 .work-tab[data-active] {
-  background: var(--fill-2);
+  background: var(--bg-chat);
   color: var(--fg);
 }
 @media (max-width: 760px) {
@@ -363,12 +412,12 @@ a.work-card:focus-visible {
   opacity: 0.5;
 }
 .routines-new-solid {
-  background: var(--accent);
+  background: var(--bot);
   color: var(--on-bot);
   font-weight: 600;
 }
 .routines-new-solid:hover:not(:disabled) {
-  background: var(--accent);
+  background: var(--bot);
   filter: brightness(1.08);
 }
 @media (max-width: 767px) {
@@ -387,8 +436,12 @@ a.work-card:focus-visible {
 }
 
 /* ---- The week ---- */
-.week {
+/* The box the queries below measure: a container can't style itself by its own width. */
+.week-frame {
   container-type: inline-size;
+  flex-shrink: 0;
+}
+.week {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -465,6 +518,13 @@ a.work-card:focus-visible {
 .week-dot-run[data-state="missed"] {
   background: var(--warn);
 }
+.week-dot-run[data-state="waiting"] {
+  background: var(--warn);
+}
+.week-dot-run[data-state="running"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--bot);
+}
 .week-dot-run[data-state="planned"],
 .week-dot-run[data-state="next"] {
   opacity: 0.6;
@@ -480,8 +540,8 @@ a.work-card:focus-visible {
   min-width: 0;
   min-height: 32px;
   align-items: center;
-  gap: 5px;
-  padding: 0 6px;
+  gap: 6px;
+  padding: 0 8px;
   border-radius: 10px;
   background: color-mix(in srgb, var(--bot) 15%, transparent);
   color: var(--bot-text);
@@ -490,7 +550,6 @@ a.work-card:focus-visible {
   text-align: left;
   transition:
     background-color var(--motion-fast) ease-out,
-    box-shadow var(--motion-fast) ease-out,
     scale var(--motion-fast) ease-out;
   animation: week-pop var(--motion-in) var(--ease-kin, ease-out) both;
 }
@@ -500,14 +559,12 @@ a.work-card:focus-visible {
 .week-chip:active {
   scale: 0.96;
 }
-.week-chip[data-selected] {
-  box-shadow: 0 0 0 1.5px var(--bot);
-}
 .week-chip[data-state="failed"] {
   background: var(--danger-bg);
   color: var(--danger-text);
 }
-.week-chip[data-state="missed"] {
+.week-chip[data-state="missed"],
+.week-chip[data-state="waiting"] {
   background: var(--warn-bg);
   color: var(--warn-text);
 }
@@ -518,7 +575,9 @@ a.work-card:focus-visible {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.week-mark {
+.week-chip > .week-mark {
+  min-width: 0;
+  min-height: 0;
   flex-shrink: 0;
 }
 .week-chip[data-state="ok"] .week-mark {
@@ -536,7 +595,7 @@ a.work-card:focus-visible {
   border-radius: 999px;
   box-shadow: inset 0 0 0 1.5px currentColor;
 }
-.week-dot[data-live] {
+.week-mark[data-live] {
   animation: week-breathe 1.6s ease-in-out infinite;
 }
 @keyframes week-breathe {
@@ -545,7 +604,7 @@ a.work-card:focus-visible {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .week-dot[data-live],
+  .week-mark[data-live],
   .week-chip,
   .week-dot-run {
     animation: none;
@@ -565,6 +624,18 @@ a.work-card:focus-visible {
     gap: 4px;
     padding: 0 5px;
     font-size: 12.5px;
+  }
+  .week-days {
+    gap: 2px;
+  }
+  .week-day {
+    padding-inline: 2px;
+  }
+  .week {
+    padding-inline: 10px;
+  }
+  .week-head {
+    padding-inline: 8px;
   }
 }
 /* A narrow strip (a phone, or a list with the editor beside it): a day is its number and a dot for each run. */
@@ -603,8 +674,32 @@ a.work-card:focus-visible {
 .routine-row[data-selected] {
   background: color-mix(in srgb, var(--bot) 11%, var(--fill-1));
 }
-.routine-row[data-status="failed"] {
-  background: color-mix(in srgb, var(--danger) 5%, var(--fill-1));
+/* The last seven runs: round, all the same size, and only the colour says how each went (its name says it too). The places
+ * of the runs still to come are grey. */
+.kin-health .kin-health-dot,
+.kin-health-empty {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+  rotate: none;
+}
+.kin-health .kin-health-dot:not([data-state="running"]) {
+  background: color-mix(in srgb, var(--success-text) 65%, var(--success));
+}
+.kin-health .kin-health-dot[data-state="failed"] {
+  background: var(--danger);
+}
+.kin-health .kin-health-dot[data-state="missed"] {
+  background: var(--warn);
+}
+.kin-health .kin-health-dot[data-state="skipped"] {
+  background: var(--text-subtle);
+}
+.kin-health-empty {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
 }
 
 /* ---- The editor ---- */
@@ -650,7 +745,7 @@ a.work-card:focus-visible {
   gap: 2px;
   padding: 3px;
   border-radius: 14px;
-  background: var(--fill-1);
+  background: var(--rw-fill);
 }
 .routine-tab,
 .routine-segment-item {
@@ -671,7 +766,7 @@ a.work-card:focus-visible {
 }
 .routine-tab[aria-selected="true"],
 .routine-segment-item[aria-checked="true"] {
-  background: var(--fill-2);
+  background: var(--bg-chat);
   color: var(--fg);
 }
 @media (max-width: 767px) {
@@ -726,6 +821,24 @@ a.work-card:focus-visible {
     animation: week-pop var(--motion-in) var(--ease-kin, ease-out);
   }
 }
+.routine-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+.routine-preview:empty {
+  display: none;
+}
+.routine-model.model-trigger {
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-chat);
+}
 .routine-readonly {
   display: flex;
   min-height: 46px;
@@ -734,7 +847,7 @@ a.work-card:focus-visible {
   padding: 0 14px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--fill-1);
+  background: var(--rw-fill);
   font-size: 14px;
 }
 .routine-address {
@@ -744,7 +857,7 @@ a.work-card:focus-visible {
   padding: 12px 14px;
   border: 1px solid var(--border);
   border-radius: 14px;
-  background: var(--fill-1);
+  background: var(--rw-fill);
 }
 .routine-address-row {
   display: flex;
@@ -753,7 +866,7 @@ a.work-card:focus-visible {
   padding: 5px 5px 5px 12px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: var(--rich-inset, var(--fill-1));
+  background: var(--bg-chat);
 }
 .routine-copy {
   min-height: 32px;
@@ -777,7 +890,23 @@ a.work-card:focus-visible {
  * reachable (`inert`, then `visibility`) while it is shut. */
 .routine-more {
   border-radius: 16px;
-  background: var(--fill-1);
+  background: var(--rw-fill);
+}
+.routine-more-problem {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  color: var(--warn-text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+/* Inside it the fields sit on the page's own colour, or they would vanish into the panel. */
+.routine-more .routine-readonly,
+.routine-more .kin-cap-input {
+  background: var(--bg-chat);
 }
 .routine-more-toggle {
   display: flex;
@@ -824,6 +953,39 @@ a.work-card:focus-visible {
   transition-delay: 0s;
 }
 
+.routine-trash,
+.routine-delete-row {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.routine-delete-row {
+  display: flex;
+  width: 100%;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-color: transparent;
+  font-size: 14px;
+}
+.routine-trash:hover:not(:disabled),
+.routine-delete-row:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--danger-text);
+}
+.routine-trash:disabled,
+.routine-delete-row:disabled {
+  opacity: 0.5;
+}
 .routine-editor-foot {
   display: flex;
   flex-shrink: 0;
@@ -879,10 +1041,6 @@ a.work-card:focus-visible {
 
 /* The state rows above the blocks: red for a failure, amber for a wait, the bot's own for the rest. */
 .routine-state[data-state-tone="danger"] {
-  --tint: var(--danger);
-  --tint-bg: var(--danger-bg);
-  --tint-text: var(--danger-text);
-  --tint-ink: #fff;
   border-color: var(--danger);
 }
 .routine-state[data-state-tone="warn"] {
@@ -950,17 +1108,22 @@ a.work-card:focus-visible {
   background: var(--danger-bg);
   color: var(--danger-text);
 }
-.run-row[data-state="missed"] .run-row-icon {
+.run-row[data-state="missed"] .run-row-icon,
+.run-row[data-state="waiting"] .run-row-icon {
   background: var(--warn-bg);
   color: var(--warn-text);
 }
 .run-row[data-state="quiet"] .run-row-icon,
 .run-row[data-state="skipped"] .run-row-icon,
-.run-row:not([data-state]) .run-row-icon {
+.run-row[data-state="queued"] .run-row-icon,
+.run-row[data-state="cancelled"] .run-row-icon,
+.run-row[data-state="dispatched"] .run-row-icon,
+.run-row[data-state="unknown"] .run-row-icon {
   background: var(--fill-2);
   color: var(--fg-muted);
 }
-.run-row[data-state="running"] .run-row-icon {
+.run-row[data-state="running"] .run-row-icon,
+.run-row[data-state="starting"] .run-row-icon {
   background: var(--bot-bg);
   color: var(--bot-text);
 }

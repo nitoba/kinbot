@@ -28,6 +28,11 @@ export const MIGRATED: readonly string[] = [
   "web/src/lib/kinbot/notifySetup.ts",
   "web/src/lib/kinbot/providersModel.ts",
   "web/src/lib/kinbot/newBot.ts",
+  // The spending limit and the model picker
+  "web/src/components/kinbot/SpendParts.tsx",
+  "web/src/components/ModelPicker.tsx",
+  "web/src/components/kinbot/ModelSheet.tsx",
+  "web/src/lib/kinbot/spend.ts",
   // Needs you and the approval cards
   "web/src/components/kinbot/HomeAsk.tsx",
   "web/src/components/kinbot/HomePanels.tsx",

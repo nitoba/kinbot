@@ -343,7 +343,7 @@ input[type="password"]::-ms-clear {
 .kin-time-button {
   position: absolute;
   top: 50%;
-  left: 6px;
+  left: 8px;
   z-index: 1;
   display: grid;
   width: 28px;
@@ -359,6 +359,18 @@ input[type="password"]::-ms-clear {
 }
 .kin-time-button:not(:disabled):active {
   scale: 0.9;
+}
+.kin-time-chevron {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  pointer-events: none;
+  color: var(--fg-muted);
+  translate: 0 -50%;
+  transition: rotate var(--motion-fast) var(--ease-kin);
+}
+.kin-time-chevron[data-open] {
+  rotate: 180deg;
 }
 .kin-time-pop {
   padding: 6px;

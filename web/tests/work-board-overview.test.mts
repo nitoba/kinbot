@@ -274,7 +274,8 @@ test("the overview's rows say what each thread is, and the board puts them in th
 test("a subagent's own progress, a worktree's branch and a delegate's machine reach their cards; a failure waits on you", async () => {
   await render();
   const measure = card("measure");
-  assert.match(measure.textContent, /helper · Fixture idle model/);
+  assert.match(measure.textContent, /Atlas· helper/);
+  assert.doesNotMatch(measure.textContent, /Fixture idle model/, "the model is not what the work is for");
   assert.match(measure.textContent, /6 of ~10 routes/);
   assert.equal(measure.querySelector('[role="progressbar"]').getAttribute("aria-valuenow"), "60");
 
@@ -291,7 +292,7 @@ test("a subagent's own progress, a worktree's branch and a delegate's machine re
   assert.match(papers.textContent, /Reading paper 7 of 12/);
   assert.match(papers.textContent, /mac-studio/);
 
-  assert.match(card("broken").textContent, /Run failed/);
+  assert.match(card("broken").textContent, /Failed\..*disk full/);
   assert.match(card("broken").textContent, /Check backups/);
   assert.match(card("ci").textContent, /helper · 10 min/);
 });

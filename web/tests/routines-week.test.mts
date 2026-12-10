@@ -112,7 +112,11 @@ test("nothing is guessed: no dots, no past; a paused routine, a webhook and a po
 });
 
 test("a routine that runs through the day is one chip a day, the worst of what happened; once and long intervals sit on their day", () => {
-  const sweep = view("sweep", { type: "interval", everyMs: 3 * HOUR });
+  const sweep = view(
+    "sweep",
+    { type: "interval", everyMs: 3 * HOUR },
+    { nextRunAt: new Date(at("2026-12-09T16:00")).toISOString() },
+  );
   const dots = {
     sweep: [
       dot("a", "2026-12-08T08:00", "ok"),
@@ -127,15 +131,52 @@ test("a routine that runs through the day is one chip a day, the worst of what h
     { nextRunAt: new Date(at("2026-12-10T09:00")).toISOString() },
   );
   const week = buildWeek({ views: [sweep, once, bills], dots, now: NOW, zone: ZONE });
-  assert.deepEqual(entries(week, 1), ["sweep Every 3 hours failed"], "one chip, red because one run failed");
-  assert.deepEqual(
-    entries(week, 4),
-    ["sweep Every 3 hours planned", "once 9:00 AM planned"],
-    "the day-long routine first",
-  );
-  assert.ok(entries(week, 3).includes("bills 9:00 AM next"), "every 2 days from its next run");
+  assert.deepEqual(entries(week, 1), ["sweep Every 3 h failed"], "one chip, red because one run failed");
+  assert.deepEqual(entries(week, 4), ["sweep Every 3 h planned", "once 9:00 AM planned"], "the day-long routine first");
+  assert.ok(entries(week, 3).includes("bills 9:00 AM planned"), "every 2 days from its next run");
   assert.ok(entries(week, 5).includes("bills 9:00 AM planned"));
   assert.ok(!entries(week, 4).some((line) => line.startsWith("bills")), "and not in between");
+});
+
+test("a run that waits on you is not drawn as going on or still to come: it is its own state", () => {
+  const waits = { ...view("waits", { type: "fixed_time", timeOfDay: "08:00" }), status: "needs-you" } as RoutineView;
+  const runs = { ...view("runs", { type: "fixed_time", timeOfDay: "09:00" }), status: "running" } as RoutineView;
+  const dots = { waits: [dot("a", "2026-12-09T08:00", "running")], runs: [dot("b", "2026-12-09T09:00", "running")] };
+  const week = buildWeek({ views: [waits, runs], dots, now: NOW, zone: ZONE });
+  assert.deepEqual(entries(week, 2), ["waits 8:00 AM waiting", "runs 9:00 AM running"]);
+});
+
+const next = (id: string, time: string) =>
+  view(id, { type: "fixed_time", timeOfDay: time }, { nextRunAt: new Date(at(`2026-12-09T${time}`)).toISOString() });
+const every = (hours: number, next: string | null) =>
+  view("x", { type: "interval", everyMs: hours * HOUR }, { nextRunAt: next && new Date(at(next)).toISOString() });
+const states = (v: RoutineView, dots = {}) =>
+  buildWeek({ views: [v], dots, now: NOW, zone: ZONE }).days.map((day) => day.entries.map((e) => e.state).join());
+
+test("one run is next, of all the routines", () => {
+  const week = buildWeek({ views: [next("late", "20:00"), next("soon", "16:00")], dots: {}, now: NOW, zone: ZONE });
+  const marked = week.days.flatMap((day) => day.entries.filter((entry) => entry.state === "next").map((e) => e.taskId));
+  assert.deepEqual(marked, ["soon"]);
+});
+
+test("an interval sits only on the days it has a slot on, counted from its next run, and never says a whole day went well", () => {
+  // Every 20 hours from Wednesday 23:00: Thu 19:00, Fri 15:00, Sat 11:00, Sun 7:00.
+  assert.deepEqual(states(every(20, "2026-12-09T23:00")), ["", "", "next", "planned", "planned", "planned", "planned"]);
+  // From Friday on: nothing on the days before.
+  assert.deepEqual(states(every(3, "2026-12-11T10:00")), ["", "", "", "", "next", "planned", "planned"]);
+  assert.deepEqual(states(every(3, null)), ["", "", "", "", "", "", ""], "no next run, nothing planned");
+  const ok = { x: [dot("a", "2026-12-08T21:00", "ok"), dot("b", "2026-12-08T22:00", "quiet")] };
+  assert.equal(
+    states(every(1, "2026-12-09T15:00"), ok)[1],
+    "ran",
+    "it ran; whether all of the day went well is not known",
+  );
+});
+
+test("a run of the same day and month of another year is not this week's", () => {
+  const old = view("old", { type: "fixed_time", timeOfDay: "08:00", weekdays: [0] });
+  const week = buildWeek({ views: [old], dots: { old: [dot("a", "2025-12-08T08:00", "ok")] }, now: NOW, zone: ZONE });
+  assert.deepEqual(entries(week, 1), []);
 });
 
 test("in Portuguese a time is 24 hours, a week is 'dom a sáb', and a list reads 'qui 10, sex 11 e seg 14'", () => {
@@ -220,11 +261,7 @@ test("Work in Portuguese: plain words (ajudante, cópia do projeto, pedido de ou
   );
   assert.equal(ASK_LABEL.approval, "Aprovação");
   assert.equal(ageText(new Date(NOW - 2 * MIN).toISOString(), NOW), "há 2 min");
-  assert.match(
-    finishedText(new Date(NOW).toISOString(), NOW),
-    /^\d{2}:\d{2}$/,
-    "24 hours, whatever this machine's zone",
-  );
+  assert.match(finishedText(new Date(NOW).toISOString()), /^\d{2}:\d{2}$/, "24 hours, whatever this machine's zone");
 });
 
 test("progress is only what the item said, in either language: a count fills the bar, anything else is no number at all", () => {

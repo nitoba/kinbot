@@ -5,7 +5,7 @@
 // (rich.css) and the styles are in routines-work.css.
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRightIcon, CircleCheckIcon, MonitorIcon, MonitorOffIcon, TriangleAlertIcon } from "../../icons";
+import { CircleCheckIcon, MonitorIcon, MonitorOffIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botReferenceKey, selectThread, useApp } from "../../store";
 import { workingPhrases } from "../../lib/transcript";
@@ -30,6 +30,7 @@ import { enterOnce } from "../../lib/kinbot/enter";
 import { DismissFailure, RetryRoutine } from "./RetryRoutine";
 import { ShimmerText, Skeleton } from "./Shimmer";
 import { StuckChip } from "./StuckNotice";
+import type { useOrderGuard } from "./useClickGuard";
 
 function href(item: BoardItem, handoff = false) {
   const target = threadTarget(item.id);
@@ -93,9 +94,11 @@ function Top({
   size = 40,
   aside,
   metaClass,
+  badge = true,
 }: {
   item: BoardItem;
-  state: "waiting" | "working" | "happy" | "failed";
+  state: "waiting" | "working" | "sleeping" | "failed";
+  badge?: boolean | "offline";
   size?: number;
   aside?: ReactNode;
   metaClass?: string;
@@ -110,10 +113,12 @@ function Top({
         picture={bot.avatarImage}
         size={size}
         state={state}
-        badge
+        badge={badge}
       />
       <span className="rich-head-text">
-        <span className="rich-title block">{item.title}</span>
+        <span className="rich-title block" title={item.title}>
+          {item.title}
+        </span>
         <span className="rich-sub flex min-w-0 items-baseline gap-1.5">
           <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
           <span className={clsx("min-w-0 truncate", metaClass)}>· {item.meta}</span>
@@ -124,22 +129,11 @@ function Top({
   );
 }
 
-/** Every card that opens somewhere ends in the same mark: it nudges up and right under the pointer. */
-function OpenMark() {
-  return (
-    <ArrowUpRightIcon
-      size={14}
-      aria-hidden="true"
-      className="kin-open-mark shrink-0 text-muted group-hover:text-fg group-focus-visible:text-fg"
-    />
-  );
-}
-
 const ACTION = { approval: "work.action.viewRequest", question: "work.action.answer" } as const;
 
 /**
- * A failed run: its own red state, apart from the amber of approvals and questions (DESIGN 2026-12-07). The card's
- * face is a link; "Try again" runs the routine that opened it again, and "Open" goes to the thread. It stays on top of
+ * A failed run: its own red state, apart from the amber of approvals and questions (DESIGN 2026-12-07). The card's face is
+ * the link to its thread; under it, "Dismiss" and "Try again" (for one a routine opened) on one line. It stays on top of
  * the column until it is seen or dismissed.
  */
 function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
@@ -154,25 +148,30 @@ function FailedCardView({ item, now }: { item: NeedsCard; now: number }) {
       className="rich-card work-card"
     >
       <a {...openProps(item)} className="work-card-face group focus-visible:outline-2 focus-visible:outline-focus">
-        <Top item={item} state="failed" metaClass="text-danger-text" />
-      </a>
-      <span className="work-foot">
-        <span data-ask="failed" className="rich-chip work-ask" data-tone="danger">
-          <TriangleAlertIcon size={12} aria-hidden="true" />
-          {ASK_LABEL.failed}
+        <span data-ask="failed" className="sr-only">
+          {ASK_LABEL.failed}.{" "}
         </span>
-        <time dateTime={item.at} className="tabular text-[11.5px] text-muted">
-          {ageText(item.at, now)}
-        </time>
-      </span>
+        <Top
+          item={item}
+          state="failed"
+          metaClass="text-danger-text"
+          aside={
+            <time dateTime={item.at} className="work-when tabular">
+              {ageText(item.at, now)}
+            </time>
+          }
+        />
+      </a>
       <span className="work-foot work-foot-actions">
-        {item.taskId && <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="work-btn" />}
-        <a {...openProps(item)} className="work-btn work-btn-quiet">
-          {t("work.action.open")}
-          <ArrowUpRightIcon size={12} aria-hidden="true" />
-        </a>
         {/* Dismissed, the run leaves Needs you and shows in Done with its red badge. */}
         <DismissFailure id={item.id} at={item.at} className="work-btn work-btn-quiet" />
+        {item.taskId ? (
+          <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="work-btn" />
+        ) : (
+          <a {...openProps(item)} className="work-btn">
+            {t("work.action.open")}
+          </a>
+        )}
       </span>
     </div>
   );
@@ -198,15 +197,16 @@ export function NeedsCardView({ item, now }: { item: NeedsCard; now: number }) {
   );
 }
 
-/** The running clock. It ticks each second, and stops where it was when the machine went away. */
+/** The running clock: seconds for the first minute, then minutes. It stops where it was when the machine went away. */
 function Elapsed({ since, until, frozen = false }: { since: string | null; until?: number; frozen?: boolean }) {
   const [now, setNow] = useState(Date.now);
+  const start = since ? Date.parse(since) : NaN;
+  const young = now - start < 60_000;
   useEffect(() => {
     if (frozen) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setNow(Date.now()), young ? 1000 : 10_000);
     return () => window.clearInterval(timer);
-  }, [frozen]);
-  const start = since ? Date.parse(since) : NaN;
+  }, [frozen, young]);
   if (!Number.isFinite(start)) return null;
   return (
     <span className="work-elapsed">
@@ -233,18 +233,20 @@ function useLiveLine(id: string) {
 
 /**
  * The bar under a working card. With a count in the item's own words ("6 of ~10") it fills to that fraction; with none it
- * is a band that goes back and forth: never a percentage nobody said. A machine that went away freezes it.
+ * is a band that goes back and forth: never a percentage nobody said. A machine that went away freezes it where it was,
+ * and where nobody said how far that was, its track is empty.
  */
-function Bar({ fraction, label, frozen }: { fraction: number | null; label: string; frozen: boolean }) {
+function Bar({ fraction, text, frozen }: { fraction: number | null; text: string; frozen: boolean }) {
+  if (fraction === null && frozen) return <span data-frozen="" aria-hidden="true" className="work-bar" />;
   const percent = fraction === null ? null : Math.round(fraction * 100);
   return (
     <span
       role="progressbar"
-      aria-label={label}
+      aria-label={t("work.progress")}
       aria-valuemin={percent === null ? undefined : 0}
       aria-valuemax={percent === null ? undefined : 100}
       aria-valuenow={percent ?? undefined}
-      aria-valuetext={percent === null ? label : undefined}
+      aria-valuetext={percent === null ? text : undefined}
       data-indeterminate={percent === null ? "" : undefined}
       data-frozen={frozen ? "" : undefined}
       className="work-bar"
@@ -271,30 +273,27 @@ export function WorkingCardView({ item, now }: { item: WorkingCard; now: number 
   const lastSeen = machine?.lastSeenAt ? Date.parse(machine.lastSeenAt) : undefined;
   const away =
     machine &&
-    (machine.lastSeenAt
-      ? lastSeenText(machine.lastSeenAt, machine.label, now)
-      : t("work.machineAway", { label: machine.label }));
+    (machine.lastSeenAt ? lastSeenText(machine.lastSeenAt, now) : t("work.machineAway", { label: machine.label }));
   const line = offline ? away : (progress?.text ?? live);
   return (
     <CardLink item={item} className="work-card-working">
       <Top
         item={item}
-        state="working"
+        state={offline ? "sleeping" : "working"}
+        badge={offline ? "offline" : true}
         size={46}
-        metaClass={offline ? "text-warn-text" : undefined}
         aside={<Elapsed since={item.at} frozen={offline} until={offline ? lastSeen : undefined} />}
       />
       <span className="work-body">
-        <span className="flex items-center gap-2">
+        <span className="work-line" data-away={offline ? "" : undefined}>
           {offline ? (
-            <span className="min-w-0 flex-1 truncate text-[13px] text-muted">{line}</span>
+            <span className="text-[13px] text-muted">{line}</span>
           ) : (
             <ShimmerText className="block min-w-0 flex-1 truncate text-[13px] text-muted">{line}</ShimmerText>
           )}
           {machine && <MachineChip machine={machine} />}
-          {!machine && <OpenMark />}
         </span>
-        <Bar fraction={progress?.fraction ?? null} label={progress?.text ?? live} frozen={offline} />
+        <Bar fraction={progress?.fraction ?? null} text={progress?.text ?? live} frozen={offline} />
         <span className="empty:hidden flex">
           <StuckChip threadId={item.id} />
         </span>
@@ -304,7 +303,7 @@ export function WorkingCardView({ item, now }: { item: WorkingCard; now: number 
 }
 
 /** A finished run: one compact row. A failure is tinted and says how it ended; the others say where and for how long. */
-export function DoneCardView({ item, now }: { item: DoneCard; now: number }) {
+export function DoneCardView({ item }: { item: DoneCard }) {
   const failed = item.outcome === "failed";
   const { bot } = item;
   return (
@@ -334,7 +333,7 @@ export function DoneCardView({ item, now }: { item: DoneCard; now: number }) {
         </span>
       </span>
       <time dateTime={item.at} className="tabular shrink-0 text-[12px] text-muted">
-        {finishedText(item.at, now)}
+        {finishedText(item.at)}
       </time>
     </a>
   );
@@ -350,10 +349,13 @@ export function Column({
   count,
   children,
   empty,
+  guard,
 }: {
   column: BoardColumn;
   count: number;
   children: ReactNode;
+  /** Drops a click that lands on a card that has just moved (`useOrderGuard`). */
+  guard: ReturnType<typeof useOrderGuard>;
   empty: ReactNode;
 }) {
   return (
@@ -369,7 +371,13 @@ export function Column({
         <span id={`work-${column}`}>{COLUMN_LABEL[column]}</span>
         <span className="tabular text-[13px] font-normal text-muted">{count}</span>
       </h2>
-      {count === 0 ? <EmptyLine>{empty}</EmptyLine> : <div className="work-column-body">{children}</div>}
+      {count === 0 ? (
+        <EmptyLine>{empty}</EmptyLine>
+      ) : (
+        <div className="work-column-body" {...guard}>
+          {children}
+        </div>
+      )}
     </section>
   );
 }

@@ -64,18 +64,25 @@ export function clockText(timeOfDay: string) {
 
 type Wall = { day: number; month: number; year: number; weekday: number; hour: number; minute: number };
 
+/** One formatter a zone: making one is slow, and a week of routines asks for many wall clocks. */
+const WALL_FORMAT = new Map<string, Intl.DateTimeFormat>();
+
 /** The wall clock of an instant in a zone. */
 export function wall(ms: number, zone: string): Wall {
-  const formatter = new Intl.DateTimeFormat("en-US", {
-    timeZone: zone,
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-    weekday: "short",
-    hour: "numeric",
-    minute: "numeric",
-    hourCycle: "h23",
-  });
+  let formatter = WALL_FORMAT.get(zone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      weekday: "short",
+      hour: "numeric",
+      minute: "numeric",
+      hourCycle: "h23",
+    });
+    WALL_FORMAT.set(zone, formatter);
+  }
   const part = Object.fromEntries(formatter.formatToParts(ms).map((p) => [p.type, p.value]));
   return {
     day: Number(part.day),
@@ -249,6 +256,12 @@ function daysText(days: readonly number[]) {
   return run && ordered.length >= 3
     ? `${weekdayName(ordered[0])}–${weekdayName(ordered[ordered.length - 1])}`
     : ordered.map((d) => weekdayName(d)).join(", ");
+}
+
+/** "Every 3 h", "Every min": the same on a chip of the week, where there is little room. */
+export function everyShort(everyMs: number) {
+  if (everyMs % HOUR === 0) return t("routines.everyShort.hour", { count: everyMs / HOUR });
+  return everyMs % MIN === 0 ? t("routines.everyShort.minute", { count: everyMs / MIN }) : everyText(everyMs);
 }
 
 /** "Every 3 hours", "Every minute". */
@@ -461,7 +474,7 @@ export function statusOf(
   if (missed && task.enabled)
     return {
       status: "missed",
-      next: `${missed.count > 1 ? t("routines.next.missedMany", { count: missed.count }) : t("routines.status.missed")} · ${pastText(missed.at, now, zone)}`,
+      next: `${missed.count > 1 ? t("routines.next.missedMany", { count: missed.count }) : t("routines.next.missed")} · ${pastText(missed.at, now, zone)}`,
       threadId,
       reason: null,
       ask: null,
@@ -471,7 +484,7 @@ export function statusOf(
       status: "paused",
       next: task.lastRunAt
         ? t("routines.next.pausedLast", { at: pastText(task.lastRunAt, now, zone) })
-        : t("routines.status.paused"),
+        : t("routines.next.paused"),
       threadId,
       reason: null,
       ask: null,

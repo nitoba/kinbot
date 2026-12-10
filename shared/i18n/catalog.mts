@@ -10,6 +10,8 @@ import { EN_ONBOARDING } from "./en/onboarding.mts";
 import { PT_ONBOARDING } from "./pt-BR/onboarding.mts";
 import { EN_REQUESTS } from "./en/requests.mts";
 import { PT_REQUESTS } from "./pt-BR/requests.mts";
+import { EN_SPEND } from "./en/spend.mts";
+import { PT_SPEND } from "./pt-BR/spend.mts";
 import { EN_WORK } from "./en/work.mts";
 import { PT_WORK } from "./pt-BR/work.mts";
 import { EN_ROUTINES } from "./en/routines.mts";
@@ -25,6 +27,7 @@ export const EN = {
   ...EN_PUSH,
   ...EN_REQUESTS,
   ...EN_ROUTINES,
+  ...EN_SPEND,
   ...EN_WORK,
 };
 export type MessageKey = keyof typeof EN;
@@ -36,6 +39,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_PUSH,
   ...PT_REQUESTS,
   ...PT_ROUTINES,
+  ...PT_SPEND,
   ...PT_WORK,
 };
 

@@ -1,8 +1,7 @@
 // The hooks that tell a surface whether the budget has paused the bot it shows (issue #56). A face, a chat and the
 // Needs you count all ask the same question of the same view, so none of them keeps its own copy of the answer.
-import { pauseReason } from "../../../../shared/spend-cap.mts";
 import { useMemo } from "react";
-import { botCapKey, budgetNeeds, isCapPaused, type BudgetNeed, type CapView } from "./spend";
+import { botCapKey, budgetNeeds, isCapPaused, pauseText, type BudgetNeed, type CapView } from "./spend";
 import { useSpend } from "./spendStore";
 import { useApp } from "../../store";
 import { CHAT_TAG } from "../../../../shared/bot-chat.mts";
@@ -41,7 +40,7 @@ export function useBudgetPausedThread(threadId: string | null | undefined): CapV
  */
 export function usePausedFace(threadId: string | null | undefined): { label: string } | null {
   const cap = useBudgetPausedThread(threadId);
-  return isCapPaused(cap) ? { label: pauseReason(cap.state.cause) } : null;
+  return isCapPaused(cap) ? { label: pauseText(cap.state.cause) } : null;
 }
 
 const NO_NEEDS: BudgetNeed[] = [];

@@ -1,10 +1,26 @@
 // The editor's History tab ("30 · Routines"): what the gateway has seen of the routine's runs
 // (`GET /api/routine-history`), newest first, as a timeline: each run's result, its time and what it cost, and a way into the
 // conversation it ran in. The title of a run is how it ended: T3 doesn't keep a one-line summary of what it said.
-import { BellOffIcon, CalendarXIcon, CheckIcon, ChevronRightIcon, CopyIcon, SkipForwardIcon, XIcon } from "../../icons";
+import {
+  BanIcon,
+  BellOffIcon,
+  CalendarXIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CircleHelpIcon,
+  ClockIcon,
+  CopyIcon,
+  EllipsisIcon,
+  HandIcon,
+  PlayIcon,
+  SkipForwardIcon,
+  XIcon,
+  type IconComponent,
+} from "../../icons";
 import { useEffect, useState } from "react";
 import { t } from "../../lib/i18n";
-import { STATE_LABEL, STATE_NOTE } from "../../lib/kinbot/routineHealth";
+import { labels } from "../../lib/kinbot/labels";
+import { STATE_LABEL, STATE_NOTE, type DotState } from "../../lib/kinbot/routineHealth";
 import { pastText } from "../../lib/kinbot/routines";
 import { routineHistory, type RoutineHistoryRow } from "../../lib/routines";
 import type { ScheduledTask } from "../../lib/types";
@@ -24,26 +40,54 @@ const trigger = (kind: RoutineHistoryRow["trigger"]) =>
 
 type Loaded = Awaited<ReturnType<typeof routineHistory>>;
 
-const ICON = {
+/** How a run reads: what the gateway says it was, else where its own record says it stands. Only a run that ended well has the check. */
+type RunKind = DotState | "waiting" | "queued" | "starting" | "cancelled" | "dispatched" | "unknown";
+
+const OF_STATUS: Partial<Record<string, RunKind>> = {
+  waiting: "waiting",
+  queued: "queued",
+  preparing: "starting",
+  starting: "starting",
+  cancelled: "cancelled",
+  dispatched: "dispatched",
+  dispatching: "dispatched",
+};
+
+/** A run that goes on is one state to the gateway ("running"); its record says whether it waits for the person or in line. */
+export const runKind = (row: Pick<RoutineHistoryRow, "state" | "status">): RunKind =>
+  row.state && row.state !== "running" ? row.state : (OF_STATUS[row.status] ?? row.state ?? "unknown");
+
+const ICON: Record<RunKind, IconComponent> = {
   ok: CheckIcon,
   quiet: BellOffIcon,
   failed: XIcon,
   missed: CalendarXIcon,
   duplicated: CopyIcon,
-  running: CheckIcon,
+  running: EllipsisIcon,
   skipped: SkipForwardIcon,
-} as const;
+  waiting: HandIcon,
+  queued: ClockIcon,
+  starting: EllipsisIcon,
+  cancelled: BanIcon,
+  dispatched: PlayIcon,
+  unknown: CircleHelpIcon,
+};
 
-/** The line a run says about itself: its state, in one of the five ways (or still running), with what that means. */
-function RunState({ row }: { row: RoutineHistoryRow }) {
-  const state = row.state;
-  if (!state) return <span className="block text-[13.5px] capitalize">{row.status.replaceAll("_", " ")}</span>;
-  const note = STATE_NOTE[state];
+const KIND_WORDS = labels(
+  ["waiting", "queued", "starting", "cancelled", "dispatched", "unknown"] as const,
+  (kind) => `routines.history.${kind}`,
+);
+const wordsOf = (kind: RunKind) =>
+  kind in KIND_WORDS ? KIND_WORDS[kind as keyof typeof KIND_WORDS] : STATE_LABEL[kind as DotState];
+
+/** The line a run says about itself: how it stands, with what that means. */
+function RunState({ kind }: { kind: RunKind }) {
+  const note = STATE_NOTE[kind as DotState];
   return (
     // A run that ended with "(pass)" is quiet: nothing to report, so no notice and no unread dot.
-    <span className={state === "quiet" ? "kin-quiet-run block" : "block"}>
+    <span className={kind === "quiet" ? "kin-quiet-run block" : "block"}>
       <span className="block text-[14px] font-medium">
-        {state === "running" ? <ShimmerText>{STATE_LABEL[state]}</ShimmerText> : STATE_LABEL[state]}
+        {kind === "running" || kind === "starting" ? <ShimmerText>{wordsOf(kind)}</ShimmerText> : wordsOf(kind)}
       </span>
       {note && <span className="block text-[12.5px] text-muted">{note}</span>}
     </span>
@@ -87,10 +131,7 @@ export function RoutineRuns({
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[13.5px] font-medium">
-            {task.runCount ? t("routines.history.count", { count: task.runCount }) : t("routines.history.none")}
-          </h3>
-          <p className="text-[12px] text-muted">{ran}</p>
+          <h3 className="text-[13.5px] font-medium">{task.runCount ? ran : t("routines.history.none")}</h3>
         </div>
         <RoutineHealth taskId={task.id} title={task.title} now={now} zone={zone} className="shrink-0" />
         <button
@@ -119,14 +160,15 @@ export function RoutineRuns({
           {!result.rows.length && <p className="text-[13px] text-muted">{t("routines.history.empty")}</p>}
           <ol className="run-timeline">
             {result.rows.map((row) => {
-              const Icon = row.state ? ICON[row.state] : CheckIcon;
+              const kind = runKind(row);
+              const Icon = ICON[kind];
               return (
-                <li key={row.id} data-run={row.id} data-state={row.state ?? undefined} className="run-row">
+                <li key={row.id} data-run={row.id} data-state={kind} className="run-row">
                   <span aria-hidden="true" className="run-row-icon">
                     <Icon size={14} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <RunState row={row} />
+                    <RunState kind={kind} />
                     <span className="block text-[12.5px] text-muted">
                       {pastText(row.at, now, zone)}
                       {trigger(row.trigger) ? ` · ${trigger(row.trigger)}` : ""}

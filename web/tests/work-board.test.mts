@@ -11,6 +11,8 @@ import {
   olderParents,
   ageText,
   durationText,
+  dayLabel,
+  doneDays,
   elapsedText,
   pageDone,
   parseProgress,
@@ -233,7 +235,18 @@ test("progress is only what the item said: its own words, a bar only from a coun
     { text: "Reading the benchmark", fraction: null },
     "words without a count: no bar",
   );
-  assert.equal(parseProgress("15 of 10 files")?.fraction, 1, "a count past its total is capped");
+  assert.equal(parseProgress("15 of 10 files")?.fraction, null, "a count past its total is not a count");
+  for (const date of [
+    "Due on 5/12",
+    "05/12 meeting",
+    "Pronto dia 5 de 12",
+    "10 de 2026",
+    "5/12/2026",
+    "5/12",
+    "v1.2 of 3",
+  ])
+    assert.equal(parseProgress(date)?.fraction, null, `${date} is no count`);
+  assert.equal(parseProgress("6/10 páginas")?.fraction, 0.6, "a small count with its noun still is");
   assert.equal(parseProgress("0 of 0")?.fraction, null, "no total, no bar");
   assert.equal(parseProgress("  \n "), null);
   assert.equal(parseProgress(null), null);
@@ -243,10 +256,10 @@ test("progress is only what the item said: its own words, a bar only from a coun
   assert.equal(byId.counted.progress?.fraction, 0.75);
 });
 
-test("a card says what its data says: the kind and model or branch, the room, how long it took and why it failed", () => {
+test("a card says what its data says: the kind and the conversation or branch it belongs to (never the model), the room, how long it took and why it failed", () => {
   const result = board(
     [
-      working("sub", "subagent", { model: "GPT-5 mini" }),
+      working("sub", "subagent", { model: "GPT-5 mini", parent: "Production server" }),
       working("tree", "worktree", { branch: "feat/iron-session", model: "Claude Sonnet" }),
       working("far", "delegated", { model: "Claude Sonnet" }),
       done("room", "room", "Completed", ago(HOUR), { room: "#infra", startedAt: ago(HOUR + 17 * MIN) }),
@@ -261,9 +274,9 @@ test("a card says what its data says: the kind and model or branch, the room, ho
   const meta = Object.fromEntries([...result.working, ...result.done].map((card) => [card.id, card.meta]));
   assert.deepEqual(meta, {
     // Plain words: a helper, a project copy, another bot's request (not subagent, worktree, delegated)
-    sub: "helper · GPT-5 mini",
+    sub: "helper · Production server",
     tree: "project copy · feat/iron-session",
-    far: "another bot's request · Claude Sonnet",
+    far: "another bot's request",
     room: "#infra · 17 min",
     routine: "routine failed · disk full",
     "routine-no-reason": "routine failed",
@@ -400,7 +413,7 @@ test("times read like the design: ages, a running clock and how long a run took"
     [0, 59_000, 2 * MIN, HOUR, 3 * HOUR, 2 * DAY].map((ms) => ageText(ago(ms), NOW)),
     ["just now", "just now", "2 min", "1 h", "3 h", "2 d"],
   );
-  assert.deepEqual([41_000, 192_000, 3_840_000].map(elapsedText), ["41 s", "3m 12s", "1h 04m"]);
+  assert.deepEqual([41_000, 192_000, 3_840_000].map(elapsedText), ["41 s", "3 min", "1 h 4 min"]);
   assert.deepEqual([20_000, 17 * MIN, HOUR + 4 * MIN, 2 * HOUR].map(durationText), [
     "<1 min",
     "17 min",
@@ -420,4 +433,36 @@ test("a failed routine is first in Needs you; once dismissed it moves to Done, s
   assert.deepEqual(ids(dismissed.needs), ["ask"], "a dismissed failure is no longer waiting on anyone");
   assert.deepEqual(ids(dismissed.done), ["routine"], "it is in Done, so it is not dead-ended");
   assert.equal(dismissed.done[0].outcome, "failed");
+});
+
+test("Done goes day by day, newest first, and each day's failures come before what went well", () => {
+  const at = (days: number, hour: number) => {
+    const day = new Date(NOW);
+    day.setDate(day.getDate() - days);
+    day.setHours(hour, 0, 0, 0);
+    return day.toISOString();
+  };
+  const result = board(
+    [
+      done("today-ok", "subagent", "Completed", at(0, 1)),
+      done("old-failed", "subagent", "Failed", at(9, 4)),
+      done("old-ok", "subagent", "Completed", at(9, 9)),
+      done("older-ok", "subagent", "Completed", at(10, 9)),
+      done("older-failed", "subagent", "Failed", at(10, 8)),
+    ],
+    "month",
+  );
+  assert.deepEqual(
+    result.done.map((card) => card.id),
+    ["today-ok", "old-failed", "old-ok", "older-failed", "older-ok"],
+    "an old failure doesn't jump over today",
+  );
+  assert.deepEqual(
+    doneDays(result.done).map(({ cards }) => cards.length),
+    [1, 2, 2],
+  );
+  const today = doneDays(result.done)[0].day;
+  assert.equal(dayLabel(today, NOW), "Today");
+  assert.equal(dayLabel(new Date(today).setHours(-24), NOW), "Yesterday");
+  assert.match(dayLabel(doneDays(result.done)[1].day, NOW), /^[A-Z][a-z]{2} \d+$/);
 });

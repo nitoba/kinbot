@@ -277,7 +277,7 @@ test("the board has three columns, each with its dot, name and count, and the ca
 test("a working card shows only the progress its item reported: its words and a bar from a count", async () => {
   await render(frame());
   const p95 = card("p95");
-  assert.match(p95.textContent, /Atlas· helper · GPT-5 mini/, "plain words: a helper, not a subagent");
+  assert.match(p95.textContent, /Atlas· helper/, "plain words: a helper, not a subagent");
   assert.match(p95.textContent, /6 of ~10 routes/);
   assert.match(p95.textContent, /41 s/);
   const bar = p95.querySelector('[role="progressbar"]');
@@ -322,7 +322,8 @@ test("a machine that went away keeps its card: a badge says why and the clock st
   await render(frame());
   const tests = card("tests");
   assert.match(tests.textContent, /mac-studio offline/);
-  assert.match(tests.textContent, /Last seen 12 min ago on mac-studio/);
+  assert.match(tests.textContent, /Last seen 12 min ago/);
+  assert.equal(badgeOf(tests), "offline", "the face sleeps under the machine's badge, not the working one");
   assert.equal(tests.querySelector(".shimmer"), null, "frozen work doesn't shimmer");
 });
 
@@ -472,7 +473,7 @@ test("Needs you means one thing: the page, the board's column and the sidebar's 
   await mount(h(WorkBoardPage, {}));
   assert.deepEqual(ids(column("needs")).toSorted(), ["chat", "login", "prod", "routine"]);
   assert.deepEqual(ids(column("done")), [], "a failure that needs you is not also in Done");
-  assert.match(card("routine").textContent, /Run failed/);
+  assert.match(card("routine").textContent, /Failed\. Weekly check.*disk full/, "its name, and why it failed");
   // Guide · Sidebar gives Work its own count (what is running), so the amber one is Needs you's alone.
   assert.equal(badge("Work"), null, "nothing is running here, so Work shows no count");
   assert.equal(badge("Needs you"), "4 waiting for you");
@@ -511,9 +512,8 @@ test("a failed routine stays in Needs you with its own red state, first, and Try
   assert.equal(red.dataset.tone, "danger", "its own red tone, not the approvals' amber");
   assert.equal(card("prod").dataset.tone, "warn");
   assert.equal(red.querySelector("[data-ask]")?.getAttribute("data-ask"), "failed");
-  assert.ok(red.querySelector("svg[data-icon=triangle-alert]"), "the failure icon");
-  const open = [...red.querySelectorAll("a")].find((el) => el.textContent.trim() === "Open");
-  assert.ok(open, "Open is on the card");
+  assert.equal(badgeOf(red), "failed", "the failure's cross on the face");
+  assert.match(red.querySelector("a").getAttribute("href"), /thread=backups/, "the card's face opens its thread");
   assert.ok(byText("Try again", red), "Try again is on the card");
   assert.equal(byText("Try again", card("export")), undefined, "only a routine run has a routine to run again");
   assert.ok([...card("export").querySelectorAll("a")].some((el) => el.textContent.trim() === "Open"));
@@ -594,11 +594,12 @@ test("on a phone with nothing waiting the board opens on Working, and a tab the 
 });
 
 // ---- round 6a (frames M6GsE, r5qXLm) ----
-test("every card ends in the open mark, and the chips carry their icons", async () => {
+test("a card is its own link: no arrow on any of them, and one button where one is needed", async () => {
   await render(frame());
-  // A working card says it opens with the mark; a card that needs you with its button; a done row is itself the link.
-  for (const id of ["p95", "papers"]) assert.equal(card(id).querySelectorAll(".kin-open-mark").length, 1, id);
-  assert.equal(card("tests").querySelectorAll(".kin-open-mark").length, 0, "with a machine chip, the chip is the end");
+  for (const id of ["p95", "papers", "tests"]) {
+    assert.equal(card(id).tagName, "A", `${id} is a link`);
+    assert.equal(card(id).querySelectorAll(".kin-open-mark").length, 0, `${id} has no arrow`);
+  }
   for (const id of ["prod", "login"]) assert.ok(card(id).querySelector(".work-btn"), `${id} has its one button`);
   for (const id of ["debian", "ci", "price", "backup"]) assert.equal(card(id).tagName, "A", `${id} is a link row`);
   // The kind of ask is still said, to a screen reader, in the same words.
@@ -646,7 +647,7 @@ test("in Portuguese the board speaks the glossary: the columns, the plain words 
   );
   assert.match(card("prod").textContent, /Ver pedido/);
   assert.match(card("login").textContent, /Responder/);
-  assert.match(card("p95").textContent, /ajudante · GPT-5 mini/, "ajudante, not subagente");
+  assert.match(card("p95").textContent, /Atlas· ajudante/, "ajudante, not subagente");
   assert.match(card("p95").textContent, /trabalhando/);
   assert.match(card("tests").textContent, /cópia do projeto · feat\/iron-session/);
   assert.match(card("papers").textContent, /pedido de outro bot/);
@@ -682,7 +683,7 @@ test("a working card that reports no progress shows a band, never a percentage; 
   const filled = card("p95").querySelector('[role="progressbar"]');
   assert.ok(!filled.hasAttribute("data-indeterminate"));
   assert.equal(filled.getAttribute("aria-valuenow"), "60");
-  // A machine that went away freezes the band: it stops moving rather than pretend.
+  // A machine that went away: nobody said how far it was, so the track is empty, with no grey fill to read as an amount.
   useApp.setState({
     machines: [
       {
@@ -696,5 +697,79 @@ test("a working card that reports no progress shows a band, never a percentage; 
     ],
   });
   await render(frame());
-  assert.ok(card("tests").querySelector('[role="progressbar"]').hasAttribute("data-frozen"));
+  const track = card("tests").querySelector(".work-bar");
+  assert.ok(track.hasAttribute("data-frozen"));
+  assert.equal(track.childElementCount, 0, "the track is empty");
+  assert.equal(card("tests").querySelector('[role="progressbar"]'), null, "and reports no progress");
+});
+
+test("a machine that went away with a count keeps it, frozen", async () => {
+  useApp.setState({
+    machines: [
+      {
+        environmentId: "mac",
+        label: "mac-studio",
+        local: false,
+        status: "asleep",
+        lastSeenAt: ago(MIN),
+        route: "direct",
+      },
+    ],
+  });
+  await render([
+    working("counted", "Run tests", { machine: { id: "mac", label: "mac-studio" }, progress: "64 of 112 tests" }),
+  ]);
+  const bar = card("counted").querySelector('[role="progressbar"]');
+  assert.ok(bar.hasAttribute("data-frozen"));
+  assert.equal(bar.getAttribute("aria-valuenow"), "57");
+});
+
+test("a press that lands on a card that has just moved does nothing; a moment later it does", async (context) => {
+  let clock = 10_000;
+  context.mock.method(performance, "now", () => clock);
+  const calls: unknown[] = [];
+  t3.call = async (_tag: string, payload: unknown) => (calls.push(payload), {});
+  const first = failedRun("one", "First", "routine", { taskId: "task-one" });
+  const second = failedRun("two", "Second", "routine", { taskId: "task-two" });
+  const newer = { ...failedRun("new", "Newer", "routine", { taskId: "task-new" }), at: ago(MIN) } as WorkRow;
+  await render([first, second]);
+  // The board opened long ago; then a failure arrives on top and everything slides down under the pointer.
+  clock += 5000;
+  await render([newer, first, second]);
+  assert.deepEqual(ids(column("needs")), ["new", "one", "two"]);
+  clock += 300;
+  await click(byText("Try again", card("one")));
+  assert.deepEqual(calls, [], "aimed at something else: dropped");
+  assert.equal(useApp.getState().selectedThreadId, null);
+  clock += 600;
+  await click(byText("Try again", card("one")));
+  assert.deepEqual(calls, [{ id: "task-one" }], "now it is the one the person saw");
+});
+
+test("a row added under the others moves nothing, so a press still counts; so does one right after the range changes", async (context) => {
+  let clock = 10_000;
+  context.mock.method(performance, "now", () => clock);
+  await render([done("a", "A", "Completed", ago(MIN))]);
+  clock += 5000;
+  await render([done("a", "A", "Completed", ago(MIN)), done("b", "B", "Completed", ago(2 * MIN))]);
+  await click(card("a"));
+  assert.equal(useApp.getState().selectedThreadId, "a");
+  useApp.setState({ selected: null, selectedThreadId: null, page: "work" });
+  await click(byText("7 days"));
+  await click(card("b"));
+  assert.equal(useApp.getState().selectedThreadId, "b");
+});
+
+const dayHeadings = () => [...column("done").querySelectorAll("h3")].map((el) => el.textContent);
+
+test("over more than a day, Done has a heading for each day", async () => {
+  await render([
+    done("today", "Now", "Completed", ago(5 * MIN)),
+    done("yesterday", "Before", "Completed", ago(DAY + MIN)),
+    done("last-week", "Long ago", "Completed", ago(5 * DAY)),
+  ]);
+  assert.deepEqual(dayHeadings(), [], "today alone needs none");
+  await click(byText("7 days"));
+  assert.equal(dayHeadings().length, 3);
+  assert.deepEqual(dayHeadings().slice(0, 2), ["Today", "Yesterday"]);
 });

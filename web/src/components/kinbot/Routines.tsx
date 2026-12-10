@@ -185,7 +185,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     <div
       ref={page}
       data-routines-layout={narrow ? "phone" : overlay ? "overlay" : "docked"}
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      className="routines-page flex min-h-0 min-w-0 flex-1 flex-col"
     >
       <header
         className={clsx(

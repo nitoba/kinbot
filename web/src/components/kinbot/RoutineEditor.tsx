@@ -2,7 +2,7 @@
 // Settings (three blocks: what it does, when, where it answers; the technical rest behind "More options") and
 // History, "Run now" in the header, delete, Cancel and Save in the footer. The row above the blocks is the routine's
 // state: what failed, what it waits for, that it is paused or running (`RoutineStates.tsx`).
-import { ArrowLeftIcon, CheckIcon, PlayIcon, TrashIcon, XIcon } from "../../icons";
+import { ArrowLeftIcon, PlayIcon, TrashIcon, XIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -18,6 +18,8 @@ import {
 import { deleteRoutine, finishedAlert, runNow, saveDraft, setPaused } from "../../lib/kinbot/routineActions";
 import { rovingKeys } from "../../lib/kinbot/roving";
 import { nextText, upperFirst, type RoutineView } from "../../lib/kinbot/routines";
+import { botCapKey, isCapPaused, routineCapKey } from "../../lib/kinbot/spend";
+import { setCapLimit, useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
 import { loadRoutineModels, useRoutineModels } from "../../lib/kinbot/routineModels";
 import { cheaperModel, sameModel as sameChoice } from "../../../../shared/model.mts";
 import { routineDestination, copyWebhookUrl, chatModelFrom, type RoutineTask } from "../../lib/routines";
@@ -27,6 +29,7 @@ import { Avatar } from "../Avatar";
 import { modelDisplayName } from "../ModelPicker";
 import { RoutineRuns } from "./RoutineRuns";
 import { RoutineSetup } from "./RoutineSetup";
+import { capDraft, spendProblem } from "./SpendParts";
 import { DeletedElsewhere, Failure, StateBanner } from "./RoutineStates";
 
 const TABS = ["setup", "history"] as const;
@@ -131,7 +134,17 @@ export function RoutineEditor({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const busy = useRef(false);
 
-  const dirty = !!draft && !!base && isDirty(draft, base);
+  // The routine's spending limit is the gateway's, not T3's, but it is in the same form: the one Save saves both.
+  useWatchSpend();
+  const cap = useSpend((s) => (task && !deleted ? s.view?.caps[routineCapKey(task.id)] : undefined));
+  const botCap = useSpend((s) => (bot ? s.view?.caps[botCapKey(bot.slug)] : undefined));
+  const [capText, setCapText] = useState<string | null>(null);
+  const [more, setMore] = useState(false);
+  const limit = capDraft(task && !deleted ? capText : null, cap);
+  const limited = isCapPaused(cap) ? cap : isCapPaused(botCap) ? botCap : null;
+
+  const changed = !!draft && !!base && isDirty(draft, base);
+  const dirty = changed || limit.dirty;
   // (#71) The hint offers a cheaper model of the chosen one's provider; the check says when T3 ran a run elsewhere.
   const providers = useApp((s) => s.providers);
   const preferences = useApp((s) => s.providerModelPreferences);
@@ -172,8 +185,19 @@ export function RoutineEditor({
     const found = draftErrors(draft, now);
     setShown(found);
     if (Object.keys(found).length) return;
+    // The wrong field is in "More options": a save that doesn't go through shows why.
+    if (limit.invalid) return setMore(true);
     void act("save", t("routines.err.save", { title: draft.title || t("routines.thisRoutine") }), async () => {
       const over = deleted ? null : task;
+      if (over && limit.dirty) {
+        await setCapLimit(routineCapKey(over.id), limit.parsed ?? null);
+        setCapText(null);
+        if (!changed) {
+          toast(t("routines.toast.saved", { title: over.title }));
+          onSaved(over.id);
+          return;
+        }
+      }
       const saved = await saveDraft({
         draft: over ? draft : { ...draft, taskId: null, botSlug: bot.slug },
         task: over,
@@ -194,6 +218,7 @@ export function RoutineEditor({
   };
   const cancel = () => {
     setDraft(base);
+    setCapText(null);
     setShown({});
     setFailure(null);
     if (!task || narrow || overlay) onClose();
@@ -221,9 +246,13 @@ export function RoutineEditor({
         ? t("routines.where.chat", { bot: bot.name })
         : place === "new-thread"
           ? t("routines.where.newThread")
-          : t("routines.where.own", { title: live?.title ?? "" }),
+          : t("routines.where.own"),
     open: live?.threadId && place === "own" ? () => selectThread(bot, live.threadId as string) : null,
   };
+  const placeWords =
+    place === "chat"
+      ? t("routines.sub.chat", { bot: bot.name })
+      : t(place === "new-thread" ? "routines.sub.newThread" : "routines.sub.own");
   const modelNote = !live
     ? t("routines.model.noteNew", { bot: bot.name })
     : place === "chat"
@@ -258,7 +287,7 @@ export function RoutineEditor({
     <section
       aria-label={task ? t("routines.edit", { title: task.title }) : t("routines.newRoutine")}
       style={botTokens(bot.color)}
-      className="routine-editor flex min-h-0 flex-1 flex-col bg-surface-raised"
+      className="routine-editor flex min-h-0 flex-1 flex-col"
     >
       <header className="routine-editor-head">
         {narrow && (
@@ -271,20 +300,26 @@ export function RoutineEditor({
             <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         )}
-        <Avatar
-          shape={bot.shape}
-          color={bot.color}
-          material={bot.material}
-          picture={bot.avatarImage}
-          size={narrow ? 40 : 52}
-          state={FACE[status as keyof typeof FACE] ?? "idle"}
-        />
+        {!narrow && (
+          <Avatar
+            shape={bot.shape}
+            color={bot.color}
+            material={bot.material}
+            picture={bot.avatarImage}
+            size={52}
+            state={FACE[status as keyof typeof FACE] ?? "idle"}
+          />
+        )}
         <div className="min-w-0 flex-1">
-          <h2 className="font-display truncate text-[18px] leading-6 font-semibold">
+          <h2 className="font-display line-clamp-2 text-[18px] leading-6 font-semibold">
             {task ? task.title : t("routines.newRoutine")}
           </h2>
           <p className="text-[12.5px] leading-[17px] text-muted">
-            {view ? `${upperFirst(view.when)} · ${where.text}` : t("routines.forBot", { bot: bot.name })}
+            {view
+              ? narrow
+                ? upperFirst(view.when)
+                : t("routines.sub", { when: upperFirst(view.when), where: placeWords })
+              : t("routines.forBot", { bot: bot.name })}
           </p>
         </div>
         {task && !deleted && task.schedule.type !== "webhook" && (
@@ -294,7 +329,7 @@ export function RoutineEditor({
             disabled={locked || running || !!task.blockedByPolicy}
             className="routine-run"
           >
-            <PlayIcon size={11} aria-hidden="true" className="kin-icon-solid" />
+            <PlayIcon size={17} aria-hidden="true" />
             {running || pending === "run" ? t("routines.running") : t("routines.runNow")}
           </button>
         )}
@@ -327,7 +362,7 @@ export function RoutineEditor({
                 className="routine-tab"
               >
                 {name === "setup" ? t("routines.tab.setup") : t("routines.tab.history")}
-                {name === "history" && <span className="tabular text-[12px] opacity-70"> · {task.runCount ?? 0}</span>}
+                {name === "history" && <span className="tabular whitespace-pre">{` · ${task.runCount ?? 0}`}</span>}
               </button>
             ))}
           </div>
@@ -363,6 +398,7 @@ export function RoutineEditor({
                   onRun={run}
                   onResume={() => pause(false)}
                   bot={bot}
+                  limit={limited}
                 />
               )
             )}
@@ -398,25 +434,41 @@ export function RoutineEditor({
                       taskId: task?.id ?? null,
                       title: task?.title ?? t("routines.thisRoutine"),
                       provider: (live ? model : chatModel)?.instanceId,
+                      text: capText,
+                      onText: setCapText,
+                      problem: spendProblem(cap, limit),
                     }
               }
+              more={more}
+              onMore={setMore}
             />
+            {narrow && task && !deleted && !confirmDelete && (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                disabled={locked}
+                className="routine-delete-row"
+              >
+                <TrashIcon size={17} aria-hidden="true" />
+                {t("routines.delete.action")}
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {(!deleted || pending === "delete") && (
+      {(!deleted || pending === "delete") && !(narrow && tab === "history" && !confirmDelete) && (
         <footer className="routine-editor-foot">
-          {task && !confirmDelete && (
+          {task && !confirmDelete && !narrow && (
             <button
               type="button"
               onClick={() => setConfirmDelete(true)}
               disabled={locked}
               aria-label={t("routines.delete.action")}
               title={t("routines.delete.action")}
-              className="grid size-11 place-items-center rounded-xl border border-line text-muted hover:bg-hover hover:text-danger-text disabled:opacity-50 md:size-10"
+              className="routine-trash"
             >
-              <TrashIcon size={15} aria-hidden="true" />
+              <TrashIcon size={18} aria-hidden="true" />
             </button>
           )}
           {task && confirmDelete && (
@@ -446,14 +498,13 @@ export function RoutineEditor({
               </button>
             </>
           )}
-          <span className="flex-1" />
+          {(!narrow || confirmDelete) && <span className="flex-1" />}
           {tab === "setup" && !confirmDelete && (
             <>
               <button type="button" onClick={cancel} className="routine-cancel">
                 {t("routines.cancel")}
               </button>
               <button type="button" onClick={save} disabled={locked || (!!task && !dirty)} className="routine-save">
-                {pending !== "save" && <CheckIcon size={14} aria-hidden="true" />}
                 {pending === "save" ? t("routines.saving") : task ? t("routines.save") : t("routines.create")}
               </button>
             </>

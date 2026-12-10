@@ -332,6 +332,10 @@ export function useWorkOverview(open: boolean): WorkRow[] {
     if (!state) continue;
     const bot = ownerOf(id);
     if (!bot) continue;
+    const from = shell?.delegatedFrom;
+    const parentId = from
+      ? environmentKey(from.environmentId, from.threadId)
+      : (delegates.get(id) ?? shell?.lineage?.parentThreadId);
     const child = agent?.remoteChild;
     const route = child ? routes.get(child.environmentId) : undefined;
     const inApp = !child || !!shell || route === "linked" || route === "direct";
@@ -347,6 +351,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
         routine: !!origins[id],
         taskId: origins[id]?.taskId,
         room: roomOf.get(id) ?? null,
+        parent: parentId ? threads[parentId]?.title : null,
         modelName,
         machineLabel,
       }),

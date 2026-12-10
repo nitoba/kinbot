@@ -1,6 +1,6 @@
 // The Routines page before there is one ("30 · Routines · First time" in docs/design): what a routine is, ideas to start
 // from (each a row that fills the form in), each with the face of the bot it would go to, and the way to a blank one.
-import { PlusIcon, RepeatIcon } from "../../icons";
+import { PlusIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { ROUTINE_IDEAS, type RoutineIdea } from "../../lib/kinbot/routineDraft";
@@ -62,8 +62,13 @@ export function RoutinesFirstTime({
               );
             })}
           </div>
-          <button type="button" onClick={onNew} className="routines-new routines-new-solid mt-6">
-            <RepeatIcon size={14} aria-hidden="true" />
+          <button
+            type="button"
+            onClick={onNew}
+            style={botTokens(first.color)}
+            className="routines-new routines-new-solid mt-6"
+          >
+            <PlusIcon size={17} aria-hidden="true" />
             {t("routines.first.blank")}
           </button>
         </>

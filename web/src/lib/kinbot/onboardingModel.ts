@@ -23,6 +23,8 @@ export type Live = {
   botName: string | null;
   /** How many tools other apps on this computer hold that could be imported; null until the search is over (0 if it failed), and where nobody asked. */
   toolsFound: number | null;
+  /** The install has an account: "Create your access" was the guide's first step and is done (issue #240). */
+  account?: boolean;
 };
 
 export const noLive: Live = {
@@ -47,8 +49,10 @@ export const copyOf = (step: StepId): StepCopy => ({
 export const railTitle = (step: StepId): string => t(`onboarding.step.${step}.title`);
 
 export type RailStatus = "done" | "current" | "next" | "locked" | "skipped";
+/** The rail's first row, "Create your access", is not one of the guide's steps: the gateway keeps no state for it. */
+export const ACCOUNT_ROW = "account" as const;
 export type RailItem = {
-  id: StepId;
+  id: StepId | typeof ACCOUNT_ROW;
   number: number;
   title: string;
   status: RailStatus;
@@ -127,8 +131,42 @@ export function pathOf(state: OnboardingState, live: Live): StepId[] {
   });
 }
 
+/** "Create your access" as a row of the rail: done, with what the person made. */
+const accountRow = (): RailItem => ({
+  id: ACCOUNT_ROW,
+  number: 1,
+  title: t("account.step.title"),
+  status: "done",
+  sub: t("account.step.done"),
+  tone: "good",
+});
+
+/**
+ * The rail before there is an account: "Create your access" is the one step and it is current, the steps the guide will go
+ * through follow, none of them locked. T3 Code and "Connect your apps" are left out because the guide shows them only when they matter.
+ */
+export function setupRail(): RailItem[] {
+  const later = STEPS.filter((id) => id !== "t3" && id !== "connect");
+  return [
+    { ...accountRow(), status: "current", sub: null, tone: null },
+    ...later.map((id, index): RailItem => ({
+      id,
+      number: index + 2,
+      title: railTitle(id),
+      status: "next",
+      sub: null,
+      tone: null,
+    })),
+  ];
+}
+
 /** The rows of the left rail, numbered along the path (the top bar's progress on a phone reads it too). */
 export function railOf(state: OnboardingState, live: Live): RailItem[] {
+  const own = railSteps(state, live);
+  return live.account ? [accountRow(), ...own.map((item) => ({ ...item, number: item.number + 1 }))] : own;
+}
+
+function railSteps(state: OnboardingState, live: Live): RailItem[] {
   return pathOf(state, live).map((id, index) => {
     const outcome = state.outcomes[id];
     const status: RailStatus =
@@ -160,7 +198,8 @@ export const reachable = (item: RailItem) => item.status !== "locked";
 /** The mobile top bar's "2 of 6" and the segments before the current one. */
 export const progressOf = (state: OnboardingState, live: Live) => {
   const path = pathOf(state, live);
-  return { at: path.indexOf(state.at) + 1, total: path.length };
+  const before = live.account ? 1 : 0; // "Create your access" counts as the first step
+  return { at: path.indexOf(state.at) + 1 + before, total: path.length + before };
 };
 
 /** The step before this one on the path, or null on the first. */

@@ -49,11 +49,11 @@ export function ProfileLink({ name, onOpen }: { name: string; onOpen: () => void
   );
 }
 
-/** General's top card: the "Your name" row. */
-export function NameCard({ name }: { name: string }) {
-  const entry = entryOf("general.name");
+/** The "Your name" row: the top card of Your account, on an install that has no account yet. */
+export function NameCard({ name, id = "account.name" }: { name: string; id?: string }) {
+  const entry = entryOf(id);
   const { query } = useContext(SettingsView);
-  const hit = useRowMatch("general.name");
+  const hit = useRowMatch(id);
   const field = useFieldSave();
   const [draft, setDraft] = useState(name);
   const input = useRef<HTMLInputElement>(null);
@@ -72,7 +72,7 @@ export function NameCard({ name }: { name: string }) {
   const failed = field.state.kind === "error";
   return (
     <section
-      data-setting="general.name"
+      data-setting={id}
       data-match={hit || undefined}
       className={clsx(
         "kin-profile-card mb-7 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[24px] border border-line p-5",

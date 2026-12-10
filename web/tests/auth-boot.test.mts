@@ -58,7 +58,7 @@ const bundle = await buildOnce({
       resolveId: (id) => (id.endsWith("virtual:auth-boot") ? "\0auth-boot" : undefined),
       load: (id) =>
         id === "\0auth-boot"
-          ? `export { createElement as h, act, StrictMode } from 'react'; export { createRoot } from 'react-dom/client'; export { default as App } from ${JSON.stringify(`${src}App.tsx`)}; export { boot, useApp } from ${JSON.stringify(`${src}store.ts`)}; export { api } from ${JSON.stringify(`${src}lib/api.ts`)}; export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
+          ? `export { createElement as h, act, StrictMode } from 'react'; export { createRoot } from 'react-dom/client'; export { default as App } from ${JSON.stringify(`${src}App.tsx`)}; export { boot, useApp } from ${JSON.stringify(`${src}store.ts`)}; export { api } from ${JSON.stringify(`${src}lib/api.ts`)}; export { useAccount } from ${JSON.stringify(`${src}lib/kinbot/account/accountStore.ts`)}; export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};`
           : undefined,
     },
   ],
@@ -227,6 +227,70 @@ test("an Access redirect on an expired session offers sign-in instead of a load 
   assert.doesNotMatch(document.body.textContent, /Couldn't load Bot/);
   assert.equal(calls.find((c) => c.url === "/api/session").redirect, "manual");
 });
+const readyAccount = {
+  status: "ready",
+  signedIn: false,
+  needs: "password",
+  known: { name: "Maria", color: "green" },
+  person: null,
+  canCreate: false,
+  appPassword: false,
+  insecure: false,
+  retryAfterMs: 0,
+};
+const sessionEnded = (account: unknown) => async (url: string) => {
+  if (url === "/api/session")
+    return Response.json({ authenticated: false, passwordRequired: true, accessLogin: false });
+  if (url === "/api/account") return Response.json(account);
+  throw new TypeError("Failed to fetch");
+};
+
+test("with an account, a session that ends while the app is open puts the sign-in over the app and leaves the app where it is", async () => {
+  await render();
+  const events = sources.find((s) => s.url === "/api/events");
+  assert.ok(events);
+  assert.equal(app.useApp.getState().auth, "ready");
+  handler = sessionEnded(readyAccount);
+  await app.act(async () => {
+    events.emit("bots");
+    for (let turn = 0; turn < 6; turn++) await flush();
+  });
+  assert.ok(document.querySelector('[role="alertdialog"]'), "the sign-in is over the app");
+  assert.equal(
+    app.useApp.getState().auth,
+    "ready",
+    "the app was not taken down: what was being written is still in it",
+  );
+  assert.equal(app.useAccount.getState().ended, true);
+  assert.equal(document.querySelector("#acc-ended-password")?.getAttribute("autocomplete"), "current-password");
+  assert.equal(document.querySelector("#acc-password"), null, "not the door's own page");
+});
+
+test("without an account the password page from before takes the app's place, as it always did", async () => {
+  await render();
+  const events = sources.find((s) => s.url === "/api/events");
+  handler = sessionEnded({ ...readyAccount, status: "none", needs: null, known: null });
+  await app.act(async () => {
+    events.emit("bots");
+    for (let turn = 0; turn < 6; turn++) await flush();
+  });
+  assert.equal(app.useApp.getState().auth, "password");
+  assert.equal(document.querySelector('[role="alertdialog"]'), null);
+  assert.ok(document.querySelector("input[type=password]"), "the old page asks for the password");
+});
+
+test("a gateway that can't read its account says so instead of calling it a failed connection", async () => {
+  handler = async (url) => {
+    if (url === "/api/account")
+      return Response.json({ error: "x", code: "account-unreadable", status: "unreadable" }, { status: 503 });
+    return Response.json({ error: "x", code: "account-unreadable" }, { status: 503 });
+  };
+  await render();
+  assert.equal(app.useApp.getState().auth, "unreadable");
+  assert.match(document.body.textContent, /can't read its account/i);
+  assert.doesNotMatch(document.body.textContent, /Couldn't load Bot/);
+});
+
 test("a session that ends while the app is open offers sign-in", async () => {
   await render();
   const events = sources.find((s) => s.url === "/api/events");

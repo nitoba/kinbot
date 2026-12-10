@@ -3,7 +3,7 @@
 // one upstream reads for each bot's main conversation). A chat is asked for again only when its `updatedAt` stamp moved;
 // the gateway keeps its own cache by the same stamp.
 import { isTaggedBotChat } from "../../../../shared/bot-chat.mts";
-import { get, PREVIEWS_KEY, set } from "../../store/context";
+import { get, PREVIEWS_KEY, set, storeShared } from "../../store/context";
 import { api } from "../api";
 import type { Bot, ThreadPreview, ThreadShell } from "../types";
 
@@ -58,6 +58,7 @@ export function refreshChatPreviews(fetch = api.threadPreviews): Promise<void> {
         if (Object.keys(current).length) set((state) => ({ previews: { ...state.previews, ...current } }));
       }
     } while (again);
+    if (storeShared.forgetting) return; // signed out: nothing is kept
     try {
       localStorage.setItem(PREVIEWS_KEY, JSON.stringify(get().previews));
     } catch {

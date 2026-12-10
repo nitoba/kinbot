@@ -14,9 +14,12 @@ import { NotificationsSection } from "./SettingsNotifications";
 import { VoiceSection } from "./SettingsVoice";
 import { AppearanceSection } from "./SettingsAppearance";
 import { GeneralSection } from "./SettingsYou";
+import { AccountSection } from "./account/SettingsAccount";
 
 export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
   switch (id) {
+    case "account":
+      return <AccountSection settings={settings} narrow={narrow} />;
     case "general":
       return <GeneralSection settings={settings} />;
     case "appearance":

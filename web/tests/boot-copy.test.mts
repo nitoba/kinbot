@@ -245,6 +245,29 @@ test("signing out refuses the saves that are still on their way", async () => {
   assert.equal(await app.readView("thread-signout"), null, "nothing on screen is saved after signing out");
 });
 
+/** The time a message between tabs takes to arrive. */
+const heard = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+test("signing out in another tab takes the app away here too; a copy only forgotten there does not", async () => {
+  let reloads = 0;
+  (globalThis.location as unknown as { reload: () => void }).reload = () => reloads++;
+  /* oxlint-disable unicorn/require-post-message-target-origin -- a BroadcastChannel has no target origin */
+  const channel = new BroadcastChannel(app.FORGET_CHANNEL);
+  useApp.setState({ auth: "ready" });
+  channel.postMessage("forget");
+  await heard();
+  assert.equal(useApp.getState().auth, "ready");
+  app.tellSignedOut();
+  await heard();
+  assert.equal(reloads, 0, "its own news is not another tab's");
+  channel.postMessage({ signedOut: "another tab" });
+  await heard();
+  assert.equal(useApp.getState().auth, "loading");
+  assert.equal(reloads, 1);
+  channel.close();
+  /* oxlint-enable unicorn/require-post-message-target-origin */
+});
+
 test("a copy past its sign-in lifetime is never painted", async () => {
   resetCacheForTest();
   const old = {

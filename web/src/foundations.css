@@ -29,6 +29,7 @@
 @import "./helper-bots.css"; /* bots making helper bots: the setting and the Needs you card (#169) */
 @import "./memory-review.css"; /* what a bot knows about you: the page, the toast and the chat chips (issue #66) */
 @import "./onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
+@import "./account.css"; /* the owner's account: the door, the guide's first step, Settings › Your account (issue #240) */
 @import "./voice.css"; /* voice: Listen under a reply, the dictation bar, Settings › Voice (issue #75) */
 @import "./skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 @import "./connectors.css"; /* Settings › Connectors: the needs box, the app tiles, the tool rows and the list of bots (issue #210) */

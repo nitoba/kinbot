@@ -22,7 +22,16 @@ export function chooseLanguage(language: Locale | "auto") {
   return saveSettings({ language, detectedLanguage: browserLocale() });
 }
 
-export function LanguagePicker({ className, short = false }: { className?: string; short?: boolean }) {
+export function LanguagePicker({
+  className,
+  short = false,
+  onChoose = (locale) => void chooseLanguage(locale).catch(() => {}),
+}: {
+  className?: string;
+  short?: boolean;
+  /** Where there is nobody signed in to save it for, the page keeps the choice its own way. */
+  onChoose?: (locale: Locale) => void;
+}) {
   const locale = useLocale();
   return (
     <Segmented
@@ -30,7 +39,7 @@ export function LanguagePicker({ className, short = false }: { className?: strin
       label={t("language.label")}
       items={short ? CODES : CHOICES}
       value={locale}
-      onChange={(id) => void chooseLanguage(id).catch(() => {})}
+      onChange={onChoose}
     />
   );
 }

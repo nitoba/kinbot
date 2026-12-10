@@ -238,6 +238,7 @@ export function HelperPanel({
     if (!phone) return;
     // A sheet is modal: Escape closes it wherever the focus is, and Tab stays inside.
     const onKey = (event: globalThis.KeyboardEvent) => {
+      if (root.current?.closest("[inert]")) return; // the sign-in is over the app
       // What opened over the sheet (the Always menu, its confirmation) has its own keys.
       const on = event.target instanceof Element ? event.target : null;
       if (

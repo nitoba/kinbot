@@ -1,7 +1,6 @@
 // The "You" sections of the Settings page: General, Appearance and Notifications. Every control saves where it
 // stands: `saveSettings` is the store's queued writer, so two quick changes land in the order they were made.
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { api, signOutTarget } from "../../lib/api";
 import {
   cloudTranscription,
   PROVIDER_LABELS,
@@ -12,7 +11,7 @@ import {
 } from "../../lib/cloudSpeech";
 import { saveVoiceSettings } from "../../lib/voiceChat";
 import type { Settings } from "../../lib/types";
-import { forgetDeviceCopy, saveSettings, toast, useApp } from "../../store";
+import { saveSettings, useApp } from "../../store";
 import { Select } from "../SettingsParts";
 import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
@@ -22,7 +21,6 @@ import { LANGUAGE_NAMES, type Locale } from "../../../../shared/i18n/index.mts";
 import { t } from "../../lib/i18n";
 import { chooseLanguage } from "../LanguagePicker";
 import { entryOf, Setting, SelectSetting, SettingsCard, SwitchSetting } from "./SettingRows";
-import { NameCard } from "./SettingsProfile";
 import { useFieldSave } from "./useFieldSave";
 
 export function GeneralSection({ settings }: { settings: Settings }) {
@@ -30,7 +28,6 @@ export function GeneralSection({ settings }: { settings: Settings }) {
   const voice = useVoiceSettings();
   return (
     <>
-      <NameCard name={settings.userName} />
       <SettingsCard title={t("settings.general.group.language")}>
         <LanguageSetting settings={settings} />
         <TimeZoneSetting settings={settings} />
@@ -49,7 +46,6 @@ export function GeneralSection({ settings }: { settings: Settings }) {
       </SettingsCard>
       <SettingsCard title={t("settings.general.group.device")}>
         <SetupGuideSetting />
-        <SignOutSetting />
       </SettingsCard>
     </>
   );
@@ -121,36 +117,6 @@ function SetupGuideSetting() {
     <Setting id="general.setup-guide">
       <Pill variant="soft" onClick={() => void onboard({ op: "restart" })}>
         {t("settings.general.setupStart")}
-      </Pill>
-    </Setting>
-  );
-}
-
-function SignOutSetting() {
-  const [signingOut, setSigningOut] = useState(false);
-  const signOut = async () => {
-    if (signingOut) return;
-    setSigningOut(true);
-    try {
-      const target = await signOutTarget();
-      await forgetDeviceCopy();
-      await api.logout();
-      location.href = target;
-    } catch {
-      setSigningOut(false);
-      toast(t("settings.general.signOutFailed"));
-    }
-  };
-  return (
-    <Setting id="general.sign-out">
-      <Pill
-        variant="soft"
-        disabled={signingOut}
-        onClick={() => void signOut()}
-        // i18n-ok: class names
-        className="bg-danger-bg! text-danger-text!"
-      >
-        {signingOut ? t("settings.general.signingOut") : t("settings.general.signOut")}
       </Pill>
     </Setting>
   );

@@ -22,21 +22,22 @@ const EVERYTHING: Env = {
   "main-profile": true,
   "cloud-provider": true,
   "cloud-model": true,
+  account: true,
 };
 
-test("sixteen sections in the design's four groups and the closed Advanced one, in its order", () => {
+test("seventeen sections in the design's four groups and the closed Advanced one, in its order", () => {
   assert.deepEqual(
     GROUPS.map((group) => [group.label, SECTIONS.filter((section) => section.group === group.id).map((s) => s.label)]),
     [
-      ["You", ["General", "Appearance", "Notifications", "Voice"]],
+      ["You", ["Your account", "General", "Appearance", "Notifications", "Voice"]],
       ["Bots", ["Bots", "Permissions", "Models"]],
       ["Access", ["Connectors", "Vault", "Remote access"]],
       ["System", ["Updates"]],
       ["Advanced", ["Room router", "Machines", "Computer", "Usage stats", "Beta"]],
     ],
   );
-  assert.equal(SECTION_IDS.length, 16);
-  assert.equal(new Set(SECTION_IDS).size, 16);
+  assert.equal(SECTION_IDS.length, 17);
+  assert.equal(new Set(SECTION_IDS).size, 17);
 });
 
 test("every section says what it is, and every row has a label and a helper and an id of its own", () => {
@@ -61,7 +62,6 @@ test("every pane of the modal has a section, and the old call sites' pane ids le
   const legacy: Record<string, string | null> = {
     overview: null,
     general: "general",
-    account: "general",
     timezone: "general",
     bots: "bots",
     appearance: "appearance",
@@ -84,11 +84,35 @@ test("every pane of the modal has a section, and the old call sites' pane ids le
   assert.equal(sectionForPane(null), null);
 });
 
+test("the account's rows are there once there is an account, and its invitation only until then (issue #240)", () => {
+  const account = sectionOf("account")!;
+  const before = rowsOf(account, { "no-account": true }).map((row) => row.id);
+  assert.deepEqual(before, ["account.name", "account.invite"]);
+  assert.deepEqual(
+    rowsOf(account, { "no-account": true, "sign-out": true }).map((row) => row.id),
+    ["account.name", "account.invite", "account.sign-out"],
+    "an install with a password has a session to leave",
+  );
+  const after = rowsOf(account, { account: true, "sign-out": true }).map((row) => row.id);
+  assert.deepEqual(after, [
+    "account.name",
+    "account.email",
+    "account.password",
+    "account.two-steps",
+    "account.devices",
+    "account.sign-out",
+  ]);
+  // The name and Sign out left General for it.
+  const general = rowsOf(sectionOf("general")!, EVERYTHING).map((row) => row.id);
+  assert.ok(!general.includes("general.name") && !general.includes("general.sign-out"));
+  assert.equal(sectionForPane("account"), "account", "the old pane name opens it");
+});
+
 test("rows that need something are there only when the device or server has it", () => {
   const general = sectionOf("general")!;
   const without = rowsOf(general, {}).map((row) => row.id);
   assert.ok(!without.includes("general.t3-transcription") && !without.includes("general.cloud-key"));
-  assert.ok(without.includes("general.name"));
+  assert.ok(without.includes("general.language"));
   assert.ok(
     rowsOf(general, EVERYTHING)
       .map((row) => row.id)
@@ -100,7 +124,7 @@ test("rows that need something are there only when the device or server has it",
 
 test("search keeps the sections with a matching row or name, and says which rows match", () => {
   const none = searchSettings("", EVERYTHING);
-  assert.equal(none.sections.length, 16);
+  assert.equal(none.sections.length, 17);
   assert.equal(none.rows.size, 0);
 
   const theme = searchSettings("theme", EVERYTHING);

@@ -16,6 +16,7 @@ export {
   resetBootForTest,
   announce,
   forgetDeviceCopy,
+  tellSignedOut,
   loadVault,
   loadMachines,
   machineOf,

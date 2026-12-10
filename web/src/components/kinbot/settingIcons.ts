@@ -15,6 +15,7 @@ import {
   KeyRoundIcon,
   LanguagesIcon,
   LogOutIcon,
+  MailIcon,
   MaximizeIcon,
   MessagesSquareIcon,
   MicIcon,
@@ -37,7 +38,13 @@ import {
 } from "../../icons";
 
 export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
-  "general.name": CircleUserIcon,
+  "account.name": CircleUserIcon,
+  "account.invite": ShieldCheckIcon,
+  "account.email": MailIcon,
+  "account.password": KeyRoundIcon,
+  "account.two-steps": ShieldCheckIcon,
+  "account.devices": MonitorIcon,
+  "account.sign-out": LogOutIcon,
   "general.language": LanguagesIcon,
   "general.timezone": ClockIcon,
   "general.voice-language": MicIcon,
@@ -46,7 +53,6 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "general.cloud-key": KeyRoundIcon,
   "general.cloud-model": BrainIcon,
   "general.setup-guide": WandSparklesIcon,
-  "general.sign-out": LogOutIcon,
   "appearance.theme": PaletteIcon,
   "appearance.size": ZoomInIcon,
   "appearance.corners": MaximizeIcon,

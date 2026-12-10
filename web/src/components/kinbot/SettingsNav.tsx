@@ -6,6 +6,7 @@ import {
   BellIcon,
   BotIcon,
   ChevronRightIcon,
+  CircleUserIcon,
   CpuIcon,
   DownloadIcon,
   FlaskConicalIcon,
@@ -31,6 +32,7 @@ import { t } from "../../lib/i18n";
 import { useUpdateNotice } from "../RemoteAccess";
 
 export const SECTION_ICON: Record<SectionId, IconComponent> = {
+  account: CircleUserIcon,
   general: UserRoundIcon,
   appearance: PaletteIcon,
   notifications: BellIcon,

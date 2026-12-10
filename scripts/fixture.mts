@@ -25,6 +25,7 @@ import {
 import { startFakeExecutor } from "./fixture-executor.mts";
 import { seedToolHomes } from "./fixture-tool-homes.mts";
 import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did" checks against the disk
+import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
 import { BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
 import { bwrapInvocation, bwrapStatus } from "./sandbox.mts";
@@ -122,6 +123,7 @@ export function gatewayInvocation(
     executorEnv,
     healthLimits,
     memoryBin,
+    whatsNewFiles: filesDir,
   }: {
     git?: boolean;
     releases?: boolean;
@@ -129,6 +131,7 @@ export function gatewayInvocation(
     executorEnv?: Record<string, string>;
     healthLimits?: string;
     memoryBin?: string; /* (#112) The memory scenario */
+    whatsNewFiles?: string; /* (#200) The folder of What's new files, instead of the repository's */
   } = {},
 ) {
   if (executorPort !== undefined && (!Number.isInteger(executorPort) || executorPort < 1 || executorPort > 65535))
@@ -217,6 +220,7 @@ export function gatewayInvocation(
       // Look at linked machines every second, so an outage shows within a test's time.
       KINBOT_MACHINE_POLL_MS: "1000",
       // The release-notes scenario's fake releases, from the fake T3; otherwise GitHub's real list.
+      ...(filesDir ? { KINBOT_WHATS_NEW_DIR: filesDir } : {}), // (#200) The What's new scenario's own files
       ...(releases
         ? {
             KINBOT_RELEASES_URL: `http://127.0.0.1:${t3Port}/fixture/releases?current=${encodeURIComponent(packageVersion)}`,
@@ -323,16 +327,23 @@ async function seed(root: string, scenario = "basic") {
         theme: "dark",
         palette: "kinbot",
         paletteVersion: 1,
+        whatsNewSeen: packageVersion,
         timezone: "UTC",
         defaultModel: MODEL,
         sections: LANDING_SECTIONS,
       }
     : {
         userName: "Sample User",
-        theme: scenario === "activity" ? "system" : scenario === "share-photos" ? "dark" : "light",
-        ...(scenario === "share-photos"
-          ? { palette: "kinbot", paletteVersion: 1 }
+        theme:
+          scenario === "activity" || scenario === "questions"
+            ? "system"
+            : scenario === "share-photos" || scenario === "whats-new"
+              ? "dark"
+              : "light",
+        ...(scenario === "share-photos" || scenario === "whats-new"
+          ? { palette: "kinbot", paletteVersion: 1, whatsNewSeen: packageVersion }
           : {}) /* (#73) The boards are dark */,
+        ...(scenario === "whats-new" ? { whatsNewSeen: whatsNewVersions(packageVersion).seen } : {}), // (#200) Updated over several versions: the baseline is older than the one running
         timezone: "UTC",
         defaultModel: MODEL,
         ...(scenario === "bot-map" ? { sections: BOT_MAP_SECTIONS } : {}),
@@ -344,6 +355,7 @@ async function seed(root: string, scenario = "basic") {
   if (scenario === "memory") await seedMemory(root);
   if (scenario === "memory-review") await seedMemoryReview(root);
   if (scenario === "what-i-did") await seedDidFiles(root);
+  if (scenario === "whats-new") await seedWhatsNew(root, packageVersion);
   // The notice an automatic update leaves: the app shows "Updated to v…" once.
   if (scenario === "release-notes")
     await writeFile(
@@ -729,7 +741,8 @@ export async function createFixture({
         {
           executorEnv: { ...executorEnv, ...skills?.env, ...(appUrl ? { APP_URL: appUrl } : {}) },
           git: scenario === "adopt" || scenario === "connectors" || scenario === "skills",
-          releases: scenario === "release-notes",
+          releases: scenario === "release-notes" || scenario === "whats-new",
+          ...(scenario === "whats-new" ? { whatsNewFiles: whatsNewDir(root) } : {}),
           allowGlobalConfig,
           ...(scenario === "health" ? { healthLimits: HEALTH_LIMITS } : {}),
           ...(memoryBin ? { memoryBin } : {}),
@@ -1055,7 +1068,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }
@@ -1112,6 +1125,10 @@ async function main() {
     console.log(
       "Scenario: approval-rules. The needs-you scenario at three access levels (Alpha asks first, Beta has Full access, Gamma follows the default) plus: a Full access bot asking to rm -rf (add a Never rule for `rm -rf` and the gateway declines it), a request with four minutes left, a request three days old, one that can't be answered any more, and a helper's question its own bot answers. Rules: POST /api/bots/:slug/approval-rules.",
     );
+  if (scenario === "whats-new")
+    console.log(
+      "Scenario: whats-new. Kinbot was just updated over four versions (the seen one is older): the dialog opens by itself once the keyboard is quiet (0.2.1 is marked important), the sidebar corner shows \"What's new · v0.2.1\" with its dot, and 0.2.0 reads GitHub's release body (no file). Files are in <root>/whats-new, read on each request: rewrite 0.2.1.json (see scripts/fixture-whats-new.mts for fixes-only, english-only, image and no-notes) or set whatsNewSeen in settings to see the rest.",
+    );
   if (scenario === "fresh-install")
     console.log(
       "Scenario: fresh-install. A first start ever: no bots, no saved settings, and the first-run guide active at T3 Code. The providers are the providers scenario's (one signed in, one to sign in, one to install); nothing does any work.",
@@ -1119,6 +1136,10 @@ async function main() {
   if (scenario === "never-silent")
     console.log(
       'Scenario: never-silent. Alpha has three chats: "Inbox summary" ended its turn with nothing written, "Quarterly report" has been quiet for three hours (the watchdog flags it: Needs you, stuck face, Try again and Stop) and "Weekly plan" is an ordinary finished chat. KINBOT_STUCK_MINUTES sets how long a run may be silent.',
+    );
+  if (scenario === "questions")
+    console.log(
+      'Scenario: questions (#227). Alpha asks one question at a time from behind the composer. POST /fixture/questions/show {"state": "single|multi|steps|text|long|queue|takeover|dismissable|helper|expired|elsewhere|arrive|none", "failNext": true, "attachments": false} puts a state of the board\'s state sheet in front of the app. Synthetic data only.',
     );
   if (scenario === "interactions")
     console.log(

@@ -35,6 +35,7 @@
 @import "./helpers.css"; /* the helpers' team card in the chat: its tree, light, receipt (issue #220) */
 @import "./helper-panel.css"; /* a helper's panel beside the chat, a sheet on a phone (issue #220 part 2) */
 @import "./rich.css"; /* the rich card and its pieces: the request cards, their receipts and the seal (issue #207) */
+@import "./whats-new.css"; /* What's new after an update: the dialog, the sidebar corner and its dot (issue #200) */
 @import "./routines-work.css"; /* the Routines and Work pages: the week, the rows, the editor, the board (issue #209) */
 @import "./ui-card.css"; /* the cards a bot draws: pieces, choices, charts, steps and their states (issue #204) */
 

@@ -10,6 +10,7 @@ import { CircleAlertIcon, ClockIcon, MonitorIcon, PencilIcon, XIcon } from "../.
 import { botOfProject } from "../../lib/kinbot/access";
 import { useStepArming } from "../../lib/kinbot/useStepArming";
 import { finishQuestionDraft, questionDraft } from "../../lib/questionDrafts";
+import { isDocked, subscribeDocked, subscribeOutcome, wasAnsweredElsewhere } from "../../lib/kinbot/questionDock";
 import { canFollowUpExpired, expiredQuestionMessage } from "../../lib/questionFollowUp";
 import { messageCommand, useWorkCommand } from "../../lib/runtimeApi";
 import {
@@ -31,17 +32,23 @@ import { IconTile, RichBody, RichCard, RichFooter, RichHeader, Settle } from "./
 import { StatusFace } from "./StatusFace";
 import { Strip } from "./Strip";
 
-type QuestionProps = { entry: Extract<Entry, { kind: "question" }>; threadId: string };
+type QuestionProps = {
+  entry: Extract<Entry, { kind: "question" }>;
+  threadId: string;
+  /** (#227) Drawn in a transcript: a question still waiting is not drawn here while the composer shows it from behind it. */
+  transcript?: boolean;
+  readOnly?: boolean;
+};
 type Question = ReturnType<typeof requestQuestions>[number];
 
-export function QuestionCard({ readOnly, ...props }: QuestionProps & { readOnly?: boolean }) {
+export function QuestionCard({ readOnly, ...props }: QuestionProps) {
   const { item, request } = props.entry;
   const key = `${props.threadId}:${item.id}:${item.requestId}`;
   // Only a genuinely expired card in a writable conversation keeps its options: each one becomes a new, quoted message.
   return !readOnly && canFollowUpExpired(item, request) ? (
     <ExpiredQuestionCard key={key} {...props} />
   ) : (
-    <QuestionRequestCard key={key} {...props} />
+    <QuestionRequestCard key={key} readOnly={readOnly} {...props} />
   );
 }
 
@@ -241,8 +248,12 @@ function ExpiredQuestionCard({ entry, threadId }: QuestionProps) {
   );
 }
 
-function QuestionRequestCard({ entry, threadId }: QuestionProps) {
+function QuestionRequestCard({ entry, threadId, transcript, readOnly }: QuestionProps) {
   const { item, request } = entry;
+  const docked = useSyncExternalStore(subscribeDocked, () => isDocked(threadId));
+  const elsewhere = useSyncExternalStore(subscribeOutcome, () =>
+    wasAnsweredElsewhere(typeof item.requestId === "string" ? item.requestId : item.id),
+  );
   const questions = requestQuestions(item.questions);
   // The draft belongs to this request: new question objects for the same request must not make a new draft.
   const draft = useMemo(
@@ -268,7 +279,11 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
     item.status === "cancelled" && request?.status === "resolved" ? "cancelled" : requestStatus(item, request);
   const pending = status === "pending";
   const resolved = status === "resolved";
-  const response = { state: responseState, disabled: !pending || !draft.editable, send: draft.send };
+  const response = {
+    state: responseState,
+    disabled: !pending || !draft.editable || readOnly === true,
+    send: draft.send,
+  };
   useEffect(() => {
     if (!pending) finishQuestionDraft(draft);
   }, [pending, draft]);
@@ -369,7 +384,8 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
           ? t("receipt.question.cancelled")
           : t("receipt.question.unavailable");
     // A multi-step receipt names the first question; the rest is one click away, one step at a time.
-    const subtitle = multiple ? questions[0].question : q.question;
+    const asked = multiple ? questions[0].question : q.question;
+    const subtitle = resolved && elsewhere ? `${asked} · ${t("qd.elsewhere")}` : asked;
     const review = (
       <>
         <p className="question-detail-q">{q.question}</p>
@@ -454,6 +470,8 @@ function QuestionRequestCard({ entry, threadId }: QuestionProps) {
     );
   }
 
+  // (#227) The composer shows a waiting question from behind it: it is not drawn twice
+  if (transcript && docked) return null;
   const sending = response.state === "submitting" || response.state === "submitted";
   const hint = <ResponseHint pending={pending} state={response.state} />;
   return (

@@ -92,7 +92,7 @@ export const GAPS: readonly Gap[] = [
     ],
     title: "Places a bot can plant something that runs later",
     status: "tracked",
-    issues: [167, 166, 168],
+    issues: [167, 168],
   },
   {
     id: "login-limit",

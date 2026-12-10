@@ -3,6 +3,11 @@
 // only grows); a part of a listed file that isn't translated yet sits between `i18n-todo:start` and `i18n-todo:end`.
 // Paths are from the repository's root.
 export const MIGRATED: readonly string[] = [
+  // What's new after an update (#200)
+  "web/src/components/kinbot/WhatsNew.tsx",
+  "web/src/components/kinbot/WhatsNewParts.tsx",
+  "web/src/components/kinbot/WhatsNewBadge.tsx",
+  "web/src/lib/kinbot/whatsNew.ts",
   // onboarding
   "web/src/components/kinbot/Onboarding.tsx",
   "web/src/components/kinbot/OnboardingParts.tsx",

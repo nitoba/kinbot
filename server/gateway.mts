@@ -304,6 +304,14 @@ import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a 
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
 import { createDismissedRoutes, createDismissedStore } from "./needs-dismissed.mts"; // Failures dismissed from Needs you
+import {
+  createWhatsNew,
+  createWhatsNewRoutes,
+  existingInstallSeen,
+  settleWhatsNewSeen,
+  startedBefore,
+  whatsNewSeenPatch,
+} from "./whats-new.mts"; // What's new after an update (#200)
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
@@ -326,6 +334,7 @@ import {
   isolationPlan,
   linkedSecret,
   makeHiddenPaths,
+  ownerCredentials,
   syncClaudeHardening,
   writeBotWorktrees,
   type IsolationPaths,
@@ -692,6 +701,7 @@ const isolationPaths: IsolationPaths = {
       : undefined,
   runtime: guardRuntime,
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
+  credentials: ownerCredentials(homedir()),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
@@ -1524,6 +1534,8 @@ const DEFAULT_SETTINGS = {
   desktop: null,
   // The web app's one-time "Star Kinbot on GitHub" reminder, once starred or closed.
   starReminderDismissed: false,
+  // The newest version whose "What's new" the owner has read, for every device; the first start sets the baseline (whats-new.mts).
+  whatsNewSeen: null as string | null,
 };
 const settingsPath = path.join(appDir, "settings.json");
 async function readSavedSettings(): Promise<SavedSettings | undefined> {
@@ -1555,6 +1567,11 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
   // The palette moves from AMOLED to Kinbot's once (palette.mts)
   const moved = readable ? settlePalette(settled ?? saved) : null;
   if (moved) await writeJson(settingsPath, moved);
+  // The "What's new" baseline: a fresh install shows nothing, an update shows what came since (#200)
+  const baseline = readable
+    ? settleWhatsNewSeen(moved ?? settled ?? saved, { version, existing: startedBefore(saved) })
+    : null;
+  if (baseline) await writeJson(settingsPath, baseline);
 }
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
 async function getSettings() {
@@ -1569,7 +1586,8 @@ async function settingsOrDefaults(): Promise<Awaited<ReturnType<typeof getSettin
   try {
     return await getSettings();
   } catch {
-    return { ...DEFAULT_SETTINGS, beta: betaSettings(undefined) };
+    // The notes show rather than stay hidden: what was read is in the file that can't be read (#200)
+    return { ...DEFAULT_SETTINGS, beta: betaSettings(undefined), whatsNewSeen: existingInstallSeen(version) };
   }
 }
 /** Keep the "chats can give permissions" block in each provider's global instructions in step with the switch (only when explicitly opted in via KINBOT_ALLOW_GLOBAL_CONFIG=1). */
@@ -1965,7 +1983,7 @@ function refreshBotWorktrees() {
   botWorktreesRun = botWorktreesRun
     .then(async () => {
       const plan = isolationPlan(isolationPaths);
-      const bots = (await listBots()).filter((bot) => !bot.adopted);
+      const bots = await listBots(); // one made from a project too (#166)
       // worktree → the bot's folder (#101 review: the wrapper keeps that bot's files and hides its siblings').
       const projects = new Map(bots.filter((bot) => bot.projectId).map((bot) => [bot.projectId!, bot.workspaceRoot]));
       const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out")) as {
@@ -3379,6 +3397,10 @@ const needsDismissedRoutes = createDismissedRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
+const whatsNewRoutes = createWhatsNewRoutes({
+  whatsNew: createWhatsNew({ version, releases: checkUpdates.releases, reached: checkUpdates.reached }),
+  send,
+});
 const onboardingRoutes = createOnboardingRoutes({
   store: onboarding,
   send,
@@ -3809,6 +3831,16 @@ const accessViewRoutes = createAccessViewRoutes({
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
   isRemote: async (bot) =>
     isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
+  // What its chat runs on (T3's word, then the bot's own file), when it isn't a Claude the wrapper is around (#163).
+  uncovered: async (bot) => {
+    const covered = isolatedInstances(dataRoot);
+    if (!covered) return null;
+    type Runs = { id?: string; modelSelection?: { instanceId?: unknown } | null };
+    const { mainThreadId, model } = bot as { mainThreadId?: string | null; model?: Runs["modelSelection"] };
+    const threads = (await withTimeout(shellThreads(false), 4_000, "T3 timed out").catch(() => [])) as Runs[];
+    const runs = threads.find((thread) => thread.id === mainThreadId)?.modelSelection ?? model;
+    return typeof runs?.instanceId === "string" && !covered.includes(runs.instanceId) ? runs.instanceId : null;
+  },
   vault: async () => {
     const items = await vaultStore.list();
     return {
@@ -4675,6 +4707,11 @@ const server = http.createServer(async (req, res) => {
           return send(res, 400, { error: `helperBots must be one of ${HELPER_BOTS_MODES.join(", ")}` });
         if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean")
           return send(res, 400, { error: "starReminderDismissed must be true or false" });
+        if ("whatsNewSeen" in patch) {
+          const seen = whatsNewSeenPatch(patch.whatsNewSeen, { saved: current.whatsNewSeen, running: version });
+          if ("error" in seen) return send(res, 400, { error: seen.error });
+          next.whatsNewSeen = seen.value;
+        }
         if ("language" in patch && !isLanguage(patch.language))
           return send(res, 400, { error: "language must be auto, en or pt-BR" });
         if ("detectedLanguage" in patch && patch.detectedLanguage !== "" && !isLocale(patch.detectedLanguage))
@@ -4813,6 +4850,7 @@ const server = http.createServer(async (req, res) => {
     if (await memoryReview.handle(req, res, url)) return; // (#66) /api/bots/:slug/memory/review, /settings, /entries and /turn
     if (await onboardingRoutes.handle(req, res, url)) return;
     if (await needsDismissedRoutes.handle(req, res, url)) return;
+    if (await whatsNewRoutes.handle(req, res, url)) return;
     if (await chatLinksRoutes.handle(req, res, url)) return;
     if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return;

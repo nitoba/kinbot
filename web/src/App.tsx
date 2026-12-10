@@ -19,6 +19,7 @@ import { DeleteBotDialog } from "./components/kinbot/DeleteBot"; // Kinbot's Del
 import { NewBot } from "./components/kinbot/NewBot"; // "New bot in 2 steps" replaces Kinbot's single sheet
 import { AdoptProjectDialog } from "./components/kinbot/AdoptProject"; // Kinbot's "Make a bot from a project" (delivery 8)
 import { WhatsNew } from "./components/kinbot/WhatsNew";
+import { WhatsNewHost } from "./components/kinbot/WhatsNewBadge"; // Loads What's new and opens it once after an important version
 import { UpdateNotice } from "./components/kinbot/UpdateNotice"; // "New version · Reload"
 import { OpenOnPhone as MobileDialog } from "./components/kinbot/OpenOnPhone"; // Kinbot's Open on phone (the QR beside its routes)
 import { SettingsPage } from "./components/kinbot/SettingsPage"; // Settings as a page (components/SettingsDialog.tsx is left untouched and unused)
@@ -541,7 +542,8 @@ function Dialogs() {
         {dialog === "search" && <SearchDialog />}
         {dialog === "mobile" && <MobileDialog />}
         {typeof dialog === "object" && dialog?.kind === "share" && <ShareDialog shareId={dialog.id} />}
-        {typeof dialog === "object" && dialog?.kind === "whats-new" && <WhatsNew />} {/* The release notes dialog */}
+        {typeof dialog === "object" && dialog?.kind === "whats-new" && <WhatsNew auto={dialog.auto === true} />}{" "}
+        {/* The release notes dialog */}
         {dialog === "connect-apps" && <ConnectApps />}
         {typeof dialog === "object" && dialog?.kind === "connect-apps" && <ConnectApps initialUrl={dialog.url} />}
         {typeof dialog === "object" && dialog?.kind === "rename-bot" && <RenameBotDialog slug={dialog.slug} />}
@@ -558,6 +560,7 @@ function Dialogs() {
         )}
       </Suspense>
       <UsageStatsPrompt />
+      <WhatsNewHost />
       <UpdateNotice />
       {toastMsg && (
         <div

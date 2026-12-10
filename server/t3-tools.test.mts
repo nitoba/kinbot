@@ -65,11 +65,11 @@ const ownershipOf = (
 const contextOf = (slug: string) =>
   ownershipOf().context(
     BOTS.find((bot) => bot.slug === slug)!,
-    ({ html, path }) =>
+    ({ html, path: file }) =>
       typeof html === "string"
         ? { html }
-        : String(path).startsWith("/bots/alpha/")
-          ? { path: String(path) }
+        : String(file).startsWith("/bots/alpha/")
+          ? { path: String(file) }
           : { refused: "only files in your own folder" },
   );
 /** `null` when alpha's call runs, else why not. */

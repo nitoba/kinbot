@@ -116,15 +116,16 @@ export function linkSecret(botSessions: string, view: string, secretsDir: string
   }
 }
 
+const names = (dir: string) => {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return null;
+  }
+};
+
 /** Takes out of every thread's view the files T3 no longer has (a secret, after a day). A folder of T3's that isn't there is left out. */
 export function sweepThreadViews(botSessions: string, sources: Record<ThreadView, string>): number {
-  const names = (dir: string) => {
-    try {
-      return readdirSync(dir);
-    } catch {
-      return null;
-    }
-  };
   const threads = path.join(botSessions, "threads");
   let removed = 0;
   for (const [view, source] of Object.entries(sources)) {

@@ -29,13 +29,14 @@ const STARTS = new RegExp(ABSOLUTE, "iy");
 
 type Found = { start: number; end: number; path: string; type: string };
 
+const typeOf = (extension: string) => IMAGE_TYPES[extension.toLowerCase()]!;
+
 /**
  * Every place T3 could take for an image on this machine: an absolute path in quotes or in `url(…)`. It takes fewer (it passes over
  * comments), and more here is only a refusal too many: each quote is tried as one that opens, whatever came before it.
  */
 export function localImages(html: string): Found[] {
   const found: Found[] = [];
-  const typeOf = (extension: string) => IMAGE_TYPES[extension.toLowerCase()]!;
   for (const { 0: open, index } of html.matchAll(/["'`]|url\(/gi)) {
     const from = index + open.length;
     if (open.length > 1) {
@@ -63,19 +64,20 @@ export function localImages(html: string): Found[] {
   return found;
 }
 
+const decoded = (value: string) => {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+};
+
 /** The spellings T3 tries: as written, with the HTML entities read, and with the `%xx` read. */
 function spellings(path: string): string[] {
   const entities = path
     .replace(/&(?:amp|#38|#x26);/gi, "&")
     .replace(/&(?:quot|#34|#x22);/gi, '"')
     .replace(/&(?:apos|#39|#x27);/gi, "'");
-  const decoded = (value: string) => {
-    try {
-      return decodeURIComponent(value);
-    } catch {
-      return value;
-    }
-  };
   return [...new Set([path, entities, decoded(entities)])];
 }
 

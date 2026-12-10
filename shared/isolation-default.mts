@@ -133,8 +133,9 @@ export const GAPS: readonly Gap[] = [
     id: "bot-folders",
     sources: ["Pasta de cada bot separada", "Dados privados que não são credenciais"],
     title: "Claude's history and other threads' attachments stay readable",
-    status: "tracked",
-    issues: [178],
+    status: "closed",
+    issues: [],
+    note: "Done in #178: a bot reads only its own. By design a bot made from a project reads what your own sessions there do.",
   },
   {
     id: "keys-one-folder",

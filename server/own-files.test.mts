@@ -34,6 +34,11 @@ const ALPHA = "11111111-aaaa-bbbb-cccc-000000000001";
 const BETA = "22222222-aaaa-bbbb-cccc-000000000002";
 const SECRET = "a".repeat(32);
 
+const put = (file: string, text: string) => {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, text);
+};
+
 function install(t: TestContext) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "bot-sessions-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -62,12 +67,8 @@ function install(t: TestContext) {
     secrets: path.join(home, ".t3", "userdata", "secrets", "files"),
     views: path.join(kinbotHome, "bot-sessions"),
   };
-  for (const dir of [...plan.required, ...Object.values(at).filter((dir) => dir !== at.config && dir !== at.views)])
+  for (const dir of [...plan.required, ...Object.values(at).filter((one) => one !== at.config && one !== at.views)])
     mkdirSync(dir, { recursive: true });
-  const put = (file: string, text: string) => (
-    mkdirSync(path.dirname(file), { recursive: true }),
-    writeFileSync(file, text)
-  );
   put(path.join(at.claude, "history.jsonl"), "OWNER-TYPED");
   put(path.join(at.claude, "stats-cache.json"), "OWNER-STATS");
   for (const name of ["file-history", "todos", "shell-snapshots", "debug", "plans", "sessions", "backups"])
@@ -290,7 +291,11 @@ test("a worktree whose bot isn't known yet starts, with its own thread's files",
   const worktree = path.join(path.dirname(path.dirname(l.at.attachments)), "worktrees", "a");
   mkdirSync(worktree, { recursive: true });
   await writeBotWorktrees(l.plan, new Map([[worktree, l.at.alpha]]));
-  const seen = await l.session(worktree, ALPHA, `read -r line; cat "${l.at.attachments}"/* "$HOME/.claude/history.jsonl"`);
+  const seen = await l.session(
+    worktree,
+    ALPHA,
+    `read -r line; cat "${l.at.attachments}"/* "$HOME/.claude/history.jsonl"`,
+  );
   assert.equal(seen.trim(), "ALPHA-FILE");
 });
 

@@ -68,16 +68,18 @@ const LENT = [
   "hooks",
   "output-styles",
   "rules",
+  "local", // an older way to install Claude itself
 ];
 
 /** `dir`: Claude's own folder, `~/.claude`. `config`: `~/.claude.json`. `others`: other accounts' folders, which T3 was told of or `~/.claude-*`. */
 export type ClaudePaths = { dir: string; config: string; others: string[] };
 /** What of Claude's a bot's session doesn't see, for the Access tab. */
-export const claudeStatePaths = ({ dir, config, others }: ClaudePaths) => [
-  ...[...EMPTY, ...KEPT, ...FRESH].map((name) => path.join(dir, name)),
-  ...claudeFilePaths({ dir, config, others }).filter((file) => file !== path.join(dir, ".claude.json")),
-  ...others.map((other) => path.join(other, "projects")),
-].filter((file, at, all) => all.indexOf(file) === at);
+export const claudeStatePaths = ({ dir, config, others }: ClaudePaths) =>
+  [
+    ...[...EMPTY, ...KEPT, ...FRESH].map((name) => path.join(dir, name)),
+    ...claudeFilePaths({ dir, config, others }).filter((file) => file !== path.join(dir, ".claude.json")),
+    ...others.map((other) => path.join(other, "projects")),
+  ].filter((file, at, all) => all.indexOf(file) === at);
 /**
  * The files of that a bot's tools may not read, by their path (the `Read` rules and Claude's `denyRead`): Claude writes most of them by
  * renaming a new one over the old, and a rename outside the session undoes what is mounted on a file. The bot's own copy is among them.
@@ -89,8 +91,10 @@ export const claudeFilePaths = ({ dir, config, others }: ClaudePaths) => [
   ...others.flatMap((other) => [".claude.json", ".credentials.json", ...EMPTY].map((name) => path.join(other, name))),
 ];
 /** The ones among them that name programs Claude starts outside its sandbox (MCP servers): no tool writes them. */
-export const claudeConfigPaths = ({ dir, config, others }: ClaudePaths) =>
-  [config, ...[dir, ...others].map((one) => path.join(one, ".claude.json"))];
+export const claudeConfigPaths = ({ dir, config, others }: ClaudePaths) => [
+  config,
+  ...[dir, ...others].map((one) => path.join(one, ".claude.json")),
+];
 
 const ACCOUNT_MARKS = [".claude.json", ".credentials.json", "projects"];
 /** The folders of Claude accounts besides `~/.claude`: `~/.claude-*`, and the ones in `told` (T3's instances). */
@@ -127,6 +131,10 @@ export const roomsStep = (dir: string) =>
 export const threadViewStep = (dir: string, view: ThreadView) =>
   `[ -d ${quote(path.dirname(dir))} ] && { if [ -n "$V" ] && room "$V/${view}"; then set -- --ro-bind "$V/${view}" ${quote(dir)} "$@"; else set -- --dir ${quote(dir)} "$@"; fi; };`;
 
+const empty = (word: string) => `f=$(readlink -f -- ${word}) && [ -f "$f" ] && set -- --dev-bind /dev/null "$f" "$@"`;
+const copies = (word: string) =>
+  `for f in ${word}.*; do [ -f "$f" ] && [ ! -L "$f" ] || continue; case "$f" in *.tmp.*) [ -n "$(find "$f" -prune -mmin +1 2>/dev/null)" ] || continue ;; esac; set -- --dev-bind /dev/null "$f" "$@"; done`;
+
 /**
  * Claude's accounts in a bot's session (#178). `L`: their folders (`~/.claude`, the one T3 gives in `CLAUDE_CONFIG_DIR`, `~/.claude-*` and
  * `others`). `O`: the ones this session runs on. Usually T3's, or `~/.claude`; but where the Claude T3 runs is the owner's own script
@@ -144,9 +152,6 @@ export const threadViewStep = (dir: string, view: ThreadView) =>
 export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: string, relay?: T3Relay) => {
   const seed = (words: string) => (relay ? `${ask(relay, words)} >/dev/null` : "false");
   const named = `case "$s" in *[!A-Za-z0-9._-]"\${a##*/}"[!A-Za-z0-9._-]*) O=$O$a$N ;; esac`;
-  const empty = (word: string) => `f=$(readlink -f -- ${word}) && [ -f "$f" ] && set -- --dev-bind /dev/null "$f" "$@"`;
-  const copies = (word: string) =>
-    `for f in ${word}.*; do [ -f "$f" ] && [ ! -L "$f" ] || continue; case "$f" in *.tmp.*) [ -n "$(find "$f" -prune -mmin +1 2>/dev/null)" ] || continue ;; esac; set -- --dev-bind /dev/null "$f" "$@"; done`;
   return [
     `C=; case "\${CLAUDE_CONFIG_DIR:-}" in /*) C=$(readlink -f -- "$CLAUDE_CONFIG_DIR") || C= ;; esac; M=$(readlink -f -- ${quote(dir)}) || M=; L=; O=; Z=; s=;`,
     `for a in "$M" "$C" "$HOME"/.claude-* ${others.map(quote).join(" ")}; do a=$(readlink -f -- "$a") && [ -d "$a" ] || continue; case "$a" in *"$N"*) continue ;; esac; case "$N$L" in *"$N$a$N"*) continue ;; esac; `,
@@ -156,7 +161,7 @@ export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: 
     `[ -n "$O" ] || O=\${C:-$M}$N;`,
     `set -f; IFS=$N; for a in $L; do unset IFS; set +f; g=$c; [ "$a" = "$M" ] || { g=; [ -n "$c" ] && r=$(printf %s "$a" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9]/-/g') && room "$c/at$r" && g=$c/at$r; };`,
     // Another account's.
-    `case "$N$O" in *"$N$a$N"*) ;; *) holds "$a" || { [ "$a" = "$M" ] && for f in ${LENT.map((name) => `"$a/${name}"`).join(" ")} "$a"/*.md; do [ -e "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; set -- --tmpfs "$a" "$@"; continue; }; ${empty('"$a/.credentials.json"')} ;; esac;`,
+    `case "$N$O" in *"$N$a$N"*) ;; *) holds "$a" || case "$N$CLAUDE$N$(readlink -f -- "$CLAUDE")" in *"$N$a"/*) ;; *) false ;; esac || { [ "$a" = "$M" ] && for f in ${LENT.map((name) => `"$a/${name}"`).join(" ")} "$a"/*.md; do [ -e "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; set -- --tmpfs "$a" "$@"; continue; }; ${empty('"$a/.credentials.json"')} ;; esac;`,
     // The session's own (or one that can't be hidden whole).
     `[ "$a" = "$M" ] || { for n in hooks skills agents commands plugins CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${quote(botSettings)} "$p" "$@"; };`,
     `p=$(readlink -f -- "$a/projects") && [ -d "$p" ] && ! holds "$p" && { if [ -n "$e" ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,

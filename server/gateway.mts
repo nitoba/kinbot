@@ -3908,7 +3908,9 @@ try {
 const learnClaudeFolders = () =>
   void isolation
     .exclusive(isolation.learnFolders)
-    .catch((error) => console.warn("[isolation] Couldn't read T3's Claude accounts:", (error as Error).message ?? error));
+    .catch((error) =>
+      console.warn("[isolation] Couldn't read T3's Claude accounts:", (error as Error).message ?? error),
+    );
 setTimeout(learnClaudeFolders, 10_000).unref();
 setInterval(learnClaudeFolders, 15 * 60_000).unref();
 const isolationRoutes = createIsolationRoutes({

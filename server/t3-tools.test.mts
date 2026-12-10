@@ -452,7 +452,11 @@ async function serve(t: TestContext) {
   const proxy = createT3ToolsProxy({
     secret: SECRET,
     ownership,
-    files: { botSessions: path.join(root, "bot-sessions"), secrets: path.join(root, "secrets") },
+    files: {
+      botSessions: path.join(root, "bot-sessions"),
+      secrets: path.join(root, "secrets"),
+      attachments: path.join(root, "attachments"),
+    },
     log: (line) => logged.push(line),
     now: () => now,
   });
@@ -555,6 +559,24 @@ test("a secret the person typed is put where the session that asked reads it; a 
   const reached = s.seen.length;
   await ask("html_render", { html: `<img src="${root}/secrets/x.png">` });
   assert.equal(s.seen.length, reached);
+
+  // An image attached to this thread is one the bot reads; another thread's isn't. Everything here is in the temporary folder, which any session may read.
+  const { TMPDIR } = process.env;
+  process.env.TMPDIR = path.join(root, "none");
+  t.after(() => void (TMPDIR === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = TMPDIR)));
+  mkdirSync(path.join(root, "none"));
+  mkdirSync(path.join(view, "attachments"));
+  for (const [file, own] of [
+    ["mine.png", true],
+    ["theirs.png", false],
+  ] as const) {
+    mkdirSync(path.join(root, "attachments"), { recursive: true });
+    writeFileSync(path.join(root, "attachments", file), "IMAGE");
+    if (own) writeFileSync(path.join(view, "attachments", file), "IMAGE");
+    const before = s.seen.length;
+    await ask("html_render", { html: `<img src="${root}/attachments/${file}">` });
+    assert.equal(s.seen.length, before + (own ? 1 : 0), file);
+  }
 });
 
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {

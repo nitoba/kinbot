@@ -286,7 +286,7 @@ export function pendingAsk(items: readonly TurnItem[]): string {
   const open = items
     .filter(
       (item) =>
-        item.type === "user_input_request" &&
+        (item.type === "user_input_request" || item.type === "secret_request") &&
         item.status !== "completed" &&
         item.status !== "failed" &&
         item.status !== "cancelled" &&
@@ -296,5 +296,5 @@ export function pendingAsk(items: readonly TurnItem[]): string {
   if (!open) return "";
   const first = Array.isArray(open.questions) ? open.questions[0] : undefined;
   const question = typeof first?.question === "string" ? first.question : "";
-  return helperBlock(question || open.title, 600);
+  return helperBlock(question || (open.type === "secret_request" && open.reason) || open.title, 600);
 }

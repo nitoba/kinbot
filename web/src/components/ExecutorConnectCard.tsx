@@ -9,6 +9,7 @@ import { CheckIcon, PlugIcon } from "../icons";
 import { AppIcon } from "./AppIcon";
 import { executorApi, executorConnectionConfirmed, type ExecutorApp } from "../lib/executor";
 import { t } from "../lib/i18n";
+import { dataLine } from "../lib/kinbot/helpers";
 import { holdWaitingCard } from "../lib/kinbot/awaitsOwner";
 import { openDialog, useApp } from "../store";
 import { Pill } from "./ui";
@@ -123,7 +124,7 @@ export function ExecutorConnectCard({ url }: { url: string }) {
   // A sign-in waits on the person, and no request in the store says so: nothing may open over it by itself
   const waits = !!app && (phase === "ready" || phase === "pending");
   useEffect(() => (waits ? holdWaitingCard() : undefined), [waits]);
-  const name = app?.name || t("signin.appName");
+  const name = dataLine(app?.name, 60) || t("signin.appName");
   return (
     <RowCard
       data-kin-trusted={app ? "" : undefined} // #118: a theme's CSS never reaches a sign-in card Kinbot drew about a real app

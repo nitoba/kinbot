@@ -1,24 +1,37 @@
 // The secret card (board 27 · Requests · Cards, "Senha ou chave"): the bot asks for a key or a password and Kinbot draws the
-// field. What is typed never reaches React state: each input is uncontrolled and read from its node only when sent, then
+// field. Under the seal the words are Kinbot's (#234): the bot's reason is above the card, and the name it gave the key and the
+// address it sends the person to are shown as data. What is typed never reaches React state: each input is uncontrolled and read from its node only when sent, then
 // cleared. Once answered it is one receipt row that never holds the value, only that it was saved (or not).
 import { t } from "../../lib/i18n";
 import { useEffect, useId, useState } from "react";
 import { ArrowUpRightIcon, EyeIcon, EyeOffIcon, GlobeIcon, KeyRoundIcon, LockIcon } from "../../icons";
 import { botOfProject } from "../../lib/kinbot/access";
+import { dataLine, helperBlock } from "../../lib/kinbot/helpers";
 import { secretInputs, secretLink, secretStatus, type SecretInput } from "../../lib/runtimeRequests";
 import type { Entry } from "../../lib/transcript";
 import { answerSecret, useApp } from "../../store";
 import { Pill } from "../ui";
+import { Asked, SaidValue, useAsker } from "./HelperAsk";
 import { OptionRow } from "./OptionRow";
 import { Receipt } from "./Receipt";
 import { ResponseError, ResponseHint, useRequestResponse } from "./requestResponse";
 import { RequestSeal } from "./RequestSeal";
-import { IconTile, RichBody, RichCard, RichFooter, RichHeader, Settle } from "./RichCard";
+import { IconTile, InsetPanel, RichBody, RichCard, RichFooter, RichHeader, Settle } from "./RichCard";
 
 type SecretProps = { entry: Extract<Entry, { kind: "secret" }>; threadId: string };
 export function SecretCard(props: SecretProps) {
-  return <SecretRequestCard key={`${props.threadId}:${props.entry.item.id}`} {...props} />;
+  const asker = useAsker(props.threadId);
+  return (
+    <Asked asker={asker} text={helperBlock(props.entry.item.reason, 600).trim()}>
+      <SecretRequestCard key={`${props.threadId}:${props.entry.item.id}`} {...props} byHelper={asker.byHelper} />
+    </Asked>
+  );
 }
+
+/** A long host keeps its end: that is the part that says whose site it is. */
+const shortHost = (host: string) => (host.length > 60 ? `…${host.slice(-60)}` : host);
+/** Enough for any host, which always shows whole: only what follows it is cut. */
+const ADDRESS_CAP = 300;
 
 const toggle = (set: ReadonlySet<string>, key: string, on: boolean) => {
   const next = new Set(set);
@@ -27,7 +40,7 @@ const toggle = (set: ReadonlySet<string>, key: string, on: boolean) => {
   return next;
 };
 
-function SecretRequestCard({ entry, threadId }: SecretProps) {
+function SecretRequestCard({ entry, threadId, byHelper }: SecretProps & { byHelper: boolean }) {
   const { item } = entry;
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
   const { multiple, inputs } = secretInputs(item);
@@ -83,7 +96,9 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
   };
   const canSave = inputs.every((input) => filled.has(input.key));
   const link = pending ? secretLink(item) : null;
-  const field = (input: SecretInput) => {
+  const name = dataLine(item.label);
+  const field = (input: SecretInput, index: number) => {
+    const label = multiple ? `${t("secret.field", { n: index + 1 })}: ${dataLine(input.label)}` : t("secret.value");
     const visible = !input.secret || shown.has(input.key);
     return (
       <div key={input.key} className="rich-field" data-secret-field="">
@@ -98,8 +113,8 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
             const has = multiple ? e.target.value.trim().length > 0 : e.target.value.length > 0;
             setFilled((set) => toggle(set, input.key, has));
           }}
-          placeholder={input.placeholder}
-          aria-label={input.label}
+          placeholder={t("secret.paste")}
+          aria-label={label}
           className="outline-none"
         />
         {input.secret && (
@@ -107,7 +122,7 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
             type="button"
             disabled={response.disabled}
             onClick={() => setShown((set) => toggle(set, input.key, !visible))}
-            aria-label={t(visible ? "card.s.hide" : "card.s.show", { label: input.label })}
+            aria-label={t(visible ? "card.s.hide" : "card.s.show", { label })}
             className="rich-field-eye"
           >
             {visible ? <EyeOffIcon size={16} aria-hidden="true" /> : <EyeIcon size={16} aria-hidden="true" />}
@@ -116,7 +131,12 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
       </div>
     );
   };
-  const title = item.label || t("card.s.secret");
+  const who = byHelper
+    ? bot
+      ? t("approval.helperOf", { bot: bot.name })
+      : t("approval.aHelper")
+    : (bot?.name ?? t("approval.theBot"));
+  const title = t(multiple ? "secret.titleMany" : "secret.title", { who });
   if (!pending) {
     const saved = status === "saved";
     return (
@@ -128,17 +148,23 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
           color={bot?.color}
           tone={saved ? "success" : "neutral"}
           icon={<KeyRoundIcon size={18} />}
-          title={title}
-          subtitle={
+          title={
             saved
               ? t("card.s.savedPrivate")
               : status === "declined"
                 ? t("card.s.none")
                 : status === "cancelled"
-                  ? t("card.status.cancelled")
+                  ? t("receipt.cancelled")
                   : status === "expired"
-                    ? t("card.status.expired")
-                    : t("card.status.unavailable")
+                    ? t("receipt.expired")
+                    : t("receipt.unavailable")
+          }
+          subtitle={
+            name ? (
+              <>
+                {t("secret.called")}: <SaidValue value={name} />
+              </>
+            ) : undefined
           }
         />
       </Settle>
@@ -154,10 +180,17 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
             </IconTile>
           }
           title={title}
-          subtitle={item.reason}
+          subtitle={t("secret.kept")}
           aside={<RequestSeal />}
         />
         <RichBody>
+          {name && (
+            <InsetPanel label={t("secret.called")}>
+              <pre>
+                <SaidValue value={name} />
+              </pre>
+            </InsetPanel>
+          )}
           {link && (
             <div className="flex min-w-0 flex-col gap-1">
               <OptionRow
@@ -166,14 +199,13 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
                 target="_blank"
                 rel="noopener noreferrer"
                 lead={<GlobeIcon size={15} />}
-                title={t("card.s.open", { host: link.host })}
+                title={t("card.s.open", { host: shortHost(link.host) })}
                 description={t("secret.linkHint")}
                 trailing={<ArrowUpRightIcon size={16} aria-hidden="true" />}
               />
-              {/* A link found in the reason is already shown there. */}
-              {typeof item.url === "string" && (
-                <div className="px-1 font-mono text-[11.5px] break-all text-faint">{link.href}</div>
-              )}
+              <div className="px-1 font-mono text-[11.5px] break-all text-faint">
+                <SaidValue value={link.href} cap={ADDRESS_CAP} />
+              </div>
             </div>
           )}
           <form
@@ -185,15 +217,15 @@ function SecretRequestCard({ entry, threadId }: SecretProps) {
             className="flex flex-col gap-3"
           >
             {multiple
-              ? inputs.map((input) => (
+              ? inputs.map((input, index) => (
                   <div key={input.key} className="flex min-w-0 flex-col">
                     <span aria-hidden="true" className="rich-field-label">
-                      {input.label}
+                      {t("secret.field", { n: index + 1 })} · <SaidValue value={input.label} />
                     </span>
-                    {field(input)}
+                    {field(input, index)}
                   </div>
                 ))
-              : field(inputs[0])}
+              : field(inputs[0], 0)}
           </form>
           <ResponseError pending={pending} state={response.state} />
         </RichBody>

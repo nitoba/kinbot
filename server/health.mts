@@ -10,6 +10,8 @@ import type { Provider } from "./providers.mts";
 import type { AddressReport } from "./portless.mts"; // The name (issue #88)
 import type { CheckpointEntry, HealthAction, HealthCheck, HealthReport } from "../shared/health.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { formatDate } from "../shared/i18n/index.mts";
+import { ownerLocale, tr } from "./owner-language.mts";
 
 /** How long one source may take before its rows say it didn't answer. */
 export const DEADLINE_MS = 5000;
@@ -405,6 +407,37 @@ export async function addressChecks(d: SourceDeps): Promise<HealthCheck[]> {
       detail: `proxy: ${a.proxy}, certificate: ${a.trusted === null ? "unknown" : a.trusted ? "trusted" : "not trusted"}, name: ${a.route}`,
       action: { id: "guide", label: "How to fix it" },
       guide: ["Open a terminal.", "Type: kinbot doctor", "To set the name up again: kinbot address setup"],
+    },
+  ];
+}
+
+export type BackupReport = {
+  /** The data folder and the keys' folder. */
+  folders: string[];
+  /** When the copies of the keys in the data folder go; null when they aren't about to. */
+  soon: number | null;
+};
+
+/**
+ * (#170) The keys live outside the data folder. In the week before their old copies leave it, the row is a warning that also
+ * waits in Needs you: from then on a backup of the data folder alone opens no saved password.
+ */
+export function backupChecks(report: BackupReport | null): HealthCheck[] {
+  if (!report) return [];
+  const base = { id: "backup", group: "data", title: tr("health.backup.title") } as const;
+  const action: HealthAction = { id: "guide", label: tr("health.backup.show") };
+  const [data, keys] = report.folders;
+  const steps = [tr("health.backup.data", { folder: data }), tr("health.backup.keys", { folder: keys })];
+  if (report.soon === null)
+    return [{ ...base, state: "ok", message: tr("health.backup.ok"), detail: steps.join("\n") }];
+  return [
+    {
+      ...base,
+      state: "warn",
+      message: tr("health.backup.soon", { date: formatDate(ownerLocale(), report.soon) }),
+      action,
+      guide: [...steps, tr("health.backup.why")],
+      needsYou: true,
     },
   ];
 }

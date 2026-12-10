@@ -1095,11 +1095,12 @@ export function renderWrapper({
     (file) =>
       `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
   );
-  return `#!/bin/sh
+  const script = (claudeBinary: string, setup: string) => `#!/bin/sh
 # Written by Kinbot (server/isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
 # Runs Claude Code inside bubblewrap: the filesystem as it is, except what Kinbot hides or locks (docs/design/ISOLATION.md).
 BWRAP=${quote(bwrap)}
-CLAUDE=${quote(claude)}
+CLAUDE=${quote(claudeBinary)}
+SETUP=${quote(setup)}
 fail() { echo "kinbot-claude: $1" >&2; exit 126; }
 # Whether $1 holds the home folder, the session's folder ($w) or the bots' one ($d).
 holds() { [ "$1" = / ] && return 0; for h in "$H" "$w" "$d"; do case "$h/" in "$1"/*) return 0 ;; esac; done; return 1; }
@@ -1138,10 +1139,21 @@ ${checks.join("\n")}
 set -- -- "$CLAUDE" "$@"
 ${lines.join("\n")}
 ${relay ? relayStep(relay, c.botKeepDirs.find(({ view }) => view === "attachments")!.dir) : ""}
-set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 "$@"
+set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 --setenv ${SETUP_MARK} "$SETUP/\${k:+bot}\${q:+project}/\${S:+hidden}" "$@"
 exec "$BWRAP" "$@"
 `;
+  // Not which Claude it runs: an update of Claude hides nothing more. The relay's own text too, which changes with Kinbot.
+  const text = [script("", ""), relay && existsSync(relay.script) ? readFileSync(relay.script, "utf8") : ""];
+  return script(claude, createHash("sha256").update(text.join("\0")).digest("hex").slice(0, 16));
 }
+
+/**
+ * (#160) What a session started with, on bubblewrap's own command line, where the kernel keeps it and no bot inside can change it:
+ * `<which setup>/<bot|project|>/<hidden|>`, the last one whether Podman's and Docker's sockets were hidden. Read by `bot-sessions.mts`.
+ */
+export const SETUP_MARK = "KINBOT_SETUP";
+/** The setup a wrapper on disk starts sessions with, or null when it is one from before the mark. */
+export const setupOf = (wrapper: string): string | null => /^SETUP='([0-9a-f]{16})'$/m.exec(wrapper)?.[1] ?? null;
 
 const linkedSecretMessage = (file: string) =>
   `${file} is a link, and a bot could swap it for a file of its own. Replace the link with the file it points to, or turn off "Isolate bots from Kinbot's secrets" (\`kinbot isolation off\`).`;

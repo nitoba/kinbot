@@ -1,5 +1,5 @@
 // Whose a T3 thread is, for the tools an isolated bot reaches through the gateway (`t3-tools-rules.mts`). Read from T3's own shell,
-// which no bot writes: a bot's project is the one in its folder. Never its `bot.json`, which is in that folder and the bot's to edit.
+// which no bot writes: a bot's project is the one in its folder. Never its `bot.json`, the bot's to edit (since #241 nothing trusts it).
 import path from "node:path";
 import type { T3ToolContext } from "./t3-tools-rules.mts";
 
@@ -95,7 +95,7 @@ export function createT3Ownership({
     const at = await thread(id);
     if (!own) {
       const others = (await bots()).filter((one) => one.slug !== bot.slug && !one.adopted && one.mainThreadId === id);
-      // Its own file says which its main conversation is, so T3 has to say the conversation is in its project.
+      // Which conversation is its main one is Kinbot's own record (bot-homes.mts). T3 has to agree that it is in its project.
       const theirs = await Promise.all(others.map(async (one) => at && (await projectOf(one))?.id === at.projectId));
       if (!theirs.some(Boolean))
         return {

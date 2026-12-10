@@ -397,14 +397,14 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
             aria-label={t("machinesUi.peerUrl")}
             value={peerUrl}
             onChange={(e) => setPeerUrl(e.target.value)}
-            placeholder="https://truenas.ts.net:8443"
+            placeholder="https://truenas.ts.net:8443" // i18n-ok
             className="settings-input min-w-48 flex-1"
           />
           <input
             aria-label={t("machinesUi.joinCode")}
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value)}
-            placeholder="TB-XXXXXX-..."
+            placeholder="TB-XXXXXX-..." // i18n-ok
             className="settings-input w-44 font-mono"
           />
           <Pill type="submit" disabled={busy || !peerUrl.trim() || !codeInput.trim()}>

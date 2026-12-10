@@ -4,7 +4,7 @@
 import { CheckIcon, CircleHelpIcon, InfoIcon, MicOffIcon, TriangleAlertIcon, XIcon } from "../../icons";
 import { useState } from "react";
 import type { DictationLive } from "../../lib/kinbot/useDictation";
-import { HOW_TO_ALLOW, type DictationNotice } from "../../lib/kinbot/dictation";
+import { howToAllow, type DictationNotice } from "../../lib/kinbot/dictation";
 import { clock } from "../../lib/kinbot/listen";
 import { useExit } from "../../lib/kinbot/useExit";
 import { Spinner } from "../ui";
@@ -42,7 +42,7 @@ export function DictationNoticeBar({
       <Icon size={16} aria-hidden="true" className="mt-[7px] shrink-0" />
       <div className="kin-notice-text">
         {notice.text}
-        {notice.kind === "no-mic" && help && <p className="mt-1.5 opacity-90">{HOW_TO_ALLOW}</p>}
+        {notice.kind === "no-mic" && help && <p className="mt-1.5 opacity-90">{howToAllow()}</p>}
       </div>
       {notice.kind === "no-mic" && (
         <button

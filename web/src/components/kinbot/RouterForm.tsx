@@ -135,7 +135,7 @@ function Custom({
           type="url"
           autoComplete="off"
           spellCheck={false}
-          placeholder="https://decide.mycompany.dev/v1/systemone"
+          placeholder="https://decide.mycompany.dev/v1/systemone" // i18n-ok
           value={form.url}
           onChange={(event) => set({ ...form, url: event.target.value })}
           className="settings-input h-9 w-full font-mono text-[12.5px]"
@@ -228,7 +228,7 @@ function KeyPlace({ form, set }: { form: FormState; set: (next: FormState) => vo
             id="router-prefix"
             autoComplete="off"
             spellCheck={false}
-            placeholder="Api-Key"
+            placeholder="Api-Key" // i18n-ok
             value={form.prefix}
             onChange={(event) => set({ ...form, prefix: event.target.value })}
             className="settings-input h-9 w-full font-mono text-[12.5px]"

@@ -1,4 +1,5 @@
 import { api } from "../lib/api";
+import { t } from "../lib/i18n";
 import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
 import { clearHomeBox } from "../lib/kinbot/homeBox";
@@ -74,7 +75,7 @@ async function initialData() {
   const deadlinePromise = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       controller.abort();
-      reject(new Error("Bot startup timed out"));
+      reject(new Error(t("st.startTimeout")));
     }, 15_000);
   });
   try {
@@ -348,7 +349,7 @@ function startRuntime() {
     const known = navigator.onLine === false || live;
     const offlineNow = known || get().offline || (storeShared.copied && failures >= 2);
     if (offlineNow && !get().offline)
-      announce(navigator.onLine === false ? "Offline. Showing saved copies." : "Disconnected. Showing saved copies.");
+      announce(t(navigator.onLine === false ? "st.offlineSaved" : "st.disconnectedSaved"));
     set({ connection, offline: offlineNow });
   });
   t3.onReconnect(() => {
@@ -403,7 +404,7 @@ function startRuntime() {
     /* a single tab is all there is */
   }
   window.addEventListener("offline", () => {
-    if (!get().offline) announce(storeShared.copied ? "Offline. Showing saved copies." : "Offline.");
+    if (!get().offline) announce(t(storeShared.copied ? "st.offlineSaved" : "st.offline"));
     set({ offline: true });
   });
   // Event-driven updates via /api/events SSE (replaces 5s bot poll, 2s room poll, and 60s machine poll).

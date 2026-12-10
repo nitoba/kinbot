@@ -585,7 +585,7 @@ function ProfileForm({
             <input
               className="settings-input w-full"
               type="url"
-              placeholder="http://127.0.0.1:4773"
+              placeholder="http://127.0.0.1:4773" // i18n-ok
               required
               value={form.t3Url}
               disabled={busy}
@@ -609,7 +609,7 @@ function ProfileForm({
             <input
               className="settings-input w-full"
               type="text"
-              placeholder="/path/to/.t3-extra/userdata/secrets/files"
+              placeholder="/path/to/.t3-extra/userdata/secrets/files" // i18n-ok
               value={form.t3SecretsDir}
               disabled={busy}
               onChange={(event) => set("t3SecretsDir", event.target.value)}
@@ -649,7 +649,7 @@ function ProfileForm({
             <input
               className="settings-input w-full"
               type="url"
-              placeholder="http://127.0.0.1:4773"
+              placeholder="http://127.0.0.1:4773" // i18n-ok
               value={form.t3Url}
               disabled={busy}
               onChange={(event) => set("t3Url", event.target.value)}
@@ -660,7 +660,7 @@ function ProfileForm({
             <input
               className="settings-input w-full"
               type="text"
-              placeholder="/path/to/.t3-extra/userdata/secrets/files"
+              placeholder="/path/to/.t3-extra/userdata/secrets/files" // i18n-ok
               value={form.t3SecretsDir}
               disabled={busy}
               onChange={(event) => set("t3SecretsDir", event.target.value)}

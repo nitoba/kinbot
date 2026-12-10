@@ -5,6 +5,7 @@
 // options JSON, then 16 kHz mono Float32 PCM, at most five minutes. Older servers lack
 // the `voiceTranscription` capability, so Kinbot keeps using the browser there.
 import { t3http } from "./t3";
+import { t } from "./i18n";
 
 export const SPEECH_SAMPLE_RATE = 16_000;
 export const MAX_SPEECH_SECONDS = 5 * 60;
@@ -43,14 +44,14 @@ export type T3SpeechStatus =
   | { supported: false; reason: string }
   | { supported: true; state: "missing-model" | "ready" | "transcribing"; model: string; languages?: string[] };
 
-const SETUP = "Choose a speech model in T3 Code → Settings → Voice.";
+const setup = () => t("sp.setup");
 
 /** Why the server can't transcribe this language now, or null when it can. */
 export function speechProblem(status: T3SpeechStatus, language: string): string | null {
-  if (!status.supported) return `T3 Code can't transcribe on this server: ${status.reason}`;
-  if (status.state === "missing-model") return `T3 Code has no speech model yet. ${SETUP}`;
+  if (!status.supported) return t("sp.unsupported", { reason: status.reason });
+  if (status.state === "missing-model") return t("sp.noModel", { setup: setup() });
   if (language !== "auto" && status.languages?.length && !status.languages.includes(language)) {
-    return `T3 Code's speech model (${status.model}) doesn't transcribe this language. ${SETUP}`;
+    return t("sp.noLanguage", { model: status.model, setup: setup() });
   }
   return null;
 }
@@ -78,13 +79,13 @@ export function encodeTranscription(pcm: Float32Array, language: string): Uint8A
 
 export function transcriptionError(status: number, body: unknown) {
   const reason = body && typeof body === "object" && "reason" in body ? body.reason : null;
-  if (reason === "speech_busy") return "T3 Code is busy with another recording. Try again in a moment.";
-  if (reason === "speech_unavailable") return "T3 Code can't transcribe on this server.";
-  if (reason === "invalid_audio") return "T3 Code couldn't read that recording.";
-  if (reason === "invalid_command") return `T3 Code has no speech model yet. ${SETUP}`;
+  if (reason === "speech_busy") return t("sp.busy");
+  if (reason === "speech_unavailable") return t("sp.unavailable");
+  if (reason === "invalid_audio") return t("sp.badAudio");
+  if (reason === "invalid_command") return t("sp.noModel", { setup: setup() });
   if (reason === "scope_not_granted" || status === 403)
-    return "The gateway's T3 token can't transcribe (it needs the orchestration:operate scope).";
-  return `T3 Code couldn't transcribe that (HTTP ${status}).`;
+    return t("sp.scope");
+  return t("sp.http", { status });
 }
 
 export async function transcribe(pcm: Float32Array, language: string, signal?: AbortSignal) {
@@ -97,7 +98,7 @@ export async function transcribe(pcm: Float32Array, language: string, signal?: A
   const body: unknown = await res.json().catch(() => null);
   if (!res.ok) throw new Error(transcriptionError(res.status, body));
   if (!body || typeof body !== "object" || !("text" in body) || typeof body.text !== "string")
-    throw new Error("T3 Code returned no transcript.");
+    throw new Error(t("sp.noTranscript"));
   return body.text.trim();
 }
 

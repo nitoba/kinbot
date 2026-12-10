@@ -18,6 +18,7 @@ import {
   type Segment,
 } from "../../../../shared/voice.mts";
 import { voiceLanguage } from "./languageNames.ts";
+import { t } from "../i18n";
 
 type Alternatives = ArrayLike<{ transcript?: string }>;
 export type RecognitionResults = ArrayLike<Alternatives>;
@@ -95,8 +96,7 @@ export type DictationNotice = {
   text: string;
 };
 
-export const HOW_TO_ALLOW =
-  "In the address bar, open the site's settings (the icon beside the address) and set Microphone to Allow. On a phone: the browser's menu › Settings › Site settings › Microphone. Then try again.";
+export const howToAllow = () => t("dict.howToAllow");
 
 /** What the browser says about the microphone for this site, without asking for it: "denied" is the one worth acting on. */
 export async function microphonePermission(): Promise<"granted" | "prompt" | "denied" | "unknown"> {
@@ -110,7 +110,9 @@ export async function microphonePermission(): Promise<"granted" | "prompt" | "de
 
 export const NO_MIC: DictationNotice = {
   kind: "no-mic",
-  text: "Kinbot can't use the microphone. Allow it for this site in the browser's settings.",
+  get text() {
+    return t("dict.noMic");
+  },
 };
 
 /** A refusal from `requestMicrophone()` as a notice: a blocked microphone is the permission banner; the rest say why. */

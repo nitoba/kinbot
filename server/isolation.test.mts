@@ -1153,22 +1153,23 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
 
 test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {
   const blocked = [
-    "delegate_task",
     "create_threads",
     "t3_thread_launch",
-    "t3_thread_send",
     "t3_mcp_server_update",
     "t3_thread_configure",
     "t3_project_update",
   ].map((name) => `mcp__t3-code__${name}`);
-  const guarded = ["schedule_task", "t3_queue", "t3_pending_request"].map((name) => `mcp__t3-code__${name}`);
+  // A helper and a message run only where the gateway checks them (the guard asks).
+  const guarded = ["schedule_task", "t3_queue", "t3_pending_request", "delegate_task", "t3_thread_send"].map(
+    (name) => `mcp__t3-code__${name}`,
+  );
   const guard = "'/rt/bun' '/h/.kb/bin/kinbot-t3-guard.mts' || exit 2";
   const { settings } = applyClaudeHardening({}, { ...OPTIONS, guard }) as { settings: any };
   for (const rule of blocked) assert.ok(settings.permissions.deny.includes(rule), rule);
   for (const rule of guarded) assert.ok(!settings.permissions.deny.includes(rule), `${rule} goes through the guard`);
   assert.deepEqual(settings.hooks.PreToolUse, [
     {
-      matcher: "^mcp__t3-code__(schedule_task|t3_queue|t3_pending_request)$",
+      matcher: "^mcp__t3-code__(schedule_task|t3_queue|t3_pending_request|delegate_task|t3_thread_send)$",
       hooks: [{ type: "command", command: guard }],
     },
   ]);

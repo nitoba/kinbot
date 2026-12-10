@@ -26,6 +26,8 @@ export const APP_KEY_FILES = [
   "router.json",
   // The OpenAI-compatible transcription service (#75): its address, model and key, sealed with the vault's key.
   "voice-service.json",
+  // Where the T3 tools relay finds the gateway, and its key (`t3-tools-relay.mts`); new at every start.
+  "t3-tools.json",
 ] as const;
 
 /**

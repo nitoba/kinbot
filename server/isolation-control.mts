@@ -14,6 +14,7 @@ import {
   type IsolationPaths,
   bwrapStatus,
   installGuard,
+  installRelay,
   installWrapper,
   isolationPlan,
   renderWrapper,
@@ -250,7 +251,9 @@ export function createIsolation({
 
   const install = (bwrap: string, id: string, claude: string) => {
     const name = wrapperName(id);
-    installWrapper({ binDir, name, script: renderWrapper({ bwrap, claude, plan: isolationPlan(paths) }) });
+    const { runtime, t3ToolsInfo: info } = paths;
+    const relay = runtime && info ? { runtime, script: installRelay(binDir), info, dir: binDir } : undefined;
+    installWrapper({ binDir, name, script: renderWrapper({ bwrap, claude, plan: isolationPlan(paths), relay }) });
     return path.join(binDir, name);
   };
 

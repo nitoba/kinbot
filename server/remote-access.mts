@@ -708,7 +708,13 @@ export function createRemoteAccess({
   }
 
   async function setPassword(password: unknown) {
-    if (envPassword) throw Object.assign(new Error("The password is set by BOT_PASSWORD in .env."), { status: 409 });
+    if (envPassword)
+      throw Object.assign(
+        new Error(
+          "The password is set by BOT_PASSWORD, in .env or in secrets.env in the keys' folder. To change it, set BOT_PASSWORD in .env (that line wins) and restart Kinbot.",
+        ),
+        { status: 409 },
+      );
     if (password === null) {
       if ((await store.read()).tunnel?.enabled)
         throw Object.assign(new Error("Turn off the Cloudflare link before removing the password."), { status: 409 });

@@ -8,7 +8,7 @@
 //
 // Never log or return passwords from here except through get(id, {reveal:true}) and exportCsv().
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 
 const FORMAT = "bot-vault";
@@ -317,7 +317,16 @@ export const CONTACT_CSV_HEADER = [
 type Mutation<T> = { next: VaultItem[]; result: T };
 
 export type Vault = ReturnType<typeof createVault>;
-export function createVault({ file, keyFile }: { file: string; keyFile: string }) {
+export function createVault({
+  file,
+  keyFile,
+  onKeyMade,
+}: {
+  file: string;
+  keyFile: string;
+  /** Called after a new vault's key is made (#170: an older version must find it too). */
+  onKeyMade?: () => Promise<void>;
+}) {
   let key: Buffer | null = null;
   let items: VaultItem[] | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -331,7 +340,11 @@ export function createVault({ file, keyFile }: { file: string; keyFile: string }
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
     // A new key is only made for a new vault; an existing vault without its key stays locked.
-    key ??= await loadOrCreateKey(keyFile, { create: raw === null });
+    if (!key) {
+      const made = raw === null && !existsSync(keyFile);
+      key = await loadOrCreateKey(keyFile, { create: raw === null });
+      if (made) await onKeyMade?.();
+    }
     if (raw === null) {
       items = [];
       return items;

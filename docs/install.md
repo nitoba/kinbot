@@ -124,7 +124,7 @@ A new install updates itself when a new release comes out, and waits while a bot
 |---|---|
 | Update to the newest version | `kinbot update` |
 | Go back to the version before the last update | `kinbot rollback` |
-| Install one exact older version, such as 0.2.0 | `kinbot update 0.2.0 --allow-downgrade` |
+| Install one exact older version, such as 0.2.0 | `kinbot update 0.2.0 --allow-downgrade` (with bot isolation on it may ask you to stop the bots' conversations first, then add `--bots-stopped`) |
 | Remove Kinbot and keep your bots and settings | `kinbot uninstall` (it also removes Kinbot's names, and what their setup changed when nothing else uses the proxy) |
 | Remove Kinbot and delete your bots, chats and saved logins | `kinbot uninstall --purge` |
 

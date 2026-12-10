@@ -1111,3 +1111,23 @@ test("an optional row is never counted: not in the page's count, the brand's, no
   assert.equal(issueCount({ checks: mixed }), 1, "only the warning counts");
   assert.equal(summaryLine({ checks: mixed }), "1 to look at");
 });
+
+test("the backup's row: a warning that waits in Needs you only in the week before the old keys go (#170)", async () => {
+  const { backupChecks } = await import("./health.mts");
+  const { setOwnerLanguage } = await import("./owner-language.mts");
+  const folders = ["/home/a/.kinbot", "/home/a/.config/kinbot/keys/x"];
+  assert.deepEqual(backupChecks(null), []);
+  assert.equal(backupChecks({ folders, soon: null })[0].state, "ok");
+  const soon = Date.parse("2026-12-20T12:00:00Z");
+  const [row] = backupChecks({ folders, soon });
+  assert.equal(row.state, "warn");
+  assert.equal(row.needsYou, true);
+  assert.match(row.message, /two folders/);
+  assert.ok(folders.every((folder) => row.guide!.some((step) => step.includes(folder))));
+  try {
+    setOwnerLanguage({ language: "pt-BR" });
+    assert.match(backupChecks({ folders, soon })[0].message, /A partir de .*20.* duas pastas/);
+  } finally {
+    setOwnerLanguage({ language: "en" });
+  }
+});

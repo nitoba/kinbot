@@ -72,7 +72,7 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "remote.require": "Pedir senha para abrir este perfil.",
   "remote.tsSignedOut": "O Tailscale está desconectado neste computador.",
   "remote.failover": "Endereço compartilhado de reserva (Tailscale Service)",
-  "remote.envPassword": "Senha definida por BOT_PASSWORD no .env",
+  "remote.envPassword": "Senha definida por BOT_PASSWORD, no .env ou no secrets.env",
   "remote.envTs": "Configurado no .env (TAILNET_PORT).",
   "remote.loadFailed": "Não deu para carregar o acesso remoto",
   "remote.openTs": "Abra o Tailscale e entre",

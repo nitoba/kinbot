@@ -1,6 +1,6 @@
 # Bot Isolation & Sandboxing Guide
 
-By default, Kinbot runs `t3 serve` and Bot workspaces under the same OS user as the gateway. A Bot with `full-access` permissions can therefore read files owned by that user (including `~/.kinbot/.vault-key` and `~/.kinbot/vault.enc`).
+By default, Kinbot runs `t3 serve` and Bot workspaces under the same OS user as the gateway. A Bot with `full-access` permissions can therefore read files owned by that user (including the vault key in `~/.config/kinbot/keys` and `~/.kinbot/vault.enc`).
 
 ## 1. In-Process Credential Brokering (Enabled by Default)
 
@@ -10,12 +10,12 @@ By default, Kinbot runs `t3 serve` and Bot workspaces under the same OS user as 
 
 ## 2. Optional OS-Level / Container Sandboxing
 
-To isolate `full-access` Bots from `~/.kinbot/.vault-key`, `vault.enc`, and your personal home directory:
+To isolate `full-access` Bots from `~/.config/kinbot/keys`, `vault.enc`, and your personal home directory:
 
 ### Option A: Dedicated Unprivileged OS User (Linux / macOS)
 
 1. Create a dedicated user (e.g. `kinbot-agent`) that owns only the Bot workspaces directory.
-2. Keep `~/.kinbot/.vault-key`, `~/.kinbot/vault.enc`, and `~/.kinbot/bots/.botapp/kinbot.db` readable **only** by the gateway user (`chmod 0600`).
+2. Keep `~/.config/kinbot/keys`, `~/.kinbot/vault.enc`, and `~/.kinbot/bots/.botapp/kinbot.db` readable **only** by the gateway user (`chmod 0600`).
 3. Run `t3 serve` as `kinbot-agent` (or configure `KINBOT_SANDBOX_MODE=user` and `KINBOT_SANDBOX_USER=kinbot-agent`). The settings keep Kinbot's `KINBOT_` prefix: Kinbot keeps Kinbot's names so it can keep taking in Kinbot's updates.
 
 ### Option B: Docker Container Runner

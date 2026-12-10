@@ -15,6 +15,7 @@ import {
   findRelease,
   homeDir,
   installedRuntime,
+  packageRoot,
   previousVersionDir,
   readLink,
   rollback,
@@ -81,6 +82,16 @@ import {
 } from "./runtime.mts";
 import { repairWindowsRunner } from "./windows-runner.mts";
 import { appKeysDir, assertAppKeys, prepareAppKeys } from "./app-keys.mts";
+import {
+  envWithSecrets,
+  keyPlaces,
+  readSecretsEnv,
+  restartKeeping,
+  rollbackReachesOldLayout,
+  SECRETS_ENV,
+  secretsProblem,
+  settleKeys,
+} from "./keys-move.mts";
 import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
 import { createIsolation, isolationEnabled } from "./isolation-control.mts";
 import { isolationPlan, type IsolationPaths } from "./isolation.mts";
@@ -220,6 +231,13 @@ function parseArgs(argv: string[]) {
 const home = homeDir();
 const envFile = path.join(home, ".env");
 const tokenFile = path.join(home, "t3-token");
+/** (#170) Where the T3 token is read: what the settings name, else Kinbot's copy (in the keys' folder once it moved). */
+const tokenFileToRead = () => {
+  const named = settings().T3_TOKEN_FILE;
+  if (named && path.resolve(named) !== path.resolve(tokenFile)) return named;
+  const moved = path.join(appKeysDir(homedir(), home), "t3-token");
+  return existsSync(moved) ? moved : tokenFile;
+};
 
 function readEnvFile(file = envFile) {
   const out: Record<string, string> = {};
@@ -411,8 +429,7 @@ PORT=${port}
   const haveToken =
     process.env.T3_TOKEN ||
     settings().T3_TOKEN ||
-    (existsSync(settings().T3_TOKEN_FILE || tokenFile) &&
-      readFileSync(settings().T3_TOKEN_FILE || tokenFile, "utf8").trim());
+    (existsSync(tokenFileToRead()) && readFileSync(tokenFileToRead(), "utf8").trim());
   if (!haveToken) {
     const t3 = findT3();
     if (!t3)
@@ -499,7 +516,7 @@ async function serve() {
 
 /** The default profile's T3 token, the way the gateway finds it, so `profile add` never sends it elsewhere. */
 function primaryToken() {
-  const file = settings().T3_TOKEN_FILE || tokenFile;
+  const file = tokenFileToRead();
   return settings().T3_TOKEN || (existsSync(file) ? readFileSync(file, "utf8").trim() : undefined);
 }
 
@@ -726,6 +743,15 @@ async function update(flags: Flags, rest: string[]) {
     }
     // The update is a state machine (update-guard.mts): back up the database, check T3 Code's version, switch, check the new
     // gateway answers and reaches T3, and put the old version and database back when it doesn't.
+    if (compareVersions(release.version, from) < 0) {
+      // (#170) An older version may read the keys and the password where they were before the keys' folder.
+      if (bringsKeyBack() && !flags["bots-stopped"])
+        stop(
+          `${release.version} reads the vault key in ${home}, so Kinbot puts it back there, and a bot conversation that is open now could read it. Stop the bots' conversations in T3 Code first, then run \`${CLI_NAME} update ${release.version} --allow-downgrade --bots-stopped\`. New conversations can't see it. Nothing was changed.`,
+        );
+      const stale = await oldKeyCopiesStale({ always: true });
+      if (stale.length) stop(`Couldn't put ${stale.join(", ")} back for the older version, so nothing was changed.`);
+    }
     report(await updateTo(guard(from, managed, log), release), log, stop);
   } catch (error) {
     // Turned away by the lock (another update, or `kinbot rollback`, held it): this release was never tried, so the gateway's
@@ -820,6 +846,16 @@ async function rollbackCommand(flags: Flags) {
         `${PRODUCT_NAME} is running on its own, not as a service, so it can't be stopped from here, and its database can't be replaced while it runs. Stop it, then run \`${CLI_NAME} rollback --restore-database\` again.`,
       );
     const left = await readLink(runtimePaths(home).current); // Read under the lock, so no update moves it meanwhile
+    // (#170) The version it goes back to may read the vault key and the tokens where they were before the keys' folder:
+    // those copies are made equal to the keys' folder's first. One that can't be leaves the vault closed there, so it stops.
+    const keysSettled = async () => {
+      const stale = await oldKeyCopiesStale();
+      if (stale.length)
+        refuse(
+          `Couldn't make ${stale.join(", ")} equal to the keys in ${appKeysDir(homedir(), home)}, and the earlier version reads them. Nothing was changed. Fix what the line above says, then run \`${CLI_NAME} rollback\` again.`,
+        );
+    };
+    await keysSettled();
     // (#85) The gateway is stopped before the skip is written and started after it, so no gateway runs in between: one that
     // started an automatic update there would leave it pending, and the gateway that comes back would count it as failed.
     const control = serviceControl(spec());
@@ -861,6 +897,41 @@ async function rollbackCommand(flags: Flags) {
   } finally {
     lock.release();
   }
+}
+
+/** (#170) Putting the old copies back would make a file that isn't there: a running session of an isolated bot isn't hiding it. */
+function bringsKeyBack(): boolean {
+  if (!isolationEnabled(home)) return false;
+  const keysDir = appKeysDir(homedir(), home);
+  const places = keyPlaces({ kinbotHome: home, keysDir, env: { ...readEnvFile(), ...process.env } });
+  return places.moves.some((move) => existsSync(move.to) && !existsSync(move.from));
+}
+
+/**
+ * (#170) Makes the old copies of the vault key and the tokens equal to the keys' folder's, for a version that reads them.
+ * Returns the ones it couldn't.
+ */
+async function oldKeyCopiesStale({ always = false } = {}): Promise<string[]> {
+  const keysDir = appKeysDir(homedir(), home);
+  if (!existsSync(keysDir)) return [];
+  // A version that already reads the keys' folder needs no old copy: none is made again for it.
+  if (!always && !(await rollbackReachesOldLayout({ keysDir, runtimeHome: home, packageRoot }))) return [];
+  const places = keyPlaces({ kinbotHome: home, keysDir, env: { ...readEnvFile(), ...process.env } });
+  // An older version doesn't know the secrets moved: without its password it would open for anyone.
+  const problem = secretsProblem(places, process.env);
+  if (problem) {
+    say(problem);
+    return [places.secretsEnvFile];
+  }
+  const settled = await settleKeys(places, {
+    mirror: true,
+    isolated: isolationEnabled(home),
+    warn: (line) => say(line),
+  });
+  const env = envWithSecrets(places);
+  if (env !== null) await writeUserFile(envFile, env, { isolated: isolationEnabled(home), warn: say });
+  await restartKeeping(keysDir); // a start of this version, before the older one is there, must not drop them again
+  return settled.stale;
 }
 
 /**
@@ -1178,9 +1249,15 @@ async function doctorCommand(flags: Flags) {
   const bunCopy = record?.changes.unit ? bunCopyState(dataDirOf()) : null; // and the copy of Bun that runs it
   const memory = await memoryDoctor(home);
   const problems: string[] = [];
+  const keysDir = appKeysDir(homedir(), home);
+  const secretsLost = secretsProblem(
+    keyPlaces({ kinbotHome: home, keysDir, env: process.env }),
+    process.env, // filled from `.env` and secrets.env above
+  );
+  if (secretsLost) problems.push(secretsLost);
   const databaseIssue = databaseProblem(path.join(appDirOf(), "kinbot.db"));
   if (databaseIssue) problems.push(databaseIssue);
-  if (!h)
+  if (!h && !secretsLost)
     problems.push(
       `${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`,
     );
@@ -1503,6 +1580,9 @@ async function bridgeCommand(args: string[]) {
 // While bots are isolated, only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
 const fromEnvFile = envFileSettings(readEnvFile(), { isolated: isolationEnabled(home) });
 for (const [k, v] of Object.entries(fromEnvFile.settings)) if (process.env[k] === undefined) process.env[k] = v;
+// (#170) The secrets `.env` no longer carries are in the keys' folder; a line set in `.env` again wins (and moves there at the next start).
+for (const [k, v] of Object.entries(readSecretsEnv(path.join(appKeysDir(homedir(), home), SECRETS_ENV))))
+  if (process.env[k] === undefined) process.env[k] = v;
 if (fromEnvFile.ignored.length)
   process.stderr.write(
     `${CLI_NAME}: ignored in ${envFile}, not ${PRODUCT_NAME} settings: ${fromEnvFile.ignored.join(", ")}. Set them in the service's environment instead.\n`,

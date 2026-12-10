@@ -69,7 +69,7 @@ export const EN_SETTINGS_ACCESS = {
   "remote.require": "Require a password to open this profile.",
   "remote.tsSignedOut": "Tailscale is signed out on this machine.",
   "remote.failover": "Shared failover URL (Tailscale Service)",
-  "remote.envPassword": "Password set by BOT_PASSWORD in .env",
+  "remote.envPassword": "Password set by BOT_PASSWORD, in .env or secrets.env",
   "remote.envTs": "Set up in .env (TAILNET_PORT).",
   "remote.loadFailed": "Couldn't load remote access",
   "remote.openTs": "Open Tailscale and sign in",

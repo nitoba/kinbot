@@ -175,6 +175,12 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
     "Atualize o Kinbot para a versão mais recente, ou restaure o arquivo de um backup, e tente de novo.",
   "account.unreadable.retry": "Tentar de novo",
   "account.unreadable.reload": "Recarregar a página",
+  // ---------- o arquivo de segredos sumiu (#170) ----------
+  "account.secrets.title": "O Kinbot está fechado",
+  "account.secrets.text":
+    "O arquivo com a senha e as chaves do Kinbot (secrets.env, na pasta das chaves) sumiu ou não pode ser lido. Nada abre até ele voltar, para ninguém entrar sem a senha. Seus bots e suas conversas não foram mexidos.",
+  "account.secrets.how":
+    "No computador onde o Kinbot roda, abra um terminal e digite kinbot doctor: ele diz onde o arquivo fica e o que fazer sem um backup. Depois, reinicie o Kinbot.",
   // ---------- o app não alcança o gateway ----------
   "account.offline.title": "Sem conexão",
   "account.offline.text":

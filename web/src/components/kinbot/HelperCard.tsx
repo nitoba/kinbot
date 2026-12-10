@@ -212,7 +212,9 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
           />
         </span>
         <span className="kin-hc-who">
-          {variant === "one" && lead ? <small className="kin-hc-lead">{lead}</small> : null}
+          {variant === "one" && lead ? (
+            <small className="kin-hc-lead">{view.machine ? `${lead} · ${view.machine}` : lead}</small>
+          ) : null}
           <b className="kin-hc-title">{name}</b>
           {variant !== "one" ? <small className="kin-hc-sub">{variant === "compact" ? status : sub}</small> : null}
         </span>

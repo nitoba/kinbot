@@ -62,6 +62,7 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { HelperTeam } from ${JSON.stringify(`${src}components/kinbot/HelperTeam.tsx`)};
+      export { RoomHelpers } from ${JSON.stringify(`${src}components/kinbot/RoomHelpers.tsx`)};
       export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
@@ -78,7 +79,7 @@ const testDir = await mkdtemp(join(tmpdir(), "bot-helpers-team-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
 const m: any = await import(pathToFileURL(testEntry).href);
-const { createElement: h, act, createRoot, HelperTeam, buildEntries, useApp, t3, setLocale } = m;
+const { createElement: h, act, createRoot, HelperTeam, RoomHelpers, buildEntries, useApp, t3, setLocale } = m;
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -763,6 +764,28 @@ test("a lone helper that could not be stopped says so", async () => {
   await click(buttonNamed("Stop"));
   await act(async () => void (await sleep(10)));
   assert.match(text(), /Couldn't stop the helper/);
+});
+
+const task = (id: string) => ({ subagentId: id, childThreadId: "", title: id, status: "running", completedAt: null });
+test("in a room, a member's helpers are the same cards, read from the member's own thread", async () => {
+  const items = Object.fromEntries(
+    [sub("a", { ordinal: 1, progress: "reading" }), sub("b", { ordinal: 2, startedAt: iso(39) })].map((item) => [
+      item.id,
+      item,
+    ]),
+  );
+  state({ threadData: { main: { items, runs: {}, subagents: {} } } });
+  const row = {
+    id: "delegated:run-1",
+    threadId: "main",
+    runId: "run-1",
+    member: { slug: "atlas" },
+    tasks: [task("a"), task("b")],
+  };
+  await act(async () => root.render(h(RoomHelpers, { row, answered: false })));
+  assert.equal(found("[data-helper-team]"), 1);
+  assert.equal(found(".kin-hc"), 2);
+  assert.match(card("a").textContent!, /reading/);
 });
 
 // ---------- the light, motion and the page's reading ----------

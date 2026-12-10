@@ -52,7 +52,8 @@ const bundle = await buildOnce({
           ? `
       export { createElement, act, useState } from "react";
       export { createRoot } from "react-dom/client";
-      export { ApprovalCard, QuestionCard, RoutineReportLine, SecretCard, SubagentCard } from ${JSON.stringify(`${src}components/Cards.tsx`)};
+      export { ApprovalCard, QuestionCard, RoutineReportLine, SecretCard } from ${JSON.stringify(`${src}components/Cards.tsx`)};
+      export { HelperTeam } from ${JSON.stringify(`${src}components/kinbot/HelperTeam.tsx`)};
       export { ModelPicker } from ${JSON.stringify(`${src}components/ModelPicker.tsx`)};
       export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
@@ -77,7 +78,7 @@ const {
   QuestionCard,
   RoutineReportLine,
   SecretCard,
-  SubagentCard,
+  HelperTeam,
   ModelPicker,
   buildEntries,
   useApp,
@@ -233,8 +234,17 @@ const assertCommand = (command, index = 0) => {
   assert.deepEqual(actual, { threadId: "thread-1", requestId: "request-1", ...command });
 };
 
-for (const status of ["running", "completed", "cancelled", "failed", "interrupted"])
-  test(`subagent card preserves ${status}, identity and child navigation`, async () => {
+/** One helper, as the transcript hands it to its card. */
+const helperEntry = (value) => ({ kind: "team", id: value.id, members: [value], runId: null, answered: false });
+
+for (const [status, kind] of [
+  ["running", "working"],
+  ["completed", "done"],
+  ["cancelled", "stopped"],
+  ["failed", "failed"],
+  ["interrupted", "interrupted"],
+] as const)
+  test(`a helper's card preserves ${status}, identity and child navigation`, async () => {
     const bot = { slug: "parent", name: "Parent Bot", mainThreadId: "root", shape: "blob", color: "teal" };
     const value = item("subagent", {
       id: "child-card",
@@ -256,13 +266,13 @@ for (const status of ["running", "completed", "cancelled", "failed", "interrupte
         },
       },
     });
-    await act(async () =>
-      root.render(h(SubagentCard, { entry: { kind: "subagent", id: value.id, item: value }, bot, threadId: "root" })),
-    );
-    const link = host.querySelector('[data-thread-id="child"]');
-    assert.equal(link.dataset.subagentStatus, status);
-    assert.equal(link.dataset.avatarColor, "teal");
-    assert.notEqual(link.dataset.avatarShape, "blob");
+    await act(async () => root.render(h(HelperTeam, { entry: helperEntry(value), bot, threadId: "root" })));
+    const link = host.querySelector("a.kin-hc-open");
+    // A running helper with no news for a while says so; the sample's times are old.
+    assert.equal(host.querySelector(".kin-hc").dataset.kind, kind === "working" ? "silent" : kind);
+    const face = host.querySelector(".kin-hface");
+    assert.equal(face.dataset.avatarColor, "teal");
+    assert.notEqual(face.dataset.avatarShape, "blob");
     assert.doesNotMatch(host.textContent, /From Parent Bot|Open chat|claude-/);
     assert.match(link.getAttribute("href"), /bot=parent&thread=child/);
     await click(link);
@@ -294,11 +304,9 @@ test("remote child cards open the exact machine and live subagent updates replac
       },
     },
   });
-  await act(async () =>
-    root.render(h(SubagentCard, { entry: { kind: "subagent", id: value.id, item: value }, bot, threadId: "root" })),
-  );
+  await act(async () => root.render(h(HelperTeam, { entry: helperEntry(value), bot, threadId: "root" })));
   const link = host.querySelector("a");
-  assert.equal(link.dataset.subagentStatus, "completed");
+  assert.equal(host.querySelector(".kin-hc").dataset.kind, "done", "the live record replaces the stale row");
   assert.equal(link.getAttribute("href"), "/api/thread-link?environmentId=machine&threadId=remote-child");
   assert.equal(link.target, "_blank");
   assert.match(host.textContent, /Other Mac/);
@@ -1528,7 +1536,7 @@ test("Back and Next retain a single selection and unfinished custom detail", asy
   });
 });
 
-test("a remote child on a machine Kinbot reaches opens inside the app with its machine badge", async () => {
+test("a remote child on a machine Kinbot reaches opens inside the app and names its machine", async () => {
   const bot = { slug: "parent", name: "Parent", mainThreadId: "root", shape: "blob", color: "teal" };
   const value = item("subagent", {
     subagentId: "agent",
@@ -1554,13 +1562,11 @@ test("a remote child on a machine Kinbot reaches opens inside the app with its m
       },
     ],
   });
-  await act(async () =>
-    root.render(h(SubagentCard, { entry: { kind: "subagent", id: value.id, item: value }, bot, threadId: "root" })),
-  );
+  await act(async () => root.render(h(HelperTeam, { entry: helperEntry(value), bot, threadId: "root" })));
   const link = host.querySelector("a");
   assert.equal(link.getAttribute("href"), "?bot=parent&environment=machine&thread=remote-child");
   assert.equal(link.target, "");
-  assert.equal(host.querySelector('[data-machine-badge="machine"]').getAttribute("title"), "Air M5 · Asleep");
+  assert.match(host.querySelector(".kin-hc-lead").textContent, /Air M5/, "the name the machine has now");
   await click(link);
   assert.equal(useApp.getState().selectedThreadId, "environment:machine:remote-child");
   // Only the gateway reads a linked-only thread: no live T3 connection to that machine is opened.

@@ -104,6 +104,8 @@ export function HelperLight({
           easing: stroke.timing.once ? "cubic-bezier(.4,0,.2,1)" : "cubic-bezier(.45,.1,.55,.9)",
           fill: "both",
         });
+        // Cancelling rejects `finished`; a lap that is cut short is not an error anywhere.
+        animation.finished?.catch(() => {});
         if (!seen.current) animation.pause();
         animations.push(animation);
       }

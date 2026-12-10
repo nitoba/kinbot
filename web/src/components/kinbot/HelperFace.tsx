@@ -62,6 +62,8 @@ export function HelperFace({
     <span
       className="kin-hface"
       data-kind={kind}
+      data-avatar-shape={shape}
+      data-avatar-color={color}
       data-resting={resting ? "" : undefined}
       style={{ width: size, height: size }}
       role={label ? "img" : undefined}

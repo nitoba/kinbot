@@ -1,14 +1,5 @@
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import {
-  ArrowUpIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  MicIcon,
-  RefreshCwIcon,
-  SquareIcon,
-  UsersIcon,
-  XIcon,
-} from "../icons";
+import { ArrowUpIcon, ChevronLeftIcon, MicIcon, RefreshCwIcon, SquareIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { RoomBotLink } from "./kinbot/RoomBotLink"; // "@Name" as text in a room
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
@@ -37,7 +28,7 @@ import { roomCards, type RoomCard } from "../lib/roomCards";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../lib/roomDrafts";
 import { useMobileChat } from "../lib/useMobileChat";
 import { delegatedRows, roomLines, type DelegatedRow, type RoomLine } from "../lib/roomDelegation";
-import { subagentStatus } from "../lib/threadFamily";
+import { RoomHelpers } from "./kinbot/RoomHelpers";
 import { mentionsInText } from "../../../server/mention-rules.mts";
 import type { MemberView, RoomTurn } from "../lib/rooms";
 import { DiscussionCards } from "./kinbot/DiscussionCard"; // discussions
@@ -473,44 +464,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                         {row.row.late ? " · late" : ""}
                       </span>
                     </div>
-                    <details className="group max-w-[85%] rounded-[12px] border border-line bg-card px-3 py-2">
-                      <summary className="flex min-h-7 cursor-pointer list-none items-center gap-1.5 rounded-[8px] text-[12.5px] text-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
-                        <span className="truncate">{delegatedSummary(row.row)}</span>
-                        <ChevronRightIcon
-                          size={13}
-                          aria-hidden="true"
-                          className="shrink-0 transition-transform group-open:rotate-90"
-                        />
-                      </summary>
-                      <ul role="list" className="mt-2 space-y-1.5">
-                        {row.row.tasks.map((task) => {
-                          const state = taskState(task.status);
-                          const meta = [task.driver, task.model?.split("/").pop()].filter(Boolean).join(" · ");
-                          return (
-                            <li
-                              key={`${row.id}:${task.childThreadId || task.subagentId || task.title}`}
-                              className="flex min-w-0 items-start gap-2"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={`mt-1.5 size-1.5 shrink-0 rounded-full bg-current ${state === "working" ? "text-attention motion-safe:animate-pulse" : state === "failed" ? "text-danger" : state === "done" ? "text-success" : "text-muted"}`}
-                              />
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-[12.5px]" title={task.title ?? undefined}>
-                                  {task.title || "Delegated task"}
-                                </span>
-                                <span
-                                  className="block truncate text-[11px] text-muted"
-                                  title={[task.driver, task.model].filter(Boolean).join(" · ") || undefined}
-                                >
-                                  {meta ? `${meta} · ${subagentStatus(task.status)}` : subagentStatus(task.status)}
-                                </span>
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </details>
+                    <RoomHelpers row={row.row} answered={replies.some((reply) => reply.runId === row.row.runId)} />
                   </div>
                 </div>
               ) : (
@@ -1161,25 +1115,4 @@ function RoomComposer({
       </div>
     </div>
   );
-}
-
-/** One line for a delegation card: how many tasks and how far they are, never the whole list. */
-function delegatedSummary(row: DelegatedRow): string {
-  const total = row.tasks.length;
-  const count = { working: 0, done: 0, failed: 0, stopped: 0 };
-  for (const task of row.tasks) count[taskState(task.status)] += 1;
-  const parts = [`${total} ${total === 1 ? "task" : "tasks"}`];
-  if (count.working > 0) parts.push(`${count.working} working`);
-  if (count.done > 0) parts.push(`${count.done} done`);
-  if (count.failed > 0) parts.push(`${count.failed} failed`);
-  if (count.stopped > 0) parts.push(`${count.stopped} stopped`);
-  return `Delegated ${parts.join(" · ")}`;
-}
-
-/** The four states a delegated task's dot and the card's summary share. */
-function taskState(status: string): "working" | "done" | "failed" | "stopped" {
-  if (["pending", "preparing", "queued", "starting", "running", "waiting"].includes(status)) return "working";
-  if (status === "completed") return "done";
-  if (status === "failed" || status === "cancelled" || status === "rolled_back") return "failed";
-  return "stopped";
 }

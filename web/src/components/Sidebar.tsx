@@ -93,7 +93,7 @@ import {
 import { availableSections } from "../lib/sections";
 import { deleteSection as deleteSavedSection, moveSection } from "../lib/kinbot/botMapActions"; // Section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
-import { BotsSection, NewBotRail, RailBots } from "./kinbot/SidebarBots";
+import { BotsSection, NewBotRail, RailBots, roleName } from "./kinbot/SidebarBots";
 import { RailBrand } from "./kinbot/SidebarBrand";
 import { RailScroll } from "./kinbot/RailScroll";
 import { SidebarNav } from "./kinbot/SidebarNav";
@@ -644,7 +644,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                     <RosterButton
                       onClick={() => select(b.slug)}
                       onMenu={(e) => openMenu(e, b)}
-                      aria-label={`${b.name}${role ? ", " + role.toLowerCase() : ""}${notificationStateSuffix(dot, working)}`}
+                      aria-label={`${b.name}${role ? ", " + roleName(b)!.toLowerCase() : ""}${notificationStateSuffix(dot, working)}`}
                       data-dot={dot?.state}
                       data-working={working || undefined}
                       className={clsx(

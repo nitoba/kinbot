@@ -160,7 +160,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     const moved = doneRows(list, result.done);
     const message =
       list.length === 1 && !result.failed.length
-        ? `“${list[0]!.title}” archived`
+        ? t("allChats.archivedOne", { title: list[0]!.title })
         : bulkSummary({ past: "Archived", base: "archive" }, list.length, result);
     toast(message, moved.length ? { href: "#", label: t("sm.undo"), open: () => void reopen(moved) } : null);
   };
@@ -170,7 +170,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     flashRows(doneRows(list, result.done));
     toast(
       list.length === 1 && !result.failed.length
-        ? `“${list[0]!.title}” reopened`
+        ? t("allChats.reopenedOne", { title: list[0]!.title })
         : bulkSummary({ past: "Reopened", base: "reopen" }, list.length, result),
     );
   };

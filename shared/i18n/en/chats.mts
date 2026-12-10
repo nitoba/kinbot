@@ -48,6 +48,13 @@ export const EN_CHATS = {
   "allChats.bulk.partial":
     "{action, select, pin {Pinned} unpin {Unpinned} read {Marked as read} archive {Archived} reopen {Reopened} other {Deleted}} {ok} of {count, plural, one {# chat} other {# chats}}. {failed} couldn't be done.",
   "allChats.chats": "{count, plural, one {# chat} other {# chats}}",
+  "allChats.filter.state": "State",
+  "allChats.filter.period": "Period",
+  "allChats.filter.sort": "Sort",
+  "allChats.archivedOne": "“{title}” archived",
+  "allChats.reopenedOne": "“{title}” reopened",
+  "allChats.openCount": "{count, plural, one {# open chat} other {# open chats}}",
+  "tools.group.failedCount": "{count} failed",
   "allChats.results": "{count, plural, one {# result} other {# results}} in {chats}",
   "allChats.searched":
     "{results} · archived {archived, select, yes {included} other {not searched}}{capped, select, yes { · more may match} other {}}",

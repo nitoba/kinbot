@@ -50,6 +50,13 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "allChats.bulk.partial":
     "{action, select, pin {Fixadas} unpin {Desafixadas} read {Marcadas como lidas} archive {Arquivadas} reopen {Reabertas} other {Apagadas}}: {ok} de {count, plural, one {# conversa} other {# conversas}}. Não deu certo em {failed}.",
   "allChats.chats": "{count, plural, one {# conversa} other {# conversas}}",
+  "allChats.filter.state": "Situação",
+  "allChats.filter.period": "Período",
+  "allChats.filter.sort": "Ordem",
+  "allChats.archivedOne": "“{title}” arquivada",
+  "allChats.reopenedOne": "“{title}” reaberta",
+  "allChats.openCount": "{count, plural, one {# conversa aberta} other {# conversas abertas}}",
+  "tools.group.failedCount": "{count, plural, one {# falhou} other {# falharam}}",
   "allChats.results": "{count, plural, one {# resultado} other {# resultados}} em {chats}",
   "allChats.searched":
     "{results} · arquivadas {archived, select, yes {incluídas} other {de fora da busca}}{capped, select, yes { · pode haver mais} other {}}",

@@ -86,7 +86,7 @@ export function summarize(steps: readonly WorkStep[], elapsed: (ms: number) => s
         : DONE[kind](steps.length);
   let meta: string | null = null;
   if (running || waiting) meta = String(steps.length);
-  else if (failed) meta = `${failed} failed`;
+  else if (failed) meta = t("tools.group.failedCount", { count: failed });
   else {
     const starts = steps.map((step) => step.startMs).filter((value): value is number => value !== null);
     const ends = steps.map((step) => step.endMs).filter((value): value is number => value !== null);

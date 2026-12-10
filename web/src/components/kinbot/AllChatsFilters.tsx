@@ -131,7 +131,7 @@ export function AllChatsFilters({
     >
       <FilterButton
         narrow={narrow}
-        name="Bot"
+        name={t("words.bot")}
         value={only ? only.name : t("words.allCount", { count: bots.length })}
         active={filters.bots.length > 0}
         items={botItems}
@@ -145,7 +145,7 @@ export function AllChatsFilters({
       />
       <FilterButton
         narrow={narrow}
-        name="State"
+        name={t("allChats.filter.state")}
         faces={<CircleDotIcon size={13} aria-hidden="true" className="text-text-subtle" />}
         value={labelOf(STATE_OPTIONS, filters.state)}
         active={filters.state !== "open"}
@@ -153,7 +153,7 @@ export function AllChatsFilters({
       />
       <FilterButton
         narrow={narrow}
-        name="Period"
+        name={t("allChats.filter.period")}
         faces={<CalendarDaysIcon size={13} aria-hidden="true" className="text-text-subtle" />}
         value={labelOf(PERIOD_OPTIONS, filters.period)}
         active={filters.period !== "any"}
@@ -162,7 +162,7 @@ export function AllChatsFilters({
       <span className="min-w-2 flex-1" />
       <FilterButton
         narrow={narrow}
-        name="Sort"
+        name={t("allChats.filter.sort")}
         value={labelOf(SORT_OPTIONS, filters.sort)}
         active={false}
         quiet

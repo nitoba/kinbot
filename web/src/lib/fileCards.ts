@@ -1,4 +1,4 @@
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 export type FileCardAccent = "pdf" | "sheet" | "doc" | "slides" | "other";
 
 export const FILE_CARD_COLORS: Record<FileCardAccent, string> = {

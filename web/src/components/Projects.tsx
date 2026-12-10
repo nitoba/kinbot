@@ -32,6 +32,7 @@ import { Menu, Modal, Pill, Spinner, type MenuItem } from "./ui";
 import { openProjects, select, selectThread, toast, useApp } from "../store";
 import { chatDraft } from "../lib/chatDrafts";
 import { parseThreadLink } from "../lib/botMessages";
+import { hidesSecret } from "../lib/kinbot/secrets";
 import {
   KIND_LABEL,
   PRIORITIES,
@@ -615,7 +616,7 @@ function ItemRow({
       <span className="ml-auto flex shrink-0 items-center gap-2 text-[12px] text-muted">
         <FlashTag id={item.id} />
         {parent && <span className="projects-row-parent max-w-[150px] truncate">{parent.title}</span>}
-        {item.fields.url && (
+        {item.fields.url && !hidesSecret(item.fields.url) && (
           <a
             href={item.fields.url}
             target="_blank"
@@ -1609,7 +1610,7 @@ function FieldEditor({ item, field }: { item: BoardItem; field: keyof BoardItem[
           className={clsx("projects-input", mono && draft.draft && "font-mono text-[12.5px]")}
           aria-label={FIELD_LABEL[field]}
         />
-        {field === "url" && item.fields.url && (
+        {field === "url" && item.fields.url && !hidesSecret(item.fields.url) && (
           <a
             href={item.fields.url}
             target="_blank"
@@ -1719,7 +1720,7 @@ function BoardMarkdownLink({ href, children }: { href?: string; children?: React
         {children}
       </button>
     );
-  if (!href || !/^(https?:|mailto:)/i.test(href)) return <>{children}</>;
+  if (!href || hidesSecret(href) || !/^(https?:|mailto:)/i.test(href)) return <>{children}</>;
   return (
     <a className="md-link" href={href} target="_blank" rel="noreferrer">
       {children}
@@ -1902,7 +1903,7 @@ function LinkRow({
     } catch {}
     label ||= host || link.url;
     detail = link.label ? host : "";
-    href = link.url;
+    if (!hidesSecret(link.url)) href = link.url;
   } else {
     // A project that became a Bot opens as that Bot.
     const bot = link.environmentId ? undefined : Object.values(bots).find((b) => b.projectId === link.projectId);

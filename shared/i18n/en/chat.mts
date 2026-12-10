@@ -58,4 +58,6 @@ export const EN_CHAT = {
   "call.gotRows": "Got · {count, plural, one {# row} other {# rows}}",
   "call.rows": "Result rows",
   "call.nothing": "Nothing to show",
+  "file.cut": "Only the beginning of this file is shown here. Download it to see the rest.",
+  "file.pageTooBig": "This page is too big to show here. Download it to see it.",
 } as const;

@@ -822,7 +822,11 @@ const environmentPool = createEnvironmentPool({
   localId: localEnvironmentId,
   resolveEnvironment,
 });
-const pushStore = createPushStore({ file: path.join(keysDir, "push.json"), beforeWrite: checkKeys }); // keysDir
+const pushStore = createPushStore({
+  file: path.join(keysDir, "push.json"),
+  beforeWrite: checkKeys,
+  mask: (text) => masker.maskNotice(text),
+}); // keysDir; (#180) a notification's title and body are masked, a token its caller cut included
 /**
  * a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
  * is safe from bots only because the keys' folder is hidden whole: over a file hidden on its own, it would show again.
@@ -1083,6 +1087,7 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
   rpc: t3rpc,
   file: path.join(appDir, "routine-history.json"),
   db,
+  mask: masker.maskValue, // (#180) a run's result, as the routine's history shows it
   onTasks: (tasks) => modelGuard.noticeTasks(tasks),
   onMissed: (row, task) =>
     void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) =>
@@ -1105,6 +1110,7 @@ const threadPreviews = createThreadPreviews({
   },
   roomThreads: async () => new Set(roomThreadIds(await rooms.list())),
   mask: masker.maskValue,
+  hold: masker.holdTail, // (#179) a reply still streaming is held like on the socket
 });
 
 function readIfExists(p: string): string | null {
@@ -3230,6 +3236,8 @@ const memoryWire = createMemoryWire({
   roster: async () => (await mainBots.roster()).map((bot) => ({ slug: bot.slug, dataDir: bot.dataDir })),
   botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
   send,
+  mask: masker.maskValue, // (#180) the Memory tab's search hits and pages
+  maskSnippet: masker.maskSnippet,
   beforeKeysWrite: checkKeys,
   judge: {
     // (#66) The search copy holds only what the review ledger judged
@@ -3295,6 +3303,8 @@ const memoryReview = createMemoryReview({
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
   }),
   emit: (event) => events.emit("memory", event),
+  mask: masker.maskValue, // (#180) the review, its answers and its live event; an edit puts the value back where its mark was
+  restore: masker.restore,
   send,
   readBody,
   requireJson,
@@ -3351,6 +3361,8 @@ const projectRoutes = createProjectRoutes({
   enabled: projectsOn,
   log: (line) => console.log(line),
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  mask: masker.maskValue, // (#180) items a Bot wrote; a save puts the values back where the page sent their marks
+  restore: masker.restore,
 });
 // This machine's T3 client, or the one of another machine from the environment pool (its connection is bounded, like the local one)
 const accessClient = (environmentId?: string) => (environmentId ? environmentPool.connect(environmentId) : t3rpc());
@@ -3636,7 +3648,7 @@ const skillsRoutes = createSkillsRoutes({
   listBots,
   isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
   hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
-  send,
+  send: (res, status, body, headers) => send(res, status, masker.maskValue(body), headers), // (#180) a skill's files, a diff of them
   readBody,
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
@@ -4192,6 +4204,7 @@ const containerAccessRoutes = createContainerAccessRoutes({
     recordAudit({ botSlug, action: allowed ? "containers.allow" : "containers.hide", target: botSlug }),
 });
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
+  mask: masker.maskValue, // (#180)
   rooms,
   discussions: roomDiscussions,
   flow: roomDiscussionFlow,
@@ -4203,6 +4216,7 @@ const roomDiscussionRoutes = createRoomDiscussionRoutes({
   log: (line) => console.log(line),
 });
 const roomRoutes = createRoomRoutes({
+  mask: masker.maskValue, // (#180) what a bot wrote in a room's record
   rooms,
   engine: roomEngine,
   rpc: roomRpc,
@@ -4407,6 +4421,7 @@ let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
 const botRoutes = () =>
   (cachedBotRoutes ??= createBotRoutes({
     maskValue: masker.maskValue, // (#67) The Memory tab's files and notes
+    restore: masker.restore, // (#180) a save never writes a mark over the secret
     appDir,
     listBots,
     getBot,
@@ -4894,7 +4909,7 @@ const server = http.createServer(async (req, res) => {
         sandbox: sandbox.mode,
       });
     if (p === "/api/watchdog" && req.method === "GET")
-      return send(res, 200, Object.fromEntries(watchdogNotices), { "cache-control": "no-store" });
+      return send(res, 200, masker.maskValue(Object.fromEntries(watchdogNotices)), { "cache-control": "no-store" });
     if (p === "/api/audit" && req.method === "GET") {
       const botSlug = url.searchParams.get("bot") ?? undefined;
       const limit = Number(url.searchParams.get("limit") ?? 100);
@@ -5077,7 +5092,7 @@ const server = http.createServer(async (req, res) => {
       return send(
         res,
         200,
-        { requests: (await helperRequests.pending()).map(summarizeHelperRequest) },
+        { requests: masker.maskValue((await helperRequests.pending()).map(summarizeHelperRequest)) }, // (#180) a bot's words
         { "cache-control": "no-store" },
       );
     const helperAnswer = /^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u.exec(p);
@@ -5289,7 +5304,7 @@ const server = http.createServer(async (req, res) => {
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")
-      return send(res, 200, await botMap.talk(), { "cache-control": "no-store" }); // The Bot map's timed messages
+      return send(res, 200, masker.maskValue(await botMap.talk()), { "cache-control": "no-store" }); // The Bot map's timed messages, masked (#180)
     if (await roomDiscussionRoutes.handle(req, res, url)) return;
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return;
@@ -5379,7 +5394,9 @@ const server = http.createServer(async (req, res) => {
         return name;
       };
       if (p.endsWith("/preview"))
-        return send(res, 200, { ...preview, name: await suggest(preview.name) }, { "cache-control": "no-store" });
+        return send(res, 200, masker.maskValue({ ...preview, name: await suggest(preview.name) }), {
+          "cache-control": "no-store",
+        }); // (#180) the archive's memory and instructions, to look at; the import itself reads the ZIP again
       const requested = (url.searchParams.get("name") ?? preview.name).trim();
       if (!requested || requested.length > 100)
         return send(res, 400, { error: "Enter a Bot name of at most 100 characters." });
@@ -5444,7 +5461,7 @@ const server = http.createServer(async (req, res) => {
     console.error(req.method, p, err);
     if (!res.headersSent)
       send(res, (err as HttpError).status ?? 500, {
-        error: String((err as HttpError).message ?? err),
+        error: masker.mask(String((err as HttpError).message ?? err)), // (#180) an error can quote a file or a command
         ...((err as HttpError).status && (err as HttpError).code ? { code: (err as HttpError).code } : {}),
       });
     else res.end();

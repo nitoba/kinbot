@@ -31,6 +31,7 @@ import {
   type OutsideKind,
 } from "../../../../shared/memory-review.mts";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
+import { MaskedText } from "./SecretMark";
 import { botStatus, useApp } from "../../store";
 import type { Bot } from "../../lib/types";
 import { Pill } from "../ui";
@@ -207,7 +208,9 @@ export function KeepCard({
         </div>
       </div>
       <div className="px-4 pt-3 pb-3.5">
-        <p className="text-[15.5px] leading-6 font-medium [overflow-wrap:anywhere]">{entry.text}</p>
+        <p className="text-[15.5px] leading-6 font-medium [overflow-wrap:anywhere]">
+          <MaskedText text={entry.text} />
+        </p>
         <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-muted">
           <Link2Icon size={12} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 truncate">
@@ -272,7 +275,9 @@ export function WaitingList({
                 <Icon size={15} aria-hidden="true" />
               </span>
               <div className="min-w-0 flex-1 basis-[200px]">
-                <p className="text-[14px] font-medium [overflow-wrap:anywhere]">{entry.text}</p>
+                <p className="text-[14px] font-medium [overflow-wrap:anywhere]">
+                  <MaskedText text={entry.text} />
+                </p>
                 <p className="truncate text-[12px] text-muted">
                   {entry.source.kind === "outside"
                     ? `${entry.source.url ? shortUrl(entry.source.url) : entry.source.label}`

@@ -15,7 +15,7 @@ import {
   wordsLabel,
   type KnowledgeTab,
 } from "../../lib/kinbot/knowledge";
-import { memoryApi, type MemoryFile, type MemoryFiles, type MemoryScope } from "../../lib/memory";
+import { memoryApi, MemorySecretError, type MemoryFile, type MemoryFiles, type MemoryScope } from "../../lib/memory";
 import { findTidyTask, tidyState } from "../../lib/memoryTidy";
 import { toast, useApp } from "../../store";
 import type { InstructionsEditor } from "../InstructionsEditor";
@@ -233,6 +233,7 @@ function MemoryPane({
   const [view, setView] = useState<View>("read");
   const [conflict, setConflict] = useState<{ revision: string; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState("");
   const dirty = draft !== file.text || conflict !== null;
   useEffect(() => onDirty(dirty), [dirty, onDirty]);
   // A save in flight can't be discarded: the dialog waits for it, as it does for the instructions.
@@ -245,11 +246,13 @@ function MemoryPane({
     setDraft(file.text);
     setBase(file.revision);
     setConflict(null);
+    setRefused("");
     setView("read");
   };
   const save = async (revision = base) => {
     if (saving || (!dirty && !conflict)) return;
     setSaving(true);
+    setRefused("");
     try {
       const result = await memoryApi.save({ slug, scope, text: draft, expectedRevision: revision });
       if (result.ok) {
@@ -262,7 +265,8 @@ function MemoryPane({
       }
       setConflict({ revision: result.revision, text: result.text });
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : t("knowledge.saveFailed"));
+      if (cause instanceof MemorySecretError) setRefused(cause.message);
+      else toast(cause instanceof Error ? cause.message : t("knowledge.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -285,6 +289,11 @@ function MemoryPane({
       empty={scope === "bot" ? t("knowledge.nothingBot", { name: botName }) : t("knowledge.nothingShared")}
       alerts={
         <>
+          {refused && (
+            <div role="alert" className="instructions-editor-conflict kin-know-notice">
+              {refused}
+            </div>
+          )}
           {conflict && (
             <ConflictNotice
               what={t("words.thisFile")}

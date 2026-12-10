@@ -5,7 +5,14 @@ import { MemorySearch } from "./kinbot/MemorySearch"; // (#112) Search over what
 import { RichMarkdown } from "./RichMarkdown";
 import { selectThread, setDetailsOpen, toast, useApp } from "../store";
 import { chatDraft } from "../lib/chatDrafts";
-import { memoryApi, type MemoryFile, type MemoryFiles, type MemoryScope, type TidyFrequency } from "../lib/memory";
+import {
+  memoryApi,
+  MemorySecretError,
+  type MemoryFile,
+  type MemoryFiles,
+  type MemoryScope,
+  type TidyFrequency,
+} from "../lib/memory";
 import { findTidyTask, tidyScheduleText, tidyState } from "../lib/memoryTidy";
 import { setRoutineModel } from "../lib/routines";
 import { ModelPicker, modelDisplayName } from "./ModelPicker";
@@ -369,8 +376,10 @@ function MemoryFileCard({
   const [base, setBase] = useState(file.revision);
   const [conflict, setConflict] = useState<{ revision: string; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [refused, setRefused] = useState("");
 
   const start = () => {
+    setRefused("");
     setDraft(file.text);
     setBase(file.revision);
     setConflict(null);
@@ -383,6 +392,7 @@ function MemoryFileCard({
   const save = async (revision = base) => {
     if (saving) return;
     setSaving(true);
+    setRefused("");
     try {
       const result = await onSave(draft, revision);
       if (result.ok) {
@@ -394,7 +404,8 @@ function MemoryFileCard({
       }
       setConflict({ revision: result.revision, text: result.text });
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : t("knowledge.saveFailed"));
+      if (cause instanceof MemorySecretError) setRefused(cause.message);
+      else toast(cause instanceof Error ? cause.message : t("knowledge.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -441,6 +452,11 @@ function MemoryFileCard({
               }
             }}
           />
+          {refused && (
+            <div role="alert" className="mx-1 mt-2 rounded-lg border border-line bg-elevated p-2.5 text-[12.5px]">
+              {refused}
+            </div>
+          )}
           {conflict && (
             <div role="alert" className="mx-1 mt-2 rounded-lg border border-line bg-elevated p-2.5 text-[12.5px]">
               {t("memTab.changedFile", { name: botName })}

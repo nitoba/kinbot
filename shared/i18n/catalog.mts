@@ -58,6 +58,8 @@ import { EN_WHATS_NEW } from "./en/whats-new.mts";
 import { PT_WHATS_NEW } from "./pt-BR/whats-new.mts";
 import { EN_ACCOUNT } from "./en/account.mts";
 import { PT_ACCOUNT } from "./pt-BR/account.mts";
+import { EN_MEMORY } from "./en/memory.mts";
+import { PT_MEMORY } from "./pt-BR/memory.mts";
 import { EN_UI } from "./en/ui.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
 import { EN_CHATS } from "./en/chats.mts";
@@ -66,8 +68,6 @@ import { EN_CONVERSATION } from "./en/conversation.mts";
 import { PT_CONVERSATION } from "./pt-BR/conversation.mts";
 import { EN_ROOMS } from "./en/rooms.mts";
 import { PT_ROOMS } from "./pt-BR/rooms.mts";
-import { EN_MEMORY } from "./en/memory.mts";
-import { PT_MEMORY } from "./pt-BR/memory.mts";
 import { EN_APP } from "./en/app.mts";
 import { PT_APP } from "./pt-BR/app.mts";
 import { EN_BOTS } from "./en/bots.mts";
@@ -153,11 +153,11 @@ export const EN = {
   ...EN_SETTINGS_BOTS,
   ...EN_WHATS_NEW,
   ...EN_ACCOUNT,
+  ...EN_MEMORY,
   ...EN_UI,
   ...EN_CHATS,
   ...EN_CONVERSATION,
   ...EN_ROOMS,
-  ...EN_MEMORY,
   ...EN_APP,
   ...EN_BOTS,
   ...EN_BROWSER,
@@ -217,11 +217,11 @@ const PT: Record<MessageKey, string> = {
   ...PT_SETTINGS_BOTS,
   ...PT_WHATS_NEW,
   ...PT_ACCOUNT,
+  ...PT_MEMORY,
   ...PT_UI,
   ...PT_CHATS,
   ...PT_CONVERSATION,
   ...PT_ROOMS,
-  ...PT_MEMORY,
   ...PT_APP,
   ...PT_BOTS,
   ...PT_BROWSER,

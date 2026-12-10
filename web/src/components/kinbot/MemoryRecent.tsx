@@ -27,8 +27,10 @@ import {
   type MemoryEntry,
 } from "../../../../shared/memory-review.mts";
 import { Menu, Pill, type MenuItem } from "../ui";
+import { hidesSecret } from "../../lib/kinbot/secrets";
 import { KeepButton, SourceIcon } from "./MemoryCards";
 import { fmt, t } from "../../lib/i18n";
+import { MaskedText } from "./SecretMark";
 
 /** A row the person undid or couldn't undo: it stays where it was, so Redo and Try again are where the eye is. */
 export type Ghost = { entry: MemoryEntry; state: "forgotten" | "failed"; until: number };
@@ -75,7 +77,8 @@ function Disc({ entry }: { entry: MemoryEntry }) {
   );
 }
 
-const safeHref = (url: string | null | undefined) => (url && /^https?:\/\//iu.test(url) ? url : null);
+const safeHref = (url: string | null | undefined) =>
+  url && /^https?:\/\//iu.test(url) && !hidesSecret(url) ? url : null;
 
 /** What the opened row shows: what was said where it came from, with the way back to it. */
 function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () => void }) {
@@ -364,7 +367,9 @@ function Row({
                 }
               }}
             >
-              <p className="text-[15px] leading-[22px] font-medium [overflow-wrap:anywhere]">{entry.text}</p>
+              <p className="text-[15px] leading-[22px] font-medium [overflow-wrap:anywhere]">
+                <MaskedText text={entry.text} interactive={false} />
+              </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
                 {locked && <LockIcon size={11} aria-label={t("memRecent.locked")} className="shrink-0" />}
                 <span className="min-w-0 truncate">{sourceLine(entry.source)}</span>

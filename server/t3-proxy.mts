@@ -28,7 +28,25 @@ import {
 } from "./preview-gate.mts";
 
 /** (#67) What the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
-export type TextMask = { maskBody: (body: Buffer) => Buffer; maskJsonText: (raw: string) => string };
+export type TextMask = {
+  maskBody: (body: Buffer) => Buffer;
+  maskJsonText: (raw: string) => string;
+  mask: (text: string) => string;
+  pendingStart: (text: string) => number;
+};
+
+/**
+ * (#180) The header the page sends when it fetches a file to show it as text (`WorkspaceResource`): the answer is masked. A download
+ * or an "Open" of the same file doesn't send it and gets the file as it is, so nothing masked is ever saved over the original.
+ */
+export const PREVIEW_HEADER = "x-kinbot-preview";
+/** What says a preview holds only the beginning of the file, so the page can say it too. */
+export const PREVIEW_CUT_HEADER = "x-kinbot-preview-cut";
+/** How much of a file a text preview shows, and where its last whole line must be found (else it ends mid-line). */
+const PREVIEW_MASK_MAX = 4 * 1024 * 1024;
+const PREVIEW_LINE_MAX = 64 * 1024;
+/** A page is one thing: cut, it breaks. It is shown whole up to here, and past it not at all (413), which the page says. */
+const PREVIEW_PAGE_MAX = 32 * 1024 * 1024;
 
 // ---------- T3 HTTP proxy ----------
 export async function proxyT3(
@@ -47,6 +65,8 @@ export async function proxyT3(
   const abort = new AbortController(); // a page that left stops the read from T3
   res.once("close", () => abort.abort());
   const headers = { ...req.headers };
+  const preview = headers[PREVIEW_HEADER]; // "text", or "page" for HTML
+  delete headers[PREVIEW_HEADER];
   delete headers.host;
   delete headers.cookie;
   delete headers.connection;
@@ -83,6 +103,58 @@ export async function proxyT3(
       vary: [out.vary, "Accept-Encoding"].filter(Boolean).join(", "),
       ...(encoded ? { "content-encoding": encoding } : {}),
       "content-length": body.length,
+    });
+    return res.end(body);
+  }
+  if (
+    mask &&
+    (preview === "text" || preview === "page") &&
+    req.method === "GET" &&
+    upstream.status === 200 // whatever its type: the page reads it as text, and a `.env` may come as octet-stream
+  ) {
+    // Read up to the cap. A larger text is shown up to there, and says so; what was read is masked, the rest never reaches the page
+    // this way (its download is whole).
+    const page = preview === "page";
+    const max = page ? PREVIEW_PAGE_MAX : PREVIEW_MASK_MAX;
+    const reader = upstream.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    let cut = false;
+    for (;;) {
+      if (!reader) break;
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      size += value.length;
+      if (size > max) {
+        cut = true;
+        await reader.cancel().catch(() => {});
+        break;
+      }
+    }
+    if (cut && page) {
+      res.writeHead(413, { "cache-control": "no-store", [PREVIEW_CUT_HEADER]: "1" });
+      return res.end();
+    }
+    let received = Buffer.concat(chunks);
+    if (cut) {
+      const line = received.lastIndexOf(10, max - 1) + 1;
+      let end = line > max - PREVIEW_LINE_MAX ? line : max;
+      while (end < received.length && (received[end]! & 0xc0) === 0x80) end--; // not through a character
+      received = received.subarray(0, end);
+    }
+    const text = received.toString("utf8");
+    // Where it was cut, the start of a secret is left out: the rest of it isn't here for the mask to know it by. (A longer tail
+    // is a whole one, such as a key block with no end, which the mask hides.)
+    const pending = cut ? mask.pendingStart(text) : text.length;
+    const shown = text.length - pending > PREVIEW_LINE_MAX ? text : text.slice(0, pending);
+    const masked = mask.mask(shown);
+    const body = masked === text ? received : Buffer.from(masked, "utf8");
+    res.writeHead(200, {
+      ...out,
+      "cache-control": "no-store",
+      "content-length": body.length,
+      ...(cut ? { [PREVIEW_CUT_HEADER]: "1" } : {}),
     });
     return res.end(body);
   }

@@ -66,9 +66,12 @@ export function createBotRoutes({
   readBody,
   requireJson,
   maskValue = (value) => value,
+  restore = (value) => value,
 }: {
   /** (#67) Masks a secret in what the Memory tab reads (a bot can write any text there; the tab's own saves refuse it). */
   maskValue?: <T>(value: T) => T;
+  /** (#180) A save puts back each mark the tab was shown as the value the file holds there, never the mark over it. */
+  restore?: <T>(incoming: T, original: unknown) => T;
   appDir: string;
   listBots: () => Promise<Bot[]>;
   getBot: (slug: string) => Promise<Bot | null>;
@@ -90,7 +93,11 @@ export function createBotRoutes({
   botBadgePng: (bot: Bot) => Promise<Buffer | { png: Buffer; fallback: boolean }>;
   avatarBodyLimit: number;
   codingWorkPatch: (value: unknown) => any;
-  readMemoryFiles: (opts: { botDir: string; sharedFile: string; botPath?: string }) => Promise<Record<string, unknown>>;
+  readMemoryFiles: (opts: {
+    botDir: string;
+    sharedFile: string;
+    botPath?: string;
+  }) => Promise<{ [scope in "bot" | "shared"]: { text: string } }>;
   listMemoryNotes: (botDir: string) => Promise<string[]>;
   readMemoryNote: (botDir: string, name: string) => Promise<string | null>;
   saveMemoryFile: (opts: {
@@ -135,7 +142,7 @@ export function createBotRoutes({
   });
 
   router.get("/api/bot-map", async ({ res }) => {
-    return send(res, 200, await botMapRead(), { "cache-control": "no-store" });
+    return send(res, 200, maskValue(await botMapRead()), { "cache-control": "no-store" });
   });
 
   router.get("/api/bots", async ({ res }) => {
@@ -201,7 +208,7 @@ export function createBotRoutes({
   router.get("/api/instructions", async ({ res, url }) => {
     const bot = await getBot(url.searchParams.get("slug") ?? "");
     if (!bot) return send(res, 404, { error: "Bot not found" });
-    return send(res, 200, await loadInstructions(bot), { "cache-control": "no-store" });
+    return send(res, 200, maskValue(await loadInstructions(bot)), { "cache-control": "no-store" });
   });
 
   router.put("/api/instructions", async ({ req, res }) => {
@@ -209,16 +216,18 @@ export function createBotRoutes({
     const body = await readBody(req);
     const bot = await getBot(String(body?.slug ?? ""));
     if (!bot) return send(res, 404, { error: "Bot not found" });
-    await loadInstructions(bot);
+    const stored = await loadInstructions(bot);
     // An adopted Bot's text is copied into its managed files, which are written from the settings: read them before saving.
     const settings = bot.adopted ? await getSettings() : null;
     const result = await saveInstructions(instructionsTarget(bot), {
-      text: body?.text,
+      text: restore(body?.text, stored.text), // (#180) never a mark over the secret it stands for
       expectedRevision: body?.expectedRevision,
     });
     // Write the managed files now, not on the next watcher tick.
     if (result.ok && settings) await writeAgentsMd(bot, settings);
-    return send(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, result, { "cache-control": "no-store" });
+    return send(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, maskValue(result), {
+      "cache-control": "no-store",
+    });
   });
 
   router.put("/api/memory", async ({ req, res }) => {
@@ -226,15 +235,32 @@ export function createBotRoutes({
     const body = await readBody(req);
     const bot = await getBot(String(body?.slug ?? ""));
     if (!bot) return send(res, 404, { error: "Bot not found" });
+    const scope = body?.scope === "shared" ? "shared" : "bot";
+    const text =
+      typeof body?.text === "string" && body.text.includes("⟦")
+        ? restore(
+            body.text,
+            (
+              await readMemoryFiles({
+                botDir: bot.dataDir,
+                sharedFile: path.join(appDir, "shared-memory.md"),
+                botPath: bot.adopted ? ".bot/memory/MEMORY.md" : undefined,
+              })
+            )[scope].text,
+          )
+        : body?.text;
     const result = await saveMemoryFile({
       botDir: bot.dataDir,
       sharedFile: path.join(appDir, "shared-memory.md"),
-      scope: body?.scope === "shared" ? "shared" : "bot",
-      text: body?.text,
+      scope,
+      text,
       expectedRevision: body?.expectedRevision,
       source: "user",
     });
-    return send(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, result, { "cache-control": "no-store" });
+    // A conflict's answer carries the file as it is now.
+    return send(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, maskValue(result), {
+      "cache-control": "no-store",
+    });
   });
 
   router.get("/api/bot-identities", async ({ res }) => {

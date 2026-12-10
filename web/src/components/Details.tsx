@@ -83,6 +83,7 @@ import {
   testRoutine,
   threadMode,
 } from "../lib/routines";
+import { t as tr } from "../lib/i18n";
 export { scheduleText } from "../lib/routines";
 
 /**
@@ -91,12 +92,48 @@ export { scheduleText } from "../lib/routines";
  * clickable without a hidden carousel (see `.details-tabs` in index.css).
  */
 const DETAILS_TABS = [
-  { id: "details", label: "Details", icon: CircleUserIcon },
-  { id: "instructions", label: "Instructions", icon: FileTextIcon },
-  { id: "library", label: "Library", icon: LibraryIcon },
-  { id: "computer", label: "Computer", icon: MonitorIcon },
-  { id: "memory", label: "Memory", icon: BrainIcon },
-  { id: "access", label: "Access", icon: ShieldIcon },
+  {
+    id: "details",
+    get label() {
+      return tr("words.details");
+    },
+    icon: CircleUserIcon,
+  },
+  {
+    id: "instructions",
+    get label() {
+      return tr("words.instructions");
+    },
+    icon: FileTextIcon,
+  },
+  {
+    id: "library",
+    get label() {
+      return tr("words.library");
+    },
+    icon: LibraryIcon,
+  },
+  {
+    id: "computer",
+    get label() {
+      return tr("words.computer");
+    },
+    icon: MonitorIcon,
+  },
+  {
+    id: "memory",
+    get label() {
+      return tr("words.memory");
+    },
+    icon: BrainIcon,
+  },
+  {
+    id: "access",
+    get label() {
+      return tr("words.access");
+    },
+    icon: ShieldIcon,
+  },
 ] as const;
 
 export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }) {
@@ -197,7 +234,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
         (showRoutines || openRoutine) && "routine-page",
       )}
       style={{ width }}
-      aria-label="Conversation details"
+      aria-label={tr("details.conversationDetails")}
     >
       <div className="details-header flex h-[52px] shrink-0 items-center justify-end px-3">
         <IconButton
@@ -211,30 +248,30 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
               setShowRoutines(false);
             } else setDetailsOpen(false);
           }}
-          title="Back"
-          aria-label="Back"
+          title={tr("words.back")}
+          aria-label={tr("words.back")}
           className="details-back mr-auto hidden"
         >
           <ChevronLeftIcon size={20} />
         </IconButton>
         <span className="details-page-title hidden flex-1 text-center text-[17px] font-medium">
           {openRoutine
-            ? "Routine"
+            ? tr("words.routine")
             : tab === "library"
-              ? "Library"
+              ? tr("words.library")
               : tab === "computer"
-                ? "Computer"
+                ? tr("words.computer")
                 : tab === "memory"
-                  ? "Memory"
+                  ? tr("words.memory")
                   : tab === "access"
-                    ? "Access"
+                    ? tr("words.access")
                     : tab === "instructions"
-                      ? "Instructions"
+                      ? tr("words.instructions")
                       : showRoutines
-                        ? "Routines"
+                        ? tr("words.routines")
                         : ""}
         </span>
-        <IconButton onClick={() => setDetailsOpen(false)} title="Hide details" className="details-close">
+        <IconButton onClick={() => setDetailsOpen(false)} title={tr("words.hideDetails")} className="details-close">
           <ChevronsRightIcon size={16} />
         </IconButton>
       </div>
@@ -244,7 +281,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
           bot={bot}
           task={openRoutine}
           onBack={() => setRoutine(null)}
-          onEdit={() => routineChat(`Edit your routine: ${openRoutine.title}`)}
+          onEdit={() => routineChat(tr("details.editRoutinePrompt", { title: openRoutine.title }))}
         />
       ) : (
         <div className="details-content scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
@@ -257,7 +294,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
             <button
               disabled={archived || threadId !== bot.mainThreadId}
               onClick={() => setPicker(true)}
-              title="Change avatar"
+              title={tr("details.changeAvatar")}
               className="rounded-full transition-transform enabled:hover:scale-105"
             >
               <Avatar
@@ -305,7 +342,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 onChange={(e) => setDraft(e.target.value)}
                 onBlur={commit}
                 onKeyDown={(e) => e.key === "Enter" && commit()}
-                placeholder="Add a label"
+                placeholder={tr("details.addLabel")}
                 className="mt-1 w-full bg-transparent text-center text-[13px] text-muted outline-none"
               />
             ) : (
@@ -317,7 +354,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 }}
                 className="mt-0.5 rounded-lg px-2 text-[13px] text-muted enabled:hover:bg-hover"
               >
-                {archived ? "Archived Bot" : bot.label || "Add a label"}
+                {archived ? tr("details.archivedBot") : bot.label || tr("details.addLabel")}
               </button>
             )}
             {editing === "label" && <KinbotNameNote name={draft} />}
@@ -327,12 +364,16 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 className="profile-edit mt-3 hidden"
                 onClick={() => openDialog({ kind: "rename-bot", slug: bot.slug })}
               >
-                Edit
+                {tr("words.edit")}
               </Pill>
             )}
           </div>
 
-          <div className="details-tabs mb-4 flex justify-center gap-1" role="tablist" aria-label="Bot details sections">
+          <div
+            className="details-tabs mb-4 flex justify-center gap-1"
+            role="tablist"
+            aria-label={tr("details.sections")}
+          >
             {tabs.map((entry, index) => {
               const Icon = entry.icon;
               return (
@@ -369,29 +410,29 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                   <div className="profile-actions mb-6 hidden overflow-hidden rounded-[20px] bg-card px-4">
                     <ProfileAction
                       icon={<ClockIcon size={20} />}
-                      label="Routines"
-                      detail={`${tasks.filter((t) => t.enabled).length} on`}
+                      label={tr("words.routines")}
+                      detail={tr("details.routinesOn", { count: tasks.filter((t) => t.enabled).length })}
                       onClick={() => setShowRoutines(true)}
                     />
                     <ProfileAction
                       icon={<FileTextIcon size={20} />}
-                      label="Instructions"
+                      label={tr("words.instructions")}
                       onClick={() => useApp.setState({ detailsTab: "instructions" })}
                     />
                     <ProfileAction
                       icon={<BrainIcon size={20} />}
-                      label="Memory"
+                      label={tr("words.memory")}
                       onClick={() => useApp.setState({ detailsTab: "memory" })}
                     />
                     <ProfileAction
                       icon={<LibraryIcon size={20} />}
-                      label="Library"
+                      label={tr("words.library")}
                       onClick={() => useApp.setState({ detailsTab: "library" })}
                     />
                     <ProfileAction
                       icon={<MonitorIcon size={20} />}
-                      label="Computer"
-                      detail={botStatus(bot) === "working" ? "Working" : "Idle"}
+                      label={tr("words.computer")}
+                      detail={botStatus(bot) === "working" ? tr("words.workingState") : tr("words.idle")}
                       onClick={() => useApp.setState({ detailsTab: "computer" })}
                     />
                   </div>
@@ -409,7 +450,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 {!showRoutines && !archived && <BotUsageLine bot={bot} />}
                 {!showRoutines && !archived && (
                   <div className="details-spend">
-                    <Section title="Spending">
+                    <Section title={tr("words.spending")}>
                       <BotSpendCard slug={bot.slug} name={bot.name} />
                     </Section>
                   </div>
@@ -423,7 +464,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                     className="mb-4"
                     onClick={() => bot.mainThreadId && selectThread(bot, bot.mainThreadId)}
                   >
-                    Back to {bot.name}
+                    {tr("details.backTo", { name: bot.name })}
                   </Pill>
                 )}
                 {!archived && (
@@ -432,7 +473,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                       bot={bot}
                       tasks={tasks}
                       onOpenRoutine={setRoutine}
-                      onCreate={() => routineChat("Set up a routine")}
+                      onCreate={() => routineChat(tr("details.setUpRoutine"))}
                       routinesOnly={showRoutines}
                     />
                   </div>
@@ -466,22 +507,22 @@ function ConnectedAppsSection({ bot }: { bot: Bot }) {
     try {
       await updateBot(bot.slug, { executorApproval: on ? "automatic" : "ask" });
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't change app approval");
+      toast(error instanceof Error ? error.message : tr("details.appApprovalFailed"));
     } finally {
       setBusy(false);
     }
   };
   return (
     <div className="details-connected-apps">
-      <Section title="Connected apps">
+      <Section title={tr("details.connectedApps")}>
         <div className="rounded-2xl bg-card px-3.5 py-3">
           <div className="flex items-center gap-3">
             <div className="min-w-0 flex-1">
               <div id={titleId} className="text-[17px]">
-                Automatic app approval
+                {tr("details.autoApproval")}
               </div>
               <p id={noteId} className="mt-1 text-[12px] leading-relaxed text-muted">
-                Applies to new sessions. T3 permissions still decide what this Bot may run.
+                {tr("details.newSessions")}
               </p>
             </div>
             <Switch
@@ -494,9 +535,7 @@ function ConnectedAppsSection({ bot }: { bot: Bot }) {
             />
           </div>
           <p className={`mt-3 text-[13px] leading-relaxed ${automatic ? "text-attention" : "text-muted"}`}>
-            {automatic
-              ? `Executor approves every connected app write for ${bot.name}, without asking. All apps, not one tool.`
-              : `Executor asks before writing to an app. ${bot.name} relays the request to you; one it doesn't relay expires after 15 minutes.`}
+            {automatic ? tr("details.executorAll", { name: bot.name }) : tr("details.executorAsks", { name: bot.name })}
           </p>
         </div>
       </Section>
@@ -516,16 +555,16 @@ function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) 
     (threadId && threadId !== bot.mainThreadId
       ? t3.dispatch({ type: "thread.model-selection.set", threadId, modelSelection: selection })
       : setBotModel(bot.slug, selection)
-    ).catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't change the model"));
+    ).catch((error: unknown) => toast(error instanceof Error ? error.message : tr("details.modelFailed")));
   return (
     <div className="details-model">
-      <Section title="Model">
+      <Section title={tr("words.model")}>
         <div className="flex min-h-11 items-center rounded-2xl bg-card px-2.5 py-1.5">
           <ModelPicker
             value={model}
             onChange={change}
-            title={`Choose a model for ${bot.name}`}
-            note="Used for new messages in this chat. Routines keep their own."
+            title={tr("details.chooseModel", { name: bot.name })}
+            note={tr("details.modelHint")}
           />
         </div>
       </Section>
@@ -563,10 +602,12 @@ export function BotMachineSection({ bot }: { bot: Bot }) {
         targetEnvironmentId: dest,
         botSlug: bot.slug,
       });
-      toast(`Moved ${bot.name} to ${others.find((m) => m.environmentId === dest)?.label ?? dest}`);
+      toast(
+        tr("details.moved", { name: bot.name, machine: others.find((m) => m.environmentId === dest)?.label ?? dest }),
+      );
       await refreshBots();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't move Bot");
+      toast(error instanceof Error ? error.message : tr("details.moveFailed"));
     } finally {
       setBusy(false);
     }
@@ -577,10 +618,10 @@ export function BotMachineSection({ bot }: { bot: Bot }) {
     setBusy(true);
     try {
       const res = await api.failoverBot(bot.slug, dest ? { targetEnvironmentId: dest } : {});
-      toast(`${bot.name} is now active on ${res.target.label}`);
+      toast(tr("banner.nowActive", { name: bot.name, machine: res.target.label }));
       await refreshBots();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't fail over Bot");
+      toast(error instanceof Error ? error.message : tr("details.failoverFailed"));
     } finally {
       setBusy(false);
     }
@@ -588,17 +629,17 @@ export function BotMachineSection({ bot }: { bot: Bot }) {
 
   return (
     <div className="details-machine">
-      <Section title="Active machine">
+      <Section title={tr("details.activeMachine")}>
         <div className="rounded-2xl bg-card px-3.5 py-3">
           <div className="flex items-center justify-between gap-2 text-[13.5px]">
-            <span className="font-medium">{current?.label ?? "This machine"}</span>
-            <span className="text-[12px] text-muted">{offline ? "Offline" : "Online"}</span>
+            <span className="font-medium">{current?.label ?? tr("words.thisMachine")}</span>
+            <span className="text-[12px] text-muted">{offline ? tr("words.offline") : tr("words.online")}</span>
           </div>
           {!bot.adopted && others.length > 0 && (
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               {/* The app's list, not the browser's <select> */}
               <ListSelect
-                aria-label="Destination machine"
+                aria-label={tr("details.destination")}
                 value={target || others[0].environmentId}
                 onChange={setTarget}
                 className="h-8 flex-1 rounded-lg border border-line bg-elevated px-2 text-[12.5px]"
@@ -606,16 +647,16 @@ export function BotMachineSection({ bot }: { bot: Bot }) {
               />
               {offline ? (
                 <Pill variant="soft" disabled={busy} onClick={() => void failover()}>
-                  {busy ? "Continuing…" : "Continue here"}
+                  {busy ? tr("words.continuing") : tr("details.continueHere")}
                 </Pill>
               ) : (
                 <Pill
                   variant="soft"
                   disabled={busy || !bot.mainThreadId}
                   onClick={() => void moveBot()}
-                  title="Move this Bot's conversation and workspace via T3 Thread Handoff"
+                  title={tr("details.handoff")}
                 >
-                  <ArrowRightLeftIcon size={13} /> {busy ? "Moving…" : "Move"}
+                  <ArrowRightLeftIcon size={13} /> {busy ? tr("words.moving") : tr("words.move")}
                 </Pill>
               )}
             </div>
@@ -631,10 +672,10 @@ function CodingWorkSection({ bot }: { bot: Bot }) {
   const machines = useApp((s) => s.machines);
   const global = useApp((s) => s.settings?.codingWork ?? null);
   if (!machines || machines.length < 2) return null;
-  const inherit = `Default (${global?.preferred?.label ?? "This machine"})`;
+  const inherit = tr("details.inherit", { machine: global?.preferred?.label ?? tr("words.thisMachine") });
   return (
     <div className="details-coding-work">
-      <Section title="Where coding work runs">
+      <Section title={tr("details.whereCoding")}>
         <div className="overflow-hidden rounded-2xl bg-card">
           <CodingWorkRows
             value={bot.codingWork ?? null}
@@ -668,7 +709,7 @@ function BotUsageLine({ bot }: { bot: Bot }) {
   if (total === null) return null;
   return (
     <div className="details-usage mb-5">
-      <Section title="Usage">
+      <Section title={tr("words.usage")}>
         <button
           onClick={() => {
             useApp.setState({ settingsPane: "usage" });
@@ -676,7 +717,7 @@ function BotUsageLine({ bot }: { bot: Bot }) {
           }}
           className="flex min-h-11 w-full items-center rounded-2xl bg-card px-3.5 text-left text-[13px] text-muted enabled:hover:text-fg"
         >
-          {formatTokens(total)} tokens this week
+          {tr("details.weekTokens", { tokens: formatTokens(total) })}
         </button>
       </Section>
     </div>
@@ -760,15 +801,15 @@ function DetailsTab({
     <>
       <div className={routinesOnly ? "" : "routine-section"}>
         <Section
-          title={routinesOnly ? "" : "Routines"}
+          title={routinesOnly ? "" : tr("words.routines")}
           action={
             <button
               onClick={onCreate}
               disabled={!bot.projectId}
-              aria-label="New routine"
+              aria-label={tr("words.newRoutine")}
               className="flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"
             >
-              <PlusIcon size={14} /> New
+              <PlusIcon size={14} /> {tr("words.new")}
             </button>
           }
         >
@@ -781,7 +822,7 @@ function DetailsTab({
                   : "bg-card text-[13px]",
               )}
             >
-              Routines are recurring tasks this Bot runs on a schedule. Ask it in chat to set one up.
+              {tr("details.routinesHint")}
             </div>
           ) : (
             <div className="overflow-hidden rounded-2xl bg-card">
@@ -795,30 +836,32 @@ function DetailsTab({
       {!routinesOnly && (
         <>
           {hasDevServers && (
-            <Section title="Dev servers">
+            <Section title={tr("details.devServers")}>
               <DevServersRow bot={bot} />
             </Section>
           )}
           <div className="notifications-setting">
-            <Section title="Notifications">
+            <Section title={tr("words.notifications")}>
               <div className="overflow-hidden rounded-2xl bg-card">
                 <div className="flex items-center gap-3 px-3.5 py-3">
-                  <div className="notifications-label hidden min-w-0 flex-1 text-[17px]">Notifications</div>
+                  <div className="notifications-label hidden min-w-0 flex-1 text-[17px]">
+                    {tr("words.notifications")}
+                  </div>
                   <div className="notifications-inline min-w-0 flex-1 text-[13px] text-muted">
-                    Get notified when this Bot finishes or is waiting for you.
+                    {tr("details.notifyHint")}
                   </div>
                   <Switch
                     checked={bot.notifications !== false}
                     onChange={(v) => updateBot(bot.slug, { notifications: v })}
-                    label="Notifications"
+                    label={tr("words.notifications")}
                   />
                 </div>
                 <DevicePushRow />
               </div>
-              <p className="notifications-below hidden">Get notified when this Bot finishes or is waiting for you</p>
+              <p className="notifications-below hidden">{tr("details.notifyTitle")}</p>
             </Section>
           </div>
-          <Section title="Folder">
+          <Section title={tr("words.folder")}>
             <div className="flex items-center gap-2 rounded-2xl bg-card px-3.5 py-3 font-mono text-[11.5px] text-muted">
               <FolderIcon size={13} className="shrink-0" />
               <span className="truncate" title={bot.workspaceRoot}>
@@ -826,13 +869,13 @@ function DetailsTab({
               </span>
             </div>
           </Section>
-          <Section title="Share">
+          <Section title={tr("words.share")}>
             <button
               type="button"
               onClick={() => setExporting(true)}
               className="min-h-11 w-full rounded-2xl bg-card px-3.5 text-left text-[13px] hover:bg-hover"
             >
-              Export Bot…
+              {tr("details.exportBot")}
             </button>
           </Section>
           {exporting && <BotExportDialog bot={bot} onClose={() => setExporting(false)} />}
@@ -851,10 +894,10 @@ function DevicePushRow() {
   const stateLabel = !status
     ? null
     : !status.supported || !status.secure
-      ? "Unavailable"
+      ? tr("words.unavailable")
       : status.subscribed
         ? "On"
-        : "Off";
+        : tr("words.off");
   return (
     <button
       type="button"
@@ -864,7 +907,7 @@ function DevicePushRow() {
       }}
       className="flex min-h-10 w-full items-center justify-between border-t border-line px-3.5 py-2.5 text-left text-[12.5px] text-muted transition-colors hover:bg-hover hover:text-fg"
     >
-      <span>Push on this device</span>
+      <span>{tr("details.pushDevice")}</span>
       <span className="flex items-center gap-1.5 font-medium">
         {stateLabel && (
           <span
@@ -902,15 +945,15 @@ function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void 
   const failed =
     task.lastRunStatus === "failed" || (currentRun && (thread?.activityRunStatus ?? thread?.status) === "failed");
   const stateText = needsAttention
-    ? "Needs attention · "
+    ? tr("details.needsAttention")
     : failed
-      ? "Failed · "
+      ? tr("details.failedDot")
       : stale && !!runRef
-        ? "Run state unavailable · "
+        ? tr("details.unavailableDot")
         : task.blockedByPolicy
-          ? "Blocked · "
+          ? tr("details.blockedDot")
           : !task.enabled
-            ? "Paused · "
+            ? tr("details.pausedDot")
             : "";
   const toggle = async (enabled: boolean) => {
     if (busy.current) return;
@@ -920,7 +963,7 @@ function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void 
     try {
       await changeRoutineEnabled(task, enabled);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't update this routine");
+      setError(cause instanceof Error ? cause.message : tr("details.routineFailed"));
     } finally {
       busy.current = false;
       setPending(false);
@@ -947,7 +990,7 @@ function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void 
             disabled={pending}
             busy={pending}
             onChange={(v) => void toggle(v)}
-            label={`Routine enabled: ${task.title}`}
+            label={tr("details.enabled", { title: task.title })}
           />
         </span>
       </div>
@@ -994,7 +1037,7 @@ function RoutineDetail({
   const owner = routineOwner(task, Object.values(bots), records);
   const ambiguous = owner.kind === "ambiguous";
   const nameOf = (selection: ModelSelection | null | undefined) =>
-    modelDisplayName(selection, providers) || "its model";
+    modelDisplayName(selection, providers) || tr("details.itsModel");
   const model =
     destination === "own"
       ? (ownThread?.modelSelection ?? task.modelSelection ?? null)
@@ -1038,7 +1081,7 @@ function RoutineDetail({
     try {
       await work();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't update this routine");
+      setError(cause instanceof Error ? cause.message : tr("details.routineFailed"));
     } finally {
       busy.current = false;
       setPending(null);
@@ -1049,18 +1092,18 @@ function RoutineDetail({
     if (destination === "chat") return;
     void action("model", async () => {
       await setRoutineModel(task, bot, selection);
-      announce(`Model set to ${nameOf(selection)}.`);
+      announce(tr("details.modelSet", { model: nameOf(selection) }));
     });
   };
   // The sheet owns this step: it stays open, with the pick, until the move really worked.
   const moveOut = async (selection: ModelSelection) => {
-    if (busy.current) throw new Error("Another change is already in progress.");
+    if (busy.current) throw new Error(tr("details.busy"));
     busy.current = true;
     setPending("move");
     setError("");
     try {
       await setRoutineModel(task, bot, selection);
-      announce(`Moved to its own conversation on ${nameOf(selection)}.`);
+      announce(tr("details.movedOwn", { model: nameOf(selection) }));
     } finally {
       busy.current = false;
       setPending(null);
@@ -1070,38 +1113,38 @@ function RoutineDetail({
     void action("back", async () => {
       await moveRoutineToChat(task, bot);
       setConfirmBack(false);
-      announce("Back in the chat. Its old conversation is still open.");
+      announce(tr("details.backInChat"));
     });
   };
   const destinationNote =
     destination === "chat"
-      ? `Runs with the model of ${bot.name}’s chat. Change it there and this routine follows.`
+      ? tr("details.runsChat", { name: bot.name })
       : destination === "own"
         ? !ownThread?.latestRunId
-          ? `Runs on ${nameOf(model)} in its own conversation. Nothing there until the first run.`
+          ? tr("details.runsOwnEmpty", { model: nameOf(model) })
           : ownThread.archivedAt
-            ? `Runs on ${nameOf(model)} in its own conversation.`
-            : `Runs on ${nameOf(model)} in its own conversation. ${bot.name}’s chat gets a one-line summary.`
+            ? tr("details.runsOwn", { model: nameOf(model) })
+            : tr("details.runsOwnSummary", { model: nameOf(model), name: bot.name })
         : destination === "own-pending"
-          ? "The first run starts its own conversation with this model."
+          ? tr("details.firstRun")
           : (task.runCount ?? 0) > 0
-            ? `Each run starts a new thread with this model. ${bot.name}’s chat gets a one-line summary.`
-            : "Each run starts a new thread with this model.";
+            ? tr("details.newThreadSummary", { name: bot.name })
+            : tr("details.newThread");
   const freshNote =
     mode === "fresh_session"
       ? destination === "chat"
-        ? `Each run starts a fresh session instead of re-reading the whole chat. ${bot.name} keeps its memory and files, and your next message carries on from the run.`
-        : "Each run starts a fresh session instead of re-reading the earlier runs."
+        ? tr("details.freshKeeps", { name: bot.name })
+        : tr("details.freshRuns")
       : destination === "chat"
-        ? "Each run continues the conversation, re-reading the chat so far."
-        : "Each run continues the conversation, re-reading the earlier runs.";
+        ? tr("details.continuesChat")
+        : tr("details.continuesRuns");
   return (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
       <div className="routine-detail-back mb-3 flex items-center gap-2">
-        <IconButton onClick={onBack} aria-label="Back to routines">
+        <IconButton onClick={onBack} aria-label={tr("details.backRoutines")}>
           <ArrowLeftIcon size={16} />
         </IconButton>
-        <span className="text-[14px] font-medium">Routine</span>
+        <span className="text-[14px] font-medium">{tr("words.routine")}</span>
       </div>
       <div className="mb-4 flex flex-col items-center gap-2 pt-2 text-center">
         <span className="grid size-12 place-items-center rounded-2xl bg-card text-muted">
@@ -1109,7 +1152,7 @@ function RoutineDetail({
         </span>
         <div className="max-w-full break-words text-[16px] font-medium">{task.title}</div>
         <div className="text-[13px] text-muted">
-          {!task.enabled && "Paused · "}
+          {!task.enabled && tr("details.pausedDot")}
           {scheduleText(task, timezone)}
         </div>
       </div>
@@ -1119,10 +1162,10 @@ function RoutineDetail({
           disabled={!!pending}
           onClick={() => void action("state", () => changeRoutineEnabled(task, !task.enabled))}
         >
-          {pending === "state" ? "Saving…" : task.enabled ? "Pause" : "Resume"}
+          {pending === "state" ? tr("words.saving") : task.enabled ? tr("words.pause") : tr("words.resume")}
         </Pill>
         <Pill variant="soft" disabled={!!pending} onClick={onEdit}>
-          Edit
+          {tr("words.edit")}
         </Pill>
         {task.schedule.type !== "webhook" && (
           <Pill
@@ -1131,17 +1174,17 @@ function RoutineDetail({
               void action("test", async () => {
                 await testRoutine(task);
                 if (destination === "own" && task.threadId)
-                  toast("Test run started in its own conversation.", {
+                  toast(tr("details.testStarted"), {
                     href: "#",
-                    label: "Open",
+                    label: tr("words.open"),
                     open: () => selectThread(bot, task.threadId!),
                   });
-                else if (destination !== "chat") toast("Test run started in a new thread.");
+                else if (destination !== "chat") toast(tr("details.testNewThread"));
               })
             }
           >
             <PlayIcon size={12} className="kin-icon-solid" />
-            {pending === "test" || task.lastRunStatus === "running" ? "Running…" : "Test"}
+            {pending === "test" || task.lastRunStatus === "running" ? tr("words.runningMore") : tr("words.test")}
           </Pill>
         )}
       </div>
@@ -1152,56 +1195,49 @@ function RoutineDetail({
       )}
       {task.blockedByPolicy && (
         <p role="status" className="mb-4 break-words rounded-2xl bg-card px-3.5 py-3 text-[13px]">
-          This routine can’t run: {task.blockedByPolicy}
+          {tr("details.blockedBy", { reason: task.blockedByPolicy })}
         </p>
       )}
       {ambiguous && (
         <div className="mb-4 rounded-2xl bg-card px-3.5 py-3 text-[13px]">
-          <p className="text-muted">
-            Bot association unavailable. This project is shared, so nothing proves which Bot owns this routine.
-          </p>
+          <p className="text-muted">{tr("details.noOwner")}</p>
           <button
             type="button"
             disabled={!!pending}
             onClick={() =>
               void action("link", async () => {
                 await updateRoutineAlerts(task.id, { bot: bot.slug });
-                announce(`Linked to ${bot.name}.`);
+                announce(tr("details.linked", { name: bot.name }));
               })
             }
             className="mt-1 flex min-h-10 items-center text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11"
           >
-            {pending === "link" ? "Linking…" : `Link it to ${bot.name}`}
+            {pending === "link" ? tr("details.linking") : tr("details.linkTo", { name: bot.name })}
           </button>
         </div>
       )}
-      <Section title="Instruction">
+      <Section title={tr("details.instruction")}>
         <div className="whitespace-pre-wrap break-words rounded-2xl bg-card px-3.5 py-3 text-[13.5px]">
           {task.prompt}
         </div>
       </Section>
-      <Section title="When to run">
+      <Section title={tr("words.whenRun")}>
         <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">
           {scheduleText(task, timezone)}
           {!task.enabled && (
             <p className="mt-1 text-muted">
-              {task.schedule.type === "webhook"
-                ? "Paused. Webhook deliveries will not dispatch work."
-                : "Paused. Scheduled runs are off; Test still dispatches work."}
+              {task.schedule.type === "webhook" ? tr("details.pausedWebhook") : tr("details.pausedSchedule")}
             </p>
           )}
           {task.schedule.type === "fixed_time" && (
-            <p className="mt-1 text-[12px] text-muted">
-              Uses the T3 server’s clock and daylight saving rules. Changing your display timezone does not change this
-              schedule.
-            </p>
+            <p className="mt-1 text-[12px] text-muted">{tr("details.serverClock")}</p>
           )}
         </div>
       </Section>
-      <Section title="Where it runs">
+      <Section title={tr("details.whereRuns")}>
         <div
           role="group"
-          aria-label="Where it runs"
+          aria-label={tr("details.whereRuns")}
           className={clsx("rounded-2xl bg-card px-3.5 py-3 text-[13px]", busyBlock && "opacity-60")}
           aria-busy={busyBlock || undefined}
         >
@@ -1226,22 +1262,17 @@ function RoutineDetail({
                     aria-describedby={`routine-destination-note${error && errorAt === "card" ? " routine-error" : ""}`}
                     className="mt-1 flex min-h-10 items-center text-[13px] text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11"
                   >
-                    Use its own model…
+                    {tr("details.ownModel")}
                   </button>
                 )}
-                title="Model for this routine"
-                note={`A model of its own means a conversation of its own. ${bot.name}’s chat keeps its model.`}
+                title={tr("details.modelRoutine")}
+                note={tr("details.ownMeans", { name: bot.name })}
                 confirmStep={{
-                  title: "Move this routine to its own conversation?",
-                  describe: () => (
-                    <>
-                      Future runs answer in the routine’s own conversation. {bot.name}’s chat gets a one-line summary
-                      and keeps its model.
-                    </>
-                  ),
-                  actionLabel: "Move routine",
-                  busyLabel: "Moving…",
-                  unavailable: running ? "A run is in progress. You can move it when the run finishes." : undefined,
+                  title: tr("details.moveAsk"),
+                  describe: () => <>{tr("details.moveText", { name: bot.name })}</>,
+                  actionLabel: tr("details.moveRoutine"),
+                  busyLabel: tr("words.moving"),
+                  unavailable: running ? tr("details.moveBusy") : undefined,
                   onConfirm: moveOut,
                 }}
               />
@@ -1254,7 +1285,7 @@ function RoutineDetail({
                 triggerRef={picker}
                 triggerClassName="min-h-11"
                 describedBy={`routine-destination-note${error && errorAt === "card" ? " routine-error" : ""}`}
-                title="Model for this routine"
+                title={tr("details.modelRoutine")}
               />
               <p id="routine-destination-note" className="mt-1 text-[12px] leading-relaxed text-muted">
                 {destinationNote}
@@ -1271,7 +1302,7 @@ function RoutineDetail({
                     if (task.threadId) selectThread(bot, task.threadId);
                   }}
                 >
-                  Open conversation
+                  {tr("words.openConversation")}
                 </button>
               )}
               <button
@@ -1281,12 +1312,12 @@ function RoutineDetail({
                 disabled={running}
                 className="flex min-h-10 items-center text-[13px] text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11"
               >
-                Move it back to the chat
+                {tr("details.moveBack")}
               </button>
             </div>
           )}
           {running && destination !== "new-thread" && (
-            <p className="mt-1 text-[12px] text-muted">A run is in progress. You can move it when the run finishes.</p>
+            <p className="mt-1 text-[12px] text-muted">{tr("details.moveBusy")}</p>
           )}
           {error && errorAt === "card" && (
             <p role="alert" id="routine-error" className="mt-2 break-words text-[13px] text-danger">
@@ -1295,10 +1326,10 @@ function RoutineDetail({
           )}
           {confirmBack && (
             <div ref={confirmBox} className="mt-2.5 border-t border-line pt-2.5">
-              <p className="text-[13px]">Move it back to {bot.name}’s chat? Its old conversation stays open.</p>
+              <p className="text-[13px]">{tr("details.moveBackAsk", { name: bot.name })}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Pill variant="soft" disabled={pending === "back" || running} onClick={moveBack}>
-                  {pending === "back" ? "Moving…" : "Move it back"}
+                  {pending === "back" ? tr("words.moving") : tr("details.moveBackShort")}
                 </Pill>
                 <Pill
                   variant="soft"
@@ -1308,7 +1339,7 @@ function RoutineDetail({
                     backAction.current?.focus();
                   }}
                 >
-                  Keep it here
+                  {tr("details.keepHere")}
                 </Pill>
               </div>
             </div>
@@ -1317,7 +1348,7 @@ function RoutineDetail({
             <>
               <div className="mt-2.5 flex items-center gap-3 border-t border-line pt-2.5">
                 <span className="flex-1" id="routine-fresh-label">
-                  Start fresh each run
+                  {tr("details.freshEach")}
                 </span>
                 <Switch
                   labelledBy="routine-fresh-label"
@@ -1328,9 +1359,7 @@ function RoutineDetail({
                   onChange={(on) =>
                     void action("fresh", async () => {
                       await changeRoutineFreshSession(task, bot, on);
-                      announce(
-                        on ? "Each run now starts a fresh session." : "Each run now continues the conversation.",
-                      );
+                      announce(on ? tr("details.nowFresh") : tr("details.nowContinues"));
                     })
                   }
                 />
@@ -1343,16 +1372,16 @@ function RoutineDetail({
           <p role="status" aria-live="polite" aria-atomic="true" className="sr-only" ref={status} />
         </div>
       </Section>
-      <Section title="Notifications">
+      <Section title={tr("words.notifications")}>
         <RoutineNotifications bot={bot} task={task} />
       </Section>
       {task.schedule.type === "webhook" && <WebhookDetails task={task} />}
       <RoutineHistory task={task} timezone={timezone} bot={bot} />
       {confirm ? (
         <div className="flex flex-wrap items-center gap-2">
-          <span className="flex-1 text-[13px]">Delete this routine?</span>
+          <span className="flex-1 text-[13px]">{tr("details.deleteAsk")}</span>
           <Pill variant="soft" disabled={!!pending} onClick={() => setConfirm(false)}>
-            Cancel
+            {tr("words.cancel")}
           </Pill>
           <Pill
             variant="danger"
@@ -1364,7 +1393,7 @@ function RoutineDetail({
               })
             }
           >
-            {pending === "delete" ? "Deleting…" : "Delete"}
+            {pending === "delete" ? tr("words.deleting") : tr("words.delete")}
           </Pill>
         </div>
       ) : (
@@ -1372,7 +1401,7 @@ function RoutineDetail({
           onClick={() => setConfirm(true)}
           className="flex min-h-10 items-center gap-2 px-1 text-[13px] text-danger hover:underline"
         >
-          <TrashIcon size={13} /> Delete routine
+          <TrashIcon size={13} /> {tr("details.deleteRoutine")}
         </button>
       )}
     </div>
@@ -1397,7 +1426,7 @@ function RoutineNotifications({ bot, task }: { bot: Bot; task: ScheduledTask }) 
     try {
       await updateRoutineAlerts(task.id, { alerts: { [kind]: on } });
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save this notification");
+      setError(cause instanceof Error ? cause.message : tr("details.notifySaveFailed"));
     } finally {
       busy.current = false;
       setPending(null);
@@ -1406,18 +1435,18 @@ function RoutineNotifications({ bot, task }: { bot: Bot; task: ScheduledTask }) 
   const blocked = !!device && device.permission !== "granted";
   const noPush = !!device && device.supported && device.secure && device.permission === "granted" && !device.subscribed;
   const rows = [
-    ["finished", "Finished", "The run completed."],
-    ["failed", "Failed", "The run ended in an error."],
-    ["waiting", "Needs attention", "The run is waiting for you."],
+    ["finished", tr("words.finished"), tr("details.runDone")],
+    ["failed", tr("words.failed"), tr("details.runError")],
+    ["waiting", tr("words.needsAttentionTitle"), tr("details.runWaiting")],
   ] as const;
   return (
     <div className="rounded-2xl bg-card px-3.5 py-3 text-[13px]">
       <p className="text-muted">
         {place === "chat"
-          ? "Its runs happen in the main chat and follow the Bot’s Notifications switch. These choices refine them for this routine."
+          ? tr("details.notifyMain")
           : place === "new"
-            ? "Each run starts a new thread, away from this chat. Choose what this routine tells you."
-            : "Its runs happen in their own conversation, away from this chat. Choose what this routine tells you."}
+            ? tr("details.notifyThread")
+            : tr("details.notifyOwn")}
       </p>
       <div className="mt-1">
         {rows.map(([kind, label, hint]) => (
@@ -1431,7 +1460,7 @@ function RoutineNotifications({ bot, task }: { bot: Bot; task: ScheduledTask }) 
               disabled={!!pending || bot.notifications === false}
               busy={pending === kind}
               onChange={(on) => void toggle(kind, on)}
-              label={`Routine notifications: ${label}`}
+              label={tr("details.notifyLabel", { label })}
             />
           </div>
         ))}
@@ -1443,20 +1472,20 @@ function RoutineNotifications({ bot, task }: { bot: Bot; task: ScheduledTask }) 
       )}
       {bot.notifications === false ? (
         <p role="status" className="mt-1 text-muted">
-          Notifications are off for this Bot. Turn them on above to use these choices.
+          {tr("details.notifyOff")}
         </p>
       ) : blocked ? (
         <p role="status" className="mt-1 text-muted">
-          This device can’t show notifications.
+          {tr("details.noNotify")}
         </p>
       ) : noPush ? (
         <p role="status" className="mt-1 text-muted">
-          Push is off on this device. An open tab can still show these notices.
+          {tr("details.pushOffTab")}
         </p>
       ) : (
         !anyAlert(alerts) && (
           <p role="status" className="mt-1 text-muted">
-            Muted. This routine’s runs stay silent.
+            {tr("details.muted")}
           </p>
         )
       )}
@@ -1469,7 +1498,7 @@ function RoutineNotifications({ bot, task }: { bot: Bot; task: ScheduledTask }) 
           }}
           className="mt-1 flex min-h-10 items-center text-fg hover:underline max-sm:min-h-11"
         >
-          Open device notification settings
+          {tr("details.openDevice")}
         </button>
       )}
     </div>
@@ -1486,7 +1515,7 @@ function RoutineHistory({ task, timezone, bot }: { task: ScheduledTask; timezone
     routineHistory(task.id, controller.signal)
       .then(setResult)
       .catch((cause: unknown) => {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Couldn't read history");
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : tr("details.historyFailed"));
       });
     return () => controller.abort();
   }, [task.id, task.lastRunAt, task.lastRunStatus, task.runCount, revision]);
@@ -1510,10 +1539,10 @@ function RoutineHistory({ task, timezone, bot }: { task: ScheduledTask; timezone
   }, [result, task.id]);
   return (
     <Section
-      title="History"
+      title={tr("words.history")}
       action={
         <button className="min-h-9 hover:text-fg" onClick={() => refresh((r) => r + 1)}>
-          Refresh
+          {tr("words.refresh")}
         </button>
       }
     >
@@ -1521,15 +1550,15 @@ function RoutineHistory({ task, timezone, bot }: { task: ScheduledTask; timezone
         {error ? (
           <p role="status">{error}</p>
         ) : !result ? (
-          <p role="status">Loading…</p>
+          <p role="status">{tr("words.loading")}</p>
         ) : (
           <>
             {!result.observing && (
               <p role="status" className="mb-2">
-                History is unavailable. Try again.
+                {tr("details.historyUnavailable")}
               </p>
             )}
-            {!result.rows.length && <p>No history yet.</p>}
+            {!result.rows.length && <p>{tr("details.noHistory")}</p>}
             {result.rows.map((row) => (
               <div key={row.id} className="border-b border-line py-2 last:border-0">
                 <span className="capitalize text-fg">{row.status.replaceAll("_", " ")}</span>
@@ -1541,12 +1570,12 @@ function RoutineHistory({ task, timezone, bot }: { task: ScheduledTask; timezone
                       if (row.threadId) selectThread(bot, row.threadId);
                     }}
                   >
-                    Open conversation
+                    {tr("words.openConversation")}
                   </button>
                 )}
               </div>
             ))}
-            {result.incomplete && <p className="mt-2 text-[12px]">Some history may be missing.</p>}
+            {result.incomplete && <p className="mt-2 text-[12px]">{tr("details.historyMissing")}</p>}
           </>
         )}
       </div>
@@ -1556,21 +1585,18 @@ function RoutineHistory({ task, timezone, bot }: { task: ScheduledTask; timezone
 function WebhookDetails({ task }: { task: ScheduledTask }) {
   const [error, setError] = useState("");
   return (
-    <Section title="Webhook URL">
+    <Section title={tr("details.webhookUrl")}>
       <div className="space-y-3 rounded-2xl bg-card px-3.5 py-3 text-[13px]">
-        <p className="text-muted">
-          The address an outside service sends its request to. Each request runs this routine once. It is the "POST to"
-          field.
-        </p>
+        <p className="text-muted">{tr("details.webhookText")}</p>
         <Pill
           variant="soft"
           onClick={() =>
             void copyWebhookUrl(task)
-              .then(() => toast("Copied"))
-              .catch(() => setError("Couldn't load the webhook URL and key"))
+              .then(() => toast(tr("words.copied")))
+              .catch(() => setError(tr("details.webhookFailed")))
           }
         >
-          Copy
+          {tr("words.copy")}
         </Pill>
         {error && (
           <p role="alert" className="text-muted">
@@ -1606,16 +1632,18 @@ function BrowserTab({ bot }: { bot: Bot }) {
           <div className="grid aspect-[16/10] place-items-center text-center text-[13px] text-muted">
             <div>
               <MonitorIcon size={22} className="mx-auto mb-2 opacity-60" />
-              {tabs === null ? "Waking up…" : "Computer is asleep"}
+              {tabs === null ? tr("details.waking") : tr("details.asleep")}
             </div>
           </div>
         )}
       </button>
       <div className="mt-2 flex items-center px-1 text-[12px] text-muted">
-        <span className="min-w-0 flex-1 truncate">{tab ? tab.title || tab.url : `${bot.name}'s screen`}</span>
+        <span className="min-w-0 flex-1 truncate">
+          {tab ? tab.title || tab.url : tr("details.screen", { name: bot.name })}
+        </span>
         {tab && (
           <button onClick={open} className="ml-2 shrink-0 text-fg hover:underline">
-            Open
+            {tr("words.open")}
           </button>
         )}
       </div>

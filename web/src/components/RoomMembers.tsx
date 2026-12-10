@@ -5,27 +5,38 @@ import { Modal, Pill } from "./ui";
 import { openDialog, selectThread, useApp } from "../store";
 import { botTextColor } from "../lib/character";
 import type { MemberView, RoomView } from "../lib/rooms";
+import { t } from "../lib/i18n";
 
 const RUNTIME_LABEL: Record<string, string> = {
-  inherit: "Inherits the Bot's mode",
-  "approval-required": "Approval required",
-  "auto-accept-edits": "Auto-accept edits",
-  auto: "Auto",
-  "full-access": "Full access",
+  get inherit() {
+    return t("roomMembers.inheritsMode");
+  },
+  get "approval-required"() {
+    return t("roomMembers.approvalRequired");
+  },
+  get "auto-accept-edits"() {
+    return t("roomMembers.autoEdits");
+  },
+  get auto() {
+    return t("words.auto");
+  },
+  get "full-access"() {
+    return t("words.fullAccess");
+  },
 };
 
 function modelLabel(model: unknown): string {
-  if (!model || model === "inherit") return "Inherits the Bot's model";
+  if (!model || model === "inherit") return t("roomMembers.inheritsModel");
   if (typeof model === "string") return model;
   const value = (model as { model?: unknown }).model;
-  return typeof value === "string" && value ? value : "A pinned model";
+  return typeof value === "string" && value ? value : t("roomMembers.pinnedModel");
 }
 
 function statusLabel(member: MemberView): string {
-  if (member.removed) return "Left the room";
-  if (member.status === "pending") return "Not ready";
-  if (member.status === "unavailable") return "Unavailable";
-  return "Ready";
+  if (member.removed) return t("roomMembers.left");
+  if (member.status === "pending") return t("roomMembers.notReady");
+  if (member.status === "unavailable") return t("words.unavailable");
+  return t("words.ready");
 }
 
 /**
@@ -58,7 +69,9 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
           >
             {member.name}
           </span>
-          {member.removed ? <span className="shrink-0 text-[11px] text-faint">left</span> : null}
+          {member.removed ? (
+            <span className="shrink-0 text-[11px] text-faint">{t("roomMembers.leftShort")}</span>
+          ) : null}
           {member.label ? (
             <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">{member.label}</span>
           ) : null}
@@ -71,8 +84,8 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
         <button
           type="button"
           onClick={() => openThread(member)}
-          title={`Open ${member.name}'s thread in T3`}
-          aria-label={`Open ${member.name}'s thread`}
+          title={t("roomMembers.openThreadTitle", { name: member.name })}
+          aria-label={t("roomMembers.openThreadLabel", { name: member.name })}
           className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
         >
           <ExternalLinkIcon size={14} />
@@ -82,34 +95,30 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
   );
 
   return (
-    <Modal onClose={onClose} title={`Room · ${room.name}`} className="w-[460px] max-w-full">
+    <Modal onClose={onClose} title={t("words.roomNamed", { name: room.name })} className="w-[460px] max-w-full">
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 scroll-thin">
         <p className="rounded-xl bg-card px-3 py-2 text-[12.5px] leading-[18px] text-muted">
-          {room.settings.mode === "roundtable"
-            ? "Roundtable: they speak in this order, hear each other, and an @mention brings a member back in."
-            : "Panel: each Bot answers on its own and never sees the others."}
+          {room.settings.mode === "roundtable" ? t("roomMembers.roundtable") : t("roomMembers.panel")}
         </p>
         <section>
           <h2 className="mb-1 px-2 text-[12px] font-medium tracking-wide text-muted uppercase">
-            In the room · {current.length}
+            {t("roomMembers.inRoom", { count: current.length })}
           </h2>
           <div className="space-y-0.5">{current.map(row)}</div>
         </section>
         {former.length > 0 && (
           <section>
             <h2 className="mb-1 px-2 text-[12px] font-medium tracking-wide text-muted uppercase">
-              Left the room · {former.length}
+              {t("roomMembers.leftCount", { count: former.length })}
             </h2>
-            <p className="mb-1 px-2 text-[11.5px] text-faint">
-              Their past messages stay here. They are not addressed or woken again.
-            </p>
+            <p className="mb-1 px-2 text-[11.5px] text-faint">{t("roomMembers.pastStay")}</p>
             <div className="space-y-0.5 opacity-75">{former.map(row)}</div>
           </section>
         )}
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t border-line p-3">
         <Pill variant="soft" onClick={onClose}>
-          Close
+          {t("words.close")}
         </Pill>
         <Pill
           onClick={() => {
@@ -117,7 +126,7 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
             openDialog({ kind: "room", id: room.id });
           }}
         >
-          Edit room
+          {t("words.editRoom")}
         </Pill>
       </div>
     </Modal>

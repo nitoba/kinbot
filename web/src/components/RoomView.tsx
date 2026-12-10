@@ -61,6 +61,7 @@ import {
   type JoinSummary,
 } from "../lib/kinbot/roomDiscussions";
 import "../mobile-chat.css";
+import { t } from "../lib/i18n";
 
 type Reply = RoomLine;
 type EventRow = { kind: "event"; id: string; at: string; text: string; tone?: "danger" };
@@ -173,13 +174,13 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     const rows: EventRow[] = [];
     for (const turn of room?.turns ?? []) {
       if (turn.status === "stopped")
-        rows.push({ kind: "event", id: `event:${turn.id}:stopped`, at: turn.at, text: "You stopped the room" });
+        rows.push({ kind: "event", id: `event:${turn.id}:stopped`, at: turn.at, text: t("roomView.youStopped") });
       if (turn.status === "interrupted")
         rows.push({
           kind: "event",
           id: `event:${turn.id}:interrupted`,
           at: turn.at,
-          text: "Kinbot restarted before this message was answered",
+          text: t("roomView.restarted"),
         });
       const failedRuns = (turn.runs ?? []).filter((run) => run.status === "failed");
       for (const run of failedRuns) {
@@ -187,7 +188,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           kind: "event",
           id: `event:${turn.id}:failed:${run.runId ?? run.slug}`,
           at: run.at ?? turn.at,
-          text: `${nameOf(run.slug)} couldn't answer${run.error ? ` — ${run.error}` : ""}`,
+          text: t("roomView.couldnt", { name: nameOf(run.slug), error: run.error ? ` — ${run.error}` : "" }),
           tone: "danger",
         });
       }
@@ -197,8 +198,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           id: `event:${turn.id}:late:${run.runId ?? run.slug}`,
           at: run.at ?? turn.at,
           text: run.delegationTimedOut
-            ? `${nameOf(run.slug)} timed out waiting for delegated work`
-            : `${nameOf(run.slug)} didn't answer in time`,
+            ? t("roomView.delegatedTimeout", { name: nameOf(run.slug) })
+            : t("roomView.lateAnswer", { name: nameOf(run.slug) }),
         });
       }
       if (turn.status === "failed" && !turn.runs.some((run) => run.status === "failed" || run.status === "timeout")) {
@@ -206,7 +207,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           kind: "event",
           id: `event:${turn.id}:failed`,
           at: turn.at,
-          text: "The room failed",
+          text: t("roomView.failed"),
           tone: "danger",
         });
       }
@@ -291,7 +292,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     try {
       await stopRoom(room.id);
     } catch (cause) {
-      setActionError(cause instanceof Error ? cause.message : "Couldn't stop the room");
+      setActionError(cause instanceof Error ? cause.message : t("roomView.stopFailed"));
     } finally {
       setStopping(false);
     }
@@ -302,50 +303,52 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
         <div className="flex h-[52px] shrink-0 items-center gap-2 px-3">
           {onBack && (
-            <IconButton onClick={onBack} className="chat-back" aria-label="Back">
+            <IconButton onClick={onBack} className="chat-back" aria-label={t("words.back")}>
               <ChevronLeftIcon size={24} />
             </IconButton>
           )}
           <span className="truncate text-[13.5px] text-muted">
-            {offline ? "Offline" : gone || error ? "Room unavailable" : "Loading room…"}
+            {offline ? t("words.offline") : gone || error ? t("roomView.unavailable") : t("roomView.loading")}
           </span>
         </div>
         <div className="grid min-h-0 flex-1 place-items-center px-6 text-center">
           {gone ? (
             // Deleted on another device: the copy was forgotten, so this page will not come back.
             <div className="mx-auto flex w-full max-w-[320px] flex-col items-center" role="status">
-              <h2 className="text-[16px] font-medium">This room no longer exists</h2>
-              <p className="mt-1 text-[13.5px] text-muted">It may have been deleted on another device.</p>
+              <h2 className="text-[16px] font-medium">{t("roomView.gone")}</h2>
+              <p className="mt-1 text-[13.5px] text-muted">{t("roomView.goneHint")}</p>
               {onBack && (
                 <button
                   type="button"
                   onClick={onBack}
                   className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
                 >
-                  Go back
+                  {t("words.goBack")}
                 </button>
               )}
             </div>
           ) : missing && offline ? (
             // Nothing kept for this room: it comes from the gateway, and the gateway is not answering.
             <div className="mx-auto flex w-full max-w-[320px] flex-col items-center" role="status">
-              <h2 className="text-[16px] font-medium">Not on this device yet</h2>
-              <p className="mt-1 text-[13.5px] text-muted">It will load when the gateway is reachable.</p>
+              <h2 className="text-[16px] font-medium">{t("words.notOnDevice")}</h2>
+              <p className="mt-1 text-[13.5px] text-muted">{t("words.loadsWhenReachable")}</p>
             </div>
           ) : error ? (
             // The gateway answered, and not with a room: keep the raw error for whoever needs it.
             <div className="mx-auto flex w-full max-w-[320px] flex-col items-center">
-              <h2 className="text-[16px] font-medium">Couldn't load this room</h2>
-              <p className="mt-1 text-[13.5px] text-muted">Try again in a moment.</p>
+              <h2 className="text-[16px] font-medium">{t("roomView.loadFailed")}</h2>
+              <p className="mt-1 text-[13.5px] text-muted">{t("roomView.tryMoment")}</p>
               <button
                 type="button"
                 onClick={() => void loadRoom(roomId)}
                 className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
               >
-                Try again
+                {t("words.tryAgain")}
               </button>
               <details className="kin-disclosure mt-3 w-full text-left">
-                <summary className="cursor-pointer text-[12px] text-muted hover:text-fg">Technical details</summary>
+                <summary className="cursor-pointer text-[12px] text-muted hover:text-fg">
+                  {t("words.technical")}
+                </summary>
                 <pre className="mt-1 max-h-40 overflow-auto rounded bg-card p-2 font-mono text-[11px] text-muted">
                   {error}
                 </pre>
@@ -359,10 +362,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     );
   }
 
-  const modeHint =
-    room.settings.mode === "panel"
-      ? "Panel: each Bot answers on its own and doesn't see the others. @mention a Bot to choose who answers."
-      : "Roundtable: they speak in order and hear each other. A member's @mention brings that teammate back in.";
+  const modeHint = room.settings.mode === "panel" ? t("roomView.panelNote") : t("roomView.roundtableNote");
   const notReady = room.members.filter((member) => member.status !== "ready");
   const pendingMembers = notReady.filter((member) => member.status === "pending").map((member) => member.name);
   const unavailableMembers = notReady.filter((member) => member.status === "unavailable").map((member) => member.name);
@@ -371,7 +371,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
       <RoomChannelHeader
         room={room}
-        note={offline ? (stale ? "Offline · Saved copy" : "Offline") : stale ? "Saved copy" : null}
+        note={offline ? (stale ? t("words.offlineSaved") : t("words.offline")) : stale ? t("words.savedCopy") : null}
         needsYou={needsYouCount(listed?.discussions ?? [], threads)}
         onBack={onBack}
         onMembers={() => setMembersOpen(true)}
@@ -394,14 +394,12 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               className="mx-auto my-2 rounded-full bg-card px-3 py-1.5 text-center text-[12.5px] text-muted"
             >
               {pendingMembers.length > 0 && (
-                <>
-                  {pendingMembers.join(", ")} {pendingMembers.length === 1 ? "is" : "are"} not ready yet.
-                </>
+                <>{t("rooms.notReady", { names: pendingMembers.join(", "), count: pendingMembers.length })}</>
               )}
               {pendingMembers.length > 0 && unavailableMembers.length > 0 ? " " : null}
               {unavailableMembers.length > 0 && (
                 <>
-                  {unavailableMembers.join(", ")} {unavailableMembers.length === 1 ? "is" : "are"} unavailable.
+                  {t("rooms.unavailable", { names: unavailableMembers.join(", "), count: unavailableMembers.length })}
                 </>
               )}
             </p>
@@ -411,7 +409,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           {timeline.length === 0 && !running && room.turns.length > 0 && (
             <div className="room-empty">
               <GroupAvatar members={room.members} size={44} />
-              <p className="text-[14px] font-medium text-fg">No messages yet</p>
+              <p className="text-[14px] font-medium text-fg">{t("words.noMessages")}</p>
               <p className="max-w-[420px] text-[12.5px] leading-[18px] text-muted">{modeHint}</p>
             </div>
           )}
@@ -431,7 +429,9 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               ) : row.kind === "discussion" ? (
                 <DiscussionCards roomId={roomId} discussions={[row.discussion]} />
               ) : row.kind === "pass" ? (
-                <p className="fade-up mt-1.5 pl-[42px] text-[11.5px] text-faint">{row.reply.member.name} passed</p>
+                <p className="fade-up mt-1.5 pl-[42px] text-[11.5px] text-faint">
+                  {t("roomView.passed", { name: row.reply.member.name })}
+                </p>
               ) : row.kind === "ui" ? (
                 <div id={`room-card:${row.id}`} className="fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
                   <Avatar
@@ -470,7 +470,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                         {row.member.name}
                       </span>
                       <span className="text-[11px] text-faint">
-                        <MessageTime at={row.at} /> · needs you
+                        <MessageTime at={row.at} /> {t("roomView.needsYou")}
                       </span>
                     </div>
                     {row.entry.kind === "approval" ? (
@@ -497,7 +497,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                       </span>
                       <span className="text-[11px] text-faint">
                         <MessageTime at={row.at} />
-                        {row.row.late ? " · late" : ""}
+                        {row.row.late ? t("words.late") : ""}
                       </span>
                     </div>
                     <RoomHelpers row={row.row} answered={replies.some((reply) => reply.runId === row.row.runId)} />
@@ -521,10 +521,12 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                         >
                           {row.reply.member.name}
                         </span>
-                        {row.reply.member.removed && <span className="text-[11px] text-faint">left the room</span>}
+                        {row.reply.member.removed && (
+                          <span className="text-[11px] text-faint">{t("roomView.leftRoom")}</span>
+                        )}
                         <span className="text-[11px] text-faint">
                           <MessageTime at={row.reply.at} />
-                          {row.reply.late ? " · late" : ""}
+                          {row.reply.late ? t("words.late") : ""}
                         </span>
                       </div>
                       <div
@@ -552,13 +554,15 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             <div key={`answering:${member.slug}`} className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
               <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={20} />
               <span className="shimmer-text">
-                {waiting.has(member.slug) ? `${member.name} is waiting for you` : `${member.name} is answering…`}
+                {waiting.has(member.slug)
+                  ? t("roomView.waiting", { name: member.name })
+                  : t("roomView.answering", { name: member.name })}
               </span>
             </div>
           ))}
           {running && answering.length === 0 && (latestTurn?.runs?.length ?? 0) === 0 && (
             <div className="flex items-center gap-2 py-2 pl-1 text-[13px] text-muted">
-              <Spinner size={13} /> Waiting for the members…
+              <Spinner size={13} /> {t("roomView.waitingMembers")}
             </div>
           )}
         </div>
@@ -575,9 +579,11 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
         >
           <span className="size-2 rounded-full bg-[var(--attention)]" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-left">
-            {cards.length === 1 ? `${cards[0].member.name} needs you` : `${cards.length} Bots need you`}
+            {cards.length === 1
+              ? t("roomView.oneNeeds", { name: cards[0].member.name })
+              : t("roomView.manyNeed", { count: cards.length })}
           </span>
-          <span className="text-muted">Review</span>
+          <span className="text-muted">{t("words.review")}</span>
         </button>
       )}
       {actionError && (
@@ -703,7 +709,7 @@ function RoomComposer({
       ).map((name) => name.toLowerCase()),
     );
     return [...matched].map((key) => {
-      if (key === "all" || key === "everyone") return { key, name: "Everyone" };
+      if (key === "all" || key === "everyone") return { key, name: t("words.everyone") };
       const member = members.find((candidate) => candidate.name.toLowerCase() === key);
       if (!member) {
         const other = pickedOutside.find((bot) => bot.name.toLowerCase() === key);
@@ -751,11 +757,7 @@ function RoomComposer({
   useEffect(() => {
     const interrupted = initialDraft.uploading.length;
     if (interrupted === 0) return;
-    toast(
-      interrupted === 1
-        ? "1 file didn't finish uploading. Attach it again."
-        : `${interrupted} files didn't finish uploading. Attach them again.`,
-    );
+    toast(interrupted === 1 ? t("roomView.oneFile") : t("roomView.manyFiles", { count: interrupted }));
   }, [initialDraft]);
 
   // The wide composer's @, / and mic (frame 03), as the chat's
@@ -807,15 +809,15 @@ function RoomComposer({
     requestAnimationFrame(() => ta.current?.focus({ preventScroll: true }));
   };
 
-  const leadName = members.find((member) => member.slug === lead)?.name ?? "the lead";
+  const leadName = members.find((member) => member.slug === lead)?.name ?? t("words.theLead");
   const responderHint =
     defaultResponder === "everyone"
-      ? "No @mention: every Bot answers"
+      ? t("roomView.noMentionAll")
       : defaultResponder === "mentions"
-        ? "No @mention: nobody answers"
+        ? t("roomView.noMentionNone")
         : defaultResponder === "router"
-          ? "No @mention: the router picks"
-          : `No @mention: ${leadName} answers`;
+          ? t("roomView.noMentionRouter")
+          : t("roomView.noMentionLead", { name: leadName });
 
   const recompute = (value: string, cursor: number | null) => {
     if (cursor === null || dismissed.current === value) {
@@ -899,7 +901,7 @@ function RoomComposer({
       dismissed.current = null;
       requestAnimationFrame(() => ta.current?.focus({ preventScroll: true }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't send the message");
+      setError(cause instanceof Error ? cause.message : t("roomView.sendFailed"));
     } finally {
       setSending(false);
     }
@@ -915,10 +917,10 @@ function RoomComposer({
       // What was written but not sent is not part of the conversation being cleared.
       setMention(null);
       setConfirmReset(false);
-      toast("Room restarted with fresh sessions");
+      toast(t("roomView.restartedFresh"));
       requestAnimationFrame(() => ta.current?.focus({ preventScroll: true }));
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't start the room over");
+      setError(cause instanceof Error ? cause.message : t("roomView.startOverFailed"));
     } finally {
       setResetting(false);
     }
@@ -974,14 +976,14 @@ function RoomComposer({
             <div className="flex min-h-[24px] flex-wrap items-center gap-1.5 px-3 pt-2 text-[11.5px]">
               {addressed.length > 0 ? (
                 <>
-                  <span className="text-faint">To</span>
+                  <span className="text-faint">{t("roomView.to")}</span>
                   {addressed.map((item) => (
                     <button
                       key={item.key}
                       type="button"
                       onClick={() => removeMention(item.name)}
-                      title={`Remove @${item.name}`}
-                      aria-label={`Remove @${item.name}`}
+                      title={t("roomView.removeMention", { name: item.name })}
+                      aria-label={t("roomView.removeMention", { name: item.name })}
                       className="inline-flex items-center gap-1 rounded-full border border-line bg-card px-1.5 py-0.5 hover:bg-hover"
                     >
                       {item.member ? (
@@ -1010,26 +1012,20 @@ function RoomComposer({
             <div
               ref={resetGroup}
               role="group"
-              aria-label="Start over"
+              aria-label={t("words.startOver")}
               className="flex flex-wrap items-center gap-2 px-3 pt-3 text-[12.5px]"
             >
-              <span className="mr-auto text-muted">
-                Clear this room's messages and start every Bot a fresh session?
-              </span>
+              <span className="mr-auto text-muted">{t("roomView.startOverAsk")}</span>
               <Pill variant="ghost" disabled={resetting} onClick={cancelReset}>
-                Cancel
+                {t("words.cancel")}
               </Pill>
               <Pill variant="danger" disabled={resetting} onClick={() => void startOver()}>
-                {resetting && <Spinner />} Start over
+                {resetting && <Spinner />} {t("words.startOver")}
               </Pill>
             </div>
           )}
           <PendingAttachments items={attachments.items} onRemove={attachments.remove} />
-          {offline && (
-            <p className="px-3 pt-1.5 text-[11.5px] text-muted">
-              You're offline. Your draft is kept here until the connection is back.
-            </p>
-          )}
+          {offline && <p className="px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
           <div className={`composer-controls flex items-end gap-1.5 p-1.5${wide ? " kin-composer-wide" : ""}`}>
             <ComposerActions
               mobile={mobile}
@@ -1037,7 +1033,12 @@ function RoomComposer({
               triggerRef={plus}
               resetKey={roomId}
               actions={[
-                { key: "start-over", label: "Start over", icon: RefreshCwIcon, onSelect: () => setConfirmReset(true) },
+                {
+                  key: "start-over",
+                  label: t("words.startOver"),
+                  icon: RefreshCwIcon,
+                  onSelect: () => setConfirmReset(true),
+                },
               ]}
             />
             {wide && !dock.answering && (
@@ -1046,15 +1047,21 @@ function RoomComposer({
                 sideChat={false}
                 onFresh={null}
                 onPrefix={() => {}}
-                commands={[{ label: "Start over", detail: "Fresh sessions", onSelect: () => setConfirmReset(true) }]}
+                commands={[
+                  {
+                    label: t("words.startOver"),
+                    detail: t("roomView.freshSessions"),
+                    onSelect: () => setConfirmReset(true),
+                  },
+                ]}
               />
             )}
             <textarea
               ref={ta}
               value={text}
               rows={1}
-              placeholder={dock.placeholder ?? `Message #${roomName} · @ to call a bot`}
-              aria-label="Message the room"
+              placeholder={dock.placeholder ?? t("roomView.placeholder", { room: roomName })}
+              aria-label={t("roomView.messageRoom")}
               aria-autocomplete="list"
               aria-controls={mention ? listId : undefined}
               aria-expanded={mention ? true : undefined}
@@ -1139,8 +1146,8 @@ function RoomComposer({
                 aria-busy={dictation.transcribing}
                 disabled={dictation.transcribing}
                 className={`composer-dictate size-9 ${dictation.listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted"}`}
-                title={dictation.transcribing ? "Transcribing…" : "Start voice input"}
-                aria-label={dictation.transcribing ? "Transcribing" : "Start voice input"}
+                title={dictation.transcribing ? t("composer.transcribingMore") : t("composer.voiceInput")}
+                aria-label={dictation.transcribing ? t("composer.transcribing") : t("composer.voiceInput")}
               >
                 {dictation.transcribing ? <Spinner /> : <MicIcon size={16} />}
               </IconButton>
@@ -1151,8 +1158,8 @@ function RoomComposer({
                 onClick={onStop}
                 disabled={stopping}
                 className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-                title="Stop"
-                aria-label="Stop"
+                title={t("words.stop")}
+                aria-label={t("words.stop")}
               >
                 {stopping ? <Spinner /> : <SquareIcon size={13} className="kin-icon-solid" />}
               </IconButton>
@@ -1173,8 +1180,8 @@ function RoomComposer({
                     (!text.trim() && attachments.ready.length === 0)
                   }
                   className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-                  title={offline ? "You're offline. Reconnect to send." : "Send"}
-                  aria-label={offline ? "You're offline. Reconnect to send." : "Send"}
+                  title={offline ? t("composer.offlineSend") : t("words.send")}
+                  aria-label={offline ? t("composer.offlineSend") : t("words.send")}
                 >
                   {sending ? <Spinner /> : <ArrowUpIcon size={17} />}
                 </IconButton>

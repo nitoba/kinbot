@@ -24,7 +24,8 @@ import { BOT_TEMPLATES, parseBotBundle, type BotTemplate } from "../lib/botTempl
 import { BotImportPreview } from "./BotArchive";
 import { availableSections } from "../lib/sections";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
-import { FileButton } from "./kinbot/FileButton"; // The app's file button, not the browser's file field
+import { FileButton } from "./kinbot/FileButton";
+import { t } from "../lib/i18n"; // The app's file button, not the browser's file field
 
 export { AvatarPicker } from "./AvatarEditor";
 
@@ -49,10 +50,10 @@ export function NewBotDialog() {
   // A machine that went offline or was unpaired since it was picked falls back to this one.
   const host = hosts.find((machine) => machine.environmentId === hostChoice) ?? null;
   const moreSummary = host
-    ? `On ${host.label} · section, role, instructions, look`
+    ? t("newBotDialog.summaryOn", { host: host.label })
     : hosts.length
-      ? "Machine, section, role, instructions, look"
-      : "Section, role, instructions, look";
+      ? t("newBotDialog.summaryMachine")
+      : t("newBotDialog.summary");
   const first = Object.keys(bots).length === 0;
   const [name, setName] = useState(first ? "Kinbot" : "");
   const [sectionChoice, setSectionChoice] = useState("");
@@ -92,9 +93,9 @@ export function NewBotDialog() {
       setDoesNot(bundle.doesNot ?? "");
       setStyle(bundle.style ?? "");
       setAvatar({ shape: bundle.shape, color: bundle.color, avatarImage: null, avatarDefinition: null });
-      toast(`Imported ${bundle.name}`);
+      toast(t("newBotDialog.imported", { name: bundle.name }));
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't import Bot file");
+      toast(error instanceof Error ? error.message : t("newBotDialog.importFailed"));
     }
   };
 
@@ -118,13 +119,13 @@ export function NewBotDialog() {
       if (first) await updateBot(Object.values(useApp.getState().bots)[0].slug, { pinned: true });
       close();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't create the Bot");
+      toast(e instanceof Error ? e.message : t("words.createBotFailed"));
       setBusy(false);
     }
   };
 
   return (
-    <Modal onClose={close} title="Create New Bot" className="new-bot-sheet w-[440px]">
+    <Modal onClose={close} title={t("newBotDialog.title")} className="new-bot-sheet w-[440px]">
       <div className="dialog-body">
         <div className="px-5 pt-3">
           <button
@@ -132,12 +133,12 @@ export function NewBotDialog() {
             className="min-h-11 rounded-xl border border-line px-4 text-[13px]"
             onClick={() => setImporting(true)}
           >
-            Import Bot…
+            {t("words.importBot")}
           </button>
-          <span className="ml-2 text-[12px] text-muted">From a ZIP archive</span>
+          <span className="ml-2 text-[12px] text-muted">{t("newBotDialog.fromZip")}</span>
         </div>
         <div className="new-bot-preview flex flex-col items-center px-5 pt-5">
-          <button type="button" aria-label="Edit Bot avatar" onClick={() => setPicker(true)}>
+          <button type="button" aria-label={t("words.editAvatar")} onClick={() => setPicker(true)}>
             <Avatar
               {...avatar}
               picture={avatar.avatarImage}
@@ -147,19 +148,19 @@ export function NewBotDialog() {
             />
           </button>
           <input
-            aria-label="Name your Bot"
+            aria-label={t("words.nameBot")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && create()}
-            placeholder="Name your Bot"
+            placeholder={t("words.nameBot")}
             className="new-bot-name mt-4 h-10 w-full rounded-xl border border-line bg-transparent text-center text-[14px] outline-none placeholder:text-faint focus:border-line-strong"
           />
           <input
-            aria-label="What is it for?"
+            aria-label={t("newBotDialog.whatFor")}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && create()}
-            placeholder="What is it for? (optional)"
+            placeholder={t("newBotDialog.whatForOptional")}
             className="new-bot-role mt-1 h-8 w-full border-0 bg-transparent text-center text-[13px] text-muted outline-none placeholder:text-faint focus:text-fg"
           />
         </div>
@@ -176,7 +177,7 @@ export function NewBotDialog() {
               aria-hidden="true"
               className={more ? "shrink-0 rotate-90 transition-transform" : "shrink-0 transition-transform"}
             />{" "}
-            <span className="shrink-0 whitespace-nowrap">More options</span>
+            <span className="shrink-0 whitespace-nowrap">{t("words.moreOptions")}</span>
             <span className="ml-auto min-w-0 truncate text-[12px] font-normal text-faint">{moreSummary}</span>
           </button>
           {more && (
@@ -185,13 +186,13 @@ export function NewBotDialog() {
                 <span className="relative block w-full">
                   {/* The app's list, not the browser's <select> */}
                   <ListSelect
-                    aria-label="Host machine"
+                    aria-label={t("newBotDialog.hostMachine")}
                     value={host?.environmentId ?? ""}
                     disabled={busy}
                     onChange={setHostChoice}
                     className="new-bot-host h-9 w-full rounded-xl border border-line px-9 text-[14px]"
                     options={[
-                      { value: "", label: "This machine" },
+                      { value: "", label: t("words.thisMachine") },
                       ...hosts.map((machine) => ({ value: machine.environmentId, label: machine.label })),
                     ]}
                   />
@@ -218,23 +219,23 @@ export function NewBotDialog() {
               <span className="relative block w-full">
                 {/* The app's list, not the browser's <select> */}
                 <ListSelect
-                  aria-label="Section"
+                  aria-label={t("newBotDialog.section")}
                   centered
                   value={sectionChoice}
                   disabled={busy}
                   onChange={setSectionChoice}
                   className="new-bot-section h-9 w-full rounded-xl border border-line px-9 text-[14px]"
                   options={[
-                    { value: "", label: "Unassigned" },
+                    { value: "", label: t("words.unassigned") },
                     ...(sections ?? []).map((section) => ({ value: SECTION_PREFIX + section, label: section })),
-                    { value: "new", label: "New section…" },
+                    { value: "new", label: t("words.newSection") },
                   ]}
                 />
               </span>
               {newSection && (
                 <input
-                  aria-label="Section name"
-                  placeholder="Section name"
+                  aria-label={t("words.sectionName")}
+                  placeholder={t("words.sectionName")}
                   value={sectionName}
                   disabled={busy}
                   onChange={(e) => setSectionName(e.target.value)}
@@ -244,7 +245,7 @@ export function NewBotDialog() {
               )}
               <div
                 className="new-bot-templates flex w-full flex-wrap items-center gap-1.5"
-                aria-label="Start from a role"
+                aria-label={t("newBotDialog.startRole")}
                 role="group"
               >
                 {BOT_TEMPLATES.map((tpl) => (
@@ -260,44 +261,44 @@ export function NewBotDialog() {
                 ))}
                 {/* a button that opens the picker, reachable with the keyboard */}
                 <FileButton
-                  inputLabel="Import a JSON template"
+                  inputLabel={t("newBotDialog.importJson")}
                   accept=".json,.kinbot.json"
                   onFiles={([file]) => void importBundle(file)}
                   className="cursor-pointer rounded-full border border-line px-2.5 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
                 >
-                  Import…
+                  {t("words.importMore")}
                 </FileButton>
               </div>
               <label className="block text-[12.5px] text-muted">
-                What should it do?
+                {t("newBotDialog.shouldDo")}
                 <textarea
                   value={does}
                   maxLength={BOT_INSTRUCTIONS_MAX}
                   onChange={(e) => setDoes(e.target.value)}
                   rows={2}
-                  placeholder="Review code changes and tell me what blocks a merge."
+                  placeholder={t("newBotDialog.shouldDoExample")}
                   className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
                 />
               </label>
               <label className="block text-[12.5px] text-muted">
-                What should it not do?
+                {t("newBotDialog.shouldNot")}
                 <textarea
                   value={doesNot}
                   maxLength={BOT_INSTRUCTIONS_MAX}
                   onChange={(e) => setDoesNot(e.target.value)}
                   rows={2}
-                  placeholder="Don't touch the billing settings."
+                  placeholder={t("newBotDialog.shouldNotExample")}
                   className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
                 />
               </label>
               <label className="block text-[12.5px] text-muted">
-                How should it talk to you?
+                {t("newBotDialog.howTalk")}
                 <input
                   value={style}
                   maxLength={BOT_INSTRUCTIONS_MAX}
                   onChange={(e) => setStyle(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && create()}
-                  placeholder="Spanish, direct, technical."
+                  placeholder={t("newBotDialog.howTalkExample")}
                   className="mt-1 h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
                 />
               </label>
@@ -324,20 +325,19 @@ export function NewBotDialog() {
           )}
           {tooLong && (
             <p role="alert" className="mt-2 text-[12px] text-danger">
-              The instructions in More options are too long. Shorten them to {BOT_INSTRUCTIONS_MAX.toLocaleString()}{" "}
-              characters or fewer.
+              {t("newBotDialog.tooLong", { max: BOT_INSTRUCTIONS_MAX.toLocaleString() })}
             </p>
           )}
           {!more && newSection && !sectionName.trim() && (
             <p role="alert" className="mt-2 text-[12px] text-danger">
-              Name the new section in More options.
+              {t("newBotDialog.nameSection")}
             </p>
           )}
         </div>
       </div>
       <div className="dialog-footer flex items-center gap-2 border-t border-line px-3 py-3">
         <Pill onClick={create} disabled={!canCreate}>
-          {busy && <Spinner />} Create
+          {busy && <Spinner />} {t("words.create")}
         </Pill>
         <button
           type="button"
@@ -345,7 +345,7 @@ export function NewBotDialog() {
           onClick={() => openDialog("adopt-project")}
           className="new-bot-from-project ml-auto flex h-9 items-center gap-1.5 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover hover:text-fg"
         >
-          <FolderGit2Icon size={14} aria-hidden="true" /> From an existing project
+          <FolderGit2Icon size={14} aria-hidden="true" /> {t("newBotDialog.fromProject")}
         </button>
       </div>
       {importing && <BotImportPreview onClose={() => setImporting(false)} onComplete={close} />}
@@ -383,7 +383,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
       await updateBot(slug, { name: name.trim(), ...avatar });
       close();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't rename the Bot");
+      toast(error instanceof Error ? error.message : t("newBotDialog.renameFailed"));
       setBusy(false);
     }
   };
@@ -391,11 +391,11 @@ export function RenameBotDialog({ slug }: { slug: string }) {
     <Modal
       onClose={close}
       onBack={close}
-      title="Edit Bot"
+      title={t("newBotDialog.editBot")}
       className="edit-bot-sheet w-[380px]"
       headerActions={
         <Pill onClick={save} disabled={busy || !name.trim()}>
-          Done
+          {t("words.done")}
         </Pill>
       }
     >
@@ -403,7 +403,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
         <button
           type="button"
           className="edit-bot-avatar relative mx-auto mb-5 block"
-          aria-label="Edit Bot avatar"
+          aria-label={t("words.editAvatar")}
           onClick={() => setPicker(true)}
         >
           <Avatar {...avatar} picture={avatar.avatarImage} definition={avatar.avatarDefinition} size={88} />
@@ -412,7 +412,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
           </span>
         </button>
         <label className="edit-bot-label block text-muted" htmlFor="edit-bot-name">
-          Name
+          {t("words.name")}
         </label>
         <input
           id="edit-bot-name"
@@ -423,13 +423,13 @@ export function RenameBotDialog({ slug }: { slug: string }) {
           className="edit-bot-name h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[14px] outline-none focus:border-line-strong"
         />
         <KinbotNameNote name={name} />
-        <p className="edit-bot-label text-muted">Appearance</p>
+        <p className="edit-bot-label text-muted">{t("words.appearance")}</p>
         <button
           type="button"
           className="edit-bot-appearance flex w-full items-center justify-between rounded-2xl bg-card p-4 text-left"
           onClick={() => setPicker(true)}
         >
-          Avatar
+          {t("words.avatar")}
           <ChevronRightIcon size={20} className="text-muted" />
         </button>
       </div>
@@ -445,7 +445,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
       )}
       <div className="edit-bot-footer flex justify-end gap-2 p-3">
         <Pill variant="soft" onClick={close}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
       </div>
     </Modal>
@@ -479,14 +479,12 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
   return (
     <Modal onClose={close} className="w-[400px]">
       <div className="p-5">
-        <div className="text-[15px] font-semibold">Delete {bot.name}?</div>
-        <p className="mt-2 text-[13.5px] text-muted">
-          This erases its conversation, memory and routines. Its folder is moved to the trash on the server.
-        </p>
+        <div className="text-[15px] font-semibold">{t("words.deleteAsk", { name: bot.name })}</div>
+        <p className="mt-2 text-[13.5px] text-muted">{t("newBotDialog.deleteText")}</p>
       </div>
       <div className="flex justify-end gap-2 border-t border-line p-3">
         <Pill variant="soft" onClick={close}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill
           variant="danger"
@@ -497,12 +495,12 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
               await deleteBot(slug);
               close();
             } catch (error) {
-              toast(error instanceof Error ? error.message : "Couldn't delete the Bot");
+              toast(error instanceof Error ? error.message : t("words.deleteBotFailed"));
               setBusy(false);
             }
           }}
         >
-          {busy && <Spinner />} Delete
+          {busy && <Spinner />} {t("words.delete")}
         </Pill>
       </div>
     </Modal>
@@ -518,18 +516,15 @@ export function ReleaseBotDialog({ slug }: { slug: string }) {
   return (
     <Modal onClose={close} className="release-bot-sheet w-[420px]">
       <div className="p-5">
-        <div className="text-[15px] font-semibold">Turn {bot.name} back into a plain project?</div>
-        <p className="mt-2 text-[13.5px] text-muted">
-          The project, its T3 threads and its git history stay exactly as they are. The Bot's instructions and settings
-          files leave the folder, and its memory and library are archived on the server, not deleted.
-        </p>
+        <div className="text-[15px] font-semibold">{t("newBotDialog.plainAsk", { name: bot.name })}</div>
+        <p className="mt-2 text-[13.5px] text-muted">{t("newBotDialog.plainText")}</p>
         <p className="mt-2 truncate font-mono text-[12px] text-muted" title={bot.workspaceRoot}>
           {bot.workspaceRoot}
         </p>
       </div>
       <div className="flex justify-end gap-2 border-t border-line p-3">
         <Pill variant="soft" onClick={close}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill
           disabled={busy}
@@ -537,15 +532,15 @@ export function ReleaseBotDialog({ slug }: { slug: string }) {
             setBusy(true);
             try {
               await releaseBot(slug);
-              toast(`${bot.name} is a plain project again`);
+              toast(t("newBotDialog.plainDone", { name: bot.name }));
               close();
             } catch (error) {
-              toast(error instanceof Error ? error.message : "Couldn't turn the Bot back into a project");
+              toast(error instanceof Error ? error.message : t("newBotDialog.plainFailed"));
               setBusy(false);
             }
           }}
         >
-          {busy && <Spinner />} Turn back
+          {busy && <Spinner />} {t("newBotDialog.turnBack")}
         </Pill>
       </div>
     </Modal>

@@ -39,6 +39,11 @@ async function stop(child: ChildProcess | undefined) {
   await closed;
 }
 
+// Bounds that tell a hung gateway from a slow one: the whole gate runs beside this test, and a gateway's start or a request
+// then takes seconds (2 s per request, 5 s per start were each seen to fail with nothing wrong).
+const REQUEST_MS = 10_000;
+const WAIT_MS = 20_000;
+
 function http(url: string, method = "GET", body?: object, headers: Record<string, string> = {}) {
   const target = new URL(url);
   return new Promise<{ status: number; body: any; cookie?: string }>((resolve, reject) => {
@@ -72,13 +77,16 @@ function http(url: string, method = "GET", body?: object, headers: Record<string
       },
     );
     req.on("error", reject);
-    req.setTimeout(2000, () => req.destroy(new Error("Gateway request timed out")));
+    // A gateway on a loaded machine can take seconds to answer; one that never does is named, with what was asked.
+    req.setTimeout(REQUEST_MS, () => req.destroy(new Error(`Gateway request timed out: ${method} ${url}`)));
     req.end(body ? JSON.stringify(body) : undefined);
   });
 }
 
+/** Waits for `check` by the clock, not by a count of tries: a slow answer on a loaded machine uses up no attempts. */
 async function waitFor(check: () => Promise<boolean>, message: string) {
-  for (let attempt = 0; attempt < 50; attempt++) {
+  const deadline = Date.now() + WAIT_MS;
+  while (Date.now() < deadline) {
     if (await check().catch(() => false)) return;
     await delay(100);
   }

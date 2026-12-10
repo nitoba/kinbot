@@ -211,7 +211,7 @@ export const PT_NEEDS: Record<keyof typeof EN_NEEDS, string> = {
   "card.s.save": "Salvar com segurança",
   "card.s.savedPrivate": "Salvo com segurança e mantido em sigilo",
   "card.s.none": "Nenhum segredo foi compartilhado",
-  "run.subagent": "Subagente",
+  "run.subagent": "Ajudante",
   "run.approvalFrom": "Aprovação de {name}",
   "run.from": "De {name}",
   "run.openThread": "Abra a conversa para ver este pedido.",

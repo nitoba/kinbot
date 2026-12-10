@@ -1,4 +1,4 @@
-// the Settings row "Bots can make helper bots" and the Needs you card for a bot's request, on the rendered components against a
+// the Settings row "Bots can ask for new bots" and the Needs you card for a bot's request, on the rendered components against a
 // gateway that answers like the real one.
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -154,7 +154,7 @@ test("a request is a card: who asked (name and slug), what it wants, and the bot
   const card = host.querySelector("[data-helper-request]");
   assert.ok(card, "the card is there");
   const t = card.textContent;
-  assert.match(t, /Alpha \(bot alpha\) wants to make a helper bot/);
+  assert.match(t, /Alpha \(bot alpha\) wants to make a new bot/);
   assert.match(t, /Asked by bot alpha/);
   assert.match(t, /Invoices/);
   assert.match(t, /Checks invoices/);
@@ -181,7 +181,7 @@ test("a name or slug that tries markup is text too", async () => {
   await settle();
   const card = host.querySelector("[data-helper-request]");
   assert.equal(card.querySelectorAll("img, b").length, 0);
-  assert.match(card.textContent, /<img src=x onerror=alert\(1\)> Owner \(bot alpha\) wants to make a helper bot/);
+  assert.match(card.textContent, /<img src=x onerror=alert\(1\)> Owner \(bot alpha\) wants to make a new bot/);
   assert.match(card.textContent, /Asked by bot alpha/, "the slug is there whatever the bot calls itself");
 });
 
@@ -236,7 +236,7 @@ test("the setting offers Always, Ask me first and Never, shows Ask me first when
     ["false", "true", "false"],
     "Ask me first is the default",
   );
-  assert.match(host.textContent, /Bots can make helper bots/);
+  assert.match(host.textContent, /Bots can ask for new bots/);
   assert.match(host.textContent, /A bot asks, and you decide in Needs you\./);
   await click(options[2]);
   await settle();

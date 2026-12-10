@@ -2,6 +2,7 @@
 // the run; Kinbot showed none of them. This turns a run's items into steps (an icon kind, a label, a code chip, how
 // long it took) and the run's own times into "worked for 1 min 3 s". It reads items and runs as they are: nothing is
 // invented, so a call the data cannot describe is a step with only its tool's name.
+import { t } from "../i18n.ts";
 import type { Run, TurnItem } from "../types.ts";
 import { domainOf, isBrowserItem, safePath, toolOf } from "./browserActions.ts";
 import {
@@ -235,7 +236,7 @@ export function stepsSummary(steps: readonly WorkStep[], ms: number | null): str
   const agents = steps.filter((step) => step.kind === "agent").length;
   return [
     plural(steps.length, "step"),
-    agents ? plural(agents, "subagent") : null,
+    agents ? t("log.helperFold", { count: agents }) : null,
     ms !== null && ms >= 1000 ? elapsed(ms) : null,
   ]
     .filter(Boolean)

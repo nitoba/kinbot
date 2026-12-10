@@ -208,7 +208,7 @@ export const EN_NEEDS = {
   "card.s.save": "Save securely",
   "card.s.savedPrivate": "Saved securely and kept private",
   "card.s.none": "No secret was shared",
-  "run.subagent": "Subagent",
+  "run.subagent": "Helper",
   "run.approvalFrom": "Approval from {name}",
   "run.from": "From {name}",
   "run.openThread": "Open the thread for this request.",

@@ -59,7 +59,13 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
   if (!approvals.length) return null;
   const name = child.title || t("run.subagent");
   return (
-    <div aria-label={t("run.approvalFrom", { name })} className="my-1">
+    <div
+      aria-label={t("run.approvalFrom", { name })}
+      className="my-1 outline-none"
+      data-child-approval={child.id}
+      tabIndex={-1}
+    >
+      {/* the team card's "See" scrolls here and focuses this box */}
       <button
         onClick={() => selectThread(bot, child.id)}
         className="px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline"

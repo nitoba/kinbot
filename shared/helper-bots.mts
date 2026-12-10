@@ -28,18 +28,18 @@ export type HelperBotsRequestSummary = {
 
 export const HELPER_BOTS_COPY = {
   settings: {
-    label: "Bots can make helper bots",
-    helper: "A helper bot is a new bot a bot starts for a long-lived job. You can always say no to one.",
+    label: "Bots can ask for new bots",
+    helper: "A new bot is one a bot starts for a long-lived job. You can always say no to one.",
     options: { always: "Always", ask: "Ask me first", never: "Never" } satisfies Record<HelperBotsMode, string>,
     optionHelp: {
-      always: "A bot makes helpers on its own, up to 5 a day.",
+      always: "A bot makes new bots on its own, up to 5 a day.",
       ask: "A bot asks, and you decide in Needs you.",
-      never: "Bots can't make helpers.",
+      never: "Bots can't make new bots.",
     } satisfies Record<HelperBotsMode, string>,
     saveFailed: "Couldn't save. Try again.",
   },
   card: {
-    title: (creatorName: string, slug: string) => `${creatorName} (bot ${slug}) wants to make a helper bot`,
+    title: (creatorName: string, slug: string) => `${creatorName} (bot ${slug}) wants to make a new bot`,
     from: (slug: string) => `Asked by bot ${slug}`,
     nameLabel: "Name",
     jobLabel: "Job",
@@ -53,7 +53,7 @@ export const HELPER_BOTS_COPY = {
     failed: "Couldn't do that. Try again.",
     gone: "This request was already answered.",
   },
-  needs: { section: "Helper bots" },
+  needs: { section: "New bot requests" },
   /** What a bot is told, in its own conversation, about the owner's answer. */
   toBot: {
     approved: (name: string, slug: string) =>

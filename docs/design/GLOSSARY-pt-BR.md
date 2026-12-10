@@ -28,6 +28,8 @@ Escolhi o primeiro de cada linha. Diga se prefere outro e eu troco em todas as t
 | Run | **execução** (a execução falhou) | rodada, tentativa | Para uma vez que o bot (ou a rotina) trabalha. |
 | Sign in | **Entrar** | Fazer login, Conectar | "Entrar" para contas; "Conectar" para conectar um serviço. |
 | Model | **Modelo** | | |
+| Helper (subagent) | **ajudante** | subagente, assistente | É quem um bot chama para uma parte do trabalho (o que o T3 Code chama de subagent). "Ajudante" é a palavra do código e de quem não é técnico; "subagente" some das telas. Cartão: "Atlas chamou 4 ajudantes"; recibo: "4 ajudantes trabalharam nisso"; botão: "Parar todos". |
+| Helper bots | **Pedidos de novos bots** (en: New bot requests) | Bots ajudantes, Bots novos | O recurso em que um bot pede para criar outro bot permanente. Mudou de nome para não se confundir com o ajudante acima: o ajudante trabalha e some, o bot novo fica. |
 
 ## Nomes de marca (não traduzir)
 
@@ -37,6 +39,8 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 
 | Inglês | Português |
 | --- | --- |
+| Helpers (team card) | Ajudantes (cartão da equipe) |
+| New bot requests | Pedidos de novos bots |
 | Needs you | Precisa de você |
 | Home | Início |
 | Settings | Configurações |

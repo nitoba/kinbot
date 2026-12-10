@@ -1,6 +1,7 @@
 // What a bot's chats say about themselves (frames 01 and 02 of the Conversation screen): the live line under a
 // chat's title, the line under the bot's name, the conversation's model chip. Everything here reads the thread shells
 // the app already holds (status, pending request, last activity); a line that has no source is not drawn.
+import { t } from "../i18n.ts";
 import { getTriggerDisplayModelName, REASONING_SELECT_DESCRIPTOR_IDS } from "../modelTraits.ts";
 import type { ModelSelection, Provider, ThreadShell } from "../types.ts";
 import { requestKindOf } from "./needsYou.ts";
@@ -132,4 +133,4 @@ export function runningSubagents(
   return count;
 }
 
-export const subagentLabel = (count: number) => `${count} ${count === 1 ? "subagent" : "subagents"}`;
+export const subagentLabel = (count: number) => t("chip.helpers", { count });

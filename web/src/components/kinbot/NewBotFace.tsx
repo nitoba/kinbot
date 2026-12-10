@@ -27,7 +27,15 @@ const avatarProps = (avatar: AvatarDraft) => ({
 });
 
 /** The big face, its name and what goes under it: the three moods (step 1) or the role (step 2). */
-export function PreviewCard({ draft, children, size = 104 }: { draft: NewBotDraft; children?: ReactNode; size?: number }) {
+export function PreviewCard({
+  draft,
+  children,
+  size = 104,
+}: {
+  draft: NewBotDraft;
+  children?: ReactNode;
+  size?: number;
+}) {
   const name = draft.name.trim();
   return (
     <div

@@ -8,7 +8,8 @@ export const EN_SETTINGS_ROWS = {
   "settings.sub.notifications": "Push to your devices when a bot needs you or finishes something you asked.",
   "settings.sub.voice": "Talk to your bots and hear them answer.",
   "settings.sub.bots": "Sections group bots in the sidebar and the bot map. Drag to reorder.",
-  "settings.sub.permissions": "How much each bot can do before it asks you. Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce.",
+  "settings.sub.permissions":
+    "How much each bot can do before it asks you. Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce.",
   "settings.sub.models": "Defaults for new bots and chats. Each bot and routine can pick its own.",
   "settings.sub.room-router":
     "Optional. In a room, when nobody is @mentioned, a small decision model picks which bot answers. Without it, the room's lead answers, as today.",
@@ -26,8 +27,7 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.general.name": "Your name",
   "settings.row.general.name.help": "Your Bots use it when they talk to you.",
   "settings.row.general.timezone": "Time zone",
-  "settings.row.general.timezone.help":
-    "Set automatically from this computer. Routines run on the T3 server's clock.",
+  "settings.row.general.timezone.help": "Set automatically from this computer. Routines run on the T3 server's clock.",
   "settings.row.general.voice-language": "Voice language",
   "settings.row.general.voice-language.help":
     "For voice calls. Dictation has its own in Voice. A language that isn't Portuguese or English also sets dictation. Only on this device.",
@@ -98,8 +98,7 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.bots.adopt.help":
     "Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.",
   "settings.row.bots.section": "New section",
-  "settings.row.bots.section.help":
-    "Add an empty section to put bots in. Drag a bot into it, or use its “…”.",
+  "settings.row.bots.section.help": "Add an empty section to put bots in. Drag a bot into it, or use its “…”.",
   "settings.row.bots.list": "Your Bots",
   "settings.row.bots.list.help":
     "Each bot, its folder and the section it is in. A bot made from a project can turn back into a plain project.",
@@ -186,8 +185,7 @@ export const EN_SETTINGS_ROWS = {
 
   // System
   "settings.row.updates.version": "Version",
-  "settings.row.updates.version.help":
-    "The version you run, what a newer one adds, and Install and restart.",
+  "settings.row.updates.version.help": "The version you run, what a newer one adds, and Install and restart.",
   "settings.row.updates.auto": "Install automatically",
   "settings.row.updates.auto.help":
     "Installs new releases when no Bot is working or waiting on you, and restarts Kinbot.",

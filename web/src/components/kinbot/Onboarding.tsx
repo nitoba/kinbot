@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { StepId } from "../../../../shared/onboarding.mts";
 import { restOf, TIMING } from "../../lib/kinbot/crewReactions";
-import { acknowledgeElsewhere, onboard, useOnboarding } from "../../lib/kinbot/onboarding";
+import { acknowledgeElsewhere, onboard, useOnboarding, useOnboardingStore } from "../../lib/kinbot/onboarding";
 import {
   canPause,
   pathOf,
@@ -94,16 +94,22 @@ function Guide({
 
   // The T3 Code step is only for a T3 that doesn't answer: one that answers settles it, with nothing to press. A person who
   // saw it down is left on the card that says it is back.
-  const sawDown = useRef(false);
-  if (live.t3 === "down") sawDown.current = true;
+  const [sawDown, setSawDown] = useState(false);
+  if (live.t3 === "down" && !sawDown) setSawDown(true);
+  const askedT3 = useRef(false);
   useEffect(() => {
-    if (!elsewhere && state.at === "t3" && live.t3 === "open" && !sawDown.current)
-      void onboard({ op: "complete", step: "t3" });
-  }, [elsewhere, state.at, live.t3]);
+    if (elsewhere || state.at !== "t3" || live.t3 !== "open" || sawDown || askedT3.current) return;
+    // Once only: a gateway that can't save it puts the guide back on this step, which then waits for Continue.
+    askedT3.current = true;
+    void onboard({ op: "complete", step: "t3" });
+  }, [elsewhere, state.at, live.t3, sawDown]);
 
-  // With no tool anywhere to bring, "Connect your apps" is passed over on the way out of the first bot.
-  const passOver = async (step: StepId) => {
-    if (step === "bot" && live.toolsFound === 0) await onboard({ op: "skip", step: "connect" });
+  // With no tool anywhere to bring, "Connect your apps" is passed over on the way out of the first bot: after the gateway
+  // has the bot step, so a save that fails never skips past it.
+  const leave = async (action: { op: "complete" | "skip"; step: StepId; botSlug?: string }) => {
+    await onboard(action);
+    if (action.step === "bot" && live.toolsFound === 0 && useOnboardingStore.getState().state?.at === "connect")
+      await onboard({ op: "skip", step: "connect" });
   };
 
   // The crew arrives with the page, and celebrates on the last step.
@@ -130,13 +136,11 @@ function Guide({
     setTint,
     next: (step, botSlug) => {
       send({ type: "step-done" });
-      void onboard({ op: "complete", step, ...(botSlug ? { botSlug } : {}) });
-      void passOver(step);
+      void leave({ op: "complete", step, ...(botSlug ? { botSlug } : {}) });
     },
     skip: (step, sub) => {
       send({ type: "skip", ...(sub ? { sub } : {}) });
-      void onboard({ op: "skip", step });
-      void passOver(step);
+      void leave({ op: "skip", step });
     },
     go: (step) => {
       send({ type: "click" });

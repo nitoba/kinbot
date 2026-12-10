@@ -43,7 +43,8 @@ export const EN_SETTINGS_SYSTEM = {
   "update.waiting.detail": "{reason} Kinbot stays on v{version} until then.",
   "update.waiting.t3": "{reason} Kinbot stays on v{version} and tries again when T3 Code answers.",
   "update.failed": "v{version} wasn't installed",
-  "update.failed.detail": "{reason} Kinbot stays on v{running} and won't try v{next} again on its own. Update from Settings → Updates when you want to try again.",
+  "update.failed.detail":
+    "{reason} Kinbot stays on v{running} and won't try v{next} again on its own. Update from Settings → Updates when you want to try again.",
   "update.toast.undone": "Update undone: {reason} You're on v{version}.",
   "update.toast.didntStart": "v{version} didn't start.",
   "update.toast.waiting": "Update waiting: {reason} You're on v{version}.",
@@ -90,11 +91,13 @@ export const EN_SETTINGS_SYSTEM = {
   "computer.usesRemote": "Bots use a remote desktop",
   "computer.usesT3": "Bots use T3's browser",
   "computer.shows": "The Computer view shows {host}.",
-  "computer.addRemote": "Add a remote desktop address below to show a desktop your bots share, such as noVNC on a virtual screen, in the Computer view.",
+  "computer.addRemote":
+    "Add a remote desktop address below to show a desktop your bots share, such as noVNC on a virtual screen, in the Computer view.",
   "computer.connection": "Connection",
   "computer.address": "Remote desktop address",
   "computer.how": "How Bots drive the remote desktop",
-  "computer.howPlaceholder": "How Bots drive it, e.g. Chrome over CDP at http://127.0.0.1:9333; other apps with DISPLAY=:20 xdotool and scrot.",
+  "computer.howPlaceholder":
+    "How Bots drive it, e.g. Chrome over CDP at http://127.0.0.1:9333; other apps with DISPLAY=:20 xdotool and scrot.",
   "computer.addFirst": "Add the remote desktop address first.",
   "router.line.key": "Bring a key from TypeSafe, OpenRouter, Google or OpenAI, or your own address",
   "router.line.fast": "It decides in a fraction of a second, before any bot starts",

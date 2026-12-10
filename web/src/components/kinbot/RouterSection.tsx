@@ -43,9 +43,7 @@ function FirstTime({ onAdd }: { onAdd: () => void }) {
           <div className="text-[14px] font-semibold">
             {t("router.smarter")} <span className="text-text-subtle">{t("router.optional")}</span>
           </div>
-          <div className="text-[12.5px] text-text-subtle">
-            {t("router.without")}
-          </div>
+          <div className="text-[12.5px] text-text-subtle">{t("router.without")}</div>
         </div>
       </div>
       <ul className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">

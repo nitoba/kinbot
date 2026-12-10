@@ -150,11 +150,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
     try {
       const { results } = await api.clusterSync();
       const ok = results.filter((result) => !result.error).length;
-      toast(
-        results.length
-          ? t("machines.synced", { ok, count: results.length })
-          : t("machines.noPeers"),
-      );
+      toast(results.length ? t("machines.synced", { ok, count: results.length }) : t("machines.noPeers"));
       reload();
       void refreshBots();
     } catch (cause) {
@@ -165,10 +161,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
   };
 
   return (
-    <Group
-      title={t("machines.syncTitle")}
-      hint={t("machines.syncText")}
-    >
+    <Group title={t("machines.syncTitle")} hint={t("machines.syncText")}>
       <Panel>
         {cluster.peers.map((peer) => (
           <ListRow
@@ -181,12 +174,19 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
             title={peer.label}
             sub={
               <span className="font-mono text-[11.5px]">
-                {peer.url} · {peer.lastError ? peer.lastError : t("machines.syncedWhen", { when: ago(peer.lastSyncedAt).toLowerCase() })}
+                {peer.url} ·{" "}
+                {peer.lastError
+                  ? peer.lastError
+                  : t("machines.syncedWhen", { when: ago(peer.lastSyncedAt).toLowerCase() })}
               </span>
             }
             end={
               removing === peer.url ? (
-                <span role="group" aria-label={t("machines.removeAsk", { name: peer.label })} className="flex items-center gap-2">
+                <span
+                  role="group"
+                  aria-label={t("machines.removeAsk", { name: peer.label })}
+                  className="flex items-center gap-2"
+                >
                   <span className="text-[12.5px] text-text-subtle">{t("machines.stops")}</span>
                   <Pill variant="ghost" autoFocus onClick={() => setRemoving(null)}>
                     {t("machines.cancel")}
@@ -221,6 +221,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
               aria-label={t("machines.peerUrl")}
               value={address}
               onChange={(event) => setPeerUrl(event.target.value)}
+              // i18n-ok: an example address
               placeholder="https://truenas.ts.net:8443"
               className="settings-input min-w-48 flex-1"
             />
@@ -228,6 +229,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
               aria-label={t("machines.joinCode")}
               value={codeInput}
               onChange={(event) => setCodeInput(event.target.value)}
+              // i18n-ok: the shape of a code
               placeholder="TB-XXXXXX-..."
               className="settings-input w-44 font-mono"
             />
@@ -275,9 +277,7 @@ export function MachinesSection() {
   return (
     <>
       {!state.loading && !state.linksSupported && (
-        <Notice title={t("machines.noShare")}>
-          {t("machines.needs019")}
-        </Notice>
+        <Notice title={t("machines.noShare")}>{t("machines.needs019")}</Notice>
       )}
       <Target id="machines.linked">
         <Group
@@ -300,17 +300,16 @@ export function MachinesSection() {
               {list.map((machine) => (
                 <MachineRow key={machine.environmentId} machine={machine} />
               ))}
-              {list.length === 1 && (
-                <p className="px-4 py-3.5 text-[12.5px] text-text-subtle">
-                  {t("machines.none")}
-                </p>
-              )}
+              {list.length === 1 && <p className="px-4 py-3.5 text-[12.5px] text-text-subtle">{t("machines.none")}</p>}
             </Panel>
           )}
         </Group>
       </Target>
       <Target id="machines.work">
-        <Group title={t("machines.where")} action={field.state.kind !== "idle" ? <FieldStatus field={field} /> : undefined}>
+        <Group
+          title={t("machines.where")}
+          action={field.state.kind !== "idle" ? <FieldStatus field={field} /> : undefined}
+        >
           <Panel>
             <CodingWorkRows
               inSettings

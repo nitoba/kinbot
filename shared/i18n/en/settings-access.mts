@@ -6,7 +6,8 @@ export const EN_SETTINGS_ACCESS = {
   "vault.reveal": "Reveal {title} password",
   "vault.optionsOf": "{title} options",
   "vault.searchCount": "Search {count, plural, one {# item} other {# items}}",
-  "vault.exception": "One exception to “only use”: API tokens marked as readable, and contact info, are available to your Bots.",
+  "vault.exception":
+    "One exception to “only use”: API tokens marked as readable, and contact info, are available to your Bots.",
   "vault.empty": "Nothing saved yet. Add a login or contact info with Add item.",
   "vault.exportContact": "Export contact info (CSV)",
   "vault.revealFailed": "Couldn't reveal password",
@@ -36,19 +37,26 @@ export const EN_SETTINGS_ACCESS = {
   "remote.scan": "Scan with your phone to open {product}, then add it to your Home Screen.",
   "remote.tsPrivate": "A private https link that only {who} can open, from devices on your tailnet.",
   "remote.you": "you",
-  "remote.tsNoHttps": "HTTPS certificates are off for your tailnet. {product} needs them to work as an app on your phone.",
+  "remote.tsNoHttps":
+    "HTTPS certificates are off for your tailnet. {product} needs them to work as an app on your phone.",
   "remote.tsOnly": "Only {who} can open it, from devices on your tailnet.",
   "remote.waitingBefore": "Waiting for Tailscale. Add a Service named",
   "remote.waitingAfter": "in the admin console and approve this machine as a host, then check again.",
   "remote.anyone": "Anyone with this link sees the sign-in page. It changes each time {product} restarts.",
   "remote.google": "{emails} can sign in with Google on your domain.",
-  "remote.serviceText": "One permanent link that outlives any one machine. Turn it on here and on your other machine, such as a NAS and a Mac, and Tailscale opens whichever is up.",
-  "remote.sharedOn": "This machine answers at the shared link. Turn it on on your other machine too, and the link keeps working when either one is off.",
-  "remote.warning": "Anyone with the Cloudflare link and password can use your bots, including their logins in the Vault. Use a long password.",
-  "remote.before": "Set a password before turning the Cloudflare link on: anyone with a public link sees the sign-in page first.",
-  "remote.needsTag": "Tailscale only lets tagged machines host a Service. Tag this machine in the Tailscale admin console first.",
+  "remote.serviceText":
+    "One permanent link that outlives any one machine. Turn it on here and on your other machine, such as a NAS and a Mac, and Tailscale opens whichever is up.",
+  "remote.sharedOn":
+    "This machine answers at the shared link. Turn it on on your other machine too, and the link keeps working when either one is off.",
+  "remote.warning":
+    "Anyone with the Cloudflare link and password can use your bots, including their logins in the Vault. Use a long password.",
+  "remote.before":
+    "Set a password before turning the Cloudflare link on: anyone with a public link sees the sign-in page first.",
+  "remote.needsTag":
+    "Tailscale only lets tagged machines host a Service. Tag this machine in the Tailscale admin console first.",
   "remote.localText": "This profile is available on this device. Remote access is configured in the Personal profile.",
-  "remote.sharedNotServing": "Tailscale isn't serving the shared link from this machine right now. Turn it off and on again.",
+  "remote.sharedNotServing":
+    "Tailscale isn't serving the shared link from this machine right now. Turn it off and on again.",
   "remote.cfText": "Public link that works anywhere, protected by a password. No Cloudflare account needed.",
   "remote.tsNotServing": "Tailscale isn't serving this link right now. Turn it off and on again.",
   "remote.tsStopped": "Tailscale isn't running on this machine. Start it, then check again.",
@@ -98,9 +106,11 @@ export const EN_SETTINGS_ACCESS = {
   "machines.synced": "Synced with {ok}/{count, plural, one {# node} other {# nodes}}",
   "machines.syncedWhen": "Synced {when}",
   "machines.removeAsk": "Remove {name}?",
-  "machines.linkBefore": "Link it in T3 Code (Settings → Connections → Linked environments) and it shows up here. Full-access links connect directly in one click; a pairing code from",
+  "machines.linkBefore":
+    "Link it in T3 Code (Settings → Connections → Linked environments) and it shows up here. Full-access links connect directly in one click; a pairing code from",
   "machines.linkAfter": "works too.",
-  "machines.syncText": "Sync bot profiles, memory, context snapshots and the encrypted Vault across your Kinbot nodes, so you can keep talking on another machine if one goes offline.",
+  "machines.syncText":
+    "Sync bot profiles, memory, context snapshots and the encrypted Vault across your Kinbot nodes, so you can keep talking on another machine if one goes offline.",
   "machines.needs019": "It needs T3 Code 0.1.9 or later. Machines in T3_ENVIRONMENTS_FILE still work.",
   "machines.enterCode": "Enter this one-time code on your other Kinbot node (valid 10 min):",
   "machines.none": "No other machines yet. Link one and it shows up here.",

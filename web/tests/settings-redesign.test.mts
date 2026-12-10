@@ -1,0 +1,125 @@
+// What the redesigned Settings pages add (issue #211): the accounts cards in Models, the level cards in Permissions and the
+// "you" card in General. Everything else they hold is covered by the other settings tests.
+import assert from "node:assert/strict";
+import { after, afterEach, beforeEach, test } from "node:test";
+import { moduleEnv } from "./harness.mts";
+
+const env = await moduleEnv("settings-redesign", (path) =>
+  [
+    `export { ModelsSection, PermissionsSection } from ${path("components/kinbot/SettingsBots.tsx")};`,
+    `export { GeneralSection } from ${path("components/kinbot/SettingsYou.tsx")};`,
+    `export { useApp } from ${path("store.ts")};`,
+    `export { setProviders, resetProvidersForTest } from ${path("lib/kinbot/providers.ts")};`,
+  ].join("\n"),
+);
+const { h, mod, click, flush } = env;
+const { ModelsSection, PermissionsSection, GeneralSection, useApp, setProviders, resetProvidersForTest } = mod as any;
+after(() => env.close());
+
+const globals = globalThis as Record<string, any>;
+const realFetch = globals.fetch;
+let writes: string[];
+
+const provider = (patch: Record<string, unknown> = {}) => ({
+  id: "claudeAgent",
+  driver: "claudeAgent",
+  name: "Claude",
+  installed: true,
+  version: "1",
+  enabled: true,
+  status: "ready",
+  message: null,
+  signedIn: true,
+  account: { email: "sample@example.com", label: "Max plan", type: null },
+  canInstall: false,
+  signIn: "cli",
+  task: null,
+  ...patch,
+});
+const signedOut = () => provider({ id: "codex", driver: "codex", name: "ChatGPT", signedIn: false, account: null });
+const missing = () =>
+  provider({
+    id: "antigravity",
+    driver: "antigravity",
+    name: "Gemini",
+    installed: false,
+    signedIn: false,
+    account: null,
+    canInstall: true,
+  });
+const settings = { userName: "Maria", autoReview: true, rules: { alwaysAsk: [], allowWithoutAsking: [] } };
+
+beforeEach(() => {
+  resetProvidersForTest();
+  writes = [];
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    const method = init.method ?? "GET";
+    if (method !== "GET") writes.push(`${method} ${url}`);
+    return { ok: false, status: 404, json: async () => ({ error: "Not found" }) };
+  }) as typeof fetch;
+  useApp.setState({ connection: "open", offline: false, providers: [], bots: {}, settings });
+});
+afterEach(async () => {
+  await env.unmount();
+  globals.fetch = realFetch;
+});
+
+const settle = () => env.act(async () => void (await flush(), await flush()));
+const ids = () => [...document.querySelectorAll("[data-provider]")].map((el) => el.getAttribute("data-provider"));
+
+test("Models: accounts set up here are cards, and the rest wait behind Add account", async () => {
+  setProviders([provider(), signedOut(), missing()], true);
+  await env.mount(h(ModelsSection, { settings }));
+  await settle();
+  assert.deepEqual(ids(), ["claudeAgent", "codex"]);
+  const card = document.querySelector('[data-provider="codex"]')!;
+  assert.equal(card.getAttribute("data-status"), "needs-sign-in");
+  assert.ok(card.querySelector('[aria-label="Sign in ChatGPT"]'), "a signed-out account offers the way back in");
+  const add = document.querySelector<HTMLButtonElement>("[data-add-account]")!;
+  assert.equal(add.getAttribute("aria-expanded"), "false");
+  await click(add);
+  assert.equal(add.getAttribute("aria-expanded"), "true");
+  assert.deepEqual(ids(), ["claudeAgent", "codex", "antigravity"]);
+});
+
+test("Models: with no account set up, nothing is hidden behind a button", async () => {
+  setProviders([missing()], true);
+  await env.mount(h(ModelsSection, { settings }));
+  await settle();
+  assert.deepEqual(ids(), ["antigravity"]);
+  assert.equal(document.querySelector("[data-add-account]"), null);
+});
+
+test("Permissions: the three levels are explained, the default is marked, and opening the page writes nothing", async () => {
+  await env.mount(h(PermissionsSection, { settings }));
+  await settle();
+  const cards = [...document.querySelectorAll(".kin-level-card")];
+  assert.deepEqual(
+    cards.map((card) => card.getAttribute("data-level")),
+    ["ask-first", "auto-review", "full-access"],
+  );
+  assert.deepEqual(
+    cards.map((card) => card.hasAttribute("data-current")),
+    [false, true, false],
+  );
+  assert.deepEqual(writes, []);
+});
+
+test("Permissions: with approvals off the default is Full access, and its card says what still holds", async () => {
+  await env.mount(h(PermissionsSection, { settings: { ...settings, autoReview: false } }));
+  await settle();
+  const current = document.querySelector(".kin-level-card[data-current]")!;
+  assert.equal(current.getAttribute("data-level"), "full-access");
+  assert.match(current.textContent!, /except where a Never rule blocks/);
+  assert.match(current.textContent!, /only an instruction/);
+});
+
+test("General: Change name puts the cursor in the name, and saves nothing by itself", async () => {
+  await env.mount(h(GeneralSection, { settings }));
+  await settle();
+  await click(document.querySelector("[data-profile-edit]"));
+  const field = document.querySelector<HTMLInputElement>('input[aria-label="Your name"]')!;
+  assert.ok(document.activeElement === field, "the field has the focus");
+  assert.equal(field.value, "Maria");
+  assert.deepEqual(writes, []);
+});

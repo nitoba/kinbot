@@ -96,7 +96,11 @@ function TryIt() {
           )}
         >
           {dictation.transcribing ? <Spinner /> : <MicIcon size={15} aria-hidden="true" />}
-          {dictation.listening ? t("voice.release") : dictation.transcribing ? t("voice.transcribing") : t("voice.hold")}
+          {dictation.listening
+            ? t("voice.release")
+            : dictation.transcribing
+              ? t("voice.transcribing")
+              : t("voice.hold")}
         </button>
       </Setting>
       {dictation.notice && (
@@ -176,7 +180,9 @@ export function sortVoices<T extends { lang: string; name: string }>(voices: rea
 
 // i18n-ok: each sample is spoken in its own language
 const SAMPLES = {
+  // i18n-ok: spoken in its own language
   pt: "Achei. O commit a3f9c21 reduziu o pool do Postgres de 20 para 5 conexões.",
+  // i18n-ok: spoken in its own language
   en: "Found it. Commit a3f9c21 dropped the Postgres pool from 20 to 5 connections.",
 };
 export const PREVIEW_ID = "voice-settings-preview";
@@ -303,6 +309,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
+            // i18n-ok: an example address
             placeholder="https://api.example.com/v1"
             value={url}
             onChange={(event) => setUrl(event.target.value)}
@@ -335,6 +342,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
             className="settings-input w-full font-mono text-[13px] text-fg"
             autoComplete="off"
             spellCheck={false}
+            // i18n-ok: a model's id
             placeholder="whisper-1"
             value={model}
             onChange={(event) => setModel(event.target.value)}

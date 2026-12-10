@@ -6,11 +6,9 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "onboarding.step.t3.lede":
     "O Kinbot faz seus bots funcionarem pelo T3 Code, neste computador. O instalador já configurou tudo; aqui só conferimos se ele está respondendo.",
   "onboarding.step.providers.title": "Conectar uma conta de IA",
-  "onboarding.step.providers.lede":
-    "Seus bots pensam usando uma conta de IA que você já paga, como Claude ou ChatGPT. Conecte pelo menos uma. Você pode adicionar outras depois, em Configurações.",
+  "onboarding.step.providers.lede": "É com ela que seus bots pensam. Use uma que você já paga.",
   "onboarding.step.bot.title": "Conheça seu primeiro bot",
-  "onboarding.step.bot.lede":
-    "Um bot é um assistente que se lembra de você e trabalha por conta própria. Escolha um rosto, um nome e no que ele deve ajudar.",
+  "onboarding.step.bot.lede": "Ele lembra de você e trabalha sozinho. Dá para mudar tudo depois.",
   "onboarding.step.connect.title": "Conectar seus aplicativos",
   "onboarding.step.connect.lede":
     "Dê aos seus bots as ferramentas que você já usa. Você pode mudar isso quando quiser em Configurações › Conectores.",
@@ -169,8 +167,7 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "onboarding.ready.eyebrow": "TUDO CERTO",
   "onboarding.ready.chatless":
     "{name} foi criado, mas o T3 não iniciou a primeira conversa. Abra {name} pela barra lateral para tentar de novo.",
-  "onboarding.ready.waiting":
-    "{name} está esperando na primeira conversa. Peça qualquer coisa: planejar sua semana, organizar sua caixa de entrada, pesquisar uma viagem.",
+  "onboarding.ready.waiting": "{name} está esperando na primeira conversa. Que tal começar por aqui?",
   "onboarding.ready.noBot": "A configuração terminou. Crie um bot pela barra lateral quando quiser começar.",
   "onboarding.ready.note": "Em Configurações › Configurar de novo, isto volta",
   "onboarding.ready.hi": "Dizer oi para {name}",
@@ -441,11 +438,14 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "onboarding.ready.ask": "Pedir a {name}",
   "onboarding.ready.request.week.title": "Planeje minha semana",
   "onboarding.ready.request.week.text": "Olha o que você tem e sugere uma ordem",
-  "onboarding.ready.request.week.message": "Me ajude a planejar a semana. Pergunte o que precisar saber e depois sugira uma ordem.",
+  "onboarding.ready.request.week.message":
+    "Me ajude a planejar a semana. Pergunte o que precisar saber e depois sugira uma ordem.",
   "onboarding.ready.request.mail.title": "Resuma meus e-mails",
   "onboarding.ready.request.mail.text": "Mostra só o que precisa de resposta",
-  "onboarding.ready.request.mail.message": "Resuma meus e-mails recentes e mostre só o que precisa de resposta. Se você ainda não consegue ler meus e-mails, me diga como conectar.",
+  "onboarding.ready.request.mail.message":
+    "Resuma meus e-mails recentes e mostre só o que precisa de resposta. Se você ainda não consegue ler meus e-mails, me diga como conectar.",
   "onboarding.ready.request.trip.title": "Ache uma viagem",
   "onboarding.ready.request.trip.text": "Compara preços e datas",
-  "onboarding.ready.request.trip.message": "Me ajude a planejar uma viagem. Pergunte para onde e quando, depois compare preços e datas.",
+  "onboarding.ready.request.trip.message":
+    "Me ajude a planejar uma viagem. Pergunte para onde e quando, depois compare preços e datas.",
 };

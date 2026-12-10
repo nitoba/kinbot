@@ -124,21 +124,34 @@ function Account({
     >
       <div className="flex min-w-0 items-center gap-3">
         <span className="kin-ob-account-tile" aria-hidden="true">
-          <ProviderInstanceIcon driver={provider.driver} displayName={provider.name} className="size-6" iconClassName="size-6" />
+          <ProviderInstanceIcon
+            driver={provider.driver}
+            displayName={provider.name}
+            className="size-6"
+            iconClassName="size-6"
+          />
         </span>
         <div className="min-w-0 flex-1">
           <div className="overflow-hidden text-[17px] leading-6 font-semibold text-ellipsis whitespace-nowrap">
             {provider.name}
           </div>
           {text && (
-            <div className={clsx("truncate text-[13px]", failed ? "text-danger-text" : "text-text-subtle")} title={text}>
+            <div
+              className={clsx("truncate text-[13px]", failed ? "text-danger-text" : "text-text-subtle")}
+              title={text}
+            >
               {text}
             </div>
           )}
         </div>
       </div>
       {installing && percent !== null && (
-        <div className="kin-ob-bar" role="progressbar" aria-label={t("onboarding.account.installing", { name: provider.name })} aria-valuenow={percent}>
+        <div
+          className="kin-ob-bar"
+          role="progressbar"
+          aria-label={t("onboarding.account.installing", { name: provider.name })}
+          aria-valuenow={percent}
+        >
           <span style={{ transform: `scaleX(${percent / 100})` }} />
         </div>
       )}
@@ -153,7 +166,12 @@ function Account({
           {row.action.label}
         </Pill>
       ) : (
-        <span key={row.label} className="kin-swap kin-ob-account-state" data-tone={ready ? "good" : undefined} title={row.label}>
+        <span
+          key={row.label}
+          className="kin-swap kin-ob-account-state"
+          data-tone={ready ? "good" : undefined}
+          title={row.label}
+        >
           {ready && <CircleCheckIcon size={15} aria-hidden="true" />}
           {ready ? t("onboarding.account.connected") : row.label}
         </span>
@@ -176,7 +194,12 @@ function Others({ providers }: { providers: ProviderInfo[] }) {
         <span className="kin-ob-others-icons" aria-hidden="true">
           {providers.slice(0, 3).map((provider) => (
             <span key={provider.id}>
-              <ProviderInstanceIcon driver={provider.driver} displayName={provider.name} className="size-4" iconClassName="size-4" />
+              <ProviderInstanceIcon
+                driver={provider.driver}
+                displayName={provider.name}
+                className="size-4"
+                iconClassName="size-4"
+              />
             </span>
           ))}
         </span>

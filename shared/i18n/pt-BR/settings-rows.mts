@@ -4,10 +4,12 @@ import type { EN_SETTINGS_ROWS } from "../en/settings-rows.mts";
 export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.sub.general": "Quem você é e como o Kinbot fala com você.",
   "settings.sub.appearance": "Muda na hora, e vale em todos os seus aparelhos.",
-  "settings.sub.notifications": "Um aviso nos seus aparelhos quando um bot precisa de você ou termina o que você pediu.",
+  "settings.sub.notifications":
+    "Um aviso nos seus aparelhos quando um bot precisa de você ou termina o que você pediu.",
   "settings.sub.voice": "Fale com seus bots e ouça as respostas.",
   "settings.sub.bots": "As seções agrupam os bots na barra lateral e no mapa. Arraste para mudar a ordem.",
-  "settings.sub.permissions": "O que cada bot pode fazer antes de perguntar. As regras Nunca permitir são garantidas pelo Kinbot; a sua lista Sempre perguntar vai para todos os bots como uma instrução que o T3 não garante.",
+  "settings.sub.permissions":
+    "O que cada bot pode fazer antes de perguntar. As regras Nunca permitir são garantidas pelo Kinbot; a sua lista Sempre perguntar vai para todos os bots como uma instrução que o T3 não garante.",
   "settings.sub.models": "As contas de IA que seus bots usam para pensar, e o modelo de cada coisa.",
   "settings.sub.room-router":
     "Opcional. Numa sala, quando ninguém é @mencionado, um modelo pequeno escolhe qual bot responde. Sem ele, quem responde é o líder da sala, como hoje.",
@@ -25,8 +27,7 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.general.name": "Seu nome",
   "settings.row.general.name.help": "Seus bots usam o nome quando falam com você.",
   "settings.row.general.timezone": "Fuso horário",
-  "settings.row.general.timezone.help":
-    "Pego deste computador. As rotinas rodam no relógio do servidor do T3 Code.",
+  "settings.row.general.timezone.help": "Pego deste computador. As rotinas rodam no relógio do servidor do T3 Code.",
   "settings.row.general.voice-language": "Idioma da voz",
   "settings.row.general.voice-language.help":
     "Para conversas por voz. O ditado tem o seu próprio em Voz. Um idioma que não seja português nem inglês também vale para o ditado. Só neste aparelho.",
@@ -54,9 +55,11 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.appearance.size": "Tamanho",
   "settings.row.appearance.size.help": "Deixa tudo maior ou menor, como um zoom.",
   "settings.row.appearance.corners": "Cantos",
-  "settings.row.appearance.corners.help": "O quanto os botões, cartões e campos são arredondados: retos, suaves ou redondos.",
+  "settings.row.appearance.corners.help":
+    "O quanto os botões, cartões e campos são arredondados: retos, suaves ou redondos.",
   "settings.row.appearance.font": "Fonte",
-  "settings.row.appearance.font.help": "O texto do app: Geist, Inter ou a do sistema. O código continua em monoespaçada.",
+  "settings.row.appearance.font.help":
+    "O texto do app: Geist, Inter ou a do sistema. O código continua em monoespaçada.",
   "settings.row.appearance.accent": "Cor dos botões",
   "settings.row.appearance.accent.help": "Use a cor de cada bot nos botões dele, ou deixe tudo neutro.",
   "settings.row.appearance.sidebar": "Barra lateral",
@@ -119,8 +122,7 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.permissions.always-ask.help":
     "Os bots recebem a instrução de parar e perguntar quando uma ação combina, mesmo com acesso total.",
   "settings.row.permissions.allow": "Nunca perguntar",
-  "settings.row.permissions.allow.help":
-    "Os bots recebem a instrução de seguir sem perguntar quando uma ação combina.",
+  "settings.row.permissions.allow.help": "Os bots recebem a instrução de seguir sem perguntar quando uma ação combina.",
   "settings.row.permissions.chat-permissions": "Conversas podem dar permissões",
   "settings.row.permissions.chat-permissions.help":
     "As conversas que seus bots e outras conversas abrem ou respondem agem nesses pedidos como se fossem você, sem pedir que você confirme de novo.",

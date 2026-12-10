@@ -50,7 +50,10 @@ export function GitHubAvatar({ login, size = 20, className }: { login: string; s
 function Contributors({ logins, total }: { logins: string[]; total: number }) {
   if (!logins.length) return null;
   return (
-    <div className="release-contributors mt-3 flex flex-wrap items-center gap-1.5" aria-label={t("release.contributors")}>
+    <div
+      className="release-contributors mt-3 flex flex-wrap items-center gap-1.5"
+      aria-label={t("release.contributors")}
+    >
       {logins.map((login) => (
         <a
           key={login}

@@ -90,7 +90,9 @@ export function NotificationsSection() {
                 ) : (
                   t("notify.cant")
                 )}
-                <span className="block">{t("notify.browserPermission", { state: t(`notify.permission.${state.permission}`) })}</span>
+                <span className="block">
+                  {t("notify.browserPermission", { state: t(`notify.permission.${state.permission}`) })}
+                </span>
               </>
             }
             end={

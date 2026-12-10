@@ -5,9 +5,11 @@ export const PT_SETTINGS_YOU: Record<keyof typeof EN_SETTINGS_YOU, string> = {
   "notify.wall.blocked.title": "As notificações estão bloqueadas neste navegador",
   "notify.wall.blocked.text": "Libere na barra de endereço (cadeado › Notificações) e volte aqui.",
   "notify.wall.insecure.title": "As notificações precisam de um endereço seguro",
-  "notify.wall.insecure.text": "Abra o Kinbot pelo endereço HTTPS (Tailscale ou um link do Cloudflare), ou neste computador em 127.0.0.1.",
+  "notify.wall.insecure.text":
+    "Abra o Kinbot pelo endereço HTTPS (Tailscale ou um link do Cloudflare), ou neste computador em 127.0.0.1.",
   "notify.wall.unsupported.title": "Este navegador não avisa com o aplicativo fechado",
-  "notify.wall.unsupported.text": "Use Chrome, Edge ou Brave, ou instale o Kinbot como aplicativo. No iPhone e no iPad, antes adicione o Kinbot à Tela de Início.",
+  "notify.wall.unsupported.text":
+    "Use Chrome, Edge ou Brave, ou instale o Kinbot como aplicativo. No iPhone e no iPad, antes adicione o Kinbot à Tela de Início.",
   "notify.permission.granted": "Permitida",
   "notify.permission.denied": "Bloqueada",
   "notify.permission.default": "Ainda não perguntada",
@@ -28,12 +30,14 @@ export const PT_SETTINGS_YOU: Record<keyof typeof EN_SETTINGS_YOU, string> = {
   "notify.turnOff": "Desligar as notificações neste aparelho",
   "notify.others": "{count, plural, one {# outro aparelho} other {# outros aparelhos}}",
   "notify.registered": "Registrados no gateway. Para desligar um, use o próprio aparelho.",
-  "voice.override": "Em Geral › Idioma da voz está {language}, então o microfone escuta nesse idioma. Mude para o padrão do navegador para usar a escolha acima.",
+  "voice.override":
+    "Em Geral › Idioma da voz está {language}, então o microfone escuta nesse idioma. Mude para o padrão do navegador para usar a escolha acima.",
   "voice.nothingSaved": "Nada foi salvo.",
   "voice.savedIn": "Salvo · respondeu em {ms} ms.",
   "voice.savedDot": "Salvo.",
   "voice.testSave": "Testar e salvar",
-  "voice.hint": "No modo Português + termos em inglês, palavras das respostas recentes do bot vão junto com o áudio para o serviço, como dica.",
+  "voice.hint":
+    "No modo Português + termos em inglês, palavras das respostas recentes do bot vão junto com o áudio para o serviço, como dica.",
   "voice.serviceText": "Melhor com idiomas misturados. O seu áudio vai para esse serviço.",
   "voice.heardHint": "O que você disser aparece aqui, com as palavras em inglês marcadas.",
   "voice.deviceText": "Grátis, privado, funciona sem internet. Bom para a maioria.",

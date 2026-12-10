@@ -11,7 +11,7 @@ import { Segmented } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 
 const SIZES = [90, 100, 110, 125] as const;
-const corners = (): readonly (readonly [NonNullable<Settings["corners"]>, string])[] => [
+const cornerOptions = (): readonly (readonly [NonNullable<Settings["corners"]>, string])[] => [
   ["sharp", t("settings.appearance.corners.sharp")],
   ["soft", t("settings.appearance.corners.soft")],
   ["round", t("settings.appearance.corners.round")],
@@ -58,7 +58,7 @@ export function ShapeRows({ settings }: { settings: Settings }) {
         id="appearance.corners"
         label={entryOf("appearance.corners").label}
         value={settings.corners ?? "soft"}
-        options={corners()}
+        options={cornerOptions()}
         save={(corners) => saveSettings({ corners })}
       />
       <SegmentedSetting

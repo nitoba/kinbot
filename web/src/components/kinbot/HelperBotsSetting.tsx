@@ -1,11 +1,7 @@
 // Settings › Permissions › "Bots can make helper bots": Always, Ask me first (the default) or Never. The gateway keeps it in its
 // settings; only this page, signed in as the owner, writes it.
 import { useState } from "react";
-import {
-  HELPER_BOTS_MODES,
-  parseHelperBotsMode,
-  type HelperBotsMode,
-} from "../../../../shared/helper-bots.mts";
+import { HELPER_BOTS_MODES, parseHelperBotsMode, type HelperBotsMode } from "../../../../shared/helper-bots.mts";
 import { saveSettings, useApp } from "../../store";
 import { FieldStatus, Setting } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";

@@ -4,11 +4,9 @@ export const EN_ONBOARDING = {
   "onboarding.step.t3.lede":
     "Kinbot runs your bots through T3 Code on this computer. The installer set it up; this checks that it answers.",
   "onboarding.step.providers.title": "Connect an AI account",
-  "onboarding.step.providers.lede":
-    "Your bots think with an AI account you already pay for, like Claude or ChatGPT. Connect at least one. You can add more later in Settings.",
+  "onboarding.step.providers.lede": "It's what your bots think with. Use one you already pay for.",
   "onboarding.step.bot.title": "Meet your first bot",
-  "onboarding.step.bot.lede":
-    "A bot is an assistant that remembers you and works on its own. Pick a face, a name and what it should help with.",
+  "onboarding.step.bot.lede": "It remembers you and works on its own. You can change everything later.",
   "onboarding.step.connect.title": "Connect your apps",
   "onboarding.step.connect.lede":
     "Give your bots the tools you already use. You can change this anytime in Settings › Connectors.",
@@ -162,8 +160,7 @@ export const EN_ONBOARDING = {
   "onboarding.ready.eyebrow": "ALL SET",
   "onboarding.ready.chatless":
     "{name} is made, but T3 didn't start its first chat. Open {name} from the sidebar to try again.",
-  "onboarding.ready.waiting":
-    "{name} is waiting in its first chat. Ask it anything: plan your week, sort your inbox, research a trip.",
+  "onboarding.ready.waiting": "{name} is waiting in its first chat. Where shall we start?",
   "onboarding.ready.noBot": "Your setup is done. Make a bot from the sidebar whenever you want to start.",
   "onboarding.ready.note": "Settings › Set up again brings this back",
   "onboarding.ready.hi": "Say hi to {name}",
@@ -434,7 +431,8 @@ export const EN_ONBOARDING = {
   "onboarding.ready.request.week.message": "Help me plan my week. Ask me what you need to know, then suggest an order.",
   "onboarding.ready.request.mail.title": "Sum up my email",
   "onboarding.ready.request.mail.text": "Shows only what needs an answer",
-  "onboarding.ready.request.mail.message": "Sum up my recent email and show me only what needs an answer. If you can't read my email yet, tell me how to connect it.",
+  "onboarding.ready.request.mail.message":
+    "Sum up my recent email and show me only what needs an answer. If you can't read my email yet, tell me how to connect it.",
   "onboarding.ready.request.trip.title": "Find me a trip",
   "onboarding.ready.request.trip.text": "Compares prices and dates",
   "onboarding.ready.request.trip.message": "Help me plan a trip. Ask me where and when, then compare prices and dates.",

@@ -2,9 +2,9 @@
 import type { EN_SETTINGS_PAGES } from "../en/settings-pages.mts";
 
 export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> = {
-
   // the Settings frame
-  "settings.summary.rows": "{rows, plural, one {# configuração} other {# configurações}} em {sections, plural, one {# seção} other {# seções}}",
+  "settings.summary.rows":
+    "{rows, plural, one {# configuração} other {# configurações}} em {sections, plural, one {# seção} other {# seções}}",
   "settings.summary.sections": "{count, plural, one {# seção} other {# seções}}",
   "settings.value.fullAccess": "{count} com acesso total",
   "field.saving": "Salvando…",
@@ -110,9 +110,12 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
   "access.level.ask-first": "Perguntar antes",
   "access.level.auto-review": "Revisão automática",
   "access.level.full-access": "Acesso total",
-  "access.level.ask-first.desc": "Pede a sua aprovação antes de comandos, mudanças em arquivos e de enviar qualquer coisa.",
-  "access.level.auto-review.desc": "Um modelo revisor deixa passar o que parece seguro e pergunta o que parece arriscado.",
-  "access.level.full-access.desc": "Não pergunta, a não ser onde uma regra Nunca permitir bloqueia a ação (o Kinbot garante essas). A sua lista Sempre perguntar é só uma instrução.",
+  "access.level.ask-first.desc":
+    "Pede a sua aprovação antes de comandos, mudanças em arquivos e de enviar qualquer coisa.",
+  "access.level.auto-review.desc":
+    "Um modelo revisor deixa passar o que parece seguro e pergunta o que parece arriscado.",
+  "access.level.full-access.desc":
+    "Não pergunta, a não ser onde uma regra Nunca permitir bloqueia a ação (o Kinbot garante essas). A sua lista Sempre perguntar é só uma instrução.",
   "access.level.ask-first.short": "Perguntar",
   "access.level.auto-review.short": "Revisar",
   "access.level.full-access.short": "Total",
@@ -135,13 +138,15 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
   "access.stops.files": "Editar e apagar arquivos na pasta dele e nos seus projetos",
   "access.stops.mail": "Enviar e-mails e convites de agenda",
   "access.confirm.title": "Dar acesso total ao {bot}?",
-  "access.confirm.lede": "O {bot} vai executar comandos, editar arquivos e usar aplicativos conectados sem perguntar antes, em todas as conversas e salas.",
+  "access.confirm.lede":
+    "O {bot} vai executar comandos, editar arquivos e usar aplicativos conectados sem perguntar antes, em todas as conversas e salas.",
   "access.confirm.stops": "Deixa de perguntar",
   "access.confirm.never": "Continua bloqueado — suas regras Nunca permitir (o Kinbot garante)",
   "access.confirm.neverNone": "Ainda não há regras Nunca permitir. Adicione em Configurações → Permissões.",
   "access.confirm.ask": "Instruído a perguntar mesmo assim — suas regras Sempre perguntar",
   "access.confirm.askNone": "Ainda não há regras. Adicione em Configurações → Permissões.",
-  "access.confirm.note": "As regras Nunca permitir são garantidas pelo Kinbot. A lista Sempre perguntar é só uma instrução que o {bot} segue; nada o impede se ele não seguir, então só dê acesso total a um bot em quem você confia.",
+  "access.confirm.note":
+    "As regras Nunca permitir são garantidas pelo Kinbot. A lista Sempre perguntar é só uma instrução que o {bot} segue; nada o impede se ele não seguir, então só dê acesso total a um bot em quem você confia.",
   "access.confirm.footer": "Mude quando quiser em {bot} › Permissões",
   "access.confirm.cancel": "Cancelar",
   "access.confirm.give": "Dar acesso total",

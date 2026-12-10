@@ -1,8 +1,8 @@
 // English, the source of the words inside the Settings sections: their cards, rows, buttons and messages. Its keys are the type of the Portuguese file.
 export const EN_SETTINGS_PAGES = {
-
   // the Settings frame
-  "settings.summary.rows": "{rows, plural, one {# setting} other {# settings}} in {sections, plural, one {# section} other {# sections}}",
+  "settings.summary.rows":
+    "{rows, plural, one {# setting} other {# settings}} in {sections, plural, one {# section} other {# sections}}",
   "settings.summary.sections": "{count, plural, one {# section} other {# sections}}",
   "settings.value.fullAccess": "{count} full access",
   "field.saving": "Saving…",
@@ -110,7 +110,8 @@ export const EN_SETTINGS_PAGES = {
   "access.level.full-access": "Full access",
   "access.level.ask-first.desc": "Asks before commands, file changes and sending anything.",
   "access.level.auto-review.desc": "A reviewer model lets safe actions through and asks about risky ones.",
-  "access.level.full-access.desc": "Never asks, except where a Never rule blocks an action (Kinbot enforces those). Your Always Ask list is only an instruction.",
+  "access.level.full-access.desc":
+    "Never asks, except where a Never rule blocks an action (Kinbot enforces those). Your Always Ask list is only an instruction.",
   "access.level.ask-first.short": "Ask",
   "access.level.auto-review.short": "Review",
   "access.level.full-access.short": "Full",
@@ -133,13 +134,15 @@ export const EN_SETTINGS_PAGES = {
   "access.stops.files": "Editing and deleting files in its folder and your projects",
   "access.stops.mail": "Sending email and calendar invites",
   "access.confirm.title": "Give {bot} full access?",
-  "access.confirm.lede": "{bot} will run commands, edit files and use connected apps without asking you first, in every chat and room.",
+  "access.confirm.lede":
+    "{bot} will run commands, edit files and use connected apps without asking you first, in every chat and room.",
   "access.confirm.stops": "Stops asking",
   "access.confirm.never": "Still blocked — your Never rules (Kinbot enforces these)",
   "access.confirm.neverNone": "No Never rules yet. Add some in Settings → Permissions.",
   "access.confirm.ask": "Told to ask anyway — your Always Ask rules",
   "access.confirm.askNone": "No rules yet. Add some in Settings → Permissions.",
-  "access.confirm.note": "Never allow rules are enforced by Kinbot. The Always ask list is only an instruction {bot} follows; nothing stops it if it doesn't, so only give full access to a bot you trust.",
+  "access.confirm.note":
+    "Never allow rules are enforced by Kinbot. The Always ask list is only an instruction {bot} follows; nothing stops it if it doesn't, so only give full access to a bot you trust.",
   "access.confirm.footer": "Change anytime in {bot} › Permissions",
   "access.confirm.cancel": "Cancel",
   "access.confirm.give": "Give full access",

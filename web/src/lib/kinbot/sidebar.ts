@@ -143,7 +143,8 @@ export function rosterLine(roster: BotRoster, phrase?: string | null): RosterLin
     if (roster.stuck) return { text: t("sidebar.line.stuck"), tone: "waiting" };
     if (roster.only?.open) return { text: t("sidebar.line.thisChat"), tone: "working" };
     if (roster.only && phrase) return { text: `${phrase}…`, tone: "working" };
-    if (roster.only && !roster.only.main) return { text: t("sidebar.line.workingOn", { title: roster.only.title }), tone: "working" };
+    if (roster.only && !roster.only.main)
+      return { text: t("sidebar.line.workingOn", { title: roster.only.title }), tone: "working" };
     if (roster.working > 1) return { text: t("sidebar.line.workingIn", { count: roster.working }), tone: "working" };
     return { text: t("sidebar.line.working"), tone: "working" };
   }

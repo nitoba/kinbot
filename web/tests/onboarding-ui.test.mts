@@ -807,3 +807,88 @@ test("the crew speaks to the step: it found tools, and it hops when they are add
   await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
   assert.match(text(document.querySelector(".kin-crew-bubble")), /Found your tools!\s*Want your bots to use them\?/);
 });
+
+// ---------- 35 · First run (issue #211) ----------
+
+const chatgpt = () =>
+  provider({ id: "codex", driver: "codex", name: "ChatGPT", signedIn: false, account: null, version: null });
+const gemini = () =>
+  provider({
+    id: "antigravity",
+    driver: "antigravity",
+    name: "Gemini",
+    installed: false,
+    signedIn: false,
+    account: null,
+    version: null,
+    canInstall: true,
+  });
+
+test("Claude and ChatGPT come first as cards; the other accounts wait behind Other accounts", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [gemini(), provider(), chatgpt()]);
+  assert.deepEqual(
+    [...document.querySelectorAll(".kin-ob-accounts [data-provider]")].map((el) => el.getAttribute("data-provider")),
+    ["claudeAgent", "codex"],
+  );
+  const others = document.querySelector<HTMLDetailsElement>(".kin-ob-others")!;
+  assert.equal(others.open, false, "closed while nothing in it is connected or busy");
+  assert.ok(others.querySelector('[data-provider="antigravity"]'), "and everything else is in there");
+  await click(others.querySelector("summary"));
+  assert.equal(others.open, true);
+  assert.deepEqual(posted, [], "looking moves nothing");
+});
+
+const readyBot = () =>
+  useApp.setState({
+    bots: {
+      atlas: {
+        slug: "atlas",
+        name: "Atlas",
+        label: "Personal assistant",
+        shape: "squircle",
+        color: "green",
+        model: null,
+        projectId: "p-atlas",
+        mainThreadId: "t-atlas",
+        primary: true,
+      },
+    },
+  });
+const done = { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" } as const;
+
+test("the last step offers three first requests, and none is sent until its card is pressed", async () => {
+  readyBot();
+  await open({ at: "ready", botSlug: "atlas", outcomes: done }, [provider()]);
+  const cards = [...document.querySelectorAll<HTMLButtonElement>("[data-request]")];
+  assert.deepEqual(
+    cards.map((card) => card.getAttribute("data-request")),
+    ["week", "mail", "trip"],
+  );
+  assert.ok(cards.every((card) => /Ask Atlas/.test(text(card))));
+  assert.deepEqual(posted, [], "opening the page finishes nothing");
+});
+
+test("with no bot there is nothing to ask: no request cards", async () => {
+  await open({ at: "ready", outcomes: done }, [provider()]);
+  assert.equal(document.querySelectorAll("[data-request]").length, 0);
+});
+
+test("a gateway that can't save the T3 step asks once and stays on it, with Continue to press", async () => {
+  failPosts = true;
+  await open({}, []);
+  await settle();
+  await settle();
+  assert.deepEqual(posted, [{ op: "complete", step: "t3" }], "once, not over and over");
+  assert.equal(title(), "Connect to T3 Code");
+  assert.ok(!primary().disabled);
+});
+
+test("a first bot step that can't be saved doesn't skip past the step after it", async () => {
+  await open({ at: "bot", outcomes: { t3: "done", providers: "done" } }, [provider()]);
+  failPosts = true;
+  await click(buttonNamed("Not now"));
+  await settle();
+  await settle();
+  assert.deepEqual(posted, [{ op: "skip", step: "bot" }]);
+  assert.equal(title(), "Meet your first bot");
+});

@@ -162,7 +162,8 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
   const [importing, setImporting] = useState(false);
   const [exporting, setExporting] = useState<KinbotTheme | null>(null);
   const [arrived, setArrived] = useState<string | null>(null);
-  const taken = (id: string) => items.some((t) => t.theme.id === id) || (PRESET_IDS as readonly string[]).includes(id);
+  const taken = (id: string) =>
+    items.some((item) => item.theme.id === id) || (PRESET_IDS as readonly string[]).includes(id);
   const dark = document.documentElement.classList.contains("dark");
 
   // The page widens its column while the editor is open.

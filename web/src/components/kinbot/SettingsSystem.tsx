@@ -47,7 +47,11 @@ function PingPreview() {
             </a>
           </div>
           {state.kind === "loading" && (
-            <div role="status" aria-label={t("stats.preview.building")} className="shimmer-container flex flex-col gap-2 py-1">
+            <div
+              role="status"
+              aria-label={t("stats.preview.building")}
+              className="shimmer-container flex flex-col gap-2 py-1"
+            >
               <Skeleton width="62%" height={10} radius={4} />
               <Skeleton width="48%" height={10} radius={4} />
               <Skeleton width="70%" height={10} radius={4} />

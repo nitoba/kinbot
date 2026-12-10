@@ -172,16 +172,20 @@ export function ProvidersList({ guide = false, only }: { guide?: boolean; only?:
   if (list.length === 0) return <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">{t("provider.none")}</p>;
   return (
     <>
-      {list.filter((provider) => !only || only(provider.id)).map((provider) => (
-        <ProviderRow
-          key={provider.id}
-          provider={provider}
-          models={models.find((entry) => entry.instanceId === provider.id)?.models.length || null}
-          onOpen={(kind) => setFlow({ id: provider.id, kind })}
-          guide={guide}
-          slow={guide && isActive(provider.task) && slowAt - Date.parse(provider.task?.startedAt ?? "") > SLOW_AFTER_MS}
-        />
-      ))}
+      {list
+        .filter((provider) => !only || only(provider.id))
+        .map((provider) => (
+          <ProviderRow
+            key={provider.id}
+            provider={provider}
+            models={models.find((entry) => entry.instanceId === provider.id)?.models.length || null}
+            onOpen={(kind) => setFlow({ id: provider.id, kind })}
+            guide={guide}
+            slow={
+              guide && isActive(provider.task) && slowAt - Date.parse(provider.task?.startedAt ?? "") > SLOW_AFTER_MS
+            }
+          />
+        ))}
       {flow && <ProviderFlowDialog providerId={flow.id} kind={flow.kind} onClose={() => setFlow(null)} />}
     </>
   );

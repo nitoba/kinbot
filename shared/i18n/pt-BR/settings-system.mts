@@ -40,12 +40,14 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "update.didntWork": "não deu certo",
   "update.undone": "Atualização desfeita",
   "update.undone.detail": "{reason} O Kinbot voltou para a v{version}.",
-  "update.undone.restored": "{reason} O Kinbot voltou para a v{version}, com os seus dados como estavam antes da atualização.",
+  "update.undone.restored":
+    "{reason} O Kinbot voltou para a v{version}, com os seus dados como estavam antes da atualização.",
   "update.waiting": "A v{version} está esperando",
   "update.waiting.detail": "{reason} O Kinbot fica na v{version} até lá.",
   "update.waiting.t3": "{reason} O Kinbot fica na v{version} e tenta de novo quando o T3 Code responder.",
   "update.failed": "A v{version} não foi instalada",
-  "update.failed.detail": "{reason} O Kinbot fica na v{running} e não vai tentar a v{next} sozinho. Quando quiser tentar de novo, atualize em Configurações → Atualizações.",
+  "update.failed.detail":
+    "{reason} O Kinbot fica na v{running} e não vai tentar a v{next} sozinho. Quando quiser tentar de novo, atualize em Configurações → Atualizações.",
   "update.toast.undone": "Atualização desfeita: {reason} Você está na v{version}.",
   "update.toast.didntStart": "A v{version} não abriu.",
   "update.toast.waiting": "Atualização esperando: {reason} Você está na v{version}.",
@@ -92,11 +94,13 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "computer.usesRemote": "Os bots usam uma área de trabalho remota",
   "computer.usesT3": "Os bots usam o navegador do T3",
   "computer.shows": "A tela Computador mostra {host}.",
-  "computer.addRemote": "Adicione abaixo o endereço de uma área de trabalho remota (como noVNC numa tela virtual) para ver na tela Computador a que os bots compartilham.",
+  "computer.addRemote":
+    "Adicione abaixo o endereço de uma área de trabalho remota (como noVNC numa tela virtual) para ver na tela Computador a que os bots compartilham.",
   "computer.connection": "Conexão",
   "computer.address": "Endereço da área de trabalho remota",
   "computer.how": "Como os bots controlam a área de trabalho remota",
-  "computer.howPlaceholder": "Como os bots a controlam, ex.: Chrome por CDP em http://127.0.0.1:9333; outros programas com DISPLAY=:20 xdotool e scrot.",
+  "computer.howPlaceholder":
+    "Como os bots a controlam, ex.: Chrome por CDP em http://127.0.0.1:9333; outros programas com DISPLAY=:20 xdotool e scrot.",
   "computer.addFirst": "Adicione primeiro o endereço da área de trabalho remota.",
   "router.line.key": "Traga uma chave da TypeSafe, OpenRouter, Google ou OpenAI, ou o seu próprio endereço",
   "router.line.fast": "Decide em uma fração de segundo, antes de qualquer bot começar",

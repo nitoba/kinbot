@@ -3,9 +3,11 @@ export const EN_SETTINGS_YOU = {
   "notify.wall.blocked.title": "Notifications are blocked in this browser",
   "notify.wall.blocked.text": "Allow them in the address bar (lock icon › Notifications), then come back.",
   "notify.wall.insecure.title": "Notifications need a secure address",
-  "notify.wall.insecure.text": "Open Kinbot through its HTTPS address (Tailscale or a Cloudflare link), or from this computer at 127.0.0.1.",
+  "notify.wall.insecure.text":
+    "Open Kinbot through its HTTPS address (Tailscale or a Cloudflare link), or from this computer at 127.0.0.1.",
   "notify.wall.unsupported.title": "This browser can't notify a closed app",
-  "notify.wall.unsupported.text": "Use Chrome, Edge or Brave, or install Kinbot as an app. On iPhone and iPad, add Kinbot to the Home Screen first.",
+  "notify.wall.unsupported.text":
+    "Use Chrome, Edge or Brave, or install Kinbot as an app. On iPhone and iPad, add Kinbot to the Home Screen first.",
   "notify.permission.granted": "Allowed",
   "notify.permission.denied": "Blocked",
   "notify.permission.default": "Not asked yet",
@@ -26,12 +28,14 @@ export const EN_SETTINGS_YOU = {
   "notify.turnOff": "Turn off notifications on this device",
   "notify.others": "{count, plural, one {# other device} other {# other devices}}",
   "notify.registered": "Registered at the gateway. Turn one off from the device itself.",
-  "voice.override": "General › Voice language is set to {language}, so the microphone listens in it. Set that to Browser default to use the choice above.",
+  "voice.override":
+    "General › Voice language is set to {language}, so the microphone listens in it. Set that to Browser default to use the choice above.",
   "voice.nothingSaved": "Nothing was saved.",
   "voice.savedIn": "Saved · answered in {ms} ms.",
   "voice.savedDot": "Saved.",
   "voice.testSave": "Test & save",
-  "voice.hint": "In Português + English terms mode, words from your bot's recent replies go to the service with the audio, as a hint.",
+  "voice.hint":
+    "In Português + English terms mode, words from your bot's recent replies go to the service with the audio, as a hint.",
   "voice.serviceText": "Better with mixed languages. Your audio goes to that service.",
   "voice.heardHint": "What you say shows here, with the English words marked.",
   "voice.deviceText": "Free, private, works offline. Good for most people.",

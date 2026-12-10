@@ -40,7 +40,7 @@ export type SettingsSection = {
 };
 
 // Words looked up when read, not when this file loads: the language can change while the app runs.
-const group = (id: GroupId) => ({
+const groupOfId = (id: GroupId) => ({
   id,
   get label() {
     return t(`settings.group.${id}`);
@@ -48,11 +48,11 @@ const group = (id: GroupId) => ({
 });
 /** The groups of the nav, in order. "advanced" is the last one: closed until a section in it is open or a search lands there. */
 export const GROUPS: readonly { id: GroupId; label: string }[] = [
-  group("you"),
-  group("bots"),
-  group("access"),
-  group("system"),
-  group("advanced"),
+  groupOfId("you"),
+  groupOfId("bots"),
+  groupOfId("access"),
+  groupOfId("system"),
+  groupOfId("advanced"),
 ];
 
 /** The sections a closed "Advanced" group holds. Search still finds their rows. */
@@ -95,7 +95,7 @@ type SectionKeys = {
   subtitle: MessageKey;
   rows: readonly SettingRow[];
 };
-const section = ({ id, group, label, subtitle, rows }: SectionKeys): SettingsSection => ({
+const build = ({ id, group, label, subtitle, rows }: SectionKeys): SettingsSection => ({
   id,
   group,
   get label() {
@@ -108,7 +108,7 @@ const section = ({ id, group, label, subtitle, rows }: SectionKeys): SettingsSec
 });
 
 export const SECTIONS: readonly SettingsSection[] = [
-  section({
+  build({
     id: "general",
     group: "you",
     label: "settings.nav.general",
@@ -126,11 +126,7 @@ export const SECTIONS: readonly SettingsSection[] = [
         need: undefined,
       },
       row("general.timezone", "settings.row.general.timezone", "settings.row.general.timezone.help"),
-      row(
-        "general.voice-language",
-        "settings.row.general.voice-language",
-        "settings.row.general.voice-language.help",
-      ),
+      row("general.voice-language", "settings.row.general.voice-language", "settings.row.general.voice-language.help"),
       row(
         "general.t3-transcription",
         "settings.row.general.t3-transcription",
@@ -158,7 +154,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("general.sign-out", "settings.row.general.sign-out", "settings.row.general.sign-out.help"),
     ],
   }),
-  section({
+  build({
     id: "appearance",
     group: "you",
     label: "settings.nav.appearance",
@@ -179,16 +175,14 @@ export const SECTIONS: readonly SettingsSection[] = [
       ),
     ],
   }),
-  section({
+  build({
     id: "notifications",
     group: "you",
     label: "settings.nav.notifications",
     subtitle: "settings.sub.notifications",
-    rows: [
-      row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help"),
-    ],
+    rows: [row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help")],
   }),
-  section({
+  build({
     id: "voice",
     group: "you",
     label: "settings.nav.voice",
@@ -204,7 +198,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("voice.service", "settings.row.voice.service", "settings.row.voice.service.help"),
     ],
   }),
-  section({
+  build({
     id: "bots",
     group: "bots",
     label: "settings.nav.bots",
@@ -219,7 +213,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("bots.skills", "settings.row.bots.skills", "settings.row.bots.skills.help"),
     ],
   }),
-  section({
+  build({
     id: "permissions",
     group: "bots",
     label: "settings.nav.permissions",
@@ -228,11 +222,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("permissions.default", "settings.row.permissions.default", "settings.row.permissions.default.help"),
       row("permissions.per-bot", "settings.row.permissions.per-bot", "settings.row.permissions.per-bot.help"),
       row("permissions.bot-rules", "settings.row.permissions.bot-rules", "settings.row.permissions.bot-rules.help"),
-      row(
-        "permissions.always-ask",
-        "settings.row.permissions.always-ask",
-        "settings.row.permissions.always-ask.help",
-      ),
+      row("permissions.always-ask", "settings.row.permissions.always-ask", "settings.row.permissions.always-ask.help"),
       row("permissions.allow", "settings.row.permissions.allow", "settings.row.permissions.allow.help"),
       {
         id: "permissions.helper-bots",
@@ -257,7 +247,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       ),
     ],
   }),
-  section({
+  build({
     id: "models",
     group: "bots",
     label: "settings.nav.models",
@@ -270,7 +260,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("models.usage", "settings.row.models.usage", "settings.row.models.usage.help"),
     ],
   }),
-  section({
+  build({
     id: "connectors",
     group: "access",
     label: "connectors.section.label",
@@ -297,21 +287,21 @@ export const SECTIONS: readonly SettingsSection[] = [
       },
     ],
   }),
-  section({
+  build({
     id: "vault",
     group: "access",
     label: "settings.nav.vault",
     subtitle: "settings.sub.vault",
     rows: [row("vault.items", "settings.row.vault.items", "settings.row.vault.items.help")],
   }),
-  section({
+  build({
     id: "remote-access",
     group: "access",
     label: "settings.nav.remote-access",
     subtitle: "settings.sub.remote-access",
     rows: [row("remote.ways", "settings.row.remote.ways", "settings.row.remote.ways.help")],
   }),
-  section({
+  build({
     id: "updates",
     group: "system",
     label: "settings.nav.updates",
@@ -322,22 +312,17 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("updates.t3", "settings.row.updates.t3", "settings.row.updates.t3.help"),
     ],
   }),
-  section({
+  build({
     id: "room-router",
     group: "advanced",
     label: "settings.nav.room-router",
     subtitle: "settings.sub.room-router",
     rows: [
       row("room-router.model", "settings.row.room-router.model", "settings.row.room-router.model.help"),
-      row(
-        "room-router.limit",
-        "settings.row.room-router.limit",
-        "settings.row.room-router.limit.help",
-        "router",
-      ),
+      row("room-router.limit", "settings.row.room-router.limit", "settings.row.room-router.limit.help", "router"),
     ],
   }),
-  section({
+  build({
     id: "machines",
     group: "advanced",
     label: "settings.nav.machines",
@@ -347,7 +332,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("machines.work", "settings.row.machines.work", "settings.row.machines.work.help"),
     ],
   }),
-  section({
+  build({
     id: "computer",
     group: "advanced",
     label: "settings.nav.computer",
@@ -357,32 +342,24 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("computer.desktop", "settings.row.computer.desktop", "settings.row.computer.desktop.help"),
       row("computer.desktop-how", "settings.row.computer.desktop-how", "settings.row.computer.desktop-how.help"),
       row("computer.connectors", "settings.row.computer.connectors", "settings.row.computer.connectors.help"),
-      row(
-        "computer.connect-apps",
-        "settings.row.computer.connect-apps",
-        "settings.row.computer.connect-apps.help",
-      ),
+      row("computer.connect-apps", "settings.row.computer.connect-apps", "settings.row.computer.connect-apps.help"),
     ],
   }),
-  section({
+  build({
     id: "usage-stats",
     group: "advanced",
     label: "settings.nav.usage-stats",
     subtitle: "settings.sub.usage-stats",
     rows: [row("usage-stats.share", "settings.row.usage-stats.share", "settings.row.usage-stats.share.help")],
   }),
-  section({
+  build({
     id: "beta",
     group: "advanced",
     label: "settings.nav.beta",
     subtitle: "settings.sub.beta",
     rows: [
       row("beta.projects", "settings.row.beta.projects", "settings.row.beta.projects.help"),
-      row(
-        "beta.settleBotThreads",
-        "settings.row.beta.settleBotThreads",
-        "settings.row.beta.settleBotThreads.help",
-      ),
+      row("beta.settleBotThreads", "settings.row.beta.settleBotThreads", "settings.row.beta.settleBotThreads.help"),
       row("beta.profiles", "settings.row.beta.profiles", "settings.row.beta.profiles.help", "main-profile"),
     ],
   }),

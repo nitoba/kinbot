@@ -108,9 +108,17 @@ export function RuleRows({
   return (
     <Target id={id} className="h-full">
       <div ref={root} className="h-full">
-        <section aria-label={title} data-rules-card={tone} className="settings-card flex h-full flex-col overflow-hidden rounded-[20px]">
+        <section
+          aria-label={title}
+          data-rules-card={tone}
+          className="settings-card flex h-full flex-col overflow-hidden rounded-[20px]"
+        >
           <div className="flex items-start gap-2.5 px-4 pt-3.5 pb-2">
-            {icon && <span className={clsx("mt-0.5 shrink-0", tone === "warn" ? "text-warn-text" : "text-success-text")}>{icon}</span>}
+            {icon && (
+              <span className={clsx("mt-0.5 shrink-0", tone === "warn" ? "text-warn-text" : "text-success-text")}>
+                {icon}
+              </span>
+            )}
             <div className="min-w-0 flex-1">
               <h4 className="text-[15px] leading-6 font-semibold">{title}</h4>
               <p className="text-[12.5px] leading-[18px] text-text-subtle">{hint}</p>

@@ -94,7 +94,11 @@ function TimeZoneSetting({ settings }: { settings: Settings }) {
       ) : (
         <Select label={t("settings.general.timezone.label")} value={zone} onChange={change} options={options} />
       )}
-      <Switch checked={automatic} label={t("settings.general.timezone.auto")} onChange={(auto) => change(auto ? "" : zone)} />
+      <Switch
+        checked={automatic}
+        label={t("settings.general.timezone.auto")}
+        onChange={(auto) => change(auto ? "" : zone)}
+      />
     </Setting>
   );
 }
@@ -143,6 +147,7 @@ function SignOutSetting() {
         variant="soft"
         disabled={signingOut}
         onClick={() => void signOut()}
+        // i18n-ok: class names
         className="bg-danger-bg! text-danger-text!"
       >
         {signingOut ? t("settings.general.signingOut") : t("settings.general.signOut")}
@@ -225,7 +230,9 @@ function CloudTranscriptionSettings() {
               value={key}
               onChange={(event) => setKey(event.target.value)}
               onKeyDown={(event) => event.key === "Enter" && saveKey()}
-              placeholder={state.hasKey[chosen] ? t("settings.general.cloud.stored") : entryOf("general.cloud-key").label}
+              placeholder={
+                state.hasKey[chosen] ? t("settings.general.cloud.stored") : entryOf("general.cloud-key").label
+              }
               className="settings-input w-44"
             />
             <Pill variant="soft" disabled={!key.trim() || apiKey.state.kind === "saving"} onClick={saveKey}>

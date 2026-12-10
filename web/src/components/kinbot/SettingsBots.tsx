@@ -1,11 +1,7 @@
 // The "Bots" group of the Settings page: Permissions and Models (Bots is SettingsBotsPage), as boards "34 · Settings" draw
 // them. The Kinbot parts that stand alone (the access level per bot, the rules, the model picker, the plan usage) are reused.
 import { useState } from "react";
-import {
-  effectiveAccessLevel,
-  globalRuntimeMode,
-  parseAccessLevel,
-} from "../../../../shared/access-level.mts";
+import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import { CheckCheckIcon, ChevronLeftIcon, ChevronRightIcon, HandIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { accessLabel } from "../../lib/kinbot/accessWords";
@@ -68,7 +64,9 @@ function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolea
     >
       <span className="sr-only">{entryOf("permissions.default").label}</span>
       <FieldStatus field={field} />
-      <span className={wide ? "flex-1 text-[14px]" : "text-[12.5px] text-text-subtle"}>{t("access.default.forNew")}</span>
+      <span className={wide ? "flex-1 text-[14px]" : "text-[12.5px] text-text-subtle"}>
+        {t("access.default.forNew")}
+      </span>
       <Select
         label={entryOf("permissions.default").label}
         value={picked ?? saved}

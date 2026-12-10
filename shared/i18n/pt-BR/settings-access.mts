@@ -8,7 +8,8 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "vault.reveal": "Mostrar a senha de {title}",
   "vault.optionsOf": "Opções de {title}",
   "vault.searchCount": "{count, plural, =0 {Buscar no cofre} one {Buscar em # item} other {Buscar em # itens}}",
-  "vault.exception": "Uma exceção ao “só usar”: os tokens de API marcados como legíveis e os dados de contato ficam disponíveis para os seus bots.",
+  "vault.exception":
+    "Uma exceção ao “só usar”: os tokens de API marcados como legíveis e os dados de contato ficam disponíveis para os seus bots.",
   "vault.empty": "Nada guardado ainda. Adicione um login ou dados de contato em Adicionar item.",
   "vault.exportContact": "Exportar dados de contato (CSV)",
   "vault.revealFailed": "Não deu para mostrar a senha",
@@ -38,20 +39,28 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "remote.scan": "Aponte a câmera do celular para abrir o {product} e adicione-o à Tela de Início.",
   "remote.tsPrivate": "Um link https privado que só {who} abre, nos aparelhos da sua tailnet.",
   "remote.you": "você",
-  "remote.tsNoHttps": "Os certificados HTTPS estão desligados na sua tailnet. O {product} precisa deles para funcionar como aplicativo no celular.",
+  "remote.tsNoHttps":
+    "Os certificados HTTPS estão desligados na sua tailnet. O {product} precisa deles para funcionar como aplicativo no celular.",
   "remote.tsOnly": "Só {who} abre, nos aparelhos da sua tailnet.",
   "remote.waitingBefore": "Esperando o Tailscale. Crie um Service chamado",
   "remote.waitingAfter": "no console de administração, aprove este computador como host e verifique de novo.",
   "remote.anyone": "Quem tiver este link vê a tela de entrada. Ele muda sempre que o {product} reinicia.",
   "remote.google": "{emails} podem entrar com o Google no seu domínio.",
-  "remote.serviceText": "Um link fixo que não depende de um computador só. Ligue aqui e no outro computador (um NAS e um Mac, por exemplo), e o Tailscale abre o que estiver ligado.",
-  "remote.sharedOn": "Este computador responde no link compartilhado. Ligue no outro também, e o link continua funcionando quando um deles estiver desligado.",
-  "remote.warning": "Quem tiver o link do Cloudflare e a senha pode usar os seus bots, inclusive os logins deles no cofre. Use uma senha longa.",
-  "remote.before": "Crie uma senha antes de ligar o link do Cloudflare: quem tiver o link público vê primeiro a tela de entrada.",
-  "remote.needsTag": "O Tailscale só deixa computadores com tag hospedarem um Service. Antes, coloque uma tag neste computador no console do Tailscale.",
+  "remote.serviceText":
+    "Um link fixo que não depende de um computador só. Ligue aqui e no outro computador (um NAS e um Mac, por exemplo), e o Tailscale abre o que estiver ligado.",
+  "remote.sharedOn":
+    "Este computador responde no link compartilhado. Ligue no outro também, e o link continua funcionando quando um deles estiver desligado.",
+  "remote.warning":
+    "Quem tiver o link do Cloudflare e a senha pode usar os seus bots, inclusive os logins deles no cofre. Use uma senha longa.",
+  "remote.before":
+    "Crie uma senha antes de ligar o link do Cloudflare: quem tiver o link público vê primeiro a tela de entrada.",
+  "remote.needsTag":
+    "O Tailscale só deixa computadores com tag hospedarem um Service. Antes, coloque uma tag neste computador no console do Tailscale.",
   "remote.localText": "Este perfil funciona neste aparelho. O acesso remoto é configurado no perfil Pessoal.",
-  "remote.sharedNotServing": "O Tailscale não está servindo o link compartilhado neste computador agora. Desligue e ligue de novo.",
-  "remote.cfText": "Link público que funciona em qualquer lugar, protegido por senha. Não precisa de conta no Cloudflare.",
+  "remote.sharedNotServing":
+    "O Tailscale não está servindo o link compartilhado neste computador agora. Desligue e ligue de novo.",
+  "remote.cfText":
+    "Link público que funciona em qualquer lugar, protegido por senha. Não precisa de conta no Cloudflare.",
   "remote.tsNotServing": "O Tailscale não está servindo este link agora. Desligue e ligue de novo.",
   "remote.tsStopped": "O Tailscale não está rodando neste computador. Abra-o e verifique de novo.",
   "remote.domainText": "Use bot.seunome.com com entrada pelo Google via Cloudflare Access.",
@@ -100,10 +109,13 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "machines.synced": "Sincronizado com {ok} de {count, plural, one {# computador} other {# computadores}}",
   "machines.syncedWhen": "Sincronizado {when}",
   "machines.removeAsk": "Remover {name}?",
-  "machines.linkBefore": "Vincule no T3 Code (Settings → Connections → Linked environments) e ele aparece aqui. Vínculos com acesso total conectam com um clique; um código de pareamento de",
+  "machines.linkBefore":
+    "Vincule no T3 Code (Settings → Connections → Linked environments) e ele aparece aqui. Vínculos com acesso total conectam com um clique; um código de pareamento de",
   "machines.linkAfter": "também funciona.",
-  "machines.syncText": "Sincroniza os perfis dos bots, a memória, o contexto e o cofre criptografado entre os seus computadores com Kinbot, para você continuar em outro se um ficar fora do ar.",
-  "machines.needs019": "Precisa do T3 Code 0.1.9 ou mais novo. Os computadores de T3_ENVIRONMENTS_FILE continuam funcionando.",
+  "machines.syncText":
+    "Sincroniza os perfis dos bots, a memória, o contexto e o cofre criptografado entre os seus computadores com Kinbot, para você continuar em outro se um ficar fora do ar.",
+  "machines.needs019":
+    "Precisa do T3 Code 0.1.9 ou mais novo. Os computadores de T3_ENVIRONMENTS_FILE continuam funcionando.",
   "machines.enterCode": "Digite este código de uso único no outro Kinbot (vale 10 min):",
   "machines.none": "Nenhum outro computador ainda. Vincule um e ele aparece aqui.",
   "machines.noShare": "Este T3 Code não compartilha os computadores vinculados",
@@ -141,7 +153,8 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "machines.route.direct": "Direto: conversas ao vivo, arquivos, MCP e repasses",
   "machines.route.linked": "Pelo vínculo do T3: ler e escrever nas conversas",
   "machines.preferred": "Computador preferido",
-  "machines.preferred.help": "Os bots começam o trabalho de programação (repositórios, builds, testes) aqui quando ele está acessível.",
+  "machines.preferred.help":
+    "Os bots começam o trabalho de programação (repositórios, builds, testes) aqui quando ele está acessível.",
   "machines.otherwise": "Se não der",
   "machines.otherwise.help": "Para onde o trabalho vai enquanto {name} está dormindo ou fora do ar.",
   "machines.fallback": "Computador reserva",

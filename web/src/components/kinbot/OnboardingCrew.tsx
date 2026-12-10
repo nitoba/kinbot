@@ -24,7 +24,7 @@ const BOTS = [
 export type NewcomerLook = { name: string; shape: string; color: string; material?: string; picture?: string | null };
 
 const SIZES = {
-  desktop: { host: 104, lead: 62, other: 50 },
+  desktop: { host: 128, lead: 74, other: 60 },
   phone: { host: 64, lead: 38, other: 32 },
 } as const;
 

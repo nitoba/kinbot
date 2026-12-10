@@ -1407,3 +1407,38 @@ li[data-status="locked"] .kin-ob-step-title {
     transform: translateY(150px) rotate(calc(var(--i) * 70deg));
   }
 }
+
+/* The step's own action wears the bot's colour; "Not now" and "Skip this step" are a quiet button beside it. */
+.kin-ob .kin-ob-primary:not([data-quiet]) {
+  background: var(--bot);
+  color: var(--on-bot);
+}
+.kin-ob:not([data-narrow]) .kin-ob-skip-step {
+  order: 2;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 16px;
+  font-weight: 500;
+}
+.kin-ob:not([data-narrow]) .kin-ob-note {
+  order: 1;
+}
+.kin-ob:not([data-narrow]) .kin-ob-primary {
+  order: 3;
+}
+/* The last step has one thing to press, in the middle. */
+.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-footer {
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 28px;
+}
+.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-note {
+  order: 4;
+  flex: none;
+  width: 100%;
+  justify-content: center;
+}
+.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-note::before {
+  display: none;
+}

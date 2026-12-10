@@ -113,8 +113,7 @@ function T3Row() {
             : state.kind === "ready"
               ? t("updates.server", {
                   version: state.value.serverVersion,
-                  protocol:
-                    state.value.protocol === "Not reported" ? t("computer.notReported") : state.value.protocol,
+                  protocol: state.value.protocol === "Not reported" ? t("computer.notReported") : state.value.protocol,
                 })
               : t("updates.unavailable")}
         </span>
@@ -211,7 +210,11 @@ export function UpdatesSection() {
         title={t("updates.updatingTo", { version: updating })}
         below={
           <div className="px-5 pb-5">
-            <div role="progressbar" aria-label={t("updates.updatingTo", { version: updating })} className="kin-update-bar">
+            <div
+              role="progressbar"
+              aria-label={t("updates.updatingTo", { version: updating })}
+              className="kin-update-bar"
+            >
               <span />
             </div>
           </div>
@@ -228,6 +231,7 @@ export function UpdatesSection() {
         title={t("updates.ready", { product: PRODUCT_NAME, version: latest.version })}
         action={
           canUpdate ? (
+            // i18n-ok: class names
             <Pill className="h-11 bg-bot! px-5 text-on-bot!" onClick={() => void update()}>
               <DownloadIcon size={15} aria-hidden="true" /> {t("updates.install")}
             </Pill>
@@ -310,7 +314,9 @@ export function UpdatesSection() {
           <T3Row />
         </Panel>
         {info && !canUpdate && (
-          <p className="mt-2 pl-1 text-[12.5px] text-text-subtle">{t("updates.needsInstaller", { product: PRODUCT_NAME })}</p>
+          <p className="mt-2 pl-1 text-[12.5px] text-text-subtle">
+            {t("updates.needsInstaller", { product: PRODUCT_NAME })}
+          </p>
         )}
       </Group>
       {(history || info?.current) && (
@@ -393,4 +399,3 @@ export function UpdatesSection() {
     </>
   );
 }
-

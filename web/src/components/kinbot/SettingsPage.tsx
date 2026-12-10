@@ -229,7 +229,9 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                   value={valueOf}
                   searching={query.trim() !== ""}
                   profile={
-                    query.trim() ? null : <ProfileLink name={settings?.userName ?? ""} onOpen={() => choose("general")} />
+                    query.trim() ? null : (
+                      <ProfileLink name={settings?.userName ?? ""} onOpen={() => choose("general")} />
+                    )
                   }
                 />
               )}

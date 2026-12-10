@@ -125,8 +125,9 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
   const [removed, setRemoved] = useState<StoredTheme | null>(null);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
-  const active = settings.themeId && items.some((t) => t.theme.id === settings.themeId) ? settings.themeId : "";
-  const taken = (id: string) => items.some((t) => t.theme.id === id) || (PRESET_IDS as readonly string[]).includes(id);
+  const active = settings.themeId && items.some((item) => item.theme.id === settings.themeId) ? settings.themeId : "";
+  const taken = (id: string) =>
+    items.some((item) => item.theme.id === id) || (PRESET_IDS as readonly string[]).includes(id);
 
   const presetMenu = (id: PresetId) => (
     <MoreMenu
@@ -137,7 +138,11 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
           icon: <PencilIcon size={14} />,
           onSelect: () => actions.onEdit(duplicate(presetCopy(id), taken), true),
         },
-        { label: t("theme.menu.export"), icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(presetAsTheme(id)) },
+        {
+          label: t("theme.menu.export"),
+          icon: <DownloadIcon size={14} />,
+          onSelect: () => actions.onExport(presetAsTheme(id)),
+        },
       ]}
     />
   );
@@ -146,13 +151,21 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
     <MoreMenu
       label={t("theme.menu.actions", { name: entry.theme.name })}
       items={[
-        { label: t("theme.menu.edit"), icon: <PencilIcon size={14} />, onSelect: () => actions.onEdit(entry.theme, false) },
+        {
+          label: t("theme.menu.edit"),
+          icon: <PencilIcon size={14} />,
+          onSelect: () => actions.onEdit(entry.theme, false),
+        },
         {
           label: t("theme.menu.duplicate"),
           icon: <CopyIcon size={14} />,
           onSelect: () => actions.onEdit(duplicate(entry.theme, taken), true),
         },
-        { label: t("theme.menu.export"), icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(entry.theme) },
+        {
+          label: t("theme.menu.export"),
+          icon: <DownloadIcon size={14} />,
+          onSelect: () => actions.onExport(entry.theme),
+        },
         {
           label: t("theme.menu.remove"),
           icon: <TrashIcon size={14} />,
@@ -192,7 +205,7 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
           onClick={() =>
             actions.onExport(
               active
-                ? (items.find((t) => t.theme.id === active)?.theme ?? presetAsTheme(settings.palette))
+                ? (items.find((item) => item.theme.id === active)?.theme ?? presetAsTheme(settings.palette))
                 : presetAsTheme(settings.palette),
             )
           }

@@ -194,9 +194,7 @@ export function SideNav({
   ref?: Ref<HTMLElement>;
 }) {
   const advanced = sections.filter((section) => section.group === "advanced");
-  const { open, toggle, forced } = useAdvancedOpen(
-    searching || advanced.some((section) => section.id === active),
-  );
+  const { open, toggle, forced } = useAdvancedOpen(searching || advanced.some((section) => section.id === active));
   return (
     <nav
       ref={ref}

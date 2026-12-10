@@ -27,8 +27,7 @@ export function desktopAddressProblem(value: string): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-      return t("computer.addressScheme");
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return t("computer.addressScheme");
   } catch {
     return t("computer.addressFull");
   }
@@ -57,10 +56,16 @@ function ComputerCard() {
       <SettingsCard title={t("computer.thisComputer")}>
         <Setting id="computer.info">
           <StatusPill tone={connection === "open" ? "ok" : "warn"} dot>
-            {connection === "open" ? t("computer.connected") : connection === "connecting" ? t("computer.connecting") : t("computer.disconnected")}
+            {connection === "open"
+              ? t("computer.connected")
+              : connection === "connecting"
+                ? t("computer.connecting")
+                : t("computer.disconnected")}
           </StatusPill>
         </Setting>
-        <InfoRow title={state.kind === "ready" ? state.value.label : t("computer.server")}>{t("computer.thisComputer")}</InfoRow>
+        <InfoRow title={state.kind === "ready" ? state.value.label : t("computer.server")}>
+          {t("computer.thisComputer")}
+        </InfoRow>
         <InfoRow title={t("computer.botsFolder")}>{botsRoot || t("computer.notReported")}</InfoRow>
         <InfoRow title={t("computer.runtime")}>
           {state.kind === "loading"
@@ -98,9 +103,7 @@ function DesktopCard({ desktop }: { desktop: Settings["desktop"] }) {
               {desktop ? t("computer.usesRemote") : t("computer.usesT3")}
             </div>
             <p className="mt-1 text-[12.5px] leading-[18px] text-text-subtle [overflow-wrap:anywhere]">
-              {desktop
-                ? t("computer.shows", { host })
-                : t("computer.addRemote")}
+              {desktop ? t("computer.shows", { host }) : t("computer.addRemote")}
             </p>
           </div>
           {desktop && <UseT3Browser />}
@@ -119,6 +122,7 @@ function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
         type="url"
         className="w-72 max-w-full font-mono"
         value={desktop?.url ?? ""}
+        // i18n-ok: an example address
         placeholder="https://my-server.ts.net:6080/vnc.html?autoconnect=1&resize=scale"
         check={desktopAddressProblem}
         save={(url) =>

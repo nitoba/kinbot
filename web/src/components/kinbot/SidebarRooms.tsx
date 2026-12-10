@@ -144,7 +144,9 @@ export function RoomsSection() {
             </HoldButton>
           </div>
         ))}
-        {list.length === 0 && <p className="section-empty px-2.5 py-2 text-[12.5px] text-text-subtle">{t("sidebar.noRooms")}</p>}
+        {list.length === 0 && (
+          <p className="section-empty px-2.5 py-2 text-[12.5px] text-text-subtle">{t("sidebar.noRooms")}</p>
+        )}
       </Fold>
       {nodes}
     </section>

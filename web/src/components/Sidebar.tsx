@@ -758,7 +758,11 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
 
       {wide ? (
         <div className="mobile-home-toolbar flex shrink-0 items-center gap-3 px-4 py-3">
-          <RoundButton className="size-11" onClick={() => openDialog("connect-apps")} aria-label={t("sidebar.connectApps")}>
+          <RoundButton
+            className="size-11"
+            onClick={() => openDialog("connect-apps")}
+            aria-label={t("sidebar.connectApps")}
+          >
             <Grid2x2PlusIcon size={21} />
           </RoundButton>
           <UpdateButton large className="me-auto" />

@@ -67,7 +67,11 @@ function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) 
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const items: MenuItem[] = [
-    { icon: <KeyRoundIcon size={14} />, label: t("vault.login"), onSelect: () => onPick({ kind: "new", type: "login" }) },
+    {
+      icon: <KeyRoundIcon size={14} />,
+      label: t("vault.login"),
+      onSelect: () => onPick({ kind: "new", type: "login" }),
+    },
     {
       icon: <UserRoundIcon size={14} />,
       label: t("vault.contact"),
@@ -87,6 +91,7 @@ function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) 
         aria-label={t("vault.addItem")}
         aria-haspopup="menu"
         aria-expanded={open}
+        // i18n-ok: class names
         className="bg-bot! text-on-bot!"
         onClick={() => setOpen((value) => !value)}
       >
@@ -138,6 +143,7 @@ function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: (byPer
           </div>
           <div className="flex items-center gap-2 rounded-lg bg-app px-3 py-1.5">
             <code className="min-w-0 flex-1 font-mono text-[13px] break-all">{revealed.password}</code>
+            {/* i18n-ok: class names */}
             <Pill variant="soft" className="h-8! px-3!" onClick={() => copy(revealed.password, t("vault.password"))}>
               <CopyIcon size={13} aria-hidden="true" /> {t("vault.copy")}
             </Pill>
@@ -172,9 +178,7 @@ export function VaultSection() {
     // Hide held the focus and is gone: back to the eye that opened the card. A timeout leaves the focus where it is.
     if (byPerson)
       requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>(`[data-item="${id}"] [data-reveal]`)
-          ?.focus({ preventScroll: true }),
+        document.querySelector<HTMLElement>(`[data-item="${id}"] [data-reveal]`)?.focus({ preventScroll: true }),
       );
   };
 
@@ -339,7 +343,12 @@ export function VaultSection() {
                         { label: t("vault.open"), onSelect: () => setSheet({ kind: "view", id: item.id }) },
                         { label: t("vault.edit"), onSelect: () => setSheet({ kind: "edit", id: item.id }) },
                         ...(item.username
-                          ? [{ label: t("vault.copyUsername"), onSelect: () => copy(item.username!, t("vault.username")) }]
+                          ? [
+                              {
+                                label: t("vault.copyUsername"),
+                                onSelect: () => copy(item.username!, t("vault.username")),
+                              },
+                            ]
                           : []),
                         ...(item.hasPassword
                           ? [{ label: t("vault.copyPassword"), onSelect: () => void copyPassword(item) }]
@@ -409,9 +418,7 @@ export function VaultSection() {
           >
             <DownloadIcon size={12} aria-hidden="true" /> {t("vault.exportContact")}
           </a>
-          <span className="basis-full">
-            {t("vault.exception")}
-          </span>
+          <span className="basis-full">{t("vault.exception")}</span>
         </div>
       )}
 

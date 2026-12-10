@@ -61,6 +61,7 @@ function Action({
       aria-label={label}
       variant={primary ? "primary" : "soft"}
       onClick={onClick}
+      // i18n-ok: class names
       className={clsx(primary && "bg-bot! text-on-bot!", hit && "ring-2 ring-bot-ring")}
     >
       {icon}
@@ -121,7 +122,9 @@ function BotRow({
       title={
         <>
           <span className="truncate">{bot.name}</span>
-          {bot.adopted && <span className="text-[11.5px] font-normal text-text-subtle">{t("botsPage.fromProject")}</span>}
+          {bot.adopted && (
+            <span className="text-[11.5px] font-normal text-text-subtle">{t("botsPage.fromProject")}</span>
+          )}
         </>
       }
       sub={[bot.label, t("botsPage.chats", { count: chats })].filter(Boolean).join(" · ")}
@@ -129,6 +132,7 @@ function BotRow({
         <>
           {role && (
             <span title={role} className="rounded-md bg-fill-2 px-2 py-0.5 text-[11.5px] text-text-subtle">
+              {/* i18n-ok: the role's own id */}
               {role === "Main Bot" ? t("botsPage.lead") : t("sidebar.role.creator")}
             </span>
           )}
@@ -402,7 +406,11 @@ export function BotsSection() {
                       end={
                         <Pill
                           variant="soft"
-                          onClick={() => void report(unarchiveBotProject(bot).then(() => toast(t("botsPage.isBack", { name: bot.name }))))}
+                          onClick={() =>
+                            void report(
+                              unarchiveBotProject(bot).then(() => toast(t("botsPage.isBack", { name: bot.name }))),
+                            )
+                          }
                         >
                           {t("botsPage.restore")}
                         </Pill>

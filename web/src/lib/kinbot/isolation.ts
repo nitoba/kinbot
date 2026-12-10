@@ -25,19 +25,17 @@ export type IsolationNote = { tone: "ok" | "warn" | "error" | "info"; text: stri
 export function isolationNote(status: IsolationStatus | null, loadError: string | null): IsolationNote {
   if (loadError) return { tone: "error", text: t("isolation.readFailed", { reason: loadError }) };
   if (!status) return { tone: "info", text: t("isolation.checking") };
-  if (!status.supported) return { tone: "info", text: t("isolation.unavailable", { reason: status.reason ?? "" }).trim() };
+  if (!status.supported)
+    return { tone: "info", text: t("isolation.unavailable", { reason: status.reason ?? "" }).trim() };
   if (status.error) return { tone: "error", text: t("isolation.notApplied", { reason: status.error }) };
   if (needsPassword(status))
     return {
       tone: "warn",
       text: t("isolation.needsPassword"),
     };
-  if (!status.enabled)
-    return { tone: "info", text: t("isolation.off") };
-  if (status.active === null)
-    return { tone: "warn", text: t("isolation.noAnswer") };
-  if (!status.active)
-    return { tone: "warn", text: t("isolation.notLaunching") };
+  if (!status.enabled) return { tone: "info", text: t("isolation.off") };
+  if (status.active === null) return { tone: "warn", text: t("isolation.noAnswer") };
+  if (!status.active) return { tone: "warn", text: t("isolation.notLaunching") };
   return {
     tone: "ok",
     text: t("isolation.on"),

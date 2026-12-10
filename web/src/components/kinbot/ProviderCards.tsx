@@ -72,14 +72,26 @@ export function ProviderCards() {
       </div>
       {!list ? (
         error ? (
-          <p role="alert" className="settings-card flex flex-wrap items-center gap-2 px-4 py-3.5 text-[13.5px] text-danger-text">
+          <p
+            role="alert"
+            className="settings-card flex flex-wrap items-center gap-2 px-4 py-3.5 text-[13.5px] text-danger-text"
+          >
             {t("provider.readError", { error })}
-            <button type="button" className="font-medium underline underline-offset-2" onClick={() => void loadProviderStates()}>
+            <button
+              type="button"
+              className="font-medium underline underline-offset-2"
+              onClick={() => void loadProviderStates()}
+            >
               {t("provider.tryAgain")}
             </button>
           </p>
         ) : (
-          <div className="shimmer-container grid grid-cols-2 gap-3 max-md:grid-cols-1" role="status" aria-busy="true" aria-label={t("provider.loading")}>
+          <div
+            className="shimmer-container grid grid-cols-2 gap-3 max-md:grid-cols-1"
+            role="status"
+            aria-busy="true"
+            aria-label={t("provider.loading")}
+          >
             <Skeleton width="100%" height={132} radius={20} />
             <Skeleton width="100%" height={132} radius={20} />
           </div>
@@ -90,7 +102,10 @@ export function ProviderCards() {
         <>
           {here.length > 0 && <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">{here.map(card)}</div>}
           {open && others.length > 0 && (
-            <div data-other-accounts className={clsx("kin-swap grid grid-cols-2 gap-3 max-md:grid-cols-1", here.length > 0 && "mt-3")}>
+            <div
+              data-other-accounts
+              className={clsx("kin-swap grid grid-cols-2 gap-3 max-md:grid-cols-1", here.length > 0 && "mt-3")}
+            >
               {others.map(card)}
             </div>
           )}
@@ -117,7 +132,7 @@ function AccountCard({
   const usable = row.status === "connected" || row.status === "ready";
   const failed = provider.task?.phase === "failed";
   // The tightest window is the one that stops the bots first.
-  const ring = usable ? [...(quota?.rings ?? [])].sort((a, b) => b.percent - a.percent)[0] : undefined;
+  const ring = usable ? (quota?.rings ?? []).toSorted((a, b) => b.percent - a.percent)[0] : undefined;
   const sub = row.detail && !signedOut ? row.detail : row.label;
   return (
     <div
@@ -131,7 +146,12 @@ function AccountCard({
     >
       <div className="flex flex-wrap items-center gap-3">
         <span className="kin-account-tile grid size-11 shrink-0 place-items-center rounded-[14px]">
-          <ProviderInstanceIcon driver={provider.driver} displayName={provider.name} className="size-5" iconClassName="size-5" />
+          <ProviderInstanceIcon
+            driver={provider.driver}
+            displayName={provider.name}
+            className="size-5"
+            iconClassName="size-5"
+          />
         </span>
         <div className="min-w-0 flex-1 basis-24">
           <div className="truncate text-[15px] leading-5 font-semibold">{provider.name}</div>
@@ -167,6 +187,8 @@ function AccountCard({
 }
 
 function PlanMeter({ name, percent, resetsAt }: { name: string; percent: number; resetsAt: string | null }) {
+  // When the card appeared: "renews today at…" doesn't need a ticking clock.
+  const [now] = useState(() => Date.now());
   const used = Math.round(Math.min(100, Math.max(0, percent)));
   const left = 100 - used;
   const warn = used >= QUOTA_WARN_PERCENT;
@@ -174,7 +196,7 @@ function PlanMeter({ name, percent, resetsAt }: { name: string; percent: number;
     <div data-warn={warn || undefined}>
       <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
         <span className={clsx("font-semibold", warn && "text-warn-text")}>{t("models.left", { percent: left })}</span>
-        {resetsAt && <span className="truncate text-text-subtle">{renewalText(resetsAt, Date.now())}</span>}
+        {resetsAt && <span className="truncate text-text-subtle">{renewalText(resetsAt, now)}</span>}
       </div>
       <div
         role="meter"

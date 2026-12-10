@@ -46,9 +46,7 @@ export function ApprovalRulesPerBot() {
         <h3 id="kin-rules-title" className="text-[14px] leading-5 font-medium">
           {t("rules.perBot")}
         </h3>
-        <p className="mt-0.5 text-[12.5px] leading-[18px] text-muted">
-          {t("rules.perBot.hint")}
-        </p>
+        <p className="mt-0.5 text-[12.5px] leading-[18px] text-muted">{t("rules.perBot.hint")}</p>
       </div>
       <ul className="flex flex-col overflow-hidden rounded-[16px] border border-line bg-card">
         {shown.map((bot) => (
@@ -82,9 +80,7 @@ function BotRules({ bot, compact = false }: { bot: Bot; compact?: boolean }) {
         <div className="flex min-h-9 items-center gap-3">
           <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} state="idle" />
           <span className="min-w-0 flex-1 truncate text-[13.5px]">{bot.name}</span>
-          <span className="shrink-0 text-[12.5px] text-muted">
-            {t("rules.count", { count: rules.length })}
-          </span>
+          <span className="shrink-0 text-[12.5px] text-muted">{t("rules.count", { count: rules.length })}</span>
         </div>
       )}
       {hasNever(rules) && (
@@ -280,6 +276,7 @@ function AddRule({ bot }: { bot: Bot }) {
           aria-label={t("rules.nameOrCommand")}
           value={text}
           onChange={(event) => setText(event.target.value)}
+          // i18n-ok: example commands and app names
           placeholder={pick === "command" ? "git push" : pick === "tool" ? "Run mcp_t3-code_launch" : "Gmail"}
           className={clsx(INPUT, "flex-1 basis-40 font-mono")}
         />

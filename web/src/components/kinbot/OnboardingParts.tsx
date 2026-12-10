@@ -75,6 +75,7 @@ export function StepFooter({ back, secondary, note, primary }: FooterProps) {
       <Pill
         variant={primary.quiet ? "soft" : "primary"}
         className="kin-ob-primary"
+        data-quiet={primary.quiet || undefined}
         disabled={primary.disabled || primary.busy}
         aria-busy={primary.busy || undefined}
         aria-label={primary.label}

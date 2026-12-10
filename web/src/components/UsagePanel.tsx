@@ -136,14 +136,8 @@ function LimitNotes({ providers }: { providers: ProviderUsage[] }) {
       {notes.map((p) => (
         <p key={p.id}>
           <span>{p.name}</span>
-          {!p.windows.length && (
-            <span>{p.unavailable ? t("usage.noLimitsReported") : t("usage.noWindows")}</span>
-          )}
-          {p.resetCredits !== null && (
-            <span>
-              {t("usage.credits", { count: p.resetCredits })}
-            </span>
-          )}
+          {!p.windows.length && <span>{p.unavailable ? t("usage.noLimitsReported") : t("usage.noWindows")}</span>}
+          {p.resetCredits !== null && <span>{t("usage.credits", { count: p.resetCredits })}</span>}
           {p.externalUrl && (
             <a href={p.externalUrl} target="_blank" rel="noreferrer">
               {t("usage.manage")}
@@ -275,9 +269,7 @@ function UsageChart({ series, days }: { series: UsageSeries[]; days: string[] })
                 <i className="usage-sq" style={{ background: seriesColor(s, k) }} />
                 {s.name}
               </span>
-              <span>
-                {t("usage.inOut", { in: formatTokens(s.inp[hover]), out: formatTokens(s.out[hover]) })}
-              </span>
+              <span>{t("usage.inOut", { in: formatTokens(s.inp[hover]), out: formatTokens(s.out[hover]) })}</span>
             </div>
           ))}
         </div>

@@ -17,7 +17,8 @@ export const EN_USAGE = {
   "usage.updated": "Updated {when}",
   "usage.tokens": "{count} tokens",
   "usage.botsUsed": "Bots used {bots} of {all} tokens. Cost is T3's estimate. Limits and cost are measured separately.",
-  "usage.botsUsedUnpriced": "Bots used {bots} of {all} tokens. Cost is T3's estimate; {count, plural, one {# record has} other {# records have}} no price. Limits and cost are measured separately.",
+  "usage.botsUsedUnpriced":
+    "Bots used {bots} of {all} tokens. Cost is T3's estimate; {count, plural, one {# record has} other {# records have}} no price. Limits and cost are measured separately.",
   "usage.inOut": "{in} in · {out} out",
   "usage.bigTokens": "{count} tokens",
   "usage.summary": "{in} in · {out} out · {cache}% from cache · {since} – {until}",

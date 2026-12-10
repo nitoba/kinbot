@@ -229,7 +229,10 @@ export function AccessPerBot({ action }: { action?: ReactNode }) {
 function AccessRow({ bot }: { bot: Bot }) {
   const access = useBotAccess(bot);
   return (
-    <div style={botTokens(bot.color)} className="flex min-h-[72px] flex-wrap items-center gap-x-3.5 gap-y-1.5 px-4 py-3">
+    <div
+      style={botTokens(bot.color)}
+      className="flex min-h-[72px] flex-wrap items-center gap-x-3.5 gap-y-1.5 px-4 py-3"
+    >
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />
       <span className="min-w-0 flex-1 basis-32">
         <span className="flex items-center gap-2 text-[14.5px] font-medium text-bot-text">

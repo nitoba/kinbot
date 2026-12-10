@@ -19,15 +19,19 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "rules.kind.mcp-elicitation": "Todo aplicativo conectado",
   "rules.saveFailed": "Não salvou. Tente de novo.",
   "rules.perBot": "Regras por bot",
-  "rules.perBot.hint": "O Kinbot garante estas. “Nunca permitir” bloqueia a ação em qualquer nível, inclusive no Acesso total; “Sempre permitir” pula a pergunta só para o que ela cita.",
+  "rules.perBot.hint":
+    "O Kinbot garante estas. “Nunca permitir” bloqueia a ação em qualquer nível, inclusive no Acesso total; “Sempre permitir” pula a pergunta só para o que ela cita.",
   "rules.title": "Regras",
   "rules.count": "{count, plural, =0 {Nenhuma regra} one {# regra} other {# regras}}",
   "rules.mode": "Com uma regra Nunca permitir, o Kinbot faz o T3 perguntar sobre cada ação de {bot}.",
   "rules.mode.full": "O que nenhuma regra bloqueia continua passando sem perguntar a você.",
   "rules.mode.ask": "O que nenhuma regra cobre continua perguntando a você, como antes.",
-  "rules.mode.auto": "O que nenhuma regra cobre pergunta a você, porque o revisor do T3 não conta ao Kinbot o que ele deixa passar.",
-  "rules.files": "Mudanças em arquivos também perguntam antes: um arquivo que o bot altera pode fazer um comando depois executar outra coisa.",
-  "rules.pending": "Salva, mas ainda não vale: o Kinbot ainda não conseguiu fazer o T3 perguntar sobre as ações de {bot}. Ele continua tentando.",
+  "rules.mode.auto":
+    "O que nenhuma regra cobre pergunta a você, porque o revisor do T3 não conta ao Kinbot o que ele deixa passar.",
+  "rules.files":
+    "Mudanças em arquivos também perguntam antes: um arquivo que o bot altera pode fazer um comando depois executar outra coisa.",
+  "rules.pending":
+    "Salva, mas ainda não vale: o Kinbot ainda não conseguiu fazer o T3 perguntar sobre as ações de {bot}. Ele continua tentando.",
   "rules.never.long": "Nunca permitir",
   "rules.allow.long": "Sempre permitir",
   "rules.never.short": "Nunca",
@@ -43,10 +47,13 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "rules.pick.tool": "Ferramenta chamada",
   "rules.pick.app": "Aplicativo chamado",
   "rules.nameOrCommand": "Nome ou comando",
-  "rules.hint.change": "Cobre as edições que o bot pede para fazer, não comandos que mudam arquivos (rm, sed -i, cp). Para esses, adicione uma regra de comando.",
-  "rules.hint.read": "Cobre as leituras que o bot pede para fazer, não comandos que leem arquivos (cat, grep). Para esses, adicione uma regra de comando.",
+  "rules.hint.change":
+    "Cobre as edições que o bot pede para fazer, não comandos que mudam arquivos (rm, sed -i, cp). Para esses, adicione uma regra de comando.",
+  "rules.hint.read":
+    "Cobre as leituras que o bot pede para fazer, não comandos que leem arquivos (cat, grep). Para esses, adicione uma regra de comando.",
   "helperBots.label": "Bots podem criar bots ajudantes",
-  "helperBots.helper": "Um bot ajudante é um bot novo que outro bot cria para um trabalho longo. Você sempre pode dizer não.",
+  "helperBots.helper":
+    "Um bot ajudante é um bot novo que outro bot cria para um trabalho longo. Você sempre pode dizer não.",
   "helperBots.option.always": "Sempre",
   "helperBots.option.ask": "Perguntar antes",
   "helperBots.option.never": "Nunca",
@@ -57,21 +64,26 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "isolation.checking": "Verificando este computador…",
   "isolation.unavailable": "Não está disponível aqui. {reason}",
   "isolation.notApplied": "Não aplicado: {reason}",
-  "isolation.needsPassword": "Antes, é preciso ter uma senha do Kinbot. Crie em Configurações → Acesso remoto → Senha: com os bots isolados, o Kinbot pede a senha neste computador também.",
+  "isolation.needsPassword":
+    "Antes, é preciso ter uma senha do Kinbot. Crie em Configurações → Acesso remoto → Senha: com os bots isolados, o Kinbot pede a senha neste computador também.",
   "isolation.off": "Desligado. Os bots executam o Claude Code como você, com acesso aos arquivos do Kinbot.",
-  "isolation.noAnswer": "Ligado. O T3 Code não está respondendo, então o Kinbot não consegue confirmar que ele está usando o sandbox.",
+  "isolation.noAnswer":
+    "Ligado. O T3 Code não está respondendo, então o Kinbot não consegue confirmar que ele está usando o sandbox.",
   "isolation.notLaunching": "Ligado, mas o T3 Code não está abrindo o sandbox. Desligue e ligue de novo para aplicar.",
-  "isolation.on": "Ligado. As sessões do Claude Code que começam agora rodam no sandbox; uma sessão já aberta continua sem ele, então reinicie as conversas de bots em andamento (também depois de atualizar o Kinbot). O Kinbot pede a sua senha neste computador também. Um bot que rodou antes pode ter copiado a sua senha do Kinbot, a chave do cofre e os tokens do Kinbot: troque as chaves abaixo e mude a sua senha (o Kinbot não consegue saber se ela foi copiada).",
+  "isolation.on":
+    "Ligado. As sessões do Claude Code que começam agora rodam no sandbox; uma sessão já aberta continua sem ele, então reinicie as conversas de bots em andamento (também depois de atualizar o Kinbot). O Kinbot pede a sua senha neste computador também. Um bot que rodou antes pode ter copiado a sua senha do Kinbot, a chave do cofre e os tokens do Kinbot: troque as chaves abaixo e mude a sua senha (o Kinbot não consegue saber se ela foi copiada).",
   "isolation.criteria.title": "Quando passa a vir ligado",
   "isolation.criteria.failed": "Não deu para ler os critérios deste computador.",
   "isolation.criteria.loading": "Carregando os critérios",
   "isolation.criteria.met": "cumprido",
   "isolation.criteria.notYet": "ainda não",
   "rules.yours": "Suas regras",
-  "rules.yours.hint": "Para todos os bots, até com acesso total. São instruções que os bots seguem; o Kinbot não garante.",
+  "rules.yours.hint":
+    "Para todos os bots, até com acesso total. São instruções que os bots seguem; o Kinbot não garante.",
   "rules.example.ask": "Apagar arquivos fora de ~/bots",
   "rules.example.allow": "Ler a minha agenda",
-  "rules.boundary": "O Kinbot garante as regras Sempre permitir e Nunca permitir de cada bot: ele responde com elas aos pedidos de aprovação do T3. As listas Sempre perguntar e Nunca perguntar são instruções no prompt de cada bot: o bot segue, e nada impede um que não seguir.",
+  "rules.boundary":
+    "O Kinbot garante as regras Sempre permitir e Nunca permitir de cada bot: ele responde com elas aos pedidos de aprovação do T3. As listas Sempre perguntar e Nunca perguntar são instruções no prompt de cada bot: o bot segue, e nada impede um que não seguir.",
   "models.accounts": "Suas contas",
   "models.addAccount": "Adicionar conta",
   "models.count": "{count, plural, one {# modelo} other {# modelos}}",
@@ -82,7 +94,8 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "models.turnOff": "Desligar",
   "models.automatic": "Automático",
   "models.avatar.chosen": "Em Automático, o Kinbot escolhe um modelo rápido para desenhar os rostos.",
-  "models.avatar.fast": "Os rostos usam um modelo rápido que o T3 oferece: GPT-6 Luna (Fast) ou, sem ele, Claude Haiku.",
+  "models.avatar.fast":
+    "Os rostos usam um modelo rápido que o T3 oferece: GPT-6 Luna (Fast) ou, sem ele, Claude Haiku.",
   "models.avatar.none": "Nenhum modelo rápido disponível, então cada bot desenha o próprio rosto com o modelo dele.",
   "botsPage.moveTo": "Mover para {section}",
   "botsPage.chats": "{count, plural, one {# conversa} other {# conversas}}",

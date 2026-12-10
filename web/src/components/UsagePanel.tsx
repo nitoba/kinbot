@@ -21,6 +21,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { Pill, Spinner } from "./ui";
 import { useApp } from "../store";
 import { botColor } from "../lib/character";
+import { getLocale, t } from "../lib/i18n";
 
 /** The most-used limit across providers, for the Settings row. */
 export function useUsagePeak() {
@@ -42,9 +43,15 @@ export function useUsagePeak() {
   return peak;
 }
 
-const dayFmt = new Intl.DateTimeFormat("en", { month: "short", day: "numeric", timeZone: "UTC" });
-const fmtDay = (day: string) => dayFmt.format(new Date(`${day}T00:00:00Z`));
-const sourceNames = { you: "You", routine: "Routines", bot: "Other Bots" };
+const fmtDay = (day: string) =>
+  new Intl.DateTimeFormat(getLocale(), { month: "short", day: "numeric", timeZone: "UTC" }).format(
+    new Date(`${day}T00:00:00Z`),
+  );
+const sourceNames = () => ({
+  you: t("usage.source.you"),
+  routine: t("usage.source.routine"),
+  bot: t("usage.source.bot"),
+});
 const seriesColor = (series: UsageSeries, index: number) =>
   series.color ?? (series.key === "other" ? "var(--fg-faint)" : `var(--usage-s${(index % 4) + 1})`);
 /** By Bot, each series wears its Bot's own colour; a colour already taken falls back to the palette so two Bots never look alike. */
@@ -130,21 +137,21 @@ function LimitNotes({ providers }: { providers: ProviderUsage[] }) {
         <p key={p.id}>
           <span>{p.name}</span>
           {!p.windows.length && (
-            <span>{p.unavailable ? "doesn't report usage limits" : "no usage windows reported"}</span>
+            <span>{p.unavailable ? t("usage.noLimitsReported") : t("usage.noWindows")}</span>
           )}
           {p.resetCredits !== null && (
             <span>
-              {p.resetCredits} reset credit{p.resetCredits === 1 ? "" : "s"} available
+              {t("usage.credits", { count: p.resetCredits })}
             </span>
           )}
           {p.externalUrl && (
             <a href={p.externalUrl} target="_blank" rel="noreferrer">
-              Manage usage ↗
+              {t("usage.manage")}
             </a>
           )}
         </p>
       ))}
-      {checked && <p>Updated {new Date(checked).toLocaleString()}</p>}
+      {checked && <p>{t("usage.updated", { when: new Date(checked).toLocaleString(getLocale()) })}</p>}
     </div>
   );
 }
@@ -158,20 +165,22 @@ function AccountTotals({ accounts, botTokens }: { accounts: UsageAccounts; botTo
   return (
     <section className="usage-card">
       {!rows.length ? (
-        <p className="usage-empty">No usage records in this period.</p>
+        <p className="usage-empty">{t("usage.noRecords")}</p>
       ) : (
         <>
           {rows.map((a) => (
             <div className="usage-acct" key={a.account}>
               <span className="usage-name">{a.account}</span>
-              <span className="usage-vals">{formatTokens(tokens(a))} tokens</span>
+              <span className="usage-vals">{t("usage.tokens", { count: formatTokens(tokens(a)) })}</span>
               <span className="usage-vals">≈ ${a.costUsd.toFixed(2)}</span>
             </div>
           ))}
           <p className="usage-accounts">
-            Bots used {formatTokens(botTokens)} of {formatTokens(all)} tokens. Cost is T3's estimate
-            {unpriced ? `; ${unpriced} record${unpriced === 1 ? " has" : "s have"} no price` : ""}. Limits and cost are
-            measured separately.
+            {t(unpriced ? "usage.botsUsedUnpriced" : "usage.botsUsed", {
+              bots: formatTokens(botTokens),
+              all: formatTokens(all),
+              count: unpriced,
+            })}
           </p>
         </>
       )}
@@ -206,7 +215,7 @@ function UsageChart({ series, days }: { series: UsageSeries[]; days: string[] })
   const every = Math.max(1, Math.ceil((days.length * 54) / Math.max(1, W - L - R)));
   return (
     <div className="usage-chart" ref={box} onMouseLeave={() => setHover(null)}>
-      <svg role="img" aria-label="Tokens per day" viewBox={`0 0 ${W} ${H}`}>
+      <svg role="img" aria-label={t("usage.perDay")} viewBox={`0 0 ${W} ${H}`}>
         {Array.from({ length: Math.floor(max / step) + 1 }, (_, i) => i * step).map((v) => (
           <g key={v}>
             <line className="usage-grid" x1={L} x2={W - R} y1={y(v)} y2={y(v)} />
@@ -267,7 +276,7 @@ function UsageChart({ series, days }: { series: UsageSeries[]; days: string[] })
                 {s.name}
               </span>
               <span>
-                {formatTokens(s.inp[hover])} in · {formatTokens(s.out[hover])} out
+                {t("usage.inOut", { in: formatTokens(s.inp[hover]), out: formatTokens(s.out[hover]) })}
               </span>
             </div>
           ))}
@@ -290,7 +299,7 @@ export function UsagePanel() {
   const bots = useApp((s) => s.bots);
   const cards = useMemo(() => (providers ? limitGroups(providers) : []), [providers]);
   const names = useMemo(() => {
-    if (by === "source") return sourceNames;
+    if (by === "source") return sourceNames();
     if (by === "bot") return Object.fromEntries(Object.values(bots).map((bot) => [bot.slug, bot.name]));
     return {};
   }, [by, bots]);
@@ -311,10 +320,10 @@ export function UsagePanel() {
             setProviders(parseProviderUsage(value));
             setError("");
           } catch {
-            setError("Couldn't read provider limits.");
+            setError(t("usage.readFailed"));
           }
         },
-        () => setError("Couldn't load provider limits."),
+        () => setError(t("usage.loadFailed")),
       ),
     [attempt],
   );
@@ -330,7 +339,7 @@ export function UsagePanel() {
         if (live) setUsage(value);
       })
       .catch(() => {
-        if (live) setUsageError("Couldn't load Bot usage.");
+        if (live) setUsageError(t("usage.botFailed"));
       });
     readUsageAccounts(days)
       .then((value) => {
@@ -346,12 +355,12 @@ export function UsagePanel() {
   const retry = () => setAttempt((n) => n + 1);
   return (
     <div className="usage-panel usage-page">
-      <p className="usage-label">Limits</p>
+      <p className="usage-label">{t("usage.limits")}</p>
       {error && (
         <p role="alert">
           {error}{" "}
           <Pill variant="soft" onClick={retry}>
-            Retry
+            {t("usage.retry")}
           </Pill>
         </p>
       )}
@@ -361,16 +370,16 @@ export function UsagePanel() {
           <LimitCard key={card.title} card={card} />
         ))}
       </div>
-      {providers?.length === 0 && <p>No provider limits reported.</p>}
+      {providers?.length === 0 && <p>{t("usage.none")}</p>}
       {providers && <LimitNotes providers={providers} />}
 
-      <p className="usage-label">Bot usage</p>
+      <p className="usage-label">{t("usage.botUsage")}</p>
       <section className="usage-card">
         {usageError ? (
           <p role="alert">
             {usageError}{" "}
             <Pill variant="soft" onClick={retry}>
-              Retry
+              {t("usage.retry")}
             </Pill>
           </p>
         ) : !usage ? (
@@ -380,37 +389,41 @@ export function UsagePanel() {
             <div className="usage-top">
               {/* The switches stay when a period is empty, so 30 days is one tap away from an empty week. */}
               {!usage.rows.length ? (
-                <p className="usage-empty">No Bot turns in this period yet.</p>
+                <p className="usage-empty">{t("usage.noTurns")}</p>
               ) : (
                 <div>
-                  <div className="usage-big">{formatTokens(allIn + allOut)} tokens</div>
+                  <div className="usage-big">{t("usage.tokens", { count: formatTokens(allIn + allOut) })}</div>
                   <div className="usage-sub">
-                    {formatTokens(allIn)} in · {formatTokens(allOut)} out ·{" "}
-                    {allTokens ? Math.round((allCached / allTokens) * 100) : 0}% from cache · {fmtDay(usage.since)} –{" "}
-                    {fmtDay(usage.until)}
+                    {t("usage.summary", {
+                      in: formatTokens(allIn),
+                      out: formatTokens(allOut),
+                      cache: allTokens ? Math.round((allCached / allTokens) * 100) : 0,
+                      since: fmtDay(usage.since),
+                      until: fmtDay(usage.until),
+                    })}
                   </div>
                   {usage.ledgerSince.slice(0, 10) > usage.since && (
-                    <div className="usage-sub">Counting since {fmtDay(usage.ledgerSince.slice(0, 10))}</div>
+                    <div className="usage-sub">{t("usage.since", { day: fmtDay(usage.ledgerSince.slice(0, 10)) })}</div>
                   )}
                 </div>
               )}
               <div className="usage-segs">
                 <Segmented
-                  label="Group by"
+                  label={t("usage.groupBy")}
                   value={by}
                   options={[
-                    ["source", "By source"],
-                    ["bot", "By Bot"],
-                    ["model", "By model"],
+                    ["source", t("usage.bySource")],
+                    ["bot", t("usage.byBot")],
+                    ["model", t("usage.byModel")],
                   ]}
                   onChange={(value) => setBy(value as typeof by)}
                 />
                 <Segmented
-                  label="Period"
+                  label={t("usage.period")}
                   value={range}
                   options={[
-                    ["7", "7 days"],
-                    ["30", "30 days"],
+                    ["7", t("usage.d7")],
+                    ["30", t("usage.d30")],
                   ]}
                   onChange={(value) => setRange(value as "7" | "30")}
                 />
@@ -429,7 +442,7 @@ export function UsagePanel() {
                       <span className="usage-sq" style={{ background: seriesColor(s, i) }} />
                       <span className="usage-name">{s.name}</span>
                       <span className="usage-vals">
-                        {formatTokens(s.totalIn)} in · {formatTokens(s.totalOut)} out
+                        {t("usage.inOut", { in: formatTokens(s.totalIn), out: formatTokens(s.totalOut) })}
                       </span>
                     </div>
                   ))}
@@ -441,10 +454,10 @@ export function UsagePanel() {
         )}
       </section>
 
-      <p className="usage-label">All use on this computer</p>
+      <p className="usage-label">{t("usage.all")}</p>
       {accountsError ? (
         <p role="status" className="usage-empty">
-          Totals for all use aren't available on this connection.
+          {t("usage.unavailable")}
         </p>
       ) : !accounts ? (
         <Spinner />

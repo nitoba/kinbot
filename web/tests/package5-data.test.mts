@@ -7,6 +7,8 @@ const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
   build: { ssr: true, write: false, rollupOptions: { input: "virtual:package5" } },
+  // usageApi words things through lib/i18n, which reads React: bundled, so the data: URL needs no resolution.
+  ssr: { noExternal: true },
   plugins: [
     {
       name: "package5-data",

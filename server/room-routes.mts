@@ -214,6 +214,7 @@ export function createRoomDiscussionRoutes<Req extends DiscussionRequest, Res>({
   requireJson,
   checkOrigin,
   log = () => {},
+  mask = (value) => value,
 }: {
   rooms: RoomsStore;
   discussions: RoomDiscussions;
@@ -224,11 +225,13 @@ export function createRoomDiscussionRoutes<Req extends DiscussionRequest, Res>({
   requireJson: (req: Req) => void;
   checkOrigin: (req: Req) => boolean;
   log?: (line: string) => void;
+  /** (#180) A discussion's title, which a bot may write, as the page reads it. */
+  mask?: <T>(value: T) => T;
 }) {
   const view = async (roomId: string) => {
     const room = await rooms.get(roomId);
     if (!room) throw new RoomsError("no such room", 404);
-    return summarizeDiscussion(room, await discussions.discussionOf(roomId), engine.isBusy(roomId));
+    return mask(summarizeDiscussion(room, await discussions.discussionOf(roomId), engine.isBusy(roomId)));
   };
 
   return {

@@ -220,8 +220,8 @@ export const GAPS: readonly Gap[] = [
 
 /** Limits of the secret mask (#67), tracked beside the gaps. */
 export const MASKING_LIMITS: readonly { id: string; title: string; issue: number }[] = [
-  { id: "mask-streams", title: "A secret split across streamed chat deltas", issue: 179 },
-  { id: "mask-doors", title: "Rooms, routine history, search and push aren't masked yet", issue: 180 },
+  // A secret split across streamed deltas (#179) and the other text doors (#180) are closed (docs/design/ISOLATION.md).
+  { id: "mask-binary", title: "A secret inside a PDF, a spreadsheet, a picture or the browser screen", issue: 253 },
 ];
 
 export type CriterionId = "gaps" | "git-sandbox" | "masking" | "two-weeks" | "macos";

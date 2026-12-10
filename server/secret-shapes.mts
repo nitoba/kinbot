@@ -67,3 +67,47 @@ export const hasSecretShape = (value: string) => new RegExp(SECRET_SHAPE_SOURCE,
 /** A global matcher, one per use (a global regex keeps its position between calls). */
 export const secretShapePattern = () => new RegExp(SECRET_SHAPE_SOURCE, "gu");
 export const privateKeyBlockPattern = () => new RegExp(PRIVATE_KEY_BLOCK_SOURCE, "gu");
+
+/**
+ * (#179) How each shape above starts, and what may follow its start while the token is still arriving: `rest` matches every beginning
+ * of what may come after `opener` (anchored at both ends). A streamed reply's tail that is a beginning of one of these, or of an
+ * opener itself, is held back until it can no longer be a secret (`createMasker().pendingStart`). A test checks every shape's
+ * samples against it at every cut, so a shape added above without a line here fails there.
+ */
+const ALNUM = "[A-Za-z0-9]";
+const TOKENS = "[A-Za-z0-9_-]";
+/** `rest` for a fixed or bounded body: up to `max` characters of `body`. */
+const body = (chars: string, max: number) => new RegExp(`^${chars}{0,${max}}$`, "u");
+/** Every beginning of `literal` followed by `then` (a beginning of what comes after it). */
+const partial = (literal: string, then: string) =>
+  [...literal].reduceRight((inner, char) => `${char.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}(?:${inner})?`, then);
+export const STREAM_OPENERS: readonly { openers: readonly string[]; rest: RegExp; max: number }[] = [
+  { openers: ["ghp_", "gho_", "ghu_", "ghs_", "ghr_"], rest: body(ALNUM, 255), max: 255 },
+  { openers: ["github_pat_"], rest: body(TOKENS, 2048), max: 2048 },
+  { openers: ["AKIA", "ASIA"], rest: body("[0-9A-Z]", 16), max: 16 },
+  { openers: ["xoxa-", "xoxb-", "xoxp-", "xoxo-", "xoxs-", "xoxr-"], rest: body("[A-Za-z0-9-]", 2048), max: 2048 },
+  { openers: ["xapp-"], rest: /^(?:[0-9](?:-[A-Za-z0-9-]{0,2048})?)?$/u, max: 2050 },
+  {
+    openers: ["sk-"],
+    rest: new RegExp(
+      `^(?:${ALNUM}{0,48}|(?:proj|svcacct|admin|ant|None)-${TOKENS}{0,2048}|${partial("or-v1-", `${TOKENS}{0,2048}`)})$`,
+      "u",
+    ),
+    max: 2060,
+  },
+  { openers: ["gsk_"], rest: body(ALNUM, 255), max: 255 },
+  { openers: ["AIza"], rest: body("[0-9A-Za-z_-]", 35), max: 35 },
+  { openers: ["hf_"], rest: body(ALNUM, 34), max: 34 },
+  { openers: ["glpat-"], rest: body(TOKENS, 255), max: 255 },
+  { openers: ["npm_"], rest: body(ALNUM, 36), max: 36 },
+  { openers: ["sk_live_", "rk_live_"], rest: body(ALNUM, 255), max: 255 },
+  {
+    openers: ["eyJ"],
+    rest: new RegExp(`^${TOKENS}{0,512}(?:${partial(".eyJ", `${TOKENS}{0,4096}(?:\\.${TOKENS}{0,4096})?`)})?$`, "u"),
+    max: 8720,
+  },
+  { openers: ["Bearer"], rest: /^[ \t]{0,16}$|^[ \t]{1,16}[A-Za-z0-9._~+/-]{1,2048}$/u, max: 2064 },
+  // A key's header; once the header is whole, the block runs to its footer (`PRIVATE_KEY_BLOCK_SOURCE`, which the mask holds while
+  // it reaches the end of the text).
+  { openers: ["-----BEGIN"], rest: /^(?: [A-Z0-9 ]{0,140}-{0,5})?$/u, max: 150 },
+];

@@ -284,6 +284,7 @@ async function loadProviders() {
         freshContext: cfg.environment?.capabilities?.freshContext === true,
         scheduledTaskThreadModes: cfg.environment?.capabilities?.scheduledTaskThreadModes === true,
         linkThreadStream: cfg.environment?.capabilities?.linkThreadStream === true,
+        questionAttachments: cfg.environment?.capabilities?.questionAttachments === true,
       },
       snoozePresets: cfg.settings?.snoozePresets ?? [],
       fallbackModel: cfg.settings?.fallbackModelSelection ?? null,

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { SquareIcon } from "../icons";
 import { forceStopThread, selectThread, useApp, watchThread } from "../store";
 import { ApprovalCard, QuestionCard, SecretCard } from "./Cards";
+import { helperName } from "../lib/kinbot/helpers";
 import { IconButton, Pill } from "./ui";
 import { buildEntries, isActiveRun, type Entry } from "../lib/transcript";
 import { requestStatus, secretStatus } from "../lib/runtimeRequests";
@@ -57,7 +58,7 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
     );
   }, [data?.items, data?.requests, bot]);
   if (!approvals.length) return null;
-  const name = child.title || t("run.subagent");
+  const name = helperName(child.title) || t("run.subagent"); // the helper wrote its title: plain text
   return (
     <div
       aria-label={t("run.approvalFrom", { name })}
@@ -68,12 +69,12 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
       {/* the team card's "See" scrolls here and focuses this box */}
       <button
         onClick={() => selectThread(bot, child.id)}
-        className="px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline"
+        className="max-w-full truncate px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline"
       >
         {t("run.from", { name })}
       </button>
       {approvals.map((entry) => (
-        <ApprovalCard key={entry.id} entry={entry} threadId={child.id} />
+        <ApprovalCard key={entry.id} entry={entry} threadId={child.id} helper={name} />
       ))}
     </div>
   );

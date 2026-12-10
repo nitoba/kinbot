@@ -49,13 +49,15 @@ export function buildAccessView({
   executor,
 }: {
   plan: IsolationPlan;
-  bot: { slug: string; workspaceRoot: string; adopted?: boolean };
+  /** `uncovered`: the provider instance it runs on, when the wrapper isn't around it (#163). */
+  bot: { slug: string; workspaceRoot: string; adopted?: boolean; uncovered?: string | null };
   isolation: IsolationFacts;
   platform: string;
   vault: { logins: number; tokens: number };
   executor: boolean;
 }): AccessView {
-  const state = isolationState(isolation);
+  const provider = isolationState(isolation) === "on" && bot.uncovered ? bot.uncovered : undefined;
+  const state = provider ? "unavailable" : isolationState(isolation);
   const shown = (file: string) => homeRelative(file, plan.home);
   const own = state === "on";
   // Off or unavailable: the bot is the person, so it reaches what they do; its own folder is where it works, not where it stops.
@@ -86,6 +88,7 @@ export function buildAccessView({
       active: own ? isolation.active : null,
       reason: state === "unavailable" ? (isolation.reason ?? null) : null,
       error: isolation.error,
+      ...(provider ? { provider: provider === "codex" ? "Codex" : provider } : {}),
     },
     reach: own ? "own-folders" : "as-you",
     folders,

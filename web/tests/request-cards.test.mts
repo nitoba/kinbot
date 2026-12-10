@@ -382,8 +382,6 @@ test("only the button of the answer that went out says Sending, whoever sent it"
     h(ApprovalFrame, {
       threadId: "t",
       requestKind: "command",
-      title: undefined,
-      reason: undefined,
       command: "ls",
       pending: true,
       outcome: "resolved",
@@ -402,7 +400,7 @@ test("only the button of the answer that went out says Sending, whoever sent it"
   assert.equal(busy("decline"), false);
 });
 
-test("what the access level answered stays on the receipt row; the bot's reason is behind Show", async () => {
+test("what the access level answered stays on the receipt row; the bot's reason is outside the sealed receipt", async () => {
   const value = {
     ...approval("approved"),
     item: { ...approval("approved").item, reason: "It needs the network to fetch the package" },
@@ -420,7 +418,8 @@ test("what the access level answered stays on the receipt row; the bot's reason 
   );
   assert.doesNotMatch(row.textContent!, /fetch the package/);
   await act(async () => toggle()!.click());
-  assert.match(row.textContent!, /It needs the network to fetch the package/);
+  assert.doesNotMatch(row.textContent!, /fetch the package/, "not behind Show either");
+  assert.match(host.querySelector(".kin-says")!.textContent!, /Atlas says: ?It needs the network to fetch the package/);
   assert.match(row.textContent!, /git revert a3f9c21/);
 });
 

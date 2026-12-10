@@ -335,6 +335,7 @@ import {
   isolationPlan,
   linkedSecret,
   makeHiddenPaths,
+  ownerCredentials,
   syncClaudeHardening,
   writeBotWorktrees,
   type IsolationPaths,
@@ -701,6 +702,7 @@ const isolationPaths: IsolationPaths = {
       : undefined,
   runtime: guardRuntime,
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
+  credentials: ownerCredentials(homedir()),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
@@ -2016,7 +2018,7 @@ function refreshBotWorktrees() {
   botWorktreesRun = botWorktreesRun
     .then(async () => {
       const plan = isolationPlan(isolationPaths);
-      const bots = (await listBots()).filter((bot) => !bot.adopted);
+      const bots = await listBots(); // one made from a project too (#166)
       // worktree → the bot's folder (#101 review: the wrapper keeps that bot's files and hides its siblings').
       const projects = new Map(bots.filter((bot) => bot.projectId).map((bot) => [bot.projectId!, bot.workspaceRoot]));
       const threads = (await withTimeout(shellThreads(false), 12_000, "T3 timed out")) as {
@@ -3868,6 +3870,16 @@ const accessViewRoutes = createAccessViewRoutes({
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
   isRemote: async (bot) =>
     isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
+  // What its chat runs on (T3's word, then the bot's own file), when it isn't a Claude the wrapper is around (#163).
+  uncovered: async (bot) => {
+    const covered = isolatedInstances(dataRoot);
+    if (!covered) return null;
+    type Runs = { id?: string; modelSelection?: { instanceId?: unknown } | null };
+    const { mainThreadId, model } = bot as { mainThreadId?: string | null; model?: Runs["modelSelection"] };
+    const threads = (await withTimeout(shellThreads(false), 4_000, "T3 timed out").catch(() => [])) as Runs[];
+    const runs = threads.find((thread) => thread.id === mainThreadId)?.modelSelection ?? model;
+    return typeof runs?.instanceId === "string" && !covered.includes(runs.instanceId) ? runs.instanceId : null;
+  },
   vault: async () => {
     const items = await vaultStore.list();
     return {

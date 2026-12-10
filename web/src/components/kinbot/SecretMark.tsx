@@ -3,13 +3,23 @@
 // and hides it again after REVEAL_MS (160 ms fade; reduced motion is a swap). The value lives in this component's state only: it is
 // dropped when the time is up, when the page unmounts, and never written to a store, the URL or the storage.
 import { EyeIcon, EyeOffIcon } from "../../icons";
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { REVEAL_MS, revealSecret, splitSecretMarks, type RevealState } from "../../lib/kinbot/secrets";
 
 const FADE_MS = 160;
 const FAILED_MS = 3_000;
 
-export const SecretMark = memo(function SecretMark({ id, interactive = true }: { id: string; interactive?: boolean }) {
+/** False where a secret is never shown, not even to the owner on a click (a helper's panel): the dots have no eye. */
+export const SecretsCanShow = createContext(true);
+
+export const SecretMark = memo(function SecretMark({
+  id,
+  interactive: wanted = true,
+}: {
+  id: string;
+  interactive?: boolean;
+}) {
+  const interactive = useContext(SecretsCanShow) && wanted;
   const [state, setState] = useState<RevealState>({ kind: "hidden" });
   const [leaving, setLeaving] = useState(false);
   const timers = useRef<number[]>([]);

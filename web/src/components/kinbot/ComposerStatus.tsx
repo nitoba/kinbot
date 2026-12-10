@@ -18,7 +18,18 @@ import { useBrowserWork } from "./useBrowserWork";
 
 const RUNNING = new Set(["preparing", "starting", "running", "waiting"]);
 
-export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId: string; working: boolean }) {
+export function ComposerStatus({
+  bot,
+  threadId,
+  working,
+  escStops = true,
+}: {
+  bot: Bot;
+  threadId: string;
+  working: boolean;
+  /** (#227) False with a question open at the composer: Esc is the question's, and only the button stops the run. */
+  escStops?: boolean;
+}) {
   const state = useRuntimeWork(threadId);
   const shell = useApp((s) => s.threads[threadId]);
   const request = shell?.pendingRuntimeRequest;
@@ -61,7 +72,7 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
   const shown = !!status && !leaving;
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || !escStops) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || stopRef.current.disabled) return;
       // Only while the composer has the focus: Esc elsewhere closes what is open there.
@@ -75,7 +86,7 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [shown]);
+  }, [shown, escStops]);
   const view = status ?? last;
   if (!mounted || !view) return null;
   return (
@@ -102,13 +113,15 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
           disabled={stop.disabled}
           aria-label={t("chat.stop")}
           title={t("chat.stop")}
-          aria-keyshortcuts="Escape"
+          aria-keyshortcuts={escStops ? "Escape" : undefined}
           className={clsx(
             "kin-stop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:opacity-50",
           )}
         >
           <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> {t("chat.stop")}
-          <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted max-sm:hidden">Esc</kbd>
+          {escStops && (
+            <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted max-sm:hidden">Esc</kbd>
+          )}
         </button>
       )}
     </div>

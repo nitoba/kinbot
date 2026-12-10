@@ -406,4 +406,6 @@ export type RuntimeFeatures = {
   freshContext: boolean;
   scheduledTaskThreadModes: boolean;
   linkThreadStream?: boolean;
+  /** T3 takes files with a question's answer (`attachmentsByQuestionId`). Without it a question can't carry them. */
+  questionAttachments?: boolean;
 };

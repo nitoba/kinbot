@@ -1,6 +1,7 @@
 // The look of an approval card (frame 01 · Conversation; on a phone, frame 02; board 27 · Requests · Cards): amber while it
 // waits on you, the bot's face and "Atlas wants to run a command", the command in an inset panel, then the decisions, and
-// once answered one receipt row with the command a click away. This file only draws; Cards.tsx still owns the request,
+// once answered one receipt row with the command a click away. Under the seal there is only the request: who asks, what for, and the exact command or file. What the bot or a helper wrote to
+// justify it is drawn above the card by ApprovalCard (#226). This file only draws; Cards.tsx still owns the request,
 // the response lifecycle and what each button sends (respondRequest).
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
@@ -90,8 +91,6 @@ function ReceiptIcon({ outcome }: { outcome: ApprovalOutcome }) {
 export function ApprovalFrame({
   threadId,
   requestKind,
-  title,
-  reason,
   command,
   wrapAnywhere,
   pending,
@@ -109,14 +108,14 @@ export function ApprovalFrame({
   levelNote,
   old,
   anchor,
+  byHelper = false,
 }: {
   threadId: string;
+  /** A helper of the bot asks: "A helper of Atlas wants to…". The name it gave itself is outside the seal. */
+  byHelper?: boolean;
   /** The element id the card wears, so a call waiting on it can scroll here ("See below"). */
   anchor?: string;
   requestKind: string | undefined;
-  /** What T3 titled the request ("Run `git revert`"): shown when the card has nothing else to say. */
-  title: string | undefined;
-  reason: string | undefined;
   command: string | undefined;
   /** A command an agent sends unbroken (Antigravity) wraps at any character. */
   wrapAnywhere?: boolean;
@@ -147,14 +146,14 @@ export function ApprovalFrame({
   old?: ReactNode;
 }) {
   const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId));
-  const headline = approvalTitle(bot?.name, requestKind);
+  const helperOf = bot ? t("approval.helperOf", { bot: bot.name }) : t("approval.aHelper");
+  const headline = approvalTitle(byHelper ? helperOf : bot?.name, requestKind);
   const keys = useContext(ApprovalKeys);
   const slot = useContext(ApprovalSlot);
   const latest = useRef({ onAct, disabled });
   useEffect(() => {
     latest.current = { onAct, disabled };
   });
-  const subtitle = reason || (command ? "" : title);
   const yes = options.filter((option, index) => optionRole(option, index) === "yes");
   const no = options.filter((option, index) => optionRole(option, index) === "no");
   const other = options.filter((option, index) => optionRole(option, index) === "other");
@@ -249,10 +248,7 @@ export function ApprovalFrame({
   ) : null;
   const key = pending ? "pending" : "resolved";
   if (!pending) {
-    const what = command ?? reason ?? title;
-    const firstLine = what?.split("\n")[0];
-    // The reason the bot gave sits behind Show when the row already names the command; the level's reason stays on the row.
-    const reasonInDetails = command && reason ? reason : null;
+    const firstLine = command?.split("\n")[0];
     return (
       <Settle stateKey={key}>
         <Receipt
@@ -278,9 +274,8 @@ export function ApprovalFrame({
             ) : undefined
           }
           details={
-            commandPanel || ruleNote || reasonInDetails ? (
+            commandPanel || ruleNote ? (
               <>
-                {reasonInDetails && <p className="rich-sub">{reasonInDetails}</p>}
                 {commandPanel}
                 {ruleNote && (
                   <Strip role="status" data-rule-note="" className="kin-approval-rule-note">
@@ -318,7 +313,6 @@ export function ApprovalFrame({
             </IconTile>
           }
           title={headline}
-          subtitle={subtitle}
           aside={<RequestSeal />}
         />
         <RichBody>

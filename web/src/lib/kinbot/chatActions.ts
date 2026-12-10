@@ -1,5 +1,6 @@
 // What the chat list can do to a bot's chats. A chat is a T3 thread (it shows in T3 Code too) and Kinbot stores
 // nothing extra about it. Creating and reopening go through the gateway, which owns the bot's access level.
+import { forgetChatAside } from "./composerField";
 import { archiveThread, selectThread, useApp } from "../../store";
 import { forgetThreadCopy, reconcileThread, threadArrives } from "../../store/threadsSlice";
 import { api } from "../api";
@@ -133,6 +134,7 @@ export async function deleteOpenChat(bot: Bot, threadId: string) {
 async function removeChat(bot: Bot, threadId: string) {
   await t3.dispatch({ type: "thread.delete", threadId });
   forgetThreadCopy([threadId]);
+  forgetChatAside([threadId]); // (#227) the draft a question put aside
   // The shell stream only reports live threads, so the archived copy is dropped here.
   useApp.setState((state) => {
     const { [threadId]: _archived, ...archivedThreads } = state.archivedThreads;

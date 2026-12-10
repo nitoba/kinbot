@@ -71,7 +71,7 @@ const LENT = [
   "local", // an older way to install Claude itself
 ];
 
-/** `dir`: Claude's own folder, `~/.claude`. `config`: `~/.claude.json`. `others`: other accounts' folders, which T3 was told of or `~/.claude-*`. */
+/** `dir`: Claude's own folder, `~/.claude`. `config`: `~/.claude.json`. `others`: other accounts' folders, which T3 was told of or `~/.claude?*`. */
 export type ClaudePaths = { dir: string; config: string; others: string[] };
 /** What of Claude's a bot's session doesn't see, for the Access tab. */
 export const claudeStatePaths = ({ dir, config, others }: ClaudePaths) =>
@@ -97,10 +97,10 @@ export const claudeConfigPaths = ({ dir, config, others }: ClaudePaths) => [
 ];
 
 const ACCOUNT_MARKS = [".claude.json", ".credentials.json", "projects"];
-/** The folders of Claude accounts besides `~/.claude`: `~/.claude-*`, and the ones in `told` (T3's instances). */
+/** The folders of Claude accounts besides `~/.claude`: `~/.claude?*`, and the ones in `told` (T3's instances). */
 export function claudeAccounts(home: string, told: readonly string[] = []): string[] {
   const own = path.join(home, ".claude");
-  const there = (names(home) ?? []).filter((name) => name.startsWith(".claude-")).map((name) => path.join(home, name));
+  const there = (names(home) ?? []).filter((name) => /^\.claude./.test(name)).map((name) => path.join(home, name));
   return [...new Set([...there, ...told.filter((dir) => path.isAbsolute(dir)).map((dir) => path.resolve(dir))])].filter(
     (dir) => dir !== own && !/[\r\n]/.test(dir) && ACCOUNT_MARKS.some((name) => existsSync(path.join(dir, name))),
   );
@@ -136,7 +136,7 @@ const copies = (word: string) =>
   `for f in ${word}.*; do [ -f "$f" ] && [ ! -L "$f" ] || continue; case "$f" in *.tmp.*) [ -n "$(find "$f" -prune -mmin +1 2>/dev/null)" ] || continue ;; esac; set -- --dev-bind /dev/null "$f" "$@"; done`;
 
 /**
- * Claude's accounts in a bot's session (#178). `L`: their folders (`~/.claude`, the one T3 gives in `CLAUDE_CONFIG_DIR`, `~/.claude-*` and
+ * Claude's accounts in a bot's session (#178). `L`: their folders (`~/.claude`, the one T3 gives in `CLAUDE_CONFIG_DIR`, `~/.claude?*` and
  * `others`). `O`: the ones this session runs on. Usually T3's, or `~/.claude`; but where the Claude T3 runs is the owner's own script
  * (`Z`), the ones it names, since only it knows; one that chooses in a way this can't read leaves every account's sign-in there, or the
  * session might start signed out.
@@ -154,7 +154,7 @@ export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: 
   const named = `case "$s" in *[!A-Za-z0-9._-]"\${a##*/}"[!A-Za-z0-9._-]*) O=$O$a$N ;; esac`;
   return [
     `C=; case "\${CLAUDE_CONFIG_DIR:-}" in /*) C=$(readlink -f -- "$CLAUDE_CONFIG_DIR") || C= ;; esac; M=$(readlink -f -- ${quote(dir)}) || M=; L=; O=; Z=; s=;`,
-    `for a in "$M" "$C" "$HOME"/.claude-* ${others.map(quote).join(" ")}; do a=$(readlink -f -- "$a") && [ -d "$a" ] || continue; case "$a" in *"$N"*) continue ;; esac; case "$N$L" in *"$N$a$N"*) continue ;; esac; `,
+    `for a in "$M" "$C" "$HOME"/.claude?* ${others.map(quote).join(" ")}; do a=$(readlink -f -- "$a") && [ -d "$a" ] || continue; case "$a" in *"$N"*) continue ;; esac; case "$N$L" in *"$N$a$N"*) continue ;; esac; `,
     `[ "$a" = "$M" ] || [ "$a" = "$C" ] || ${ACCOUNT_MARKS.map((name) => `[ -e "$a/${name}" ]`).join(" || ")} || continue; L=$L$a$N; done;`,
     `case "$(readlink -f -- "$CLAUDE")" in */@anthropic-ai/*) ;; *) [ "$(head -c 2 -- "$CLAUDE" 2>/dev/null | tr -d '\\000')" = "#!" ] && s=$N$(head -c 65536 -- "$CLAUDE" 2>/dev/null | tr -d '\\000')$N ;; esac;`,
     `[ -n "$s" ] && { set -f; IFS=$N; for a in $L; do [ "$a" = "$M" ] || ${named}; done; unset IFS; set +f; [ -n "$O" ] && Z=1 || case "$s" in *CLAUDE_CONFIG_DIR*) Z=1; O=$L; echo "kinbot-claude: $CLAUDE doesn't say which Claude account it uses, so the others stay reachable in this session." >&2 ;; esac; };`,

@@ -393,14 +393,20 @@ test("a bot made anew where another was has none of that one's copies, which go 
   assert.equal(rooms(), 1);
 });
 
-test("the accounts' folders: ~/.claude-* that look like one, and those T3 names", (t) => {
+test("the accounts' folders: ~/.claude?* that look like one, and those T3 names", (t) => {
   const home = mkdtempSync(path.join(tmpdir(), "accounts-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  for (const dir of [".claude", ".claude-two", "other"]) put(path.join(home, dir, ".credentials.json"), "x");
+  for (const dir of [".claude", ".claude-two", ".claude2", "other"])
+    put(path.join(home, dir, ".credentials.json"), "x");
   put(path.join(home, ".claude-notes", "x"), "x");
   assert.deepEqual(
-    claudeAccounts(home, [path.join(home, "other"), path.join(home, "none"), path.join(home, ".claude"), "x"]),
-    [path.join(home, ".claude-two"), path.join(home, "other")],
+    claudeAccounts(home, [
+      path.join(home, "other"),
+      path.join(home, "none"),
+      path.join(home, ".claude"),
+      "x",
+    ]).toSorted(),
+    [path.join(home, ".claude-two"), path.join(home, ".claude2"), path.join(home, "other")],
   );
   const told = {
     a: { config: { homePath: "~/.claude-a" } },

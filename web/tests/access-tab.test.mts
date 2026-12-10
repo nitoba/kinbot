@@ -246,6 +246,8 @@ test("a bot made from a project: the owner's own sessions there lose the GPG key
   assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
 });
 
+const sent = () =>
+  calls.filter(({ url }) => url === "/api/bots/atlas/containers").map(({ init }) => JSON.parse(String(init.body)));
 const toggle = () => host.querySelector('[data-containers] [role="switch"]')!;
 const inDialog = (label: string) =>
   [...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent.trim() === label);
@@ -259,8 +261,6 @@ test("Podman and Docker: hidden, allowed after a question that says what it give
     if (refuse) return Response.json({ error: "Not now" }, { status: 500 });
     return Response.json({ allowed: JSON.parse(String(init.body)).allowed });
   };
-  const sent = () =>
-    calls.filter(({ url }) => url === "/api/bots/atlas/containers").map(({ init }) => JSON.parse(String(init.body)));
   await render(h(AccessTab, { bot }));
   await settle();
   assert.match(text(), /Podman and DockerHidden from this bot\./);

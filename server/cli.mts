@@ -80,7 +80,14 @@ import {
 } from "./runtime.mts";
 import { repairWindowsRunner } from "./windows-runner.mts";
 import { appKeysDir, assertAppKeys, prepareAppKeys } from "./app-keys.mts";
-import { keyPlaces, readSecretsEnv, rollbackReachesOldLayout, SECRETS_ENV, settleKeys } from "./keys-move.mts";
+import {
+  envWithSecrets,
+  keyPlaces,
+  readSecretsEnv,
+  rollbackReachesOldLayout,
+  SECRETS_ENV,
+  settleKeys,
+} from "./keys-move.mts";
 import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
 import { createIsolation, isolationEnabled } from "./isolation-control.mts";
 import { isolationPlan, type IsolationPaths } from "./isolation.mts";
@@ -732,6 +739,11 @@ async function update(flags: Flags, rest: string[]) {
     }
     // The update is a state machine (update-guard.mts): back up the database, check T3 Code's version, switch, check the new
     // gateway answers and reaches T3, and put the old version and database back when it doesn't.
+    if (compareVersions(release.version, from) < 0) {
+      // (#170) An older version may read the keys and the password where they were before the keys' folder.
+      const stale = await oldKeyCopiesStale({ always: true });
+      if (stale.length) stop(`Couldn't put ${stale.join(", ")} back for the older version, so nothing was changed.`);
+    }
     report(await updateTo(guard(from, managed, log), release), log, stop);
   } catch (error) {
     // Turned away by the lock (another update, or `kinbot rollback`, held it): this release was never tried, so the gateway's
@@ -883,13 +895,19 @@ async function rollbackCommand(flags: Flags) {
  * (#170) Makes the old copies of the vault key and the tokens equal to the keys' folder's, for a version that reads them.
  * Returns the ones it couldn't.
  */
-async function oldKeyCopiesStale(): Promise<string[]> {
+async function oldKeyCopiesStale({ always = false } = {}): Promise<string[]> {
   const keysDir = appKeysDir(homedir(), home);
   if (!existsSync(keysDir)) return [];
   // A version that already reads the keys' folder needs no old copy: none is made again for it.
-  if (!(await rollbackReachesOldLayout({ keysDir, runtimeHome: home, packageRoot }))) return [];
+  if (!always && !(await rollbackReachesOldLayout({ keysDir, runtimeHome: home, packageRoot }))) return [];
   const places = keyPlaces({ kinbotHome: home, keysDir, env: { ...readEnvFile(), ...process.env } });
-  const settled = await settleKeys(places, { mirror: true, isolated: isolationEnabled(home), warn: (line) => say(line) });
+  const settled = await settleKeys(places, {
+    mirror: true,
+    isolated: isolationEnabled(home),
+    warn: (line) => say(line),
+  });
+  const env = envWithSecrets(places);
+  if (env !== null) await writeUserFile(envFile, env, { isolated: isolationEnabled(home), warn: say });
   return settled.stale;
 }
 

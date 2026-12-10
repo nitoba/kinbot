@@ -19,7 +19,7 @@
 // A cut at any point leaves either the old file alone, or both: every start runs `settleKeys` again, which picks up
 // where the last one stopped. docs/design/ISOLATION.md, "A pasta das chaves".
 import { createHash, randomBytes } from "node:crypto";
-import { constants, existsSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { constants, existsSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parseEnv } from "./env.mts";
@@ -52,16 +52,16 @@ export type KeyPlaces = {
   moves: Move[];
 };
 
+const realOf = (file: string) => {
+  try {
+    return realpathSync(file);
+  } catch {
+    return path.resolve(file);
+  }
+};
 /** The same file, however it is spelled. */
 const same = (a: string, b: string) => {
-  const real = (file: string) => {
-    try {
-      return realpathSync(file);
-    } catch {
-      return path.resolve(file);
-    }
-  };
-  return path.resolve(a) === path.resolve(b) || real(a) === real(b);
+  return path.resolve(a) === path.resolve(b) || realOf(a) === realOf(b);
 };
 
 /**
@@ -86,7 +86,8 @@ export function keyPlaces({
   const oldT3 = path.join(kinbotHome, "t3-token");
   const t3Env = env.T3_TOKEN_FILE?.trim() || null;
   // `kinbot up` writes T3_TOKEN_FILE=<KINBOT_HOME>/t3-token in `.env`: that one is still Kinbot's own copy.
-  const ownT3 = !t3Env || same(t3Env, oldT3);
+  // Once the old copy is dropped, that line names the one in the keys' folder (`moveEnvSecrets`).
+  const ownT3 = !t3Env || same(t3Env, oldT3) || same(t3Env, path.join(keysDir, "t3-token"));
   const moves: Move[] = secondary
     ? []
     : [
@@ -207,7 +208,8 @@ async function writeInPlace(file: string, content: Buffer) {
   }
   if (!stats) await syncDir(path.dirname(file));
   const back = await readFileOnly(file);
-  if (!Buffer.isBuffer(back) || !back.equals(content)) throw new Error(`${file} reads back different from what was written`);
+  if (!Buffer.isBuffer(back) || !back.equals(content))
+    throw new Error(`${file} reads back different from what was written`);
 }
 
 /** Whether `key` opens a vault that is there and holds something: only then does a key prove it is the vault's. */
@@ -319,21 +321,23 @@ async function settleOne(
   // A link there is the person's own (dotfiles) while bots aren't isolated: read through it, never written or deleted.
   const linked = fromRead === "other";
   if (linked && !isolated) fromRead = (await fs.readFile(move.from).catch(() => null)) ?? "other";
-  if (fromRead === "other") warn(`[keys] ${move.from} is a link or a folder; Kinbot leaves it alone and doesn't read it.`);
+  if (fromRead === "other")
+    warn(`[keys] ${move.from} is a link or a folder; Kinbot leaves it alone and doesn't read it.`);
   const old = Buffer.isBuffer(fromRead) ? fromRead : null;
   const toRead = await readFileOnly(move.to);
   if (toRead === "other") throw new Error(`${move.to} is a link or a folder`);
   let now = toRead;
   /** What was copied last time: a side whose hash differs was written since. */
   const before = record.files[move.id]?.sha;
-  const record_ = async (content: Buffer) => {
+  const remember = async (content: Buffer) => {
     if (record.files[move.id]?.sha === sha(content)) return;
     record.files[move.id] = { sha: sha(content) };
     await saveRecord(places.keysDir, record);
   };
 
   const copyIn = async (content: Buffer) => {
-    if (now && !now.equals(content) && sha(now) !== before) await keepAside(places, move.id, now, warn);
+    if (now && !now.equals(content) && (move.id === "vault-key" || sha(now) !== before))
+      await keepAside(places, move.id, now, warn);
     await point(`${move.id}:copy`);
     await writeWhole(move.to, content);
     await point(`${move.id}:copied`);
@@ -344,7 +348,7 @@ async function settleOne(
       throw new Error("the copy didn't read back the same");
     }
     now = back;
-    await record_(content);
+    await remember(content);
     await point(`${move.id}:recorded`);
   };
 
@@ -360,7 +364,14 @@ async function settleOne(
       await keepAside(places, move.id, old, warn);
       kept = true;
       warn(`[keys] ${move.from} and ${move.to} both changed since the last start; Kinbot uses ${move.to}.`);
-    } else if (oldChanged && before && isolated && !(move.id === "vault-key" && provesVault(old, places.vaultFile))) {
+    } else if (
+      oldChanged &&
+      before &&
+      isolated &&
+      !(move.id === "vault-key" && provesVault(old, places.vaultFile)) &&
+      // The owner renews the T3 token there (docs, `t3 auth session issue`), and while it is kept the wrapper hides it.
+      !(move.id === "t3-token" && mirror)
+    ) {
       warn(`[keys] ${move.from} changed while bots are isolated; Kinbot keeps ${move.to}.`);
     } else if (oldChanged) {
       await copyIn(old);
@@ -388,13 +399,14 @@ async function settleOne(
         }
       }
     }
-    await record_(current);
+    await remember(current);
     return move.to;
   }
 
-  // 3. Once none can, the old file goes: when it is the same, or a copy Kinbot made that was replaced since.
-  await record_(current);
-  if (old && !linked && (old.equals(current) || sha(old) === before)) {
+  // 3. Once none can, the old file goes: when it is the same, or a copy Kinbot made that was replaced since. Never on the
+  //    start that copied it: the copy has to be there, and good, a start later.
+  await remember(current);
+  if (old && !linked && before && (old.equals(current) || sha(old) === before)) {
     const again = await readFileOnly(move.from);
     if (Buffer.isBuffer(again) && again.equals(old)) {
       await point(`${move.id}:drop`);
@@ -415,7 +427,10 @@ const envLine = (key: string) => new RegExp(`^[ \\t]*${key}[ \\t]*=.*(?:\\r?\\n|
  */
 export async function moveEnvSecrets(
   places: KeyPlaces,
-  { write, warn = (line) => console.warn(line) }: { write: (file: string, text: string) => Promise<void>; warn?: (line: string) => void },
+  {
+    write,
+    warn = (line) => console.warn(line),
+  }: { write: (file: string, text: string) => Promise<void>; warn?: (line: string) => void },
 ) {
   const text = await fs.readFile(places.envFile, "utf8").catch(() => null);
   if (text === null) return;
@@ -449,6 +464,22 @@ export async function moveEnvSecrets(
   if (secrets.length) warn(`[keys] Moved ${secrets.join(", ")} from ${places.envFile} to ${places.secretsEnvFile}.`);
 }
 
+/**
+ * The other way, before a version that may not know `secrets.env` is installed (`kinbot update <older> --allow-downgrade`):
+ * the secrets go back to `.env`, so the password it closes the app with is still set there. Returns `.env`'s new text, or
+ * null when nothing is missing from it.
+ */
+export function envWithSecrets(places: KeyPlaces): string | null {
+  let text = "";
+  try {
+    text = readFileSync(places.envFile, "utf8");
+  } catch {}
+  const set = parseEnv(text);
+  const missing = Object.entries(readSecretsEnv(places.secretsEnvFile)).filter(([key]) => set[key] === undefined);
+  if (!missing.length) return null;
+  return `${text}${text && !text.endsWith("\n") ? "\n" : ""}${missing.map(([key, value]) => `${key}=${value}\n`).join("")}`;
+}
+
 /** The secrets `secrets.env` holds, for the settings `.env` and the environment don't set. */
 export function readSecretsEnv(file: string): Record<string, string> {
   let text: string;
@@ -470,6 +501,13 @@ const readLinkOrNull = (file: string) => {
     return null;
   }
 };
+const sameDisk = (a: string, b: string) => {
+  try {
+    return statSync(a).dev === statSync(b).dev;
+  } catch {
+    return false;
+  }
+};
 const realOrNull = (file: string) => {
   try {
     return realpathSync(file);
@@ -480,7 +518,9 @@ const realOrNull = (file: string) => {
 
 /**
  * Whether `kinbot rollback` (or an update that fails its check) could start a version that reads the old files. Records
- * this version first. Only an installed runtime can tell: a copy run from elsewhere (a checkout) keeps them for good.
+ * this version first. Only an installed runtime can tell: a copy run from elsewhere (a checkout, a container) keeps them for
+ * good. So does a data folder on another disk than the keys' folder: the home may be thrown away (a container, a VPS
+ * rebuilt from its data volume), and the data folder must still open its own vault then.
  */
 export async function rollbackReachesOldLayout({
   keysDir,
@@ -492,6 +532,7 @@ export async function rollbackReachesOldLayout({
   runtimeHome: string;
   packageRoot: string;
 }): Promise<boolean> {
+  if (!sameDisk(keysDir, runtimeHome)) return true;
   const versions = realOrNull(path.join(runtimeHome, "runtime", "versions"));
   const self = realOrNull(packageRoot);
   if (!versions || !self || path.dirname(self) !== versions) return true;

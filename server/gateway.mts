@@ -602,7 +602,11 @@ async function recoverOldRotation() {
     keyFile: oldKey,
     sealed: [
       { id: "vault", label: "The vault", file: cfg.vaultFile },
-      { id: "transcription", label: "The transcription key", file: path.join(keyPlacesNow.legacyDir, "transcription.json") },
+      {
+        id: "transcription",
+        label: "The transcription key",
+        file: path.join(keyPlacesNow.legacyDir, "transcription.json"),
+      },
       { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
       { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
     ],
@@ -617,16 +621,25 @@ async function recoverOldRotation() {
     checkKeys,
   });
   const finished = await oldRotation.recover().catch((error) => {
-    console.warn("[keys] Couldn't finish replacing the keys a crash cut off:", error instanceof Error ? error.message : error);
+    console.warn(
+      "[keys] Couldn't finish replacing the keys a crash cut off:",
+      error instanceof Error ? error.message : error,
+    );
     return null;
   });
   if (finished?.result === "done") oldLayoutRecovered = oldRotation.takeRecovery();
-  if (finished) console.warn(`[keys] A replacement of the keys from before they moved was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}.`);
+  if (finished)
+    console.warn(
+      `[keys] A replacement of the keys from before they moved was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}.`,
+    );
 }
 /** Runs the move again after something wrote one of the files, so an older version still finds the same key. */
 async function settleKeysAgain() {
   await settleKeys(keyPlacesNow, { mirror: keepOldKeys, isolated: isolationEnabled(dataRoot) }).catch((error) =>
-    console.warn("[keys] Couldn't keep the old copies of the keys equal:", error instanceof Error ? error.message : error),
+    console.warn(
+      "[keys] Couldn't keep the old copies of the keys equal:",
+      error instanceof Error ? error.message : error,
+    ),
   );
 }
 if (settledKeys.use["vault-key"]) cfg.vaultKeyFile = settledKeys.use["vault-key"];
@@ -724,7 +737,11 @@ function replaceableKeys(): TokenTarget[] {
   if (!process.env.BOT_MCP_TOKEN?.trim())
     keys.push({ id: "bot-token", label: "Bot keys", where: { file: botMcpTokenPath } });
   else if (envHolds("BOT_MCP_TOKEN"))
-    keys.push({ id: "bot-token", label: "Bot keys", where: { env: "BOT_MCP_TOKEN", file: envFileHolding("BOT_MCP_TOKEN")! } });
+    keys.push({
+      id: "bot-token",
+      label: "Bot keys",
+      where: { env: "BOT_MCP_TOKEN", file: envFileHolding("BOT_MCP_TOKEN")! },
+    });
   if (process.env.KINBOT_WEBHOOK_TOKEN?.trim() && envHolds("KINBOT_WEBHOOK_TOKEN"))
     keys.push({
       id: "webhook-token",

@@ -140,8 +140,9 @@ export const GAPS: readonly Gap[] = [
     id: "keys-one-folder",
     sources: ["Segredos numa pasta só"],
     title: "Keys and tokens in one folder",
-    status: "tracked",
-    issues: [170],
+    status: "closed",
+    issues: [],
+    note: "Done in #170: the vault key, the tokens and the secrets in .env live in the keys' folder; the old copies stay, hidden by name, only while an older version can come back.",
   },
   {
     id: "macos-windows",

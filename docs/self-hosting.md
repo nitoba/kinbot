@@ -126,7 +126,7 @@ Set the `EXECUTOR_*` values in `.env` to use [Executor](https://executor.sh), se
 
 ## Back up
 
-Back up `KINBOT_HOME`, and `~/.config/kinbot/keys` for your account. KINBOT_HOME holds your Bots, memory and the encrypted Vault. `vault.enc` is useless without `.vault-key`, so keep the key somewhere separate and safe.
+Back up `KINBOT_HOME`, and `~/.config/kinbot/keys` for your account. KINBOT_HOME holds your Bots, memory and the encrypted Vault. `vault.enc` is useless without its key, `vault-key` in your install's folder in `~/.config/kinbot/keys` (`KINBOT_HOME/.vault-key` before that, and in a container), so keep the key somewhere separate and safe. To restore on another machine, put the key in `KINBOT_HOME/.vault-key` beside `vault.enc` and start Kinbot: it takes it in.
 
 ## Updating
 

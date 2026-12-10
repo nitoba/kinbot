@@ -73,7 +73,7 @@ export function SignInNeeds() {
                 disabled={leaving}
                 onClick={() => setSigning(need)}
                 aria-label={t("needs.signInTo", { app: appName(need.server) })}
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pill-soft px-3 text-[13px] font-medium max-md:h-11"
+                className="inline-flex h-9 shrink-0 items-center gap-1.5 rich-go rounded-[10px] px-4 text-[13px] max-md:h-11"
               >
                 <LogInIcon size={14} aria-hidden="true" /> {t("provider.signIn")}
               </button>

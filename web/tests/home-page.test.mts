@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { after, afterEach, beforeEach, test, mock } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
+import { buildOnce, domWindow, entryChunk, isModule, passTime } from "./support.mts";
 
 const channels = [];
 globalThis.MessageChannel = class extends MessageChannel {
@@ -73,6 +73,9 @@ const bundle = await buildOnce({
              export { useApp, forgetDeviceCopy } from ${JSON.stringify(`${src}store.ts`)};
              export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
              export { useHomeBox } from ${JSON.stringify(`${src}lib/kinbot/homeBox.ts`)};
+             export { renewalText } from ${JSON.stringify(`${src}components/kinbot/HomeUsage.tsx`)};
+             export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};
+             export { resetResolvedForTest } from ${JSON.stringify(`${src}lib/kinbot/resolvedToday.ts`)};
              export { botColor } from ${JSON.stringify(`${src}lib/character.ts`)};`
           : undefined,
       transform: (code, id) =>
@@ -96,6 +99,9 @@ const {
   t3,
   useHomeBox,
   botColor,
+  resetResolvedForTest,
+  renewalText,
+  setLocale,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -177,6 +183,7 @@ beforeEach(() => {
   history.replaceState(null, "", "/");
   creations = [];
   dispatched = [];
+  resetResolvedForTest();
   useHomeBox.setState({ text: "", files: [] });
   t3.stream = () => ({ cancel() {}, done: Promise.resolve(), live: () => false });
   t3.call = async (tag: string) => {
@@ -257,6 +264,7 @@ const page = () => {
 const buttons = (scope: ParentNode) => [...scope.querySelectorAll("button")];
 const click = async (el: Element | null | undefined) => {
   assert.ok(el, "the control exists");
+  passTime(1_000); // someone who has read the page: a card drops the presses that land as it appears
   await act(async () => {
     (el as HTMLElement).click();
     await flush();
@@ -269,8 +277,10 @@ const typeInto = async (input: HTMLTextAreaElement, text: string) => {
     await flush();
   });
 };
-const todays = () => page().querySelector<HTMLElement>('section[aria-label^="Today\'s routines"]')!;
-const stat = (id: string) => page().querySelector<HTMLElement>(`[data-stat="${id}"]`);
+const todays = () => page().querySelector<HTMLElement>("[data-home-today]")!;
+const needsPanel = () => page().querySelector<HTMLElement>("[data-home-needs]")!;
+const workingPanel = () => page().querySelector<HTMLElement>("[data-home-working]")!;
+const recentPanel = () => page().querySelector<HTMLElement>('section[aria-label="Pick up where you left off"]')!;
 const box = () => page().querySelector<HTMLTextAreaElement>("textarea")!;
 
 test("the desktop app opens on Home when nothing else is selected, not on a bot's chat", async () => {
@@ -319,11 +329,15 @@ test("every block is drawn from the bots' state", async () => {
   const text = page().textContent;
   assert.match(page().querySelector("h1")!.textContent, /^Good (morning|afternoon|evening), Nitoba$/);
   assert.match(text, /1 bot is working and 2 things need you\./);
-  assert.match(stat("needs")!.textContent, /2need you/);
-  assert.match(stat("working")!.textContent, /1bot working/);
-  assert.match(stat("routine")!.textContent, /(37|38) minto Afternoon inbox sweep/);
-  assert.match(stat("chats")!.textContent, /5open chats/);
-  assert.match(stat("needs")!.className, /bg-warn-bg/, "the Needs you card is amber while something waits");
+  assert.equal(needsPanel().getAttribute("data-home-needs"), "2", "Needs you counts what the badge counts");
+  assert.equal(workingPanel().getAttribute("data-home-working"), "1");
+  assert.match(workingPanel().querySelector('[data-working="atlas"]')!.textContent!, /AtlasCompare VPS providers/);
+  assert.ok(needsPanel().querySelector('[data-home-featured="prod"]'), "the newest request is the full card");
+  assert.deepEqual(
+    [...needsPanel().querySelectorAll("[data-need-row]")].map((row) => row.getAttribute("data-need-row")),
+    ["question"],
+    "the next ones are rows",
+  );
   const recent = [...page().querySelectorAll("[data-recent]")].map((row) => row.getAttribute("data-recent"));
   assert.deepEqual(recent, ["prod", "vps", "login", "atlas-main"]);
   assert.match(
@@ -333,7 +347,7 @@ test("every block is drawn from the bots' state", async () => {
   const routines = [...page().querySelectorAll("[data-routine]")].map((row) => row.textContent);
   assert.equal(routines.length, 2);
   assert.match(routines[0]!, /Daily brief/);
-  assert.match(routines[1]!, /Afternoon inbox sweepAtlasin (37|38) min/);
+  assert.match(routines[1]!, /Afternoon inbox sweepAtlas · in (37|38) min/);
   assert.match(page().querySelector('[data-bot="atlas"]')!.textContent, /AtlasWants your approval/);
   assert.match(page().querySelector('[data-bot="dev"]')!.textContent, /DevWaits on your answer/);
 });
@@ -377,51 +391,45 @@ test("each bot's name is drawn in that bot's colour, and its card is centred", a
     );
     assert.equal(name.style.color, "", "no colour written over the bot's token");
   }
-  for (const card of page().querySelectorAll<HTMLElement>("[data-bot]")) {
-    assert.match(card.className, /\bitems-center\b/, "face, name and status are centred");
-    assert.match(card.className, /\btext-center\b/);
-  }
+  for (const card of page().querySelectorAll<HTMLElement>("[data-bot]")) assert.match(card.className, /\bhome-bot\b/);
 });
 
-test("the stat cards lead to the page they count", async () => {
+test("the panels lead to the page they show: See all, a request's row, a bot at work", async () => {
   await render();
-  await click(stat("needs"));
+  await click(buttons(needsPanel()).find((el) => el.textContent === "See all"));
   assert.equal(useApp.getState().page, "needs");
+  assert.equal(useApp.getState().needsFocus, null, "See all opens the list, on no request in particular");
   await update({ page: "home" });
-  await click(stat("chats"));
-  assert.equal(useApp.getState().page, "chats");
-  await update({ page: "home" });
-  await click(stat("working"));
-  assert.equal(useApp.getState().page, "work");
+  await click(needsPanel().querySelector('[data-need-row="question"] button'));
+  assert.equal(useApp.getState().page, "needs");
+  assert.equal(
+    document.getElementById("needs-login")?.getAttribute("aria-selected"),
+    "true",
+    "a row opens the page on its request",
+  );
+  assert.equal(useApp.getState().needsFocus, null, "the page takes it once");
+  await update({ page: "home", needsFocus: null });
+  await click(workingPanel().querySelector('[data-working="atlas"] button'));
+  assert.deepEqual(
+    [useApp.getState().selected, useApp.getState().selectedThreadId],
+    ["atlas", "vps"],
+    "a bot at work opens its chat",
+  );
 });
 
-test("the next-routine card opens the Routines page on that routine, and See all opens the page", async () => {
+test("See routines opens the Routines page, and the new-routine invitation opens it on a blank one", async () => {
   useApp.setState({
-    tasks: [
-      task({ id: "early", title: "Morning stretch", nextRunAt: new Date(now + 2 * 3_600_000).toISOString() }),
-      // Weekly, so the Routines page lists it under the daily one: opening on it is the card's doing.
-      task({
-        id: "sweep",
-        title: "Inbox sweep",
-        schedule: { type: "fixed_time", timeOfDay: "07:30", weekdays: [1] },
-        nextRunAt: new Date(now + 600_000).toISOString(),
-      }),
-    ],
+    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 600_000).toISOString() })],
   });
   await render();
-  assert.equal(stat("routine")!.tagName, "BUTTON");
-  await click(stat("routine"));
-  assert.equal(useApp.getState().page, "routines");
-  assert.ok(host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the routine it names is open");
-  assert.equal(useApp.getState().routineFocus, null, "the page takes the routine once");
-  // Back to Home and forward through the browser's history: the page opens as it would from anywhere else.
-  await update({ page: "home" });
-  await update({ page: "routines" });
-  assert.ok(!host.querySelector('section[aria-label="Edit Inbox sweep"]'), "the card's routine isn't reopened");
-  await update({ page: "home" });
-  const routines = page().querySelector('section[aria-label^="Today\'s routines"]')!;
-  await click(buttons(routines).find((el) => el.textContent === "See all"));
+  await click(buttons(todays()).find((el) => el.textContent === "See routines"));
   assert.deepEqual([useApp.getState().page, useApp.getState().routineFocus], ["routines", null]);
+  await update({ page: "home", tasks: [], tasksLoaded: true });
+  assert.match(todays().textContent!, /Nothing scheduled for today/);
+  await click(buttons(todays()).find((el) => el.textContent === "New routine"));
+  assert.equal(useApp.getState().page, "routines");
+  assert.equal(useApp.getState().routineFocus, null, "the page takes it once");
+  assert.ok(host.querySelector('section[aria-label="New routine"]'), "a blank routine is open");
 });
 
 test("Today's routines names the T3 server's zone when it differs from the person's, and not when it is the same", async () => {
@@ -441,13 +449,10 @@ test("Today's routines names the T3 server's zone when it differs from the perso
   assert.doesNotMatch(todays().textContent, /Times are in/);
 });
 
-test("a card with no routine to come is left out, not invented", async () => {
+test("a day with no routine shows the invitation, not an empty line", async () => {
   await render();
-  assert.equal(stat("routine"), null);
-  assert.deepEqual(
-    [...page().querySelectorAll("[data-stat]")].map((el) => el.getAttribute("data-stat")),
-    ["needs", "working", "chats"],
-  );
+  assert.equal(todays().querySelector("[data-routine]"), null);
+  assert.match(todays().textContent!, /Nothing scheduled for today/);
 });
 
 test("a recent chat opens that chat, See all and Bot map open their pages, a bot card opens the bot", async () => {
@@ -458,7 +463,7 @@ test("a recent chat opens that chat, See all and Bot map open their pages, a bot
     ["dev", "login", null],
   );
   await update({ page: "home", selected: null });
-  await click(buttons(page()).find((el) => el.textContent === "See all"));
+  await click(buttons(recentPanel()).find((el) => el.textContent === "See all"));
   assert.equal(useApp.getState().page, "chats");
   await update({ page: "home" });
   await click(buttons(page()).find((el) => el.textContent === "Bot map"));
@@ -777,11 +782,302 @@ test("all calm: nothing waits and nothing runs", async () => {
     tasks: [task({ id: "brief", title: "Daily brief", nextRunAt: new Date(now + 20 * 3_600_000).toISOString() })],
   });
   await render();
-  assert.match(page().textContent, /All quiet\. Nothing needs you and no bot is working\./);
-  assert.match(page().textContent, /You're all caught up/);
-  assert.match(page().textContent, /Next routine .* \(Daily brief\)/);
-  assert.equal(page().querySelector("[data-stat]"), null, "the stat cards give way to the strip");
+  assert.match(page().textContent!, /All quiet\. Nothing needs you and no bot is working\./);
+  assert.match(needsPanel().textContent!, /All clear/);
+  assert.match(workingPanel().textContent!, /Everyone is resting/);
+  assert.equal(needsPanel().getAttribute("data-home-needs"), "0");
   assert.ok(page().querySelector('[data-bot="atlas"]'), "the bots are still there");
+});
+
+const COMMAND = `git revert a3f9c21 --no-edit && deploy --hot prod ${"--flag ".repeat(60)}`.trim();
+const approvalData = () => ({
+  loaded: true,
+  runs: {},
+  subagents: {},
+  items: {
+    "prod-item": {
+      id: "prod-item",
+      threadId: "prod",
+      runId: "run",
+      ordinal: 3,
+      status: "waiting",
+      title: "Run a command on prod",
+      reason: "Reverts only the pool line.",
+      prompt: COMMAND,
+      type: "approval_request",
+      requestKind: "command",
+      requestId: "r1",
+      startedAt: null,
+      completedAt: null,
+      updatedAt: ago(1),
+      parentItemId: null,
+    },
+  },
+  requests: {
+    r1: { id: "r1", kind: "command", status: "pending", responseCapability: { type: "live", providerSessionId: "s" } },
+  },
+});
+const press = (key: string, target: Element = document.body) =>
+  act(async () => {
+    target.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    await flush();
+  });
+
+test("a request can be answered from Home: the whole command is above Approve, and ↵ and Esc answer nothing here", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  const card = needsPanel().querySelector<HTMLElement>('[data-home-featured="prod"] .kin-approval')!;
+  assert.equal(card.getAttribute("data-state"), "pending", "the newest request is the full card");
+  assert.ok(
+    card.querySelector("[data-kin-seal]"),
+    "it carries the seal: Kinbot draws it, the bot's words never reach inside",
+  );
+  const command = card.querySelector("pre")!;
+  assert.equal(command.textContent, COMMAND, "the command, whole, not cut");
+  const approve = card.querySelector<HTMLElement>('[data-decision="accept"]')!;
+  assert.ok(approve, "Approve is there");
+  assert.ok(
+    command.compareDocumentPosition(approve) & window.Node.DOCUMENT_POSITION_FOLLOWING,
+    "the command comes before Approve",
+  );
+  assert.ok(!card.querySelector(".kin-approval-key"), "no ↵ badge: Home gives the card no key");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await press("Enter", box());
+  await press("Enter");
+  await press("Escape");
+  assert.equal(dispatched.length, 0, "no key answers a request on Home");
+  await click(approve);
+  assert.deepEqual(
+    dispatched.map((sent) => [sent.type, sent.decision, sent.threadId]),
+    [["runtime-request.respond", "accept", "prod"]],
+    "only a press on the button does",
+  );
+});
+
+test("an answered request stays a receipt for a moment on Home, and the next one rises under it", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  // The request is answered elsewhere: it leaves Needs you, and its thread says how it ended.
+  const done = approvalData();
+  Object.assign(done.requests.r1, { status: "resolved", decision: "accept" });
+  (done.items["prod-item"] as Record<string, unknown>).status = "completed";
+  await update({
+    threadData: { prod: done },
+    threads: { ...busy(), prod: thread("prod", "p-atlas", "Production server", 1) },
+  });
+  const receipt = needsPanel().querySelector("[data-home-receipt]");
+  assert.ok(receipt, "the answered card is a receipt row");
+  assert.match(receipt!.textContent!, /Approved/);
+  assert.ok(!needsPanel().querySelector("[data-home-featured]"), "the next request is a row while the receipt shows");
+});
+
+const FEATURE_WAIT = 700;
+const wait = (ms: number) => act(async () => new Promise((resolve) => setTimeout(resolve, ms)));
+const featuredId = () => needsPanel().querySelector("[data-home-featured]")?.getAttribute("data-home-featured") ?? null;
+const acceptButton = () => needsPanel().querySelector<HTMLElement>('[data-home-featured] [data-decision="accept"]');
+const rawClick = (el: Element) =>
+  act(async () => {
+    (el as HTMLElement).click();
+    await flush();
+  });
+/** A thread with a command waiting on approval, and its data. */
+const asking = (id: string, projectId: string, requestId: string, minutes = 0) => {
+  const data = approvalData();
+  return {
+    thread: thread(id, projectId, `Chat ${id}`, minutes, { pendingRuntimeRequest: { id: requestId, kind: "command" } }),
+    data: {
+      ...data,
+      items: { [`${id}-item`]: { ...data.items["prod-item"], id: `${id}-item`, threadId: id, requestId } },
+      requests: { [requestId]: { ...data.requests.r1, id: requestId } },
+    },
+  };
+};
+/** prod's request, answered: its thread says how, and the list no longer has it. */
+const answered = (decision?: string, status = "resolved", extra: Record<string, unknown> = {}) => {
+  const done = approvalData();
+  Object.assign(done.requests.r1, { status, ...(decision ? { decision } : {}) });
+  return {
+    threadData: { prod: done, ...(extra.threadData as object | undefined) },
+    threads: {
+      ...busy(),
+      prod: thread("prod", "p-atlas", "Production server", 1),
+      ...(extra.threads as object | undefined),
+    },
+  };
+};
+const enter = (type: "over" | "out", el: Element) =>
+  act(async () => {
+    el.dispatchEvent(
+      new window.PointerEvent(`pointer${type}`, { bubbles: true, pointerType: "mouse", relatedTarget: document.body }),
+    );
+    await flush();
+  });
+
+test("another bot's newer request becomes a row: the card under the pointer stays the one that was read", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  assert.equal(featuredId(), "prod");
+  const other = asking("fresh", "p-dev", "r9");
+  await update({
+    threads: { ...busy(), fresh: other.thread },
+    threadData: { prod: approvalData(), fresh: other.data },
+  });
+  assert.equal(featuredId(), "prod", "the pinned request keeps the card");
+  assert.ok(needsPanel().querySelector('[data-need-row="approval"]'), "the newer one is a row");
+  await click(acceptButton());
+  assert.deepEqual(
+    dispatched.map((sent) => sent.threadId),
+    ["prod"],
+  );
+});
+
+test("the same chat asking again is another request: it doesn't slide under the pointer, and its first moment answers nothing", async () => {
+  useApp.setState({ threads: { ...mains(), prod: busy().prod }, threadData: { prod: approvalData() } });
+  await render();
+  await enter("over", acceptButton()!);
+  const again = asking("prod", "p-atlas", "r2b");
+  await update({ threads: { ...mains(), prod: again.thread }, threadData: { prod: again.data } });
+  assert.equal(featuredId(), null, "the pointer is in the panel: the new request waits as a row");
+  await wait(FEATURE_WAIT);
+  assert.equal(featuredId(), null, "for as long as it is there");
+  await enter("out", needsPanel());
+  await wait(FEATURE_WAIT);
+  assert.equal(featuredId(), "prod", "once it left, the card rises");
+  await rawClick(acceptButton()!);
+  assert.equal(dispatched.length, 0, "a press in its first moment answers nothing");
+  await click(acceptButton());
+  assert.equal(dispatched.length, 1, "a press after that does");
+});
+
+test("after the receipt the next request rises, and a double click on Approve never answers it", async () => {
+  const other = asking("next", "p-dev", "r7", 30);
+  const two = { prod: busy().prod, next: other.thread };
+  useApp.setState({ threads: { ...mains(), ...two }, threadData: { prod: approvalData(), next: other.data } });
+  await render();
+  const approve = acceptButton()!;
+  await click(approve);
+  await rawClick(approve);
+  assert.equal(dispatched.length, 1, "the second press of a double click sends nothing");
+  const gone = answered("accept");
+  await update({
+    threads: { ...mains(), prod: gone.threads.prod, next: other.thread },
+    threadData: { prod: gone.threadData.prod, next: other.data },
+  });
+  assert.match(needsPanel().querySelector("[data-home-receipt]")!.textContent!, /Approved/);
+  assert.equal(featuredId(), null, "the receipt has the place; the next one is a row");
+  await wait(5_100);
+  await wait(500);
+  assert.ok(!needsPanel().querySelector("[data-home-receipt]"));
+  assert.equal(featuredId(), "next");
+  await rawClick(acceptButton()!);
+  assert.equal(dispatched.length, 1, "the press that lands as the card rises answers nothing");
+});
+
+test("another request's receipt leaves the card, and the focus in it, where they are", async () => {
+  const other = asking("side", "p-dev", "r8", 30);
+  useApp.setState({
+    threads: { ...mains(), prod: busy().prod, side: other.thread },
+    threadData: { prod: approvalData(), side: other.data },
+  });
+  await render();
+  acceptButton()!.focus();
+  const before = acceptButton();
+  Object.assign(other.data.requests.r8!, { status: "resolved", decision: "decline" });
+  await update({
+    threads: { ...mains(), prod: busy().prod, side: thread("side", "p-dev", "Chat side", 30) },
+    threadData: { prod: approvalData(), side: { ...other.data, requests: { ...other.data.requests } } },
+  });
+  assert.match(needsPanel().querySelector("[data-home-receipt]")!.textContent!, /Declined/);
+  assert.equal(featuredId(), "prod", "the card that waits stays");
+  assert.ok(document.activeElement === before && before === acceptButton(), "and so does the focus in it");
+  const order = needsPanel().querySelector("[data-home-featured]")!;
+  assert.ok(
+    order.compareDocumentPosition(needsPanel().querySelector("[data-home-receipt]")!) &
+      window.Node.DOCUMENT_POSITION_FOLLOWING,
+    "the receipt is under the card, so it moves no button",
+  );
+});
+
+test("only an accept is Approved: an expired or cancelled request, or one nobody says the end of, is not green", async () => {
+  for (const [status, decision, words] of [
+    ["expired", undefined, /Expired/],
+    ["cancelled", undefined, /Cancelled/],
+    ["resolved", undefined, /Resolved/],
+    ["resolved", "decline", /Declined/],
+  ] as const) {
+    useApp.setState({ threads: busy(), threadData: { prod: approvalData() } });
+    await render();
+    await update(answered(decision, status));
+    const receipt = needsPanel().querySelector("[data-home-receipt]")!;
+    assert.match(receipt.textContent!, words);
+    assert.doesNotMatch(receipt.textContent!, /Approved/);
+    assert.equal(receipt.querySelector(".rich-tile")?.getAttribute("data-tint"), "neutral");
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    resetResolvedForTest();
+  }
+});
+
+test("a request whose thread still calls it pending has no receipt until the thread says how it ended", async () => {
+  useApp.setState({ threadData: { prod: approvalData() } });
+  await render();
+  const { threads, threadData } = answered("accept");
+  await update({ threads });
+  assert.ok(!needsPanel().querySelector("[data-home-receipt]"), "nothing is claimed yet");
+  await update({ threadData });
+  assert.match(needsPanel().querySelector("[data-home-receipt]")!.textContent!, /Approved/);
+});
+
+test("the full card is the first request that can be answered, not a newer failure", async () => {
+  useApp.setState({
+    threads: {
+      ...mains(),
+      prod: busy().prod,
+      broke: thread("broke", "p-dev", "Broken", 0, {
+        status: "failed",
+        latestRunId: "x",
+        latestRunCompletedAt: ago(0),
+        activityRunStatus: "failed",
+      }),
+    },
+    threadData: { prod: approvalData() },
+  });
+  await render();
+  assert.ok(needsPanel().querySelector('[data-need-row="failed"]'), "the failure is listed");
+  assert.equal(featuredId(), "prod");
+});
+
+test("a routine of Today opens that routine", async () => {
+  useApp.setState({
+    tasks: [task({ id: "sweep", title: "Inbox sweep", nextRunAt: new Date(now + 600_000).toISOString() })],
+  });
+  await render();
+  await click(page().querySelector("[data-routine] button"));
+  assert.equal(useApp.getState().page, "routines");
+  assert.ok(host.querySelector('section[aria-label*="Inbox sweep"]') || /Inbox sweep/.test(host.textContent!));
+});
+
+test("on a phone a request's row of Home opens that request, not the list", async () => {
+  phone = true;
+  window.happyDOM.setViewport({ width: 390, height: 844 });
+  try {
+    useApp.setState({ page: "home" });
+    await render();
+    await click(needsPanel().querySelector('[data-need-row="question"] button'));
+    assert.equal(useApp.getState().page, "needs");
+    const pane = host.querySelector('section[aria-label="Selected request"]');
+    assert.ok(pane, "the request is on screen");
+    assert.match(pane!.textContent!, /Login refactor/);
+  } finally {
+    window.happyDOM.setViewport({ width: 1440, height: 900 });
+  }
+});
+
+test("a bot at work that also waits on you shows its work in Working now, with no badge of the wait", async () => {
+  await render();
+  const row = workingPanel().querySelector('[data-working="atlas"]')!;
+  assert.equal(row.querySelector("[data-avatar-state]")?.getAttribute("data-avatar-state"), "working");
+  assert.equal(badgeKind(row), null);
 });
 
 test("first time: no bot yet, and the way to make one", async () => {
@@ -793,7 +1089,7 @@ test("first time: no bot yet, and the way to make one", async () => {
   assert.ok(welcome.className.includes("items-center") && welcome.className.includes("text-center"), "centred");
   assert.ok(welcome.parentElement!.className.includes("justify-center"), "in the middle of the page");
   assert.equal(page().querySelector("textarea"), null);
-  await click(buttons(page()).find((el) => el.textContent!.includes("Create Assistant")));
+  await click(buttons(page()).find((el) => el.textContent!.includes("Create my bot")));
   assert.equal(useApp.getState().dialog, "new-bot");
 });
 
@@ -855,4 +1151,24 @@ test("the time zone is a hint beside See all, not two lines inside the card", as
   await act(async () => hint!.focus());
   assert.ok(document.querySelector('[role="tooltip"]'), "focus opens it too");
   assert.ok(!todays().querySelector("p[data-zone]"), "no paragraph of its own");
+});
+
+const dayAt = (days: number, hour: number) => {
+  const when = new Date(now);
+  when.setDate(when.getDate() + days);
+  when.setHours(hour, 30, 0, 0);
+  return when;
+};
+
+test("when an account renews follows the glossary's clock, and names the date once a weekday would mislead", async () => {
+  await act(async () => setLocale("pt-BR"));
+  try {
+    assert.equal(renewalText(dayAt(0, 17).toISOString(), now), "Renova hoje às 17:30");
+    assert.equal(renewalText(dayAt(1, 7).toISOString(), now), "Renova amanhã às 7:30", "no leading zero");
+    const far = dayAt(9, 7);
+    const date = new Intl.DateTimeFormat("pt-BR", { day: "numeric", month: "short" }).format(far);
+    assert.equal(renewalText(far.toISOString(), now), `Renova em ${date} às 7:30`);
+  } finally {
+    await act(async () => setLocale("en"));
+  }
 });

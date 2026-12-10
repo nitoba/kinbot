@@ -2,6 +2,8 @@
 // pt-BR/<area>.mts; the pt-BR file is typed by the English one, so a key without its Portuguese does not type-check.
 import { EN_COMMON } from "./en/common.mts";
 import { PT_COMMON } from "./pt-BR/common.mts";
+import { EN_HOME } from "./en/home.mts";
+import { PT_HOME } from "./pt-BR/home.mts";
 import { EN_NEEDS } from "./en/needs.mts";
 import { PT_NEEDS } from "./pt-BR/needs.mts";
 import { EN_ONBOARDING } from "./en/onboarding.mts";
@@ -17,6 +19,7 @@ import { PT_PUSH } from "./pt-BR/push.mts";
 
 export const EN = {
   ...EN_COMMON,
+  ...EN_HOME,
   ...EN_NEEDS,
   ...EN_ONBOARDING,
   ...EN_PUSH,
@@ -27,6 +30,7 @@ export const EN = {
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
   ...PT_COMMON,
+  ...PT_HOME,
   ...PT_NEEDS,
   ...PT_ONBOARDING,
   ...PT_PUSH,

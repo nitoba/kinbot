@@ -67,7 +67,7 @@ function Words({ label, text }: { label: string; text: string }) {
   );
 }
 
-function HelperBotCard({ request, leaving }: { request: HelperBotsRequestSummary; leaving: boolean }) {
+export function HelperBotCard({ request, leaving = false }: { request: HelperBotsRequestSummary; leaving?: boolean }) {
   const [busy, setBusy] = useState<"approve" | "decline" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const answer = (which: "approve" | "decline") => {

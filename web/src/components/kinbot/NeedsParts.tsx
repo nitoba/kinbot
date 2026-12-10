@@ -19,12 +19,13 @@ import {
 import { type RefObject, useState } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { replyDeclines, replyInstead, requestWaiting } from "../../lib/kinbot/needsDetail";
-import { keyHints, type NeedsItem, type NeedsKind, type requestInfo } from "../../lib/kinbot/needsYou";
+import { keyHints, type NeedsItem, type NeedsKind } from "../../lib/kinbot/needsYou";
 import { timeAgo } from "../../lib/projects";
 import { uuid } from "../../lib/t3";
 import { respondRequest, sendMessage, toast, useApp } from "../../store";
 import type { ApprovalHandle } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
+import { EXTRA_ICON, EXTRA_LABEL, type NeedsExtra } from "./NeedsExtras";
 
 export const KIND_LABEL: Record<"approval" | "question" | "failed" | "stuck" | "missed", string> = {
   get approval() {
@@ -71,7 +72,7 @@ const KIND_ICON = {
 export const domId = (id: string) => `needs-${id}`;
 
 /** The hand tile of the header: amber, because the hand always means something is waiting on you. */
-export function HandTile({ size = 40 }: { size?: number }) {
+export function HandTile({ size = 44 }: { size?: number }) {
   return (
     <span
       aria-hidden="true"
@@ -98,8 +99,8 @@ export function PageHeader({ narrow, onBack, total }: { narrow: boolean; onBack:
         )}
         <HandTile />
         <div className="min-w-0">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("needs.title")}</h1>
-          <p className="text-[12.5px] text-muted" aria-live="polite">
+          <h1 className="font-display text-[22px] leading-7 font-semibold">{t("needs.title")}</h1>
+          <p className="text-[13.5px] text-muted" aria-live="polite">
             {t("needs.waitingCount", { count: total })}
           </p>
         </div>
@@ -151,13 +152,14 @@ export function NeedsRow({
   item,
   now,
   selected,
-  info,
+  title,
   onPick,
 }: {
   item: NeedsItem;
   now: number;
   selected: boolean;
-  info: ReturnType<typeof requestInfo>;
+  /** What it asks, when the thread has said it. */
+  title: string | undefined;
   onPick: () => void;
 }) {
   return (
@@ -169,37 +171,77 @@ export function NeedsRow({
         aria-selected={selected}
         data-kind={item.kind}
         onClick={onPick}
-        className={clsx(
-          "kin-needs-row flex min-h-14 w-full min-w-0 items-start gap-2.5 rounded-xl px-2.5 py-2 text-left focus-visible:outline-2 focus-visible:outline-focus",
-          // A failed run is red, apart from the amber of approvals and questions; a missed one is amber, dashed.
-          item.kind === "failed" && "border border-danger/60",
-          item.kind === "missed" && "border border-dashed border-warn/60",
-          selected ? "bg-active" : "hover:bg-hover",
-        )}
+        className="kin-needs-row needs-row"
       >
-        <KindFace item={item} size={32} />
+        <KindFace item={item} size={40} />
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px] text-muted">
-            <span className="shrink-0 font-display font-semibold text-bot-text">{item.bot.name}</span>
-            <span className="min-w-0 flex-1 truncate">· {item.thread}</span>
-            <time dateTime={item.at} className="tabular shrink-0">
+          <span className="flex min-w-0 items-baseline gap-2 text-[13px] leading-[18px]">
+            <span aria-hidden="true" className="needs-kind" data-kind={item.kind}>
+              {KIND_LABEL[item.kind]}
+            </span>
+            <time dateTime={item.at} className="tabular ml-auto shrink-0 text-muted">
               {timeAgo(item.at, now)}
             </time>
           </span>
-          <span className="block truncate text-[13.5px] leading-5">
+          <span className="block truncate text-[15px] leading-[22px] font-medium">
             <span className="sr-only">{KIND_LABEL[item.kind]}: </span>
-            {info?.title ?? DEFAULT_TITLE[item.kind]}
+            {title ?? DEFAULT_TITLE[item.kind]}
           </span>
-          {item.detail && <span className="block truncate text-[12.5px] leading-[18px] text-muted">{item.detail}</span>}
-          {info?.detail && (
-            <span
-              className={clsx(
-                "block truncate text-[12.5px] leading-[18px] text-muted",
-                item.kind === "approval" && "font-mono text-[12px]",
-              )}
-            >
-              {info.detail}
+          <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted">
+            <span className="shrink-0 font-display font-semibold text-bot-text">{item.bot.name}</span>
+            <span className="min-w-0 flex-1 truncate">· {item.thread}</span>
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** The row of what waits on you and is no chat's (a sign-in, a limit, a size, a helper bot): a tile in place of the face. */
+export function ExtraRow({
+  extra,
+  now,
+  selected,
+  onPick,
+}: {
+  extra: NeedsExtra;
+  now: number;
+  selected: boolean;
+  onPick: () => void;
+}) {
+  const Icon = EXTRA_ICON[extra.kind];
+  const label = EXTRA_LABEL[extra.kind]();
+  return (
+    <li role="presentation">
+      <button
+        type="button"
+        id={domId(extra.id)}
+        role="option"
+        aria-selected={selected}
+        data-kind={extra.kind}
+        onClick={onPick}
+        className="kin-needs-row needs-row"
+      >
+        <span aria-hidden="true" className="home-row-tile needs-extra-tile">
+          <Icon size={20} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-baseline gap-2 text-[13px] leading-[18px]">
+            <span aria-hidden="true" className="needs-kind" data-kind="approval">
+              {label}
             </span>
+            {extra.at && (
+              <time dateTime={extra.at} className="tabular ml-auto shrink-0 text-muted">
+                {timeAgo(extra.at, now)}
+              </time>
+            )}
+          </span>
+          <span className="block truncate text-[15px] leading-[22px] font-medium">
+            <span className="sr-only">{label}: </span>
+            {extra.title}
+          </span>
+          {extra.subtitle && (
+            <span className="block truncate text-[13px] leading-[18px] text-muted">{extra.subtitle}</span>
           )}
         </span>
       </button>
@@ -217,12 +259,12 @@ function Key({ children }: { children: string }) {
 
 /**
  * Only keys that do something now, on one line: ↵ and Esc approve and decline (in the card's own word for no) while an
- * approval waits here, else open and back.
+ * approval waits here, else open (when there is something to open) and back.
  */
-export function KeyHints({ decline }: { decline: string | null }) {
+export function KeyHints({ decline, opens }: { decline: string | null; opens: boolean }) {
   return (
     <footer className="flex shrink-0 items-center gap-x-3 overflow-hidden border-t border-line px-4 py-2.5 text-[12px] whitespace-nowrap text-muted">
-      {keyHints(decline).map(({ keys, label }) => (
+      {keyHints(decline, opens).map(({ keys, label }) => (
         <span key={`${keys.join()}:${label}`} className="kin-swap flex items-center gap-1">
           {keys.map((key) => (
             <Key key={key}>{key}</Key>
@@ -237,7 +279,21 @@ export function KeyHints({ decline }: { decline: string | null }) {
 const arrowButton =
   "grid shrink-0 place-items-center rounded-lg border border-line text-muted hover:bg-hover hover:text-fg disabled:opacity-40 size-9 max-sm:size-11";
 
-/** The bar above the detail: ↑ ↓ and "1 of 6", then Open chat. On a phone it carries Back and the hand tile too. */
+const asked = (item: NeedsItem, now: number) =>
+  `${t(
+    item.kind === "approval" || item.kind === "question"
+      ? "needs.ctx.asked"
+      : item.kind === "missed"
+        ? "needs.ctx.missed"
+        : item.kind === "stuck"
+          ? "needs.ctx.stuck"
+          : "needs.ctx.failed",
+  )} ${timeAgo(item.at, now)}`;
+
+/**
+ * The bar above the detail: ↑ ↓ and "1 of 6", then Open chat. On a phone it is Back, the bot's face, the chat, when it
+ * asked, and the arrow that opens the chat.
+ */
 export function DetailBar({
   narrow,
   position,
@@ -246,15 +302,21 @@ export function DetailBar({
   onStep,
   onOpen,
   openLabel = t("needs.openChat"),
+  item,
+  now,
 }: {
   narrow: boolean;
   position: number;
   total: number;
   onBack: () => void;
   onStep: (key: "next" | "previous") => void;
-  onOpen: () => void;
+  /** null: there is nothing to open (a sign-in, a limit). */
+  onOpen: (() => void) | null;
   /** "Open routine" for a missed run, which has no chat. */
   openLabel?: string;
+  /** The request on screen; a sign-in or a limit has none. */
+  item?: NeedsItem;
+  now?: number;
 }) {
   const arrows = (
     <>
@@ -288,12 +350,24 @@ export function DetailBar({
         >
           <ChevronLeftIcon size={22} aria-hidden="true" />
         </button>
-        <HandTile size={32} />
+        {item ? <StatusFace bot={item.bot} status="idle" size={36} badge={false} /> : <HandTile size={36} />}
         <div className="min-w-0 flex-1 leading-tight">
-          <div className="font-display text-[15px] font-semibold">{t("needs.title")}</div>
-          <div className="tabular text-[12px] text-muted">{t("needs.position", { position, total })}</div>
+          <div className="truncate text-[16px] font-semibold">{item ? item.thread : t("needs.title")}</div>
+          <div className="tabular truncate text-[13px] text-muted">
+            {t("needs.position", { position, total })}
+            {item && now !== undefined && ` · ${asked(item, now)}`}
+          </div>
         </div>
-        {arrows}
+        {onOpen && (
+          <button
+            type="button"
+            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
+            aria-label={item ? `${openLabel}: ${item.thread}` : openLabel}
+            onClick={onOpen}
+          >
+            <ArrowUpRightIcon size={20} aria-hidden="true" />
+          </button>
+        )}
       </header>
     );
   }
@@ -302,59 +376,30 @@ export function DetailBar({
       {arrows}
       <span className="tabular ml-1 text-[12.5px] text-muted">{t("needs.position", { position, total })}</span>
       <span className="flex-1" />
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-[13px] hover:bg-hover"
-      >
-        <ArrowUpRightIcon size={14} aria-hidden="true" /> {openLabel}
-      </button>
+      {onOpen && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="flex h-10 items-center gap-1.5 rounded-xl border border-line px-3.5 text-[13.5px] transition-[background-color,transform] duration-[var(--motion-fast)] hover:bg-hover active:scale-[0.97]"
+        >
+          <ArrowUpRightIcon size={14} aria-hidden="true" /> {openLabel}
+        </button>
+      )}
     </header>
   );
 }
 
 /** "Atlas · Production server · asked 2 min ago", with "Earlier messages hidden" when the thread says more than it shows. */
-export function ContextBar({
-  item,
-  now,
-  earlierHidden,
-  onOpen,
-}: {
-  item: NeedsItem;
-  now: number;
-  earlierHidden: boolean;
-  /** A phone opens the chat from here; the wide page has Open chat in its top bar. */
-  onOpen?: () => void;
-}) {
-  const content = (
-    <>
+export function ContextBar({ item, now, earlierHidden }: { item: NeedsItem; now: number; earlierHidden: boolean }) {
+  return (
+    <div className="flex min-h-11 w-full items-center gap-2.5 rounded-xl bg-fill-1 px-3 text-[13px] text-muted">
+      <StatusFace bot={item.bot} status="idle" size={22} badge={false} />
       <span className="min-w-0 flex-1 truncate">
         <span className="font-display font-semibold text-bot-text">{item.bot.name}</span> · {item.thread} ·{" "}
-        {item.kind === "failed"
-          ? t("needs.ctx.failed")
-          : item.kind === "stuck"
-            ? t("needs.ctx.stuck")
-            : item.kind === "missed"
-              ? t("needs.ctx.missed")
-              : t("needs.ctx.asked")}{" "}
-        {timeAgo(item.at, now)}
+        {asked(item, now)}
       </span>
       {earlierHidden && <span className="kin-swap shrink-0 text-text-subtle">{t("needs.earlierHidden")}</span>}
-      {onOpen && <ArrowUpRightIcon size={14} aria-hidden="true" className="shrink-0" />}
-    </>
-  );
-  const className = "flex min-h-9 w-full items-center gap-2 rounded-lg bg-fill-1 px-3 text-[12.5px] text-muted";
-  return onOpen ? (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={`${item.kind === "missed" ? t("needs.openRoutine") : t("needs.openChat")}: ${item.thread}`}
-      className={className}
-    >
-      {content}
-    </button>
-  ) : (
-    <div className={className}>{content}</div>
+    </div>
   );
 }
 

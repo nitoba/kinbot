@@ -185,6 +185,8 @@ export type State = {
   settingsSection: string | null;
   /** The routine the Routines page opens on, when another page sent the person to one. */
   routineFocus: string | null;
+  /** The Needs you item the page opens on (Home's rows); consumed once by the page. */
+  needsFocus: string | null;
   projectItemId: string | null;
   /** Rooms: summaries for the sidebar, and the open room view. */
   rooms: Record<string, RoomSummary>;
@@ -260,6 +262,7 @@ export const useApp = create<State>(() => ({
   toastLink: null,
   page: null,
   routineFocus: null,
+  needsFocus: null,
   projectItemId: null,
   rooms: {},
   roomView: null,

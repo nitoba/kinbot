@@ -114,7 +114,7 @@ const nav = navigator as Navigator & {
 nav.setAppBadge = async (n) => void (badge = n);
 nav.clearAppBadge = async () => void (badge = 0);
 const counts = () => ({
-  home: document.querySelector('[data-stat="needs"]')?.textContent?.match(/\d+/)?.[0],
+  home: document.querySelector("[data-home-needs]")?.getAttribute("data-home-needs") ?? undefined,
   sidebar: document.querySelector('[data-count="sidebar"]')?.textContent,
   header: document.querySelector("header")?.textContent?.match(/(\d+) things? (?:is|are) waiting on you/)?.[1],
   title: document.title.match(/^\((\d+)\)/)?.[1] ?? "0",
@@ -160,6 +160,57 @@ test("dismissing the warning takes it off all three, and a warning already seen 
   useSpend.setState({ view });
   await mount([approval]);
   assert.deepEqual(counts(), { home: "2", sidebar: "2", header: "2", title: "2", badge: "2" });
+  // A warning is a row of the list; its card, with Dismiss, opens on the right.
+  await click(document.getElementById("needs-extra:limit:bot:atlas"));
   await click(buttonNamed("Dismiss"));
   assert.deepEqual(counts(), { home: "1", sidebar: "1", header: "1", title: "1", badge: "1" });
+});
+
+test("a budget item is a row of the Needs you list: its card opens on the right, and J and K walk onto it", async () => {
+  view = baseView({
+    "bot:scout": capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } }, { spentUsd: 20.4 }),
+  });
+  useSpend.setState({ view });
+  await mount([approval]);
+  const row = document.getElementById("needs-extra:limit:bot:scout")!;
+  assert.ok(row, "the paused bot is a row, with the others");
+  assert.equal(row.getAttribute("data-kind"), "limit");
+  assert.match(row.querySelector(".needs-kind")!.textContent!, /Limit/, "its own label");
+  await click(row);
+  const pane = document.querySelector('section[aria-label="Selected request"]')!;
+  assert.equal(row.getAttribute("aria-selected"), "true");
+  assert.ok(buttonNamed("Continue anyway", pane as HTMLElement), "its card, with the same buttons it always had");
+  const other = [...document.querySelectorAll('[role="option"]')].find((el) => el !== row)!;
+  await env.act(async () => {
+    // The row is selected, so the next row is below it and J goes there; if it is the last, K goes up.
+    const options = [...document.querySelectorAll('[role="option"]')];
+    const key = options.indexOf(row) < options.length - 1 ? "j" : "k";
+    env.window.dispatchEvent(new env.window.KeyboardEvent("keydown", { key, bubbles: true }));
+    await env.flush();
+  });
+  assert.equal(row.getAttribute("aria-selected"), "false", "a key moved off the card");
+  assert.equal(other.getAttribute("aria-selected"), "true");
+});
+
+test("an empty filter counts every other thing that waits, a limit included, and Enter claims nothing on a limit", async () => {
+  view = baseView({
+    "bot:scout": capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } }, { spentUsd: 20.4 }),
+  });
+  useSpend.setState({ view });
+  await mount([]);
+  await click(document.getElementById("needs-extra:limit:bot:scout"));
+  assert.doesNotMatch(document.querySelector("footer")!.textContent!, /↵/, "a limit has no chat to open");
+  await click([...document.querySelectorAll('[role="tab"]')].find((tab) => tab.getAttribute("data-id") === "failed"));
+  assert.match(document.body.textContent!, /Nothing failed|No failures|1 thing still needs you/);
+  assert.match(document.body.textContent!, /1 thing still needs you/);
+});
+
+test("Home's row of a limit opens the Needs you page on it", async () => {
+  view = baseView({
+    "bot:scout": capOf("bot:scout", { phase: "paused", at: NOW, cause: { kind: "budget" } }, { spentUsd: 20.4 }),
+  });
+  useSpend.setState({ view });
+  await mount([approval]);
+  await click(document.querySelector('[data-need-row="limit"] button'));
+  assert.equal(useApp.getState().needsFocus, "extra:limit:bot:scout");
 });

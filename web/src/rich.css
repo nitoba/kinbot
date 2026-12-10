@@ -47,6 +47,13 @@
     --tint-text: var(--warn-text);
     --tint-ink: var(--on-warn);
   }
+  .rich-card[data-tone="danger"],
+  .rich-tokens[data-tone="danger"] {
+    --tint: var(--danger);
+    --tint-bg: var(--danger-bg);
+    --tint-text: var(--danger-text);
+    --tint-ink: #fff;
+  }
   .rich-card[data-waiting] {
     border-color: var(--tint);
     box-shadow: 0 0 0 0.5px var(--tint);
@@ -403,6 +410,12 @@
     align-items: center;
     gap: 8px;
   }
+  /* A seal alone is for the phone: elsewhere its empty row would push the buttons down. */
+  @media (min-width: 640px) {
+    .rich-foot-hint:not(:has(.rich-hint)) {
+      display: none;
+    }
+  }
   .rich-hint {
     display: inline-flex;
     min-width: 0;
@@ -441,6 +454,15 @@
   font-weight: 600;
 }
 .rich-primary:hover:not(:disabled, [aria-busy="true"]) {
+  filter: brightness(1.08);
+}
+/* The way out of a problem (Try again, Run now, Continue anyway) is green whatever colour its card wears. */
+.rich-go {
+  background: var(--success-text);
+  color: var(--bg-chat);
+  font-weight: 600;
+}
+.rich-go:hover:not(:disabled, [aria-busy="true"]) {
   filter: brightness(1.08);
 }
 .rich-outline {
@@ -626,7 +648,8 @@
       order: 3;
     }
     .rich-actions[data-primary-first] > [data-primary],
-    .rich-actions[data-primary-first] > .rich-primary {
+    .rich-actions[data-primary-first] > .rich-primary,
+    .rich-actions > .rich-go {
       flex-basis: 100%;
       order: -1;
     }

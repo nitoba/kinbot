@@ -240,3 +240,9 @@ test("instructions are bounded like the brief, and by what the owner's New bot t
   assert.equal((await w.call({ name: "Fine", instructions: "i".repeat(12_000) })).isError, undefined);
   assert.equal(w.asked.length, 1);
 });
+
+test("a bot can't name or label its helper as Kinbot itself (#197)", () => {
+  for (const args of [{ name: "KinbotSupport" }, { name: "Mail", label: "Kinbot" }])
+    assert.throws(() => helperBotInput(args, { section: null }), /Kinbot/);
+  assert.equal(helperBotInput({ name: "Kin Bot", label: "Mail" }, { section: null }).input.name, "Kin Bot");
+});

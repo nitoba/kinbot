@@ -6,6 +6,7 @@ import { useState, type ReactNode, type Ref } from "react";
 import { clsx } from "clsx";
 import { ChevronRightIcon, PenLineIcon } from "../../icons";
 import { Avatar } from "../Avatar";
+import { kinbotNameNote } from "./KinbotNameNote";
 import { botColor } from "../../lib/character";
 import {
   MOODS,
@@ -137,7 +138,7 @@ export function FaceStep({
           role={error ? "alert" : undefined}
           className={clsx("text-[12px]", error ? "text-danger" : "text-muted")}
         >
-          {error || t("newbot.nameHint")}
+          {error || kinbotNameNote(draft.name) || t("newbot.nameHint")}
         </p>
       </div>
       <div className="flex flex-col gap-2">

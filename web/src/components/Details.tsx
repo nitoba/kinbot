@@ -1,3 +1,4 @@
+import { KinbotNameNote } from "./kinbot/KinbotNameNote";
 import { useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import {
@@ -289,6 +290,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 {identity.name}
               </button>
             )}
+            {editing === "name" && <KinbotNameNote name={draft} />}
             {role && <span className="mt-1 rounded-full bg-pill-soft px-2 py-0.5 text-[11px] text-muted">{role}</span>}
             {threadId && threads[threadId] && (
               <p className="mt-1 text-[12px] text-muted">
@@ -318,6 +320,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 {archived ? "Archived Bot" : bot.label || "Add a label"}
               </button>
             )}
+            {editing === "label" && <KinbotNameNote name={draft} />}
             {!archived && threadId === bot.mainThreadId && (
               <Pill
                 variant="soft"

@@ -48,6 +48,7 @@ export const PT_HOME: Record<keyof typeof EN_HOME, string> = {
   "home.needs.kind.limit": "Um limite de gastos",
   "home.needs.kind.health": "Espaço ou memória passou do limite",
   "home.needs.kind.helper": "Pediram um novo bot",
+  "home.needs.kind.approvals": "Bots que usam seus apps sem perguntar",
 
   "home.working.title": "Trabalhando agora",
   "home.working.clearTitle": "Todos descansando",

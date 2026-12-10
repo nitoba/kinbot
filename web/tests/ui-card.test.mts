@@ -63,8 +63,7 @@ const bundle = await buildOnce({
     },
   ],
   ssr: { noExternal: true },
-  // One file: the card loads on its own in the app, and a test imports a single module.
-  build: { ssr: "virtual:ui-card-tests", write: false, rollupOptions: { output: { codeSplitting: false } } },
+  build: { ssr: "virtual:ui-card-tests", write: false },
 });
 const entryFile = entryChunk(bundle);
 assert.ok(entryFile);
@@ -557,6 +556,7 @@ test("a text typed as a command goes out quoted, and the card shows it that way"
 test("a card with a field says not to type passwords, in Kinbot's words; one without doesn't", async () => {
   await mount(entryOf(UI_EXAMPLES.form));
   assert.equal(document.querySelector(".uic-no-secrets")!.textContent, "Don't type passwords here");
+  assert.match(document.querySelector(".uic-sends")!.textContent!, /Meu nome é …, moro em São Paulo e meu e-mail é …$/);
   setLocale("pt-BR");
   await mount(entryOf(UI_EXAMPLES.form, { id: "card-2" }));
   assert.equal(document.querySelector(".uic-no-secrets")!.textContent, "Não digite senhas aqui");

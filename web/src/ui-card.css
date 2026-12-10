@@ -1399,6 +1399,10 @@
       border-top: 1px solid var(--border);
       border-left: 0;
     }
+    .uic-sends,
+    .uic-no-secrets {
+      padding-inline: 16px;
+    }
     .uic-chart-svg {
       height: 140px;
     }

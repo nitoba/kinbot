@@ -24,7 +24,7 @@ import {
 import { useRuntimeWork, useWorkCommand } from "../../lib/runtimeApi";
 import type { Entry } from "../../lib/transcript";
 import { answerRoomCard, sendCardAnswer } from "../../store";
-import { buttonVariants, footerKeys, type UiSpec } from "../../../../shared/ui-spec.mts";
+import { buttonVariants, footerKeys, uiFields, type UiSpec } from "../../../../shared/ui-spec.mts";
 import {
   answerRun,
   answerText,
@@ -190,10 +190,22 @@ export function UiCard({
     }
   };
 
-  const sends = useMemo(
-    () => Object.fromEntries(footerKeys(spec).map((key) => [key, answerText(spec, key, values, uiWords())])),
-    [spec, values],
-  );
+  // A required field still empty shows as "…" in the message of the button it holds back: that message can't go out yet.
+  const sends = useMemo(() => {
+    const blanks = Object.fromEntries(
+      uiFields(spec).flatMap(({ name, element, type }) =>
+        type === "TextField" && spec.elements[element]!.props.required === true && !String(values[name] ?? "").trim()
+          ? [[name, "…"]]
+          : [],
+      ),
+    );
+    return Object.fromEntries(
+      footerKeys(spec).map((key) => {
+        const held = variants[key] === "primary" || variants[key] === "danger";
+        return [key, answerText(spec, key, held ? { ...values, ...blanks } : values, uiWords())];
+      }),
+    );
+  }, [spec, values, variants]);
   const context: UiCardContext = {
     spec,
     values,
@@ -225,7 +237,7 @@ export function UiCard({
         );
         return;
       }
-      const text = sends[key];
+      const text = answerText(spec, key, values, uiWords());
       if (!text) return;
       const attempt = Math.max(upcoming, storedAttempt(threadId, entry.id));
       pending.current = { key, text, values, messageId: uiAnswerMessageId(entry.id, attempt) };

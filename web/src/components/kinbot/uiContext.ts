@@ -17,7 +17,7 @@ export type UiCardContext = {
   /** The card is only being shown (inside a receipt, after the answer): the choices are the ones made, nothing is clickable. */
   frozen: boolean;
   variants: Record<string, ButtonVariant>;
-  /** What each button sends, word for word, with the choices made so far. */
+  /** What each button sends, word for word, with the choices made so far ("…" for a required field still empty). */
   sends: Record<string, string>;
   /** The button whose answer is on its way. */
   sending: string | null;

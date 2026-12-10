@@ -789,7 +789,11 @@ export function createRoomEngine({
         const { threadId, itemId } = message.answersCard;
         if (!room.members.some((member) => member.threadId === threadId))
           throw new RoomsError("that card isn't in this room", 400);
-        if (room.turns.some((earlier) => earlier.answersCard?.threadId === threadId && earlier.answersCard.itemId === itemId))
+        if (
+          room.turns.some(
+            (earlier) => earlier.answersCard?.threadId === threadId && earlier.answersCard.itemId === itemId,
+          )
+        )
           throw new RoomsError("that card was already answered", 409);
       }
       const turn: RoomTurn = {

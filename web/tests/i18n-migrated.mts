@@ -131,4 +131,11 @@ export const MIGRATED: readonly string[] = [
   "server/notices.mts",
   "server/approval-expiry.mts",
   "shared/waiting-words.mts",
+  // (#204) the cards a bot draws: everything around the bot's own text
+  "web/src/components/kinbot/UiCard.tsx",
+  "web/src/components/kinbot/UiCardShell.tsx",
+  "web/src/components/kinbot/UiFields.tsx",
+  "web/src/components/kinbot/UiPieces.tsx",
+  "web/src/components/kinbot/UiChart.tsx",
+  "web/src/lib/kinbot/uiCardModel.ts",
 ];

@@ -81,6 +81,7 @@ if (runs("fixture"))
     "scripts/fixture-did.test.mts",
     "scripts/fixture-context.test.mts",
     "scripts/fixture-models.test.mts",
+    "scripts/fixture-ui.test.mts",
   ]); // the context meter's fixture; and the sandbox's own, the spend caps', the named run's the connectors' and the Health page's
 if (runs("rest")) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
@@ -119,6 +120,7 @@ if (runs("bun")) {
     "./scripts/fixture-needs-resolve.test.mts",
     "./scripts/fixture-access.test.mts",
     "./scripts/helper-bot-fixture.test.mts",
+    "./scripts/fixture-ui.test.mts",
   ]); // and the named run's the connectors' and the Health page's
 }
 // Kinbot's own code is linted and formatted; Kinbot's files keep their style.

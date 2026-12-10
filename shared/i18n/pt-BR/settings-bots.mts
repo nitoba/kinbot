@@ -82,12 +82,14 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
     "Suas próprias sessões do T3 neste projeto também não usam suas chaves GPG nem o seu acesso à AWS",
   "access.containers": "Podman e Docker",
   "access.containers.off": "Escondidos deste bot.",
-  "access.containers.on": "Liberados: {bot} pode sair do sandbox por um contêiner, a partir da próxima sessão.",
-  "access.containers.project": "Suas próprias sessões do T3 neste projeto também não usam nenhum dos dois.",
+  "access.containers.on":
+    "Liberados: {bot} pode sair do sandbox a partir da próxima sessão, e usar suas chaves de SSH, senhas salvas, a tela e o som.",
+  "access.containers.project":
+    "Suas próprias sessões do T3 neste projeto também não usam nenhum dos dois, a menos que você libere este bot.",
   "access.containers.failed": "Não deu para mudar isso",
   "access.containers.confirm": "Deixar {bot} usar o Podman e o Docker?",
   "access.containers.confirm.out":
-    "{bot} vai poder sair do sandbox. Um contêiner é executado fora dele e pode ler e mudar qualquer coisa sua, inclusive as chaves do Kinbot e as suas senhas.",
+    "{bot} vai poder sair do sandbox. Um contêiner é executado fora dele e pode ler e mudar qualquer coisa sua, inclusive as chaves do Kinbot e as suas senhas. Mesmo sem contêiner, {bot} vai poder usar suas chaves de SSH, suas senhas salvas, a tela e o som.",
   "access.containers.confirm.when":
     "Só para {bot}, e a partir da próxima sessão. Você pode desligar aqui quando quiser; uma sessão já aberta continua com isso até terminar.",
   "access.containers.confirm.allow": "Deixar sair do sandbox",

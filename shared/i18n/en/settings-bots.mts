@@ -76,12 +76,13 @@ export const EN_SETTINGS_BOTS = {
   "access.project.yours": "Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either",
   "access.containers": "Podman and Docker",
   "access.containers.off": "Hidden from this bot.",
-  "access.containers.on": "Allowed: {bot} can leave the sandbox through a container, from its next session.",
-  "access.containers.project": "Your own T3 sessions in this project can't use them either.",
+  "access.containers.on":
+    "Allowed: {bot} can leave the sandbox from its next session, and use your SSH keys, saved passwords, screen and sound.",
+  "access.containers.project": "Your own T3 sessions in this project can't use them either, unless you allow this bot.",
   "access.containers.failed": "Couldn't change that",
   "access.containers.confirm": "Let {bot} use Podman and Docker?",
   "access.containers.confirm.out":
-    "{bot} will be able to leave the sandbox. A container runs outside it and can read and change anything of yours, Kinbot's keys and your passwords included.",
+    "{bot} will be able to leave the sandbox. A container runs outside it and can read and change anything of yours, Kinbot's keys and your passwords included. Even with no container, {bot} will be able to use your SSH keys, your saved passwords, your screen and your sound.",
   "access.containers.confirm.when":
     "Only for {bot}, and from its next session. You can turn it off here anytime; a session already open keeps it until it ends.",
   "access.containers.confirm.allow": "Let it leave the sandbox",

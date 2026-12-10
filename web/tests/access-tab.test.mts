@@ -279,7 +279,7 @@ test("Podman and Docker: hidden, allowed after a question that says what it give
   await click(inDialog("Let it leave the sandbox"));
   await settle();
   assert.equal(document.querySelector('[role="dialog"]') === null, true);
-  assert.match(text(), /Allowed: Atlas can leave the sandbox through a container, from its next session/);
+  assert.match(text(), /Allowed: Atlas can leave the sandbox from its next session/);
   assert.equal(toggle().getAttribute("aria-checked"), "true");
   await click(toggle());
   await settle();

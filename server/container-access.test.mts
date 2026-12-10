@@ -37,10 +37,13 @@ const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
 
 /** A temp HOME with the bots `alpha` and `beta`, a project a bot was made from, the owner's folder, and runtime folders. */
 function install(t: TestContext, { bin = (bwrap as { bwrap: string }).bwrap }: { bin?: string } = {}) {
-  // Apart from the home: what is above it is held in place, and the real ones are in `/run`.
-  const [root, runtime, system] = ["cont-", "cont-run-", "cont-sys-"].map((name) =>
-    mkdtempSync(path.join(tmpdir(), name)),
-  ) as [string, string, string];
+  const [root, runtime] = ["cont-", "cont-run-"].map((name) => mkdtempSync(path.join(tmpdir(), name))) as [
+    string,
+    string,
+  ];
+  // Apart from the home, under a folder that isn't the user's (a TMPDIR can be): what is above the home is held in place, which would
+  // cover this one, and the real one is `/run`.
+  const system = mkdtempSync("/tmp/cont-sys-");
   t.after(() => [root, runtime, system].forEach((dir) => rmSync(dir, { recursive: true, force: true })));
   const home = path.join(root, "home");
   const kinbotHome = path.join(home, ".kinbot");

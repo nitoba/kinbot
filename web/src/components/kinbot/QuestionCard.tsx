@@ -53,7 +53,7 @@ export function QuestionCard({ readOnly, ...props }: QuestionProps) {
 }
 
 /** The bot that asks: the one of the thread's project, else the one whose main thread this is. */
-function useAskingBot(threadId: string): Bot | undefined {
+export function useAskingBot(threadId: string): Bot | undefined {
   return useApp(
     (state) =>
       botOfProject(state.bots, state.threads[threadId]?.projectId) ??

@@ -6,9 +6,15 @@ import { build, type InlineConfig } from "vite";
 /** One finished Vite build: the tests never pass several outputs or `watch`. */
 export type BuildOutput = Extract<Awaited<ReturnType<typeof build>>, { output: unknown }>;
 
-/** Run a single, non-watching Vite build and return its bundle. */
+/**
+ * Run a single, non-watching Vite build and return its bundle. A test imports one file, so what the app loads later (a
+ * `lazy` card) is kept inside it: split, the entry would import a chunk the test never wrote.
+ */
 export async function buildOnce(config: InlineConfig): Promise<BuildOutput> {
-  const result = await build(config);
+  const single = typeof config.build?.ssr === "string" && !config.build.rollupOptions;
+  const result = await build(
+    single ? { ...config, build: { ...config.build, rollupOptions: { output: { codeSplitting: false } } } } : config,
+  );
   assert.ok(!Array.isArray(result) && "output" in result, "Vite returned one finished build");
   return result;
 }

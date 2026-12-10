@@ -34,10 +34,12 @@ import {
   USER_MESSAGE,
 } from "./room-preamble.mts";
 import {
+  RoomsError,
   validateAttachments,
   type Room,
   type RoomAttachment,
   type RoomMember,
+  type RoomCardRef,
   type RoomRun,
   type RoomTurn,
   type RoomsStore,
@@ -49,6 +51,8 @@ export type RoomMessage = {
   mentions?: string[];
   replyTo?: string | null;
   attachments?: RoomAttachment[];
+  /** (#204) The card this message answers. */
+  answersCard?: RoomCardRef;
 };
 
 /** `speaker`: the Bot that is waiting or spoke last; its avatar is the notification's (a room has none of its own). */
@@ -780,6 +784,18 @@ export function createRoomEngine({
       const files = message.attachments ?? [];
       if (!clean.text && !message.mentions?.length && files.length === 0)
         throw new Error("a room message needs text or a file");
+      // (#204) A card is answered once, by the first message that says it answers it, and only a card of this room's members.
+      if (message.answersCard) {
+        const { threadId, itemId } = message.answersCard;
+        if (!room.members.some((member) => member.threadId === threadId))
+          throw new RoomsError("that card isn't in this room", 400);
+        if (
+          room.turns.some(
+            (earlier) => earlier.answersCard?.threadId === threadId && earlier.answersCard.itemId === itemId,
+          )
+        )
+          throw new RoomsError("that card was already answered", 409);
+      }
       const turn: RoomTurn = {
         id: randomUUID(),
         at: new Date().toISOString(),
@@ -789,6 +805,7 @@ export function createRoomEngine({
         status: "queued",
         runs: [],
         ...(files.length > 0 ? { attachments: files } : {}),
+        ...(message.answersCard ? { answersCard: message.answersCard } : {}),
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.
       const busy = active.has(roomId);

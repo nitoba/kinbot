@@ -81,6 +81,7 @@ export {
   markThreadUnread,
   loadThreadFamily,
   uploadAttachment,
+  sendCardAnswer,
   sendMessage,
   compactThread, // Summarize and continue (#65)
   interrupt,
@@ -128,6 +129,7 @@ export {
   removeRoom,
   resetRoom,
   sendRoomMessage,
+  answerRoomCard,
   stopRoom,
 } from "./store/roomsSlice";
 

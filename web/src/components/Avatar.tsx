@@ -3,6 +3,7 @@ import clsx from "clsx";
 import { WandSparklesIcon } from "../icons";
 import type { BotRole } from "../lib/botRoles";
 import { AvatarPlayer } from "./avatarPlayer";
+import { roleName } from "../lib/kinbot/avatarWords";
 import { ObjectAvatar } from "./ObjectAvatar";
 import { isObjectShape, objectDefinition, safeDefinition } from "../lib/objectAvatars";
 import { useApp } from "../store";
@@ -124,8 +125,8 @@ export function Avatar({
       {role && (
         <span
           role="img"
-          title={role}
-          aria-label={role}
+          title={roleName(role)}
+          aria-label={roleName(role)}
           className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]" /* The star slides up while a status badge owns the bottom-right */
           data-raised={raised ? "" : undefined}
           style={{
@@ -135,6 +136,7 @@ export function Avatar({
             transform: raised ? `translateY(${star - size - 4}px)` : undefined,
           }}
         >
+          {/* i18n-ok: the role's id */}
           {role === "Main Bot" ? "★" : <WandSparklesIcon aria-hidden="true" size={Math.max(9, size * 0.2)} />}
         </span>
       )}

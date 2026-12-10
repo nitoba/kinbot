@@ -17,6 +17,7 @@ import {
   startAvatarDrawing,
   useApp,
 } from "../store";
+import { t } from "../lib/i18n";
 
 /** The Bot's background drawing as the avatar editor shows it, and what the editor can do with it. */
 export function useAvatarDrawing(bot: Bot) {
@@ -78,7 +79,7 @@ export function useAvatarDrawing(bot: Bot) {
     try {
       await startAvatarDrawing(bot, text);
     } catch (cause) {
-      setError({ description: text, message: cause instanceof Error ? cause.message : "Couldn't start the drawing" });
+      setError({ description: text, message: cause instanceof Error ? cause.message : t("avatarDraw.startFailed") });
     } finally {
       setStarting(null);
     }
@@ -89,7 +90,7 @@ export function useAvatarDrawing(bot: Bot) {
       await discardAvatarDrawing(drawingsOf(useApp.getState().threads, bot)).catch((cause: unknown) =>
         setError({
           description: drawingDescription(options[0]),
-          message: cause instanceof Error ? cause.message : "Couldn't discard the drawing",
+          message: cause instanceof Error ? cause.message : t("avatarDraw.discardFailed"),
         }),
       );
   };

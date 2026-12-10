@@ -425,6 +425,12 @@
     vertical-align: bottom;
     white-space: nowrap;
   }
+  /* A value somebody else chose, inside a sealed card: Kinbot's words are around it, this is only what it is called. */
+  .kin-said-value {
+    font-family: var(--font-mono);
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
+  }
   .kin-says-text {
     unicode-bidi: isolate;
   }

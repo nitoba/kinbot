@@ -62,8 +62,8 @@ const NAMED_KEYS: Record<string, string> = {
   Delete: "Delete",
   Home: "Home",
   End: "End",
-  PageUp: "Page Up",
-  PageDown: "Page Down",
+  PageUp: "Page Up", // i18n-ok: a key on the keyboard
+  PageDown: "Page Down", // i18n-ok: a key on the keyboard
   ArrowUp: "↑",
   ArrowDown: "↓",
   ArrowLeft: "←",

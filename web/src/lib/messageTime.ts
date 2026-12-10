@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getLocale, t } from "./i18n";
 
 const isDate = (date: Date) => !Number.isNaN(date.getTime());
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
@@ -13,11 +14,12 @@ function formatters(timeZone: string, locale: string) {
   };
 }
 
-let { timeZone, locale } = new Intl.DateTimeFormat().resolvedOptions();
+let timeZone = new Intl.DateTimeFormat().resolvedOptions().timeZone;
+let locale: string = getLocale(); // the page's own language, not the browser's
 let local = formatters(timeZone, locale);
 
 function refreshLocalFormats() {
-  const settings = new Intl.DateTimeFormat().resolvedOptions();
+  const settings = { timeZone: new Intl.DateTimeFormat().resolvedOptions().timeZone, locale: getLocale() as string };
   if (settings.timeZone !== timeZone || settings.locale !== locale) {
     ({ timeZone, locale } = settings);
     local = formatters(timeZone, locale);
@@ -69,10 +71,10 @@ export const fullDay = (date: Date) => local.fullDay.format(date);
 
 /** The day divider's text: Today, Yesterday, or the short date (with the year when it isn't this year). */
 export function dayLabel(date: Date, now = new Date()) {
-  if (sameDay(date, now)) return "Today";
+  if (sameDay(date, now)) return t("words.today");
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (sameDay(date, yesterday)) return "Yesterday";
+  if (sameDay(date, yesterday)) return t("words.yesterday");
   return (date.getFullYear() === now.getFullYear() ? local.shortDay : local.shortDayYear).format(date);
 }
 

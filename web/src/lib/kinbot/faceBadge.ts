@@ -3,18 +3,33 @@
 // waiting for you (amber hand), asleep (moon), failed (red ×). Sizes follow the guide's size row: nothing below 16 px,
 // a plain coloured chip at 16-23 px, the glyph from 24 px; the glow starts at 24 px too.
 import type { AvatarState } from "../character";
+import { t } from "../i18n";
 import { BUSY_STATES } from "../avatarActivity";
 
 export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed" | "paused" | "stuck" | "offline"; // Paused by a spending cap; stuck by the watchdog (#57)
 
 export const FACE_BADGE_LABEL: Record<FaceBadgeKind, string> = {
-  working: "Working",
-  waiting: "Waiting for you",
-  sleeping: "Asleep",
-  failed: "Failed",
-  paused: "Paused by budget",
-  stuck: "May be stuck",
-  offline: "Its machine is off",
+  get working() {
+    return t("fb.working");
+  },
+  get waiting() {
+    return t("fb.waiting");
+  },
+  get sleeping() {
+    return t("fb.sleeping");
+  },
+  get failed() {
+    return t("fb.failed");
+  },
+  get paused() {
+    return t("fb.paused");
+  },
+  get stuck() {
+    return t("fb.stuck");
+  },
+  get offline() {
+    return t("fb.offline");
+  },
 };
 
 /** A face this small has no room for a badge. */

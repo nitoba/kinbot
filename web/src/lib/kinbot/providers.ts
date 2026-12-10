@@ -14,6 +14,7 @@ import {
   type ProviderInfo,
   type ProviderTask,
 } from "./providersModel";
+import { t } from "../i18n";
 
 type Store = {
   /** Null until the gateway has answered once: nothing is hidden from a picker before that. */
@@ -75,7 +76,7 @@ export function loadProviderStates(): Promise<void> {
     .then(
       ({ providers }) => setProviders(providers),
       (cause) =>
-        useProviders.setState({ error: cause instanceof Error ? cause.message : "Couldn't read the providers." }),
+        useProviders.setState({ error: cause instanceof Error ? cause.message : t("sm.providersFailed") }),
     )
     .finally(() => {
       loading = null;

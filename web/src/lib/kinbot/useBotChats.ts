@@ -10,6 +10,7 @@ import { chatLive, type ChatLive } from "./chatStatus";
 import { useQuietPass } from "./useQuietPass";
 import { useLiveStuck } from "./useStuck";
 import { isStuckSignal } from "./watchdog";
+import { t } from "../i18n";
 
 /**
  * `query` narrows the list by title (the phone's sheet has a search box; the column passes none). The match is case and
@@ -81,7 +82,7 @@ export function useBotChats(bot: Bot, query = "") {
       await createChat(bot);
       return true;
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't start a new chat.");
+      toast(error instanceof Error ? error.message : t("sm.newChatFailed"));
       return false;
     } finally {
       setCreating(false);

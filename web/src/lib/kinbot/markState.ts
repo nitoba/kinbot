@@ -3,6 +3,7 @@
 import type { Bot } from "../types.ts";
 import { isBotChat, type ChatThread } from "./chats.ts";
 import { chatLive } from "./chatStatus.ts";
+import { t } from "../i18n";
 
 /** ok: connected. working: connected and a bot is running. reconnecting: the T3 link is retrying. down: it is gone. */
 export type MarkState = "ok" | "working" | "reconnecting" | "down";
@@ -22,10 +23,18 @@ export function markState(input: { connection: Connection; offline: boolean; wor
 
 /** The words a screen reader and a tooltip get, the footer's own (SidebarFooter). */
 export const MARK_STATUS: Record<MarkState, string> = {
-  ok: "T3 connected",
-  working: "T3 connected, bots working",
-  reconnecting: "T3 connecting…",
-  down: "T3 disconnected",
+  get ok() {
+    return t("sm.t3Ok");
+  },
+  get working() {
+    return t("sm.t3Working");
+  },
+  get reconnecting() {
+    return t("sm.t3Reconnecting");
+  },
+  get down() {
+    return t("sm.t3Down");
+  },
 };
 
 /** "Kinbot · T3 disconnected": the accessible name of a mark that stands alone. */

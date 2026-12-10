@@ -541,7 +541,7 @@ export function SearchDialog() {
               input.current?.focus({ preventScroll: true });
             }}
             onAll={() => {
-              setFilter("All");
+              setFilter("All"); // i18n-ok: the filter's own name
               input.current?.focus({ preventScroll: true });
             }}
           />

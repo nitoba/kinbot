@@ -58,11 +58,12 @@ export function digestOf(turns: readonly DigestTurn[]): string {
 export function continuedMessage({ threadId, title }: Continuation, summary: string): string {
   const name = cleanTitle(title);
   return (
+    // i18n-ok: written to the bot, in English
     `<continued-from thread="${threadId}" title="${name}">\n` +
-    `This chat continues "${name}" (${chatLink(threadId)}), which got too long to keep going. ` +
-    `Where it stands:\n\n${summary}\n\n` +
-    `Pick up from here. Open the old chat with t3_thread_read (threadId ${threadId}) only if you need more detail. ` +
-    `Answer with one short line saying you are ready.\n` +
+    `This chat continues "${name}" (${chatLink(threadId)}), which got too long to keep going. ` + // i18n-ok
+    `Where it stands:\n\n${summary}\n\n` + // i18n-ok
+    `Pick up from here. Open the old chat with t3_thread_read (threadId ${threadId}) only if you need more detail. ` + // i18n-ok
+    `Answer with one short line saying you are ready.\n` + // i18n-ok
     `</continued-from>`
   );
 }

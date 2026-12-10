@@ -1404,7 +1404,7 @@ function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
           autoComplete="off"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="https://my-server.ts.net:6080/vnc.html?autoconnect=1&resize=scale"
+          placeholder="https://my-server.ts.net:6080/vnc.html?autoconnect=1&resize=scale" // i18n-ok
           className="h-9 w-full rounded-lg border border-line bg-elevated px-2.5 outline-none"
         />
         <textarea

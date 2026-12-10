@@ -7,6 +7,7 @@ import { linkChats } from "./chatLinks";
 import { continuedMessage, digestOf, digestTurns, nextChatTitle } from "./continuation";
 import { NEW_CHAT_TITLE } from "./chats";
 import type { Bot } from "../types";
+import { t } from "../i18n";
 
 /**
  * What the meter's actions are doing per chat, shared by the popover and the strip: a second click while one runs does
@@ -37,7 +38,7 @@ export function summarizeChat(threadId: string): Promise<boolean> {
       await compactThread(threadId);
       return true;
     } catch (error) {
-      toast(error instanceof Error && error.message ? error.message : "Couldn't summarize. Nothing was lost.");
+      toast(error instanceof Error && error.message ? error.message : t("ctx.summarizeFailed"));
       return false;
     }
   });
@@ -51,7 +52,7 @@ export function startFreshFrom(bot: Bot, threadId: string): Promise<string | nul
   return once("fresh", threadId, null, async () => {
     try {
       const state = useApp.getState();
-      const title = threadId === bot.mainThreadId ? "Main" : state.threads[threadId]?.title || NEW_CHAT_TITLE;
+      const title = threadId === bot.mainThreadId ? t("words.main") : state.threads[threadId]?.title || NEW_CHAT_TITLE;
       const turns = digestTurns(Object.values(state.threadData[threadId]?.items ?? {}));
       const fresh = await makeChat(bot);
       await renameChat(fresh, nextChatTitle(title)).catch(() => {}); // a name that doesn't arrive leaves "New chat": the first message names it
@@ -60,7 +61,7 @@ export function startFreshFrom(bot: Bot, threadId: string): Promise<string | nul
       await sendMessage(bot.slug, continuedMessage({ threadId, title }, digestOf(turns)), [], fresh);
       return fresh;
     } catch (error) {
-      toast(error instanceof Error && error.message ? error.message : "Couldn't start a new chat.");
+      toast(error instanceof Error && error.message ? error.message : t("ctx.newChatFailed"));
       return null;
     }
   });

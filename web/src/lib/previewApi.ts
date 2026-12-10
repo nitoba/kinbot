@@ -259,7 +259,7 @@ export function browserStreamUrl(
     interactive: String(kind === "control"),
   });
   if (options.paused) query.set("paused", "true");
-  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${environmentPrefix(target.environmentId)}/api/preview-stream/${kind === "control" ? "control/" : ""}ws?${query}`;
+  return `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${environmentPrefix(target.environmentId)}/api/preview-stream/${kind === "control" ? "control/" : ""}ws?${query}`; // i18n-ok
 }
 export async function openBrowser(threadKey: string, profileId?: string) {
   const tab = parseBrowserTab(
@@ -281,7 +281,7 @@ export async function closeBrowser(threadKey: string, tabId: string) {
 export function browserHttpUrl(threadKey: string, route: "upload" | "download", tabId: string, id: string) {
   const target = threadTarget(threadKey);
   const query = new URLSearchParams({ threadId: target.threadId, tabId, [route === "upload" ? "chooser" : "id"]: id });
-  return `${environmentPrefix(target.environmentId)}/api/preview-stream/${route}?${query}`;
+  return `${environmentPrefix(target.environmentId)}/api/preview-stream/${route}?${query}`; // i18n-ok
 }
 /**
  * T3's "Clear cookies and cache" removes a profile's whole folder, so every tab and Bot on that profile signs out, and the
@@ -330,4 +330,4 @@ export function profileLabel(profileId: string | null) {
 // impersonate an agent MCP session, or build a second recording backend.
 // i18n-ok: nothing shows it
 export const BROWSER_TEACH_LIMITATION =
-  "Browser demonstrations require a Bot running with T3’s recording tools. Recording from this view is not available on this runtime. A recording is a demonstration; creating a reusable skill is a separate step.";
+  "Browser demonstrations require a Bot running with T3’s recording tools. Recording from this view is not available on this runtime. A recording is a demonstration; creating a reusable skill is a separate step."; // i18n-ok: nothing shows it

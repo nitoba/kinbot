@@ -101,7 +101,7 @@ function indexedBackend(): Backend {
       };
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
-      request.onblocked = () => reject(new Error("Another tab holds an older cache"));
+      request.onblocked = () => reject(new Error("Another tab holds an older cache")); // i18n-ok: a diagnostic
     }));
   return {
     async transact(mode, work) {
@@ -111,7 +111,7 @@ function indexedBackend(): Backend {
       const done = new Promise<void>((resolve, reject) => {
         transaction.oncomplete = () => resolve();
         transaction.onerror = () => reject(transaction.error);
-        transaction.onabort = () => reject(transaction.error ?? new Error("Cache write aborted"));
+        transaction.onabort = () => reject(transaction.error ?? new Error("Cache write aborted")); // i18n-ok: a diagnostic
       });
       // A failed request rejects the work and the commit both; the work's rejection is the one reported.
       done.catch(() => {});

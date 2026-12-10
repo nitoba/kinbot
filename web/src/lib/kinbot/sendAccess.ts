@@ -12,6 +12,7 @@ import { runtimeMode } from "../../store/botsSlice";
 import { get } from "../../store/context";
 import { toast } from "../../store/uiSlice";
 import type { Bot } from "../types";
+import { t } from "../i18n";
 
 /** How long a send waits for the gateway to put the thread at its bot's level before holding the message. */
 export const ENSURE_TIMEOUT_MS = 20_000;
@@ -64,7 +65,7 @@ async function ensureOrHold(whose: string, ensure: () => Promise<unknown>) {
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
     throw new AccessNotApplied(
-      `${whose} access level isn't applied to this chat yet, so the message wasn't sent. ${why}`,
+      t("sm.accessNotApplied", { whose, why }),
     );
   }
 }

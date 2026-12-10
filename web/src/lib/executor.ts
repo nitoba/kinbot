@@ -1,4 +1,5 @@
 import { plainText } from "../../../shared/plain-text.mts";
+import { t } from "./i18n";
 
 export type ExecutorBackend = "cloud" | "self-hosted";
 export type ExecutorAccount = {
@@ -66,7 +67,7 @@ export function executorConnectionConfirmed(connection: ExecutorConnection, app:
 
 const record = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const invalid = () => new Error("The apps service returned an invalid response. Try again.");
+const invalid = () => new Error(t("exe.invalid"));
 function string(value: unknown): string {
   if (typeof value !== "string") throw invalid();
   return value;
@@ -187,14 +188,14 @@ async function request<T>(path: string, parse: (value: unknown) => T, init?: Req
     response = await fetch(path, init);
   } catch (error) {
     if (init?.signal?.aborted) throw error;
-    throw new Error("Couldn't reach the apps service. Try again.");
+    throw new Error(t("exe.unreachable"));
   }
   if (!response.ok) {
-    if (response.status === 401) throw new Error("Sign in to the app again to manage connections.");
-    if (response.status === 403) throw new Error("You don't have permission to change this connection.");
+    if (response.status === 401) throw new Error(t("exe.signIn"));
+    if (response.status === 403) throw new Error(t("exe.forbidden"));
     if (response.status === 409)
-      throw new Error("The connection changed or belongs to another Executor backend. Refresh and try again.");
-    throw new Error("Couldn't complete the apps request. Try again.");
+      throw new Error(t("exe.conflict"));
+    throw new Error(t("exe.failed"));
   }
   try {
     const value: unknown = await response.json();

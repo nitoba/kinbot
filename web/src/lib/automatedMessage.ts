@@ -1,4 +1,5 @@
 // Automations post into a Bot's thread as the user, marked only by creationSource "server" and a
+import { t } from "./i18n";
 // "From <name>:" prefix. They are briefs for the agent, so they shouldn't read as something you said.
 
 export type AutomatedIssue = {
@@ -32,7 +33,7 @@ const words = (code: string) => {
     .replace(/[_-]+/g, " ")
     .trim()
     .replace(ACRONYMS, (word) => word.toUpperCase());
-  return name ? `${name[0].toUpperCase()}${name.slice(1)}` : "Issue";
+  return name ? `${name[0].toUpperCase()}${name.slice(1)}` : t("sm.issue");
 };
 
 function issues(raw: string): AutomatedIssue[] | null {
@@ -85,7 +86,7 @@ export function automatedMessage(item: Record<string, unknown>): AutomatedMessag
   const text = parsed ? body.slice(0, events!.index).trim() : body;
   return {
     from: prefix[1],
-    summary: parsed?.length ? "Monitoring check" : firstSentence(text),
+    summary: parsed?.length ? t("sm.monitoring") : firstSentence(text),
     issues: parsed ?? [],
     text,
   };

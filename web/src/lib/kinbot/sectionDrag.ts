@@ -1,4 +1,5 @@
 // (#89) Dragging a bot from one sidebar section to another. This is the part that needs no page: which sections a bot can be
+import { t } from "../i18n";
 // dropped into, where the keyboard's next step goes, and what a drop saves. It saves what "Move to" saves, so the two
 // can't disagree; "Move to" stays the way that needs no drag (and the one on a phone).
 
@@ -43,10 +44,10 @@ export const sectionPatch = (target: string): { section: string | null; pinned: 
 });
 
 /** What a screen reader hears after a move (the live region next to the list). */
-export const movedLine = (name: string, target: string) => `${name} moved to ${target}.`;
+export const movedLine = (name: string, target: string) => t("sm.moved", { name, target });
 /** ...and when the keys can't take it further. */
 export const edgeLine = (name: string, step: 1 | -1) =>
-  `${name} is already in the ${step === 1 ? "last" : "first"} section.`;
+  t(step === 1 ? "sm.edgeLast" : "sm.edgeFirst", { name });
 
 /** How far the pointer goes before a press is a drag and not a click. */
 export const DRAG_THRESHOLD = 6;

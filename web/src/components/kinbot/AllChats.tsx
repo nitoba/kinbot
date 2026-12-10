@@ -162,7 +162,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       list.length === 1 && !result.failed.length
         ? `“${list[0]!.title}” archived`
         : bulkSummary({ past: "Archived", base: "archive" }, list.length, result);
-    toast(message, moved.length ? { href: "#", label: "Undo", open: () => void reopen(moved) } : null);
+    toast(message, moved.length ? { href: "#", label: t("sm.undo"), open: () => void reopen(moved) } : null);
   };
   const reopen = async (list: readonly AllChatRow[]) => {
     const result = await reopenRows(list);

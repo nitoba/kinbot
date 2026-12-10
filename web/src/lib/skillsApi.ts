@@ -1,6 +1,7 @@
 import { plainText } from "../../../shared/plain-text.mts";
 import { isRecord, providerRecords } from "./providerData";
 import { workspaceClient } from "./workspaceTransport";
+import { t } from "./i18n";
 export type ProviderSkill = {
   key: string;
   provider: string;
@@ -40,7 +41,7 @@ export function parseSkills(value: unknown, cwd: string | null): ProviderSkill[]
           ),
           enabled: skill.enabled,
           invocable: skill.userInvocable !== false,
-          scope: typeof skill.scope === "string" ? skill.scope : "Provider",
+          scope: typeof skill.scope === "string" ? skill.scope : t("sm.scopeProvider"),
           cwd: isRecord(snapshot) ? cwd : null,
         },
       ];

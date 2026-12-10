@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast, uploadAttachment, type Attachment } from "../store";
 import { uuid } from "./t3";
+import { t } from "./i18n";
 
 export type PendingAttachment = { state: "uploading" | "ready"; attachment: Attachment; progress?: number };
 export type ComposerAttachments = ReturnType<typeof usePendingAttachments>;
@@ -97,7 +98,7 @@ export function usePendingAttachments(initial: Attachment[] = []) {
       } catch {
         if (!isPending(attachment.id)) continue;
         remove(attachment.id);
-        toast(`Couldn't attach ${file.name}`);
+        toast(t("sm.attachFailed", { name: file.name }));
       }
     }
   };

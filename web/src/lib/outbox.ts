@@ -1,5 +1,6 @@
 // Persistent offline send outbox so messages queued offline flush automatically on reconnect.
 import type { Attachment } from "../store/context";
+import { t } from "./i18n";
 
 export type OutboxEntry = {
   id: string;
@@ -42,7 +43,7 @@ export function queueOutboxMessage(entry: OutboxEntry) {
   try {
     writeOutbox(list);
   } catch {
-    throw new Error("This device couldn’t save the message for offline delivery.");
+    throw new Error(t("sm.outboxFailed"));
   }
   outboxChanged();
 }

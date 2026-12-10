@@ -7,6 +7,7 @@ import { useApp, watchThread } from "../../store";
 import { fetchRoom, sendRoomMessage as sendRoomMessageApi, type RoomView } from "../rooms";
 import { roomCards } from "../roomCards";
 import { delegatedRows, roomLines } from "../roomDelegation";
+import { t } from "../i18n";
 
 export type DiscussionLoad =
   | { status: "loading" }
@@ -34,7 +35,7 @@ export function useDiscussion(id: string, version: string) {
       if ((cause as { status?: number })?.status === 404) return setLoad({ status: "gone" });
       setLoad((previous) => ({
         status: "error",
-        message: cause instanceof Error ? cause.message : "Couldn't load the discussion",
+        message: cause instanceof Error ? cause.message : t("sm.discussionFailed"),
         room: previous.status === "ready" ? previous.room : previous.status === "error" ? previous.room : null,
       }));
     }

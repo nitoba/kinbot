@@ -62,10 +62,11 @@ export function parseChatRefs(text: string): { refs: ChatRef[]; text: string } {
 // A block's lines as steps of one character each; a RegExp step is a slot that repeats (an id, a title).
 const ID = /[\w:%.-]/;
 const TITLE = /[^<>"\n]/;
+// i18n-ok: written to the bot, in English
 const BLOCK_LINES: (string | RegExp)[][] = [
   ['<chat-reference thread="', ID, '" title="', TITLE, '">'],
-  ['The person points you at another conversation of yours, "', TITLE, '": t3-thread://v1/', ID],
-  ["Open it with t3_thread_read (threadId ", ID, ") and use what it says as context for this message."],
+  ['The person points you at another conversation of yours, "', TITLE, '": t3-thread://v1/', ID], // i18n-ok
+  ["Open it with t3_thread_read (threadId ", ID, ") and use what it says as context for this message."], // i18n-ok
   ["</chat-reference>"],
 ].map((line) => line.flatMap<string | RegExp>((piece) => (typeof piece === "string" ? [...piece] : [piece])));
 const CLOSE_LINE = BLOCK_LINES[3]!;

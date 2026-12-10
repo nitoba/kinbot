@@ -145,7 +145,7 @@ export function ThemePreview({
       <div className="kin-preview-frame" {...part("app", t("themeRole.app"), true)}>
         <div className="kin-preview-side" {...part("sidebar", t("themeRole.sidebar"), true)}>
           {[t("words.home"), t("words.needsYou"), t("words.allChats"), t("words.routines")].map((label) => (
-            <span key={label} className="kin-preview-nav" data-on={label === "All chats" || undefined}>
+            <span key={label} className="kin-preview-nav" data-on={label === t("words.allChats") || undefined}>
               {label}
             </span>
           ))}

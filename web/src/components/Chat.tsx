@@ -255,7 +255,7 @@ export function Chat({
     (report) =>
       report.threadId === null &&
       report.state === "unavailable" &&
-      report.summary === "A run was dispatched, but its conversation could not be found." &&
+      report.summary === tr("rr.noConversation") &&
       ownRoutines.some((task) => task.id === report.id && threadMode(task) === "new_thread"),
   );
   useEffect(() => {

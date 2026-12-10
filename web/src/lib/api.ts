@@ -2,6 +2,7 @@ import type { CloudTranscription, CloudTranscriptionPatch } from "./cloudSpeech"
 import type { AdoptableProject, Bot, Machine, Settings, ThreadMeta, ThreadPreview } from "./types";
 import type { AccessLevel } from "../../../shared/access-level.mts";
 import type { WhatsNewAnswer } from "../../../shared/whats-new.mts";
+import { t } from "./i18n";
 
 type Session = { authenticated: boolean; passwordRequired: boolean; accessLogin: boolean };
 
@@ -17,7 +18,7 @@ async function session(): Promise<Session> {
       response.redirected ||
       response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json"
     )
-      throw new Error("Couldn't verify your session.");
+      throw new Error(t("api.noSession"));
     const value: unknown = await response.json();
     if (
       !value ||
@@ -29,7 +30,7 @@ async function session(): Promise<Session> {
       !("accessLogin" in value) ||
       typeof value.accessLogin !== "boolean"
     )
-      throw new Error("Couldn't verify your session.");
+      throw new Error(t("api.noSession"));
     return {
       authenticated: value.authenticated,
       passwordRequired: value.passwordRequired,
@@ -357,7 +358,7 @@ export const api = {
     if (bot) params.set("bot", bot);
     params.set("limit", String(limit));
     if (typeof beforeId === "number") params.set("beforeId", String(beforeId));
-    return req<{ entries: AuditEntry[] }>(`/api/audit?${params.toString()}`).then((r) => r.entries);
+    return req<{ entries: AuditEntry[] }>(`/api/audit?${params.toString()}`).then((r) => r.entries); // i18n-ok
   },
   revokeMcpToken: (slug: string) =>
     req<{ ok: boolean; revoked: number }>(`/api/bots/${encodeURIComponent(slug)}/mcp-token/revoke`, {
@@ -385,7 +386,7 @@ export const api = {
         reachable?: boolean;
         projects?: Array<{ id: string; title: string; workspaceRoot?: string; matching?: boolean }>;
       }>;
-    }>(`/api/handoff/options?${params.toString()}`, { cache: "no-store" });
+    }>(`/api/handoff/options?${params.toString()}`, { cache: "no-store" }); // i18n-ok
   },
   handoffStart: (input: {
     sourceEnvironmentId?: string;

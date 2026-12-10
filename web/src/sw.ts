@@ -8,9 +8,12 @@ type PrecacheEntry = { url: string; sha256: string; markers?: string[]; optional
 type Build = { revision: string; base: string; entries: PrecacheEntry[] };
 
 declare const self: ServiceWorkerGlobalScope;
+/** The words of a notification the gateway sent with no body. The worker has no catalog, so it keeps these two. */
+const swWord = (en: string, pt: string) => (/^pt/i.test(self.navigator.language) ? pt : en);
 declare const BOT_BUILD_PRECACHE: Build | null;
 
 const BUILD = BOT_BUILD_PRECACHE;
+// i18n-ok: an error for the console, not for the person
 if (!BUILD) throw new Error("Build the PWA before registering its service worker.");
 const SCOPE = new URL(BUILD.base, self.location.origin);
 const scopeKey = encodeURIComponent(SCOPE.pathname) + "-";
@@ -57,9 +60,11 @@ async function verifiedResponse(entry: PrecacheEntry, cache: RequestCache = "rel
   });
   const response = await fetch(request);
   if (!response.ok || response.redirected || response.type !== "basic" || response.url !== request.url) {
+    // i18n-ok: an error for the console, not for the person
     throw new Error("PWA static asset unavailable.");
   }
   if (!(await matches(entry, response)))
+    // i18n-ok: an error for the console, not for the person
     throw new Error(entry.markers ? "PWA page is not this build." : "PWA static asset revision changed.");
   return response;
 }
@@ -430,7 +435,7 @@ self.addEventListener("push", (event) => {
             if (windows.some((client) => client.visibilityState === "visible")) return;
           }
           await self.registration.showNotification(title, {
-            body: typeof payload.body === "string" ? payload.body : "Answered",
+            body: typeof payload.body === "string" ? payload.body : swWord("Answered", "Respondido"), // i18n-ok
             tag,
             silent: true,
             data,
@@ -443,7 +448,7 @@ self.addEventListener("push", (event) => {
   }
   // The worker's DOM lib predates `timestamp`; the browser supports it.
   const options: NotificationOptions & { timestamp?: number } = {
-    body: typeof payload.body === "string" ? payload.body : "Finished",
+    body: typeof payload.body === "string" ? payload.body : swWord("Finished", "Terminou"), // i18n-ok
     tag,
     data,
   };

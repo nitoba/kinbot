@@ -3,6 +3,7 @@
 // {"type":"stop"}; the gateway sends {"type":"committed", item, previous},
 // {"type":"delta"|"done", item, text}, {"type":"limit"} and
 // {"type":"error", message}, then closes once the last phrase is written.
+import { t } from "./i18n";
 
 export const LIVE_RATE = 24_000;
 /** A recording left on stops itself; the gateway enforces the same cap. */
@@ -161,15 +162,15 @@ export async function startLiveDictation({
     } else if (event.type === "limit") onLimit();
     else if (event.type === "error") {
       failed = true;
-      onError(event.message ?? "Live dictation failed.");
+      onError(event.message ?? t("live.failed"));
     }
   };
   socket.onclose = (event) => {
     if (!failed && !stopped && event.code !== 1000)
       onError(
         event.code === 1006
-          ? "Couldn't start live dictation. Check Settings › Beta."
-          : `Live dictation stopped (${event.code}).`,
+          ? t("live.noStart")
+          : t("live.stopped", { code: event.code }),
       );
     end();
   };

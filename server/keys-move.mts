@@ -591,8 +591,9 @@ const realOrNull = (file: string) => {
  * Whether `kinbot rollback` (or an update that fails its check) could start a version that reads the old files, or one is
  * already being started: a rollback points `current` at the older version and then removes `previous`, while this version may
  * still be starting, so they are read the other way round. Records this version first. Only an installed runtime can tell:
- * a copy run from elsewhere (a checkout, a container) keeps them for good. So does a data folder on another disk than the keys' folder: the home may be thrown away (a container, a VPS
- * rebuilt from its data volume), and the data folder must still open its own vault then.
+ * a copy run from elsewhere (a checkout, a container) keeps them for good. So does a data folder on another disk than the
+ * keys' folder: the home may be thrown away (a container, a VPS rebuilt from its data volume), and the data folder must
+ * still open its own vault then.
  */
 export async function rollbackReachesOldLayout({
   keysDir,

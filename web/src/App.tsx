@@ -77,7 +77,7 @@ import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide 
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
 import { AccountOverApp } from "./components/kinbot/account/AccountOverApp";
-import { t, t as tr } from "./lib/i18n"; // (#240) The session ended while the app was open
+import { t as tr } from "./lib/i18n"; // (#240) The session ended while the app was open
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -642,11 +642,11 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
       <div className="min-h-0 overflow-y-auto p-4">
         <p className="mb-3 text-[13.5px] text-muted">
           {intent.kind === "replace"
-            ? t("mainBot.replace", { name: main?.name ?? t("mainBot.yourMain") })
+            ? tr("mainBot.replace", { name: main?.name ?? tr("mainBot.yourMain") })
             : t(intent.kind === "hide" ? "mainBot.beforeHide" : "mainBot.beforeDelete", {
-                name: bots[intent.slug]?.name ?? t("mainBot.thisBot"),
+                name: bots[intent.slug]?.name ?? tr("mainBot.thisBot"),
               })}{" "}
-          {t("mainBot.star")}
+          {tr("mainBot.star")}
         </p>
         <input
           autoFocus={!narrow}

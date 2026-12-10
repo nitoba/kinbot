@@ -1,6 +1,6 @@
 // The Projects board in the browser: one snapshot, then a live stream of every change made by
 // the user (on any device) or by a Bot. Saves are sent to the gateway and confirmed by the stream.
-import { fmt, t } from "./i18n.ts";
+import { fmt, t as tr } from "./i18n.ts";
 import { create } from "zustand";
 
 export const KINDS = ["project", "task", "machine", "service", "repo", "note", "link"] as const;
@@ -15,29 +15,71 @@ export const STATUSES: Record<Kind, string[]> = {
   link: [],
 };
 export const KIND_LABEL: Record<Kind, string> = {
-  project: "Project",
-  task: "To-do",
-  machine: "Machine",
-  service: "Service",
-  repo: "Repo",
-  note: "Note",
-  link: "Link",
+  get project() {
+    return tr("words.project");
+  },
+  get task() {
+    return tr("boardLib.todo");
+  },
+  get machine() {
+    return tr("board.machine");
+  },
+  get service() {
+    return tr("boardLib.service");
+  },
+  get repo() {
+    return tr("boardLib.repo");
+  },
+  get note() {
+    return tr("words.note");
+  },
+  get link() {
+    return tr("words.link");
+  },
 };
 export const STATUS_LABEL: Record<string, string> = {
-  active: "Active",
-  paused: "Paused",
-  idea: "Idea",
-  done: "Done",
-  todo: "To do",
-  doing: "Doing",
-  waiting: "Waiting",
-  online: "Online",
-  offline: "Offline",
-  unknown: "Unknown",
-  running: "Running",
-  stopped: "Stopped",
-  failing: "Failing",
-  archived: "Archived",
+  get active() {
+    return tr("boardLib.active");
+  },
+  get paused() {
+    return tr("words.paused");
+  },
+  get idea() {
+    return tr("boardLib.idea");
+  },
+  get done() {
+    return tr("words.doneState");
+  },
+  get todo() {
+    return tr("words.toDo");
+  },
+  get doing() {
+    return tr("words.doing");
+  },
+  get waiting() {
+    return tr("words.waiting");
+  },
+  get online() {
+    return tr("words.online");
+  },
+  get offline() {
+    return tr("words.offline");
+  },
+  get unknown() {
+    return tr("words.unknown");
+  },
+  get running() {
+    return tr("words.running");
+  },
+  get stopped() {
+    return tr("words.stopped");
+  },
+  get failing() {
+    return tr("boardLib.failing");
+  },
+  get archived() {
+    return tr("words.archivedState");
+  },
 };
 export const PRIORITIES = ["high", "normal", "low"] as const;
 
@@ -157,7 +199,7 @@ export const boardApi = {
 };
 
 export const actorName = (actor: Actor | undefined) =>
-  !actor || actor.type === "user" ? "You" : actor.name || actor.slug || "A Bot";
+  !actor || actor.type === "user" ? tr("words.you") : actor.name || actor.slug || tr("boardLib.aBot");
 
 const FLASH_MS = 2600;
 function flash(ids: string[], who: string) {
@@ -212,7 +254,7 @@ async function reload() {
       });
     } catch (error) {
       if (get().status !== "ready")
-        set({ status: "error", error: error instanceof Error ? error.message : "Couldn't load the board" });
+        set({ status: "error", error: error instanceof Error ? error.message : tr("boardLib.loadFailed") });
     }
   })().finally(() => {
     loading = null;
@@ -365,13 +407,13 @@ export function dueLabel(due: string | undefined, now = new Date()) {
   const tone = days < 0 ? "late" : days <= 1 ? "soon" : "later";
   const text =
     days === 0
-      ? "Today"
+      ? tr("words.today")
       : days === 1
-        ? "Tomorrow"
+        ? tr("words.tomorrow")
         : days === -1
-          ? "Yesterday"
+          ? tr("words.yesterday")
           : days < 0
-            ? `${-days} days late`
+            ? tr("projects.daysLate", { n: -days })
             : days < 7
               ? new Date(`${due}T00:00:00`).toLocaleDateString([], { weekday: "long" })
               : new Date(`${due}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
@@ -380,26 +422,23 @@ export function dueLabel(due: string | undefined, now = new Date()) {
 
 export function timeAgo(iso: string, now = Date.now()) {
   const seconds = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
-  if (seconds < 45) return t("time.justNow");
+  if (seconds < 45) return tr("time.justNow");
   const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return t("time.minAgo", { n: minutes });
+  if (minutes < 60) return tr("time.minAgo", { n: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return t("time.hAgo", { n: hours });
+  if (hours < 24) return tr("time.hAgo", { n: hours });
   const days = Math.round(hours / 24);
-  if (days < 7) return t("time.dAgo", { n: days });
+  if (days < 7) return tr("time.dAgo", { n: days });
   return fmt.date(new Date(iso), "monthDay");
 }
 
 export function activityText(entry: Activity) {
-  const verb = {
-    created: "added",
-    updated: "changed",
-    completed: "finished",
-    archived: "archived",
-    restored: "restored",
-    deleted: "deleted",
-  }[entry.action];
-  return `${actorName(entry.actor)} ${verb} ${entry.kind === "task" ? "to-do" : KIND_LABEL[entry.kind].toLowerCase()} “${entry.title}”`;
+  return tr("projects.activity", {
+    actor: actorName(entry.actor),
+    action: entry.action,
+    kind: entry.kind,
+    title: entry.title,
+  });
 }
 
 // ---------- links ----------
@@ -432,14 +471,18 @@ export function parseItemLink(
 
 /** A message a Bot can act on, pointing at the item by link. */
 export function askAboutText(item: BoardItem) {
-  const what = item.kind === "task" ? "this to-do" : `this ${KIND_LABEL[item.kind].toLowerCase()}`;
-  return `About ${what}: [${item.title}](${itemUrl(item.id)}) `;
+  return `${tr("projects.about", { kind: item.kind, title: item.title, url: itemUrl(item.id) })} `;
 }
 
 export const SETUP_REQUEST = [
+  // i18n-ok: the request the Bot reads
   "Set up my Projects board, please.",
+  // i18n-ok: the request the Bot reads
   "- Add my machines (check t3_environment_links) and what runs on each: services with ports and addresses, and the repos checked out there.",
+  // i18n-ok: the request the Bot reads
   "- Add the projects I'm working on, split into work and personal, with the open to-dos you know about.",
+  // i18n-ok: the request the Bot reads
   "- Link the threads that belong to each project.",
+  // i18n-ok: the request the Bot reads
   "Tell me what you added and what you couldn't work out.",
 ].join("\n");

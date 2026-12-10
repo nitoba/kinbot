@@ -373,8 +373,15 @@ test("on a phone the second step is a page of its own: the crew above, the boxes
     assert.ok(disabled(buttonNamed("Continue")), "not before the sixth");
     await typeInto(q(".acc-code input"), "418207");
     assert.deepEqual(sent("POST", "/api/account/code")?.body, { code: "418207", backup: false, trust: false });
+    assert.match(
+      q(".acc-flat-title")?.textContent ?? "",
+      /Nitoba/,
+      "the page greets the person while it opens the app",
+    );
     await wait(500);
     assert.equal(entered.count, 1);
+    await unmount();
+    await enter({ state: known({ needs: "code" }) });
     await click(buttonNamed("Use a backup code"));
     assert.equal(q(".acc-flat-title")?.textContent, "Use a backup code");
     await click(buttonNamed("Lost the phone and the codes?"));

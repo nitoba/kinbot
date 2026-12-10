@@ -96,7 +96,10 @@ function useTheme() {
       migrateDeviceCorners(settings?.corners);
     }
   }, [loaded]);
-  const { theme, palette, themeId, corners, font, uiScale } = settings ?? {};
+  // The door (sign-in, first access) is drawn before the settings can be read: it follows the system, as the design's light and dark do.
+  const atTheDoor = useApp((s) => s.auth === "password" || s.auth === "unreadable");
+  const { theme: chosen, palette, themeId, corners, font, uiScale } = settings ?? {};
+  const theme = chosen ?? (atTheDoor ? "system" : undefined);
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
     // The look is a preset or one of your own themes (a preset with no light face, AMOLED and Graphite, wears Midnight's in light mode), plus corners, font and Interface size.

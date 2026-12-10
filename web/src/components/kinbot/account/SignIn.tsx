@@ -122,12 +122,19 @@ export function SignInScreen({
   const narrow = useNarrow();
   const flat = narrow && (phase === "code" || phase === "backup");
   const phonePose = useMemo<CrewPose>(
-    () => ({
-      host: "curious",
-      bots: ["idle", "idle", "idle", "idle", "idle"],
-      bubble: { title: t("account.code.bubble.phone.title"), sub: t("account.code.bubble.phone.sub") },
-    }),
-    [],
+    () =>
+      day
+        ? {
+            host: "celebrate",
+            bots: ["happy", "happy", "happy", "happy", "happy"],
+            bubble: { title: t("account.signin.welcome.sub") },
+          }
+        : {
+            host: "curious",
+            bots: ["idle", "idle", "idle", "idle", "idle"],
+            bubble: { title: t("account.code.bubble.phone.title"), sub: t("account.code.bubble.phone.sub") },
+          },
+    [day],
   );
   const { view: phoneView } = useCrew(phonePose);
 
@@ -325,7 +332,7 @@ export function SignInScreen({
         if (error) setError(null);
       }}
       onComplete={(value) => void sendCode(value, false)}
-      state={wrongCode ? "bad" : busy ? "ok" : null}
+      state={wrongCode ? "bad" : busy || day ? "ok" : null}
       disabled={busy || waiting || offline}
       label={t("account.field.codeLabel")}
     />
@@ -367,10 +374,20 @@ export function SignInScreen({
           </div>
           <OnboardingCrew view={phoneView} lamp="ok" narrow />
           <h1 className="acc-flat-title">
-            {phase === "backup" ? t("account.code.backup.title") : t("account.code.title.phone")}
+            {day
+              ? person
+                ? t("account.signin.bubble.in.title", { name: person })
+                : t("account.signin.bubble.in.noname")
+              : phase === "backup"
+                ? t("account.code.backup.title")
+                : t("account.code.title.phone")}
           </h1>
           <p className="acc-flat-sub">
-            {phase === "backup" ? t("account.code.backup.sub") : t("account.code.sub.phone")}
+            {day
+              ? t("account.signin.welcome.sub")
+              : phase === "backup"
+                ? t("account.code.backup.sub")
+                : t("account.code.sub.phone")}
           </p>
           <div className="acc-er" data-open={banner ? "" : undefined}>
             <div>{banner}</div>

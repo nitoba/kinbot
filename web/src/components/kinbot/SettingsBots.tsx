@@ -4,6 +4,7 @@ import { useState } from "react";
 import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import { CheckCheckIcon, ChevronLeftIcon, ChevronRightIcon, HandIcon } from "../../icons";
 import { t } from "../../lib/i18n";
+import { needsConfirmation, setDefaultAccess } from "../../lib/kinbot/accessActions";
 import { accessLabel } from "../../lib/kinbot/accessWords";
 import { fastDrawingModel } from "../../lib/avatarDrawing";
 import { useProviders } from "../../lib/kinbot/providers";
@@ -14,7 +15,7 @@ import { Avatar } from "../Avatar";
 import { ModelPicker } from "../ModelPicker";
 import { UsagePanel } from "../UsagePanel";
 import { Pill } from "../ui";
-import { AccessPerBot, AccessSection, LevelCards } from "./AccessLevel";
+import { AccessPerBot, AccessSection, DefaultFullAccessConfirm, LevelCards } from "./AccessLevel";
 import { ApprovalRulesPerBot } from "./ApprovalRulesList";
 import { RuleRows } from "./SettingsRules";
 import { Group, Panel } from "./SettingsKit";
@@ -52,11 +53,31 @@ function Rules({
   );
 }
 
-/** "Default for new bots: [Auto-review]": the global default, on the right of the "Access per bot" heading. */
+/**
+ * The global default, on the right of the "Access per bot" heading: new bots and every bot with no level of its own.
+ * Full access asks first, naming those bots (#224); lowering it never asks.
+ */
 function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolean }) {
   const field = useFieldSave();
   const saved = globalRuntimeMode(settings) === "full-access" ? "full" : "auto";
-  const [picked, setPicked] = useState<"auto" | "full" | null>(null);
+  // What is being saved. Once it is saved, or isn't, the control says what the default really is.
+  const [picked, setPicked] = useState<{ value: "auto" | "full" } | null>(null);
+  const shown = picked?.value ?? saved;
+  const [confirming, setConfirming] = useState(false);
+  const save = (next: "auto" | "full", confirmed?: string[]) => {
+    const mine = { value: next };
+    setPicked(mine);
+    void field
+      .run(() =>
+        setDefaultAccess(next === "full" ? "full-access" : "auto-review", confirmed).catch((error) => {
+          if (!needsConfirmation(error)) throw error;
+          // This page was out of date (the default, or the bots it reaches): ask, instead of a Try again that can't work.
+          setConfirming(true);
+          throw new Error(t("access.confirm.default.needed"));
+        }),
+      )
+      .then(() => setPicked((current) => (current === mine ? null : current)));
+  };
   return (
     <div
       data-setting="permissions.default"
@@ -69,16 +90,25 @@ function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolea
       </span>
       <Select
         label={entryOf("permissions.default").label}
-        value={picked ?? saved}
+        value={shown}
         options={[
           ["auto", accessLabel("auto-review")],
           ["full", accessLabel("full-access")],
         ]}
         onChange={(next) => {
-          setPicked(next);
-          void field.run(() => saveSettings({ autoReview: next === "auto" })).then((ok) => ok && setPicked(null));
+          if (next === "full" && shown !== "full") setConfirming(true);
+          else save(next);
         }}
       />
+      {confirming && (
+        <DefaultFullAccessConfirm
+          onClose={() => setConfirming(false)}
+          onConfirm={(bots) => {
+            setConfirming(false);
+            save("full", bots);
+          }}
+        />
+      )}
     </div>
   );
 }

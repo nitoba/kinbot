@@ -108,7 +108,7 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
 
   "settings.row.permissions.default": "Aprovações",
   "settings.row.permissions.default.help":
-    "O padrão para bots novos: as verificações de aprovação do provedor antes de agir.",
+    "O padrão para bots novos e para os que não têm nível próprio: as verificações de aprovação do provedor antes de agir.",
   "settings.row.permissions.per-bot": "Acesso de cada bot",
   "settings.row.permissions.per-bot.help": "Perguntar antes, Revisão automática ou Acesso total, um bot de cada vez.",
   "settings.row.permissions.bot-rules": "Regras de cada bot",

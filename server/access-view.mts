@@ -94,6 +94,9 @@ export function buildAccessView({
     folders,
     locked: own ? { count: locked.length, paths: locked.map(shown) } : { count: 0, paths: [] },
     hidden,
+    // What the relay and the gateway enforce: not in a project's sessions, which are the owner's too, nor while T3 isn't known to
+    // launch the sandbox (`t3-tools-rules.mts`).
+    conversations: own && isolation.active === true && !bot.adopted ? "own" : "all",
     network: { mode: "open" },
     vault,
     executor,

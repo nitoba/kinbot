@@ -53,7 +53,7 @@ export type ExecutorProxyDeps = {
 };
 
 /** The same rule as `/mcp/bot`: local callers only; what came through the tunnel (it arrives from 127.0.0.1 too) is refused. */
-function localRequest(req: IncomingMessage): boolean {
+export function localRequest(req: IncomingMessage): boolean {
   const viaTunnel =
     req.headers["cf-ray"] ||
     req.headers["cf-connecting-ip"] ||

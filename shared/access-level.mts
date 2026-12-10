@@ -39,6 +39,19 @@ export function globalRuntimeMode(settings: { autoReview?: boolean } | null | un
   return settings?.autoReview === false ? "full-access" : "auto";
 }
 
+/**
+ * Whether saving `next` over `current` makes Full access the default. It then reaches every bot with no level of its own,
+ * so it takes the Full access confirmation; lowering it, or saving what it already is, never asks.
+ */
+export const raisesDefaultToFull = (
+  current: { autoReview?: boolean } | null | undefined,
+  next: { autoReview?: boolean } | null | undefined,
+) => globalRuntimeMode(next) === "full-access" && globalRuntimeMode(current) !== "full-access";
+
+/** The bots a change of the default reaches: the ones with no level of their own. */
+export const botsOnDefault = <T extends object>(bots: T[]): T[] =>
+  bots.filter((bot) => !parseAccessLevel((bot as { accessLevel?: unknown }).accessLevel));
+
 /** The bot's level wins; with none (or a bad value) the global default applies, as before levels existed. */
 export function effectiveRuntimeMode(level: unknown, globalDefault: string): string {
   const parsed = parseAccessLevel(level);

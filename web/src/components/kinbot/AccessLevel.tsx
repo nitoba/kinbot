@@ -19,14 +19,15 @@ import {
 } from "../../icons";
 import {
   ACCESS_LEVELS,
+  botsOnDefault,
   effectiveAccessLevel,
   globalRuntimeMode,
   levelsAbove,
   parseAccessLevel,
   type AccessLevel,
 } from "../../../../shared/access-level.mts";
-import { toast, useApp } from "../../store";
-import { needsConfirmation, setAccessLevel } from "../../lib/kinbot/accessActions";
+import { openDialog, toast, useApp } from "../../store";
+import { needsConfirmation, setAccessLevel, setDefaultAccess } from "../../lib/kinbot/accessActions";
 import { botOfProject, needsFullAccessConfirm } from "../../lib/kinbot/access";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
@@ -318,17 +319,129 @@ export function FullAccessConfirm({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
   const never = useApprovalRules((state) => rulesOf(state, bot.slug)).filter((rule) => rule.effect === "never");
   return (
-    <Modal onClose={onClose} title={t("access.confirm.title", { bot: bot.name })} className="w-[480px] max-w-full">
-      <div className="flex flex-col gap-4 p-4 text-[13.5px]">
-        {bot.shape && bot.color && (
+    <FullAccessQuestion
+      title={t("access.confirm.title", { bot: bot.name })}
+      face={
+        bot.shape &&
+        bot.color && (
           <div className="kin-state-in flex justify-center" aria-hidden="true">
             <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={56} state="idle" />
           </div>
-        )}
-        <p className="leading-5 text-muted">{t("access.confirm.lede", { bot: bot.name })}</p>
+        )
+      }
+      lede={t("access.confirm.lede", { bot: bot.name })}
+      never={never.map((rule) => describeScope(rule.scope))}
+      note={t("access.confirm.note", { bot: bot.name })}
+      footer={t("access.confirm.footer", { bot: bot.name })}
+      give={t("access.confirm.give")}
+      onClose={onClose}
+      onConfirm={onConfirm}
+    />
+  );
+}
+
+/** The same question for the default: it names the bots it reaches now, the ones with no level of their own. */
+export function DefaultFullAccessConfirm({
+  onClose,
+  onConfirm,
+}: {
+  onClose: () => void;
+  /** With the slugs of the bots the question named. */
+  onConfirm: (bots: string[]) => void;
+}) {
+  const bots = useApp((state) => state.bots);
+  const reached = botsOnDefault(Object.values(bots));
+  const rules = useApprovalRules((state) => state.rules);
+  const never = reached.flatMap((bot) =>
+    rulesOf({ rules }, bot.slug)
+      .filter((rule) => rule.effect === "never")
+      .map((rule) => `${bot.name}: ${describeScope(rule.scope)}`),
+  );
+  return (
+    <FullAccessQuestion
+      title={t("access.confirm.default.title")}
+      lede={t("access.confirm.default.lede")}
+      reaches={
+        <Block
+          title={t("access.confirm.default.reaches")}
+          // The bot writes its own name; its face and its folder's name tell two alike apart.
+          items={reached.map((bot) => (
+            <span key={bot.slug} className="flex min-w-0 items-center gap-2 py-0.5" data-bot={bot.slug}>
+              {bot.shape && bot.color && (
+                <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={20} />
+              )}
+              <span className="min-w-0 truncate">{bot.name}</span>
+              <span className="min-w-0 truncate text-[12px] text-text-subtle">{bot.slug}</span>
+            </span>
+          ))}
+          none={t("access.confirm.default.reachesNone")}
+          icon={<ZapIcon size={14} aria-hidden="true" />}
+          warn
+        />
+      }
+      never={never}
+      note={t("access.confirm.default.note")}
+      footer={t("access.confirm.default.footer")}
+      give={t("access.confirm.default.give")}
+      onClose={onClose}
+      onConfirm={() => onConfirm(reached.map((bot) => bot.slug))}
+    />
+  );
+}
+
+/** The default's question as a dialog of its own: what "Toggle Auto-review" in the search palette opens. */
+const closeDialog = () => openDialog(null);
+export function DefaultFullAccessDialog() {
+  return (
+    <DefaultFullAccessConfirm
+      onClose={closeDialog}
+      onConfirm={(bots) => {
+        closeDialog();
+        void setDefaultAccess("full-access", bots).then(
+          () => toast(t("access.isDefault", { level: accessLabel("full-access") })),
+          (error) => {
+            // It reaches a bot the question didn't name: ask again.
+            if (needsConfirmation(error)) openDialog({ kind: "default-full-access" });
+            else toast(error instanceof Error ? error.message : t("access.changeFailed"));
+          },
+        );
+      }}
+    />
+  );
+}
+
+function FullAccessQuestion({
+  title,
+  face,
+  lede,
+  reaches,
+  never,
+  note,
+  footer,
+  give,
+  onClose,
+  onConfirm,
+}: {
+  title: string;
+  face?: ReactNode;
+  lede: string;
+  reaches?: ReactNode;
+  never: string[];
+  note: string;
+  footer: string;
+  give: string;
+  onClose: () => void;
+  onConfirm: () => void;
+}) {
+  const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
+  return (
+    <Modal onClose={onClose} title={title} className="w-[480px] max-w-full">
+      <div className="flex flex-col gap-4 p-4 text-[13.5px]">
+        {face}
+        <p className="leading-5 text-muted">{lede}</p>
+        {reaches}
         <Block
           title={t("access.confirm.stops")}
           items={stopsAsking()}
@@ -336,7 +449,7 @@ export function FullAccessConfirm({
         />
         <Block
           title={t("access.confirm.never")}
-          items={never.length ? never.map((rule) => describeScope(rule.scope)) : [t("access.confirm.neverNone")]}
+          items={never.length ? never : [t("access.confirm.neverNone")]}
           icon={<BanIcon size={14} aria-hidden="true" />}
           warn
         />
@@ -346,21 +459,34 @@ export function FullAccessConfirm({
           icon={<HandIcon size={14} aria-hidden="true" />}
           warn
         />
-        <p className="text-[12.5px] text-muted">{t("access.confirm.note", { bot: bot.name })}</p>
+        <p className="text-[12.5px] text-muted">{note}</p>
       </div>
-      <ModalFooter note={t("access.confirm.footer", { bot: bot.name })}>
+      <ModalFooter className="kin-delete-foot" note={footer}>
         <Pill variant="soft" onClick={onClose}>
           {t("access.confirm.cancel")}
         </Pill>
-        <Pill onClick={onConfirm} className="kin-state-btn bg-warn text-on-warn">
-          <ShieldOffIcon size={14} aria-hidden="true" /> {t("access.confirm.give")}
+        <Pill onClick={onConfirm} className="kin-state-btn bg-warn whitespace-nowrap text-on-warn">
+          <ShieldOffIcon size={14} aria-hidden="true" /> {give}
         </Pill>
       </ModalFooter>
     </Modal>
   );
 }
 
-function Block({ title, items, warn, icon }: { title: string; items: string[]; warn?: boolean; icon?: ReactNode }) {
+function Block({
+  title,
+  items,
+  none,
+  warn,
+  icon,
+}: {
+  title: string;
+  items: ReactNode[];
+  /** Said in Kinbot's words, not as an item, when there is none. */
+  none?: string;
+  warn?: boolean;
+  icon?: ReactNode;
+}) {
   return (
     <div className={clsx("rounded-xl px-3 py-2.5", warn ? "border border-warn/30 bg-warn-bg" : "bg-card")}>
       <div
@@ -372,11 +498,17 @@ function Block({ title, items, warn, icon }: { title: string; items: string[]; w
         {icon}
         {title}
       </div>
-      <ul className="flex flex-col gap-0.5 text-[13px] leading-5">
-        {items.map((item) => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
+      {none && !items.length ? (
+        <p className="text-[13px] leading-5">{none}</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5 text-[13px] leading-5">
+          {items.map((item, index) => (
+            <li key={index} className="break-words">
+              {item}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

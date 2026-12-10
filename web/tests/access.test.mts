@@ -4,12 +4,14 @@ import { test } from "node:test";
 import {
   ACCESS_LEVELS,
   ACCESS_RUNTIME_MODE,
+  botsOnDefault,
   effectiveAccessLevel,
   effectiveRuntimeMode,
   globalRuntimeMode,
   levelOfRuntimeMode,
   levelsAbove,
   parseAccessLevel,
+  raisesDefaultToFull,
 } from "../../shared/access-level.mts";
 import { botOfProject, needsFullAccessConfirm } from "../src/lib/kinbot/access.ts";
 
@@ -76,4 +78,20 @@ test("a thread's bot is the one whose project it is in", () => {
   assert.equal(botOfProject(bots, "p-dev"), dev);
   assert.equal(botOfProject(bots, "p-none"), undefined);
   assert.equal(botOfProject(bots, undefined), undefined);
+});
+
+test("Full access as the default is a raise only when it wasn't already, and it reaches the bots with no level of their own (#224)", () => {
+  const auto = { autoReview: true };
+  const full = { autoReview: false };
+  assert.equal(raisesDefaultToFull(auto, full), true);
+  assert.equal(raisesDefaultToFull({}, full), true, "never saved: the default is Auto-review");
+  assert.equal(raisesDefaultToFull(null, full), true);
+  assert.equal(raisesDefaultToFull(full, full), false, "already there");
+  assert.equal(raisesDefaultToFull(full, auto), false, "lowering never asks");
+  assert.equal(raisesDefaultToFull(auto, auto), false);
+  const bots = [{ slug: "a" }, { slug: "b", accessLevel: "ask-first" }, { slug: "c", accessLevel: "nonsense" }];
+  assert.deepEqual(
+    botsOnDefault(bots).map(({ slug }) => slug),
+    ["a", "c"],
+  );
 });

@@ -1,8 +1,12 @@
 // The "Actions" group of ⌘K (frame 07 · Search): what the palette can do besides finding things. Only actions that
 // exist are listed, and a shortcut is shown only where the app really binds it (App.tsx: ⌘N opens the new bot dialog,
 // ⌘, opens Settings, ⌘K this palette); an action with no key has no chip.
-import { openBotMap, openDialog, openProjects, openSettings, saveSettings, toast, useApp } from "../../store";
+import { raisesDefaultToFull } from "../../../../shared/access-level.mts";
+import { openBotMap, openDialog, openProjects, openSettings, toast, useApp } from "../../store";
+import { t } from "../i18n";
 import type { Bot } from "../types";
+import { setDefaultAccess } from "./accessActions";
+import { accessLabel } from "./accessWords";
 import { createChat } from "./chatActions";
 
 export type SearchAction = {
@@ -82,10 +86,14 @@ export function searchActions(chatBot: Bot | undefined): SearchAction[] {
       title: "Toggle Auto-review",
       detail: "Permissions",
       run: () => {
-        const current = useApp.getState().settings?.autoReview !== false;
+        // Off means Full access for every bot with no level of its own: the same question one bot gets (#224).
+        if (raisesDefaultToFull(useApp.getState().settings, { autoReview: false }))
+          return openDialog({ kind: "default-full-access" });
         openDialog(null);
-        void saveSettings({ autoReview: !current });
-        toast(current ? "Auto-review off" : "Auto-review on");
+        void setDefaultAccess("auto-review").then(
+          () => toast(t("access.isDefault", { level: accessLabel("auto-review") })),
+          (error: Error) => toast(error.message),
+        );
       },
     },
   ];

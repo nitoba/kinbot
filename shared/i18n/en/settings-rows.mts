@@ -109,7 +109,8 @@ export const EN_SETTINGS_ROWS = {
 
   // Permissions
   "settings.row.permissions.default": "Approvals",
-  "settings.row.permissions.default.help": "The default for new bots: provider approval checks before actions run.",
+  "settings.row.permissions.default.help":
+    "The default for new bots and for bots without their own level: provider approval checks before actions run.",
   "settings.row.permissions.per-bot": "Access per bot",
   "settings.row.permissions.per-bot.help": "Ask first, Auto-review or Full access, one bot at a time.",
   "settings.row.permissions.bot-rules": "Rules per bot",

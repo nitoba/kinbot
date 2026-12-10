@@ -912,7 +912,11 @@ export async function smokeFixture(fixture: Fixture) {
     rules: { alwaysAsk: ["Ask before deleting sample files"], allowWithoutAsking: ["Read sample files"] },
     defaultModel: MODEL,
   };
-  assert.equal((await fixture.request("/api/settings", "PUT", patch)).status, 200);
+  const confirmedBots = (await fixture.request("/api/bots")).body.bots.map((bot: { slug: string }) => bot.slug);
+  assert.equal(
+    (await fixture.request("/api/settings", "PUT", { ...patch, confirmFullAccess: true, confirmedBots })).status,
+    200,
+  );
   const selectionFile = path.join(fixture.root, "bots/.botapp/main-bot.json");
   assert.deepEqual(JSON.parse(await readFile(selectionFile, "utf8")), { slug: "beta" });
   await fixture.restart();

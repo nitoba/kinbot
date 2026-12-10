@@ -4307,7 +4307,58 @@ test(
       assert.equal((await modes())["thread-gamma"], "auto");
 
       // The global setting moves the bots that follow it, in every thread, and leaves the ones with a level alone.
+      // Full access as the default reaches every bot with no level (#224): the gateway wants the same confirmation as for one
+      // bot, names who it reaches, and keeps nothing of a save it refuses.
+      const refused = await fixture.request("/api/settings", "PUT", { autoReview: false, timezone: "Asia/Tokyo" });
+      assert.equal(refused.status, 409);
+      assert.equal(refused.body.code, "confirm-full-access");
+      const reached = refused.body.bots.map((bot: { slug: string }) => bot.slug);
+      assert.ok(reached.includes("gamma") && !reached.includes("alpha"), JSON.stringify(reached));
+      for (const confirmFullAccess of ["true", 1, false, null])
+        assert.equal(
+          (
+            await fixture.request("/api/settings", "PUT", {
+              autoReview: false,
+              confirmFullAccess,
+              confirmedBots: reached,
+            })
+          ).status,
+          409,
+        );
+      // Confirmed, but not for every bot it reaches: Gamma wasn't in the question, or the list isn't one.
+      for (const confirmedBots of [reached.filter((slug: string) => slug !== "gamma"), undefined, "gamma"]) {
+        const short = await fixture.request("/api/settings", "PUT", {
+          autoReview: false,
+          confirmFullAccess: true,
+          confirmedBots,
+        });
+        assert.equal(short.status, 409);
+        assert.ok(short.body.bots.some((bot: { slug: string }) => bot.slug === "gamma"));
+      }
+      assert.equal((await fixture.request("/api/settings", "PUT", { autoReview: "false" })).status, 400);
+      const untouched = (await fixture.request("/api/settings")).body;
+      assert.equal(untouched.autoReview, true);
+      assert.notEqual(untouched.timezone, "Asia/Tokyo");
+      assert.equal((await modes())["thread-gamma"], "auto", "nothing was raised");
+      assert.equal(
+        (
+          await fixture.request("/api/settings", "PUT", {
+            autoReview: false,
+            confirmFullAccess: true,
+            confirmedBots: reached,
+          })
+        ).status,
+        200,
+      );
+      const savedNow = (await fixture.request("/api/settings")).body;
+      assert.equal(
+        "confirmFullAccess" in savedNow || "confirmedBots" in savedNow,
+        false,
+        "the confirmation is never saved",
+      );
+      // Already there, or something else saved: nothing to confirm.
       assert.equal((await fixture.request("/api/settings", "PUT", { autoReview: false })).status, 200);
+      assert.equal((await fixture.request("/api/settings", "PUT", { timezone: "" })).status, 200);
       await waitFor(async () => (await modes())["thread-gamma"] === "full-access", "the default to reach Gamma");
       const global = await modes();
       assert.equal(global["thread-alpha"], MODE[finalLevel], "Alpha has its own level");

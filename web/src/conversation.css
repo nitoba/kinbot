@@ -290,9 +290,12 @@
 }
 /* The approval card lines up with the reply's text, under the head's 32 px face and its gap (46 px), as on the boards. */
 @media (min-width: 761px) {
-  .kin-conv .kin-approval {
+  .kin-conv .kin-ask {
     width: calc(100% - 46px);
     margin-left: 46px;
+  }
+  .kin-conv [data-child-approval] > button {
+    margin-left: 36px;
   }
 }
 /* The person's bubble in a bot's chat: the boards' 460 px, 14 px / 22 px. */
@@ -340,9 +343,15 @@
     display: none;
   }
 }
-@container kin-conv-head (max-width: 380px) {
+@container kin-conv-head (max-width: 440px) {
   .kin-conv-head .kin-conv-bot,
   .kin-conv-head .kin-conv-bot + svg {
+    display: none;
+  }
+}
+/* Narrower still the title keeps its room: the team card below says how many are working. */
+@container kin-conv-head (max-width: 320px) {
+  .kin-conv-head .kin-chip[data-tone="live"] {
     display: none;
   }
 }

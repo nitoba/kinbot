@@ -75,9 +75,6 @@
   .kin-hp-slot:not([data-room], [data-floats]) > .kin-hp {
     width: 100%;
   }
-  .chat-view:has(~ .kin-hp-slot:not([data-room], [data-floats])) {
-    min-width: 340px;
-  }
   /* Beside a room's channel, or where a chat has no room to spare (`useFloats`), the panel floats over the right edge. */
   .kin-hp-slot[data-floats] {
     position: fixed;
@@ -243,8 +240,8 @@
     display: flex;
     align-items: center;
     gap: 16px;
-    margin: 0 -22px 0 -22px;
-    padding: 10px 22px 12px;
+    margin: 0 -18px 0 -22px;
+    padding: 10px 18px 12px 22px;
   }
   .kin-hp-listhead {
     display: block;
@@ -389,7 +386,21 @@
   }
   /* What a bot or a helper says about its request, as a quote above Kinbot's card: no seal, no frame, no card. */
   .kin-ask {
+    width: 100%;
     min-width: 0;
+    container: kin-ask / inline-size;
+  }
+  /* In a narrow place (beside the panel, in it) the seal moves from beside the title to the foot, as on a phone: the title keeps its words. */
+  @container kin-ask (max-width: 420px) {
+    .kin-ask .rich-head-aside .rich-seal {
+      display: none;
+    }
+    .kin-ask .rich-foot-hint:has(.rich-foot-seal) {
+      display: flex;
+    }
+    .kin-ask .rich-foot-seal {
+      display: inline-flex;
+    }
   }
   .kin-says {
     max-width: 640px;
@@ -1107,4 +1118,30 @@
       transform: none;
     }
   }
+}
+
+/* Outside the layers: the chat's own `min-w-0` is a utility. */
+.chat-view:has(~ .kin-hp-slot:not([data-room], [data-floats])) {
+  min-width: 340px;
+}
+
+/* Decline and Approve side by side, the main one at the end; Always under them. Outside the layers: the block
+ * ApprovalFrame hands over is laid out by utilities. */
+.kin-hp-bar > [data-kin-trusted] {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 8px;
+}
+.kin-hp-bar > [data-kin-trusted] > .grid {
+  display: contents;
+}
+.kin-hp-bar [data-role-slot="no"] {
+  order: -1;
+}
+.kin-hp-bar [data-kin-trusted] > :not([data-primary], .grid),
+.kin-hp-bar .grid > :not([data-role-slot]) {
+  grid-column: 1 / -1;
+}
+.kin-hp-bar .kin-approval-btn {
+  padding-inline: 10px;
 }

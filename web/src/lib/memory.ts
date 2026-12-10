@@ -2,6 +2,8 @@
 // whole, as plain text. Saves carry the revision they started from, so they never silently
 // replace an edit the Bot made in the meantime.
 
+import { t } from "./i18n";
+
 export type MemoryScope = "bot" | "shared";
 
 export type MemoryFile = { path: string; text: string; revision: string; unjudged?: string[] }; // (#66) Shared lines no one checked yet
@@ -17,6 +19,9 @@ export type TidyResult = {
 export type MemorySaveResult =
   { ok: true; revision: string } | { ok: false; code: "conflict"; message: string; revision: string; text: string };
 
+/** (#180) A save refused for a secret in the text: what it says stays on screen until the person edits, not in a passing toast. */
+export class MemorySecretError extends Error {}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<{ status: number; body: T }> {
   const res = await fetch(path, {
     ...init,
@@ -26,7 +31,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<{ statu
   const body = await res.json().catch(() => ({}));
   // A conflict is an answer the tab handles, not a failure.
   if (!res.ok && res.status !== 409)
-    throw Object.assign(new Error(body?.message ?? body?.error ?? `HTTP ${res.status}`), { body });
+    throw Object.assign(
+      body?.code === "secret" && typeof body.found === "string"
+        ? new MemorySecretError(t("memory.secret", { found: body.found }))
+        : new Error(body?.message ?? body?.error ?? `HTTP ${res.status}`),
+      { body },
+    );
   return { status: res.status, body: body as T };
 }
 

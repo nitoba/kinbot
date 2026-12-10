@@ -150,7 +150,12 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   /** The values the gateway keeps secret now: every call replaces the list. */
   function setKnown(values: Iterable<string>) {
     known = [...new Set([...values].filter(maskableValue))];
-    knownByFirst = Map.groupBy(known, (value) => value.charCodeAt(0));
+    knownByFirst = new Map();
+    for (const value of known) {
+      const same = knownByFirst.get(value.charCodeAt(0));
+      if (same) same.push(value);
+      else knownByFirst.set(value.charCodeAt(0), [value]);
+    }
     knownLongest = known.reduce((longest, value) => Math.max(longest, value.length), 0);
     knownText = matcher(known, true);
     // A raw frame holds the value as JSON writes it, so that form is looked for too (a quote or a backslash in a password).

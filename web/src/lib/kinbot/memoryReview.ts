@@ -3,6 +3,7 @@
 // slow beat as a fallback), sends each change, and holds the Undo toast. What a memory is, and how a day is named, is
 // shared/memory-review.mts, so the page and the gateway read the same words the same way.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { t } from "../i18n";
 import type {
   MemoryEntry,
   MemoryGroup,
@@ -43,7 +44,14 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   });
   const body = await res.json().catch(() => ({}));
   if (!res.ok)
-    throw new MemoryChangeError(body?.error ?? `HTTP ${res.status}`, body?.code ?? "", res.status, body?.entry ?? null);
+    throw new MemoryChangeError(
+      typeof body?.found === "string"
+        ? t("memory.secret", { found: body.found })
+        : (body?.error ?? `HTTP ${res.status}`),
+      body?.code ?? "",
+      res.status,
+      body?.entry ?? null,
+    );
   return body as T;
 }
 

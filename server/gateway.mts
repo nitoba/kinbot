@@ -3642,7 +3642,7 @@ const skillsRoutes = createSkillsRoutes({
   listBots,
   isRemote: async (bot) => isRemoteBot(bot, await localEnvironmentId().catch(() => null)),
   hasNeverRule: async (slug) => hasNever(await approvalRules.get(slug)),
-  send,
+  send: (res, status, body, headers) => send(res, status, masker.maskValue(body), headers), // (#180) a skill's files, a diff of them
   readBody,
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),

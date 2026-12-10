@@ -219,7 +219,7 @@ test("a search snippet that T3 cut inside a token shows no piece of it", () => {
       value: {
         matches: [
           { threadId: "t", snippet: `…the token was ${gh.slice(0, 20)}` },
-          { threadId: "t", snippet: `${gh.slice(14)} and then it worked…` },
+          { threadId: "t", snippet: `…${gh.slice(14)} and then it worked…` },
           { threadId: "t", snippet: "nothing secret in these glasses" },
         ],
       },

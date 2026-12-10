@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ArrowUpIcon, DownloadIcon, ZoomInIcon, ZoomOutIcon } from "../icons";
+import { t } from "../lib/i18n";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { assetKey, assetSource, dropAsset, isAssetSource } from "../lib/assetCopies";
 import { workspaceFileKind, workspaceLinkPath, type LibraryResource } from "../lib/workspaceLinks";
@@ -136,8 +137,8 @@ function InlineImage({
 
 type ResourceState =
   | { kind: "loading" }
-  | { kind: "error"; url?: string }
-  | { kind: "ready"; url: string; content: string | null; bytes?: ArrayBuffer };
+  | { kind: "error"; url?: string; tooBig?: boolean }
+  | { kind: "ready"; url: string; content: string | null; bytes?: ArrayBuffer; cut?: boolean };
 
 /** Diagnose the failing boundary without logging signed URLs or file contents. */
 function reportResourceFailure(stage: string, resource: LibraryResource | null, fileKind: string, error: unknown) {
@@ -219,8 +220,13 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
       const response = await fetch(url, {
         signal: controller.signal,
         redirect: "error",
-        ...(asText ? { headers: { "x-kinbot-preview": "text" } } : {}),
+        ...(asText ? { headers: { "x-kinbot-preview": resolvedFileKind === "html" ? "page" : "text" } } : {}),
       });
+      const cut = asText && response.headers.get("x-kinbot-preview-cut") !== null;
+      if (cut && response.status === 413) {
+        if (live) setState({ kind: "error", url, tooBig: true });
+        return;
+      }
       if (!response.ok) throw new Error(`Asset HTTP ${response.status}`);
       if (["pdf", "sheet", "doc"].includes(resolvedFileKind)) {
         const bytes = await response.arrayBuffer();
@@ -229,7 +235,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
       }
       const content = asText ? await response.text() : null;
       if (content === null) await response.body?.cancel();
-      if (live) setState({ kind: "ready", url, content });
+      if (live) setState({ kind: "ready", url, content, cut });
     })().catch((error: unknown) => {
       if (!live) return;
       reportResourceFailure(stage, resource, resolvedFileKind, error);
@@ -313,7 +319,12 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
               Loading file…
             </p>
           )}
-          {state.kind === "error" && (
+          {state.kind === "error" && state.tooBig && (
+            <p role="alert" className="p-6 text-center text-[14px] text-muted">
+              {t("file.pageTooBig")}
+            </p>
+          )}
+          {state.kind === "error" && !state.tooBig && (
             <div role="alert" className="p-6 text-center text-[14px] text-muted">
               <p>
                 {navigator.onLine === false
@@ -364,6 +375,11 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
                   className="size-full border-0 bg-white"
                   onError={failed}
                 />
+              )}
+              {state.cut && (
+                <p role="status" className="mx-auto max-w-[760px] px-6 pt-5 text-[13px] text-muted">
+                  {t("file.cut")}
+                </p>
               )}
               {resolvedFileKind === "text" && state.content !== null && (
                 <div className="chat-file-content md mx-auto max-w-[760px] px-6 py-6 text-[14.5px] leading-[1.6]">

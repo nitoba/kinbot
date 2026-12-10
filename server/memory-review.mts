@@ -158,7 +158,7 @@ export function createMemoryReview({
     sharedFile,
     beforeWrite,
     ...(now ? { now } : {}),
-    onChange: ({ slug, action, entry }) => 
+    onChange: ({ slug, action, entry }) =>
       emit({ slug, action, id: entry?.id ?? null, text: mask(entry?.text ?? null) }),
   });
   const noStore = { "cache-control": "no-store" };
@@ -340,10 +340,7 @@ export function createMemoryReview({
             answer(res, await ledger[action as "keep" | "decline" | "forget" | "restore"](bot, decodeURIComponent(id))),
             true
           );
-        return (
-          answer(res, await ledger.edit(bot, decodeURIComponent(id), body, { asStored: restore })),
-          true
-        );
+        return (answer(res, await ledger.edit(bot, decodeURIComponent(id), body, { asStored: restore })), true);
       } catch (error) {
         const failed = error as { status?: number; message?: string };
         if (failed.status) return (send(res, failed.status, { error: failed.message }, noStore), true);

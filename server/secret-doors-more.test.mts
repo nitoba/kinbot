@@ -49,7 +49,7 @@ test("a push says a mark, also for a token its caller cut to fit", async () => {
       file: path.join(dir, "push.json"),
       generateKeys: generateVAPIDKeys,
       sender: async (_subscription, payload) => void sent.push(String(payload)),
-      mask: masker().maskSnippet,
+      mask: masker().maskNotice,
     });
     await store.subscribe({
       endpoint: "https://push.example/sub/1",
@@ -91,7 +91,19 @@ test("the Memory tab's search hits and pages are masked", async () => {
   const mask = masker();
   const routes = createMemoryRoutes({
     search: {
-      search: async () => ({ hits: [{ path: "bank.md", snippet: `password ${PASSWORD}, token ${TOKEN}` }] }),
+      search: async () => ({
+        // The word that was found splits the token in two pieces.
+        hits: [
+          {
+            path: "bank.md",
+            snippet: [
+              { text: `password ${PASSWORD}, token ${TOKEN.slice(0, 12)}`, hit: false },
+              { text: TOKEN.slice(12, 16), hit: true },
+              { text: TOKEN.slice(16), hit: false },
+            ],
+          },
+        ],
+      }),
       read: async () => ({ path: "bank.md", text: `- ${TOKEN}` }),
       status: async () => ({}),
     } as never,
@@ -101,6 +113,7 @@ test("the Memory tab's search hits and pages are masked", async () => {
       res.end(JSON.stringify(body));
     },
     mask: mask.maskValue,
+    maskSnippet: mask.maskSnippet,
   });
   const server = http.createServer((req, res) => void routes.handle(req, res, new URL(req.url!, "http://x")));
   const base = `http://127.0.0.1:${await listen(server)}/api/bots/atlas/memory`;

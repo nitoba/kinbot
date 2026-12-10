@@ -15,6 +15,9 @@ export const secretMarkPattern = () => new RegExp(`⟦${DOTS}·(${ID})⟧`, "gu"
 
 export const SECRET_ID = new RegExp(`^${ID}$`, "u");
 
+/** Whether an address has a secret hidden in it: opened as it reads here, it would go nowhere. A browser may have encoded the mark. */
+export const hidesSecret = (url: string) => /⟦|%E2%9F%A6/iu.test(url);
+
 export type MarkedPart = { text: string } | { secret: string };
 
 /** `text` cut at its marks: the text between them, and each mark's id. A text with no mark is one part. */

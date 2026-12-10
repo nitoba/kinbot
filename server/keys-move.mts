@@ -13,8 +13,9 @@
 //   4. mirror  while a version from before can still be rolled back to, the old file is kept and kept equal to the new one
 //              (written in place, never renamed: a session already running keeps seeing it hidden, #248). One an older
 //              version changed after a rollback is copied in again.
-//   5. drop    once no such version is left (`rollbackReachesOldLayout`), the old file goes, after one more compare, and
-//              the secrets in `.env` move to `secrets.env` in the keys' folder.
+//   5. drop    once no such version has been left for seven days (`oldCopies`), and the key in the keys' folder opens the
+//              vault right then, the old file goes, after one more compare, and the secrets in `.env` move to
+//              `secrets.env` in the keys' folder. Any doubt keeps them.
 //
 // A cut at any point leaves either the old file alone, or both: every start runs `settleKeys` again, which picks up
 // where the last one stopped. docs/design/ISOLATION.md, "A pasta das chaves".
@@ -23,6 +24,9 @@ import { constants, existsSync, readFileSync, readlinkSync, realpathSync, statSy
 import fs from "node:fs/promises";
 import path from "node:path";
 import { parseEnv } from "./env.mts";
+import { findMarker } from "./import-model.mts";
+import { lockFile } from "./update-paths.mts";
+import { isActive, readRun } from "./update-run.mts";
 import { decrypt, type VaultEnvelope } from "./vault.mts";
 
 /** What `settleKeys` records, in the keys' folder. */
@@ -31,6 +35,12 @@ export const MOVED_FILE = "moved-keys.json";
 export const SECRETS_ENV = "secrets.env";
 /** The `.env` settings that are secrets. The CLI reads them from `secrets.env` when `.env` doesn't set them. */
 export const SECRET_ENV_KEYS = ["BOT_PASSWORD", "BOT_MCP_TOKEN", "KINBOT_WEBHOOK_TOKEN", "T3_TOKEN"] as const;
+
+/** The `.env` line that names the secrets that moved, so a `secrets.env` that is gone is noticed (`secretsProblem`). */
+export const SECRETS_MARK = "KINBOT_SECRETS_MOVED";
+/** How long an old copy stays after the last version that reads it can't come back. */
+export const KEEP_DAYS = 7;
+const DAY = 24 * 60 * 60 * 1000;
 
 export type MoveId = "vault-key" | "bot-mcp-token" | "t3-token";
 /** One file that moves: where it is read from now (`to`, in the keys' folder) and where older versions read it. */
@@ -116,6 +126,9 @@ type Record_ = {
   files: Partial<Record<MoveId, Recorded>>;
   /** The real paths of the installed versions that ran this code: a rollback to one of them needs no old file. */
   versions: string[];
+  /** Since when no older version could come back, and the days (UTC) one that ran this code saw that. */
+  since?: number;
+  days?: string[];
 };
 
 const sha = (data: Buffer | string) => createHash("sha256").update(data).digest("hex");
@@ -130,7 +143,11 @@ async function readRecord(keysDir: string): Promise<Record_> {
     const versions = Array.isArray(value.versions)
       ? value.versions.filter((entry): entry is string => typeof entry === "string")
       : [];
-    return { version: 1, files, versions };
+    const clock =
+      typeof value.since === "number" && Array.isArray(value.days)
+        ? { since: value.since, days: value.days.filter((day): day is string => typeof day === "string") }
+        : {};
+    return { version: 1, files, versions, ...clock };
   } catch {
     return { version: 1, files: {}, versions: [] };
   }
@@ -222,6 +239,15 @@ function provesVault(key: Buffer, vaultFile: string): boolean {
   return opensVault(key, vaultFile);
 }
 
+/** Whether the key in `keyFile`, read now, opens the vault. */
+function keyOpensVault(keyFile: string, vaultFile: string): boolean {
+  try {
+    return provesVault(readFileSync(keyFile), vaultFile);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether `key` is a vault key, and opens the vault when there is one. A vault that can't be parsed judges nothing. */
 export function opensVault(key: Buffer, vaultFile: string): boolean {
   if (key.length !== 32) return false;
@@ -242,6 +268,8 @@ export function opensVault(key: Buffer, vaultFile: string): boolean {
 export type SettleOptions = {
   /** Keep the old files and equal to the new ones: a version from before can still be rolled back to. */
   mirror: boolean;
+  /** With `mirror`: only the old files that are still there are kept equal; one that isn't is not made. */
+  existingOnly?: boolean;
   /**
    * Bots are isolated: an old file that changed after it was copied, or came back after it was deleted, may be a bot's
    * (one the wrapper didn't hide because it wasn't there when the session started). Only a vault key that opens a real
@@ -258,6 +286,8 @@ export type Settled = {
   use: Record<MoveId, string | null>;
   /** The old copies that couldn't be kept equal: a rollback now could find an older key. */
   stale: string[];
+  /** The vault opens with the key the keys' folder has (or there is no vault): what the old copies hold may go. */
+  sure: boolean;
 };
 
 /**
@@ -272,16 +302,17 @@ export async function settleKeys(places: KeyPlaces, options: SettleOptions): Pro
   const use: Settled["use"] = { "vault-key": null, "bot-mcp-token": null, "t3-token": null };
   const stale: string[] = [];
   await removeLeftovers(places);
+  const sure = () => !existsSync(places.vaultFile) || keyOpensVault(places.vaultKeyFile, places.vaultFile);
   for (const move of places.moves) {
     try {
-      use[move.id] = await settleOne(move, places, record, options, stale, warn, point);
+      use[move.id] = await settleOne(move, places, record, options, sure, stale, warn, point);
     } catch (error) {
       if ((error as { killed?: boolean }).killed) throw error;
       warn(`[keys] Couldn't move ${move.from} to ${move.to} (${message(error)}); it is read where it is for now.`);
       use[move.id] = (await readFileOnly(move.from).catch(() => null)) ? move.from : move.to;
     }
   }
-  return { use, stale };
+  return { use, stale, sure: sure() };
 }
 
 /** Temp files a cut copy left in the keys' folder (only the names this file writes). */
@@ -310,7 +341,8 @@ async function settleOne(
   move: Move,
   places: KeyPlaces,
   record: Record_,
-  { mirror, isolated = false }: SettleOptions,
+  { mirror, existingOnly = false, isolated = false }: SettleOptions,
+  sure: () => boolean,
   stale: string[],
   warn: (line: string) => void,
   point: (name: string) => Promise<void>,
@@ -385,7 +417,7 @@ async function settleOne(
   // 2. While an older version can come back, the old file stays equal to the new one; the record follows, so a cut
   //    between the two is told apart from an older version writing it.
   if (mirror) {
-    if (!old || !old.equals(current)) {
+    if (old ? !old.equals(current) : linked || !existingOnly) {
       if (old && !kept && sha(old) !== before) await keepAside(places, move.id, old, warn);
       if (linked) stale.push(move.from);
       else {
@@ -404,8 +436,13 @@ async function settleOne(
   }
 
   // 3. Once none can, the old file goes: when it is the same, or a copy Kinbot made that was replaced since. Never on the
-  //    start that copied it: the copy has to be there, and good, a start later.
+  //    start that copied it: the copy has to be there, and good, a start later. And only while the vault opens with the key
+  //    in the keys' folder, read again here; a vault key with no vault to prove it stays.
   await remember(current);
+  if (old && before && (!sure() || (move.id === "vault-key" && !existsSync(places.vaultFile)))) {
+    if (!sure()) warn(`[keys] The vault doesn't open with ${places.vaultKeyFile}, so Kinbot keeps ${move.from}.`);
+    return move.to;
+  }
   if (old && !linked && before && (old.equals(current) || sha(old) === before)) {
     const again = await readFileOnly(move.from);
     if (Buffer.isBuffer(again) && again.equals(old)) {
@@ -459,6 +496,11 @@ export async function moveEnvSecrets(
   }
   let next = text;
   for (const key of secrets) next = next.replace(envLine(key), "");
+  if (secrets.length) {
+    const moved = new Set([...markedIn(values), ...secrets]);
+    next = next.replace(envLine(SECRETS_MARK), "");
+    next += `${next && !next.endsWith("\n") ? "\n" : ""}${SECRETS_MARK}=${[...moved].join(",")}\n`;
+  }
   if (repoint) next = next.replace(envLine("T3_TOKEN_FILE"), `T3_TOKEN_FILE=${repoint}\n`);
   await write(places.envFile, next);
   if (secrets.length) warn(`[keys] Moved ${secrets.join(", ")} from ${places.envFile} to ${places.secretsEnvFile}.`);
@@ -480,6 +522,37 @@ export function envWithSecrets(places: KeyPlaces): string | null {
   return `${text}${text && !text.endsWith("\n") ? "\n" : ""}${missing.map(([key, value]) => `${key}=${value}\n`).join("")}`;
 }
 
+const isSecret = (key: string) => (SECRET_ENV_KEYS as readonly string[]).includes(key);
+const markedIn = (values: Record<string, string>) => (values[SECRETS_MARK] ?? "").split(/[\s,]+/).filter(isSecret);
+
+/**
+ * Why Kinbot must stay closed, in words that say how to fix it, or null: `.env` says secrets moved to the keys' folder, and
+ * `env` (the process's, filled from `.env` and then from `secrets.env`) doesn't have them all. Without them an install whose
+ * password was one of them would open for anyone. A line set in `.env` again, even an empty one, counts.
+ */
+export function secretsProblem(places: KeyPlaces, env: Record<string, string | undefined>): string | null {
+  const file = places.secretsEnvFile;
+  let why = `${file} is missing, or lines are missing from it`;
+  let needed: string[] = [];
+  try {
+    readFileSync(file);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      why = `${file} can't be read (${message(error)})`;
+      needed = ["BOT_PASSWORD"];
+    }
+  }
+  let text = "";
+  try {
+    text = readFileSync(places.envFile, "utf8");
+  } catch {}
+  const marked = markedIn(parseEnv(text));
+  if (marked.length) needed = marked;
+  const lost = needed.filter((key) => env[key] === undefined);
+  if (!lost.length) return null;
+  return `Kinbot stays closed: ${why}, and it holds the secrets that were in ${places.envFile} (${lost.join(", ")}). To fix it, put that file back from a backup, or run \`chmod 600 ${file}\` if it is there, then restart Kinbot. With no backup, add ${lost.map((key) => (key === "BOT_PASSWORD" ? "`BOT_PASSWORD=<a new password>`" : `\`${key}=\``)).join(" and ")} to ${places.envFile}, each on a line of its own, and restart Kinbot: what is there always wins.`;
+}
+
 /** The secrets `secrets.env` holds, for the settings `.env` and the environment don't set. */
 export function readSecretsEnv(file: string): Record<string, string> {
   let text: string;
@@ -489,9 +562,7 @@ export function readSecretsEnv(file: string): Record<string, string> {
     return {};
   }
   const values = parseEnv(text);
-  return Object.fromEntries(
-    Object.entries(values).filter(([key]) => (SECRET_ENV_KEYS as readonly string[]).includes(key)),
-  );
+  return Object.fromEntries(Object.entries(values).filter(([key]) => isSecret(key)));
 }
 
 const readLinkOrNull = (file: string) => {
@@ -517,9 +588,10 @@ const realOrNull = (file: string) => {
 };
 
 /**
- * Whether `kinbot rollback` (or an update that fails its check) could start a version that reads the old files. Records
- * this version first. Only an installed runtime can tell: a copy run from elsewhere (a checkout, a container) keeps them for
- * good. So does a data folder on another disk than the keys' folder: the home may be thrown away (a container, a VPS
+ * Whether `kinbot rollback` (or an update that fails its check) could start a version that reads the old files, or one is
+ * already being started: a rollback points `current` at the older version and then removes `previous`, while this version may
+ * still be starting, so they are read the other way round. Records this version first. Only an installed runtime can tell:
+ * a copy run from elsewhere (a checkout, a container) keeps them for good. So does a data folder on another disk than the keys' folder: the home may be thrown away (a container, a VPS
  * rebuilt from its data volume), and the data folder must still open its own vault then.
  */
 export async function rollbackReachesOldLayout({
@@ -532,19 +604,97 @@ export async function rollbackReachesOldLayout({
   runtimeHome: string;
   packageRoot: string;
 }): Promise<boolean> {
-  if (!sameDisk(keysDir, runtimeHome)) return true;
-  const versions = realOrNull(path.join(runtimeHome, "runtime", "versions"));
-  const self = realOrNull(packageRoot);
-  if (!versions || !self || path.dirname(self) !== versions) return true;
+  if (keptForGood({ keysDir, runtimeHome, packageRoot })) return true;
+  const self = realpathSync(packageRoot);
+  const runtime = path.join(runtimeHome, "runtime");
   const record = await readRecord(keysDir);
   if (!record.versions.includes(self)) {
     record.versions = [...record.versions, self].slice(-20);
     await saveRecord(keysDir, record);
   }
-  const link = readLinkOrNull(path.join(runtimeHome, "runtime", "previous"));
-  const previous = link ? realOrNull(path.resolve(path.join(runtimeHome, "runtime"), link)) : null;
-  if (!previous || !existsSync(previous)) return false;
-  return !record.versions.includes(previous);
+  const pointed = (name: string) => {
+    const link = readLinkOrNull(path.join(runtime, name));
+    return link === null ? null : (realOrNull(path.resolve(runtime, link)) ?? "nowhere");
+  };
+  const previous = pointed("previous");
+  const current = pointed("current");
+  if (current !== self) return true;
+  return previous !== null && !record.versions.includes(previous);
+}
+
+/** A copy that isn't an installed runtime, or whose data folder is on another disk: it keeps the old copies for good. */
+function keptForGood({
+  keysDir,
+  runtimeHome,
+  packageRoot,
+}: {
+  keysDir: string;
+  runtimeHome: string;
+  packageRoot: string;
+}) {
+  const versions = realOrNull(path.join(runtimeHome, "runtime", "versions"));
+  const self = realOrNull(packageRoot);
+  return !sameDisk(keysDir, runtimeHome) || !versions || !self || path.dirname(self) !== versions;
+}
+
+/**
+ * What becomes of the old copies now. `always`: they stay for good. `kept`: an older version can come back. `changing`: an
+ * update, a rollback or an import is running, or stopped part way. `waiting`: none can, and they go after `until`. `go`:
+ * none could for seven days.
+ */
+export type OldCopies = { state: "always" | "kept" | "changing" | "go" } | { state: "waiting"; until: number };
+
+const quietly = () => {};
+export async function oldCopies(
+  where: { keysDir: string; runtimeHome: string; packageRoot: string; osHome: string },
+  now = Date.now(),
+): Promise<OldCopies> {
+  if (keptForGood(where)) return { state: "always" };
+  const { keysDir, runtimeHome } = where;
+  const marker = findMarker(where.osHome);
+  const changing =
+    isActive(readRun(runtimeHome, quietly)) ||
+    existsSync(lockFile(runtimeHome)) ||
+    (marker !== null && marker.status !== "done" && marker.status !== "rolled-back");
+  if (await rollbackReachesOldLayout(where)) {
+    await restartKeeping(keysDir);
+    return { state: "kept" };
+  }
+  if (changing) return { state: "changing" };
+  const record = await readRecord(keysDir);
+  const running = record.since !== undefined && record.since <= now;
+  const since = running ? record.since! : now;
+  const days = running ? record.days! : [];
+  const today = new Date(now).toISOString().slice(0, 10);
+  if (!running || !days.includes(today)) {
+    if (days.length < KEEP_DAYS + 1) days.push(today);
+    await saveRecord(keysDir, { ...record, since, days });
+  }
+  // Seven days passed, and Kinbot ran on seven of them: a clock that jumped doesn't count as a week.
+  const until = Math.max(since + KEEP_DAYS * DAY, now + (KEEP_DAYS - days.length) * DAY);
+  return now >= until ? { state: "go" } : { state: "waiting", until };
+}
+
+/** How `settleKeys` treats the old files in each state. */
+export const settleAs = (copies: OldCopies): Pick<SettleOptions, "mirror" | "existingOnly"> => ({
+  mirror: copies.state !== "go",
+  existingOnly: copies.state === "waiting" || copies.state === "changing",
+});
+
+/** Starts the seven days again: an older version can come back, or the old copies were just put back for one. */
+export async function restartKeeping(keysDir: string) {
+  const { since, days: _, ...record } = await readRecord(keysDir);
+  if (since !== undefined) await saveRecord(keysDir, record);
+}
+
+/** Whether something a backup of the data folder alone would lose is still there too: the vault key, or a secret in `.env`. */
+export function oldCopiesHeld(places: KeyPlaces): boolean {
+  if (places.moves.some((move) => move.id === "vault-key" && existsSync(move.from))) return true;
+  try {
+    return Object.keys(parseEnv(readFileSync(places.envFile, "utf8"))).some(isSecret);
+  } catch {
+    return false;
+  }
 }
 
 /**

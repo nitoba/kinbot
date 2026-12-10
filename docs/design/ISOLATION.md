@@ -490,7 +490,15 @@ O que esta rodada fechou: delegação pelas ferramentas do T3 e pelo `bot.json`;
 
 1. **Copia**: arquivo temporário, `fsync`, `rename`, `fsync` da pasta. **Confere**: lê de volta, compara, e a chave tem de abrir o cofre. **Registra** o hash em `moved-keys.json`. Se algo falha (disco cheio, pasta somente leitura), essa subida lê o arquivo antigo, como antes, e a próxima tenta de novo.
 2. **Espelha** enquanto `kinbot rollback` (ou uma atualização que falha) pode subir uma versão que lê o lugar antigo: a cópia antiga fica e é mantida igual, gravada **no próprio arquivo** (nunca por `rename`, para seguir escondida numa sessão que já rodava). `kinbot rollback` as iguala antes de trocar de versão e, se não consegue, para sem mudar nada. O que a versão antiga gravou nelas depois de um rollback é trazido quando se volta para a frente. Uma versão só é dada como "já lê a pasta nova" quando ela mesma subiu e se registrou.
-3. **Apaga** a cópia antiga depois que nenhuma versão assim pode voltar, nunca na mesma subida que copiou, e comparando de novo. Só então os segredos saem do `.env`. `kinbot update <mais antiga> --allow-downgrade` põe tudo de volta antes de trocar.
+3. **Apaga** a cópia antiga, e tira os segredos do `.env`, só quando tudo isto vale ao mesmo tempo; na dúvida, ficam:
+   - nenhuma versão assim pode voltar. O gateway lê `previous` e **depois** `current` (um rollback muda `current` antes de apagar `previous`), e conta como "pode voltar" um `current` que já não é ele. Nada é apagado durante uma atualização, um rollback ou uma importação, nem depois de um que parou no meio;
+   - isso já dura sete dias, e o Kinbot subiu ou rodou em sete dias diferentes deles. O prazo recomeça sempre que uma versão antiga pode voltar;
+   - a chave nova abre o cofre, lida na hora. Sem um cofre que a prove, a chave antiga fica;
+   - não é a mesma subida que copiou, e os dois arquivos, comparados de novo, são iguais.
+
+   Nessa semana a página Saúde e o "Precisa de você" avisam que um backup passa a precisar das duas pastas. `kinbot update <mais antiga> --allow-downgrade` põe tudo de volta antes de trocar; com a opção ligada, pede antes para parar as conversas dos bots e rodar de novo com `--bots-stopped`, porque uma sessão aberta não esconde um arquivo que não existia quando ela subiu.
+
+**Sem o `secrets.env`, o Kinbot não abre.** Quando os segredos saem do `.env`, fica lá a linha `KINBOT_SECRETS_MOVED` com os nomes deles. Se um deles não veio de lugar nenhum (o arquivo sumiu, não pode ser lido ou perdeu a linha), o gateway responde 503 a tudo e diz o que fazer na tela, no log e no `kinbot doctor`.
 
 **Guardam a cópia antiga para sempre**: uma cópia que não é instalação (checkout, contêiner) e uma `KINBOT_HOME` em outro disco que a pasta das chaves, porque a home pode ser descartável e o volume de dados tem de abrir o próprio cofre. **Não mudam de lugar**: um `VAULT_KEY_FILE` ou `T3_TOKEN_FILE` do dono, e os perfis adicionais (a pasta deles já é escondida inteira). Um arquivo antigo que é link é lido, nunca escrito nem apagado. Um `.vault-key` posto de volta em `KINBOT_HOME` (um backup em outra máquina) é trazido na subida seguinte; uma `KINBOT_HOME` que mudou de caminho acha a própria chave nas pastas das outras instalações, e só aceita a que abre o cofre.
 

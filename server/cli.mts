@@ -84,8 +84,10 @@ import {
   envWithSecrets,
   keyPlaces,
   readSecretsEnv,
+  restartKeeping,
   rollbackReachesOldLayout,
   SECRETS_ENV,
+  secretsProblem,
   settleKeys,
 } from "./keys-move.mts";
 import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
@@ -741,6 +743,10 @@ async function update(flags: Flags, rest: string[]) {
     // gateway answers and reaches T3, and put the old version and database back when it doesn't.
     if (compareVersions(release.version, from) < 0) {
       // (#170) An older version may read the keys and the password where they were before the keys' folder.
+      if (bringsKeyBack() && !flags["bots-stopped"])
+        stop(
+          `${release.version} reads the vault key in ${home}, so Kinbot puts it back there, and a bot conversation that is open now could read it. Stop the bots' conversations in T3 Code first, then run \`${CLI_NAME} update ${release.version} --allow-downgrade --bots-stopped\`. New conversations can't see it. Nothing was changed.`,
+        );
       const stale = await oldKeyCopiesStale({ always: true });
       if (stale.length) stop(`Couldn't put ${stale.join(", ")} back for the older version, so nothing was changed.`);
     }
@@ -891,6 +897,14 @@ async function rollbackCommand(flags: Flags) {
   }
 }
 
+/** (#170) Putting the old copies back would make a file that isn't there: a running session of an isolated bot isn't hiding it. */
+function bringsKeyBack(): boolean {
+  if (!isolationEnabled(home)) return false;
+  const keysDir = appKeysDir(homedir(), home);
+  const places = keyPlaces({ kinbotHome: home, keysDir, env: { ...readEnvFile(), ...process.env } });
+  return places.moves.some((move) => existsSync(move.to) && !existsSync(move.from));
+}
+
 /**
  * (#170) Makes the old copies of the vault key and the tokens equal to the keys' folder's, for a version that reads them.
  * Returns the ones it couldn't.
@@ -901,6 +915,12 @@ async function oldKeyCopiesStale({ always = false } = {}): Promise<string[]> {
   // A version that already reads the keys' folder needs no old copy: none is made again for it.
   if (!always && !(await rollbackReachesOldLayout({ keysDir, runtimeHome: home, packageRoot }))) return [];
   const places = keyPlaces({ kinbotHome: home, keysDir, env: { ...readEnvFile(), ...process.env } });
+  // An older version doesn't know the secrets moved: without its password it would open for anyone.
+  const problem = secretsProblem(places, process.env);
+  if (problem) {
+    say(problem);
+    return [places.secretsEnvFile];
+  }
   const settled = await settleKeys(places, {
     mirror: true,
     isolated: isolationEnabled(home),
@@ -908,6 +928,7 @@ async function oldKeyCopiesStale({ always = false } = {}): Promise<string[]> {
   });
   const env = envWithSecrets(places);
   if (env !== null) await writeUserFile(envFile, env, { isolated: isolationEnabled(home), warn: say });
+  await restartKeeping(keysDir); // a start of this version, before the older one is there, must not drop them again
   return settled.stale;
 }
 
@@ -1226,9 +1247,15 @@ async function doctorCommand(flags: Flags) {
   const bunCopy = record?.changes.unit ? bunCopyState(dataDirOf()) : null; // and the copy of Bun that runs it
   const memory = await memoryDoctor(home);
   const problems: string[] = [];
+  const keysDir = appKeysDir(homedir(), home);
+  const secretsLost = secretsProblem(
+    keyPlaces({ kinbotHome: home, keysDir, env: process.env }),
+    process.env, // filled from `.env` and secrets.env above
+  );
+  if (secretsLost) problems.push(secretsLost);
   const databaseIssue = databaseProblem(path.join(appDirOf(), "kinbot.db"));
   if (databaseIssue) problems.push(databaseIssue);
-  if (!h)
+  if (!h && !secretsLost)
     problems.push(
       `${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`,
     );

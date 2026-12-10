@@ -6,6 +6,7 @@ import { ArrowRightIcon, KeyRoundIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
 import { botTokens } from "../../../lib/kinbot/botTokens";
 import { AccountError, accountApi } from "../../../lib/kinbot/account/accountApi";
+import { gatewayLostSecrets } from "../../../lib/kinbot/account/gatewayState";
 import { spendLink } from "../../../lib/kinbot/account/accountLink";
 import { knownEmail } from "../../../lib/kinbot/account/accountStore";
 import { rememberedChoice } from "../../../lib/kinbot/account/rememberChoice";
@@ -222,13 +223,23 @@ export function NewPassword({
 
 /** The gateway has an account it can't read (made by a newer Kinbot, or broken). Nothing opens, and it says why. */
 export function UnreadableAccount({ onRetry }: { onRetry?: () => void }) {
+  // (#170) The same door, closed because the file with Kinbot's password and keys is gone.
+  const [secrets, setSecrets] = useState(false);
+  useEffect(() => {
+    let here = true;
+    void gatewayLostSecrets().then((lost) => here && setSecrets(lost));
+    return () => {
+      here = false;
+    };
+  }, []);
+  const title = secrets ? t("account.secrets.title") : t("account.unreadable.title");
   return (
-    <DoorFrame mood="oops" label={t("account.unreadable.title")}>
-      <Head title={t("account.unreadable.title")} mood="oops" />
+    <DoorFrame mood="oops" label={title}>
+      <Head title={title} mood="oops" />
       <div className="acc-stack">
-        <p className="acc-text">{t("account.unreadable.text")}</p>
+        <p className="acc-text">{secrets ? t("account.secrets.text") : t("account.unreadable.text")}</p>
         <p className="acc-text" data-quiet="">
-          {t("account.unreadable.how")}
+          {secrets ? t("account.secrets.how") : t("account.unreadable.how")}
         </p>
         <GoButton type="button" onClick={onRetry ?? (() => window.location.reload())}>
           {t("account.unreadable.retry")}

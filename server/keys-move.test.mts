@@ -23,6 +23,9 @@ import {
   findMovedVaultKey,
   keyPlaces,
   moveEnvSecrets,
+  oldCopies,
+  restartKeeping,
+  secretsProblem,
   MOVED_FILE,
   readSecretsEnv,
   rollbackReachesOldLayout,
@@ -312,16 +315,27 @@ test("rollbackReachesOldLayout: only an installed runtime whose previous version
   const older = path.join(versions, "0.2.9");
   mkdirSync(current, { recursive: true });
   mkdirSync(older, { recursive: true });
+  if (process.platform === "win32") return;
+  const point = (name: string, to: string) => {
+    rmSync(path.join(kinbotHome, "runtime", name), { force: true });
+    symlinkSync(to, path.join(kinbotHome, "runtime", name));
+  };
+  point("current", current);
   // A checkout, not an installed runtime: kept for good.
   assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: kinbotHome }), true);
   // No previous version: nothing to go back to.
   assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), false);
-  if (process.platform === "win32") return;
-  symlinkSync(older, path.join(kinbotHome, "runtime", "previous"));
+  point("previous", older);
   assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), true);
   // The previous version ran this code too (it recorded itself): no old file needed.
   await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: older });
   assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), false);
+  // `current` already names another version (a rollback has begun), or `previous` names one that can't be found.
+  point("current", older);
+  assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), true);
+  point("current", current);
+  point("previous", path.join(versions, "0.1.0"));
+  assert.equal(await rollbackReachesOldLayout({ keysDir, runtimeHome: kinbotHome, packageRoot: current }), true);
 });
 
 const ROTATION_POINTS = [
@@ -469,4 +483,81 @@ test("the wrapper hides the keys' folder whole, and the old copies by name while
     plan.hideFiles.every((file) => !file.startsWith(places.keysDir)),
     "nothing in the folder is named twice",
   );
+});
+
+test(
+  "the old copies wait seven days, each one seen by a version that reads the keys' folder; going back starts them again",
+  { skip: process.platform === "win32" && "links" },
+  async (t) => {
+    const { home, kinbotHome, keysDir } = oldInstall(t);
+    const packageRoot = path.join(kinbotHome, "runtime", "versions", "0.3.0");
+    const older = path.join(kinbotHome, "runtime", "versions", "0.2.1");
+    for (const dir of [packageRoot, older]) mkdirSync(dir, { recursive: true });
+    symlinkSync(packageRoot, path.join(kinbotHome, "runtime", "current"));
+    const day = 24 * 60 * 60 * 1000;
+    const start = Date.parse("2026-12-10T12:00:00Z");
+    const on = async (days: number) =>
+      (await oldCopies({ keysDir, runtimeHome: kinbotHome, packageRoot, osHome: home }, start + days * day)).state;
+    for (const days of [0, 1, 2, 3, 4, 5, 6]) assert.equal(await on(days), "waiting", `day ${days}`);
+    assert.equal(await on(7), "go");
+    // An older version can come back, and then can't: seven days from then.
+    const previous = path.join(kinbotHome, "runtime", "previous");
+    symlinkSync(older, previous);
+    assert.equal(await on(8), "kept");
+    rmSync(previous);
+    assert.equal(await on(9), "waiting");
+    // A clock that jumped (or a machine that was off) isn't a week that passed here.
+    assert.equal(await on(400), "waiting");
+    // A clock that went back starts again.
+    assert.equal(await on(1), "waiting");
+    for (const days of [2, 3, 4, 5, 6, 7]) assert.equal(await on(days), "waiting");
+    assert.equal(await on(8), "go");
+    await restartKeeping(keysDir);
+    assert.equal(await on(8), "waiting");
+  },
+);
+
+test("a vault that doesn't open with the new copy, or no vault to prove it: the old key stays", async (t) => {
+  const { places, kinbotHome } = oldInstall(t);
+  await settleKeys(places, { mirror: true, warn: quiet });
+  const vault = readFileSync(places.vaultFile);
+  writeFileSync(places.vaultFile, JSON.stringify(encrypt(randomBytes(32), { items: [] })));
+  for (const spoil of [() => {}, () => writeFileSync(places.vaultFile, "{")]) {
+    spoil();
+    const settled = await settleKeys(places, { mirror: false, warn: quiet });
+    assert.equal(settled.sure, false);
+    for (const name of [".vault-key", ".bot-mcp-token", "t3-token"])
+      assert.ok(existsSync(path.join(kinbotHome, name)), name);
+  }
+  rmSync(places.vaultFile);
+  assert.equal((await settleKeys(places, { mirror: false, warn: quiet })).sure, true);
+  assert.ok(existsSync(path.join(kinbotHome, ".vault-key")));
+  writeFileSync(places.vaultFile, vault);
+  await settleKeys(places, { mirror: false, warn: quiet });
+  assert.equal(existsSync(path.join(kinbotHome, ".vault-key")), false);
+});
+
+test("during the week, an old file that is there follows the new one, and one that isn't is not made", async (t) => {
+  const { places, kinbotHome, keysDir } = oldInstall(t);
+  await settleKeys(places, { mirror: true, warn: quiet });
+  rmSync(path.join(kinbotHome, ".bot-mcp-token"));
+  writeFileSync(path.join(keysDir, "t3-token"), "renewed\n");
+  await settleKeys(places, { mirror: true, existingOnly: true, warn: quiet });
+  assert.equal(readFileSync(path.join(kinbotHome, "t3-token"), "utf8"), "renewed\n");
+  assert.equal(existsSync(path.join(kinbotHome, ".bot-mcp-token")), false);
+});
+
+test("secrets that moved and can't be read close Kinbot, unless every one of them is set again", async (t) => {
+  const { places } = oldInstall(t);
+  assert.equal(secretsProblem(places, {}), null, "nothing moved yet");
+  await moveEnvSecrets(places, { write, warn: quiet });
+  assert.equal(secretsProblem(places, { BOT_PASSWORD: "hunter2" }), null);
+  rmSync(places.secretsEnvFile);
+  assert.match(secretsProblem(places, {})!, /secrets\.env is missing.*BOT_PASSWORD/);
+  assert.equal(secretsProblem(places, { BOT_PASSWORD: "" }), null, "an empty line in .env is the owner's word");
+  // Moved again by hand, the mark keeps naming what moved before.
+  writeFileSync(places.envFile, readFileSync(places.envFile, "utf8") + "T3_TOKEN=abc\n");
+  await moveEnvSecrets(places, { write, warn: quiet });
+  assert.match(secretsProblem(places, { T3_TOKEN: "abc" })!, /\(BOT_PASSWORD\)/);
+  assert.equal(readFileSync(places.envFile, "utf8").match(/KINBOT_SECRETS_MOVED/g)!.length, 1);
 });

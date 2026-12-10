@@ -120,7 +120,17 @@ import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
 import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
-import { findMovedVaultKey, keyPlaces, moveEnvSecrets, rollbackReachesOldLayout, settleKeys } from "./keys-move.mts";
+import {
+  findMovedVaultKey,
+  keyPlaces,
+  moveEnvSecrets,
+  oldCopies,
+  oldCopiesHeld,
+  secretsProblem,
+  settleAs,
+  settleKeys,
+  type OldCopies,
+} from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
@@ -158,7 +168,7 @@ import { createPushNotifier, createPushStore, type PushPayload, type PushThread 
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
-import { isLanguage, isLocale } from "../shared/i18n/index.mts";
+import { isLanguage, isLocale, resolveLocale, translate, type MessageKey } from "../shared/i18n/index.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.mts"; // Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -544,14 +554,31 @@ async function holdClosed(error: unknown): Promise<never> {
   console.error(
     `[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`,
   );
-  const closed = http.createServer((_req, res) => {
-    res.writeHead(503, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
-      }),
-    );
+  return answerClosed((_req, res) =>
+    send(res, 503, {
+      error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
+    }),
+  );
+}
+/** (#170) The secrets that moved to the keys' folder can't be read: nothing opens, and every page says so. */
+function holdClosedForSecrets(problem: string): Promise<never> {
+  console.error(`[keys] ${problem}`);
+  return answerClosed((req, res) => {
+    if (!/^\/(api|t3|mcp)(\/|$)/.test(req.url ?? "/") && req.headers.accept?.includes("text/html")) {
+      const locale = resolveLocale(null, req.headers["accept-language"]?.split(",")[0]);
+      const line = (key: MessageKey) => translate(locale, key);
+      res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return void res.end(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${PRODUCT_NAME}</title><body style="font:16px/1.5 system-ui;max-width:34em;margin:15vh auto;padding:0 20px;color-scheme:light dark"><h1 style="font-size:22px">${line("account.secrets.title")}</h1><p>${line("account.secrets.text")}<p>${line("account.secrets.how")}`,
+      );
+    }
+    const error = translate("en", "account.secrets.title");
+    send(res, 503, { error, code: "account-unreadable", status: "unreadable", reason: "secrets" });
   });
+}
+/** Answers everything with `answer`, and goes no further. */
+function answerClosed(answer: http.RequestListener): Promise<never> {
+  const closed = http.createServer(answer);
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
   return new Promise<never>(() => {});
@@ -572,14 +599,20 @@ const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(data
 // (copied, read back, recorded), and the old one kept equal while `kinbot rollback` could start a version that reads it.
 const keyPlacesNow = keyPlaces({ kinbotHome: dataRoot, keysDir, env: process.env, secondary: secondaryProfile });
 cfg.vaultKeyFile = keyPlacesNow.vaultKeyFile;
-const keepOldKeys = await rollbackReachesOldLayout({
-  keysDir,
-  runtimeHome: profileRoot,
-  packageRoot,
-}).catch(() => true);
+const secretsLost = secondaryProfile ? null : secretsProblem(keyPlacesNow, process.env);
+if (secretsLost) await holdClosedForSecrets(secretsLost);
+/** Looked at again before each time the files are settled: an update or a rollback may have started since. */
+const lookAtOldCopies = () =>
+  oldCopies({ keysDir, runtimeHome: profileRoot, packageRoot, osHome: homedir() }).catch((): OldCopies => ({
+    state: "kept",
+  }));
+let oldCopiesNow = await lookAtOldCopies();
+let settlingKeys: Promise<void> = Promise.resolve();
 let oldLayoutRecovered = null as { old: Record<string, string>; fresh: Record<string, string> } | null;
 await recoverOldRotation();
-const settledKeys = await settleKeys(keyPlacesNow, { mirror: keepOldKeys, isolated: isolatedAtStart });
+const settledKeys = await settleKeys(keyPlacesNow, { ...settleAs(oldCopiesNow), isolated: isolatedAtStart });
+/** No older version can come back, for long enough, and the vault opens with its new key: the secrets leave `.env` too. */
+const oldCopiesGo = oldCopiesNow.state === "go" && settledKeys.sure && !secondaryProfile;
 if (!settledKeys.use["vault-key"] || !existsSync(settledKeys.use["vault-key"]))
   await findMovedVaultKey(keyPlacesNow).catch(() => false);
 /**
@@ -633,18 +666,33 @@ async function recoverOldRotation() {
       `[keys] A replacement of the keys from before they moved was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}.`,
     );
 }
-/** Runs the move again after something wrote one of the files, so an older version still finds the same key. */
-async function settleKeysAgain() {
-  await settleKeys(keyPlacesNow, { mirror: keepOldKeys, isolated: isolationEnabled(dataRoot) }).catch((error) =>
-    console.warn(
-      "[keys] Couldn't keep the old copies of the keys equal:",
-      error instanceof Error ? error.message : error,
-    ),
-  );
+/**
+ * Runs the move again after something wrote one of the files, so an older version still finds the same key, and a few times a
+ * day, to count the days. Nothing goes while the gateway runs: only a start drops the old copies.
+ */
+function settleKeysAgain() {
+  return (settlingKeys = settlingKeys.then(async () => {
+    try {
+      const copies = await lookAtOldCopies();
+      if (copies.state !== "go") oldCopiesNow = copies;
+      const as = settleAs(copies);
+      await settleKeys(keyPlacesNow, {
+        ...as,
+        ...(as.mirror ? {} : { mirror: true, existingOnly: true }),
+        isolated: isolationEnabled(dataRoot),
+      });
+    } catch (error) {
+      console.warn(
+        "[keys] Couldn't keep the old copies of the keys equal:",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }));
 }
+setInterval(settleKeysAgain, 6 * 60 * 60 * 1000).unref();
 if (settledKeys.use["vault-key"]) cfg.vaultKeyFile = settledKeys.use["vault-key"];
 // Once no older version can come back, the secrets `.env` carries move to the keys' folder too (the CLI reads them there).
-if (!keepOldKeys && !secondaryProfile)
+if (oldCopiesGo)
   await moveEnvSecrets(keyPlacesNow, {
     write: (file, text) => writeUserFile(file, text, { isolated: isolationEnabled(dataRoot) }),
   }).catch((error) =>
@@ -3818,6 +3866,14 @@ const gatewayHealth = createGatewayHealth({
   access: accessStatus,
   address: addressSource.report,
   memorySearch: () => memoryWire.status(),
+  // (#170) A backup of the data folder alone stops being enough when the old copies of the keys go.
+  backup: () =>
+    secondaryProfile || oldCopiesNow.state === "always"
+      ? null
+      : {
+          folders: [dataRoot, keysDir],
+          soon: oldCopiesNow.state === "waiting" && oldCopiesHeld(keyPlacesNow) ? oldCopiesNow.until : null,
+        },
   send,
   readBody,
   requireJson,

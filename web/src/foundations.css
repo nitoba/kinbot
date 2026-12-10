@@ -15,6 +15,7 @@
 @import "./logo.css"; /* the logo: porcelain body by theme, the bulb's states */
 @import "./inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */
 @import "./lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
+@import "./home.css"; /* Home and Needs you, boards 28 and 29: the panels, the timeline, the bars, the rows */
 @import "./controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./settings.css"; /* issue #92 front 4: the designed Settings pages */
@@ -30,6 +31,7 @@
 @import "./onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 @import "./voice.css"; /* voice: Listen under a reply, the dictation bar, Settings › Voice (issue #75) */
 @import "./skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
+@import "./connectors.css"; /* Settings › Connectors: the needs box, the app tiles, the tool rows and the list of bots (issue #210) */
 @import "./helpers.css"; /* the helpers' team card in the chat: its tree, light, receipt (issue #220) */
 @import "./rich.css"; /* the rich card and its pieces: the request cards, their receipts and the seal (issue #207) */
 
@@ -67,6 +69,17 @@
   --success-text: #007442;
 
   --on-bot: #0b0d10;
+
+  /* A skill's colour by subject (#210): the same hue in every theme; its tint and its icon are mixed from it. */
+  --subject-file: #ef5a5a;
+  --subject-table: #1fb86a;
+  --subject-palette: #ee4a9b;
+  --subject-mail: #2e8cff;
+  --subject-bulb: #f2a51f;
+  --subject-money: #f27a1f;
+  --subject-code: #8b7cf6;
+  --subject-globe: #1fb0a6;
+  --subject-pen: #6585f2;
 
   /* Motion: one easing for most things (Guide · Foundations). */
   --ease-kin: cubic-bezier(0.2, 0.8, 0.2, 1);

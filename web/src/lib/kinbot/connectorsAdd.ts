@@ -120,7 +120,7 @@ export const probeApi = {
     call<ProbeResult>("/api/mcp/probe", { method: "POST", body: JSON.stringify({ url }), signal }).then((body) =>
       record(body) && typeof body.status === "string"
         ? body
-        : { status: "unreachable", reason: "Kinbot couldn't ask." },
+        : { status: "unreachable", reason: t("connectors.probe.couldntAsk") },
     ),
 };
 
@@ -156,11 +156,19 @@ export function chosen(choice: BotsChoice, targets: readonly Target[]): Target[]
   return choice.mode === "all" ? [...targets] : targets.filter((target) => choice.slugs.includes(target.bot.slug));
 }
 
-/** A choice from the bots that are on now: all of them is "All bots". */
-export function choiceOf(on: readonly string[], targets: readonly Target[]): BotsChoice {
+/**
+ * A tool's choice as it stands. "All bots" means new ones too, so it needs the tool's own switch on and no bot off; every bot
+ * on one by one is "some", because a bot made later would not get it.
+ */
+export function choiceOf(enabled: boolean, on: readonly string[], targets: readonly Target[]): BotsChoice {
   const slugs = targets.map((target) => target.bot.slug).filter((slug) => on.includes(slug));
-  return slugs.length === targets.length ? { mode: "all" } : { mode: "some", slugs };
+  return enabled && slugs.length === targets.length ? { mode: "all" } : { mode: "some", slugs };
 }
+
+export const sameChoice = (a: BotsChoice, b: BotsChoice): boolean =>
+  a.mode === "some" && b.mode === "some"
+    ? a.slugs.length === b.slugs.length && a.slugs.every((slug) => b.slugs.includes(slug))
+    : a.mode === b.mode;
 
 export type SwitchPlan = {
   /** The server's own switch afterwards, or null to leave it. */
@@ -170,34 +178,35 @@ export type SwitchPlan = {
 };
 
 /**
- * The fewest writes that make exactly `want` the bots a server is on for. When every bot is wanted the server is on for everyone and
- * no bot keeps a setting of its own; otherwise it is off for everyone and each wanted bot is switched on alone. A bot that has its
- * own definition of the server (not just a switch) is left as it is.
+ * The fewest writes that make a choice so. "All bots" is the server on for everyone, new bots too, with no bot keeping a setting
+ * of its own; "some" is the server off for everyone and each wanted bot switched on alone, even when that is every bot there is
+ * now. A bot that has its own definition of the server (not just a switch) is left as it is.
  */
 export function planSwitches(
   server: { enabled: boolean },
   targets: readonly { projectId: string; own: McpServer | undefined }[],
-  want: ReadonlySet<string>,
+  want: "all" | ReadonlySet<string>,
 ): SwitchPlan {
-  const free = targets.filter((target) => !(target.own?.url !== undefined || target.own?.command !== undefined));
-  const all = free.length > 0 && free.every((target) => want.has(target.projectId));
-  const global = all;
+  const global = want === "all";
   const bots: SwitchPlan["bots"] = [];
-  for (const target of free) {
-    const wanted = want.has(target.projectId);
-    if (wanted === global) {
-      if (target.own?.enabled !== undefined) bots.push({ projectId: target.projectId, op: "inherit" });
-    } else if (wanted) bots.push({ projectId: target.projectId, op: "on" });
+  for (const { projectId, own } of targets) {
+    if (hasOwnServer(own)) continue;
+    const on = want !== "all" && want.has(projectId);
+    if (on && own?.enabled !== true) bots.push({ projectId, op: "on" });
+    else if (!on && own?.enabled !== undefined) bots.push({ projectId, op: "inherit" });
   }
   return { global: global === server.enabled ? null : global, bots };
 }
 
-/** Makes a saved server on for exactly the bots in `choice`. Reads the list again, so a stale page can't undo another change. */
+/** A bot's own definition of a server, not just its switch: the choice of bots doesn't reach it. */
+export const hasOwnServer = (own: McpServer | undefined) => own?.url !== undefined || own?.command !== undefined;
+
+/** Makes a saved server on for the bots in `choice`. Reads the list again, so a stale page can't undo another change. */
 export async function applyBots(name: string, choice: BotsChoice, targets: readonly Target[], environmentId?: string) {
   const list: McpList = await mcpApi.list(environmentId);
   const server = list.servers[name];
   if (!server) return;
-  const want = new Set(chosen(choice, targets).map((target) => target.projectId));
+  const want = choice.mode === "all" ? "all" : new Set(chosen(choice, targets).map((target) => target.projectId));
   const plan = planSwitches(
     server,
     targets.map((target) => ({ projectId: target.projectId, own: list.projects[target.projectId]?.[name] })),
@@ -233,6 +242,20 @@ export const connectorBotsApi = {
     }),
 };
 
+/**
+ * The list of bots that don't get Executor after a choice among the bots `shown`. A bot that isn't shown (a hidden one) keeps what
+ * it had, so saving never gives it Executor; when the list couldn't be read (`denied`) `unshown` are all kept out.
+ */
+export function executorExcept(
+  choice: BotsChoice,
+  shown: readonly string[],
+  now: { except: readonly string[]; denied: boolean; unshown: readonly string[] },
+): string[] {
+  const off = choice.mode === "all" ? [] : shown.filter((slug) => !choice.slugs.includes(slug));
+  const kept = now.except.filter((slug) => !shown.includes(slug));
+  return [...new Set([...off, ...kept, ...(now.denied ? now.unshown : [])])];
+}
+
 /** The bots that get Executor, of the ones shown. */
 export const executorBots = <B extends Pick<Bot, "slug">>(bots: readonly B[], except: readonly string[]): B[] =>
   bots.filter((bot) => !except.includes(bot.slug));
@@ -247,11 +270,8 @@ export function compatNote(
 ): string | null {
   const entry = unresolved.find((item) => item.name === name);
   if (!entry) return null;
-  return entry.reason === "key-in-args"
-    ? "Not in Codex: it has a key in its command"
-    : "Not in Codex: command not found";
+  return entry.reason === "key-in-args" ? t("connectors.compat.key") : t("connectors.compat.command");
 }
 
 /** What the Executor screen says when the per-bot list can't be read, in plain words. */
-export const EXECUTOR_DENIED_NOTE =
-  "Kinbot can't read which bots get Executor, so no bot has it for now. Save your choice again to fix it.";
+export const executorDeniedNote = () => t("connectors.executor.denied.text");

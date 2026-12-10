@@ -3,6 +3,8 @@
 // understood, what it left out and why, and what is still missing (a README's "YOUR_API_KEY_HERE" is a blank to fill, never a value).
 // A key that was pasted goes to T3's secret store with the server: pasting it is the person saying so.
 import { clsx } from "clsx";
+import { t } from "../../lib/i18n";
+import { importWords } from "../../lib/kinbot/importWords";
 import { CheckIcon, KeyRoundIcon } from "../../icons";
 import { useMemo, useState } from "react";
 import {
@@ -25,7 +27,7 @@ const MASK = "••••••••";
 
 /** What a server is, in a few words: "URL · https://…", "Command · npx @brave/…". A key inside it is masked, never shown. */
 function lineOf(server: ImportedServer): string {
-  return `${server.transport === "http" ? "URL" : "Command"} · ${maskedSummary(server)}`;
+  return `${t(server.transport === "http" ? "tools.url" : "tools.command")} · ${maskedSummary(server)}`;
 }
 
 export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: PanelProps) {
@@ -72,11 +74,9 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
   const blank = entries.some(({ server }) => leftOut(server, "copy", own(typed, server.name) ?? {}).length > 0);
   return (
     <div data-panel="paste" className="flex min-h-0 flex-col gap-3">
-      <p className="text-[13px] leading-5 text-text-subtle">
-        Paste the snippet from a tool's README. Kinbot reads it and shows what it understood before saving.
-      </p>
+      <p className="text-[13px] leading-5 text-text-subtle">{t("tools.paste.lead")}</p>
       <textarea
-        aria-label="MCP servers JSON"
+        aria-label={t("tools.paste.field")}
         value={source}
         onChange={(event) => setSource(event.target.value)}
         rows={8}
@@ -85,18 +85,18 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
         placeholder={'{\n  "mcpServers": {\n    "github": { "url": "https://api.githubcopilot.com/mcp/" }\n  }\n}'}
         className={clsx(
           "settings-input scroll-thin w-full resize-y py-2.5 font-mono text-[12.5px] leading-[19px]",
-          parsed && !parsed.ok && "border-danger-text!",
+          parsed && !parsed.ok && "border-danger-text!", // i18n-ok
         )}
       />
       {parsed && !parsed.ok && (
-        <Notice tone="bad" title="Kinbot couldn't read that">
-          {parsed.error}
+        <Notice tone="bad" title={t("tools.paste.unreadable")}>
+          {importWords(parsed.error)}
         </Notice>
       )}
       {parsed?.ok && (
         <div data-understood className="kin-swap flex flex-col gap-2.5">
           <p role="status" className="text-[12.5px] font-semibold text-success-text">
-            Kinbot understood {entries.length === 1 ? "1 server" : `${entries.length} servers`}
+            {t("tools.paste.understood", { count: entries.length })}
           </p>
           <ul className="overflow-hidden rounded-xl border border-line">
             {entries.map(({ server, name, bad }) => (
@@ -110,7 +110,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                     <CheckIcon size={15} />
                   </span>
                   <input
-                    aria-label={`Name for ${server.original}`}
+                    aria-label={t("tools.paste.nameFor", { name: server.original })}
                     value={own(names, server.name) ?? name}
                     onChange={(event) => setNames({ ...names, [server.name]: event.target.value })}
                     spellCheck={false}
@@ -122,9 +122,7 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                 </div>
                 <span className="pl-[26px] font-mono text-[12px] break-all text-text-subtle">{lineOf(server)}</span>
                 {bad && (
-                  <span className="pl-[26px] text-[12px] text-danger-text">
-                    Lowercase letters, digits, - and _, starting with a letter. {name} is used instead.
-                  </span>
+                  <span className="pl-[26px] text-[12px] text-danger-text">{t("tools.paste.badName", { name })}</span>
                 )}
                 {server.variables
                   .filter((variable) => !isForbidden(variable.name))
@@ -136,8 +134,8 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                         {variable.missing && value === undefined ? (
                           <input
                             type={/key|token|secret|pass/i.test(variable.name) ? "password" : "text"}
-                            aria-label={`Value for ${variable.name} in ${name}`}
-                            placeholder="needs a value"
+                            aria-label={t("tools.paste.valueFor", { variable: variable.name, name })}
+                            placeholder={t("tools.paste.needsValue")}
                             autoComplete="off"
                             spellCheck={false}
                             onChange={(event) =>
@@ -159,20 +157,18 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
                         )}
                         {variable.secret && !variable.missing && (
                           <span className="ml-auto inline-flex items-center gap-1 text-text-subtle">
-                            <KeyRoundIcon size={11} aria-hidden="true" /> goes to T3's secret store
+                            <KeyRoundIcon size={11} aria-hidden="true" /> {t("tools.paste.toStore")}
                           </span>
                         )}
                         {variable.reference && (
-                          <span className="ml-auto text-text-subtle">
-                            a variable of this computer: set it where Kinbot runs
-                          </span>
+                          <span className="ml-auto text-text-subtle">{t("tools.paste.reference")}</span>
                         )}
                       </div>
                     );
                   })}
                 {server.warnings.map((warning) => (
                   <span key={warning} className="pl-[26px] text-[12px] text-warn-text">
-                    {warning}
+                    {importWords(warning)}
                   </span>
                 ))}
                 {server.transport === "http" && server.url && (
@@ -206,11 +202,8 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
             ))}
           </ul>
           {parsed.skipped.length > 0 && (
-            <Notice
-              tone="warn"
-              title={parsed.skipped.length === 1 ? "1 entry left out" : `${parsed.skipped.length} entries left out`}
-            >
-              {parsed.skipped.map((entry) => `${entry.name}: ${entry.reason}`).join(" ")}
+            <Notice tone="warn" title={t("tools.paste.skipped", { count: parsed.skipped.length })}>
+              {parsed.skipped.map((entry) => `${entry.name}: ${importWords(entry.reason)}`).join(" ")}
             </Notice>
           )}
         </div>
@@ -220,12 +213,12 @@ export function PastePanel({ taken, targets, environmentId, onClose, onAdded }: 
         choice={choice}
         onChoice={setChoice}
         onClose={onClose}
-        note={
-          blank && parsed?.ok
-            ? "A blank is left out: the server is added without it and says what it lacks."
-            : undefined
-        }
-        primary={{ label: count > 0 ? `Verify & add ${count}` : "Verify & add", onClick: add, disabled: count === 0 }}
+        note={blank && parsed?.ok ? t("tools.paste.blank") : undefined}
+        primary={{
+          label: count > 0 ? t("tools.paste.addCount", { count }) : t("tools.paste.add"),
+          onClick: add,
+          disabled: count === 0,
+        }}
       />
     </div>
   );

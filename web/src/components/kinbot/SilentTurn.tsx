@@ -9,6 +9,7 @@ import { toast } from "../../store";
 import { stopRun, tryAgain, type TryResult } from "../../lib/kinbot/retryTurn";
 import { silentTurn } from "../../lib/kinbot/silentTurn";
 import type { Bot, Run, TurnItem } from "../../lib/types";
+import { richButton, type RichVariant } from "./richButton";
 import { ShimmerText } from "./Shimmer";
 import { StatusFace } from "./StatusFace";
 
@@ -32,6 +33,7 @@ export function TryAgainButton({
   stop = false,
   tone = "warn",
   className,
+  rich,
 }: {
   bot: Pick<Bot, "slug" | "name">;
   threadId: string;
@@ -39,6 +41,8 @@ export function TryAgainButton({
   stop?: boolean;
   tone?: Tone;
   className?: string;
+  /** In a rich card's footer: the card's own button look. */
+  rich?: RichVariant;
 }) {
   const [state, setState] = useState<"idle" | "sending" | TryResult>("idle");
   // Two presses in one tick both see "idle" in their closure; the ref is what makes the second one nothing.
@@ -63,11 +67,15 @@ export function TryAgainButton({
       onClick={() => void press()}
       disabled={state !== "idle"}
       aria-busy={state === "sending" || undefined}
-      className={clsx(
-        "kin-state-btn inline-flex items-center gap-1.5 rounded-lg border font-medium focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60",
-        TONE[tone],
-        className,
-      )}
+      className={
+        rich
+          ? richButton(rich, className)
+          : clsx(
+              "kin-state-btn inline-flex items-center gap-1.5 rounded-lg border font-medium focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60",
+              TONE[tone],
+              className,
+            )
+      }
     >
       <RotateCwIcon size={13} aria-hidden="true" />
       {state === "sending" ? (
@@ -86,10 +94,13 @@ export function StopRunButton({
   threadId,
   runId,
   className,
+  rich,
 }: {
   threadId: string;
   runId?: string;
   className?: string;
+  /** In a rich card's footer: the card's own button look. */
+  rich?: RichVariant;
 }) {
   const [state, setState] = useState<"idle" | "stopping" | "stopped" | "moved" | "finished">("idle");
   const busy = useRef(false);
@@ -112,10 +123,14 @@ export function StopRunButton({
       onClick={() => void press()}
       disabled={state !== "idle"}
       aria-busy={state === "stopping" || undefined}
-      className={clsx(
-        "kin-state-btn inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 font-medium text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60",
-        className,
-      )}
+      className={
+        rich
+          ? richButton(rich, className)
+          : clsx(
+              "kin-state-btn inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 font-medium text-fg hover:bg-hover focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60",
+              className,
+            )
+      }
     >
       <OctagonXIcon size={13} aria-hidden="true" />
       {state === "stopping" ? (

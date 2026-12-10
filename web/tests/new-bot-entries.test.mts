@@ -209,7 +209,7 @@ test("the sidebar's empty list opens it", async () => {
 test("Home's first-time card opens it", async () => {
   useApp.setState({ bots: {} });
   await render();
-  await click(byText(/Create Assistant/));
+  await click(byText(/Create my bot/));
   assertNewBot();
 });
 

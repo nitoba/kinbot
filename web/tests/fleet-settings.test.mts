@@ -335,7 +335,7 @@ test("a second machine adds the switcher, and every change goes to the machine t
 
   // Add one there.
   await click(byText("button", "Add server"));
-  assert.ok(document.body.textContent!.includes("Add an MCP server on NAS"));
+  assert.ok(document.body.textContent!.includes("Add a tool on NAS"));
   await type(document.querySelector<HTMLInputElement>('input[placeholder="work-docs"]')!, "notes");
   await type(
     document.querySelector<HTMLInputElement>('input[placeholder="https://example.com/mcp"]')!,

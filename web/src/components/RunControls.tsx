@@ -110,7 +110,12 @@ export function PendingThreadCards({ bot, threadId, requestId }: { bot: Bot; thr
       ];
     });
   }, [bot, data, requestId, threadId]);
-  if (cards.length) return <div className="min-w-0 px-2 pb-1 [overflow-wrap:anywhere]">{cards}</div>;
+  if (cards.length)
+    return (
+      <div data-pending-cards="" className="min-w-0 px-2 pb-1 [overflow-wrap:anywhere]">
+        {cards}
+      </div>
+    );
   return (
     <p className="px-3 pb-3 text-[13px] text-muted">
       {data?.loaded && !data.stale ? t("run.openThread") : t("run.loading")}

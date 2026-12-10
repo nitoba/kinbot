@@ -19,7 +19,7 @@ export function NotificationsNudge() {
   }, [hidden]);
   if (hidden || !offer) return null;
   return (
-    <div data-testid="notifications-nudge" className="kin-swap relative">
+    <div data-testid="notifications-nudge" className="kin-swap home-nudge relative">
       <NotificationsStep compact />
       <button
         type="button"

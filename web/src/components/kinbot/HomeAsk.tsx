@@ -3,6 +3,7 @@
 import { clsx } from "clsx";
 import { ArrowUpIcon, AtSignIcon, ChevronDownIcon, PaperclipIcon, XIcon } from "../../icons";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { askBot } from "../../lib/kinbot/homeActions";
 import { setHomeFiles, setHomeSending, setHomeText, useHomeBox } from "../../lib/kinbot/homeBox";
@@ -67,7 +68,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
       );
     } catch (error) {
       // No chat was made: the words and files stay in the box for another try, even if the user has left Home.
-      toast(error instanceof Error ? error.message : `Couldn't start a chat with ${bot.name}`);
+      toast(error instanceof Error ? error.message : t("home.ask.failed", { bot: bot.name }));
     } finally {
       setHomeSending(false);
     }
@@ -93,7 +94,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
   return (
     <div ref={root} className="relative" style={botTokens(bot?.color)}>
       <form
-        aria-label="Ask a bot"
+        aria-label={t("home.ask.title")}
         onSubmit={(event) => {
           event.preventDefault();
           void send();
@@ -111,12 +112,12 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             setMention(0);
           }}
           onKeyDown={onKey}
-          aria-label="Ask anyone, or start a chat with one bot"
-          placeholder="Ask anyone, or start a chat with one bot…"
+          aria-label={t("home.ask.label")}
+          placeholder={t("home.ask.placeholder")}
           className="field-sizing-content max-h-40 min-h-6 w-full resize-none bg-transparent text-[15px] outline-none placeholder:text-text-placeholder"
         />
         {chips.length > 0 && (
-          <ul className="flex flex-wrap gap-1.5" aria-label="Attachments">
+          <ul className="flex flex-wrap gap-1.5" aria-label={t("home.ask.attachments")}>
             {chips.map((chip) => (
               <li
                 key={chip.key}
@@ -125,7 +126,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
                 <span className="max-w-40 truncate">{chip.file.name}</span>
                 <button
                   type="button"
-                  aria-label={`Remove ${chip.file.name}`}
+                  aria-label={t("home.ask.remove", { name: chip.file.name })}
                   onClick={() => setHomeFiles(chips.filter((other) => other.key !== chip.key))}
                   className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
                 >
@@ -140,19 +141,21 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             type="button"
             aria-haspopup="listbox"
             aria-expanded={menu === "bots"}
-            aria-label={bot ? `Chat with ${bot.name}` : "No bot to ask"}
+            aria-label={bot ? t("home.ask.chatWith", { bot: bot.name }) : t("home.ask.noBotToAsk")}
             disabled={asking.length === 0}
             onClick={() => setMenu(menu ? null : "bots")}
             className="flex h-[30px] items-center gap-1.5 rounded-lg bg-fill-2 pr-2 pl-1 hover:bg-hover disabled:opacity-50 max-md:h-11"
           >
             {bot && <Face bot={bot} size={22} badge={false} />}
-            <span className="font-display text-[12.5px] font-semibold text-bot-text">{bot?.name ?? "No bot"}</span>
+            <span className="font-display text-[12.5px] font-semibold text-bot-text">
+              {bot?.name ?? t("home.ask.noBot")}
+            </span>
             <ChevronDownIcon size={12} aria-hidden="true" className="text-muted" />
           </button>
           <button
             type="button"
-            aria-label="Mention a bot"
-            title="Mention a bot"
+            aria-label={t("home.ask.mention")}
+            title={t("home.ask.mention")}
             disabled={asking.length === 0}
             onClick={() => {
               setHomeText(text.trimStart().startsWith("@") ? text : `@${text}`);
@@ -164,8 +167,8 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
           </button>
           <button
             type="button"
-            aria-label="Attach files"
-            title="Attach files"
+            aria-label={t("home.ask.attach")}
+            title={t("home.ask.attach")}
             disabled={asking.length === 0}
             onClick={() => files.current?.click()}
             className="grid size-[30px] place-items-center rounded-lg text-muted hover:bg-hover disabled:opacity-50 max-md:size-11"
@@ -176,8 +179,8 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
           <span className="flex-1" />
           <button
             type="submit"
-            aria-label="Send"
-            title="Send"
+            aria-label={t("home.ask.send")}
+            title={t("home.ask.send")}
             disabled={!canSend}
             className={clsx(
               "grid size-8 place-items-center rounded-[10px] max-md:size-11",
@@ -191,7 +194,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
       {(menu === "bots" || (matches && matches.length > 0)) && (
         <ul
           role="listbox"
-          aria-label="Bots"
+          aria-label={t("home.ask.bots")}
           className="absolute right-0 left-0 z-20 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-line-strong bg-elevated p-1 shadow-[var(--shadow-pop)] md:right-auto md:w-72"
         >
           {(menu === "bots" ? asking : (matches ?? [])).map((option, index) => (

@@ -5,6 +5,7 @@
 // once used 12 GB); they read text, attributes and counts.
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
+import { passTime } from "./support.mts";
 import { moduleEnv } from "./harness.mts";
 import { needsCounts, needsItems } from "../src/lib/kinbot/needsYou.ts";
 import type { ChatLive } from "../src/lib/kinbot/chatStatus.ts";
@@ -556,7 +557,7 @@ test("a stuck run shows in Needs you in amber with the bot's stuck face, Try aga
   assert.ok(option, "the item is in the list");
   assert.equal(option.getAttribute("data-kind"), "stuck");
   assert.match(option.textContent!, /May be stuck/);
-  assert.match(option.textContent!, /No progress for over an hour/);
+  assert.match(pane().textContent!, /No progress for over an hour/, "what the watchdog saw is in its card");
   assert.equal(
     option.querySelector("[data-avatar-state]")?.getAttribute("data-avatar-state"),
     "confused",
@@ -583,6 +584,7 @@ test("Stop interrupts the stuck run, and that run only", async () => {
   stuckWorld(fresh());
   await mountNeeds();
   await env.mod.act(async () => {
+    passTime(1_000); // the card has been on screen a moment
     env.buttonNamed("Stop", pane())!.click();
     await new Promise((resolve) => setTimeout(resolve, 80));
   });
@@ -599,6 +601,7 @@ test("Try again on a stuck run stops it, waits for it to end, then sends the per
   world.stopAfterReads = 3; // the run takes a few looks to show as stopped
   await mountNeeds();
   const button = env.buttonNamed("Try again", pane())!;
+  passTime(1_000); // the card has been on screen a moment
   await env.mod.act(async () => {
     button.click();
     button.click();
@@ -681,6 +684,7 @@ test("the stuck item leaves the list as soon as a retry went through, not a scan
   stuckWorld(id);
   await mountNeeds();
   assert.ok(document.getElementById("needs-chat"), "it is there");
+  passTime(1_000); // the card has been on screen a moment
   await env.mod.act(async () => {
     env.buttonNamed("Try again", pane())!.click();
     await new Promise((resolve) => setTimeout(resolve, 150));

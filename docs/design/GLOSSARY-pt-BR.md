@@ -28,6 +28,10 @@ Escolhi o primeiro de cada linha. Diga se prefere outro e eu troco em todas as t
 | Run | **execução** (a execução falhou) | rodada, tentativa | Para uma vez que o bot (ou a rotina) trabalha. |
 | Sign in | **Entrar** | Fazer login, Conectar | "Entrar" para contas; "Conectar" para conectar um serviço. |
 | Model | **Modelo** | | |
+| Skills | **Habilidades** | Skills, Competências, Capacidades | É o que o bot aprende a fazer (issue #210, aprovado pelo dono). "Skills" ficaria em inglês na tela; "competências" soa a currículo. Singular: **habilidade** (feminino: "adicionada", "instalada"). |
+| Tools (MCP servers) | **Ferramentas** | Servidores MCP, Integrações | Programas que dão novas capacidades aos bots (issue #210). **MCP** só aparece quando a linha é aberta ("Comando MCP", "Endereço MCP"), para quem procura esse nome. Feminino: "pronta", "desligada". |
+| Apps (Executor) | **Aplicativos** | Apps | As contas conectadas pelo Executor (Gmail, Agenda, GitHub). "Aplicativo" por inteiro nos títulos; "app" não aparece. |
+| Skills store | **Loja** | Catálogo | A aba da loja de habilidades (skills.sh). |
 | Helper (subagent) | **ajudante** | subagente, assistente | É quem um bot chama para uma parte do trabalho (o que o T3 Code chama de subagent). "Ajudante" é a palavra do código e de quem não é técnico; "subagente" some das telas. Cartão: "Atlas chamou 4 ajudantes"; recibo: "4 ajudantes trabalharam nisso"; botão: "Parar todos". |
 | Helper bots | **Pedidos de novos bots** (en: New bot requests) | Bots ajudantes, Bots novos | O recurso em que um bot pede para criar outro bot permanente. Mudou de nome para não se confundir com o ajudante acima: o ajudante trabalha e some, o bot novo fica. |
 
@@ -49,6 +53,14 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | Bot map | Mapa dos bots |
 | Routines | Rotinas |
 | Connectors | Conectores |
+| Apps (Connectors) | Aplicativos |
+| Tools (MCP servers) | Ferramentas |
+| Skills | Habilidades |
+| Store (skills) | Loja |
+| Official / From the community | Oficial / Da comunidade |
+| Runs programs | Executa programas |
+| Technical details | Detalhes técnicos |
+| Who has it | Quem tem |
 | Notifications | Notificações |
 | Health | Saúde |
 | Permissions | Permissões |
@@ -106,6 +118,10 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 - **Reticências** ("Carregando…") sempre com o caractere único `…`.
 - **Atalhos de teclado** (J, K, ↵, Esc) ficam como estão.
 
+## Conectores e Habilidades (issue #210)
+
+Conectores (aplicativos e ferramentas) e Habilidades (a loja, a página de uma habilidade e as folhas de adicionar e atualizar) estão em português. O editor de uma ferramenta, as abas de "Adicionar uma ferramenta", os logins e o diálogo de aplicativos também. As mensagens de erro que vêm prontas do servidor continuam em inglês. O nome de um bot entra sem artigo ("Adicionar a Atlas", "Habilidades de Atlas"), porque o gênero dele não é conhecido. O nome e a descrição de uma habilidade são do autor e aparecem como foram escritos.
+
 ## O que ainda falta traduzir
 
-As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Work, Bot map, Routines, Memory, Skills, Settings (menos a linha de idioma), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.
+As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Work, Bot map, Routines, Memory, Settings (menos a linha de idioma, o menu e a busca), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.

@@ -4,6 +4,8 @@
 // a whole page: the back arrow, the tabs across, one column of cards, and "Add to <bot>" pinned at the bottom of a skill's page.
 import { XIcon } from "../../icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import {
   getDetail,
   getInstalled,
@@ -29,7 +31,10 @@ type Screen =
   | { kind: "grid" }
   | { kind: "detail"; hit: Pick<Hit, "repo" | "skill" | "official" | "installs" | "description"> }
   | { kind: "link" };
-type Sheet = { kind: "add"; target: AddTarget } | { kind: "update"; skill: InstalledSkill; to: string | null } | null;
+type Sheet =
+  | { kind: "add"; target: AddTarget; slug: string }
+  | { kind: "update"; skill: InstalledSkill; to: string | null }
+  | null;
 
 export function SkillsShell({
   bot,
@@ -78,7 +83,7 @@ export function SkillsShell({
       },
       (error: { code?: string | null }) => {
         if (error?.code === "remote") return setAnsweredRemote(true);
-        setInstalledError("Couldn't read this bot's skills.");
+        setInstalledError(t("skills.shell.readFailed"));
       },
     );
   }, [bot.slug, listedRemote]);
@@ -97,20 +102,21 @@ export function SkillsShell({
     return (hit: Hit) => names.has(`${hit.repo}@${hit.skill}`.toLowerCase());
   }, [installed]);
 
-  const openAdd = (repo: string, skill: string, known?: Detail) => {
-    setSheet({ kind: "add", target: { repo, skill, detail: known ?? null, detailError: null } });
+  /** `forSlug` is the bot the sheet starts with ticked: this one, or another one from a skill's "Who has it". */
+  const openAdd = (repo: string, skill: string, known?: Detail, forSlug: string = bot.slug) => {
+    setSheet({ kind: "add", target: { repo, skill, detail: known ?? null, detailError: null }, slug: forSlug });
     if (known) return;
     getDetail(repo, skill).then(
       (detail) =>
         setSheet((current) =>
-          current?.kind === "add" && current.target.skill === skill
-            ? { kind: "add", target: { repo, skill, detail, detailError: null } }
+          current?.kind === "add" && current.target.repo === repo && current.target.skill === skill
+            ? { kind: "add", target: { repo, skill, detail, detailError: null }, slug: current.slug }
             : current,
         ),
       (error: Error) =>
         setSheet((current) =>
-          current?.kind === "add" && current.target.skill === skill
-            ? { kind: "add", target: { repo, skill, detail: null, detailError: error.message } }
+          current?.kind === "add" && current.target.repo === repo && current.target.skill === skill
+            ? { kind: "add", target: { repo, skill, detail: null, detailError: error.message }, slug: current.slug }
             : current,
         ),
     );
@@ -119,22 +125,22 @@ export function SkillsShell({
   const count =
     (installed?.length ?? 0) +
     (provider?.filter((skill) => !(installed ?? []).some((own) => own.name === skill.name)).length ?? 0);
-  const title = `${bot.name}'s skills`;
+  const title = t("skills.shell.title", { name: bot.name });
 
   return (
     <Modal onClose={onClose} bare label={title} className="skills-sheet skills-page kin-skills w-full sm:w-[960px]">
-      <header className="kin-skill-header">
-        <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={34} />
+      <header className="kin-skill-header" style={botTokens(bot.color)}>
+        <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={40} />
         <div className="kin-skill-header-text">
           <h2 className="kin-skill-title">{title}</h2>
-          <p>What {bot.name} knows how to do, and new things to teach it.</p>
+          <p>{t("skills.shell.subtitle", { name: bot.name })}</p>
         </div>
         <Segmented
-          label="Skills"
+          label={t("skills.shell.tabs")}
           className="kin-skill-seg"
           items={[
-            { id: "installed", label: "Installed", count },
-            { id: "store", label: "Store" },
+            { id: "installed", label: t("skills.shell.installed"), count },
+            { id: "store", label: t("skills.shell.store") },
           ]}
           value={tab}
           onChange={(next) => {
@@ -142,7 +148,7 @@ export function SkillsShell({
             setScreen({ kind: "grid" });
           }}
         />
-        <IconButton className="kin-skill-close" onClick={onClose} aria-label="Close">
+        <IconButton className="kin-skill-close" onClick={onClose} aria-label={t("skills.close")}>
           <XIcon size={16} />
         </IconButton>
       </header>
@@ -179,9 +185,9 @@ export function SkillsShell({
           ))}
         {tab === "store" && remote && (
           <div className="kin-skill-remote" role="status">
-            <h3 className="kin-skill-sheet-title">{bot.name} is on another machine</h3>
-            <p>Skills for bots on another machine come later. You can add this one to a bot on this computer.</p>
-            <Pill onClick={() => setTab("installed")}>Got it</Pill>
+            <h3 className="kin-skill-sheet-title">{t("skills.shell.remote.title", { name: bot.name })}</h3>
+            <p>{t("skills.shell.remote.text")}</p>
+            <Pill onClick={() => setTab("installed")}>{t("skills.shell.remote.ok")}</Pill>
           </div>
         )}
         {tab === "store" && !remote && screen.kind === "grid" && (
@@ -197,10 +203,11 @@ export function SkillsShell({
           <SkillDetail
             hit={screen.hit}
             botName={bot.name}
+            botColor={bot.color}
             version={version}
             canAdd
             onBack={() => setScreen({ kind: "grid" })}
-            onAdd={(detail) => openAdd(screen.hit.repo, screen.hit.skill, detail)}
+            onAdd={(detail, forSlug) => openAdd(screen.hit.repo, screen.hit.skill, detail, forSlug)}
           />
         )}
         {tab === "store" && !remote && screen.kind === "link" && (
@@ -214,7 +221,7 @@ export function SkillsShell({
       </div>
 
       {sheet?.kind === "add" && (
-        <SkillAdd target={sheet.target} currentSlug={bot.slug} onClose={() => setSheet(null)} onChanged={changed} />
+        <SkillAdd target={sheet.target} currentSlug={sheet.slug} onClose={() => setSheet(null)} onChanged={changed} />
       )}
       {sheet?.kind === "update" && (
         <UpdateSheet
@@ -232,19 +239,24 @@ export function SkillsShell({
 /** The Skills dialog when there is no bot yet: skills belong to a bot, so there is nothing to list or add to. */
 export function SkillsNoBot({ onClose }: { onClose: () => void }) {
   return (
-    <Modal onClose={onClose} bare label="Skills" className="skills-sheet kin-skills w-full sm:w-[480px]">
+    <Modal
+      onClose={onClose}
+      bare
+      label={t("skills.noBot.title")}
+      className="skills-sheet kin-skills w-full sm:w-[480px]"
+    >
       <header className="kin-skill-header">
         <div className="kin-skill-header-text">
-          <h2 className="kin-skill-title">Skills</h2>
-          <p>Skills belong to a bot. Make a bot first, then teach it new things here.</p>
+          <h2 className="kin-skill-title">{t("skills.noBot.title")}</h2>
+          <p>{t("skills.noBot.text")}</p>
         </div>
-        <IconButton className="kin-skill-close" onClick={onClose} aria-label="Close">
+        <IconButton className="kin-skill-close" onClick={onClose} aria-label={t("skills.close")}>
           <XIcon size={16} />
         </IconButton>
       </header>
       <div className="kin-skill-foot">
-        <span className="kin-skill-foot-note">No bots yet.</span>
-        <Pill onClick={onClose}>Close</Pill>
+        <span className="kin-skill-foot-note">{t("skills.noBot.none")}</span>
+        <Pill onClick={onClose}>{t("skills.close")}</Pill>
       </div>
     </Modal>
   );

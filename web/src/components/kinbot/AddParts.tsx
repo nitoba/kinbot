@@ -2,6 +2,7 @@
 // swaps in while servers are checked and after.
 import type { ReactNode } from "react";
 import type { BotsChoice, Target } from "../../lib/kinbot/connectorsAdd";
+import { t } from "../../lib/i18n";
 import { Pill } from "../ui";
 import { AdderView } from "./AddOutcome";
 import { BotChoice } from "./BotChoice";
@@ -38,11 +39,11 @@ export function AddFoot({
           {note}
         </p>
       )}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-col gap-5">
         <BotChoice targets={targets} value={choice} onChange={onChoice} />
-        <div className="ml-auto flex gap-2">
+        <div className="kin-cx-foot">
           <Pill variant="soft" onClick={onClose} className="max-md:h-11">
-            Cancel
+            {t("connectors.cancel")}
           </Pill>
           <Pill
             onClick={primary.onClick}
@@ -78,15 +79,15 @@ export function RunView({
         state.kind === "review" ? (
           <>
             <Pill variant="soft" onClick={onBack} className="max-md:h-11">
-              Back
+              {t("tools.back")}
             </Pill>
-            <Pill onClick={() => onForce(choice)} className="max-md:h-11">
-              Add anyway
+            <Pill variant="soft" onClick={() => onForce(choice)} className="max-md:h-11">
+              {t("tools.addAnyway")}
             </Pill>
           </>
         ) : state.kind === "done" ? (
           <Pill onClick={onDone} className="max-md:h-11">
-            Done
+            {t("tools.done")}
           </Pill>
         ) : null
       }

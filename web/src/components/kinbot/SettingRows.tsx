@@ -18,6 +18,12 @@ export const SettingsView = createContext<{ query: string; hits: ReadonlySet<str
   hits: undefined,
 });
 
+/**
+ * On a phone, the places in a section's own head that the section fills: under its name and at the right of it. Null on a wide
+ * screen, where a section keeps what it draws in itself.
+ */
+export const SettingsHeadSlots = createContext<{ note: HTMLElement | null; aside: HTMLElement | null } | null>(null);
+
 const ENTRIES = new Map<string, SettingRow>(
   SECTIONS.flatMap((section) => section.rows.map((entry) => [entry.id, entry] as const)),
 );

@@ -56,5 +56,9 @@ test("the Home cards keep their hover lift, and reduced motion keeps them still"
   assert.match(card.body, /transition:[^;]*translate/);
   assert.ok(lists.some((rule) => rule.selector === ".kin-lift:hover" && /translate: 0 -2px/.test(rule.body)));
   assert.ok(lists.some((rule) => rule.selector === ".kin-lift:hover" && /translate: none/.test(rule.body)));
-  assert.match(read("components/kinbot/HomeParts.tsx"), /"kin-lift /, "the Home cards still lift");
+  assert.match(
+    read("components/kinbot/HomeParts.tsx"),
+    /className="[^"]*\bkin-lift\b(?!-)/,
+    "the Home cards still lift",
+  );
 });

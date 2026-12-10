@@ -85,8 +85,16 @@ export function openWork() {
 }
 
 // The Needs you page (delivery 4).
-export function openNeeds() {
-  set({ page: "needs", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
+// Open on one item when `itemId` names it (Home's rows).
+export function openNeeds(itemId: string | null = null) {
+  set({
+    page: "needs",
+    needsFocus: itemId,
+    projectItemId: null,
+    exchangeBotSlug: null,
+    dialog: null,
+    detailsOpen: false,
+  });
 }
 
 // The Health page (issues #69 and #70).
@@ -98,6 +106,9 @@ export function openHealth() {
 export function openAllChats() {
   set({ page: "chats", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
+
+/** `openRoutines(NEW_ROUTINE)` opens the page on a new routine, as its own "New routine" button does. */
+export const NEW_ROUTINE = "kinbot:new-routine";
 
 // The Routines page (delivery 7), open on one routine when `taskId` names it.
 export function openRoutines(taskId: string | null = null) {

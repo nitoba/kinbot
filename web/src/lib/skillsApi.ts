@@ -1,3 +1,4 @@
+import { plainText } from "../../../shared/plain-text.mts";
 import { isRecord, providerRecords } from "./providerData";
 import { workspaceClient } from "./workspaceTransport";
 export type ProviderSkill = {
@@ -29,13 +30,14 @@ export function parseSkills(value: unknown, cwd: string | null): ProviderSkill[]
           key: `${provider.instanceId}:${skill.name}`,
           provider: providerName,
           name: skill.name,
-          title: typeof skill.displayName === "string" ? skill.displayName : skill.name,
-          description:
+          title: plainText(typeof skill.displayName === "string" ? skill.displayName : skill.name),
+          description: plainText(
             typeof skill.description === "string"
               ? skill.description
               : typeof skill.shortDescription === "string"
                 ? skill.shortDescription
                 : "",
+          ),
           enabled: skill.enabled,
           invocable: skill.userInvocable !== false,
           scope: typeof skill.scope === "string" ? skill.scope : "Provider",

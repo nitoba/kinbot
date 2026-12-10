@@ -8,17 +8,21 @@ import { RotateCwIcon } from "../../icons";
 import { useState } from "react";
 import { dismissFailure } from "../../lib/kinbot/needsDismissedSync";
 import { runTaskNow, toast } from "../../store";
+import { richButton, type RichVariant } from "./richButton";
 import { ShimmerText } from "./Shimmer";
 
 export function RetryRoutine({
   taskId,
   botName,
   className,
+  rich,
   missed = false,
 }: {
   taskId: string;
   botName: string;
   className?: string;
+  /** In a rich card's footer: the card's own button look. */
+  rich?: RichVariant;
   /** A run that never started: "Run now" rather than "Try again". */
   missed?: boolean;
 }) {
@@ -41,14 +45,18 @@ export function RetryRoutine({
       onClick={() => void retry()}
       disabled={state !== "idle"}
       aria-busy={state === "running" || undefined}
-      className={clsx(
-        "kin-state-btn inline-flex items-center gap-1.5 rounded-lg border font-medium focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60",
-        // A failure is red; a run that never started is amber, like the card around it.
-        missed
-          ? "border-warn/50 bg-warn-bg text-warn-text hover:border-warn"
-          : "border-danger/50 bg-danger-bg text-danger-text hover:border-danger",
-        className,
-      )}
+      className={
+        rich
+          ? richButton(rich, className)
+          : clsx(
+              "kin-state-btn inline-flex items-center gap-1.5 rounded-lg border font-medium focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-60",
+              // A failure is red; a run that never started is amber, like the card around it.
+              missed
+                ? "border-warn/50 bg-warn-bg text-warn-text hover:border-warn"
+                : "border-danger/50 bg-danger-bg text-danger-text hover:border-danger",
+              className,
+            )
+      }
     >
       <RotateCwIcon size={13} aria-hidden="true" />
       {state === "running" ? (
@@ -72,15 +80,30 @@ export function RetryRoutine({
  * "Dismiss" on a failed run: the gateway keeps it, so it is gone on every device until the chat fails again. It leaves
  * Needs you (the page, the badges and Work's column); the run stays in the chat, and in Work's Done with its red badge.
  */
-export function DismissFailure({ id, at, className }: { id: string; at: string; className?: string }) {
+export function DismissFailure({
+  id,
+  at,
+  className,
+  rich,
+}: {
+  id: string;
+  at: string;
+  className?: string;
+  /** In a rich card's footer: the card's own button look. */
+  rich?: RichVariant;
+}) {
   return (
     <button
       type="button"
       onClick={() => void dismissFailure(id, at).then((ok) => ok || toast(t("needs.dismissFailed")))}
-      className={clsx(
-        "kin-state-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus",
-        className,
-      )}
+      className={
+        rich
+          ? richButton(rich, className)
+          : clsx(
+              "kin-state-btn inline-flex items-center gap-1.5 rounded-lg px-2.5 font-medium text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus",
+              className,
+            )
+      }
     >
       {t("needs.dismiss")}
     </button>

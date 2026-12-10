@@ -29,6 +29,7 @@ import {
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "../../lib/i18n";
+import { dataLine } from "../../lib/kinbot/helpers";
 import { botColor } from "../../lib/character";
 import {
   afterFlow,
@@ -119,7 +120,7 @@ export function SignInSheet({
   const [state, setState] = useState<SheetState>({ kind: "starting" });
   const flowId = useRef<string | null>(null);
   const finished = useRef(false);
-  const app = appName(server);
+  const app = dataLine(appName(server), 60);
   const names = bots.map((bot) => bot.name);
 
   const started = useCallback((flow: Flow) => {

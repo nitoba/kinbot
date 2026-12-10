@@ -5,7 +5,6 @@ import { t } from "../../lib/i18n";
 import { botOfProject } from "../../lib/kinbot/access";
 import { sameApproval } from "../../lib/kinbot/approvalGuard";
 import { describeScope, useApprovalRules } from "../../lib/kinbot/approvalRules";
-import { helperName, isHelperShell } from "../../lib/kinbot/helpers";
 import { staleKind } from "../../lib/kinbot/staleRequests";
 import { approvalAnchor } from "../../lib/kinbot/toolCall"; // a call waiting on this card scrolls to it
 import { approvalDecision, approvalOptions, requestStatus, type ApprovalDecision } from "../../lib/runtimeRequests";
@@ -13,7 +12,7 @@ import type { Entry } from "../../lib/transcript";
 import { respondRequest, toast, useApp } from "../../store";
 import { AlwaysForBot } from "./AccessLevel";
 import { ApprovalFrame, type ApprovalOutcome } from "./ApprovalFrame";
-import { reasonOf, Says } from "./HelperAsk";
+import { Asked, reasonOf, useAsker } from "./HelperAsk";
 import { ResponseError, ResponseHint, useRequestResponse } from "./requestResponse";
 import { StaleRequest } from "./StaleRequest";
 import { useNow } from "./WorkLog";
@@ -29,23 +28,17 @@ type ApprovalProps = {
 
 /** Kinbot's sealed card, and above it, outside the seal, what the bot or the helper says about its request (#226). */
 export function ApprovalCard({ entry, threadId, helper, anchor }: ApprovalProps) {
-  const own = useApp((state) => {
-    const shell = state.threads[threadId];
-    return isHelperShell(shell) ? helperName(shell?.title) || t("helper.title.fallback") : null;
-  });
-  const bot = useApp((state) => botOfProject(state.bots, state.threads[threadId]?.projectId)?.name);
-  const asker = helper === undefined ? own : helperName(helper);
+  const asker = useAsker(threadId, helper);
   return (
-    <div className="kin-ask">
-      <Says name={asker ?? bot ?? t("approval.theBot")} text={reasonOf(entry.item)} named={asker !== null} />
+    <Asked asker={asker} text={reasonOf(entry.item)}>
       <ApprovalRequestCard
         key={`${threadId}:${entry.item.id}:${entry.item.requestId}`}
         entry={entry}
         threadId={threadId}
-        byHelper={asker !== null}
+        byHelper={asker.byHelper}
         anchor={anchor}
       />
-    </div>
+    </Asked>
   );
 }
 

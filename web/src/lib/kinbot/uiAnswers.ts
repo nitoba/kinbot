@@ -23,7 +23,7 @@ export function rememberAnswer(threadId: string, cardId: string, answer: StoredA
   try {
     const all = { ...read(), [`${threadId}:${cardId}`]: answer };
     const newest = Object.entries(all)
-      .sort((a, b) => b[1].at - a[1].at)
+      .toSorted((a, b) => b[1].at - a[1].at)
       .slice(0, MAX);
     localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(newest)));
   } catch {

@@ -44,7 +44,11 @@ function renderable(spec: UiSpec): Spec {
     elements: Object.fromEntries(
       Object.entries(spec.elements).map(([key, node]) => [
         key,
-        { type: node.type, props: { ...node.props, _key: key }, ...(node.children ? { children: node.children } : {}) },
+        {
+          type: node.type,
+          props: { ...node.props, elementKey: key },
+          ...(node.children ? { children: node.children } : {}),
+        },
       ]),
     ),
   };
@@ -205,10 +209,11 @@ export function UiCard({
     ? work.messages.find((message) => message.id === queuedRun.userMessageId)?.text
     : undefined;
   const title = receipt?.title || clip(entry.answer?.text ?? queuedText ?? "");
+  const answeredAt = entry.answer?.at ?? known?.at;
   const detail = [
     room ? t("ui.answeredBy", { name: room.userName }) : "",
     receipt?.detail,
-    when(entry.answer?.at ?? known?.at ?? Date.now()),
+    answeredAt ? when(answeredAt) : "",
   ]
     .filter(Boolean)
     .join(" · ");

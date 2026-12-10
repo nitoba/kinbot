@@ -46,7 +46,7 @@ export function UiCardShell({ props, children }: { props: Record<string, any>; c
   const keys = footerKeys(card.spec);
   const first = keys.find((key) => card.variants[key] === "primary" || card.variants[key] === "danger");
   // The footer draws its row backwards (the main answer is first for the keyboard, last for the eye): the others go in reverse.
-  const ordered = [...(first ? [first] : []), ...keys.filter((key) => key !== first).reverse()];
+  const ordered = [...(first ? [first] : []), ...keys.filter((key) => key !== first).toReversed()];
   const hint = typeof props.hint === "string" ? props.hint : undefined;
   return (
     <>

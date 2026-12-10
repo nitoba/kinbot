@@ -66,22 +66,23 @@ test("a password field, a lock or a shield icon, an amber border and Kinbot's ow
   assert.match(errorsOf({ root: "c", elements: badge }).join("\n"), /amber tone belongs to Kinbot/);
 });
 
+const fieldCard = (props: Record<string, unknown>) => ({
+  root: "c",
+  elements: {
+    c: { type: "Card", props: { title: "x" }, children: ["f"], slots: { footer: ["b"] } },
+    f: { type: "TextField", props },
+    b: { type: "Button", props: { label: "Send" } },
+  },
+});
+
 test("a field that asks for a secret is refused, in either language", () => {
-  const body = (props: Record<string, unknown>) => ({
-    root: "c",
-    elements: {
-      c: { type: "Card", props: { title: "x" }, children: ["f"], slots: { footer: ["b"] } },
-      f: { type: "TextField", props },
-      b: { type: "Button", props: { label: "Send" } },
-    },
-  });
   for (const props of [
     { name: "password", label: "x" },
     { name: "code", label: "Your password" },
     { name: "code", label: "Sua senha" },
     { name: "x", label: "Name", placeholder: "paste your API key" },
   ])
-    assert.match(errorsOf(body(props)).join("\n"), /secret|Kinbot collects/, JSON.stringify(props));
+    assert.match(errorsOf(fieldCard(props)).join("\n"), /secret|Kinbot collects/, JSON.stringify(props));
 });
 
 test("a card takes no style, class, markup, event or expression, and no state or actions", () => {

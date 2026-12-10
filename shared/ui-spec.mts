@@ -397,6 +397,7 @@ export const templateNames = (template: string): string[] =>
 
 /** An address a card may draw or link: https (and http, mailto where the type allows), no sign-in in it, nothing on this computer or network. */
 export function safeUrl(value: string, schemes: readonly string[]): string | null {
+  // oxlint-disable-next-line no-control-regex -- the control characters are what it looks for
   if (value.length > 500 || /[\s\u0000-\u001f]/u.test(value)) return null;
   let url: URL;
   try {

@@ -135,6 +135,13 @@ const entryOf = (spec: unknown, extra: Record<string, unknown> = {}) => ({
 const mount = (entry: any, props: Record<string, unknown> = {}) =>
   act(async () => root.render(h(UiCard, { entry, threadId: "t", ...props })));
 const click = (element: Element | null) => act(async () => (element as HTMLElement).click());
+const type = async (input: HTMLInputElement, value: string) =>
+  act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+    setter.call(input, value);
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  });
+const tableRows = () => document.querySelectorAll(".uic-table tbody tr").length;
 const radios = () => [...document.querySelectorAll<HTMLInputElement>('input[type="radio"]')];
 const main = () => document.querySelector<HTMLButtonElement>(".rich-actions [data-primary]")!;
 const phase = () => document.querySelector("[data-ui-phase]")?.getAttribute("data-ui-phase");
@@ -301,12 +308,6 @@ test("a field is told what is wrong next to it, and nothing is sent until it is 
   assert.equal(name.getAttribute("aria-invalid"), "true");
   assert.match(document.querySelector(".uic-error")!.textContent!, /Required/);
   assert.match(document.querySelector(".uic-fix")!.textContent!, /Fill in the highlighted fields/);
-  const type = async (input: HTMLInputElement, value: string) =>
-    act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
-      setter.call(input, value);
-      input.dispatchEvent(new window.Event("input", { bubbles: true }));
-    });
   await type(name, "Ana");
   const email = document.querySelector<HTMLInputElement>('input[data-uic-field="email"]')!;
   await type(email, "ana@");
@@ -343,12 +344,11 @@ test("a picture waits for a tap and goes out with no referrer; a link to anythin
 
 test("a table shows the first rows and the rest on demand; an empty one says so; a chart is an image with its words", async () => {
   await mount(entryOf(UI_EXAMPLES.pieces));
-  const rows = () => document.querySelectorAll(".uic-table tbody tr").length;
-  assert.equal(rows(), 8 + 0, "the first 8 rows of 12");
+  assert.equal(tableRows(), 8, "the first 8 rows of 12");
   await click(
     [...document.querySelectorAll("button.uic-more")].find((button) => /Show 4 more/.test(button.textContent!))!,
   );
-  assert.equal(rows(), 12);
+  assert.equal(tableRows(), 12);
   assert.match(document.body.textContent!, /Nenhuma compra nesse dia/);
   await mount(entryOf(UI_EXAMPLES.incident));
   const chart = document.querySelector('svg[role="img"]')!;

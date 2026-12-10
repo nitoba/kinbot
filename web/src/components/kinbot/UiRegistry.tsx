@@ -25,7 +25,7 @@ import { UiCardShell } from "./UiCardShell";
 import { useUiCard } from "./uiContext";
 
 type Props = ComponentRenderProps<Record<string, any>>;
-const keyOf = (element: Props["element"]) => String(element.props._key ?? "");
+const keyOf = (element: Props["element"]) => String(element.props.elementKey ?? "");
 
 function Choice({ element, children }: Props) {
   const { spec } = useUiCard();

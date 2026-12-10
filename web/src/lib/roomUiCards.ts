@@ -63,5 +63,5 @@ export function roomUiCards(
       });
     }
   }
-  return cards.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
+  return cards.toSorted((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
 }

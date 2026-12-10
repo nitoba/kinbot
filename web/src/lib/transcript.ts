@@ -663,7 +663,7 @@ function uiEntry(i: TurnItem, input: any, answer: UiAnswer | null): Entry {
     : [];
   if (i.status !== "completed" || errors.length) return { kind: "ui-failed", id: i.id, at, runId, errors };
   const checked = checkUiSpec(input?.spec);
-  if (!checked.ok) return { kind: "ui-failed", id: i.id, at, runId, errors: checked.errors };
+  if ("errors" in checked) return { kind: "ui-failed", id: i.id, at, runId, errors: checked.errors };
   return { kind: "ui-card", id: i.id, at, runId, ordinal: i.ordinal, spec: checked.spec, answer, moved: false };
 }
 

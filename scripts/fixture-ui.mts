@@ -32,6 +32,11 @@ export const UI_SAMPLES: FixtureSample[] = [
 
 const ago = (seconds: number) => new Date(Date.now() - seconds * 1000).toISOString();
 
+const refused = (spec: unknown) => {
+  const checked = checkUiSpec(spec);
+  if ("errors" in checked) throw new Error(`The fixture's card is refused: ${checked.errors.join("; ")}`);
+};
+
 export function seedUi({
   threads,
   items,
@@ -43,10 +48,6 @@ export function seedUi({
   runs: Map<string, FixtureRun[]>;
   model: FixtureModel;
 }) {
-  const refused = (spec: unknown) => {
-    const checked = checkUiSpec(spec);
-    if (!checked.ok) throw new Error(`The fixture's card is refused: ${checked.errors.join("; ")}`);
-  };
   const messages = new Map<string, unknown[]>();
   const offline = new Set<string>();
 

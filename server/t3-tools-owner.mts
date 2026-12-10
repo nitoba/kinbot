@@ -122,7 +122,7 @@ export function createT3Ownership({
       for (const bot of own) if (projectId && (await projectOf(bot))?.id === projectId) return bot;
       return null;
     },
-    async context(bot: ToolsBot, mayOpen: T3ToolContext["mayOpen"]): Promise<T3ToolContext> {
+    async context(bot: ToolsBot, page: T3ToolContext["page"]): Promise<T3ToolContext> {
       const project = await projectOf(bot);
       const projectId = project?.id ?? null;
       return {
@@ -133,7 +133,7 @@ export function createT3Ownership({
         ownsRoutine: async (id) =>
           projectId !== null && (await routines()).some((one) => one.id === id && one.projectId === projectId),
         instances: instances(),
-        mayOpen,
+        page,
       };
     },
   };

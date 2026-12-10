@@ -1864,7 +1864,7 @@ test("the worktree list takes only folders inside T3's worktrees or the bots' fo
 // (#101) T3's database and logs keep every thread's transcript, and per-bot bearers were found there (a thread
 // had read a bot's `.mcp.json`; measured on hashes, no value printed). Round 3: a `/dev/null` bound over `statev2.sqlite-wal` was
 // undone when SQLite made the file again, and `-journal` was covered only if it was there when the session started. So a bot's
-// session sees T3's `userdata` and `~/.codex` as empty folders (`attachments` and `secrets/files` put back), and of Claude's
+// session sees T3's `userdata` and `~/.codex` as empty folders (`attachments` and `secrets/files` with its own thread's in them: bot-sessions.test.mts), and of Claude's
 // transcripts only its own; files the host makes, rewrites or renames in while the session runs stay out. The owner's keeps them.
 test(
   "in a bot's session T3's data, Codex's and other sessions' transcripts read as empty, even made while it runs",
@@ -1890,7 +1890,7 @@ test(
     };
     for (const [name, file] of Object.entries(files)) {
       mkdirSync(path.dirname(file), { recursive: true });
-      const kept = ["attachment", "secretFile", "ownTranscript"].includes(name);
+      const kept = name === "ownTranscript";
       writeFileSync(file, kept ? `${name}: kept` : `${name}: Bearer sibling-bot-token`);
     }
     rmSync(files.journal); // not there when the session starts
@@ -1899,7 +1899,6 @@ test(
     const ready = path.join(l.botDir, "ready");
     const go = path.join(l.botDir, "go");
     const made = {
-      attachment: path.join(userdata, "attachments", "from-bot.txt"),
       transcript: path.join(own, "new.jsonl"),
     };
     writeFileSync(
@@ -1907,7 +1906,7 @@ test(
       `#!/bin/sh
 : > "${ready}"; i=0; while [ ! -e "${go}" ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done
 for f in "$@"; do printf '%s=%s\\n' "$f" "$(cat "$f" 2>/dev/null)"; done
-for f in "${made.attachment}" "${made.transcript}"; do if echo made > "$f" 2>/dev/null; then echo "$f=wrote"; fi; done
+for f in "${made.transcript}"; do if echo made > "$f" 2>/dev/null; then echo "$f=wrote"; fi; done
 `,
     );
     chmodSync(l.fake, 0o755);
@@ -1940,13 +1939,22 @@ for f in "${made.attachment}" "${made.transcript}"; do if echo made > "$f" 2>/de
       return out;
     };
     const seen = await session(l.botDir, true);
-    for (const name of ["db", "wal", "journal", "log", "provider", "capture", "codex", "other"] as const)
+    for (const name of [
+      "db",
+      "wal",
+      "journal",
+      "log",
+      "provider",
+      "capture",
+      "codex",
+      "other",
+      "attachment",
+      "secretFile",
+    ] as const)
       assert.ok(seen.includes(`${files[name]}=\n`), `${name} reads as empty in a bot's session: ${seen}`);
     assert.ok(!seen.includes("Bearer"), `no token of anyone's in a bot's session: ${seen}`);
-    // What the bot's session needs stays: its own transcript, the attachments (written too) and the files the user gave it.
+    // What the bot's session needs stays: its own transcript.
     assert.ok(seen.includes(`${files.ownTranscript}=ownTranscript:`), "its own transcript is there");
-    for (const name of ["attachment", "secretFile"] as const)
-      assert.ok(seen.includes(`${files[name]}=${name}:`), `${name} is there`);
     for (const file of Object.values(made)) {
       assert.ok(seen.includes(`${file}=wrote`), `${file} written`);
       assert.equal(readFileSync(file, "utf8"), "made\n", "and it reaches the host");

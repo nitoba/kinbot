@@ -6,12 +6,16 @@
 //   *    /mcp/t3/up/<name> one of the person's MCP servers T3 serves that session itself, as it is
 // A refusal is logged with the bot and the tool, never what was asked.
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
-import { realpathSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { Transform } from "node:stream";
+import { linkSecret, secretNames } from "./bot-sessions.mts";
 import { bearerToken, tokenMatches } from "./bot-token.mts";
 import { localRequest } from "./executor-proxy.mts";
 import type { T3Ownership, ToolsBot } from "./t3-tools-owner.mts";
+import { wholePage } from "./t3-tools-page.mts";
 import type { RelaySession } from "./t3-tools-relay.mts";
 import {
   checkT3Call,
@@ -30,6 +34,9 @@ const MAX_OPEN = 32;
 /** A session the relay stopped speaking for is gone: it says so every 15 s. */
 const GONE_MS = 60_000;
 const MAX_SESSIONS = 2_000;
+/** The most of a page T3 takes in the call itself, with room to spare, and how long one in a file is kept. */
+const MAX_INLINE = 500_000;
+const PAGE_MS = 120_000;
 /** Not `last-event-id`: what T3 would send again is an answer of any call, with no telling which, and so unfiltered. */
 const FORWARDED_REQUEST = ["accept", "content-type", "mcp-session-id", "mcp-protocol-version"];
 const FORWARDED_RESPONSE = [
@@ -53,6 +60,8 @@ type Session = {
   endpoint: URL;
   authorization: string;
   up: Set<string>;
+  /** The thread's part of `bot-sessions/threads`, where the session reads what `request_secret` left it. */
+  view: string;
   seen: number;
   open: number;
 };
@@ -110,12 +119,15 @@ const json = (res: ServerResponse, status: number, body: unknown) => {
 export function createT3ToolsProxy({
   secret,
   ownership,
+  files,
   log = (line: string) => console.warn(line),
   now = Date.now,
 }: {
   /** The relay's key, which only it and the gateway know. */
   secret: string;
   ownership: Pick<T3Ownership, "botOf" | "context">;
+  /** Kinbot's folder of what it keeps for sessions (`bot-sessions.mts`), and where T3 leaves `request_secret`'s files. */
+  files?: { botSessions: string; secrets: string };
   log?: (line: string) => void;
   now?: () => number;
 }) {
@@ -149,6 +161,7 @@ export function createT3ToolsProxy({
         endpoint,
         authorization: asked.authorization,
         up: new Set((Array.isArray(asked.up) ? asked.up : []).filter((name) => /^[\w.-]{1,64}$/.test(name))),
+        view: typeof asked.view === "string" ? asked.view : "",
         seen: now(),
       }),
     );
@@ -167,6 +180,36 @@ export function createT3ToolsProxy({
     }
   };
 
+  /** A page over what T3 takes in a call goes by a file, where no bot reads or writes; T3 reads it at once. */
+  const page =
+    (session: Session): T3ToolContext["page"] =>
+    (args) => {
+      const made = wholePage(args, mayOpen(session));
+      if ("refused" in made || made.html.length <= MAX_INLINE || !files) return made;
+      const dir = path.join(files.botSessions, "pages");
+      const file = path.join(dir, `${randomUUID()}.html`);
+      mkdirSync(dir, { recursive: true, mode: 0o700 });
+      writeFileSync(file, made.html, { mode: 0o600 });
+      setTimeout(() => rmSync(file, { force: true }), PAGE_MS).unref();
+      return { path: file };
+    };
+
+  /**
+   * `request_secret`'s answer, as it comes (it may take an hour, with signs of life meanwhile): each file it names is put where the
+   * session reads its own before the name goes on.
+   */
+  const secretTap = (session: Session) => {
+    let tail = "";
+    return new Transform({
+      transform(chunk: Buffer, _encoding, done) {
+        tail = (tail + chunk.toString("latin1")).slice(-(64 << 10));
+        if (files)
+          for (const name of secretNames(tail)) linkSecret(files.botSessions, session.view, files.secrets, name);
+        done(null, chunk);
+      },
+    });
+  };
+
   function forward(
     req: IncomingMessage,
     res: ServerResponse,
@@ -174,6 +217,7 @@ export function createT3ToolsProxy({
     target: URL,
     body: Buffer | undefined,
     change?: (result: unknown) => unknown,
+    tap?: () => Transform,
   ) {
     const headers: Record<string, string> = { authorization: session.authorization };
     for (const name of FORWARDED_REQUEST) if (typeof req.headers[name] === "string") headers[name] = req.headers[name];
@@ -194,7 +238,7 @@ export function createT3ToolsProxy({
       if (!change || status !== 200) {
         res.writeHead(status, out);
         answer.on("error", () => res.destroy());
-        return void answer.pipe(res);
+        return void (tap ? answer.pipe(tap()) : answer).pipe(res);
       }
       read(answer, MAX_LIST)
         .then((whole) => changeResults(whole.toString("utf8"), out["content-type"] ?? "", change))
@@ -251,8 +295,8 @@ export function createT3ToolsProxy({
     if (!message || typeof message !== "object" || Array.isArray(message))
       return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } });
     // What T3 gets is what was read here, so a key written twice can't mean one thing to each.
-    const send = (change?: (result: unknown) => unknown) =>
-      forward(req, res, session, target, Buffer.from(JSON.stringify(message)), change);
+    const send = (change?: (result: unknown) => unknown, tap?: () => Transform) =>
+      forward(req, res, session, target, Buffer.from(JSON.stringify(message)), change, tap);
     const method = message.method;
     if (method === undefined) return send(); // The client's answer to something T3 asked
     if (typeof method !== "string" || !(METHODS.has(method) || method.startsWith("notifications/"))) {
@@ -266,7 +310,7 @@ export function createT3ToolsProxy({
     let context: T3ToolContext | undefined;
     let refused: string | null;
     try {
-      context = await ownership.context(session.bot, mayOpen(session));
+      context = await ownership.context(session.bot, page(session));
       refused =
         typeof args === "object" && !Array.isArray(args)
           ? await checkT3Call(name, args, context)
@@ -279,6 +323,7 @@ export function createT3ToolsProxy({
       return json(res, 200, { jsonrpc: "2.0", id: message.id ?? null, result: t3Refusal(refused) });
     }
     message.params.arguments = args;
+    if (name === "request_secret") return send(undefined, () => secretTap(session));
     send(t3ResultFiltered(name) ? (result) => filterT3Result(name, result, context!) : undefined);
   }
 

@@ -75,6 +75,9 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
       byId["kinbot-keys"]!.includes("/home/me/.kinbot/vault.enc"),
   );
   assert.ok(byId["t3-data"]!.includes("/home/me/.t3/userdata"));
+  for (const name of ["history.jsonl", "file-history", "todos", "shell-snapshots", "debug", "plans", "backups"])
+    assert.ok(byId.history!.includes(`/home/me/.claude/${name}`), name);
+  assert.ok(byId.history!.includes("/home/me/.claude.json"));
   assert.ok(byId.history!.includes("/home/me/.codex") && byId.history!.includes("/home/me/.claude/projects"));
   assert.ok(byId.browsers!.some((file) => file.endsWith("/google-chrome")));
   // #166: the GPG keys and the AWS sign-in, and not ~/.ssh, which the tab says a bot can read.
@@ -100,8 +103,8 @@ test("isolation on: the bot's own folder, .botapp and T3's attachments, what is 
   assert.equal(view.reach, "own-folders");
   assert.deepEqual(view.folders, [
     { path: "~/.kinbot/bots/atlas", mode: "write", kind: "bot" },
-    { path: "~/.kinbot/bots/.botapp", mode: "read", kind: "shared" },
-    { path: "~/.t3/userdata/attachments", mode: "write", kind: "attachments" },
+    { path: "~/.kinbot/bots/.botapp/shared-memory.md", mode: "read", kind: "shared" },
+    { path: "~/.t3/userdata/attachments", mode: "read", kind: "attachments" },
   ]);
   assert.ok(
     view.locked.count > 5 && view.locked.paths.includes("~/.config") && view.locked.paths.includes("~/.bashrc"),

@@ -65,7 +65,12 @@ const ownershipOf = (
 const contextOf = (slug: string) =>
   ownershipOf().context(
     BOTS.find((bot) => bot.slug === slug)!,
-    (file) => file.startsWith("/bots/alpha/"),
+    ({ html, path }) =>
+      typeof html === "string"
+        ? { html }
+        : String(path).startsWith("/bots/alpha/")
+          ? { path: String(path) }
+          : { refused: "only files in your own folder" },
   );
 /** `null` when alpha's call runs, else why not. */
 const alpha = async (name: string, args: Record<string, unknown> = {}) =>
@@ -325,7 +330,7 @@ test("a thread made after T3 was last read is found, without a read for every qu
     instances: () => ["claudeAgent"],
     now: () => now,
   });
-  const context = await ownership.context(BOTS[0]!, () => false);
+  const context = await ownership.context(BOTS[0]!, () => ({ refused: "no" }));
   for (let i = 0; i < 20; i++) assert.equal(await context.ownsThread("a-main"), true);
   assert.equal(reads, 1);
   now = 1_500;

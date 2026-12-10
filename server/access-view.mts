@@ -25,9 +25,9 @@ export function isolationState(facts: IsolationFacts): IsolationState {
 }
 
 /**
- * The folders a bot's session reaches while isolation is on: its own (a project's folder for a bot made from one), writable; `.botapp`
- * (the one folder in the bots' folder that isn't a bot's: what the gateway trusts and every bot shares), read-only (#169 review: a
- * bot that wrote its `adopted.json` or `settings.json` made bots, or gave every bot Full access); and T3's attachments, writable. A
+ * The folders a bot's session reaches while isolation is on: its own (a project's folder for a bot made from one), writable; of
+ * `.botapp` (what the gateway trusts and every bot shares) the memory the bots share, read-only (#178; a project's session reads all of
+ * it); and T3's attachments, read-only and only its own thread's (writable, and everyone's, in a project's session). A
  * helper bot isn't made by writing a folder: the gateway makes it (`bot_create`).
  */
 export function writableFolders(
@@ -35,8 +35,10 @@ export function writableFolders(
   bot: { workspaceRoot: string; adopted?: boolean },
 ): AccessFolder[] {
   const folders: AccessFolder[] = [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" }];
-  folders.push({ path: plan.appDir, mode: "read", kind: "shared" });
-  for (const dir of plan.writableDirs) folders.push({ path: dir, mode: "write", kind: "attachments" });
+  // A project's session is the owner's too: it keeps the whole of both folders.
+  folders.push({ path: bot.adopted ? plan.appDir : plan.botAppFiles[0]!, mode: "read", kind: "shared" });
+  for (const dir of plan.writableDirs)
+    folders.push({ path: dir, mode: bot.adopted ? "write" : "read", kind: "attachments" });
   return folders;
 }
 

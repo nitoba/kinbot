@@ -189,8 +189,8 @@ test(
     ])
       assert.equal(seen[key], "denied", key);
     assert.match(seen["shared-memory"]!, /shared-facts/);
-    assert.equal(seen["adopted-read"], '{"version":1,"bots":[]}');
-    assert.equal(seen["settings-read"], '{"autoReview":true}');
+    // (#178) Of `.botapp` only the memory every bot shares is there.
+    for (const key of ["adopted-read", "settings-read"]) assert.match(seen[key]!, /No such file/, key);
     const app = path.join(l.botsRoot, ".botapp");
     assert.equal(readFileSync(path.join(app, "adopted.json"), "utf8"), '{"version":1,"bots":[]}');
     assert.equal(readFileSync(path.join(app, "settings.json"), "utf8"), '{"autoReview":true}');

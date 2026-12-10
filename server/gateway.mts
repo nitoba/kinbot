@@ -19,7 +19,7 @@ import { createServer as createNetServer, type AddressInfo, type Server as NetSe
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { inspect } from "node:util";
-import { promises as fs, existsSync, readFileSync, realpathSync, unlinkSync, watch } from "node:fs";
+import { promises as fs, existsSync, readFileSync, realpathSync, rmSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -123,6 +123,7 @@ import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
+import { sweepThreadViews, type ThreadView } from "./bot-sessions.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { T3Client } from "./t3rpc.mts";
 import {
@@ -3206,7 +3207,20 @@ const t3Tools = createT3ToolsProxy({
     instances: () => isolatedInstances(dataRoot) ?? [],
     resolve: canonicalPath,
   }),
+  files: {
+    botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
+    secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
+  },
 });
+// (#178) What T3 deletes (a secret's file, after a day) goes from the threads' own views too.
+const sweepViews = () => {
+  const { botSessions, botKeepDirs } = isolationPlan(isolationPaths);
+  const of = (view: ThreadView) => botKeepDirs.find((keep) => keep.view === view)!.dir;
+  sweepThreadViews(botSessions, { attachments: of("attachments"), secrets: of("secrets") });
+};
+rmSync(path.join(isolationPlan(isolationPaths).botSessions, "pages"), { recursive: true, force: true });
+setTimeout(sweepViews, 20_000).unref();
+setInterval(sweepViews, 15 * 60_000).unref();
 async function tellT3ToolsRelay() {
   checkKeys();
   const url = `http://127.0.0.1:${cfg.port}/mcp/t3`;

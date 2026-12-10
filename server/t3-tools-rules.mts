@@ -15,8 +15,8 @@ export type T3ToolContext = {
   ownsRoutine: (id: string) => Promise<boolean>;
   /** The Claude instances that run in the sandbox: a helper may run on no other. */
   instances: readonly string[];
-  /** Whether T3 may open this file for the bot. */
-  mayOpen: (file: string) => boolean;
+  /** The page T3 should show for the bot, as the arguments that name it, or why not (`wholePage`). */
+  page: (args: Args) => { html: string } | { path: string } | { refused: string };
 };
 type Rule = {
   /** Why the call is refused, or nothing; it may change `args`. Runs after the checks every tool gets. */
@@ -30,11 +30,16 @@ const NOT_YOURS =
 const HERE_ONLY = "Other machines are out of reach while Kinbot isolates bots: leave environmentId out.";
 const any: Rule = {};
 const named = (rule: Rule, names: string[]) => Object.fromEntries(names.map((name) => [name, rule]));
-const opensFile: Rule = {
-  args: ({ path }, { mayOpen }) =>
-    path === undefined || (typeof path === "string" && mayOpen(path))
-      ? undefined
-      : "While Kinbot isolates bots, this opens only files in your own folder.",
+/** T3 opens a page's file and images as the owner, so it gets one the gateway made whole. */
+const showsPage: Rule = {
+  args: (args, { page }) => {
+    const made = page(args);
+    if ("refused" in made) return made.refused;
+    delete args.html;
+    delete args.path;
+    Object.assign(args, made);
+    return undefined;
+  },
 };
 /**
  * A pull request tool: T3 runs it on the calling thread's own repository, unless the call names another. GitHub itself isn't kept from
@@ -154,8 +159,8 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
     "read_pull_request_guide",
   ]),
   // What it shows and asks the person.
-  html_preview: opensFile,
-  html_render: opensFile,
+  html_preview: showsPage,
+  html_render: showsPage,
   request_secret: any,
   send_to_user: any,
   // The preview browser: T3 looks a tab up among the calling thread's.

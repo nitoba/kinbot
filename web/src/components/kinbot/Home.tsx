@@ -10,6 +10,7 @@ import { openAllChats, openBotMap, openDialog, select, selectThread, useApp } fr
 import { resumeGatewayEvents } from "../../store/events";
 import { HomeAsk } from "./HomeAsk";
 import { FinishSetup, useGuidePaused } from "./FinishSetup";
+import { AccountInvitation } from "./account/Invitation"; // (#240) An install from before accounts is invited to make one
 import { NotificationsNudge } from "./NotificationsNudge";
 import { NeedsPanel, WorkingPanel } from "./HomePanels";
 import { BotCards, Crew, FirstTime, RecentChats } from "./HomeParts";
@@ -45,6 +46,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
             firstTime && "min-h-full justify-center",
           )}
         >
+          <AccountInvitation />
           {firstTime && paused && <FinishSetup />}
           {firstTime ? (
             <FirstTime onCreate={() => openDialog("new-bot")} />

@@ -12,6 +12,9 @@ import { get, keepBoot, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/kinbot/onboarding";
+import { gatewayCannotReadAccount } from "../lib/kinbot/account/gatewayState"; // (#240) an account Kinbot can't read opens nothing
+import { markEnded, refreshAccountState } from "../lib/kinbot/account/accountStore";
+import { forgetWorkerCaches } from "../lib/kinbot/account/workerCaches"; // the service worker's pictures and shares go with the person
 import { loadDismissed, receiveDismissed } from "../lib/kinbot/needsDismissedSync"; // Failures dismissed from Needs you
 import { loadApprovalRules, receiveApprovalRules } from "../lib/kinbot/approvalRules"; // Always allow and Never rules (#62)
 import { loadApprovalNotice } from "../lib/kinbot/approvalNotice"; // bots whose apps are approved without asking (#197)
@@ -47,6 +50,8 @@ let runtimeStarted = false;
 let bootRequest: Promise<void> | null = null;
 let routeRoomOpened = false;
 let heldShare: string | null = null;
+/** This page asked the gateway and was let in (not just opened from the saved copy): a session that ends later ends under a running app. */
+let sessionConfirmed = false;
 const PENDING_SHARE = "bot.pendingShare";
 let forgetListener: BroadcastChannel | null = null;
 
@@ -110,6 +115,7 @@ async function initialize() {
     }
     const session = await api.session();
     if (!session.authenticated) return signedOut(session);
+    sessionConfirmed = true;
     const [config, settings, bots, historical] = await initialData();
     set({
       botsRoot: config.botsRoot,
@@ -128,19 +134,24 @@ async function initialize() {
     void refreshRoutineAlerts();
     booted = true;
     set({ auth: "ready", shellPending: true }); // shellPending, faces wait for the snapshot
+    void refreshAccountState(); // who is signed in, for the guide's first step and Settings › Your account
   } catch {
-    set({ auth: "error" });
+    // The gateway answering 503 "can't read the account" is not a connection problem, and says so.
+    set({ auth: (await gatewayCannotReadAccount()) ? "unreadable" : "error" });
   }
 }
 
 async function confirmLaunch() {
   const session = await api.session().catch(() => null);
   if (!session) {
+    // An account the gateway can't read answers; it is not "offline", and the copy of someone's data must not stand in for it.
+    if (await gatewayCannotReadAccount()) return signedOutUnreadable();
     // Offline on the saved copy: the share sheet still opens, and sends once the connection is back.
     openShareRoute();
     return get().connection === "open" ? undefined : set({ offline: true });
   }
   if (!session.authenticated) return signedOut(session);
+  sessionConfirmed = true;
   try {
     const revision = storeShared.botsRevision;
     const [config, settings, bots, historical] = await initialData();
@@ -254,6 +265,7 @@ function openFromCopy(cachedBoot: CachedBoot) {
   });
   // The share waits for confirmLaunch: an expired session must keep it through sign-in.
   openRoute(cachedBoot.bots, cachedBoot.historical, { share: false });
+  void refreshAccountState();
   void hydrateRooms();
   void loadRooms().catch(() => {});
   startRuntime();
@@ -262,7 +274,29 @@ function openFromCopy(cachedBoot: CachedBoot) {
   set({ auth: "ready", offline: navigator.onLine === false, shellPending: true }); // shellPending, faces wait for the snapshot
 }
 
+function signedOutUnreadable() {
+  void forgetDeviceCopy();
+  set({ auth: "unreadable" });
+}
+
+/**
+ * The gateway says nobody is signed in. At the door that is the sign-in. Over an app that is running (issue #240), with an account,
+ * it is the session that ended elsewhere: the sign-in comes over the app, which stays where it is with what was being written in it.
+ * An app that only opened from the saved copy never keeps it up: what the copy holds is not for someone who can't sign in.
+ */
 export function signedOut(session: { accessLogin: boolean; passwordRequired: boolean }) {
+  if (get().auth === "ready" && sessionConfirmed && !session.accessLogin) {
+    void refreshAccountState().then((account) => {
+      if (account?.status === "ready") markEnded();
+      else toTheDoor(session);
+    });
+    return;
+  }
+  toTheDoor(session);
+}
+
+function toTheDoor(session: { accessLogin: boolean; passwordRequired: boolean }) {
+  sessionConfirmed = false;
   void forgetDeviceCopy();
   set({ auth: session.accessLogin ? "access" : session.passwordRequired ? "password" : "error" });
 }
@@ -399,6 +433,7 @@ function startRuntime() {
 
 export function resetBootForTest() {
   booted = false;
+  sessionConfirmed = false;
   bootRequest = null;
   routeRoomOpened = false;
   heldShare = null;
@@ -422,6 +457,7 @@ export async function forgetDeviceCopy() {
   }
   stopSaving();
   await clearCache().catch(() => {});
+  await forgetWorkerCaches();
 }
 
 function stopSaving() {

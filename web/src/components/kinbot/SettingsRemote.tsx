@@ -22,6 +22,8 @@ import { toast } from "../../store";
 import { QrCode } from "../QrCode";
 import { Pill, Switch } from "../ui";
 import { Target } from "./SettingRows";
+import { useAccount } from "../../lib/kinbot/account/accountStore";
+import { CreateAccessDialog } from "./account/AccountDialogs";
 import { Group, IconTile, Notice, Panel, StatusPill } from "./SettingsKit";
 import { Skeleton } from "./Shimmer";
 import { t } from "../../lib/i18n";
@@ -217,6 +219,9 @@ export function RemoteAccessSection() {
   const [state, setState] = useState<AccessState | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  // (#240) Opening Kinbot to the internet needs the account first: the way to make one comes before the switch does anything.
+  const noAccount = useAccount((store) => store.state?.status === "none");
+  const [asking, setAsking] = useState(false);
 
   const load = () =>
     api.access().then(
@@ -244,12 +249,15 @@ export function RemoteAccessSection() {
       setState(await run());
       setError("");
     } catch (cause) {
-      setError(message(cause));
+      if ((cause as { code?: string }).code === "needs-account") setAsking(true);
+      else setError(message(cause));
       void reread();
     } finally {
       setBusy(null);
     }
   };
+  /** A way in that opens Kinbot to others: with no account yet, the account is made first. */
+  const open = (name: string, run: () => Promise<AccessState>) => (noAccount ? setAsking(true) : void act(name, run));
 
   if (!state)
     return ways(
@@ -335,7 +343,7 @@ export function RemoteAccessSection() {
         label="Tailscale"
         busy={busy === "tailscale"}
         disabled={busy !== null}
-        onChange={() => void act("tailscale", () => api.tailscale(true))}
+        onChange={() => open("tailscale", () => api.tailscale(true))}
       />
     );
   }
@@ -407,6 +415,7 @@ export function RemoteAccessSection() {
 
   return ways(
     <>
+      {asking && <CreateAccessDialog reason="remote" onClose={() => setAsking(false)} />}
       {errorNotice}
       <WayCard
         icon={<ShieldIcon size={17} />}
@@ -469,7 +478,9 @@ export function RemoteAccessSection() {
             label={t("remote.cfLink")}
             busy={busy === "tunnel"}
             disabled={busy !== null || (!tunnel.enabled && !state.password.set)}
-            onChange={(on) => void act("tunnel", () => api.tunnel(on))}
+            onChange={(on) =>
+              on ? open("tunnel", () => api.tunnel(true)) : void act("tunnel", () => api.tunnel(false))
+            }
           />
         }
       >

@@ -4,30 +4,21 @@
 // what is true now (T3, providers, the app, notifications) is read live and never kept; the faces are the crew reducer's.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
-import { CheckIcon, LockIcon, MinusIcon, WifiOffIcon } from "../../icons";
+import { WifiOffIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { StepId } from "../../../../shared/onboarding.mts";
 import { restOf, TIMING } from "../../lib/kinbot/crewReactions";
 import { acknowledgeElsewhere, onboard, useOnboarding, useOnboardingStore } from "../../lib/kinbot/onboarding";
-import {
-  canPause,
-  pathOf,
-  progressOf,
-  providerEvent,
-  railOf,
-  reachable,
-  stepBefore,
-  type RailItem,
-} from "../../lib/kinbot/onboardingModel";
+import { canPause, progressOf, providerEvent, railOf, stepBefore } from "../../lib/kinbot/onboardingModel";
 import { useProviders } from "../../lib/kinbot/providers";
 import { useCrew } from "../../lib/kinbot/useCrew";
 import { useNarrow, useOnline } from "../../lib/kinbot/useNarrow";
 import { useOnboardingLive } from "../../lib/kinbot/useOnboardingLive";
 import { useApp } from "../../store";
 import { Pill } from "../ui";
-import { KinbotMark } from "./KinbotMark";
-import { LanguagePicker } from "../LanguagePicker";
+import { Rail, segmentsOf, TopBar } from "./OnboardingRail";
+import { useAccount } from "../../lib/kinbot/account/accountStore";
 import { OnboardingCrew } from "./OnboardingCrew";
 import { ConnectStep } from "./OnboardingConnect";
 import { FirstBotStep } from "./OnboardingFirstBot";
@@ -78,7 +69,10 @@ function Guide({
 }) {
   const narrow = useNarrow();
   const online = useOnline();
-  const { live, setNotifying } = useOnboardingLive(state.botSlug, { tools: true });
+  const { live: seen, setNotifying } = useOnboardingLive(state.botSlug, { tools: true });
+  // "Create your access" was the first step, and it is done: the account exists (issue #240).
+  const hasAccount = useAccount((account) => account.state?.status === "ready");
+  const live = useMemo(() => (hasAccount ? { ...seen, account: true } : seen), [seen, hasAccount]);
   // The page takes the colour of the bot being made, and keeps the colour of the one that was.
   const [tint, setTint] = useState<string | null>(null);
   const person = useApp((s) => s.settings?.userName);
@@ -195,7 +189,14 @@ function Guide({
           <Rail items={rail} onGo={context.go} onSkip={canPause(state.at) ? pause : undefined} current={state.at} />
         )}
         <main className={clsx("kin-ob-panel", !narrow && "kin-inset")} data-inset={narrow ? undefined : ""}>
-          {narrow && <TopBar state={state} live={live} known={known} onSkip={canPause(state.at) ? pause : undefined} />}
+          {narrow && (
+            <TopBar
+              {...progressOf(state, live)}
+              segments={segmentsOf(progressOf(state, live).total, progressOf(state, live).at)}
+              known={known}
+              onSkip={canPause(state.at) ? pause : undefined}
+            />
+          )}
           {!online && (
             <div className="kin-ob-offline" role="status">
               <WifiOffIcon size={15} aria-hidden="true" />
@@ -257,126 +258,5 @@ function Elsewhere() {
         </div>
       </div>
     </section>
-  );
-}
-
-const ICON = { done: CheckIcon, skipped: MinusIcon, locked: LockIcon } as const;
-
-function Rail({
-  items,
-  current,
-  onGo,
-  onSkip,
-}: {
-  items: RailItem[];
-  current: StepId;
-  onGo: (step: StepId) => void;
-  onSkip?: () => void;
-}) {
-  return (
-    <aside className="kin-ob-rail" aria-label={t("onboarding.rail.label")}>
-      <div className="kin-ob-brand">
-        <KinbotMark size={28} />
-        <span>Kinbot</span>
-      </div>
-      <LanguagePicker className="kin-ob-language" />
-      <h2 className="kin-ob-rail-title">{t("onboarding.rail.title")}</h2>
-      <p className="kin-ob-rail-sub">{t("onboarding.rail.sub")}</p>
-      <ol className="kin-ob-steps">
-        {items.map((item) => {
-          const Icon =
-            item.status === "done" || item.status === "skipped" || item.status === "locked" ? ICON[item.status] : null;
-          const clickable =
-            reachable(item) && item.id !== current && (item.status === "done" || item.status === "skipped");
-          const body = (
-            <>
-              <span className="kin-ob-dot" aria-hidden="true">
-                {Icon ? <Icon size={13} /> : item.number}
-              </span>
-              <span className="kin-ob-step-text">
-                <span className="kin-ob-step-title">{item.title}</span>
-                {item.sub && (
-                  <span key={item.sub} className="kin-swap kin-ob-step-sub" data-tone={item.tone ?? undefined}>
-                    {item.sub}
-                  </span>
-                )}
-              </span>
-            </>
-          );
-          return (
-            <li
-              key={item.id}
-              data-status={item.status}
-              data-step={item.id}
-              aria-current={item.id === current ? "step" : undefined}
-            >
-              {clickable ? (
-                <button type="button" className="kin-ob-step-row" onClick={() => onGo(item.id)}>
-                  {body}
-                </button>
-              ) : (
-                <div className="kin-ob-step-row" aria-disabled={item.status === "locked" || undefined}>
-                  {body}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      {onSkip && (
-        <div className="kin-ob-rail-foot">
-          <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
-            {t("onboarding.rail.skip")}
-          </button>
-          <p>{t("onboarding.rail.later")}</p>
-        </div>
-      )}
-    </aside>
-  );
-}
-
-function TopBar({
-  state,
-  live,
-  known,
-  onSkip,
-}: {
-  state: Parameters<typeof progressOf>[0];
-  live: Parameters<typeof progressOf>[1];
-  /** Which steps there are is settled; until then there is no progress to draw. */
-  known: boolean;
-  onSkip?: () => void;
-}) {
-  const { at, total } = progressOf(state, live);
-  return (
-    <header className="kin-ob-top">
-      <div className="kin-ob-top-row">
-        <KinbotMark size={26} />
-        <span className="kin-ob-top-title">{t("onboarding.rail.title")}</span>
-        <LanguagePicker className="kin-ob-language" short />
-        {onSkip && (
-          <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
-            {t("onboarding.top.skip")}
-          </button>
-        )}
-      </div>
-      {known && (
-        <div
-          className="kin-ob-progress"
-          role="progressbar"
-          aria-label={t("onboarding.top.progress")}
-          aria-valuemin={1}
-          aria-valuemax={total}
-          aria-valuenow={at}
-        >
-          <div className="kin-ob-segs">
-            {pathOf(state, live).map((id, index) => (
-              <span key={id} data-state={index + 1 < at ? "done" : index + 1 === at ? "current" : "next"} />
-            ))}
-          </div>
-          <span className="kin-ob-count">{t("onboarding.top.count", { at, total })}</span>
-        </div>
-      )}
-    </header>
   );
 }

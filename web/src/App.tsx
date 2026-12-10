@@ -74,6 +74,9 @@ import { Radio } from "./components/kinbot/Checkbox"; // The app's radio, not th
 import { KinbotMark } from "./components/kinbot/KinbotMark";
 import { useFavicon, useMarkState } from "./lib/kinbot/useMarkState";
 import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide takes the place of the whole shell while it is active
+import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
+import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
+import { SessionEnded } from "./components/kinbot/account/SessionEnded"; // (#240) The session ended while the app was open
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -189,7 +192,8 @@ export default function App() {
       </div>
     );
   if (auth === "access") return <AccessLogin />;
-  if (auth === "password") return <Login />;
+  if (auth === "password") return <AccountGate legacy={<Login />} />;
+  if (auth === "unreadable") return <UnreadableAccount />;
   if (browserWindow)
     return (
       <ErrorBoundary>
@@ -210,6 +214,7 @@ export default function App() {
       <FirstRun>
         <Shell />
       </FirstRun>
+      <SessionEnded />
     </ErrorBoundary>
   );
 }

@@ -95,7 +95,7 @@ import {
   pickFailoverTarget,
   writeContextSnapshot,
 } from "./bot-placement.mts";
-import { createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
+import { createApprovalNotice, createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
 import {
   adoptRemoteProject,
@@ -1652,8 +1652,11 @@ let archivedProjectsCache: { ids: ReadonlySet<string>; expiresAt: number } | und
 // The model and app approval of each bot are the gateway's, in the keys' folder, never the bot's own bot.json's (#197). What an older
 // version kept there is taken in once, before anything reads a bot.
 const botSettingsFile = path.join(keysDir, "bot-settings.json");
+const approvalNoticeFile = path.join(keysDir, "bot-approval-notice.json");
+const approvalNotice = createApprovalNotice({ file: approvalNoticeFile, beforeWrite: checkKeys });
 await migrateBotSettings({
   file: botSettingsFile,
+  notice: approvalNoticeFile,
   mark: path.join(appDir, ".bot-settings-moved"),
   beforeWrite: checkKeys,
   warn: (message) => console.warn(message),
@@ -1786,6 +1789,8 @@ const saveBot = async (slug: string, patch: BotPatch) => {
     slug,
     await avatarImagePatch(bot, objectAvatarPatch(colorPatch(withoutLevel(patch)))),
   ); // No level through a save
+  if ("executorApproval" in patch)
+    await approvalNotice.settled(slug).catch((error) => console.error("[bots] the approval notice stayed:", error));
   events.emit("bots", { action: "updated", slug });
   return (await withSavedLevel(saved, accessLevels, accessPending))!;
 };
@@ -4711,6 +4716,15 @@ const server = http.createServer(async (req, res) => {
       }
       await helperRequests.decline(helperAnswer[1]!);
       return send(res, 200, { declined: true }, { "cache-control": "no-store" });
+    }
+    // The bots whose app approval came over as automatic (#197), for the owner to look at once; `keep` leaves them so.
+    if (p === "/api/approval-notice" && req.method === "GET")
+      return send(res, 200, { bots: await approvalNotice.list() }, { "cache-control": "no-store" });
+    if (p === "/api/approval-notice/keep" && req.method === "POST") {
+      requireJson(req);
+      if (!sameOriginRequest(req, originPolicy)) return send(res, 403, { error: "Not from this page." });
+      await approvalNotice.keep();
+      return send(res, 200, { bots: [] }, { "cache-control": "no-store" });
     }
     if (p === "/api/settings" && req.method === "GET") return send(res, 200, await settingsOrDefaults());
     if (p === "/api/settings" && req.method === "PUT") {

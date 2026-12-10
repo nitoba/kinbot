@@ -14,6 +14,7 @@ import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/kinbot/onboarding";
 import { loadDismissed, receiveDismissed } from "../lib/kinbot/needsDismissedSync"; // Failures dismissed from Needs you
 import { loadApprovalRules, receiveApprovalRules } from "../lib/kinbot/approvalRules"; // Always allow and Never rules (#62)
+import { loadApprovalNotice } from "../lib/kinbot/approvalNotice"; // bots whose apps are approved without asking (#197)
 import { loadHelperRequests, receiveHelperRequests } from "../lib/kinbot/helperBots"; // helper bots a bot asked for
 import { receiveMemoryEvent } from "../lib/kinbot/memoryReview";
 import { routerChanged } from "../lib/kinbot/router";
@@ -389,6 +390,7 @@ function startRuntime() {
       void refreshRoutineHealth(); // Runs the gateway saw while the stream was out
     },
   });
+  void loadApprovalNotice();
   void loadHelperRequests(); // the Needs you count shows them from the first screen
   void loadApprovalRules(); // The bot's rules decide where T3 runs it (runtimeMode), so they are here before the first send
   runtimeStarted = true;

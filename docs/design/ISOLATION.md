@@ -294,13 +294,15 @@ As formas são as mesmas da Memory (`memoryTextError`), numa lista só (`server/
 | Campo | Quem escreve | Como o gateway trata |
 |---|---|---|
 | `name` | o bot (o `AGENTS.md` ensina) e o dono | Palavras do bot. É limpo (invisíveis, quebras, direção do texto) e um nome que passe por Kinbot aparece como "bot alpha (Kinbot)", em toda tela, cartão selado e push |
-| `label`, `shape`, `color`, `material`, `avatarDefinition`, `avatarImage` | o bot e o dono | Aparência, conferida ao desenhar; nunca dá permissão |
+| `label` | o bot e o dono | Como o nome: limpo, e marcado se passar por Kinbot |
+| `shape`, `color`, `material`, `avatarDefinition`, `avatarImage` | o bot e o dono | Aparência, conferida ao desenhar; nunca dá permissão |
 | `section`, `pinned`, `hidden`, `notifications` | o dono, na tela | O bot consegue mudar; só muda onde aparece e se avisa |
 | `createdBy`, `brief` | o gateway (`bot_create`) | O bot consegue mudar; um `brief` sem criador é dito como vindo de um bot |
 | `codingWork` | o dono | O bot consegue mudar; só muda o texto do próprio `AGENTS.md` |
-| `projectId`, `mainThreadId`, `environmentId` e as posições (`placements`, `placementEpoch`…) | o gateway | **Ainda confiados**: dizem de qual projeto e conversa do T3 o bot é. Não mudam nível de acesso nem aprovação |
+| `projectId`, `mainThreadId`, `environmentId` e as posições (`placements`, `placementEpoch`…) | o gateway | **Ainda confiados, e isso é um furo conhecido**: dizem de qual projeto e conversa do T3 o bot é. O bot não escreve o próprio nível ali, mas, trocando esses campos, pode fazer o gateway cuidar da conversa errada: baixar o nível dele não alcança a conversa real, uma regra "Nunca permitir" deixa de ser achada para ela, e a configuração de MCP dele (com a aprovação de apps dele) pode ir para o projeto de outro bot. Lido no código, não reproduzido; tirá-los do `bot.json` é outra issue |
 | `primary`, `creator` | o gateway | Quem decide o principal é `main-bot.json`, em `.botapp` |
-| `accessLevel`, `model`, `executorApproval` | ninguém | Ignorados |
+| `accessLevel`, `model` | ninguém | Ignorados |
+| `executorApproval` | o gateway, e só `"ask"` | `"ask"` aperta: o bot pergunta. Qualquer outro valor é ignorado |
 
 Um bot ainda pode usar o nome de **outro bot** seu; só os nomes do Kinbot são marcados. Com o isolamento desligado, um bot escreve como você em qualquer pasta, inclusive na das chaves.
 

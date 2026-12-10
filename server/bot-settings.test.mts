@@ -6,10 +6,10 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { passesForKinbot, shownBotName } from "../shared/bot-name.mts";
+import { passesForKinbot, shownBotLabel, shownBotName } from "../shared/bot-name.mts";
 import { APP_KEY_FILES } from "./app-keys.mts";
 import { archivedBotIdentities } from "./bot-identities.mts";
-import { createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
+import { createApprovalNotice, createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
 import { createMainBotRegistry } from "./main-bot.mts";
 
 const MODEL = { instanceId: "claudeAgent", model: "claude-opus-5-5", options: [{ id: "effort", value: "high" }] };
@@ -25,6 +25,7 @@ async function world(t: TestContext, entries: Record<string, unknown>) {
   await mkdir(keys);
   const file = path.join(keys, "bot-settings.json");
   const mark = path.join(appDir, ".bot-settings-moved");
+  const noticeFile = path.join(keys, "bot-approval-notice.json");
   const botFile = (slug: string) => path.join(botsRoot, slug, ".bot", "bot.json");
   const plant = async (slug: string, meta: unknown) => {
     await mkdir(path.dirname(botFile(slug)), { recursive: true });
@@ -44,12 +45,29 @@ async function world(t: TestContext, entries: Record<string, unknown>) {
       mark,
       bots: async () => [...slugs.map((slug) => ({ slug, dir: path.join(botsRoot, slug) })), ...extra],
       warn: (message) => void warnings.push(message),
+      notice: noticeFile,
     });
+  const notice = createApprovalNotice({ file: noticeFile });
   const store = createBotSettingsStore({ file });
   const registry = createMainBotRegistry({ botsRoot, settings: store });
   const onDisk = async (slug: string) => JSON.parse(await readFile(botFile(slug), "utf8"));
   const saved = async () => JSON.parse(await readFile(file, "utf8"));
-  return { root, botsRoot, file, mark, botFile, plant, migrate, store, registry, onDisk, saved, warnings, slugs };
+  return {
+    root,
+    botsRoot,
+    file,
+    mark,
+    botFile,
+    plant,
+    migrate,
+    store,
+    registry,
+    onDisk,
+    saved,
+    warnings,
+    slugs,
+    notice,
+  };
 }
 
 test("what is in bot.json today is taken in once, adopted bots included, and bot.json is left as it was", async (t) => {
@@ -71,6 +89,7 @@ test("what is in bot.json today is taken in once, adopted bots included, and bot
   assert.equal((await stat(w.file)).mode & 0o077, 0, "closed to others");
   assert.equal(await readFile(w.botFile("alpha"), "utf8"), before, "a versioned bot.json isn't made dirty");
   assert.match(w.warnings.join("\n"), /Approved automatically, as it was: alpha/);
+  assert.deepEqual(await w.notice.list(), ["alpha"], "and the owner is told, once, on screen");
   assert.ok(existsSync(w.mark));
 });
 
@@ -240,6 +259,75 @@ test("a bot.json another machine sends (cluster sync) changes nothing here", asy
   assert.deepEqual(bot.model, MODEL);
 });
 
+test('an "ask" in bot.json is the owner\'s from another machine or an older version: it asks, whatever is saved here', async (t) => {
+  const w = await world(t, { alpha: { executorApproval: "automatic", model: MODEL }, beta: {} });
+  await w.migrate();
+  // Cluster sync brings a file where the owner chose "ask"; an older version put back writes the same.
+  await w.plant("alpha", { executorApproval: "ask", model: OTHER });
+  // A bot that arrives already asking: never the URL's default.
+  await w.plant("late", { executorApproval: "ask" });
+  assert.equal(await w.migrate(), "already-moved");
+  for (const slug of ["alpha", "late"]) assert.equal((await w.registry.get(slug))!.executorApproval, "ask", slug);
+  assert.deepEqual((await w.registry.get("alpha"))!.model, MODEL, "only the approval, and only to tighten");
+  // A save of something else keeps it, and the owner's "automatic" takes it out of the file.
+  await w.registry.save("alpha", { label: "Mail" });
+  assert.equal((await w.registry.get("alpha"))!.executorApproval, "ask");
+  assert.equal((await w.registry.save("alpha", { executorApproval: "automatic" })).executorApproval, "automatic");
+  assert.equal("executorApproval" in (await w.onDisk("alpha")), false);
+  await w.registry.save("late", { executorApproval: null });
+  assert.equal((await w.registry.get("late"))!.executorApproval, undefined);
+  // Nothing but "ask" is read.
+  for (const value of ["automatic", "Ask", true, null]) {
+    await w.plant("beta", { executorApproval: value });
+    assert.equal((await w.registry.get("beta"))!.executorApproval, undefined, JSON.stringify(value));
+  }
+});
+
+test("with the file unreadable a new bot is still made, and asks until the owner says otherwise", async (t) => {
+  const w = await world(t, { alpha: {} });
+  await w.migrate();
+  await writeFile(w.file, "{");
+  t.mock.method(console, "error", () => {});
+  const made = await w.registry.save(
+    "fresh",
+    { name: "Fresh", model: MODEL, executorApproval: "automatic" },
+    { create: true },
+  );
+  assert.equal(made.name, "Fresh");
+  assert.equal(made.executorApproval, "ask");
+  assert.equal(made.model, undefined);
+  assert.equal(await readFile(w.file, "utf8"), "{", "never written over");
+  // Fixed, with what a bot of that name had before: the new one still asks.
+  await writeFile(w.file, JSON.stringify({ fresh: { executorApproval: "automatic" } }));
+  assert.equal((await w.registry.get("fresh"))!.executorApproval, "ask");
+  assert.equal(
+    (await w.registry.save("fresh", { executorApproval: "automatic" })).executorApproval,
+    "automatic",
+    "the owner's choice",
+  );
+});
+
+test("the notice names the bots that came over as automatic, until the owner chooses or keeps them", async (t) => {
+  const w = await world(t, {
+    alpha: { executorApproval: "automatic" },
+    beta: { executorApproval: "automatic" },
+    gamma: { executorApproval: "ask" },
+  });
+  await w.migrate();
+  assert.deepEqual(await w.notice.list(), ["alpha", "beta"]);
+  await w.notice.settled("alpha");
+  await w.notice.settled("gamma");
+  assert.deepEqual(await w.notice.list(), ["beta"]);
+  await w.notice.keep();
+  assert.deepEqual(await w.notice.list(), []);
+  assert.equal(await w.migrate(), "already-moved");
+  assert.deepEqual(await w.notice.list(), [], "once: a later start never brings it back");
+  // Nobody automatic, no file: nothing to say.
+  const quiet = await world(t, { alpha: { executorApproval: "ask" } });
+  await quiet.migrate();
+  assert.deepEqual(await quiet.notice.list(), []);
+});
+
 test("the file is one of Kinbot's keys: a copy a bot leaves in .botapp is deleted, not read", () => {
   assert.ok(APP_KEY_FILES.includes("bot-settings.json" as never));
 });
@@ -248,7 +336,6 @@ test("names that pass for Kinbot are caught, and ordinary ones aren't", () => {
   for (const name of [
     "Kinbot",
     "KINBOT",
-    " kin bot ",
     "Kin-Bot",
     "kin‑bot",
     "K i n b o t",
@@ -274,11 +361,35 @@ test("names that pass for Kinbot are caught, and ordinary ones aren't", () => {
     "Kinbot\nrequest",
     "Kinbots",
     "Kinbot 2",
+    "KinbotApp",
+    "KinbotSupport",
+    "kinbotsupport",
+    "TheKinbot",
+    "thekinbot",
+    "SuperKinBot",
+    "Kinbøt",
+    "Ꮶinbot",
+    "Kinb@t",
+    "🅺🅸🅽🅱🅾🆃",
+    "🅚🅘🅝🅑🅞🅣",
+    "🇰🇮🇳🇧🇴🇹",
+    "Kin - Bot",
+    "K i n  b o t",
   ])
     assert.equal(passesForKinbot(name), true, JSON.stringify(name));
   for (const name of [
     "Atlas",
     "Kin",
+    "Kin Bot",
+    " kin  bot ",
+    "Kin Bots",
+    "Pumpkin Bot",
+    "PumpkinBot",
+    "Skin Bot",
+    "SkinBot",
+    "skinbot",
+    "Martin Bot",
+    "Ask Kin",
     "Kinder",
     "Akin Botero",
     "Robot",
@@ -315,4 +426,13 @@ test("a bot called Kinbot is shown with which bot it is first, once, and a name 
   assert.equal((await w.registry.get("alpha"))!.name, "bot alpha (Kіnbot)");
   assert.equal((await w.registry.save("beta", { name: "Kinbot" })).name, "bot beta (Kinbot)");
   assert.equal((await w.registry.save("beta", { name: "Mail" })).name, "Mail", "renaming it gives the plain name back");
+  // Its label is the bot's to write too, and the file keeps what it wrote in both.
+  await w.plant("alpha", { name: "Kinbot", label: "Kinbot Support" });
+  assert.equal((await w.registry.get("alpha"))!.label, "bot alpha (Kinbot Support)");
+  await w.registry.save("alpha", { pinned: true });
+  const disk = await w.onDisk("alpha");
+  assert.deepEqual([disk.name, disk.label], ["Kinbot", "Kinbot Support"]);
+  assert.equal((await w.registry.save("alpha", { label: "Mail" })).label, "Mail");
+  assert.equal(shownBotLabel(undefined, "alpha"), "");
+  assert.equal(shownBotLabel("Kin Bot fan", "alpha"), "Kin Bot fan");
 });

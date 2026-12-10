@@ -162,11 +162,14 @@ export async function migrateBotSettings({
   file,
   mark,
   bots,
+  notice,
   beforeWrite = () => {},
   warn = () => {},
 }: {
   file: string;
   mark: string;
+  /** Where the bots that came over as "automatic" are kept for the owner to look at (`createApprovalNotice`). */
+  notice?: string;
   /** Every bot there is, by its folder, whatever its metadata says. */
   bots: () => Promise<{ slug: string; dir: string }[]>;
   beforeWrite?: () => void;
@@ -191,7 +194,10 @@ export async function migrateBotSettings({
       all.set(slug, { executorApproval: "ask" });
     }
   }
+  const automatic = [...all].filter(([, settings]) => settings.executorApproval === "automatic").map(([slug]) => slug);
   beforeWrite();
+  // First, so a move that stops half way never loses it.
+  if (notice && automatic.length) await replaceFile(notice, JSON.stringify(automatic) + "\n", 0o600);
   await replaceFile(file, JSON.stringify(Object.fromEntries(all), null, 2) + "\n", 0o600);
   await replaceFile(mark, "");
   if (again) {
@@ -200,9 +206,42 @@ export async function migrateBotSettings({
     );
     return "asking";
   }
-  const automatic = [...all].filter(([, settings]) => settings.executorApproval === "automatic").map(([slug]) => slug);
   warn(
     `[bots] Moved the model and app approval of ${all.size} bot${all.size === 1 ? "" : "s"} from their bot.json to the keys' folder${automatic.length ? `. Approved automatically, as it was: ${automatic.join(", ")}` : ""}.`,
   );
   return "moved";
+}
+
+/**
+ * The bots the move found with "automatic" (#197): a bot could have written that itself, so the owner is shown them once, in Needs
+ * you. A bot leaves the list when the owner sets its approval, and the notice goes when they keep it as it is.
+ */
+export function createApprovalNotice({ file, beforeWrite = () => {} }: { file: string; beforeWrite?: () => void }) {
+  let pending: Promise<unknown> = Promise.resolve();
+  const read = async (): Promise<string[]> => {
+    try {
+      const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8"));
+      return Array.isArray(parsed) ? parsed.filter((slug): slug is string => typeof slug === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  const leave = (change: (slugs: string[]) => string[]): Promise<void> => {
+    const result = pending.then(async () => {
+      const slugs = await read();
+      const left = change(slugs);
+      if (left.length === slugs.length) return;
+      beforeWrite();
+      await replaceFile(file, JSON.stringify(left) + "\n", 0o600);
+    });
+    pending = result.catch(() => {});
+    return result;
+  };
+  return {
+    list: read,
+    /** The owner chose this bot's approval. */
+    settled: (slug: string) => leave((slugs) => slugs.filter((entry) => entry !== slug)),
+    /** The owner keeps the rest as they are. */
+    keep: () => leave(() => []),
+  };
 }

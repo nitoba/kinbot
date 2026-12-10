@@ -58,6 +58,17 @@ export const EN_NEEDS = {
   "needs.kindLabel.limit": "Limit",
   "needs.kindLabel.health": "Space",
   "needs.kindLabel.helper": "New bot",
+  "needs.kindLabel.approvals": "Apps",
+  "needs.automatic.title":
+    "{count, plural, one {# bot changes things in your apps without asking} other {# bots change things in your apps without asking}}",
+  "needs.automatic.why":
+    "It was already so before this update, when a bot could turn it on by itself. From now on only you can. Is this what you want?",
+  "needs.automatic.ask": "Ask again",
+  "needs.automatic.askFor": "Ask again: {bot}",
+  "needs.automatic.asks": "{bot} asks before changing things in your apps",
+  "needs.automatic.keep": "Keep",
+  "needs.automatic.hint": "Keep leaves them as they are. Change it anytime in the bot's details.",
+  "needs.automatic.failed": "Couldn't save",
   "needs.signins.title": "{count, plural, one {# app needs you to sign in} other {# apps need you to sign in}}",
   "needs.signins.waiting": "{count, plural, one {# chat waiting} other {# chats waiting}}",
   "needs.signins.onMachine": "On {machine}",

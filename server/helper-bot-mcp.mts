@@ -93,6 +93,7 @@ export function helperBotInput(
   const shape = text(args.shape, "shape", 40);
   if (shape && !SHAPES.has(shape)) throw new Error(`shape must be one of ${avatarConfig.shapes.join(", ")}.`);
   const label = text(args.label, "label", HELPER_LABEL_MAX);
+  if (label && passesForKinbot(label)) throw new Error("That label reads as Kinbot itself. Pick another one.");
   const color = text(args.color, "color", 40);
   // As long as a brief at most, and within what the owner's New bot takes, so a bot isn't told "asked" about one that can't be made.
   const instructions = text(args.instructions, "instructions", BRIEF_MAX);

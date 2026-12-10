@@ -9,6 +9,7 @@ import { CheckIcon, PlugIcon } from "../icons";
 import { AppIcon } from "./AppIcon";
 import { executorApi, executorConnectionConfirmed, type ExecutorApp } from "../lib/executor";
 import { t } from "../lib/i18n";
+import { holdWaitingCard } from "../lib/kinbot/awaitsOwner";
 import { openDialog, useApp } from "../store";
 import { Pill } from "./ui";
 import { RequestSeal } from "./kinbot/RequestSeal";
@@ -119,6 +120,9 @@ export function ExecutorConnectCard({ url }: { url: string }) {
   const app = summary.app;
   const open = () => openDialog({ kind: "connect-apps", url });
   const { phase } = summary;
+  // A sign-in waits on the person, and no request in the store says so: nothing may open over it by itself
+  const waits = !!app && (phase === "ready" || phase === "pending");
+  useEffect(() => (waits ? holdWaitingCard() : undefined), [waits]);
   const name = app?.name || t("signin.appName");
   return (
     <RowCard

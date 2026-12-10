@@ -16,7 +16,10 @@
 //   </details>
 //
 // Usage (docs/self-hosting.md, "Releases"):
-//   node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md] [--target <ref>] [--repo owner/name] [--out notes.md]
+//   node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md | --whats-new shared/whats-new/<version>.json] [--target <ref>] [--repo owner/name] [--out notes.md]
+//
+// `--whats-new` writes the highlights (and the "Plus N more" line) from the version's What's new file, the one the app's
+// dialog shows (shared/whats-new.mts), so the GitHub release and the dialog say the same thing. The English text is used.
 //
 // It asks GitHub (through `gh`) for the generated notes between the two tags and for each PR's author,
 // so the counts skip bots. The app (web/src/lib/releaseNotes.ts) reads this format.
@@ -24,6 +27,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { compareVersions, isVersion, readWhatsNewText, type WhatsNewFile } from "../shared/whats-new.mts";
 
 export const DEFAULT_REPO = "nitoba/kinbot";
 export const MAX_HIGHLIGHTS = 7;
@@ -121,6 +125,35 @@ export function readHighlights(text: string): Highlight[] {
 }
 
 /**
+ * Plain words as Markdown that shows them as they are: the characters Markdown reads become entities, an `_` inside a word is left
+ * (GitHub and the app's reader leave it too), and an `@name` is split by an empty comment, so it notifies nobody.
+ */
+export const escapeMarkdown = (text: string) =>
+  text
+    .replace(/[&<>*`~[\]\\|]|^[#+-]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, (char) => `&#${char.charCodeAt(0)};`)
+    .replace(/@(?=\w)/g, "@<!-- -->");
+
+/** A What's new file as highlights: its items (or, for a version of only fixes, its fixes) in English, as the body prints them. */
+export function highlightsFromWhatsNew(file: WhatsNewFile): Highlight[] {
+  const bare = (text: string) => escapeMarkdown(text.trim());
+  if (!file.items.length)
+    return file.fixes
+      .slice(0, MAX_HIGHLIGHTS)
+      .map((fix) => ({ label: "", detail: bare(fix.en), text: bare(fix.en), prs: [] }));
+  return file.items.slice(0, MAX_HIGHLIGHTS).map((item) => {
+    const label = bare(item.title.en.trim().replace(/\.$/, "")),
+      detail = bare(item.text.en);
+    return { label, detail, text: `**${label}.** ${detail}`, prs: [] };
+  });
+}
+
+/** The "Plus N more" line a What's new file asks for, or null to count it from the changes. */
+export const footerFromWhatsNew = (file: WhatsNewFile): string | null =>
+  file.moreFixes
+    ? `### Plus ${file.moreFixes} more ${file.moreFixes === 1 ? "fix or improvement" : "fixes and improvements"}.`
+    : null;
+
+/**
  * "### Plus N more …" for the changes no highlight covers. Highlights that name their PRs cover those;
  * otherwise each highlight counts as one change. The kind follows T3 Code's wording when every
  * remaining title is a conventional `fix:` or `perf:`, and is "changes" otherwise.
@@ -155,17 +188,20 @@ export function buildReleaseNotes({
   generated,
   highlights = [],
   authors = new Map(),
+  footer: footerOverride = null,
 }: {
   version: string;
   generated: string;
   highlights?: Highlight[];
   authors?: ReadonlyMap<number, Author>;
+  /** Replaces the counted "Plus N more" line (a What's new file says its own). */
+  footer?: string | null;
 }): string {
   const changes = readChanges(generated);
   const header = formatHeader(version, changes.length, countContributors(changes, authors));
   // As written: rebuilding `**Label.**` mangles a bold span that ends in a comma or stops mid-sentence.
   const bullets = highlights.map((h) => `- ${h.text}`).join("\n");
-  const footer = formatFooter(changes, highlights);
+  const footer = footerOverride ?? formatFooter(changes, highlights);
   const folded = `<details>\n<summary>Full changelog</summary>\n\n${generated.trim()}\n\n</details>\n`;
   return [header, bullets, footer, folded].filter(Boolean).join("\n\n");
 }
@@ -229,34 +265,63 @@ export function pullRequestAuthors({
   return authors;
 }
 
+/**
+ * The release before `tag`: the newest of `tags` that is older than it. A fix to an old version (v0.1.31 after v0.2.0) compares
+ * with v0.1.30, not with the newest tag. Previews are left out, as GitHub's own notes do.
+ */
+export function previousTag(tags: string[], tag: string): string | null {
+  const version = (name: string) => name.replace(/^v/, "");
+  return (
+    tags
+      .filter((name) => /^v/.test(name) && isVersion(version(name)) && !name.includes("-"))
+      .filter((name) => compareVersions(version(name), version(tag)) < 0)
+      .toSorted((a, b) => compareVersions(version(b), version(a)))[0] ?? null
+  );
+}
+
 function usage(message?: string): never {
   if (message) console.error(message);
   console.error(
-    "Usage: node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md] [--target <ref>] [--repo owner/name] [--out notes.md]",
+    "Usage: node scripts/release-notes.mts <previous tag> <new tag> [--highlights highlights.md | --whats-new <file>] [--target <ref>] [--repo owner/name] [--out notes.md]",
   );
   process.exit(2);
 }
 
 export function main(argv: string[], run: Gh = gh): string {
+  // `git tag --list | node scripts/release-notes.mts --previous-of v0.2.2` prints the tag to compare with, or nothing.
+  if (argv[0] === "--previous-of" && argv.length === 2) {
+    const previous = previousTag(readFileSync(0, "utf8").split(/\r?\n/), argv[1]) ?? "";
+    process.stdout.write(previous);
+    return previous;
+  }
   const positional: string[] = [];
   const flags: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg.startsWith("--")) {
       const key = arg.slice(2);
-      if (!["highlights", "target", "repo", "out"].includes(key) || argv[i + 1] === undefined)
+      if (!["highlights", "whats-new", "target", "repo", "out"].includes(key) || argv[i + 1] === undefined)
         usage(`Unknown or incomplete option: ${arg}`);
       flags[key] = argv[++i];
     } else positional.push(arg);
   }
   if (positional.length !== 2) usage();
-  const [previousTag, tag] = positional;
+  const [previous, tag] = positional;
   const repo = flags.repo ?? DEFAULT_REPO;
-  const highlights = flags.highlights ? readHighlights(readFileSync(flags.highlights, "utf8")) : [];
-  const generated = generatedNotes({ repo, tag, previousTag, target: flags.target, run });
+  if (flags.highlights && flags["whats-new"]) usage("Use --highlights or --whats-new, not both.");
+  let highlights: Highlight[] = [],
+    footer: string | null = null;
+  if (flags.highlights) highlights = readHighlights(readFileSync(flags.highlights, "utf8"));
+  else if (flags["whats-new"]) {
+    const file = readWhatsNewText(readFileSync(flags["whats-new"], "utf8"));
+    if (!file) usage(`${flags["whats-new"]} isn't a What's new file with anything to show.`);
+    highlights = highlightsFromWhatsNew(file);
+    footer = footerFromWhatsNew(file);
+  }
+  const generated = generatedNotes({ repo, tag, previousTag: previous, target: flags.target, run });
   const changes = readChanges(generated);
   const authors = pullRequestAuthors({ repo, numbers: changes.flatMap((c) => c.number ?? []), run });
-  const body = buildReleaseNotes({ version: tag, generated, highlights, authors });
+  const body = buildReleaseNotes({ version: tag, generated, highlights, authors, footer });
   if (flags.out) {
     // Write next to it, then rename: `gh release edit --notes-file` never reads half a file.
     writeFileSync(`${flags.out}.tmp`, body);

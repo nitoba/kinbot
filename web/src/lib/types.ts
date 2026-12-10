@@ -141,6 +141,8 @@ export type Settings = {
   desktop?: { url: string; howTo: string } | null;
   /** The "Star Kinbot on GitHub" reminder was starred or closed: it never shows again. */
   starReminderDismissed?: boolean;
+  /** The newest version whose "What's new" was read, for every device. Null until the gateway sets the baseline. */
+  whatsNewSeen?: string | null;
 };
 
 export type ProviderOptionSelection = { id: string; value: string | boolean };

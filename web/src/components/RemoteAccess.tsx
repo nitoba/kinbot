@@ -9,6 +9,9 @@ import { ReleaseNotesView } from "./ReleaseNotes";
 import { Group, Row } from "./SettingsParts";
 import { UpdateOutcome } from "./kinbot/UpdateOutcome";
 import { undoneToast } from "../lib/kinbot/updateOutcome";
+import { t } from "../lib/i18n";
+import { PRODUCT_NAME } from "../../../shared/brand.mts";
+import { readSystem, useSystemInfo, useUpdateRun, watchSystem } from "../lib/kinbot/systemInfo";
 import { IconButton, Pill, Spinner, Switch } from "./ui";
 
 const ACCESS_GUIDE = "https://github.com/nitoba/kinbot/blob/main/docs/cloudflare-access.md";
@@ -374,39 +377,16 @@ export function RemoteAccessPane() {
   );
 }
 
-/** Cheap: the gateway answers from the result of its own 15-minute check, without asking GitHub. */
-const UPDATE_POLL_MS = 2 * 60 * 1000;
-
 /**
  * The newer release Settings → Updates would offer, or null. `installable` says this copy can update
  * itself from Settings (an installed runtime run as a service), which the sidebar's update button needs.
  */
-export function useUpdateNotice() {
-  const [notice, setNotice] = useState<{ version: string; installable: boolean; release: ReleaseInfo } | null>(null);
-  useEffect(() => {
-    let live = true;
-    const load = () =>
-      api
-        .system()
-        .then((s) => {
-          if (live)
-            setNotice(
-              s.updateAvailable && s.latest
-                ? { version: s.latest.version, installable: s.installed && s.service, release: s.latest }
-                : null,
-            );
-        })
-        .catch(() => {
-          /* Offline or rate-limited: keep what we had and try again later. */
-        });
-    load();
-    const timer = setInterval(load, UPDATE_POLL_MS);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, []);
-  return notice;
+export function useUpdateNotice(): { version: string; installable: boolean; release: ReleaseInfo } | null {
+  useEffect(watchSystem, []);
+  const info = useSystemInfo((store) => store.info);
+  return info?.updateAvailable && info.latest
+    ? { version: info.latest.version, installable: info.installed && info.service, release: info.latest }
+    : null;
 }
 
 /** The one line the app shows after an automatic update, with a link to the release's notes. */
@@ -433,42 +413,29 @@ export function openUpdates() {
   openDialog("settings");
 }
 
+let shownNotice: string | null = null;
 /** Shows what the last automatic update did, once: the gateway forgets it as soon as it's been shown. */
 export function useAutoUpdateNotice() {
+  useEffect(watchSystem, []);
+  const notice = useSystemInfo((store) => store.info?.notice ?? null);
   useEffect(() => {
-    let live = true;
-    const load = () =>
-      api
-        .system()
-        .then((s) => {
-          if (!live || !s.notice) return;
-          const { text, link } = updateNoticeText(s.notice);
-          // "What's new" opens the notes in the app; a rollback or failure links to the release on GitHub.
-          const inApp =
-            s.notice.kind === "updated" ||
-            s.notice.kind === "waited" ||
-            s.notice.kind === "rolledBack" ||
-            s.notice.kind === "deferred"; // An undone or held-back update opens Settings → Updates, where its reason stays
-          // "What's new" after an update opens the release dialog; a held-back update still goes to Settings → Updates
-          toast(text, {
-            href: s.notice.url,
-            label: link,
-            ...(inApp
-              ? { open: s.notice.kind === "updated" ? () => openDialog({ kind: "whats-new" }) : openUpdates }
-              : {}),
-          });
-          void api.dismissUpdateNotice(s.notice.at).catch(() => {});
-        })
-        .catch(() => {
-          /* Offline or signed out: look again later. */
-        });
-    load();
-    const timer = setInterval(load, UPDATE_POLL_MS);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, []);
+    if (!notice || notice.at === shownNotice) return;
+    shownNotice = notice.at;
+    const { text, link } = updateNoticeText(notice);
+    // "What's new" opens the notes in the app; a rollback or failure links to the release on GitHub.
+    const inApp =
+      notice.kind === "updated" ||
+      notice.kind === "waited" ||
+      notice.kind === "rolledBack" ||
+      notice.kind === "deferred"; // An undone or held-back update opens Settings → Updates, where its reason stays
+    // "What's new" after an update opens the release dialog; a held-back update still goes to Settings → Updates
+    toast(text, {
+      href: notice.url,
+      label: link,
+      ...(inApp ? { open: notice.kind === "updated" ? () => openDialog({ kind: "whats-new" }) : openUpdates } : {}),
+    });
+    void api.dismissUpdateNotice(notice.at).catch(() => {});
+  }, [notice]);
 }
 
 /**
@@ -492,7 +459,7 @@ export async function runUpdate(onStarted: (version: string) => void): Promise<s
       /* restarting */
     }
   }
-  return "The update didn't finish. Kinbot keeps running the version it had; its log is in ~/.kinbot/logs/update.log.";
+  return t("update.unfinished", { product: PRODUCT_NAME, log: "~/.kinbot/logs/update.log" });
 }
 
 /**
@@ -510,8 +477,7 @@ export function UpdatePopover({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<React.CSSProperties>({ visibility: "hidden" });
-  const [updating, setUpdating] = useState(false);
-  const [error, setError] = useState("");
+  const { version: updating, error } = useUpdateRun(); // Kept when this closes: the corner goes on saying it
   useLayoutEffect(() => {
     const r = anchor.getBoundingClientRect();
     const sheet = window.innerWidth < 640;
@@ -546,31 +512,28 @@ export function UpdatePopover({
     };
   }, [anchor, onClose]);
   const update = async () => {
-    setError("");
+    useUpdateRun.setState({ error: "" });
+    let error = "";
     try {
-      const failed = await runUpdate(() => setUpdating(true));
-      if (failed) {
-        setUpdating(false);
-        setError(failed);
-      }
+      error = (await runUpdate((version) => useUpdateRun.setState({ version }))) ?? "";
     } catch (e) {
-      setUpdating(false);
-      setError(message(e));
+      error = message(e);
     }
+    useUpdateRun.setState({ version: null, error });
   };
   return createPortal(
     <div
       data-kin-trusted=""
       ref={ref}
       role="dialog"
-      aria-label={`Update to v${release.version}`}
+      aria-label={t("update.popover", { version: release.version })}
       tabIndex={-1}
       className="update-popover pop-in fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-line bg-elevated text-fg shadow-[var(--shadow-pop)] outline-none"
       style={place}
     >
       <div className="flex items-center gap-2 border-b border-line px-4 py-3">
-        <span className="min-w-0 flex-1 text-[14px] font-medium">Update available</span>
-        <IconButton onClick={onClose} aria-label="Close" className="-me-1.5 size-7">
+        <span className="min-w-0 flex-1 text-[14px] font-medium">{t("update.available")}</span>
+        <IconButton onClick={onClose} aria-label={t("update.close")} className="-me-1.5 size-7">
           <XIcon size={15} />
         </IconButton>
       </div>
@@ -584,12 +547,10 @@ export function UpdatePopover({
           </p>
         ) : (
           <p className="min-w-0 flex-1 text-[12.5px] text-muted">
-            {updating
-              ? "Updating. Kinbot restarts and this page reloads."
-              : "Kinbot restarts to update. Your Bots keep their work."}
+            {t(updating ? "update.running" : "update.before", { product: PRODUCT_NAME })}
           </p>
         )}
-        {updating ? <Spinner /> : <Pill onClick={() => void update()}>Update</Pill>}
+        {updating ? <Spinner /> : <Pill onClick={() => void update()}>{t(error ? "update.again" : "update.now")}</Pill>}
       </div>
     </div>,
     document.body,
@@ -606,7 +567,7 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
   const check = async (force: boolean) => {
     setChecking(true);
     try {
-      setInfo(await api.system(force));
+      setInfo(await readSystem(force));
       setError("");
     } catch (e) {
       setError(message(e));

@@ -1,5 +1,6 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
+import { shownBotName } from "../shared/bot-name.mts";
 
 /** Recoverable Bot metadata is enough to render old mentions without reviving a Bot. */
 export async function archivedBotIdentities(trashRoot: string) {
@@ -17,7 +18,7 @@ export async function archivedBotIdentities(trashRoot: string) {
     identities.push({
       slug: match[1],
       workspaceRoot,
-      name: meta.name,
+      name: shownBotName(meta.name, match[1]!),
       label: typeof meta.label === "string" ? meta.label : "",
       shape: typeof meta.shape === "string" ? meta.shape : "blob",
       color: typeof meta.color === "string" ? meta.color : "gray",

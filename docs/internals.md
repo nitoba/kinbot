@@ -17,6 +17,14 @@ The gateway is the one place that enforces a level, and it enforces it **at the 
 
 `shared/access-level.mts` holds the level → runtime mode table that server and web share.
 
+**The model and the app approval (#197).** `model` and `executorApproval` are the gateway's too: `bot-settings.json` beside the access levels (`server/bot-settings.mts`), never the bot's own `bot.json`. The registry (`server/main-bot.mts`) is the one place that joins them: it drops both fields from what it reads on disk, adds the saved ones, checks them on a save (400 for a value that isn't one) and never writes them back to the bot's file (except `"executorApproval": "ask"`, for an older version put back; this one never reads it).
+
+- `migrateBotSettings` takes what was in each `bot.json` **once**, before anything reads a bot: the file's being there says it was done, a fresh install writes it empty, and `.botapp/.bot-settings-moved` is a second note of it. A bot that plants the old field later gets nothing. With the note but no file (the keys' folder removed, KINBOT_HOME moved) every bot asks, on the default model. A `bot.json` that can't be read, or is reached through a link, asks. A migration that fails keeps the old fields in `bot.json` and is tried again at the next start.
+- The file unreadable or missing: every bot's apps ask, its model is the default, and neither can be changed until it is fixed; the rest works. The Executor proxy asks too for a bot it can't read.
+- A deleted or released bot's entry goes with it, and a bot made under a used name starts with none. An export never carried either. Each profile has its own file (its own keys' folder). They belong to this machine, like the access levels: cluster sync doesn't carry them, so another machine of the cluster uses its own.
+
+**A name that passes for Kinbot's.** `shownBotName` (`shared/bot-name.mts`) cleans a bot's name where the gateway loads it, and shows one that reads as Kinbot (look-alikes, invisible and spaced-out letters included) as "bot alpha (Kinbot)", the slug first. `bot_create` refuses such a name.
+
 ## Always allow, Never allow and requests that don't dead-end (issues #62 and #63)
 
 **What T3 can and can't enforce** (read from the installed T3's server bundle, 0.1.x; nothing was changed in T3):

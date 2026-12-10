@@ -95,6 +95,7 @@ import {
   pickFailoverTarget,
   writeContextSnapshot,
 } from "./bot-placement.mts";
+import { createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
 import {
   adoptRemoteProject,
@@ -1632,8 +1633,37 @@ function botDir(slug: string) {
 }
 const projectsClient = new T3Client({ baseUrl: cfg.t3Url, token, beforeRequest: checkProfileT3 });
 let archivedProjectsCache: { ids: ReadonlySet<string>; expiresAt: number } | undefined;
+// The model and app approval of each bot are the gateway's, in the keys' folder, never the bot's own bot.json's (#197). What an older
+// version kept there is taken in once, before anything reads a bot.
+const botSettingsFile = path.join(keysDir, "bot-settings.json");
+await migrateBotSettings({
+  file: botSettingsFile,
+  mark: path.join(appDir, ".bot-settings-moved"),
+  beforeWrite: checkKeys,
+  warn: (message) => console.warn(message),
+  bots: async () => {
+    const adopted = await readAdopted(cfg.botsRoot);
+    const folders = await fs
+      .readdir(cfg.botsRoot, { withFileTypes: true })
+      .catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? [] : Promise.reject(error)));
+    return [
+      ...folders
+        .filter(
+          (entry) => entry.isDirectory() && SLUG_RE.test(entry.name) && !adopted.some((bot) => bot.slug === entry.name),
+        )
+        .map((entry) => ({ slug: entry.name, dir: path.join(cfg.botsRoot, entry.name) })),
+      ...adopted.map((bot) => ({ slug: bot.slug, dir: bot.path })),
+    ];
+  },
+}).catch((error) =>
+  console.warn(
+    "[bots] Couldn't move the bots' models and app approvals; every bot's connected apps ask:",
+    error instanceof Error ? error.message : error,
+  ),
+);
 const mainBots = createMainBotRegistry({
   botsRoot: cfg.botsRoot,
+  settings: createBotSettingsStore({ file: botSettingsFile, beforeWrite: checkKeys }),
   archivedProjects: async () => {
     if (archivedProjectsCache && Date.now() < archivedProjectsCache.expiresAt) return archivedProjectsCache.ids;
     try {
@@ -2986,7 +3016,11 @@ const executorProxy = createExecutorProxy({
   retired: explainRetired,
   profile: () => executorConfig.profile,
   allowed: (slug) => connectorBots.executorFor(slug),
-  approval: async (slug) => executorElicitation((await getBot(slug).catch(() => null))?.executorApproval),
+  // A bot that can't be read asks: never the URL's default, which may be automatic.
+  approval: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return executorElicitation(bot ? bot.executorApproval : "ask");
+  },
 });
 // (#112) Memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
 const memoryWire = createMemoryWire({

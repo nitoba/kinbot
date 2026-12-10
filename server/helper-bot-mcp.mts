@@ -3,6 +3,7 @@
 // (`/mcp/bot`, beside the Vault's) have `bot_create`: it makes the bot through the same code as the owner's New bot (the colour, the
 // face, the instructions' limits, the folder, the first session), and the brief reaches it as its first message "From <creator>: …".
 // The Bot is the one its own bearer names (no thread id to pass); the shared legacy bearer is refused, as in the room tools.
+import { passesForKinbot } from "../shared/bot-name.mts";
 import avatarConfig from "../shared/avatar-config.json" with { type: "json" };
 import { HELPER_BOTS_COPY, HELPER_BOTS_PER_DAY, type HelperBotsMode } from "../shared/helper-bots.mts";
 import { instructionTextError, sanitizeInstructions } from "./instructions.mts";
@@ -87,6 +88,8 @@ export function helperBotInput(
 ): { input: HelperBotInput; brief?: string } {
   const name = text(args.name, "name", HELPER_NAME_MAX);
   if (!name) throw new Error(`Enter a name of at most ${HELPER_NAME_MAX} characters.`);
+  // The person reads it on a card Kinbot seals (#197).
+  if (passesForKinbot(name)) throw new Error("That name is Kinbot's own. Pick another one.");
   const shape = text(args.shape, "shape", 40);
   if (shape && !SHAPES.has(shape)) throw new Error(`shape must be one of ${avatarConfig.shapes.join(", ")}.`);
   const label = text(args.label, "label", HELPER_LABEL_MAX);

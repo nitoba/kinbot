@@ -1,6 +1,6 @@
 // T3's tools for an isolated bot, through the gateway: what each bot reaches, with a T3 made up here (docs/design/ISOLATION.md).
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -65,7 +65,12 @@ const ownershipOf = (
 const contextOf = (slug: string) =>
   ownershipOf().context(
     BOTS.find((bot) => bot.slug === slug)!,
-    (file) => file.startsWith("/bots/alpha/"),
+    ({ html, path: file }) =>
+      typeof html === "string"
+        ? { html }
+        : String(file).startsWith("/bots/alpha/")
+          ? { path: String(file) }
+          : { refused: "only files in your own folder" },
   );
 /** `null` when alpha's call runs, else why not. */
 const alpha = async (name: string, args: Record<string, unknown> = {}) =>
@@ -325,7 +330,7 @@ test("a thread made after T3 was last read is found, without a read for every qu
     instances: () => ["claudeAgent"],
     now: () => now,
   });
-  const context = await ownership.context(BOTS[0]!, () => false);
+  const context = await ownership.context(BOTS[0]!, () => ({ refused: "no" }));
   for (let i = 0; i < 20; i++) assert.equal(await context.ownsThread("a-main"), true);
   assert.equal(reads, 1);
   now = 1_500;
@@ -416,6 +421,16 @@ async function serve(t: TestContext) {
       { threadId: "a-main", projectId: "p-alpha" },
       { threadId: "b-main", projectId: "p-beta", title: "BETA" },
     ];
+    if (message?.params?.name === "request_secret") {
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.write(": wait\n\n");
+      const [a, b] = [path.join(root, "secrets", "ab"), "cd".repeat(15)];
+      // Cut in the middle of the name.
+      return void setTimeout(() => {
+        res.write(`data: ${JSON.stringify(result({ file: a })).slice(0, -3)}`);
+        setTimeout(() => res.end(`${b}"}}\n\n`), 50);
+      }, 50);
+    }
     if (message?.params?.name === "t3_thread_list") {
       res.writeHead(200, { "content-type": "text/event-stream", "mcp-session-id": "s1" });
       return void res.end(`event: message\ndata: ${JSON.stringify(result({ structuredContent: { threads } }))}\n\n`);
@@ -434,7 +449,17 @@ async function serve(t: TestContext) {
     routines: async () => [],
     instances: () => ["claudeAgent"],
   });
-  const proxy = createT3ToolsProxy({ secret: SECRET, ownership, log: (line) => logged.push(line), now: () => now });
+  const proxy = createT3ToolsProxy({
+    secret: SECRET,
+    ownership,
+    files: {
+      botSessions: path.join(root, "bot-sessions"),
+      secrets: path.join(root, "secrets"),
+      attachments: path.join(root, "attachments"),
+    },
+    log: (line) => logged.push(line),
+    now: () => now,
+  });
   const gateway = http.createServer((req, res) => void proxy.handle(req, res, new URL(req.url!, "http://x").pathname));
   const t3Port = await listen(t3);
   const base = `http://127.0.0.1:${await listen(gateway)}/mcp/t3`;
@@ -503,6 +528,55 @@ test("a session's calls go to T3 with T3's bearer; a refused one never does, and
   assert.match(text, /a-main/);
   assert.doesNotMatch(text, /BETA/);
   assert.equal(s.seen.at(-1)!.message.params.arguments.allProjects, undefined);
+});
+
+test("a secret the person typed is put where the session that asked reads it; a page reaches T3 with no file named (#178)", async (t) => {
+  const s = await serve(t);
+  const root = path.dirname(s.folder);
+  const name = "ab" + "cd".repeat(15);
+  const view = path.join(root, "bot-sessions", "threads", "a-main");
+  mkdirSync(path.join(view, "secrets"), { recursive: true });
+  mkdirSync(path.join(root, "secrets"));
+  writeFileSync(path.join(root, "secrets", name), "TYPED");
+  writeFileSync(path.join(root, "secrets", "f".repeat(32)), "OTHER");
+  await s.open({ view });
+  const ask = (tool: string, args: unknown) =>
+    s.post(s.base, TOKEN, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } });
+  assert.match(await (await ask("request_secret", { label: "x", reason: "y" })).text(), new RegExp(name));
+  assert.equal(readFileSync(path.join(view, "secrets", name), "utf8"), "TYPED");
+  assert.ok(!existsSync(path.join(view, "secrets", "f".repeat(32))));
+
+  const shown = () => s.seen.at(-1)!.message.params.arguments;
+  const page = path.join(s.folder, "page.html");
+  writeFileSync(page, "<p>x</p>");
+  await ask("html_render", { path: page });
+  assert.deepEqual(shown(), { html: "<p>x</p>" });
+  // Too big to go in the call: a file no bot reads.
+  writeFileSync(page, "x".repeat(600_000));
+  await ask("html_render", { path: page });
+  assert.equal(path.dirname(shown().path), path.join(root, "bot-sessions", "pages"));
+  assert.equal(readFileSync(shown().path, "utf8").length, 600_000);
+  const reached = s.seen.length;
+  await ask("html_render", { html: `<img src="${root}/secrets/x.png">` });
+  assert.equal(s.seen.length, reached);
+
+  // An image attached to this thread is one the bot reads; another thread's isn't. Everything here is in the temporary folder, which any session may read.
+  const { TMPDIR } = process.env;
+  process.env.TMPDIR = path.join(root, "none");
+  t.after(() => void (TMPDIR === undefined ? delete process.env.TMPDIR : (process.env.TMPDIR = TMPDIR)));
+  mkdirSync(path.join(root, "none"));
+  mkdirSync(path.join(view, "attachments"));
+  for (const [file, own] of [
+    ["mine.png", true],
+    ["theirs.png", false],
+  ] as const) {
+    mkdirSync(path.join(root, "attachments"), { recursive: true });
+    writeFileSync(path.join(root, "attachments", file), "IMAGE");
+    if (own) writeFileSync(path.join(view, "attachments", file), "IMAGE");
+    const before = s.seen.length;
+    await ask("html_render", { html: `<img src="${root}/attachments/${file}">` });
+    assert.equal(s.seen.length, before + (own ? 1 : 0), file);
+  }
 });
 
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {

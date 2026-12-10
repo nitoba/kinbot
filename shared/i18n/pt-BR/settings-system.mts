@@ -121,4 +121,13 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "router.model": "Modelo de decisão",
   "router.edit": "Editar o modelo de decisão",
   "router.limits": "Limites",
+  // ---------- a linha do backup na página Saúde (#170) ----------
+  "health.backup.title": "Backup",
+  "health.backup.ok": "Um backup do Kinbot precisa de duas pastas: a dos dados e a das chaves.",
+  "health.backup.soon":
+    "A partir de {date}, um backup do Kinbot precisa de duas pastas. As chaves agora ficam numa pasta própria, então inclua essa pasta no seu backup.",
+  "health.backup.show": "Quais pastas",
+  "health.backup.data": "Seus dados: {folder}",
+  "health.backup.keys": "As chaves: {folder}",
+  "health.backup.why": "Sem as chaves, um backup restaurado não abre as senhas que você guardou.",
 };

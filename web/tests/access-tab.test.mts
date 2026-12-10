@@ -131,8 +131,10 @@ let root,
   answers: unknown[],
   calls: { url: string; init?: RequestInit }[],
   reveal: () => Response | Promise<Response>,
-  criteria: unknown;
+  criteria: unknown,
+  sessions: unknown;
 beforeEach(() => {
+  sessions = { checked: true, sessions: [] };
   answers = [view()];
   calls = [];
   criteria = evaluateCriteria({
@@ -152,6 +154,7 @@ beforeEach(() => {
     if (url === "/api/approval-rules") return Response.json({ rules });
     if (url === "/api/approval-decisions") return Response.json({ decisions: {} });
     if (url === "/api/secrets/reveal") return reveal();
+    if (url === "/api/isolation/sessions") return Response.json(sessions);
     if (url === "/api/isolation/criteria") return Response.json(criteria);
     return Response.json({});
   };

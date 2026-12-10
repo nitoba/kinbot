@@ -202,18 +202,39 @@ export async function saveHidden(
   { mode = 0o600, isolated }: { mode?: number; isolated: boolean },
 ) {
   const saving = savingFile(file);
-  if (isolated && (await plainFile(file))) {
+  if (isolated && SAVED_HIDDEN.includes(path.basename(file)) && (await plainFile(file))) {
     await fs.mkdir(path.dirname(saving), { recursive: true, mode: 0o700 });
     if ((await fs.lstat(path.dirname(saving))).isDirectory()) {
-      await replaceFile(saving, JSON.stringify({ pid: process.pid, content }), 0o600);
-      const kept = await fs.open(saving, "r+");
-      await kept.sync().finally(() => kept.close());
-      await overwrite(file, content, mode);
+      const before = await fs.readFile(file, "utf8");
+      await replaceFile(saving, JSON.stringify({ pid: process.pid, before, content }), 0o600);
+      try {
+        const kept = await fs.open(saving, "r+");
+        await kept.sync().finally(() => kept.close());
+        await overwrite(file, content, mode);
+      } catch (error) {
+        // It failed (a full disk): the file goes back to what it was, so a later start doesn't save this on its own. One
+        // that can't go back keeps its copy, for `finishSaves`.
+        const same = async () => (await fs.readFile(file, "utf8")) === before;
+        if (!(await same().catch(() => false))) await overwrite(file, before, mode).catch(() => {});
+        if (await same().catch(() => false)) await fs.rm(saving, { force: true }).catch(() => {});
+        throw error;
+      }
       return fs.rm(saving, { force: true });
     }
   }
   await replaceFile(file, content, mode);
   await fs.rm(saving, { force: true }).catch(() => {});
+}
+
+/**
+ * Whether `now` is what a save of `content` over `before` leaves when it is cut: nothing written yet, or a part. Each byte is
+ * the new one, the old one or a zero, and the file only gets shorter at the end. When it was saved says nothing: a cut save
+ * is as new as an edit by hand. Anything else is an edit made since.
+ */
+function cutSave(now: Buffer, before: Buffer, content: Buffer) {
+  const filled = Buffer.concat([content, Buffer.alloc(Math.max(0, before.length - content.length), "\n")]);
+  if (now.length !== content.length && (now.length < before.length || now.length > filled.length)) return false;
+  return now.every((byte, at) => byte === filled[at] || byte === before[at] || byte === 0);
 }
 
 /** Ends a save of KINBOT_HOME's files a crash or a power cut stopped. At the start of the gateway and of every command. */
@@ -224,16 +245,31 @@ export async function finishSaves(kinbotHome: string) {
     try {
       const stats = await fs.lstat(saving).catch(missing);
       if (!stats?.isFile()) continue;
-      const { pid, content } = JSON.parse(await fs.readFile(saving, "utf8")) as { pid?: unknown; content?: unknown };
-      if (typeof content !== "string") continue;
+      const { pid, before, content } = readSaving(await fs.readFile(saving, "utf8"));
       // Another process is saving it right now.
       if (pid !== process.pid && Date.now() - stats.mtimeMs < 10_000 && alive(pid)) continue;
-      if (await plainFile(file)) await overwrite(file, content, 0o600);
-      else await replaceFile(file, content, 0o600);
+      const cut =
+        before !== null &&
+        content !== null &&
+        (await plainFile(file)) &&
+        cutSave(await fs.readFile(file), Buffer.from(before), Buffer.from(content));
+      if (cut) await overwrite(file, content, 0o600);
+      else
+        console.warn(`A save of ${file} that was cut off was dropped: the file changed since, or the copy is damaged.`);
       await fs.rm(saving, { force: true });
     } catch (error) {
       console.warn(`Couldn't finish saving ${file}:`, error instanceof Error ? error.message : error);
     }
+  }
+}
+
+const asText = (value: unknown) => (typeof value === "string" ? value : null);
+function readSaving(text: string) {
+  try {
+    const saved = JSON.parse(text) as { pid?: unknown; before?: unknown; content?: unknown } | null;
+    return { pid: saved?.pid, before: asText(saved?.before), content: asText(saved?.content) };
+  } catch {
+    return { pid: null, before: null, content: null };
   }
 }
 

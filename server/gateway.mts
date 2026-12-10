@@ -120,7 +120,17 @@ import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
 import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
-import { findMovedVaultKey, keyPlaces, moveEnvSecrets, rollbackReachesOldLayout, settleKeys } from "./keys-move.mts";
+import {
+  findMovedVaultKey,
+  keyPlaces,
+  moveEnvSecrets,
+  oldCopies,
+  oldCopiesHeld,
+  secretsProblem,
+  settleAs,
+  settleKeys,
+  type OldCopies,
+} from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
@@ -160,7 +170,7 @@ import { createPushNotifier, createPushStore, type PushPayload, type PushThread 
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
-import { isLanguage, isLocale } from "../shared/i18n/index.mts";
+import { isLanguage, isLocale, resolveLocale, translate, type MessageKey } from "../shared/i18n/index.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.mts"; // Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -263,6 +273,7 @@ import { createProfileClear } from "./preview-clear.mts";
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createMasker } from "./secret-mask.mts";
 import { createSecretRoutes } from "./secret-routes.mts";
+import { createBotSessionRoutes, createBotSessions, type SessionBot, type SessionThread } from "./bot-sessions.mts";
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
@@ -363,6 +374,8 @@ import {
   guardCommand,
   hardeningRecordFile,
   containerSocketsOf,
+  SETUP_MARK,
+  setupOf,
   isolationPlan,
   linkedSecret,
   makeHiddenPaths,
@@ -392,7 +405,7 @@ import { isTaggedBotChat } from "../shared/bot-chat.mts";
 import { parseCapKey } from "../shared/spend-cap.mts";
 import { createKeyRotation, type TokenTarget } from "./rotate-keys.mts";
 import { blockOf, createRotationRoutes, refusal, type RotationFacts } from "./rotate-keys-routes.mts";
-import { unsandboxedSessions } from "./unsandboxed-sessions.mts";
+import { t3Sessions, unsandboxedSessions } from "./unsandboxed-sessions.mts";
 import { maskKeyFileContent, stableMaskKey } from "./mask-key.mts";
 import { createRevealOnce } from "./reveal-once.mts";
 import { createRetiredTokens } from "./retired-tokens.mts";
@@ -549,14 +562,31 @@ async function holdClosed(error: unknown): Promise<never> {
   console.error(
     `[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`,
   );
-  const closed = http.createServer((_req, res) => {
-    res.writeHead(503, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
-      }),
-    );
+  return answerClosed((_req, res) =>
+    send(res, 503, {
+      error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
+    }),
+  );
+}
+/** (#170) The secrets that moved to the keys' folder can't be read: nothing opens, and every page says so. */
+function holdClosedForSecrets(problem: string): Promise<never> {
+  console.error(`[keys] ${problem}`);
+  return answerClosed((req, res) => {
+    if (!/^\/(api|t3|mcp)(\/|$)/.test(req.url ?? "/") && req.headers.accept?.includes("text/html")) {
+      const locale = resolveLocale(null, req.headers["accept-language"]?.split(",")[0]);
+      const line = (key: MessageKey) => translate(locale, key);
+      res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return void res.end(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${PRODUCT_NAME}</title><body style="font:16px/1.5 system-ui;max-width:34em;margin:15vh auto;padding:0 20px;color-scheme:light dark"><h1 style="font-size:22px">${line("account.secrets.title")}</h1><p>${line("account.secrets.text")}<p>${line("account.secrets.how")}`,
+      );
+    }
+    const error = translate("en", "account.secrets.title");
+    send(res, 503, { error, code: "account-unreadable", status: "unreadable", reason: "secrets" });
   });
+}
+/** Answers everything with `answer`, and goes no further. */
+function answerClosed(answer: http.RequestListener): Promise<never> {
+  const closed = http.createServer(answer);
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
   return new Promise<never>(() => {});
@@ -577,14 +607,20 @@ const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(data
 // (copied, read back, recorded), and the old one kept equal while `kinbot rollback` could start a version that reads it.
 const keyPlacesNow = keyPlaces({ kinbotHome: dataRoot, keysDir, env: process.env, secondary: secondaryProfile });
 cfg.vaultKeyFile = keyPlacesNow.vaultKeyFile;
-const keepOldKeys = await rollbackReachesOldLayout({
-  keysDir,
-  runtimeHome: profileRoot,
-  packageRoot,
-}).catch(() => true);
+const secretsLost = secondaryProfile ? null : secretsProblem(keyPlacesNow, process.env);
+if (secretsLost) await holdClosedForSecrets(secretsLost);
+/** Looked at again before each time the files are settled: an update or a rollback may have started since. */
+const lookAtOldCopies = () =>
+  oldCopies({ keysDir, runtimeHome: profileRoot, packageRoot, osHome: homedir() }).catch((): OldCopies => ({
+    state: "kept",
+  }));
+let oldCopiesNow = await lookAtOldCopies();
+let settlingKeys: Promise<void> = Promise.resolve();
 let oldLayoutRecovered = null as { old: Record<string, string>; fresh: Record<string, string> } | null;
 await recoverOldRotation();
-const settledKeys = await settleKeys(keyPlacesNow, { mirror: keepOldKeys, isolated: isolatedAtStart });
+const settledKeys = await settleKeys(keyPlacesNow, { ...settleAs(oldCopiesNow), isolated: isolatedAtStart });
+/** No older version can come back, for long enough, and the vault opens with its new key: the secrets leave `.env` too. */
+const oldCopiesGo = oldCopiesNow.state === "go" && settledKeys.sure && !secondaryProfile;
 if (!settledKeys.use["vault-key"] || !existsSync(settledKeys.use["vault-key"]))
   await findMovedVaultKey(keyPlacesNow).catch(() => false);
 /**
@@ -638,18 +674,33 @@ async function recoverOldRotation() {
       `[keys] A replacement of the keys from before they moved was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}.`,
     );
 }
-/** Runs the move again after something wrote one of the files, so an older version still finds the same key. */
-async function settleKeysAgain() {
-  await settleKeys(keyPlacesNow, { mirror: keepOldKeys, isolated: isolationEnabled(dataRoot) }).catch((error) =>
-    console.warn(
-      "[keys] Couldn't keep the old copies of the keys equal:",
-      error instanceof Error ? error.message : error,
-    ),
-  );
+/**
+ * Runs the move again after something wrote one of the files, so an older version still finds the same key, and a few times a
+ * day, to count the days. Nothing goes while the gateway runs: only a start drops the old copies.
+ */
+function settleKeysAgain() {
+  return (settlingKeys = settlingKeys.then(async () => {
+    try {
+      const copies = await lookAtOldCopies();
+      if (copies.state !== "go") oldCopiesNow = copies;
+      const as = settleAs(copies);
+      await settleKeys(keyPlacesNow, {
+        ...as,
+        ...(as.mirror ? {} : { mirror: true, existingOnly: true }),
+        isolated: isolationEnabled(dataRoot),
+      });
+    } catch (error) {
+      console.warn(
+        "[keys] Couldn't keep the old copies of the keys equal:",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }));
 }
+setInterval(settleKeysAgain, 6 * 60 * 60 * 1000).unref();
 if (settledKeys.use["vault-key"]) cfg.vaultKeyFile = settledKeys.use["vault-key"];
 // Once no older version can come back, the secrets `.env` carries move to the keys' folder too (the CLI reads them there).
-if (!keepOldKeys && !secondaryProfile)
+if (oldCopiesGo)
   await moveEnvSecrets(keyPlacesNow, {
     write: (file, text) => writeUserFile(file, text, { isolated: isolationEnabled(dataRoot) }),
   }).catch((error) =>
@@ -841,7 +892,7 @@ if (firstStart)
 // wins over the `EXECUTOR_*` variables, which stay the fallback (executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
 // (#174) Once no older version can come back, `.env` stops carrying the token: it moves to the same file.
-if (!keepOldKeys && !secondaryProfile)
+if (oldCopiesGo)
   await moveExecutorToken({
     envFile: keyPlacesNow.envFile,
     env: process.env,
@@ -3856,6 +3907,14 @@ const gatewayHealth = createGatewayHealth({
   access: accessStatus,
   address: addressSource.report,
   memorySearch: () => memoryWire.status(),
+  // (#170) A backup of the data folder alone stops being enough when the old copies of the keys go.
+  backup: () =>
+    secondaryProfile || oldCopiesNow.state === "always"
+      ? null
+      : {
+          folders: [dataRoot, keysDir],
+          soon: oldCopiesNow.state === "waiting" && oldCopiesHeld(keyPlacesNow) ? oldCopiesNow.until : null,
+        },
   send,
   readBody,
   requireJson,
@@ -4107,8 +4166,9 @@ async function replaceKeys() {
   await refreshMaskKnown().catch(() => {});
   return { outcome, ...(fresh["webhook-token"] ? { reveal: { webhookToken: fresh["webhook-token"] } } : {}) };
 }
-/** The bots with a Claude Code session outside the sandbox, from the process table (Linux), by the programs the wrappers run. */
-async function sessionsOutsideSandbox() {
+/** The programs the wrappers run, the bubblewrap they run them in, and the setup they start a session with. */
+function wrapperPrograms() {
+  const setups: string[] = [];
   const known: Record<string, string> = {};
   const bwrap = new Set<string>();
   const real = (file: string) => {
@@ -4126,7 +4186,10 @@ async function sessionsOutsideSandbox() {
       if (entry.claude) known.claude = real(entry.claude);
       // The bubblewrap the wrapper itself runs: a parent called `bwrap` that is another program (Flatpak's) doesn't make a session sandboxed.
       try {
-        const shown = /^BWRAP=(?:'([^']*)'|"([^"]*)"|(\S+))/m.exec(readFileSync(entry.wrapper ?? "", "utf8"));
+        const wrapper = readFileSync(entry.wrapper ?? "", "utf8");
+        const setup = setupOf(wrapper);
+        if (setup) setups.push(setup);
+        const shown = /^BWRAP=(?:'([^']*)'|"([^"]*)"|(\S+))/m.exec(wrapper);
         const file = shown?.[1] ?? shown?.[2] ?? shown?.[3];
         if (file) bwrap.add(real(file));
       } catch {}
@@ -4134,6 +4197,11 @@ async function sessionsOutsideSandbox() {
   } catch {}
   const found = findBwrap();
   if (found) bwrap.add(real(found));
+  return { known, bwrap: [...bwrap], setups };
+}
+/** The bots with a Claude Code session outside the sandbox, from the process table (Linux), by the programs the wrappers run. */
+async function sessionsOutsideSandbox() {
+  const { known, bwrap } = wrapperPrograms();
   const listed = await listBots();
   // The bot's folder, and the git worktrees T3 made for it: a session there is the bot's too.
   const bots = listed.flatMap((bot) =>
@@ -4144,12 +4212,51 @@ async function sessionsOutsideSandbox() {
         ].map((root) => ({ slug: bot.slug, name: bot.name, root }))
       : [],
   );
-  const sessions = await unsandboxedSessions({ known, bwrap: [...bwrap], bots });
+  const sessions = await unsandboxedSessions({ known, bwrap, bots });
   const rows = new Map<string, { slug: string; name: string; program: string; cwd: string; own: boolean }>();
   for (const { slug, name, program, cwd, own } of sessions)
     if (!rows.has(`${slug}:${own}`)) rows.set(`${slug}:${own}`, { slug, name, program, cwd, own });
   return [...rows.values()];
 }
+// (#160) The bot sessions still running with an isolation setup that isn't the one now, and restarting them.
+const procRoot = process.env.KINBOT_PROC_ROOT || "/proc"; // the fixture's made-up one
+const botSessions = createBotSessions({
+  supported: () => process.platform === "linux",
+  sessions: async () => {
+    const { known, bwrap } = wrapperPrograms();
+    return t3Sessions({ procRoot, known, bwrap, mark: SETUP_MARK });
+  },
+  threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as SessionThread[],
+  archived: async () => ((await t3Adapter.getShellSnapshot(true)).threads ?? []) as SessionThread[],
+  bots: async () => (await listBots()) as SessionBot[],
+  rooms: () => rooms.list(),
+  setup: async () => {
+    const allowed = await Promise.all(
+      (await listBots()).map(async ({ slug }) => ((await containerAccess.allowed(slug)) ? [slug] : [])),
+    );
+    return {
+      on: isolationEnabled(dataRoot),
+      setups: wrapperPrograms().setups,
+      instances: isolatedInstances(dataRoot) ?? [],
+      containers: new Set(allowed.flat()),
+    };
+  },
+  t3: {
+    dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
+    providerSessions: async (threadId) => {
+      const projection = await t3Adapter.getThreadProjection(threadId);
+      return (projection?.providerSessions ?? []) as { id: string; status?: string }[];
+    },
+  },
+  log: (line) => console.warn(`[isolation] ${line}`),
+});
+const botSessionRoutes = createBotSessionRoutes({
+  control: botSessions,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 /** What stops "Replace the keys" now: other computers that sync this one's vault, or a session outside the sandbox. */
 async function rotationBlock() {
   return blockOf({ peers: (await nodeSync.status()).peers.length, sessions: await sessionsOutsideSandbox() });
@@ -5408,6 +5515,7 @@ const server = http.createServer(async (req, res) => {
     if (await approvalRuleRoutes.handle(req, res, url)) return;
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
     if (await isolationRoutes.handle(req, res, url)) return;
+    if (await botSessionRoutes.handle(req, res, url)) return; // (#160) /api/isolation/sessions
     if (await containerAccessRoutes.handle(req, res, url)) return; // (#168) PUT /api/bots/:slug/containers
     if (await accessViewRoutes.handle(req, res, url)) return; // (#67) /api/bots/:slug/access, /api/isolation/criteria
     if (await secretRoutes.handle(req, res, url)) return; // (#67) POST /api/secrets/reveal

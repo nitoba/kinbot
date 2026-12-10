@@ -40,8 +40,9 @@ export const GAPS: readonly Gap[] = [
     id: "running-sessions",
     sources: ["Sessões que já rodavam"],
     title: "Running sessions keep the old mounts",
-    status: "tracked",
-    issues: [160],
+    status: "closed",
+    issues: [],
+    note: "Done in #160: Kinbot lists them and a button restarts them.",
   },
   {
     id: "replaced-files",

@@ -9,8 +9,14 @@ import path from "node:path";
 import type { ExecutorCopies } from "../shared/executor-copies.mts";
 import { BOT_TOOL_FILES, oldExecutorTokens } from "./bot-git.mts";
 import { parseEnv } from "./env.mts";
-import { executorConfiguration, type ExecutorProfile } from "./executor-config.mts";
-import { executorConfigurationWith, parseSaved, readPrivate, type SavedExecutorStore } from "./executor-saved.mts";
+import type { ExecutorProfile } from "./executor-config.mts";
+import {
+  executorConfigurationWith,
+  executorEnvironment,
+  parseSaved,
+  readPrivate,
+  type SavedExecutorStore,
+} from "./executor-saved.mts";
 import { envLine } from "./keys-move.mts";
 import { replaceFile } from "./safe-write.mts";
 import { executorTokenIn, tokenHash } from "./tool-file-tokens.mts";
@@ -27,7 +33,7 @@ const addresses = (profile: ExecutorProfile | null) =>
 
 /**
  * (Once no older version can come back, like the other secrets: `keys-move.mts`.) Moves the token out of `.env`, into
- * `executor.json` when nothing is saved there yet. A token that isn't the one in use is kept in the keys' folder's `aside/`.
+ * `executor.json` unless a setup saved in the app is there. A token that isn't the one in use is kept in the keys' folder's `aside/`.
  * `.env` is written only after the token was read back from its new place. Never throws.
  */
 export async function moveExecutorToken({
@@ -58,15 +64,17 @@ export async function moveExecutorToken({
     if (!saved && existsSync(file)) return;
     const without = { ...env };
     for (const { key, token } of tokens) if (without[key]?.trim() === token) delete without[key];
-    if (!saved) {
-      const now = executorConfiguration(env).profile;
+    // One saved in the app stays; one that came from `.env` gives way to what is set there now.
+    if (!saved || saved.fromEnv) {
+      const now = executorConfigurationWith(saved, env, () => {}).profile;
       const value = now?.credential?.source === "environment" ? now.credential.value : null;
       if (now && value && tokens.some(({ token }) => token === value)) {
         const cloud = now.kind === "cloud";
+        const full = executorEnvironment(saved, env);
         const next = parseSaved({
           backend: now.kind,
-          organization: (cloud ? env.EXECUTOR_CLOUD_ORG : env.EXECUTOR_ORG)?.trim() ?? "",
-          url: cloud ? null : env.EXECUTOR_URL?.trim(),
+          organization: (cloud ? full.EXECUTOR_CLOUD_ORG : full.EXECUTOR_ORG)?.trim() ?? "",
+          url: cloud ? null : full.EXECUTOR_URL?.trim(),
           token: value,
           fromEnv: true,
         });
@@ -85,12 +93,16 @@ export async function moveExecutorToken({
       const aside = path.join(keysDir, "aside", `${key}-${tokenHash(token).slice(0, 8)}`);
       await fs.mkdir(path.dirname(aside), { recursive: true, mode: 0o700 });
       await replaceFile(aside, token + "\n", 0o600);
+      warn(
+        `[keys] ${key} in ${envFile} isn't the token Executor is used with${saved && !saved.fromEnv ? " (the one set in Settings › Connectors is)" : ""}, so it was kept in ${aside}.`,
+      );
     }
     let next = text;
     for (const { key } of tokens) next = next.replace(envLine(key), "");
     await write(envFile, next);
     for (const key of ENV_TOKENS) if (env[key] !== undefined && without[key] === undefined) delete env[key];
-    warn(`[keys] Moved Executor's token out of ${envFile}, into ${keysDir}.`);
+    if (tokens.some(({ token }) => token === saved?.token))
+      warn(`[keys] Moved Executor's token out of ${envFile}, into ${file}.`);
   } catch (error) {
     warn(`[keys] Couldn't move Executor's token out of .env: ${error instanceof Error ? error.message : error}`);
   }

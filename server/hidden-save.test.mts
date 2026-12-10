@@ -77,7 +77,7 @@ test("a file with another name, or a link, is replaced and never written through
 test("a save cut in the middle is finished at the next start", async (t) => {
   const { home, env, saving } = folder(t);
   writeFileSync(env, "PORT=37"); // torn
-  writeFileSync(saving, JSON.stringify({ pid: 2 ** 30, content: "PORT=3780\n" }));
+  writeFileSync(saving, JSON.stringify({ pid: 2 ** 30, before: "PORT=1", content: "PORT=3780\n" }));
   const before = inode(env);
   await finishSaves(home);
   assert.equal(readFileSync(env, "utf8"), "PORT=3780\n");
@@ -87,10 +87,51 @@ test("a save cut in the middle is finished at the next start", async (t) => {
   assert.equal(readFileSync(env, "utf8"), "PORT=3780\n");
 });
 
-test("a save another process is doing right now is left to it, and one that can't be read is skipped", async (t) => {
+test("a save cut at any byte is finished, and an edit made by hand since then stands", async (t) => {
+  const { home, env, saving } = folder(t);
+  const long = "PORT=3780\nBOT_PASSWORD=one\n";
+  const short = "PORT=1\n";
+  const plant = (before: string, content: string) =>
+    writeFileSync(saving, JSON.stringify({ pid: 2 ** 30, before, content }));
+  for (const [before, content] of [
+    [long, short],
+    [short, long],
+  ]) {
+    const filled = content + "\n".repeat(Math.max(0, before.length - content.length));
+    for (let at = 0; at <= filled.length; at++) {
+      plant(before, content);
+      writeFileSync(env, filled.slice(0, at) + before.slice(at));
+      await finishSaves(home);
+      assert.equal(readFileSync(env, "utf8"), content, `cut at ${at}`);
+    }
+  }
+  for (const edited of [`${long}HOST=127.0.0.1\n`, "PORT=3780\n", "PORT=9\nBOT_PASSWORD=two\n", ""]) {
+    plant(long, short);
+    writeFileSync(env, edited);
+    await finishSaves(home);
+    assert.equal(readFileSync(env, "utf8"), edited);
+    assert.equal(existsSync(saving), false);
+  }
+});
+
+test(
+  "a save that fails leaves nothing that a later command would put over the file",
+  { skip: (process.platform === "win32" || process.getuid?.() === 0) && "file modes" },
+  async (t) => {
+    const { home, env } = folder(t);
+    writeFileSync(env, "PORT=1\n", { mode: 0o400 });
+    await assert.rejects(saveHidden(env, "PORT=2\n", { isolated: true }));
+    assert.deepEqual(readdirSync(path.join(home, "profiles")), []);
+    chmodSync(env, 0o600);
+    await finishSaves(home);
+    assert.equal(readFileSync(env, "utf8"), "PORT=1\n");
+  },
+);
+
+test("a save another process is doing right now is left to it, and one that can't be read is dropped", async (t) => {
   const { home, env, saving } = folder(t);
   writeFileSync(env, "PORT=1\n");
-  writeFileSync(saving, JSON.stringify({ pid: process.ppid, content: "PORT=2\n" }));
+  writeFileSync(saving, JSON.stringify({ pid: process.ppid, before: "PORT=1\n", content: "PORT=2\n" }));
   await finishSaves(home);
   assert.equal(readFileSync(env, "utf8"), "PORT=1\n");
   // The same process id a minute later is another program's.
@@ -98,9 +139,12 @@ test("a save another process is doing right now is left to it, and one that can'
   utimesSync(saving, old, old);
   await finishSaves(home);
   assert.equal(readFileSync(env, "utf8"), "PORT=2\n");
-  writeFileSync(saving, "{");
-  await finishSaves(home);
-  assert.equal(readFileSync(env, "utf8"), "PORT=2\n");
+  for (const damaged of ["{", ""]) {
+    writeFileSync(saving, damaged);
+    await finishSaves(home);
+    assert.equal(readFileSync(env, "utf8"), "PORT=2\n");
+    assert.equal(existsSync(saving), false);
+  }
 });
 
 test(

@@ -77,7 +77,49 @@ test("the token moves from .env to executor.json, and the same Executor answers 
   assert.equal((await start(l)).config.profile?.credential, null);
 });
 
-test("a Cloud token moves too, and .env naming another organization later doesn't give it that one's address", async (t) => {
+test("a new token or address in .env takes the place of the one that moved out of it", async (t) => {
+  const l = folder(t);
+  writeFileSync(l.envFile, CUSTOM);
+  await start(l);
+  // The token alone.
+  writeFileSync(l.envFile, CUSTOM.replace(NOW, OLD));
+  const held = executorConfigurationWith(
+    createSavedExecutorStore(path.join(l.keysDir, "executor.json")).read(),
+    parseEnv(readFileSync(l.envFile, "utf8")),
+  ).profile;
+  assert.deepEqual(held?.credential, { source: "environment", value: OLD }, "also while nothing moves");
+  const token = await start(l);
+  assert.deepEqual(token.config.profile, held);
+  assert.equal(token.store.read()?.token, OLD);
+  assert.equal(token.store.read()?.fromEnv, true);
+  assert.doesNotMatch(readFileSync(l.envFile, "utf8"), /EXECUTOR_TOKEN/);
+  // The address alone, and then both.
+  const moved = CUSTOM.replaceAll("4400", "4500").replace(/EXECUTOR_TOKEN=.*\n/, "");
+  writeFileSync(l.envFile, moved);
+  const address = await start(l);
+  assert.equal(address.config.profile?.apiUrl, "http://127.0.0.1:4500");
+  assert.equal(address.config.profile?.mcpUrl, "http://127.0.0.1:4500/custom/mcp");
+  assert.deepEqual(address.config.profile?.credential, { source: "environment", value: OLD });
+  writeFileSync(l.envFile, `EXECUTOR_URL=http://127.0.0.1:4600\nEXECUTOR_TOKEN=${NOW}\n`);
+  const both = await start(l);
+  assert.equal(both.config.profile?.apiUrl, "http://127.0.0.1:4600");
+  assert.deepEqual(both.config.profile?.credential, { source: "environment", value: NOW });
+  assert.equal(both.store.read()?.url, "http://127.0.0.1:4600");
+  // Another backend.
+  writeFileSync(
+    l.envFile,
+    `EXECUTOR_BACKEND=cloud\nEXECUTOR_CLOUD_ORG=acme\nEXECUTOR_CLOUD_TOKEN=${OLD}\nEXECUTOR_URL=http://127.0.0.1:4600\n`,
+  );
+  const cloud = await start(l);
+  assert.equal(cloud.config.profile?.kind, "cloud");
+  assert.deepEqual(cloud.config.profile?.credential, { source: "environment", value: OLD });
+  // Lines that can't be used: the setup that moved keeps working.
+  writeFileSync(l.envFile, "EXECUTOR_CLOUD_ORG=acme\nEXECUTOR_CLOUD_MCP_URL=https://mcp.executor.sh/org/other/mcp\n");
+  assert.deepEqual((await start(l)).config.profile, cloud.config.profile);
+  assert.equal(existsSync(path.join(l.keysDir, "aside")), false);
+});
+
+test("a Cloud token moves too, and .env naming another organization later is followed", async (t) => {
   const l = folder(t);
   const mcp = "https://mcp.executor.sh/org/acme/mcp?elicitation_mode=native";
   const text = `EXECUTOR_BACKEND=cloud\nEXECUTOR_CLOUD_ORG=acme\nEXECUTOR_CLOUD_MCP_URL=${mcp}\nEXECUTOR_CLOUD_TOKEN=${NOW}\n`;
@@ -86,6 +128,9 @@ test("a Cloud token moves too, and .env naming another organization later doesn'
   assert.equal(moved.config.profile?.mcpUrl, mcp);
   assert.doesNotMatch(readFileSync(l.envFile, "utf8"), /TOKEN/);
   writeFileSync(l.envFile, "EXECUTOR_BACKEND=cloud\nEXECUTOR_CLOUD_ORG=other\n");
+  assert.equal((await start(l)).config.profile?.mcpUrl, "https://mcp.executor.sh/org/other/mcp");
+  // One with no lines at all still has the setup that moved.
+  writeFileSync(l.envFile, "PORT=3780\n");
   assert.equal((await start(l)).config.profile?.mcpUrl, "https://mcp.executor.sh/org/acme/mcp");
 });
 
@@ -98,7 +143,8 @@ test("the token saved in the app wins, and the one in .env is kept aside before 
     url: null,
     token: NOW,
   });
-  const { config } = await start(l);
+  const { config, said } = await start(l);
+  assert.match(said.join("\n"), /isn't the token Executor is used with.*Settings › Connectors.*aside/);
   assert.equal(config.profile?.kind, "cloud");
   assert.doesNotMatch(readFileSync(l.envFile, "utf8"), /TOKEN/);
   const aside = readdirSync(path.join(l.keysDir, "aside"));

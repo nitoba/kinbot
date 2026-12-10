@@ -241,7 +241,7 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
   const selected = route.view !== "list" && route.slug && bots[route.slug] ? route.slug : null;
   // A "new room" dialog has no id and is not a destination: restoring it after a history pop left the
   // create form open on top of the room that had just been created. A share is one-shot too: its
-  // history entry must not reopen a payload that was sent, discarded or replaced.
+  // history entry must not reopen a payload that was sent, discarded or replaced. So is the Full access question.
   const dialog = route.view === "overlay" ? route.dialog : null;
   // An entry saved when Settings was a modal opens the page.
   if (dialog === "settings")
@@ -256,7 +256,7 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
   const transient =
     typeof dialog === "object" &&
     dialog !== null &&
-    ((dialog.kind === "room" && !dialog.id) || dialog.kind === "share");
+    ((dialog.kind === "room" && !dialog.id) || dialog.kind === "share" || dialog.kind === "default-full-access");
   return {
     page: null,
     projectItemId: null,

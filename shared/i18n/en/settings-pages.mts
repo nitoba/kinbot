@@ -125,7 +125,7 @@ export const EN_SETTINGS_PAGES = {
   "access.isDefault": "{level} is the default",
   "access.default": "default",
   "access.default.tag": "Default",
-  "access.default.forNew": "Default for new bots:",
+  "access.default.forNew": "New bots, and bots without their own level:",
   "access.notApplied": "Not applied yet, retrying.",
   "access.stops.commands": "Shell commands and deploys",
   "access.stops.files": "Editing and deleting files in its folder and your projects",
@@ -141,6 +141,16 @@ export const EN_SETTINGS_PAGES = {
   "access.confirm.note":
     "Never allow rules are enforced by Kinbot. The Always ask list is only an instruction {bot} follows; nothing stops it if it doesn't, so only give full access to a bot you trust.",
   "access.confirm.footer": "Change anytime in {bot} › Permissions",
+  "access.confirm.default.title": "Make Full access the default?",
+  "access.confirm.default.lede":
+    "New bots, and the bots without their own level, will run commands, edit files and use connected apps without asking you first, in every chat and room.",
+  "access.confirm.default.reaches": "Bots that get full access now",
+  "access.confirm.default.reachesNone": "None. Each of your bots has its own level, so only new bots get it.",
+  "access.confirm.default.note":
+    "Never allow rules are enforced by Kinbot. The Always ask list is only an instruction the bots follow; nothing stops one that doesn't, so only do this if you trust all of them.",
+  "access.confirm.default.footer": "Change anytime in Settings › Permissions",
+  "access.confirm.default.give": "Make it the default",
+  "access.confirm.default.needed": "Full access needs your confirmation",
   "access.confirm.cancel": "Cancel",
   "access.confirm.give": "Give full access",
 } as const;

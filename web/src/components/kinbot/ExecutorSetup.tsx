@@ -5,6 +5,7 @@
 import { clsx } from "clsx";
 import { ExternalLinkIcon } from "../../icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { t } from "../../lib/i18n";
 import {
   executorSetupApi,
   isSoftFailure,
@@ -17,10 +18,11 @@ import { Pill } from "../ui";
 import { Checking, Notice, Tile } from "./ConnectorParts";
 import { Segmented } from "./Segmented";
 
-const BACKENDS = [
-  { id: "cloud", label: "Executor Cloud" },
-  { id: "self-hosted", label: "Self-hosted" },
-] as const;
+const backends = () =>
+  [
+    { id: "cloud", label: t("connectors.executor.cloud") },
+    { id: "self-hosted", label: t("connectors.setup.selfHosted") },
+  ] as const;
 
 const CLOUD_TOKENS = "https://app.executor.sh/account/tokens";
 
@@ -39,7 +41,7 @@ function Step({ n, children, aside }: { n: number; children: ReactNode; aside?: 
 const failureOf = (error: unknown): SetupFailure =>
   error instanceof SetupFailure
     ? error
-    : new SetupFailure("Couldn't check the token", "Something went wrong. Try again.", "failed");
+    : new SetupFailure(t("connectors.setup.checkFailed.title"), t("connectors.setup.failed.text"), "failed");
 
 /**
  * `current` is what is set up now, when the card replaces a token (it keeps the backend the person had). `onSaved` gets
@@ -136,7 +138,7 @@ export function ExecutorSetup({
       ref={tokenField}
       type="password"
       name="executor-token"
-      aria-label="Executor token"
+      aria-label={t("connectors.setup.tokenLabel")}
       autoComplete="off"
       spellCheck={false}
       autoCapitalize="off"
@@ -144,7 +146,7 @@ export function ExecutorSetup({
       data-lpignore="true"
       disabled={testing}
       value={token}
-      placeholder="Paste the token here"
+      placeholder={t("connectors.setup.tokenPlaceholder")}
       onChange={(event) =>
         edit(() => {
           setToken(event.target.value);
@@ -154,32 +156,30 @@ export function ExecutorSetup({
       onPaste={(event) => void detect({ token: event.clipboardData.getData("text") })}
       onBlur={(event) => void detect({ token: event.currentTarget.value })}
       onKeyDown={(event) => event.key === "Enter" && void save()}
-      className={clsx(fieldClass, failure && !isSoftFailure(failure) && "border-danger-text!")}
+      className={clsx(fieldClass, failure && !isSoftFailure(failure) && "border-danger-text!")} // i18n-ok
     />
   );
   const saveButton = (
     <Pill loading={testing} disabled={!ready} onClick={() => void save()} className="max-md:h-11">
-      {testing ? "Checking…" : "Test & save"}
+      {testing ? t("connectors.checking") : t("connectors.setup.save")}
     </Pill>
   );
 
   return (
     <div data-executor-setup className="flex flex-col gap-4 px-4 py-4 sm:px-5">
       <div className="flex items-center gap-3">
-        <Tile light>E</Tile>
+        <Tile>E</Tile>
         <div className="min-w-0">
           <div className="text-[15px] font-semibold">
-            {current?.hasToken ? "Replace the Executor token" : "Connect Executor to use your apps"}
+            {current?.hasToken ? t("connectors.setup.replaceTitle") : t("connectors.setup.title")}
           </div>
-          <div className="text-[12.5px] text-text-subtle">
-            Executor keeps your app logins (Gmail, Calendar, Slack…) and lets bots use them without seeing passwords.
-          </div>
+          <div className="text-[12.5px] text-text-subtle">{t("connectors.setup.lead")}</div>
         </div>
       </div>
 
       <Segmented
-        label="Where Executor runs"
-        items={BACKENDS}
+        label={t("connectors.setup.where")}
+        items={backends()}
         value={backend}
         onChange={(next) =>
           edit(() => {
@@ -201,27 +201,26 @@ export function ExecutorSetup({
                 onClick={() => window.open(current?.tokensUrl ?? CLOUD_TOKENS, "_blank", "noopener,noreferrer")}
                 className="max-md:h-11"
               >
-                <ExternalLinkIcon size={13} aria-hidden="true" /> Create a token
+                <ExternalLinkIcon size={13} aria-hidden="true" /> {t("connectors.setup.createToken")}
               </Pill>
             }
           >
-            Create a token in Executor (Account › Tokens). It's shown once. Make it for one organization, not Full
-            account: Kinbot uses it to reach your apps for your bots, and bots never see it.
+            {t("connectors.setup.step.create")}
           </Step>
-          <Step n={2}>Paste it here</Step>
+          <Step n={2}>{t("connectors.setup.step.paste")}</Step>
         </>
       ) : (
         <>
-          <Step n={1}>The address of your Executor</Step>
+          <Step n={1}>{t("connectors.setup.step.address")}</Step>
           <div className="pl-6">
             <input
               type="url"
-              aria-label="Executor address"
+              aria-label={t("connectors.setup.addressLabel")}
               autoComplete="off"
               spellCheck={false}
               disabled={testing}
               value={url}
-              placeholder="https://executor.home.lan"
+              placeholder="https://executor.home.lan" // i18n-ok
               onChange={(event) =>
                 edit(() => {
                   setUrl(event.target.value);
@@ -232,7 +231,7 @@ export function ExecutorSetup({
               className="settings-input h-9 w-full font-mono text-[12.5px]"
             />
           </div>
-          <Step n={2}>Paste a token made there (Account › Tokens)</Step>
+          <Step n={2}>{t("connectors.setup.step.pasteSelf")}</Step>
         </>
       )}
       <div className="flex flex-wrap items-center gap-2 pl-6">
@@ -240,7 +239,7 @@ export function ExecutorSetup({
         {saveButton}
         {onCancel && (
           <Pill variant="ghost" onClick={onCancel} disabled={testing} className="max-md:h-11">
-            Cancel
+            {t("connectors.cancel")}
           </Pill>
         )}
       </div>
@@ -248,7 +247,7 @@ export function ExecutorSetup({
       {(askOrganization || backend === "self-hosted") && (
         <div className="flex flex-wrap items-center gap-2 pl-6">
           <label htmlFor="executor-organization" className="text-[12.5px] text-text-subtle">
-            Organization{backend === "self-hosted" ? " (if it isn't “executor”)" : ""}
+            {backend === "self-hosted" ? t("connectors.setup.orgSelfHosted") : t("connectors.setup.org")}
           </label>
           <input
             id="executor-organization"
@@ -266,20 +265,18 @@ export function ExecutorSetup({
 
       <div aria-live="polite" className="pl-6">
         {testing ? (
-          <Checking>Checking the token…</Checking>
+          <Checking>{t("connectors.setup.checking")}</Checking>
         ) : failure ? (
           <Notice tone={isSoftFailure(failure) ? "warn" : "bad"} title={failure.title}>
             {failure.message}
           </Notice>
         ) : detected ? (
           <p key={detected} className="kin-swap text-[12.5px] text-text-subtle">
-            Organization <span className="font-mono text-fg">{detected}</span>, read from the token.
+            {t("connectors.setup.detected", { name: detected })}
           </p>
         ) : (
           <p className="text-[12.5px] text-text-subtle">
-            {backend === "cloud"
-              ? "The organization is read from the token. Self-hosted? Switch above and give its address too."
-              : "Kinbot uses this token to reach your apps for your bots; bots never see it. Create one for a single organization, not Full account."}
+            {backend === "cloud" ? t("connectors.setup.hint.cloud") : t("connectors.setup.hint.selfHosted")}
           </p>
         )}
       </div>

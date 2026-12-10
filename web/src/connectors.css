@@ -1,0 +1,916 @@
+/* Settings › Connectors (issue #210; boards "32 · Connectors", its light theme, the phone and the state sheet). The box that
+ * says what needs the person, the apps as tiles, the tools as rows that open to their MCP command, and the list of bots with a
+ * switch each. Colours are role tokens only, so every theme works. Every motion uses a motion token (140 / 180 ms), which the
+ * reduce block in motion.css sets to 0 s, and transform and opacity only. A phone (760 px and under) turns the tiles into
+ * rows and every target is 44 px tall. */
+
+/* One green on these pages, whatever the palette's own is: Kinbot's, as the boards draw it. */
+.kin-cx,
+.kin-cx-dialog,
+.kin-cx-add,
+.kin-skills,
+.skills-add-sheet {
+  --success: #00c972;
+  --success-bg: color-mix(in srgb, #00c972 14%, transparent);
+}
+/* The main button of these dialogs is that green. */
+:is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="primary"] {
+  background: var(--success);
+  color: var(--on-bot);
+  font-weight: 600;
+}
+:is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="soft"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+:is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="soft"]:hover:not(:disabled) {
+  background: var(--fill-2);
+}
+@media (min-width: 761px) {
+  .kin-modal.kin-cx-dialog,
+  .kin-modal.skills-add-sheet,
+  .kin-modal.skills-page.kin-skills,
+  .kin-modal.connect-apps-sheet {
+    border-radius: 24px;
+  }
+}
+/* Segmented controls: a rounded track that can be seen, the chosen part set into it. */
+:is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg {
+  flex: none;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg-elevated));
+}
+:is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg-pill {
+  top: 4px;
+  bottom: 4px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+}
+.dark :is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg-pill {
+  background: color-mix(in srgb, #000 42%, var(--bg-elevated));
+  box-shadow: none;
+}
+:is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg [role="tab"] {
+  min-height: 34px;
+  justify-content: center;
+  padding-inline: 14px;
+  font-size: 14px;
+  font-weight: 500;
+}
+:is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg .kin-count {
+  min-width: 0;
+  padding: 0;
+  background: none;
+  font-size: inherit;
+}
+
+:is(.kin-cx-dialog, .kin-cx) .switch[aria-checked="true"] {
+  background-color: var(--success);
+}
+:is(.kin-cx-dialog, .kin-cx) .switch[aria-checked="true"] > span {
+  background-color: var(--on-bot);
+}
+/* The editor's "Address / Command" and the computers are the same control, as radios. */
+:is(.kin-cx-dialog, .kin-cx) [role="radiogroup"] {
+  padding: 4px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 8%, var(--bg-elevated));
+}
+:is(.kin-cx-dialog, .kin-cx) [role="radio"] {
+  min-height: 34px;
+  border-radius: 9px;
+}
+:is(.kin-cx-dialog, .kin-cx) [role="radio"][aria-checked="true"] {
+  background: var(--bg-elevated);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+}
+.dark :is(.kin-cx-dialog, .kin-cx) [role="radio"][aria-checked="true"] {
+  background: color-mix(in srgb, #000 42%, var(--bg-elevated));
+  box-shadow: none;
+}
+/* The add dialog's buttons stay in reach under a long list of bots. */
+.kin-cx-foot {
+  position: sticky;
+  z-index: 2;
+  bottom: -20px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0 -20px -20px;
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+@media (max-width: 639px) {
+  .kin-cx-foot {
+    bottom: -16px;
+    margin: 0 -16px -16px;
+    padding-inline: 16px;
+  }
+}
+/* A face in these dialogs stands on its card, with no light of its own behind it. */
+:is(.kin-cx, .kin-cx-dialog, .kin-skills, .skills-add-sheet) .kin-face[data-lit]::before {
+  content: none;
+}
+
+.kin-cx {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---- Needs you ---- */
+.kin-cx-needs {
+  margin: 0 0 28px;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--warn);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+}
+.kin-cx-needs-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+.kin-cx-count {
+  display: inline-grid;
+  min-width: 24px;
+  height: 24px;
+  place-items: center;
+  padding-inline: 7px;
+  border-radius: 999px;
+  background: var(--warn);
+  color: var(--on-warn);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.kin-cx-needs-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-cx-need {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--fg) 5%, var(--surface-raised));
+  animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+}
+.kin-cx-need-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 8%, var(--surface-raised));
+  color: var(--fg);
+}
+/* ---- An app's logo on a tinted tile: its own colour where a person knows it, else neutral ---- */
+.kin-cx-app-glyph {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--tile, var(--fg)) 14%, var(--surface-raised));
+  color: var(--fg);
+}
+.kin-cx-app-glyph:not([style]) {
+  background: color-mix(in srgb, var(--fg) 9%, var(--surface-raised));
+}
+.kin-cx-app-glyph [data-app-name] {
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  border-radius: inherit;
+  background: transparent;
+}
+.kin-cx-app-glyph img {
+  width: 26px;
+  height: 26px;
+}
+.kin-cx-need-icon .kin-cx-app-glyph {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+.kin-cx-need-icon .kin-cx-app-glyph img {
+  width: 22px;
+  height: 22px;
+}
+.kin-cx-need-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.kin-cx-need-name {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.kin-cx-need-line {
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-cx-need-action {
+  height: 40px;
+  flex-shrink: 0;
+  padding-inline: 18px;
+  font-size: 14px;
+}
+/* "Sign in" is the main thing on the page: Kinbot's green, whatever the palette's own accent is. */
+.kin-cx-need-action.rich-primary {
+  background: var(--success);
+  color: var(--on-bot);
+}
+.kin-cx-need-action:active {
+  transform: scale(0.97);
+}
+
+/* ---- Apps: tiles ---- */
+.kin-cx-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.kin-cx-tile {
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  transition:
+    transform var(--motion-fast) var(--ease-kin),
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+  animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+}
+.kin-cx-tile:nth-child(2) {
+  animation-delay: 30ms;
+}
+.kin-cx-tile:nth-child(3) {
+  animation-delay: 60ms;
+}
+.kin-cx-tile:nth-child(n + 4) {
+  animation-delay: 90ms;
+}
+.kin-cx-tile:hover {
+  transform: translateY(-2px);
+  border-color: var(--fg-muted);
+}
+.kin-cx-tile:active {
+  transform: scale(0.985);
+}
+.kin-cx-tile-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+}
+.kin-cx-tile-chevron {
+  display: none;
+}
+.kin-cx-tile-open {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  border-radius: inherit;
+  text-align: left;
+}
+.kin-cx-tile-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+.kin-cx-dot {
+  width: 9px;
+  height: 9px;
+  margin: 2px 2px 0 0;
+  border-radius: 999px;
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-bg);
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-cx-dot[data-tone="quiet"] {
+  background: var(--fg-muted);
+  box-shadow: none;
+}
+.kin-cx-tile-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.kin-cx-tile-name {
+  overflow: hidden;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* An e-mail is never cut: it goes on to a second line. */
+.kin-cx-tile-line {
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.kin-cx-tile-bots {
+  margin-top: auto;
+}
+.kin-cx-empty {
+  margin: 0 0 14px;
+  padding: 22px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 20px;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  text-align: center;
+}
+
+/* ---- "Connect an app" ---- */
+.kin-cx-connect {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 14px;
+  padding: 14px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: transparent;
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-cx-connect:hover {
+  background: var(--fill-1);
+}
+.kin-cx-connect:active {
+  transform: scale(0.99);
+}
+.kin-cx-connect-plus {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--fill-2);
+}
+.kin-cx-connect-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.kin-cx-connect-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.kin-cx-connect-line {
+  color: var(--fg-muted);
+  font-size: 13.5px;
+}
+.kin-cx-exec {
+  margin-bottom: 8px;
+}
+.kin-cx-manage {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--fill-1);
+}
+
+.kin-cx-card {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--surface-raised);
+}
+/* ---- Tools ---- */
+.kin-cx-tools {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-cx-tool {
+  border-bottom: 1px solid var(--border);
+  animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+}
+.kin-cx-tool:last-child {
+  border-bottom: 0;
+}
+.kin-cx-tool:nth-child(2) {
+  animation-delay: 30ms;
+}
+.kin-cx-tool:nth-child(3) {
+  animation-delay: 60ms;
+}
+.kin-cx-tool:nth-child(n + 4) {
+  animation-delay: 90ms;
+}
+.kin-cx-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 8px 18px;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-cx-tool-row:hover {
+  background: var(--fill-1);
+}
+.kin-cx-tool-row:active {
+  background: var(--fill-2);
+}
+.kin-cx-tool-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 14px;
+  padding-block: 4px;
+  text-align: left;
+}
+.kin-cx-tool-row .kin-bot-face {
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.kin-cx-tool-row:hover .kin-bot-face {
+  transform: translateY(-2px);
+}
+/* Faces and status are columns: they start at the same place on every row. */
+.kin-cx-faces {
+  width: 204px;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  border-radius: 10px;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-cx-faces [data-bots-on] > :last-child,
+.kin-cx-tile-bots > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-cx-faces:hover {
+  background: var(--fill-2);
+}
+.kin-cx-faces:active {
+  transform: scale(0.97);
+}
+.kin-cx-chips > * {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-cx-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+.kin-cx-status {
+  display: inline-flex;
+  width: 118px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+}
+.kin-cx-status::before {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--fg-muted);
+  content: "";
+}
+.kin-cx-status[data-tone="good"]::before {
+  background: var(--success);
+}
+.kin-cx-status[data-tone="warn"]::before {
+  background: var(--warn);
+}
+.kin-cx-status[data-tone="bad"]::before {
+  background: var(--danger-text);
+}
+.kin-cx-chevron {
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.kin-cx-chevron[data-open] {
+  transform: rotate(90deg);
+}
+.kin-cx-tool-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 18px 18px;
+}
+.kin-cx-tool-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+.kin-cx-label {
+  display: flex;
+  min-height: 20px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.kin-cx-command {
+  display: block;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--surface-raised));
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.dark .kin-cx-command {
+  background: color-mix(in srgb, #000 42%, var(--surface-raised));
+}
+.kin-cx-tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.kin-cx-grow {
+  flex: 1;
+}
+.kin-cx-onoff {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.kin-cx-label .kin-cx-link {
+  min-height: 24px;
+}
+.kin-cx .kin-cx-edit[data-pill="soft"] {
+  background: var(--fill-2);
+  box-shadow: none;
+}
+.kin-cx-link {
+  min-height: 36px;
+  padding-inline: 4px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  text-underline-offset: 2px;
+}
+.kin-cx-link:hover {
+  color: var(--fg);
+  text-decoration: underline;
+}
+.kin-cx-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  animation: kin-swap-in var(--motion-fast) ease-out;
+}
+.kin-cx-confirm-text {
+  font-size: 13px;
+}
+
+/* ---- Four ways to add a tool ---- */
+.kin-cx-ways {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.kin-cx-way {
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--fill-1);
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-cx-way:hover {
+  background: var(--fill-2);
+}
+.kin-cx-way:active {
+  transform: scale(0.99);
+}
+.kin-cx-way-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.kin-cx-way-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.kin-cx-way-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-cx-way-text {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+
+/* ---- Choosing bots: a switch for everyone, then one per bot ---- */
+[data-bot-choice] {
+  width: 100%;
+}
+.kin-cx-botall {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: 4px;
+}
+.kin-cx-botlist {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  list-style: none;
+}
+.kin-cx-botrow {
+  display: flex;
+  min-height: 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-cx-botrow:last-child {
+  border-bottom: 0;
+}
+.kin-cx-botrow:hover {
+  background: var(--fill-1);
+}
+.kin-cx-dialog .kin-cx-botrow .switch[aria-checked="true"] {
+  background-color: var(--bot);
+}
+.kin-cx-botall .switch[aria-checked="true"] {
+  background-color: var(--success);
+}
+:is(.kin-cx-botrow, .kin-cx-botall) .switch[aria-checked="true"] > span {
+  background-color: var(--on-bot);
+}
+.kin-cx-botrow .kin-face,
+.kin-bot-face .kin-face {
+  display: block;
+}
+.kin-cx-botrow-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.kin-cx-botrow-name {
+  color: var(--bot-text);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.kin-cx-botrow-state {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+
+/* ---- The phone's "+" ---- */
+.kin-cx-add {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  justify-content: flex-end;
+}
+/* Only on a phone (760 px and under): a wide screen has the buttons of each part. */
+@media (min-width: 761px) {
+  .kin-cx-add {
+    display: none;
+  }
+}
+.kin-cx-add-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--success);
+  color: var(--on-bot);
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.kin-cx-add-button:active {
+  transform: scale(0.94);
+}
+.kin-cx-add-menu {
+  position: absolute;
+  top: 56px;
+  right: 0;
+  width: 240px;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 0.28);
+}
+.kin-cx-add-menu button {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  gap: 12px;
+  padding-inline: 16px;
+  font-size: 14.5px;
+  text-align: left;
+}
+.kin-cx-add-menu button + button {
+  border-top: 1px solid var(--border);
+}
+.kin-cx-add-menu button:active {
+  background: var(--fill-2);
+}
+
+.kin-cx-narrow {
+  display: none;
+}
+
+/* ---- Phone ---- */
+@media (max-width: 760px) {
+  .kin-cx-wide {
+    display: none;
+  }
+  .kin-cx-narrow {
+    display: inline;
+  }
+  /* A tool's faces are drawn without their words: the name's line says the state, the button's name says who. */
+  .kin-cx-faces [data-bots-on] > :last-child:not(:only-child) {
+    display: none;
+  }
+  .kin-cx-faces {
+    display: grid;
+    width: auto;
+    min-width: 44px;
+    min-height: 44px;
+    place-items: center;
+  }
+  .kin-cx-needs {
+    margin-bottom: 22px;
+    padding: 16px;
+  }
+  .kin-cx-need {
+    padding: 8px 10px;
+  }
+  .kin-cx-need-line,
+  .kin-cx-tool-main .truncate {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .kin-cx-dialog .kin-seg [role="tab"] {
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .kin-cx-need-action {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+  /* The tiles become one card of rows: icon, name and account, the faces, a chevron. */
+  .kin-cx-tiles {
+    grid-template-columns: 1fr;
+    gap: 0;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    background: var(--surface-raised);
+  }
+  .kin-cx-tile {
+    border: 0;
+    border-bottom: 1px solid var(--border);
+    border-radius: 0;
+    background: transparent;
+  }
+  .kin-cx-tile:last-child {
+    border-bottom: 0;
+  }
+  .kin-cx-tile:hover {
+    transform: none;
+  }
+  .kin-cx-tile-open {
+    min-height: 64px;
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 16px;
+  }
+  .kin-cx-tile-top {
+    flex-shrink: 0;
+  }
+  .kin-cx-tile-chevron {
+    display: block;
+    flex-shrink: 0;
+    color: var(--fg-muted);
+  }
+  .kin-cx-dot {
+    display: none;
+  }
+  .kin-cx-tile-copy {
+    flex: 1;
+  }
+  .kin-cx-tile-name {
+    font-size: 16px;
+  }
+  .kin-cx-tile-bots {
+    margin-top: 0;
+  }
+  .kin-cx-tile-bots > :last-child:not(:only-child) {
+    display: none;
+  }
+  .kin-cx-tile-skeleton {
+    flex-direction: row;
+    align-items: center;
+  }
+  .kin-cx-tool-row {
+    min-height: 60px;
+    padding-inline: 14px;
+  }
+  .kin-cx-status {
+    display: none;
+  }
+  .kin-cx-tool-panel {
+    padding-inline: 14px;
+  }
+  .kin-cx-link,
+  .kin-cx-onoff {
+    min-height: 44px;
+  }
+  .kin-cx-way {
+    min-height: 60px;
+  }
+  .kin-cx-botrow {
+    min-height: 60px;
+  }
+}

@@ -1,9 +1,12 @@
 // Settings › Connectors (issue #82, part 1; "11 · Connectors" in docs/design). The data shape and the words:
 // how Executor is set up from the app (the gateway checks the token and keeps it; the app only ever sees "••••last4"),
 // what each connected app and each MCP server says about itself, and which bots use it. Nothing here knows React.
+import { t } from "../i18n.ts";
 import type { Bot } from "../types";
 import type { ExecutorApp } from "../executor";
 import type { McpList, McpServer } from "../mcp";
+import { plainText } from "../../../../shared/plain-text.mts";
+import { maskedSummary } from "../../../../shared/mcp-import.mts";
 import { appLine, appTone } from "./connectApps.ts";
 
 export type Backend = "cloud" | "self-hosted";
@@ -67,14 +70,13 @@ async function request<T>(path: string, parse: (value: unknown) => T, init?: Req
     });
   } catch (error) {
     if (init?.signal?.aborted) throw error;
-    throw new SetupFailure("Kinbot isn't answering", "Check this device's connection and try again.", "offline");
+    throw new SetupFailure(t("connectors.setup.offline.title"), t("connectors.setup.offline.text"), "offline");
   }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const fields = record(body) ? body : {};
-    const message =
-      typeof fields.error === "string" && fields.error ? fields.error : "Something went wrong. Try again.";
-    const title = typeof fields.title === "string" && fields.title ? fields.title : "Couldn't do that";
+    const message = typeof fields.error === "string" && fields.error ? fields.error : t("connectors.setup.failed.text");
+    const title = typeof fields.title === "string" && fields.title ? fields.title : t("connectors.setup.failed.title");
     throw new SetupFailure(title, message, typeof fields.code === "string" ? fields.code : "failed");
   }
   return parse(body);
@@ -112,10 +114,8 @@ export const executorSetupApi = {
 
 /** "Executor Cloud", or "Executor" at the address of a self-hosted one. */
 export function executorTitle(settings: ExecutorSettings): string {
-  return settings.backend === "cloud" ? "Executor Cloud" : "Executor (self-hosted)";
+  return settings.backend === "cloud" ? t("connectors.executor.cloud") : t("connectors.executor.selfHosted");
 }
-
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 
 /** The card's second line: where it is and how many apps work. `short` is the phone's: "acme-home · 3 apps". */
 export function executorLine(settings: ExecutorSettings, connected: number | null, short = false): string {
@@ -125,13 +125,14 @@ export function executorLine(settings: ExecutorSettings, connected: number | nul
   } catch {
     host = "";
   }
-  const place =
-    settings.backend === "cloud"
-      ? settings.organization
-        ? `Organization ${settings.organization}`
-        : ""
-      : [host, settings.organization ? `Organization ${settings.organization}` : ""].filter(Boolean).join(" · ");
-  const apps = connected === null ? "" : short ? plural(connected, "app") : `${plural(connected, "app")} connected`;
+  const org = settings.organization ? t("connectors.executor.organization", { name: settings.organization }) : "";
+  const place = settings.backend === "cloud" ? org : [host, org].filter(Boolean).join(" · ");
+  const apps =
+    connected === null
+      ? ""
+      : short
+        ? t("connectors.apps.count", { count: connected })
+        : t("connectors.apps.countConnected", { count: connected });
   if (short) return [settings.backend === "cloud" ? settings.organization : host, apps].filter(Boolean).join(" · ");
   return [place, apps].filter(Boolean).join(" · ");
 }
@@ -140,17 +141,16 @@ export function executorLine(settings: ExecutorSettings, connected: number | nul
 export function connectedLine(settings: ExecutorSettings, apps: number): { title: string; message: string } {
   const where = settings.organization || (settings.url ? new URL(settings.url).host : executorTitle(settings));
   return {
-    title: `Connected to ${where}`,
-    message: `${executorTitle(settings)} · ${plural(apps, "app")} available. Your bots can use the ones you connect.`,
+    title: t("connectors.executor.connectedTo", { where }),
+    message: t("connectors.executor.connectedLine", { executor: executorTitle(settings), count: apps }),
   };
 }
 
 /** What an Executor listing that failed means for the person: a refused token is "sign in again", the rest is "not answering". */
 export function executorProblem(error: string | undefined): { kind: "token" | "network"; text: string } | null {
   if (!error) return null;
-  if (/rejected|token|unauthor/i.test(error))
-    return { kind: "token", text: "Executor stopped accepting this token. Replace it to keep using your apps." };
-  return { kind: "network", text: "Executor isn't answering right now. Your apps will show up when it does." };
+  if (/rejected|token|unauthor/i.test(error)) return { kind: "token", text: t("connectors.executor.problem.token") };
+  return { kind: "network", text: t("connectors.executor.problem.network") };
 }
 
 // ---------- apps ----------
@@ -162,7 +162,8 @@ export type AppRow = {
   tone: "good" | "warn" | "quiet";
   /** A pill beside the name, only when the app needs something. */
   pill: string | null;
-  action: "Sign in" | null;
+  /** "sign-in" when the app needs the person to sign in again. */
+  action: "sign-in" | null;
   app: ExecutorApp;
 };
 
@@ -174,13 +175,15 @@ export function appRows(apps: readonly ExecutorApp[]): AppRow[] {
     const needs = tone === "reconnect" || app.status === "needs-connection";
     return {
       id: app.id,
-      name: app.name,
-      line: unknown
-        ? (app.error ?? "Status unavailable")
-        : appLine(app, app.status === "ready" ? "No sign-in needed" : "Not signed in yet"),
+      name: plainText(app.name),
+      line: plainText(
+        unknown
+          ? (app.error ?? t("connectors.app.unavailable"))
+          : appLine(app, app.status === "ready" ? t("connectors.app.noSignIn") : t("connectors.app.notSignedIn")),
+      ),
       tone: needs ? "warn" : unknown ? "quiet" : "good",
-      pill: needs ? "Needs sign-in" : null,
-      action: needs ? "Sign in" : null,
+      pill: needs ? t("connectors.status.needsSignIn") : null,
+      action: needs ? "sign-in" : null,
       app,
     };
   });
@@ -201,26 +204,40 @@ export function botsUsing(name: string, server: McpServer, list: McpList, target
 /** "All bots", "Only Dev", "Atlas, Dev" or "No bots": the words the board shows beside the faces. */
 export function botsLabel(bots: readonly Pick<Bot, "name">[], total: number): string {
   if (total === 0) return "";
-  if (bots.length === 0) return "No bots";
-  if (bots.length === total) return total === 1 ? bots[0].name : "All bots";
-  if (bots.length === 1) return `Only ${bots[0].name}`;
+  if (bots.length === 0) return t("connectors.bots.none");
+  if (bots.length === total) return total === 1 ? bots[0].name : t("connectors.bots.all");
+  if (bots.length === 1) return t("connectors.bots.only", { name: bots[0].name });
   const names = bots
     .slice(0, 2)
     .map((bot) => bot.name)
     .join(", ");
-  return bots.length > 2 ? `${names} +${bots.length - 2}` : names;
+  return bots.length > 2 ? t("connectors.bots.more", { names, count: bots.length - 2 }) : names;
+}
+
+/** "Off for Beta" or "On for 2 bots": the bots on this machine whose own switch differs from the tool's. */
+export function exceptionNote(list: McpList, name: string, targets: readonly McpTarget[]): string | null {
+  const on = list.servers[name]?.enabled === true;
+  const differ = targets.filter(({ projectId }) => (list.projects[projectId]?.[name]?.enabled ?? on) !== on);
+  if (differ.length === 0) return null;
+  return differ.length === 1
+    ? t(on ? "connectors.exception.offFor" : "connectors.exception.onFor", { name: differ[0].bot.name })
+    : t(on ? "connectors.exception.offForMany" : "connectors.exception.onForMany", { count: differ.length });
 }
 
 export type McpStatus = {
   tone: "good" | "warn" | "bad" | "quiet";
-  label: "Ready" | "Signed in" | "Needs sign-in" | "Failed" | "Off";
+  /** The state, whatever the language: what a test or a style reads. */
+  kind: "ready" | "signed-in" | "needs-sign-in" | "failed" | "off";
+  /** The state in the person's words. */
+  label: string;
   /** Under the name, where the command or address would be: why it failed. */
   reason: string | null;
-  action: "Sign in" | "Fix" | null;
+  /** "sign-in" asks the person to sign in; "fix" opens the server to give it what it lacks (a key). */
+  action: "sign-in" | "fix" | null;
 };
 
 /** A stored secret is a value the gateway holds; a `{ stored: false }` is one the server needs and nobody entered. */
-function missingSecret(server: McpServer): string | null {
+export function missingSecret(server: McpServer): string | null {
   for (const values of [server.env, server.headers]) {
     for (const [key, value] of Object.entries(values ?? {})) {
       if (typeof value === "object" && value.stored === false) return key;
@@ -238,18 +255,46 @@ export function mcpStatus(
   server: McpServer,
   facts: { gateway: "signed-in" | "signed-out" | null; needsSignIn: boolean; usedBy: number },
 ): McpStatus {
+  // Off for everyone: nothing waits for the person, whatever it lacks.
+  if (!server.enabled && facts.usedBy === 0)
+    return { tone: "quiet", kind: "off", label: t("connectors.status.off"), reason: null, action: null };
   const secret = missingSecret(server);
-  if (secret) return { tone: "bad", label: "Failed", reason: `${secret} is missing`, action: "Fix" };
+  if (secret)
+    return {
+      tone: "bad",
+      kind: "failed",
+      label: t("connectors.status.failed"),
+      reason: t("connectors.status.missingKey", { name: secret }),
+      action: "fix",
+    };
   if (facts.gateway === "signed-out" || facts.needsSignIn)
-    return { tone: "warn", label: "Needs sign-in", reason: null, action: "Sign in" };
-  if (!server.enabled && facts.usedBy === 0) return { tone: "quiet", label: "Off", reason: null, action: null };
-  if (facts.gateway === "signed-in") return { tone: "good", label: "Signed in", reason: null, action: null };
-  return { tone: "good", label: "Ready", reason: null, action: null };
+    return {
+      tone: "warn",
+      kind: "needs-sign-in",
+      label: t("connectors.status.needsSignIn"),
+      reason: null,
+      action: "sign-in",
+    };
+  if (facts.gateway === "signed-in")
+    return { tone: "good", kind: "signed-in", label: t("connectors.status.signedIn"), reason: null, action: null };
+  return { tone: "good", kind: "ready", label: t("connectors.status.ready"), reason: null, action: null };
 }
 
 /** The server's command line or address, shortened the way a row can hold it. */
 export function mcpSummary(server: McpServer): string {
   return server.command !== undefined ? [server.command, ...(server.args ?? [])].join(" ") : (server.url ?? "");
+}
+
+/** The same with every credential in it masked (a `?key=`, the value after `--token`): what a screen shows until it is asked for more. */
+export function mcpShown(server: McpServer): string {
+  return plainText(
+    maskedSummary({
+      transport: server.command !== undefined ? "stdio" : "http",
+      command: server.command,
+      args: server.args,
+      url: server.url,
+    }),
+  );
 }
 
 export function matchesServer(name: string, server: McpServer, query: string): boolean {

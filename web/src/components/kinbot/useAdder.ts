@@ -2,6 +2,7 @@
 // handshake, in plain words when it fails), save the ones that work, and make them on for the bots chosen. A server that fails the check
 // stops the run with the reason and "Add anyway", because a server that is offline or needs a sign-in is still the person's to add.
 // Import is the one that saves first (the gateway holds the secrets it copies, so the browser has none to test with) and checks after.
+import { t } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyBots, type BotsChoice, type Target } from "../../lib/kinbot/connectorsAdd";
 import { asInput, mcpApi, notifyMcpChange, type McpServerInput } from "../../lib/mcp";
@@ -21,25 +22,24 @@ export type AdderState =
 
 const words = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
-const toolsLine = (count: number) => (count === 1 ? "1 tool" : `${count} tools`);
+const toolsLine = (count: number) => t("tools.adder.abilities", { count });
 
 /** One server's check, as an outcome. A server that is off isn't started. */
 export async function check(entry: Pending, environmentId?: string): Promise<Outcome> {
-  if (entry.input.enabled === false)
-    return { name: entry.name, status: "saved", detail: "Added off, so it wasn't started." };
+  if (entry.input.enabled === false) return { name: entry.name, status: "saved", detail: t("tools.adder.addedOff") };
   try {
     const result = await mcpApi.verify(entry.name, entry.input, undefined, environmentId);
     if (result.status === "auth-required")
       return {
         name: entry.name,
         status: "sign-in",
-        detail: result.message ?? "It is reachable, but a bot can't use it until someone signs in.",
+        detail: result.message ?? t("tools.adder.needsSignIn"),
       };
     if (result.status === "skipped")
-      return { name: entry.name, status: "saved", detail: result.message ?? "It wasn't checked." };
-    return { name: entry.name, status: "works", detail: `Works · ${toolsLine(result.toolCount)}` };
+      return { name: entry.name, status: "saved", detail: result.message ?? t("tools.adder.notChecked") };
+    return { name: entry.name, status: "works", detail: toolsLine(result.toolCount) };
   } catch (error) {
-    return { name: entry.name, status: "failed", detail: words(error, "Couldn't start it.") };
+    return { name: entry.name, status: "failed", detail: words(error, t("tools.adder.startFailed")) };
   }
 }
 
@@ -84,7 +84,11 @@ export function useAdder({
         if (choice.mode !== "all") await applyBots(entry.name, choice, targets, environmentId);
         added.push(entry.name);
       } catch (error) {
-        const failed: Outcome = { name: entry.name, status: "not-saved", detail: words(error, "Couldn't save it.") };
+        const failed: Outcome = {
+          name: entry.name,
+          status: "not-saved",
+          detail: words(error, t("tools.adder.saveFailed")),
+        };
         if (at >= 0) outcomes[at] = failed;
         else outcomes.push(failed);
       }
@@ -121,13 +125,11 @@ export function useAdder({
       set({ kind: "working", step: "verifying", name, index, total: names.length }, mine);
       const server = list.servers[name];
       if (!server) {
-        outcomes.push({ name, status: "not-saved", detail: "It isn't in the list after saving." });
+        outcomes.push({ name, status: "not-saved", detail: t("tools.adder.notListed") });
         continue;
       }
       const result = await check({ name, input: asInput(server) }, environmentId);
-      const missing = leftOut[name]?.length
-        ? ` Add ${leftOut[name]!.join(", ")} in its settings: the key wasn't copied.`
-        : "";
+      const missing = leftOut[name]?.length ? ` ${t("tools.adder.keyLeft", { keys: leftOut[name]!.join(", ") })}` : "";
       // A key that wasn't copied makes a failed start expected: say what is missing before what the server said.
       outcomes.push(
         result.status === "failed" && missing

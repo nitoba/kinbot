@@ -2,6 +2,7 @@
 // or needs sign-in" in the state sheet): the line that shimmers while each one is started, then one row per server with what it said.
 import { CheckIcon, KeyRoundIcon, XIcon } from "../../icons";
 import type { ReactNode } from "react";
+import { t } from "../../lib/i18n";
 import { ShimmerText } from "./Shimmer";
 import { Notice, StatusPill, type Tone } from "./ConnectorParts";
 import type { AdderState, Outcome } from "./useAdder";
@@ -13,13 +14,7 @@ const TONE: Record<Outcome["status"], Tone> = {
   saved: "quiet",
   "not-saved": "bad",
 };
-const LABEL: Record<Outcome["status"], string> = {
-  works: "Works",
-  "sign-in": "Needs sign-in",
-  failed: "Didn't start",
-  saved: "Added",
-  "not-saved": "Not added",
-};
+const labelOf = (status: Outcome["status"]): string => t(`tools.outcome.${status}`);
 
 function Icon({ status }: { status: Outcome["status"] }) {
   const Glyph = status === "works" || status === "saved" ? CheckIcon : status === "sign-in" ? KeyRoundIcon : XIcon;
@@ -49,7 +44,7 @@ export function Outcomes({ outcomes }: { outcomes: readonly Outcome[] }) {
               {outcome.detail}
             </span>
           </span>
-          <StatusPill tone={TONE[outcome.status]}>{LABEL[outcome.status]}</StatusPill>
+          <StatusPill tone={TONE[outcome.status]}>{labelOf(outcome.status)}</StatusPill>
         </li>
       ))}
     </ul>
@@ -59,14 +54,12 @@ export function Outcomes({ outcomes }: { outcomes: readonly Outcome[] }) {
 /** The body the dialog shows while a run is going, after it, or when it stopped on a failure. `actions` are the buttons for that moment. */
 export function AdderView({ state, actions }: { state: Exclude<AdderState, { kind: "idle" }>; actions: ReactNode }) {
   if (state.kind === "working") {
-    const word = state.step === "verifying" ? "Starting" : "Adding";
     return (
       <div role="status" data-adder="working" className="flex flex-col gap-3">
         <div className="kin-swap rounded-xl bg-fill-1 px-3.5 py-3 text-[13px] text-text-subtle">
           <ShimmerText>
-            {word} {state.name}
-            {state.step === "verifying" ? " and listing its tools…" : "…"}
-            {state.total > 1 ? ` (${state.index + 1} of ${state.total})` : ""}
+            {t(state.step === "verifying" ? "tools.adder.starting" : "tools.adder.adding", { name: state.name })}
+            {state.total > 1 ? t("tools.adder.of", { at: state.index + 1, total: state.total }) : ""}
           </ShimmerText>
         </div>
       </div>
@@ -78,10 +71,13 @@ export function AdderView({ state, actions }: { state: Exclude<AdderState, { kin
       {state.kind === "review" && (
         <Notice
           tone="bad"
-          title={failed.length === 1 ? `${failed[0]!.name} didn't start` : `${failed.length} servers didn't start`}
+          title={
+            failed.length === 1
+              ? t("tools.adder.oneFailed", { name: failed[0]!.name })
+              : t("tools.adder.someFailed", { count: failed.length })
+          }
         >
-          Fix it and try again, or add {failed.length === 1 ? "it" : "them"} anyway and fix{" "}
-          {failed.length === 1 ? "it" : "them"} later.
+          {t("tools.adder.fix", { count: failed.length })}
         </Notice>
       )}
       <Outcomes outcomes={state.outcomes} />

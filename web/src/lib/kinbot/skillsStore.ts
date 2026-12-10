@@ -1,5 +1,7 @@
 // (#120) The skills store as the app sees it: the gateway's routes (server/skills-routes.mts), their shapes,
 // and the few words the screens share ("48k installs", "4 days ago", the five steps of an add).
+import { plainText } from "../../../../shared/plain-text.mts";
+import { getLocale, t } from "../i18n.ts";
 
 export type Hit = {
   repo: string;
@@ -24,6 +26,8 @@ export type Runs = {
   hooks: boolean;
   allowedTools: string | null;
   network: boolean;
+  /** Kinbot couldn't read all of it; a gateway from before this says nothing. */
+  partial?: boolean;
 };
 
 export type Detail = {
@@ -116,15 +120,28 @@ export class StoreError extends Error {
   }
 }
 
+/** An answer with no hidden or reordering characters in any of its words: a skill's are its author's. */
+function readable(value: unknown): unknown {
+  if (typeof value === "string") return plainText(value);
+  if (Array.isArray(value)) return value.map(readable);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, readable(entry)]));
+  return value;
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, { ...init, headers: init.body ? { "content-type": "application/json" } : undefined });
   } catch (error) {
     if ((error as { name?: string })?.name === "AbortError") throw error;
-    throw new StoreError("Couldn't reach Kinbot.", 0, "offline");
+    throw new StoreError(t("skills.error.offline"), 0, "offline");
   }
-  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string; reasons?: Confirmation[] };
+  const body = readable(await response.json().catch(() => ({}))) as {
+    error?: string;
+    code?: string;
+    reasons?: Confirmation[];
+  };
   if (!response.ok)
     throw new StoreError(
       body.error ?? `HTTP ${response.status}`,
@@ -145,16 +162,19 @@ export const searchStore = (
   params: { q: string; tab: "popular" | "official"; category: string },
   signal?: AbortSignal,
 ) =>
+  // i18n-ok (a route)
   call<SearchOutcome>(`/api/skills/search?${q({ q: params.q, tab: params.tab, category: params.category })}`, {
     signal,
   });
 export const getDetail = (repo: string, skill: string, sha?: string) =>
+  // i18n-ok (a route)
   call<Detail>(`/api/skills/detail?${q({ repo, skill, sha })}`);
 export const getRepoSkills = (link: string) =>
   call<{ repo: string; sha: string; skill: string | null; skills: { name: string; description: string }[] }>(
-    `/api/skills/repo?${q({ link })}`,
+    `/api/skills/repo?${q({ link })}`, // i18n-ok (a route)
   );
 export const getWhere = (repo: string, skill: string, sha: string) =>
+  // i18n-ok (a route)
   call<{ bots: WhereBot[] }>(`/api/skills/where?${q({ repo, skill, sha })}`).then((answer) => answer.bots);
 export const startInstall = (body: { repo: string; skill: string; sha: string; bots: string[]; confirm?: boolean }) =>
   call<{ job: Job }>("/api/skills/install", { method: "POST", body: JSON.stringify(body) }).then(
@@ -176,6 +196,8 @@ export const removeInstalled = (slug: string, name: string) =>
 
 /** `48k`, `1.2k`, `9.8k`, `312`: a card's installs, short. */
 export function compactInstalls(count: number): string {
+  // Portuguese has its own short form ("22 mil"); English keeps the 48k the cards were drawn with.
+  if (getLocale() !== "en") return new Intl.NumberFormat(getLocale(), { notation: "compact" }).format(count);
   if (count < 1000) return String(count);
   const value = count < 10_000 ? Math.round(count / 100) / 10 : Math.round(count / 1000);
   if (count >= 1_000_000) return `${Math.round(count / 100_000) / 10}M`;
@@ -187,8 +209,8 @@ export function agoText(iso: string | null | undefined, now = Date.now()): strin
   const then = iso ? Date.parse(iso) : NaN;
   if (!Number.isFinite(then)) return null;
   const seconds = Math.round((then - now) / 1000);
-  if (Math.abs(seconds) < 60) return "just now";
-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  if (Math.abs(seconds) < 60) return t("skills.ago.now");
+  const formatter = new Intl.RelativeTimeFormat(getLocale(), { numeric: "auto" });
   for (const [unit, size] of [
     ["year", 31_536_000],
     ["month", 2_592_000],
@@ -198,20 +220,14 @@ export function agoText(iso: string | null | undefined, now = Date.now()): strin
   ] as const) {
     if (Math.abs(seconds) >= size) return formatter.format(Math.round(seconds / size), unit);
   }
-  return "just now";
+  return t("skills.ago.now");
 }
 
 /** The clock time an old answer was saved ("10:12"), in the browser's locale. */
 export const clockOf = (iso: string) =>
-  new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  new Date(iso).toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" });
 
-export const VERDICT_WORDS: Record<Audit["verdict"], string> = {
-  passed: "Passed",
-  low: "Low risk",
-  medium: "Medium risk",
-  high: "High risk",
-  pending: "Not checked yet",
-};
+export const verdictWords = (verdict: Audit["verdict"]): string => t(`skills.verdict.${verdict}`);
 
 /** The five steps of an add, in a person's words, each with the line of detail the design shows under it. */
 export function stepsOf(
@@ -220,18 +236,18 @@ export function stepsOf(
 ) {
   const own = view.folders.length ? view.folders.join(" · ") : ".claude/skills · .agents/skills";
   return [
-    { id: "fetched" as const, title: "Fetched from GitHub", detail: `${view.repo} @ ${view.shortSha}` },
+    { id: "fetched" as const, title: t("skills.step.fetched"), detail: `${view.repo} @ ${view.shortSha}` },
     {
       id: "checked" as const,
-      title: "Checked",
-      detail: `no links, no duplicates${view.files ? `, ${view.files} files` : ""}`,
+      title: t("skills.step.checked"),
+      detail: view.files ? t("skills.step.checkedFiles", { count: view.files }) : t("skills.step.checkedNone"),
     },
-    { id: "copying" as const, title: `Copying into ${view.botName}'s folders`, detail: own },
-    { id: "recording" as const, title: "Recording it", detail: "skills-lock.json" },
+    { id: "copying" as const, title: t("skills.step.copying", { name: view.botName }), detail: own },
+    { id: "recording" as const, title: t("skills.step.recording"), detail: "skills-lock.json" },
     {
       id: "telling" as const,
-      title: "Telling T3 about it",
-      detail: `so ${view.botName} can use it in the next message`,
+      title: t("skills.step.telling"),
+      detail: t("skills.step.tellingDetail", { name: view.botName }),
     },
   ].map((step) => ({ ...step, state: job.steps[step.id] }));
 }
@@ -261,7 +277,8 @@ export function failureOf(error: unknown): StoreFailure {
 
 /** A link that opens a prefilled issue for a skill that couldn't be added: only what the person already saw, nothing of their machine. */
 export function reportUrl(skill: string, repo: string, sha: string, message: string): string {
-  const title = `Skills store: couldn't add "${skill}"`;
+  // The issue goes to a repository written in English: its words stay English whatever the app speaks.
+  const title = `Skills store: couldn't add "${skill}"`; // i18n-ok
   const body = `Skill: ${skill}\nSource: ${repo}\nCommit: ${sha}\n\nWhat Kinbot said: ${message}\n`;
-  return `https://github.com/nitoba/kinbot/issues/new?${q({ title, body })}`;
+  return `https://github.com/nitoba/kinbot/issues/new?${q({ title, body })}`; // i18n-ok
 }

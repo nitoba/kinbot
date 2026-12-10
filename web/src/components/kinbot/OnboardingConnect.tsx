@@ -198,7 +198,7 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
           </Notice>
         )}
         <Card data-connect="executor" className="items-center">
-          <Tile light>E</Tile>
+          <Tile>E</Tile>
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">{t("connect.executor")}</p>
             <p className="kin-ob-card-text">{t("connect.executorText")}</p>

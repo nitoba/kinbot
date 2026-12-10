@@ -1,23 +1,34 @@
-// (#120) One skill before anything is added (board "Skills store · Detail"): where it is from and at which commit, what
-// it does, what it can run, what the audits said, and which of your bots have it. Everything on it comes from a copy of the skill at
-// one commit; nothing ran to show it. The card's mark flies to this header when a card opens (skills.css).
+// (#120) One skill before anything is added (board "Skills store · Detail", redrawn as "33 · Skills" in #210): what it does, in the
+// author's words, then in plain words what it can do on the computer, and which of your bots have it. Commit, licence, source, the
+// audit and the files sit behind "Technical details". Everything on it comes from a copy of the skill at one commit; nothing ran to
+// show it, and what it says it can do is only what Kinbot found by reading that copy: it never says a skill is safe. The author's text
+// is untrusted: it is drawn as plain text, in the author's language. The card's mark flies to this header when a card opens (skills.css).
 import {
   ArrowLeftIcon,
   BadgeCheckIcon,
   GlobeIcon,
+  HandIcon,
   PlusIcon,
+  SearchXIcon,
+  Settings2Icon,
   ShieldAlertIcon,
+  ShieldIcon,
   TerminalIcon,
-  WebhookIcon,
+  TriangleAlertIcon,
 } from "../../icons";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { fmt, t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import {
   agoText,
+  compactInstalls,
   getDetail,
   getWhere,
-  VERDICT_WORDS,
+  iconKey,
+  verdictWords,
   type Detail,
   type Hit,
+  type Runs,
   type WhereBot,
 } from "../../lib/kinbot/skillsStore";
 import { useApp } from "../../store";
@@ -33,6 +44,7 @@ type Loaded = { key: string; detail: Detail; where: WhereBot[] };
 export function SkillDetail({
   hit,
   botName,
+  botColor,
   version,
   canAdd,
   onBack,
@@ -40,11 +52,14 @@ export function SkillDetail({
 }: {
   hit: Pick<Hit, "repo" | "skill" | "official" | "installs" | "description">;
   botName: string;
+  /** The bot's colour: the page's main button wears it. */
+  botColor: string;
   /** Bumped by the shell after an add, so "Also on" reads the bots' locks again. */
   version: number;
   canAdd: boolean;
   onBack: () => void;
-  onAdd: (detail: Detail) => void;
+  /** `forSlug` is another bot's, from "Who has it": the sheet starts with that one ticked. */
+  onAdd: (detail: Detail, forSlug?: string) => void;
 }) {
   const bots = useApp((s) => s.bots);
   const [answer, setAnswer] = useState<Loaded | null>(null);
@@ -64,7 +79,7 @@ export function SkillDetail({
         if (live)
           setFailure({
             key: keyOf(hit.repo, hit.skill, attempt),
-            message: problem.message ?? "Couldn't open this skill.",
+            message: problem.message ?? t("skills.detail.openFailed"),
             permanent: problem.code === "cant-add",
           });
       });
@@ -93,25 +108,33 @@ export function SkillDetail({
   const installs = detail?.installs ?? hit.installs;
   const description = detail?.description || hit.description || "";
   const runs = detail?.runs;
+  const verdict = detail?.audit?.verdict;
+  const risk = verdict === "medium" || verdict === "high" ? verdict : null;
+  const origin = [
+    hit.official ? "" : t("skills.community"),
+    installs ? t("skills.card.installs", { count: compactInstalls(installs) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <div className="kin-skill-detail">
+    <div className="kin-skill-detail" style={botTokens(botColor)}>
       <button type="button" className="kin-skill-back" onClick={onBack}>
         <ArrowLeftIcon size={14} aria-hidden="true" />
-        Store
+        {t("skills.shell.store")}
       </button>
-      <header className="kin-skill-detail-head">
-        <SkillIcon name={hit.skill} size={26} className="kin-skill-mark is-big" />
+      <header className="kin-skill-detail-head" data-subject={iconKey(hit.skill)}>
+        <SkillIcon name={hit.skill} size={28} className="kin-skill-mark is-big" />
         <div className="kin-skill-detail-title">
           <h3>
             {hit.skill}
             {hit.official && (
               <span className="kin-skill-official">
-                <BadgeCheckIcon size={12} aria-hidden="true" />
-                Official
+                <BadgeCheckIcon size={13} aria-hidden="true" />
+                {t("skills.official")}
               </span>
             )}
           </h3>
-          <p>{description}</p>
+          {origin && <p>{origin}</p>}
         </div>
         <Pill
           className="kin-skill-detail-add"
@@ -119,7 +142,7 @@ export function SkillDetail({
           onClick={() => detail && onAdd(detail)}
         >
           <PlusIcon size={14} aria-hidden="true" />
-          Add to {botName}
+          {t("skills.detail.addTo", { name: botName })}
         </Pill>
       </header>
 
@@ -132,7 +155,7 @@ export function SkillDetail({
               className="kin-skill-inline"
               onClick={() => (setFailure(null), setAttempt((n) => n + 1))}
             >
-              Try again
+              {t("skills.tryAgain")}
             </button>
           )}
         </Note>
@@ -140,178 +163,248 @@ export function SkillDetail({
 
       <div className="kin-skill-detail-body">
         <section className="kin-skill-detail-main">
-          <h4 className="kin-skill-eyebrow">What it does</h4>
+          {risk && (
+            <div className="kin-skill-risk" data-risk={risk} role="alert">
+              <span className="kin-skill-can-icon" aria-hidden="true">
+                <TriangleAlertIcon size={20} />
+              </span>
+              <span className="kin-skill-can-copy">
+                <strong>{t("skills.detail.risk")}</strong>
+                <small>{risk === "high" ? t("skills.detail.risk.high") : t("skills.detail.risk.medium")}</small>
+              </span>
+            </div>
+          )}
+          <h4 className="kin-skill-eyebrow">{t("skills.detail.does")}</h4>
           {detail ? (
             <>
-              <p className="kin-skill-detail-text">{description}</p>
+              <p className="kin-skill-detail-text" dir="auto">
+                {description}
+              </p>
               <details className="kin-disclosure kin-skill-readme">
-                <summary>Read the whole SKILL.md</summary>
+                <summary>{t("skills.detail.readme")}</summary>
                 <pre>{detail.readme}</pre>
               </details>
             </>
           ) : (
             !error && <Lines />
           )}
-          <h4 className="kin-skill-eyebrow">What it can run</h4>
+          <h4 className="kin-skill-eyebrow">{t("skills.detail.can", { name: botName })}</h4>
           {runs ? (
             <>
-              <ul className="kin-skill-runs-list">
-                <li className={runs.scripts.count ? "is-warn" : ""}>
-                  <TerminalIcon size={15} aria-hidden="true" />
-                  <span>
-                    <strong>
-                      {runs.scripts.count
-                        ? `${runs.scripts.count} script${runs.scripts.count === 1 ? "" : "s"}`
-                        : "No scripts"}
-                    </strong>
-                    <small>
-                      {runs.scripts.count
-                        ? `${runs.scripts.language ? `${runs.scripts.language}: ` : ""}${runs.scripts.examples.join(", ")}${runs.scripts.count > runs.scripts.examples.length ? ` and ${runs.scripts.count - runs.scripts.examples.length} more` : ""}`
-                        : "It is only instructions."}
-                    </small>
-                  </span>
-                </li>
-                <li className={runs.hooks ? "is-warn" : ""}>
-                  <WebhookIcon size={15} aria-hidden="true" />
-                  <span>
-                    <strong>{runs.hooks ? "Has hooks" : "No hooks"}</strong>
-                    <small>
-                      {runs.hooks
-                        ? "It can run things when the bot uses certain tools."
-                        : "It can't run anything on its own."}
-                    </small>
-                  </span>
-                </li>
-                <li className={runs.allowedTools ? "is-warn" : ""}>
-                  <ShieldAlertIcon size={15} aria-hidden="true" />
-                  <span>
-                    <strong>{runs.allowedTools ? "Pre-approves tools" : "Pre-approves nothing"}</strong>
-                    <small>
-                      {runs.allowedTools
-                        ? `${runs.allowedTools}: it can use them without the bot asking first.`
-                        : "Every tool it uses is asked about as usual."}
-                    </small>
-                  </span>
-                </li>
-                <li className={runs.network ? "is-warn" : ""}>
-                  <GlobeIcon size={15} aria-hidden="true" />
-                  <span>
-                    <strong>
-                      {runs.network ? "Its scripts reach for the network" : "No network access in its scripts"}
-                    </strong>
-                    <small>
-                      {runs.network ? "Found by looking through them." : "Kinbot looked through them and found none."}
-                    </small>
-                  </span>
-                </li>
+              <ul className="kin-skill-can">
+                {abilities(runs, botName).map((ability) => (
+                  <li key={ability.id} data-ability={ability.id} data-tone={ability.tone}>
+                    <span className="kin-skill-can-icon" aria-hidden="true">
+                      {ability.icon}
+                    </span>
+                    <span className="kin-skill-can-copy">
+                      <strong>{ability.title}</strong>
+                      <small>{ability.text}</small>
+                      {ability.more && <small className="kin-skill-mono">{ability.more}</small>}
+                    </span>
+                  </li>
+                ))}
               </ul>
-              <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
-                Scripts run only when {botName} uses the skill, inside {botName}'s sandbox and with its permissions.
-              </Note>
+              {runs.scripts.count > 0 && (
+                <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
+                  {runs.hooks
+                    ? t("skills.detail.scriptsNoteHooks", { name: botName })
+                    : t("skills.detail.scriptsNote", { name: botName })}
+                </Note>
+              )}
             </>
           ) : (
             !error && <Lines />
           )}
-          {detail && (
-            <details className="kin-disclosure kin-skill-files">
-              <summary>
-                Files · {detail.files.length}
-                {detail.filesTruncated ? "+" : ""}
-              </summary>
-              <ul>
-                {detail.files.map((file) => (
-                  <li key={file.path}>
-                    <code>{file.path}</code>
-                    <small>{file.size < 1024 ? `${file.size} B` : `${Math.round(file.size / 1024)} KB`}</small>
-                  </li>
-                ))}
-              </ul>
-            </details>
-          )}
         </section>
 
         <aside className="kin-skill-detail-side">
-          <dl className="kin-skill-facts">
-            <div>
-              <dt>Source</dt>
-              <dd>
-                <a className="kin-skill-mono" href={`https://github.com/${hit.repo}`} target="_blank" rel="noreferrer">
-                  {hit.repo}
-                </a>
-              </dd>
-            </div>
-            <div>
-              <dt>Commit</dt>
-              <dd>
-                {detail ? (
-                  <>
-                    <code>{detail.shortSha}</code>
-                    {agoText(detail.committedAt) ? ` · ${agoText(detail.committedAt)}` : ""}
-                  </>
-                ) : (
-                  <Skeleton width={90} height={12} />
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt>License</dt>
-              <dd>{detail ? (detail.license ?? "Not stated") : <Skeleton width={70} height={12} />}</dd>
-            </div>
-            <div>
-              <dt>Installs</dt>
-              <dd>{installs ? installs.toLocaleString() : "Not known"}</dd>
-            </div>
-            <div>
-              <dt>Last audit</dt>
-              <dd className={detail?.audit ? `kin-skill-verdict is-${detail.audit.verdict}` : undefined}>
-                {detail ? (
-                  detail.audit ? (
-                    `${VERDICT_WORDS[detail.audit.verdict]}${agoText(detail.audit.analyzedAt) ? ` · ${agoText(detail.audit.analyzedAt)}` : ""}`
-                  ) : (
-                    "Not checked"
-                  )
-                ) : (
-                  <Skeleton width={110} height={12} />
-                )}
-              </dd>
-            </div>
-          </dl>
           {loaded && loaded.where.length > 0 && (
             <>
-              <h4 className="kin-skill-eyebrow">Also on</h4>
+              <h4 className="kin-skill-eyebrow">{t("skills.detail.who")}</h4>
               <ul className="kin-skill-also">
                 {loaded.where.map((entry) => {
                   const other = bots[entry.slug];
                   if (!other) return null;
+                  const addable = !entry.has && !entry.remote && canAdd;
                   return (
-                    <li key={entry.slug}>
+                    <li key={entry.slug} data-bot={entry.slug} style={botTokens(other.color)}>
                       <Avatar
                         shape={other.shape}
                         color={other.color}
                         material={other.material}
                         picture={other.avatarImage}
-                        size={20}
+                        size={30}
                       />
-                      <span>{other.name}</span>
-                      <small className={entry.has ? (entry.upToDate ? "is-ok" : "is-warn") : undefined}>
-                        {entry.remote
-                          ? "On another machine"
-                          : entry.has
-                            ? entry.upToDate
-                              ? "Has it · up to date"
-                              : "Has an older commit"
-                            : "Not added"}
-                      </small>
+                      <span className="kin-skill-also-copy">
+                        <span className="kin-skill-also-name">{other.name}</span>
+                        <small className={entry.has ? (entry.upToDate ? "is-ok" : "is-warn") : undefined}>
+                          {entry.remote
+                            ? t("skills.detail.remote")
+                            : entry.has
+                              ? entry.upToDate
+                                ? t("skills.detail.upToDate")
+                                : t("skills.detail.older")
+                              : t("skills.detail.notAdded")}
+                        </small>
+                      </span>
+                      {addable && detail && (
+                        <Pill
+                          variant="soft"
+                          aria-label={t("skills.detail.addTo", { name: other.name })}
+                          onClick={() => onAdd(detail, entry.slug)}
+                        >
+                          {t("skills.card.add")}
+                        </Pill>
+                      )}
                     </li>
                   );
                 })}
               </ul>
             </>
           )}
+          <details className="kin-disclosure kin-skill-tech">
+            <summary>
+              <span className="kin-skill-tech-icon" aria-hidden="true">
+                <Settings2Icon size={20} />
+              </span>
+              <span className="kin-skill-tech-copy">
+                <strong>{t("skills.detail.tech")}</strong>
+                <small>{t("skills.detail.techLine")}</small>
+              </span>
+            </summary>
+            <dl className="kin-skill-facts">
+              <div>
+                <dt>{t("skills.detail.source")}</dt>
+                <dd>
+                  <a
+                    className="kin-skill-mono"
+                    href={`https://github.com/${hit.repo}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {hit.repo}
+                  </a>
+                </dd>
+              </div>
+              <div>
+                <dt>{t("skills.detail.commit")}</dt>
+                <dd>
+                  {detail ? (
+                    <>
+                      <code>{detail.shortSha}</code>
+                      {agoText(detail.committedAt) ? ` · ${agoText(detail.committedAt)}` : ""}
+                    </>
+                  ) : (
+                    <Skeleton width={90} height={12} />
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("skills.detail.license")}</dt>
+                <dd>
+                  {detail ? (detail.license ?? t("skills.detail.notStated")) : <Skeleton width={70} height={12} />}
+                </dd>
+              </div>
+              <div>
+                <dt>{t("skills.detail.installs")}</dt>
+                <dd>{installs ? fmt.number(installs) : t("skills.detail.notKnown")}</dd>
+              </div>
+              <div>
+                <dt>{t("skills.detail.audit")}</dt>
+                <dd className={detail?.audit ? `kin-skill-verdict is-${detail.audit.verdict}` : undefined}>
+                  {detail ? (
+                    detail.audit ? (
+                      `${verdictWords(detail.audit.verdict)}${agoText(detail.audit.analyzedAt) ? ` · ${agoText(detail.audit.analyzedAt)}` : ""}`
+                    ) : (
+                      t("skills.detail.notChecked")
+                    )
+                  ) : (
+                    <Skeleton width={110} height={12} />
+                  )}
+                </dd>
+              </div>
+            </dl>
+            {detail && (
+              <details className="kin-disclosure kin-skill-files">
+                <summary>
+                  {t("skills.detail.files", { count: detail.files.length })}
+                  {detail.filesTruncated ? "+" : ""}
+                </summary>
+                <ul>
+                  {detail.files.map((file) => (
+                    <li key={file.path}>
+                      <code>{file.path}</code>
+                      <small>{file.size < 1024 ? `${file.size} B` : `${Math.round(file.size / 1024)} KB`}</small>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </details>
         </aside>
       </div>
     </div>
   );
+}
+
+type Ability = { id: string; tone: "warn" | "calm"; icon: ReactNode; title: string; text: string; more?: string };
+
+/**
+ * What a skill can do on the computer, in plain words, from what Kinbot found by reading its files (never more): programs it
+ * brings, hooks, tools it pre-approves, and whether its programs reach for the network. What was found is amber; what wasn't is
+ * neutral, never green, because not finding something promises nothing. When Kinbot couldn't read all of it, it says so first.
+ */
+function abilities(runs: Runs, botName: string): Ability[] {
+  const programs = runs.scripts.count;
+  const partial = runs.partial === true;
+  const network = (): Pick<Ability, "tone" | "title" | "text"> => {
+    if (runs.network) return { tone: "warn", title: t("skills.can.network"), text: t("skills.can.networkText") };
+    if (partial) return { tone: "warn", title: t("skills.can.maybeNetwork"), text: t("skills.can.maybeNetworkText") };
+    if (programs === 0)
+      return { tone: "calm", title: t("skills.can.noNetworkPlain"), text: t("skills.can.noNetworkPlainText") };
+    return { tone: "calm", title: t("skills.can.noNetwork"), text: t("skills.can.noNetworkText") };
+  };
+  const list: Ability[] = [
+    {
+      id: "scripts",
+      tone: programs ? "warn" : "calm",
+      icon: <TerminalIcon size={20} />,
+      title: programs ? t("skills.can.scripts", { count: programs }) : t("skills.can.noScripts"),
+      text: programs
+        ? runs.hooks
+          ? t("skills.can.scriptsTextHooks", { name: botName })
+          : t("skills.can.scriptsText", { name: botName })
+        : t("skills.can.noScriptsText"),
+      more: programs
+        ? `${runs.scripts.language ? `${runs.scripts.language}: ` : ""}${runs.scripts.examples.join(", ")}${runs.scripts.count > runs.scripts.examples.length ? t("skills.can.andMore", { count: runs.scripts.count - runs.scripts.examples.length }) : ""}`
+        : undefined,
+    },
+    {
+      id: "hooks",
+      tone: runs.hooks ? "warn" : "calm",
+      icon: <HandIcon size={20} />,
+      title: runs.hooks ? t("skills.can.hooks") : t("skills.can.noHooks"),
+      text: runs.hooks ? t("skills.can.hooksText") : t("skills.can.noHooksText", { name: botName }),
+    },
+    {
+      id: "tools",
+      tone: runs.allowedTools ? "warn" : "calm",
+      icon: <ShieldIcon size={20} />,
+      title: runs.allowedTools ? t("skills.can.tools") : t("skills.can.noTools"),
+      text: runs.allowedTools ? t("skills.can.toolsText", { tools: runs.allowedTools }) : t("skills.can.noToolsText"),
+    },
+    { id: "network", icon: <GlobeIcon size={20} />, ...network() },
+  ];
+  if (partial)
+    list.unshift({
+      id: "partial",
+      tone: "warn",
+      icon: <SearchXIcon size={20} />,
+      title: t("skills.can.partial"),
+      text: t("skills.can.partialText"),
+    });
+  return list;
 }
 
 const Lines = () => (

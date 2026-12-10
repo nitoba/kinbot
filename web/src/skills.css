@@ -5,7 +5,7 @@
 
 /* ---- The dialog ---- */
 .skills-page.kin-skills {
-  width: min(960px, calc(100vw - 32px));
+  width: min(1000px, calc(100vw - 32px));
   height: min(780px, calc(100dvh - 48px));
   max-height: none;
   overflow: hidden;
@@ -36,32 +36,6 @@
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-/* Segmented controls: on fill-1 with 3 px padding and the medium radius; the chosen item is fill-2. */
-.kin-skill-seg,
-.kin-skill-tabs {
-  flex: none;
-  padding: 3px;
-  border-radius: var(--radius-md, 8px);
-  background: var(--fill-1);
-}
-.kin-skill-seg .kin-seg-pill,
-.kin-skill-tabs .kin-seg-pill {
-  border-radius: calc(var(--radius-md, 8px) - 2px);
-  background: var(--fill-2);
-}
-.kin-skill-seg [role="tab"] {
-  min-width: 84px;
-  padding-inline: 14px;
-}
-.kin-skill-seg .kin-count {
-  min-width: 20px;
-  padding: 0 6px;
-  border-radius: 999px;
-  background: var(--fill-1);
-  color: var(--fg-muted);
-  line-height: 18px;
-  opacity: 1;
 }
 .kin-skill-body {
   display: flex;
@@ -156,12 +130,12 @@
   flex-direction: column;
   gap: 10px;
   padding: 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 12px;
   background: var(--bg-card);
 }
 .kin-skill-card:hover {
-  border-color: var(--border-strong);
+  border-color: var(--fg-muted);
 }
 .kin-skill-card-open {
   display: flex;
@@ -857,11 +831,9 @@
   overflow-wrap: anywhere;
 }
 .kin-skill-try {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--fill-1);
-  font-size: 13px;
+  margin: 3px 0 0;
+  color: var(--fg-muted);
+  font-size: 13.5px;
 }
 .kin-skill-outcomes {
   display: flex;
@@ -1176,5 +1148,629 @@
 @keyframes kin-skill-breathe {
   50% {
     opacity: 0.55;
+  }
+}
+
+/* ---- "33 · Skills" (issue #210): each skill wears the colour of its subject, what it does comes first and where it came from
+ * is small, and a skill's page says in plain words what it can do on the computer. Role tokens and one colour per subject; the
+ * rules sit after the phone block above only where they must beat it, and have their own phone block at the end. ---- */
+[data-subject] {
+  --subj: var(--fg-muted);
+}
+[data-subject="file"] {
+  --subj: var(--subject-file);
+}
+[data-subject="table"] {
+  --subj: var(--subject-table);
+}
+[data-subject="palette"] {
+  --subj: var(--subject-palette);
+}
+[data-subject="mail"] {
+  --subj: var(--subject-mail);
+}
+[data-subject="bulb"] {
+  --subj: var(--subject-bulb);
+}
+[data-subject="money"] {
+  --subj: var(--subject-money);
+}
+[data-subject="code"] {
+  --subj: var(--subject-code);
+}
+[data-subject="globe"] {
+  --subj: var(--subject-globe);
+}
+[data-subject="pen"] {
+  --subj: var(--subject-pen);
+}
+.kin-skill-mark[data-subject] {
+  background: color-mix(in srgb, var(--subj) 18%, transparent);
+  color: color-mix(in srgb, var(--subj) 86%, var(--fg));
+}
+
+.kin-skills .kin-skill-header {
+  padding: 20px 24px;
+  background: radial-gradient(90% 220% at 0% 0%, var(--bot-bg) 0%, transparent 70%);
+}
+.kin-skills .kin-skill-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+.kin-skills .kin-skill-header-text p {
+  font-size: 14px;
+}
+.kin-skills .kin-skill-bar {
+  padding: 18px 24px 0;
+}
+.kin-skills .kin-skill-search {
+  height: 46px;
+  border-radius: 14px;
+  font-size: 15px;
+}
+.kin-skills .kin-skill-search > input {
+  font-size: 15px;
+}
+.kin-skills .kin-skill-chips {
+  padding: 16px 24px 0;
+}
+.kin-skills .kin-skill-chip {
+  display: inline-flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 18px;
+  border-radius: 999px;
+  color: var(--fg);
+  font-size: 15px;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-skills .kin-skill-chip:active {
+  transform: scale(0.97);
+}
+.kin-skills .kin-skill-chip[aria-pressed="true"] {
+  border-color: var(--success);
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-skills .kin-skill-grid {
+  gap: 16px;
+  padding: 18px 24px;
+}
+.kin-skills .kin-skill-card {
+  gap: 14px;
+  padding: 18px;
+  border-radius: 20px;
+  background:
+    radial-gradient(130% 150% at 0% 0%, color-mix(in srgb, var(--subj) 13%, transparent) 0%, transparent 62%),
+    var(--bg-card);
+}
+.kin-skills .kin-skill-card-head {
+  align-items: center;
+  gap: 14px;
+}
+.kin-skills .kin-skill-card .kin-skill-mark {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+}
+.kin-skills .kin-skill-card-name {
+  font-size: 17px;
+  line-height: 22px;
+}
+.kin-skills .kin-skill-card-source {
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+}
+.kin-skills .kin-skill-official {
+  align-self: flex-start;
+  gap: 5px;
+  line-height: 19px;
+  padding: 0;
+  background: none;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.kin-skills .kin-skill-detail-title .kin-skill-official {
+  align-self: center;
+  font-family: var(--font-sans);
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--success-bg);
+  font-size: 13px;
+}
+.kin-skills .kin-skill-card-desc {
+  min-height: 3em;
+  color: var(--fg);
+  font-size: 15px;
+  line-height: 1.4;
+}
+.kin-skills .kin-skill-card-foot {
+  gap: 8px;
+}
+.kin-skills .kin-skill-runs,
+.kin-skills .kin-skill-meta {
+  font-size: 13.5px;
+}
+.kin-skills .kin-skill-add,
+.kin-skills .kin-skill-added {
+  height: 40px;
+  flex: none;
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.kin-skills .kin-skill-runs {
+  min-width: 0;
+  font-size: 13px;
+}
+.kin-skill-card-runs {
+  display: none;
+}
+.kin-skills .kin-skill-foot {
+  padding: 16px 24px;
+}
+.kin-skills .kin-skill-foot-note,
+.kin-skills .kin-skill-link {
+  font-size: 14px;
+}
+.kin-skills .kin-skill-link {
+  color: var(--success-text);
+}
+
+/* Installed: each group is one card of rows. */
+.kin-skills .kin-skill-strip {
+  margin: 14px 24px 0;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--fill-1);
+}
+.kin-skills .kin-skill-installed .kin-skill-list {
+  gap: 22px;
+  padding: 18px 24px 24px;
+}
+.kin-skills .kin-skill-group + .kin-skill-group {
+  margin-top: 0;
+}
+.kin-skill-group-card {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--bg-card);
+}
+.kin-skills .kin-skill-installed .kin-skill-row {
+  min-height: 70px;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.kin-skills .kin-skill-installed .kin-skill-row + .kin-skill-row {
+  border-top: 1px solid var(--border);
+}
+.kin-skills .kin-skill-installed .kin-skill-mark {
+  width: 44px;
+  height: 44px;
+  border-radius: 13px;
+}
+.kin-skills .kin-skill-installed .kin-skill-mark:not([data-subject]) {
+  background: var(--fill-2);
+}
+.kin-skills .kin-skill-installed .kin-skill-name {
+  font-size: 15.5px;
+}
+.kin-skills .kin-skill-installed .kin-skill-desc {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+.kin-skills .kin-skill-installed .kin-skill-sub {
+  font-size: 11.5px;
+}
+/* Remove is quiet until it is pointed at: it isn't what a person comes here for. */
+.kin-skills .kin-skill-remove {
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg-muted);
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.kin-skills .kin-skill-remove:hover,
+.kin-skills .kin-skill-remove:focus-visible {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+/* A skill's page */
+.kin-skills .kin-skill-detail {
+  gap: 20px;
+  padding: 18px 24px 28px;
+}
+.kin-skills .kin-skill-detail-head {
+  gap: 20px;
+  padding: 22px 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background:
+    radial-gradient(110% 200% at 0% 0%, color-mix(in srgb, var(--subj) 16%, transparent) 0%, transparent 62%),
+    var(--bg-card);
+}
+.kin-skills .kin-skill-mark.is-big {
+  width: 76px;
+  height: 76px;
+  border-radius: 20px;
+}
+.kin-skills .kin-skill-detail-title h3 {
+  font-family: var(--font-display);
+  font-size: 30px;
+  line-height: 36px;
+}
+.kin-skills .kin-skill-detail-title p {
+  margin-top: 4px;
+  font-size: 16px;
+  line-height: 22px;
+}
+.kin-skills .kin-skill-detail-add {
+  height: 48px;
+  padding-inline: 22px;
+  background: var(--bot);
+  color: var(--on-bot);
+  font-size: 15px;
+  font-weight: 600;
+}
+.kin-skill-detail .kin-skill-detail-add[data-pill="primary"] {
+  background: var(--bot);
+}
+.kin-skills .kin-skill-detail-add:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.kin-skills .kin-skill-detail-body {
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 28px;
+}
+.kin-skills .kin-skill-eyebrow {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.kin-skills .kin-skill-detail-text {
+  color: var(--fg-muted);
+  font-size: 15.5px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.kin-skill-can {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--bg-card);
+  list-style: none;
+}
+.kin-skill-can li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+}
+.kin-skill-can li + li {
+  border-top: 1px solid var(--border);
+}
+/* Neutral, never green: nothing found isn't the same as safe. */
+.kin-skill-can-icon {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex: none;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.kin-skill-can li[data-tone="warn"] .kin-skill-can-icon,
+.kin-skill-risk .kin-skill-can-icon {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-skill-can-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.kin-skill-can-copy strong {
+  font-size: 16.5px;
+  font-weight: 500;
+  line-height: 22px;
+}
+.kin-skill-can-copy small {
+  color: var(--fg-muted);
+  font-size: 14px;
+  line-height: 19px;
+  overflow-wrap: anywhere;
+}
+.kin-skill-can-copy small.kin-skill-mono {
+  font-size: 12.5px;
+}
+/* A worrying audit is said first, above what the skill does. */
+.kin-skill-risk {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 18px;
+  border: 1px solid var(--warn);
+  border-radius: 20px;
+  background: var(--warn-bg);
+}
+.kin-skill-risk[data-risk="high"] {
+  border-color: var(--danger-text);
+  background: var(--danger-bg);
+}
+.kin-skill-risk[data-risk="high"] .kin-skill-can-icon {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-skill-risk .kin-skill-can-copy small {
+  color: var(--fg);
+}
+.kin-skills .kin-skill-also {
+  gap: 0;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--bg-card);
+}
+.kin-skills .kin-skill-also li {
+  min-height: 64px;
+  gap: 14px;
+  padding: 8px 16px;
+  border-radius: 0;
+  background: none;
+}
+.kin-skills .kin-skill-also li + li {
+  border-top: 1px solid var(--border);
+}
+.kin-skill-also-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.kin-skill-also-name {
+  color: var(--bot-text);
+  font-size: 16px;
+  font-weight: 600;
+}
+.kin-skills .kin-skill-also small {
+  margin-left: 0;
+  font-size: 13.5px;
+}
+.kin-skill-tech {
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--bg-card);
+}
+.kin-skills .kin-skill-tech > summary {
+  min-height: 64px;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 18px;
+}
+/* The app's chevron, at the right of the card instead of the left. */
+.kin-skill-tech > summary::before {
+  order: 3;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+}
+.kin-skill-tech-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--fg-muted);
+}
+.kin-skill-tech-copy {
+  display: flex;
+  flex-direction: column;
+}
+.kin-skill-tech-copy strong {
+  font-size: 16px;
+  font-weight: 500;
+}
+.kin-skill-tech-copy small {
+  color: var(--fg-muted);
+  font-size: 13.5px;
+}
+.kin-skill-tech[open] > :not(summary) {
+  margin: 0 16px 16px;
+}
+.kin-skill-tech .kin-skill-facts {
+  border-color: var(--border);
+  background: var(--bg-card);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-skill-can li {
+    animation: kin-skill-rise var(--motion-in) var(--ease-kin) backwards;
+  }
+  .kin-skill-can li:nth-child(2) {
+    animation-delay: 30ms;
+  }
+  .kin-skill-can li:nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .kin-skill-can li:nth-child(4) {
+    animation-delay: 90ms;
+  }
+  .kin-skill-also li {
+    transition: background-color var(--motion-fast) ease-out;
+  }
+  .kin-skill-also li:hover {
+    background: var(--fill-1);
+  }
+  .kin-skills .kin-skill-installed .kin-skill-row {
+    transition: background-color var(--motion-fast) ease-out;
+  }
+  .kin-skills .kin-skill-installed .kin-skill-row:hover {
+    background: var(--fill-1);
+  }
+}
+
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-skills .kin-skill-header {
+    padding: 14px 16px;
+  }
+  .kin-skills .kin-skill-bar,
+  .kin-skills .kin-skill-chips {
+    padding-inline: 16px;
+  }
+  .kin-skills .kin-skill-grid,
+  .kin-skills .kin-skill-installed .kin-skill-list {
+    padding-inline: 16px;
+  }
+  .kin-skills .kin-skill-installed .kin-skill-row {
+    flex-wrap: nowrap;
+  }
+  /* A phone's card is a row: the mark, the name and what it does, one round button; the rest is on the skill's page. */
+  .kin-skills .kin-skill-card {
+    position: relative;
+    padding: 14px 16px;
+    border-radius: 18px;
+  }
+  /* The mark on the left; the name, where it is from and what it does in a column beside it. */
+  .kin-skills .kin-skill-card-open {
+    position: relative;
+    min-height: 52px;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 58px 0 66px;
+  }
+  .kin-skills .kin-skill-card-head {
+    display: block;
+  }
+  .kin-skills .kin-skill-card-title {
+    flex-flow: row wrap;
+    gap: 0 10px;
+  }
+  .kin-skills .kin-skill-card-name {
+    width: 100%;
+  }
+  .kin-skills .kin-skill-card .kin-skill-mark {
+    position: absolute;
+    top: 50%;
+    left: 0;
+    width: 52px;
+    height: 52px;
+    margin-top: -26px;
+  }
+  .kin-skills .kin-skill-card-name {
+    font-size: 16px;
+    line-height: 21px;
+  }
+  .kin-skills .kin-skill-card-source,
+  .kin-skills .kin-skill-card .kin-skill-official {
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  .kin-skills .kin-skill-card-runs {
+    display: inline-flex;
+  }
+  .kin-skills .kin-skill-card-foot {
+    position: absolute;
+    top: 50%;
+    right: 14px;
+    transform: translateY(-50%);
+  }
+  .kin-skills .kin-skill-card-foot > .kin-skill-runs,
+  .kin-skills .kin-skill-meta {
+    display: none;
+  }
+  .kin-skills .kin-skill-add,
+  .kin-skills .kin-skill-added {
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 999px;
+    font-size: 0;
+    gap: 0;
+  }
+  .kin-skills .kin-skill-card-desc {
+    min-height: 0;
+    color: var(--fg-muted);
+    font-size: 13.5px;
+    line-height: 18px;
+  }
+  .kin-skills .kin-skill-strip {
+    margin-inline: 16px;
+  }
+  .kin-skills .kin-skill-remove {
+    height: 44px;
+  }
+  .kin-skills .kin-skill-detail-title h3 {
+    flex-wrap: wrap;
+  }
+  .kin-skills .kin-skill-detail {
+    padding: 12px 16px 104px;
+  }
+  .kin-skills .kin-skill-detail-head {
+    flex-wrap: nowrap;
+    padding: 16px;
+    gap: 14px;
+  }
+  .kin-skills .kin-skill-detail-head .kin-skill-mark.is-big {
+    display: grid;
+    width: 64px;
+    height: 64px;
+    flex: none;
+  }
+  .kin-skills .kin-skill-detail-title h3 {
+    font-size: 26px;
+    line-height: 30px;
+  }
+  .kin-skills .kin-skill-detail-add {
+    background: var(--bot);
+    color: var(--on-bot);
+    font-size: 16px;
+  }
+  .kin-skills .kin-skill-detail-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .kin-skills .kin-skill-detail-side {
+    order: 0;
+  }
+  .kin-skills .kin-skill-foot,
+  .kin-skills .kin-skill-strip {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 12px 16px;
+  }
+  .kin-skills .kin-skill-can li {
+    padding: 12px 14px;
+  }
+  .kin-skills .kin-skill-can-copy strong {
+    font-size: 16px;
   }
 }

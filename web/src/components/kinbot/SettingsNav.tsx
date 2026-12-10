@@ -26,6 +26,7 @@ import {
 import { useEffect, useRef, type Ref } from "react";
 import { GROUPS, type SectionId, type SettingsSection } from "../../lib/kinbot/settingsModel";
 import { SETTINGS_SEARCH_EVENT } from "../../lib/kinbot/settingsShortcut";
+import { t } from "../../lib/i18n";
 import { useUpdateNotice } from "../RemoteAccess";
 
 export const SECTION_ICON: Record<SectionId, IconComponent> = {
@@ -55,9 +56,9 @@ function NewBadge() {
     <span
       data-badge="new"
       className="rounded-md bg-bot-bg px-1.5 py-0.5 text-[11px] font-medium text-bot-text"
-      title={`${notice.version} is available`}
+      title={t("settings.updateAvailable", { version: notice.version })}
     >
-      New
+      {t("settings.new")}
     </span>
   );
 }
@@ -92,8 +93,8 @@ export function SearchBox({
         ref={input}
         type="search"
         data-settings-search
-        aria-label="Search settings"
-        placeholder="Search settings"
+        aria-label={t("settings.search")}
+        placeholder={t("settings.search")}
         value={query}
         onChange={(event) => onChange(event.target.value)}
         onKeyDown={(event) => {
@@ -110,7 +111,7 @@ export function SearchBox({
       {query ? (
         <button
           type="button"
-          aria-label="Clear search"
+          aria-label={t("settings.clearSearch")}
           onClick={() => onChange("")}
           className="grid size-5 shrink-0 place-items-center rounded text-text-subtle hover:bg-hover"
         >
@@ -150,10 +151,10 @@ export function SideNav({
   return (
     <nav
       ref={ref}
-      aria-label="Settings sections"
+      aria-label={t("settings.sections")}
       className="scroll-thin flex w-[248px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line p-3 pb-6"
     >
-      <h2 className="px-2 pt-1 pb-2.5 font-display text-[17px] font-semibold">Settings</h2>
+      <h2 className="px-2 pt-1 pb-2.5 font-display text-[17px] font-semibold">{t("settings.title")}</h2>
       {search}
       {groupsOf(sections).map((group) => (
         <div key={group.id} role="group" aria-label={group.label} className="flex flex-col gap-0.5">

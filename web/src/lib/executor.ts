@@ -1,3 +1,5 @@
+import { plainText } from "../../../shared/plain-text.mts";
+
 export type ExecutorBackend = "cloud" | "self-hosted";
 export type ExecutorAccount = {
   id: string;
@@ -90,7 +92,7 @@ function account(value: unknown): ExecutorAccount {
   const v = object(value);
   return {
     id: string(v.id),
-    name: string(v.name),
+    name: plainText(string(v.name)),
     linked: bool(v.linked),
     signIn: oneOf(v.signIn, ["saved", "reconnect", "unavailable"]),
   };
@@ -112,7 +114,7 @@ export function parseExecutorApp(value: unknown): ExecutorApp {
   return {
     id: string(v.id),
     slug: string(v.slug),
-    name: string(v.name),
+    name: plainText(string(v.name)),
     status: oneOf(v.status, ["ready", "connected", "needs-connection", "unknown"]),
     requirements: array(v.requirements, requirement),
     ...(icon ? { icon } : {}),

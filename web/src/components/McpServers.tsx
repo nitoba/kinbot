@@ -34,6 +34,7 @@ import {
 import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
 import { OAuthConnect } from "./kinbot/OAuthConnect"; // Connect, for a server that asks for a sign-in (#82)
 import { SignInSheet } from "./kinbot/SignInSheet"; // (#72) Signing in from the phone, over remote access
+import { exceptionNote, mcpShown } from "../lib/kinbot/connectors";
 import { botsWaitingOn, markServerSignedIn } from "../lib/kinbot/signInNeedsStore";
 
 const errorText = (error: unknown, fallback: string) =>
@@ -58,7 +59,7 @@ export function useMcpList(environmentId?: string) {
           setState((s) => ({
             environmentId,
             list: s.environmentId === environmentId ? s.list : null,
-            error: errorText(e, "Couldn't load MCP servers"),
+            error: errorText(e, t("tools.edit.loadFailed")),
           }));
       },
     );
@@ -104,6 +105,7 @@ export function useSignInNotices(threadIds: (string | null)[]) {
 }
 
 // ---------- Settings → MCP servers ----------
+// i18n-todo:start (the old pane, the sign-in banners and a bot's own list in Details)
 export function McpServersPane() {
   const bots = useApp((s) => s.bots);
   const machines = useMcpMachines();
@@ -218,7 +220,7 @@ export function McpServersPane() {
               summary={serverSummary(list.servers[name])}
               tag={
                 [
-                  exceptions(list, name, targets),
+                  exceptionNote(list, name, targets),
                   gateway ? (gateway === "signed-in" ? "MCP Gateway · signed in" : "MCP Gateway") : undefined,
                 ]
                   .filter(Boolean)
@@ -307,6 +309,7 @@ export function McpServersPane() {
   );
 }
 
+// i18n-todo:end
 /** Whose servers the pane shows. Only there once a second machine can be managed. */
 export function MachineSwitcher({
   machines,
@@ -320,7 +323,7 @@ export function MachineSwitcher({
   return (
     <div
       role="radiogroup"
-      aria-label="Machine"
+      aria-label={t("tools.edit.machine")}
       className="mb-4 flex gap-1 overflow-x-auto rounded-full bg-card p-1 text-[13px]"
     >
       {machines.map((machine) => {
@@ -335,7 +338,7 @@ export function MachineSwitcher({
             className={`h-8 min-w-max flex-1 rounded-full px-3 ${on ? "bg-elevated shadow-sm" : "text-muted"}`}
           >
             {machine.label}
-            {machine.local && <span className="text-muted"> · this machine</span>}
+            {machine.local && <span className="text-muted"> · {t("tools.edit.thisMachine")}</span>}
           </button>
         );
       })}
@@ -344,14 +347,6 @@ export function MachineSwitcher({
 }
 
 export type BotTarget = { bot: Bot; projectId: string };
-
-/** "Off for Beta" or "On for 2 Bots": the Bots on this machine that differ from the server's own switch. */
-export function exceptions(list: McpList, name: string, targets: BotTarget[]) {
-  const on = list.servers[name].enabled;
-  const differ = targets.filter(({ projectId }) => (list.projects[projectId]?.[name]?.enabled ?? on) !== on);
-  if (!differ.length) return undefined;
-  return `${on ? "Off" : "On"} for ${differ.length === 1 ? differ[0].bot.name : `${differ.length} Bots`}`;
-}
 
 // ---------- Copy a server from a linked machine ----------
 /** Another machine's servers through T3's link. Only the definition comes over; secrets are entered again here. */
@@ -379,7 +374,7 @@ export function CopyFromMachine({
         if (live) setServers(result.supported ? result.servers : "unsupported");
       },
       (e: unknown) => {
-        if (live) setError(errorText(e, "That machine didn't answer"));
+        if (live) setError(errorText(e, t("tools.edit.noAnswer")));
       },
     );
     return () => {
@@ -391,7 +386,7 @@ export function CopyFromMachine({
   const show = (environmentId: string) => setOpen(open === environmentId ? null : environmentId);
   return (
     <div className="mt-6">
-      <Group title="Copy from another machine">
+      <Group title={t("tools.edit.copyFrom")}>
         {linked.map((machine) => (
           <div key={machine.environmentId} className="border-b border-line last:border-0">
             <button
@@ -402,7 +397,7 @@ export function CopyFromMachine({
             >
               <span className="flex-1">{machine.label}</span>
               <span className="text-[12.5px] text-muted">
-                {open === machine.environmentId ? "Hide" : "Show servers"}
+                {open === machine.environmentId ? t("tools.edit.hide") : t("tools.edit.show")}
               </span>
             </button>
             {open === machine.environmentId && (
@@ -416,9 +411,9 @@ export function CopyFromMachine({
                     <Spinner />
                   </div>
                 ) : servers === "unsupported" ? (
-                  <p className="text-[13px] text-muted">That machine's T3 Code can't share its MCP servers.</p>
+                  <p className="text-[13px] text-muted">{t("tools.edit.cantShare")}</p>
                 ) : !Object.keys(servers).length ? (
-                  <p className="text-[13px] text-muted">No MCP servers there.</p>
+                  <p className="text-[13px] text-muted">{t("tools.edit.noneThere")}</p>
                 ) : (
                   Object.keys(servers)
                     .sort()
@@ -427,18 +422,18 @@ export function CopyFromMachine({
                         <span className="min-w-0 flex-1">
                           <span className="block text-[13px]">
                             {name}
-                            {taken.includes(name) && <span className="text-muted"> · here too</span>}
+                            {taken.includes(name) && <span className="text-muted"> · {t("tools.edit.hereToo")}</span>}
                           </span>
                           <span className="block truncate font-mono text-[12px] text-muted">
-                            {serverSummary(servers[name])}
+                            {mcpShown(servers[name])}
                           </span>
                         </span>
                         <Pill
                           variant="soft"
                           onClick={() => onCopy({ name, server: withoutSecrets(servers[name]) })}
-                          aria-label={`Copy ${name}`}
+                          aria-label={t("tools.edit.copyNamed", { name })}
                         >
-                          <CopyIcon size={13} /> Copy
+                          <CopyIcon size={13} /> {t("tools.edit.copy")}
                         </Pill>
                       </div>
                     ))
@@ -455,13 +450,12 @@ export function CopyFromMachine({
 export function Unsupported({ machine }: { machine?: string }) {
   return (
     <p className="px-1 text-[13px] leading-5 text-muted">
-      {machine
-        ? `T3 Code on ${machine} can't manage MCP servers. Update it there to add servers.`
-        : "This T3 Code can't manage MCP servers. Update T3 Code to add servers here."}
+      {machine ? t("tools.edit.unsupportedOn", { machine }) : t("tools.edit.unsupported")}
     </p>
   );
 }
 
+// i18n-todo:start
 /** `children` sit between the server and its switch: the gateway's Sign in or Sign out. */
 function ServerRow({
   name,
@@ -635,6 +629,7 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
   );
 }
 
+// i18n-todo:end
 // ---------- Add / edit ----------
 type Variable = { id: number; name: string; value: string; secret: boolean; stored: boolean };
 let nextVariableId = 1;
@@ -711,11 +706,11 @@ export function ServerEditor({
     !existing &&
     name &&
     (!/^[a-z][a-z0-9_-]{0,47}$/.test(name)
-      ? "Lowercase letters, digits, - and _, starting with a letter."
+      ? t("tools.edit.nameRule")
       : name === "t3-code" || name === "t3-code-direct"
-        ? "That name is T3 Code's own."
+        ? t("tools.edit.nameReserved")
         : taken.includes(name)
-          ? "A server already has this name."
+          ? t("tools.edit.nameTaken")
           : "");
   const update = (id: number, patch: Partial<Variable>) =>
     setVariables((list) => list.map((v) => (v.id === id ? { ...v, ...patch } : v)));
@@ -727,8 +722,8 @@ export function ServerEditor({
     for (const v of variables) {
       if (!v.name.trim()) continue;
       const value = valueOf(v);
-      if (value === null) throw new Error(`Enter the value for ${v.name.trim()}.`);
-      if (Object.hasOwn(values, v.name.trim())) throw new Error(`${v.name.trim()} is there twice.`);
+      if (value === null) throw new Error(t("tools.edit.valueMissing", { name: v.name.trim() }));
+      if (Object.hasOwn(values, v.name.trim())) throw new Error(t("tools.edit.twice", { name: v.name.trim() }));
       values[v.name.trim()] = value;
     }
     if (kind === "stdio")
@@ -742,10 +737,10 @@ export function ServerEditor({
         env: values,
       };
     const secret = valueOf(clientSecret);
-    if (oauth && !clientId.trim()) throw new Error("Enter the OAuth client ID, or remove the OAuth client.");
+    if (oauth && !clientId.trim()) throw new Error(t("tools.edit.clientIdMissing"));
     // A stored secret, or one left behind on the machine a server was copied from, needs a value here.
     if (oauth && server?.oauth?.clientSecret !== undefined && !secret)
-      throw new Error(storedClientSecret ? "Enter the new client secret." : "Enter the client secret.");
+      throw new Error(storedClientSecret ? t("tools.edit.newSecretMissing") : t("tools.edit.secretMissing"));
     return {
       enabled,
       url: url.trim(),
@@ -759,24 +754,24 @@ export function ServerEditor({
     setNotice("");
     try {
       const result = await mcpApi.verify(name, body, projectId, environmentId);
-      const stored = result.withheld?.length ? " Stored secrets can't be read for a test." : "";
+      const stored = result.withheld?.length ? ` ${t("tools.edit.storedUnread")}` : "";
       if (result.status === "auth-required") {
         // Reachable, but a Bot can't use it until someone signs in. That is the user's call to save.
         setProblem({
           tone: "sign-in",
-          text: `Needs sign-in: ${result.message ?? "the server is reachable, but a Bot can't use it until someone signs in."}${stored}`,
+          text: `${t("tools.edit.needsSignIn", { reason: result.message ?? t("tools.edit.needsSignInWhy") })}${stored}`,
           saveAnyway: true,
         });
       } else {
         setNotice(
           result.status === "skipped"
-            ? (result.message ?? "This server is off, so it wasn't checked.")
-            : `Found ${result.toolCount} tool${result.toolCount === 1 ? "" : "s"}.${stored}`,
+            ? (result.message ?? t("tools.edit.offUnchecked"))
+            : `${t("tools.edit.found", { count: result.toolCount })}${stored}`,
         );
       }
       return result;
     } catch (e) {
-      setProblem({ tone: "error", text: errorText(e, "Couldn't verify the server"), saveAnyway: true });
+      setProblem({ tone: "error", text: errorText(e, t("tools.edit.verifyFailed")), saveAnyway: true });
       return null;
     } finally {
       setChecking(false);
@@ -790,7 +785,7 @@ export function ServerEditor({
     try {
       body = input();
     } catch (e) {
-      setProblem({ tone: "error", text: errorText(e, "Check the fields") });
+      setProblem({ tone: "error", text: errorText(e, t("tools.edit.checkFields")) });
       return;
     }
     // A server that is off never needs a live handshake. A check that fails, or one that asks for a sign-in,
@@ -805,7 +800,7 @@ export function ServerEditor({
       else await mcpApi.save(name, body, environmentId);
       onSaved();
     } catch (e) {
-      setProblem({ tone: "error", text: errorText(e, "Couldn't save the server") });
+      setProblem({ tone: "error", text: errorText(e, t("tools.edit.saveFailed")) });
       setBusy(false);
     }
   };
@@ -816,15 +811,15 @@ export function ServerEditor({
       else await mcpApi.remove(name, environmentId);
       onSaved();
     } catch (e) {
-      setProblem({ tone: "error", text: errorText(e, "Couldn't remove the server") });
+      setProblem({ tone: "error", text: errorText(e, t("tools.edit.removeFailed")) });
       setBusy(false);
     }
   };
   const ready = name && !nameError && (kind === "http" ? /^https?:\/\/\S+$/i.test(url.trim()) : command.trim());
-  const label = kind === "http" ? "Header" : "Environment variable";
+  const label = kind === "http" ? t("tools.edit.header") : t("tools.edit.variable");
   // The same region is always mounted and only its text changes, so a screen reader hears the busy line and
   // the result without the region appearing already populated.
-  const status = busy ? "Saving…" : checking ? "Verifying…" : notice;
+  const status = busy ? t("connectors.saving") : checking ? t("connectors.checking") : notice;
   // A result, or "Save anyway", belongs to the values it checked: any edit makes it stale.
   useEffect(() => {
     setProblem(null);
@@ -839,15 +834,15 @@ export function ServerEditor({
       title={
         existing
           ? machine
-            ? `${existing} on ${machine}`
+            ? t("tools.edit.onMachine", { name: existing, machine })
             : existing
           : projectId
-            ? `Add a server for ${botName}`
+            ? t("tools.edit.addFor", { name: botName ?? "" })
             : machine
-              ? `Add an MCP server on ${machine}`
-              : "Add an MCP server"
+              ? t("tools.edit.addOn", { machine })
+              : t("connectors.add.title")
       }
-      className="w-[min(560px,94vw)]"
+      className="kin-cx-dialog w-[min(560px,94vw)]"
     >
       <form
         className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5"
@@ -858,16 +853,12 @@ export function ServerEditor({
       >
         <fieldset disabled={busy || checking || started} className="contents">
           {!existing && (
-            <Field
-              label="Name"
-              hint={nameError || "Agents see its tools as mcp__name__tool."}
-              error={Boolean(nameError)}
-            >
+            <Field label={t("tools.edit.name")} hint={nameError || t("tools.edit.nameHint")} error={Boolean(nameError)}>
               <input
                 autoFocus
                 value={name}
                 onChange={(e) => setName(e.target.value.trim())}
-                placeholder="work-docs"
+                placeholder="work-docs" // i18n-ok
                 autoCapitalize="off"
                 autoCorrect="off"
                 spellCheck={false}
@@ -875,11 +866,15 @@ export function ServerEditor({
               />
             </Field>
           )}
-          <div role="radiogroup" aria-label="Server type" className="flex gap-1 rounded-full bg-card p-1 text-[13px]">
+          <div
+            role="radiogroup"
+            aria-label={t("tools.edit.type")}
+            className="flex gap-1 rounded-full bg-card p-1 text-[13px]"
+          >
             {(
               [
-                ["http", "URL"],
-                ["stdio", "Command"],
+                ["http", t("tools.url")],
+                ["stdio", t("tools.command")],
               ] as const
             ).map(([value, text]) => (
               <button
@@ -900,11 +895,11 @@ export function ServerEditor({
             ))}
           </div>
           {kind === "http" ? (
-            <Field label="URL">
+            <Field label={t("tools.url")}>
               <input
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder="https://example.com/mcp"
+                placeholder="https://example.com/mcp" // i18n-ok
                 inputMode="url"
                 autoCapitalize="off"
                 spellCheck={false}
@@ -913,17 +908,17 @@ export function ServerEditor({
             </Field>
           ) : (
             <>
-              <Field label="Command">
+              <Field label={t("tools.command")}>
                 <input
                   value={command}
                   onChange={(e) => setCommand(e.target.value)}
-                  placeholder="npx"
+                  placeholder="npx" // i18n-ok
                   autoCapitalize="off"
                   spellCheck={false}
                   className="settings-input w-full"
                 />
               </Field>
-              <Field label="Arguments" hint="One per line.">
+              <Field label={t("tools.edit.args")} hint={t("tools.edit.argsHint")}>
                 <textarea
                   value={args}
                   onChange={(e) => setArgs(e.target.value)}
@@ -936,7 +931,9 @@ export function ServerEditor({
             </>
           )}
           <div>
-            <div className="mb-1.5 text-[13px]">{kind === "http" ? "Headers" : "Environment variables"}</div>
+            <div className="mb-1.5 text-[13px]">
+              {kind === "http" ? t("tools.edit.headers") : t("tools.edit.variables")}
+            </div>
             <div className="flex flex-col gap-2">
               {variables.map((v) => (
                 <VariableRow
@@ -957,7 +954,7 @@ export function ServerEditor({
                 }
                 className="flex h-9 items-center gap-1.5 self-start rounded-full px-2 text-[13px] text-muted hover:text-fg"
               >
-                <PlusIcon size={14} /> Add {label.toLowerCase()}
+                <PlusIcon size={14} /> {t(kind === "http" ? "tools.edit.addHeader" : "tools.edit.addVariable")}
               </button>
             </div>
           </div>
@@ -965,31 +962,28 @@ export function ServerEditor({
             (oauth ? (
               <div className="flex flex-col gap-2 rounded-2xl bg-card p-3">
                 <div className="flex items-center text-[13px]">
-                  OAuth client
+                  {t("tools.edit.oauth")}
                   <button
                     type="button"
                     onClick={() => setOauth(false)}
                     className="ml-auto text-[12.5px] text-muted hover:text-fg"
                   >
-                    Remove
+                    {t("connectors.tool.remove")}
                   </button>
                 </div>
-                <p className="text-[12px] leading-5 text-muted">
-                  Only for servers that need a client you registered with them, such as Google's. Claude and Codex use
-                  it.
-                </p>
+                <p className="text-[12px] leading-5 text-muted">{t("tools.edit.oauthHint")}</p>
                 <input
                   value={clientId}
                   onChange={(e) => setClientId(e.target.value)}
-                  aria-label="Client ID"
-                  placeholder="Client ID"
+                  aria-label="Client ID" // i18n-ok
+                  placeholder="Client ID" // i18n-ok
                   autoCapitalize="off"
                   spellCheck={false}
                   className="settings-input w-full"
                 />
                 <SecretInput
                   variable={clientSecret}
-                  label="Client secret"
+                  label="Client secret" // i18n-ok
                   onChange={(patch) => setClientSecret((v) => ({ ...v, ...patch }))}
                 />
               </div>
@@ -999,12 +993,12 @@ export function ServerEditor({
                 onClick={() => setOauth(true)}
                 className="flex h-9 items-center gap-1.5 self-start rounded-full px-2 text-[13px] text-muted hover:text-fg"
               >
-                <KeyRoundIcon size={14} /> Use my own OAuth client
+                <KeyRoundIcon size={14} /> {t("tools.edit.ownOauth")}
               </button>
             ))}
           <label className="flex items-center gap-3 text-[13.5px]">
-            <span className="flex-1">On</span>
-            <Switch checked={enabled} onChange={setEnabled} label="On" />
+            <span className="flex-1">{t("connectors.tool.on")}</span>
+            <Switch checked={enabled} onChange={setEnabled} label={t("connectors.tool.on")} />
           </label>
         </fieldset>
         {/* a URL that asks for a sign-in gets Connect here, before any bot needs it (#82). */}
@@ -1061,16 +1055,12 @@ export function ServerEditor({
                 disabled={busy || checking}
                 className="min-h-11 w-full justify-center sm:w-auto"
               >
-                Save anyway
+                {t("tools.edit.saveAnyway")}
               </Pill>
             )}
           </div>
         )}
-        {enabled && (
-          <p className="text-[12px] leading-5 text-muted">
-            Verify &amp; save checks the server first. Test checks it without saving.
-          </p>
-        )}
+        {enabled && <p className="text-[12px] leading-5 text-muted">{t("tools.edit.verifyHint")}</p>}
         <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {existing && (
             <Pill
@@ -1079,7 +1069,8 @@ export function ServerEditor({
               disabled={busy || checking}
               className="min-h-11 w-full justify-center text-danger sm:w-auto"
             >
-              <TrashIcon size={14} /> {projectId ? `Remove from ${botName}` : "Remove"}
+              <TrashIcon size={14} />{" "}
+              {projectId ? t("tools.edit.removeFrom", { name: botName ?? "" }) : t("connectors.tool.remove")}
             </Pill>
           )}
           <div className="flex gap-2 sm:ml-auto">
@@ -1090,7 +1081,7 @@ export function ServerEditor({
                 try {
                   body = input();
                 } catch (e) {
-                  setProblem({ tone: "error", text: errorText(e, "Check the fields") });
+                  setProblem({ tone: "error", text: errorText(e, t("tools.edit.checkFields")) });
                   return;
                 }
                 void check(body);
@@ -1098,7 +1089,7 @@ export function ServerEditor({
               disabled={!ready || busy || checking}
               className="min-h-11 flex-1 justify-center sm:flex-none"
             >
-              Test
+              {t("tools.edit.test")}
             </Pill>
             <Pill
               variant="soft"
@@ -1106,12 +1097,12 @@ export function ServerEditor({
               disabled={busy || checking}
               className="min-h-11 flex-1 justify-center sm:flex-none"
             >
-              Cancel
+              {t("connectors.cancel")}
             </Pill>
           </div>
           {connectedAs ? (
             <Pill onClick={onSaved} className="min-h-11 w-full justify-center sm:w-auto">
-              Done
+              {t("tools.done")}
             </Pill>
           ) : (
             <Pill
@@ -1119,13 +1110,13 @@ export function ServerEditor({
               disabled={!ready || busy || checking || started}
               className="min-h-11 w-full justify-center sm:w-auto"
             >
-              {busy ? "Saving…" : enabled ? "Verify & save" : "Save"}
+              {busy ? t("connectors.saving") : enabled ? t("tools.edit.verify") : t("connectors.save")}
             </Pill>
           )}
         </div>
         <p className="text-[12px] leading-5 text-muted">
           <LockIcon size={12} className="mr-1 inline align-[-1px]" />
-          Secrets go to T3 Code's secret store{machine ? ` on ${machine}` : ""}. Kinbot never shows them again.
+          {machine ? t("tools.edit.secretsOn", { machine }) : t("tools.edit.secrets")}
         </p>
       </form>
     </Modal>
@@ -1161,7 +1152,7 @@ function WhichBots({
       else await mcpApi.saveForBot(projectId, name, { enabled: on }, environmentId);
       await reload();
     } catch (e) {
-      toast(errorText(e, "Couldn't change the server"));
+      toast(errorText(e, t("connectors.tool.changeFailed")));
     } finally {
       setBusy(null);
     }
@@ -1169,7 +1160,8 @@ function WhichBots({
   return (
     <div>
       <div className="mb-1.5 text-[13px]">
-        Bots that get it{unsaved && <span className="text-muted"> · save first to change these</span>}
+        {t("tools.edit.whichBots")}
+        {unsaved && <span className="text-muted"> · {t("tools.edit.saveFirst")}</span>}
       </div>
       <div className="overflow-hidden rounded-2xl bg-card">
         {bots.map(({ bot, projectId }) => {
@@ -1185,7 +1177,7 @@ function WhichBots({
                 {bot.name}
               </span>
               {replaced ? (
-                <span className="text-[12.5px] text-muted">Has its own {name}</span>
+                <span className="text-[12.5px] text-muted">{t("tools.edit.ownOne", { name })}</span>
               ) : (
                 <Switch
                   checked={own?.enabled ?? server.enabled}
@@ -1243,33 +1235,33 @@ function VariableRow({
           onChange={(e) =>
             onChange({ name: e.target.value, ...(CREDENTIAL.test(e.target.value) && !v.value ? { secret: true } : {}) })
           }
-          aria-label={`${label} name`}
-          placeholder="Name"
+          aria-label={t("tools.edit.nameOf", { label })}
+          placeholder={t("tools.edit.name")}
           autoCapitalize="off"
           spellCheck={false}
           className="settings-input min-w-0 flex-1 font-mono text-[13px]"
         />
         <label className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-muted">
           <Checkbox checked={v.secret} disabled={v.stored} onChange={(e) => onChange({ secret: e.target.checked })} />
-          Secret
+          {t("tools.edit.secret")}
         </label>
         <button
           type="button"
           onClick={onRemove}
-          aria-label={`Remove ${v.name || label.toLowerCase()}`}
+          aria-label={t("connectors.tool.removeNamed", { name: v.name || label.toLowerCase() })}
           className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
         >
           <TrashIcon size={14} />
         </button>
       </div>
       {v.secret ? (
-        <SecretInput variable={v} label={`${v.name || label} value`} onChange={onChange} />
+        <SecretInput variable={v} label={t("tools.edit.valueOf", { name: v.name || label })} onChange={onChange} />
       ) : (
         <input
           value={v.value}
           onChange={(e) => onChange({ value: e.target.value })}
-          aria-label={`${v.name || label} value`}
-          placeholder="Value, or ${ENV_VAR}"
+          aria-label={t("tools.edit.valueOf", { name: v.name || label })}
+          placeholder={t("tools.edit.valueHint", { example: "${ENV_VAR}" })}
           autoCapitalize="off"
           spellCheck={false}
           className="settings-input w-full font-mono text-[13px]"
@@ -1293,14 +1285,14 @@ function SecretInput({
     return (
       <div className="flex h-[34px] items-center gap-2 px-1 text-[13px]">
         <LockIcon size={13} className="text-muted" />
-        <span className="flex-1 text-muted">Stored</span>
+        <span className="flex-1 text-muted">{t("tools.edit.stored")}</span>
         <button
           type="button"
           onClick={() => onChange({ stored: false, value: "" })}
-          aria-label={`Replace ${label}`}
+          aria-label={t("tools.edit.replaceNamed", { name: label })}
           className="text-[13px] text-fg hover:underline"
         >
-          Replace
+          {t("tools.edit.replace")}
         </button>
       </div>
     );
@@ -1310,7 +1302,7 @@ function SecretInput({
       value={v.value}
       onChange={(e) => onChange({ value: e.target.value })}
       aria-label={label}
-      placeholder="Paste the secret"
+      placeholder={t("tools.edit.pasteSecret")}
       autoComplete="off"
       spellCheck={false}
       className="settings-input w-full"
@@ -1319,6 +1311,7 @@ function SecretInput({
 }
 
 // ---------- Sign-in ----------
+// i18n-todo:start
 export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) {
   const [open, setOpen] = useState<McpSignInNotice | null>(null);
   // (#72) One banner for an app, however many chats asked (it was one per chat); signing in answers them all.
@@ -1340,6 +1333,7 @@ export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) 
   );
 }
 
+// i18n-todo:end
 /** One sign-in: how to start it, ask whether it finished elsewhere, and finish it with the pasted address. */
 type SignInFlow = {
   start: () => Promise<{ authorizationUrl: string | null }>;
@@ -1376,7 +1370,7 @@ function SignInDialog({
   const [error, setError] = useState("");
   const done = () => {
     flow.signedIn();
-    toast(`Signed in to ${server}`);
+    toast(t("sheet.signedIn", { app: server }));
     onClose();
   };
   useEffect(() => {
@@ -1392,7 +1386,7 @@ function SignInDialog({
       },
       (e: unknown) => {
         if (live) {
-          setError(errorText(e, "Couldn't start the sign-in"));
+          setError(errorText(e, t("sheet.startFailed")));
           setBusy(false);
         }
       },
@@ -1442,12 +1436,12 @@ function SignInDialog({
       setCallback("");
       done();
     } catch (e) {
-      setError(errorText(e, "Couldn't finish the sign-in"));
+      setError(errorText(e, t("sheet.finishFailed")));
       setBusy(false);
     }
   };
   return (
-    <Modal onClose={onClose} title={`Sign in to ${server}`} className="w-[min(480px,94vw)]">
+    <Modal onClose={onClose} title={t("sheet.title", { app: server })} className="kin-cx-dialog w-[min(480px,94vw)]">
       <form
         className="dialog-body flex flex-1 flex-col gap-4 p-4 sm:p-5"
         onSubmit={(e) => {
@@ -1457,13 +1451,14 @@ function SignInDialog({
       >
         {!url && busy && (
           <div role="status" className="flex items-center gap-2 text-[13px] text-muted">
-            <Spinner /> Starting the sign-in…
+            <Spinner /> {t("sheet.starting")}
           </div>
         )}
         {url && (
           <>
             <p className="text-[13.5px] leading-5">
-              Approve access on the sign-in page.{!paste && " Kinbot finishes the sign-in when you're done."}
+              {t("sheet.approve")}
+              {!paste && ` ${t("sheet.finishes")}`}
             </p>
             <a
               href={url}
@@ -1472,23 +1467,21 @@ function SignInDialog({
               onClick={() => setOpened(true)}
               className="flex h-10 items-center justify-center gap-1.5 rounded-full bg-pill text-[13.5px] font-medium text-pill-fg"
             >
-              Open sign-in page <ExternalLinkIcon size={14} />
+              {t("sheet.openPage")} <ExternalLinkIcon size={14} />
             </a>
             {opened && !paste && (
               <div role="status" className="flex items-center gap-2 text-[13px] text-muted">
-                <Spinner /> Waiting for you to approve…
+                <Spinner /> {t("sheet.waitingApprove")}
               </div>
             )}
             {paste ? (
               <div className="flex flex-col gap-2">
-                <p className="text-[13px] leading-5 text-muted">
-                  The browser then opens a page that may not load. Copy that page's address and paste it here.
-                </p>
+                <p className="text-[13px] leading-5 text-muted">{t("sheet.pasteHint")}</p>
                 <input
                   value={callback}
                   onChange={(e) => setCallback(e.target.value)}
-                  aria-label="Address after approving"
-                  placeholder="http://localhost:…/callback?code=…"
+                  aria-label={t("sheet.pasteLabel")}
+                  placeholder="http://localhost:…/callback?code=…" // i18n-ok
                   inputMode="url"
                   autoComplete="off"
                   autoCapitalize="off"
@@ -1502,7 +1495,7 @@ function SignInDialog({
                 onClick={() => setPaste(true)}
                 className="self-start text-[13px] text-muted underline-offset-2 hover:text-fg hover:underline"
               >
-                The page after approving didn't load?
+                {t("sheet.didntLoad")}
               </button>
             )}
           </>
@@ -1514,11 +1507,11 @@ function SignInDialog({
         )}
         <div className="flex justify-end gap-2">
           <Pill variant="soft" onClick={onClose}>
-            Cancel
+            {t("connectors.cancel")}
           </Pill>
           {url && paste && (
             <Pill type="submit" disabled={!callback.trim() || busy}>
-              {busy ? "Finishing…" : "Finish sign-in"}
+              {busy ? t("sheet.finishing") : t("sheet.finish")}
             </Pill>
           )}
         </div>

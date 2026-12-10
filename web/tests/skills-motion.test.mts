@@ -100,9 +100,12 @@ test("no native select and every <details> in the store has the app's chevron", 
 });
 
 test("the styled pieces of the design exist: segmented control, chips, status strips and the dividers use the role tokens", () => {
-  has(".kin-skill-seg,\n.kin-skill-tabs", "background", /var\(--fill-1\)/);
-  has(".kin-skill-seg,\n.kin-skill-tabs", "padding", /^3px$/);
-  has(".kin-skill-seg .kin-seg-pill,\n.kin-skill-tabs .kin-seg-pill", "background", /var\(--fill-2\)/);
+  // The segmented control's look is shared with Connectors (connectors.css): a track that can be seen, the pill set in it.
+  const shared = readFileSync(`${src}connectors.css`, "utf8");
+  const track = /:is\([^)]*\.kin-skills\) \.kin-seg \{([^}]*)\}/.exec(shared)?.[1] ?? "";
+  assert.match(track, /background:[^;]*var\(--fg\)/);
+  assert.match(track, /padding: 4px/);
+  assert.match(shared, /:is\([^)]*\.kin-skills\) \.kin-seg-pill \{[^}]*background: var\(--bg-elevated\)/);
   has('.kin-skill-chip[aria-pressed="true"]', "background", /var\(--fill-2\)/);
   has('.kin-skill-chip[aria-pressed="true"]', "border-color", /var\(--border-strong\)/);
   has(".kin-skill-add", "background", /var\(--fill-2\)/);

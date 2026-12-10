@@ -159,6 +159,8 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 - 2026-12-09 — Os ajudantes aparecem num cartão de equipe dentro do chat, em árvore, com uma forma por ajudante na cor do bot; clicar abre um painel ao lado (Pencil, seção 37) — dá para acompanhar sem sair da conversa.
 - 2026-12-09 — Só o ajudante aberto é acompanhado passo a passo; os cartões mostram o que o registro da conversa já traz — evita muitas conversas abertas ao mesmo tempo.
 
+- 2026-12-09 — Pergunta do bot no composer (Pencil seção 38, `motion/questions.html`): a pergunta que para o bot sobe de trás do composer num cartão um pouco mais estreito (18 px de cada lado, 10 no celular) e volta para trás dele ao ser respondida; o composer não muda de lugar e o que se escreve nele é a resposta. Se a pessoa já digitava, só uma linha aparece e o Enter continua mandando a mensagem. O que o bot só quer mostrar (UI generativa) e as aprovações seguem na conversa.
+
 ## Perguntas em aberto
 - Renders dos personagens em 640 px para cada humor e forma da landing (lista em `Landing · Asset spec and copy`); os de `onboarding/faces/` têm 160 px.
 - Contagem de estrelas do GitHub na landing: o número nos desenhos é exemplo.

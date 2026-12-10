@@ -49,7 +49,7 @@ test("queued messages and pending questions may only be touched in this thread",
 test("a helper or a message runs only in a session whose T3 tools go through Kinbot, which checks whose they are", () => {
   for (const name of ["delegate_task", "t3_thread_send"]) {
     assert.equal(t3ToolVerdict(tool(name), { task: "x" }, OWN, true), null);
-    assert.match(t3ToolVerdict(tool(name), { task: "x" }, OWN)!, /started again/);
+    assert.match(t3ToolVerdict(tool(name), { task: "x" }, OWN)!, /Do the work here/);
     assert.match(t3ToolVerdict(tool(name), { environmentId: "e" }, OWN, true)!, /Other machines/);
   }
 });

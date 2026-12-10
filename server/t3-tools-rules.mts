@@ -6,6 +6,8 @@ type Args = Record<string, unknown>;
 export type T3ToolContext = {
   /** The bot's T3 project, `null` when it has none yet. */
   projectId: string | null;
+  /** The repository T3 knows the bot's project as, like `github.com/owner/name`, `null` when it knows none. */
+  repository: string | null;
   /** Whether a thread is the bot's: in its project, or started by one that is. */
   ownsThread: (threadId: string) => Promise<boolean>;
   /** Where the bot may send a message: its own thread, another bot's main conversation (nothing more of it), or why not. */
@@ -27,11 +29,33 @@ const NOT_YOURS =
   "This isn't one of your own conversations, projects or routines. While Kinbot isolates bots, T3's tools reach only yours.";
 const HERE_ONLY = "Other machines are out of reach while Kinbot isolates bots: leave environmentId out.";
 const any: Rule = {};
+const named = (rule: Rule, names: string[]) => Object.fromEntries(names.map((name) => [name, rule]));
 const opensFile: Rule = {
   args: ({ path }, { mayOpen }) =>
     path === undefined || (typeof path === "string" && mayOpen(path))
       ? undefined
       : "While Kinbot isolates bots, this opens only files in your own folder.",
+};
+/**
+ * A pull request tool: T3 runs it on the calling thread's own repository, unless the call names another. GitHub itself isn't kept from
+ * a bot by this (its `gh`, its git remote and a review thread's id are its own to give): it is what the tools are for.
+ */
+const ownRepository: Rule = {
+  args: (args, { repository }) => {
+    const [host, ...rest] = (repository ?? "").toLowerCase().split("/");
+    const name = rest.join("/");
+    const says = (key: string, fits: (value: string) => boolean) =>
+      args[key] === undefined || (typeof args[key] === "string" && name !== "" && fits(args[key].toLowerCase()));
+    const inside = (value: string) => {
+      const url = URL.parse(value);
+      return url !== null && url.host === host && url.pathname.startsWith(`/${name}/`);
+    };
+    return says("repository", (value) => value === name || value === `${host}/${name}`) &&
+      says("host", (value) => value === host) &&
+      says("url", inside)
+      ? undefined
+      : "While Kinbot isolates bots, T3's pull request tools reach only your own project's repository: leave repository, host and url out.";
+  },
 };
 const routine = (key: string): Rule => ({
   args: async (args, { ownsRoutine }) => {
@@ -54,6 +78,8 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
   // Helpers. T3 itself gives a task's status, and stops it, only for the thread that started it.
   delegate_task: {
     args: (args, { instances }) => {
+      // T3 makes a worktree as the owner, outside the sandbox, and runs the hooks of a repository the bot may write.
+      if (args.isolation !== undefined && args.isolation !== "shared") return SHARED_ONLY;
       if (args.target === undefined) return undefined; // T3 uses the thread's own Claude
       const target = args.target as Args | null;
       if (!target || typeof target !== "object" || Array.isArray(target)) return "target must be an object.";
@@ -99,31 +125,59 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
     list: { key: "projects", keep: (item, { projectId }) => projectId !== null && item.id === projectId },
   },
   t3_project_read: any,
+  // Its threads' links, worktree and group, with the thread's own check. The issue tools (`list_issues`, `read_issue`, `create_issue`,
+  // `comment_on_issue`, `set_issue_state`) are out until the owner says otherwise: they would be names in this list.
+  ...named(any, [
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "list_thread_pull_requests",
+    "watch_pull_request",
+    "unwatch_pull_request",
+    "link_issue",
+    "unlink_issue",
+    "list_thread_issues",
+    "t3_worktree_status",
+    "t3_worktree_list",
+    "t3_thread_group",
+  ]),
+  // Pull requests and CI. `pull_request_merge` is out until the owner says otherwise: it would be a name in this list.
+  ...named(ownRepository, [
+    "pull_request_read",
+    "pull_request_list",
+    "pull_request_update",
+    "pull_request_respond",
+    "pull_request_review",
+    "ci_logs",
+    "ci_rerun",
+    "read_pull_request_guide",
+  ]),
   // What it shows and asks the person.
   html_preview: opensFile,
   html_render: opensFile,
   request_secret: any,
   send_to_user: any,
   // The preview browser: T3 looks a tab up among the calling thread's.
-  ...Object.fromEntries(
-    [
-      "t3_preview_list",
-      "t3_preview_close",
-      "preview_act",
-      "preview_dialog",
-      "preview_evaluate",
-      "preview_navigate",
-      "preview_open",
-      "preview_recording_start",
-      "preview_recording_stop",
-      "preview_resize",
-      "preview_set_appearance",
-      "preview_snapshot",
-      "preview_status",
-      "preview_wait_for",
-    ].map((name) => [name, any]),
-  ),
+  ...named(any, [
+    "t3_preview_list",
+    "t3_preview_close",
+    "preview_act",
+    "preview_dialog",
+    "preview_evaluate",
+    "preview_navigate",
+    "preview_open",
+    "preview_recording_start",
+    "preview_recording_stop",
+    "preview_resize",
+    "preview_set_appearance",
+    "preview_snapshot",
+    "preview_status",
+    "preview_wait_for",
+  ]),
 };
+const SHARED_ONLY =
+  "While Kinbot isolates bots, a helper works in this conversation's folder: leave isolation out, or make it shared.";
 const CLAUDE_ONLY =
   "While Kinbot isolates bots, a helper runs on the Claude that is in the sandbox: leave the target out.";
 
@@ -162,6 +216,7 @@ export async function checkT3Call(name: string, args: Args, context: T3ToolConte
   const refused = await refusedReference(args, context, [
     "outputSchema",
     ...(name === "t3_thread_send" ? ["threadId"] : []), // Checked by its own rule
+    ...(name === "pull_request_respond" ? ["reviewThreadId"] : []), // A thread of comments on the code, not one of T3's
   ]);
   return refused ?? (await T3_TOOL_RULES[name]!.args?.(args, context)) ?? null;
 }
@@ -189,10 +244,11 @@ export async function filterT3Result(name: string, result: unknown, context: T3T
   if (!Array.isArray(items)) return result.isError === true ? errorResult("T3 Code couldn't list them.") : unknown();
   const kept: unknown[] = [];
   for (const item of items) if (isRecord(item) && (await list.keep(item, context))) kept.push(item);
-  // Only what a list is: its items and how to ask for more. A total counts everyone's.
+  // Only what a list is: its items and how to ask for more. T3's total counts everyone's, and its schema asks for one.
   const own: Args = { [list.key]: kept };
   for (const key of ["projectId", "currentThreadId", "nextCursor"])
     if ((data as Args)[key] !== undefined) own[key] = (data as Args)[key];
+  if (isRecord(data) && data.total !== undefined) own.total = kept.length;
   return { isError: false, structuredContent: own, content: [{ type: "text", text: JSON.stringify(own) }] };
 }
 

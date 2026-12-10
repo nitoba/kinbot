@@ -30,7 +30,8 @@ const MAX_OPEN = 32;
 /** A session the relay stopped speaking for is gone: it says so every 15 s. */
 const GONE_MS = 60_000;
 const MAX_SESSIONS = 2_000;
-const FORWARDED_REQUEST = ["accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id"];
+/** Not `last-event-id`: what T3 would send again is an answer of any call, with no telling which, and so unfiltered. */
+const FORWARDED_REQUEST = ["accept", "content-type", "mcp-session-id", "mcp-protocol-version"];
 const FORWARDED_RESPONSE = [
   "content-type",
   "cache-control",

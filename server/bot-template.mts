@@ -48,6 +48,13 @@ export const MANAGED_END = "<!-- bot:managed:end -->";
 
 const avatarShapes = avatarConfig.shapes.join("|");
 
+/**
+ * What "Isolate bots from Kinbot's secrets" does to this Bot's use of T3's tools (docs/design/ISOLATION.md): `own`, they reach only its
+ * own conversations; `project`, a Bot made from a project, they reach every one, without starting or messaging any; `uncovered`, one on a
+ * provider the sandbox isn't around, nothing is blocked.
+ */
+export type BotIsolation = "off" | "own" | "project" | "uncovered";
+
 export function renderAgentsMd({
   bot,
   settings,
@@ -55,7 +62,7 @@ export function renderAgentsMd({
   executor = null,
   memory = null,
   instructions = null,
-  isolated = false,
+  isolation = "off",
 }: {
   bot: TemplateBot;
   settings: TemplateSettings;
@@ -64,9 +71,9 @@ export function renderAgentsMd({
   memory?: MemorySnapshot | null;
   /** An adopted Bot's standing instructions (`.bot/INSTRUCTIONS.md`), already sanitized. Other Bots keep theirs after the block. */
   instructions?: string | null;
-  /** "Isolate bots from Kinbot's secrets" is on, so the T3 tools that reach other threads are blocked (docs/design/ISOLATION.md). */
-  isolated?: boolean;
+  isolation?: BotIsolation;
 }): string {
+  const isolated = isolation !== "off";
   const ask = (settings.rules?.alwaysAsk ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
   const allow = (settings.rules?.allowWithoutAsking ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
   const userName = settings.userName || "the user";
@@ -130,7 +137,7 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 ## Routines
 - When asked to do something on a schedule, create a routine with \`schedule_task\`: projectId ${bot.projectId ?? "(this project)"}, threadId ${bot.mainThreadId ?? "(this thread)"} so each run posts here. If the tool offers \`freshSession\`, set it to true so each run starts without re-reading the whole chat (you still have your memory and files); leave it off when a run needs the conversation so far. Give it a short name. Confirm what it does, when, and where results go.
 ${
-  isolated
+  isolation === "own" || isolation === "project"
     ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. To change a routine's prompt, delete it and create it again.
 `
     : ""
@@ -140,7 +147,7 @@ ${
 
 ${
   isolated
-    ? isolatedThreadsSection(userName, settings.timezone)
+    ? isolatedThreadsSection(isolation, userName, settings.timezone)
     : `## Running other threads
 - You are a meta thread: a long-lived conversation that can start, watch and steer other T3 Code threads, so ${userName} can talk to you instead of tending each one.
 - For a job in a repository, start or continue a real thread there with T3's tools (\`t3_project_list\`, \`t3_thread_list\`, \`t3_thread_search\`, \`t3_thread_launch\`, \`t3_thread_send\`, \`t3_thread_read\`) rather than doing the work yourself. Use subagents or \`delegate_task\` for short work you will fold back in.
@@ -152,14 +159,17 @@ ${
 `
 }${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
 ${
-  isolated
+  isolation === "own"
     ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder or conversations. You can send a message to another Bot's main thread with \`t3_thread_send\` when ${userName} gives you its thread id, starting with "From ${bot.name}:", and you won't read the answer there; otherwise tell ${userName} what to pass on and to whom.
 `
-    : `- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
+    : isolation === "project"
+      ? `- ${PRODUCT_NAME} isolates Bots, so you can't message other Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
+`
+      : `- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
 - To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
 - Limit a bot-to-bot chain to eight messages. After eight, stop and ask ${userName} before sending another. This is an instruction, not a gateway-enforced limit.
 `
-}- For short-lived parallel work, use subagents or \`delegate_task\` instead of creating Bots.
+}- For short-lived parallel work, use subagents${isolation === "project" ? "" : " or \`delegate_task\`"} instead of creating Bots.
 - Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, call the \`bot_create\` tool (on the \`bot\` MCP server) with the Bot's \`name\`, \`label\` (a few words on its job), \`shape\` (${avatarShapes}), \`color\` (a colour name, or #rrggbb), \`instructions\` (its standing role and rules) and \`brief\` (its first task). You can make or ask for at most 5 helper Bots a day; past that the tool refuses, and ${userName} makes more. ${userName} chooses whether you may: the tool makes it at once, or answers that it asked ${userName} (carry on with something else; you get a message in this conversation when they decide), or refuses. ${PRODUCT_NAME} makes it: you can't create a Bot by writing a folder, since you write only to your own. It appears in ${userName}'s sidebar like any other Bot, in your section, and receives the brief as its first message, "From ${bot.name}: …". \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
 
 ## Connected apps
@@ -249,12 +259,25 @@ ${
 `;
 }
 
-/** "Running other threads" while "Isolate bots from Kinbot's secrets" is on: T3's tools that reach other threads are blocked. */
-function isolatedThreadsSection(userName: string, timezone?: string): string {
+/** "Running other threads" while "Isolate bots from Kinbot's secrets" is on: what T3's tools do for this Bot. */
+function isolatedThreadsSection(isolation: BotIsolation, userName: string, timezone?: string): string {
+  const switchedOn = `${userName} turned on "Isolate bots from ${PRODUCT_NAME}'s secrets"`;
+  const start = `When a job needs a thread in a repository or on another machine, tell ${userName} what to start and where.`;
+  const read = `(\`t3_thread_list\`, \`t3_thread_read\`, \`t3_thread_search\`)`;
+  const lines =
+    isolation === "project"
+      ? `- ${switchedOn}. You were made from a project, so you can't start, message, configure or hand off other threads, Bots or machines: \`delegate_task\`, \`t3_thread_launch\`, \`t3_thread_send\` and the like are blocked. Don't look for another way around it.
+- Do the work in this thread, with your own subagents for parallel parts. ${start}
+- T3's other tools still reach every conversation ${read}: read or change one that isn't yours only when ${userName} asks.`
+      : isolation === "uncovered"
+        ? `- ${switchedOn}. It covers only Bots on Claude, and this conversation runs on another provider, so T3's tools reach every conversation here ${read}. Read, message or change one that isn't yours only when ${userName} asks.
+- Do the work in this thread, with your own subagents or \`delegate_task\` for parallel parts. ${start}`
+        : `- ${switchedOn}, so T3's tools reach only your own conversations: this thread, your helpers, your routines and the rest of your project. Other people's threads, projects and machines can't be read, started or changed. Don't look for another way around it.
+- Do the work in this thread, with your own subagents or \`delegate_task\` for parallel parts (leave its \`target\` and \`isolation\` out). ${start}
+- You can read your own threads ${read}.`;
   return `## Running other threads
-- ${userName} turned on "Isolate bots from ${PRODUCT_NAME}'s secrets", so T3's tools reach only your own conversations: this thread, your helpers, your routines and the rest of your project. Other people's threads, projects and machines can't be read, started or changed. Don't look for another way around it.
-- Do the work in this thread, with your own subagents or \`delegate_task\` for parallel parts (leave its \`target\` out). When a job needs a thread in a repository or on another machine, tell ${userName} what to start and where.
-- You can read your own threads (\`t3_thread_list\`, \`t3_thread_read\`, \`t3_thread_search\`) and park them with \`t3_thread_organize\` (action \`snooze\` with \`snoozedUntil\` as an ISO 8601 time, reading times in ${timezone || "the server's local time"}; \`unsnooze\` wakes one early). Only snooze a thread when ${userName} asks, or when a routine they set up says to.
+${lines}
+- To park a thread, use \`t3_thread_organize\` (action \`snooze\` with \`snoozedUntil\` as an ISO 8601 time, reading times in ${timezone || "the server's local time"}; \`unsnooze\` wakes one early). Only snooze a thread when ${userName} asks, or when a routine they set up says to.
 - Report results, not activity. Tell ${userName} what finished, what is waiting and what needs a decision.
 
 `;

@@ -24,7 +24,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
-import { renderAgentsMd, mergeManaged, type TemplateSettings } from "./bot-template.mts";
+import { renderAgentsMd, mergeManaged, type BotIsolation, type TemplateSettings } from "./bot-template.mts";
 import {
   listMemoryNotes,
   readMemoryNote,
@@ -2233,6 +2233,22 @@ async function writeAdoptedMcpConfig(
 // Adopted Bots being turned back into plain projects: nothing may write their files meanwhile.
 const releasing = new Set<string>();
 const adoptedLock = (slug: string) => `adopted:${slug}`;
+/** What the isolation switch does to a bot's T3 tools, for its instructions. */
+async function botIsolation(bot: Bot): Promise<BotIsolation> {
+  if (!isolationEnabled(dataRoot)) return "off";
+  if (await uncoveredInstance(bot)) return "uncovered";
+  return bot.adopted ? "project" : "own";
+}
+/** What a bot's chat runs on (T3's word, then the bot's own file), when it isn't a Claude the wrapper is around (#163). */
+async function uncoveredInstance(bot: object): Promise<string | null> {
+  const covered = isolatedInstances(dataRoot);
+  if (!covered) return null;
+  type Runs = { id?: string; modelSelection?: { instanceId?: unknown } | null };
+  const { mainThreadId, model } = bot as { mainThreadId?: string | null; model?: Runs["modelSelection"] };
+  const threads = (await withTimeout(shellThreads(false), 4_000, "T3 timed out").catch(() => [])) as Runs[];
+  const runs = threads.find((thread) => thread.id === mainThreadId)?.modelSelection ?? model;
+  return typeof runs?.instanceId === "string" && !covered.includes(runs.instanceId) ? runs.instanceId : null;
+}
 async function writeAgentsMd(bot: Bot, settings: TemplateSettings, snapshot?: MemorySnapshot) {
   // One writer per AGENTS.md: the memory watcher, a settings save and the Instructions tab all
   // read-merge-write this file, and an unlocked stale merge would silently restore old custom text.
@@ -2268,7 +2284,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     executor,
     memory,
     instructions,
-    isolated: isolationEnabled(dataRoot),
+    isolation: await botIsolation(bot),
   }); // isolated
   if (adoption) return writeAdoptedInstructions(adoption, block);
   const file = path.join(dir, "AGENTS.md");
@@ -3896,16 +3912,7 @@ const accessViewRoutes = createAccessViewRoutes({
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
   isRemote: async (bot) =>
     isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
-  // What its chat runs on (T3's word, then the bot's own file), when it isn't a Claude the wrapper is around (#163).
-  uncovered: async (bot) => {
-    const covered = isolatedInstances(dataRoot);
-    if (!covered) return null;
-    type Runs = { id?: string; modelSelection?: { instanceId?: unknown } | null };
-    const { mainThreadId, model } = bot as { mainThreadId?: string | null; model?: Runs["modelSelection"] };
-    const threads = (await withTimeout(shellThreads(false), 4_000, "T3 timed out").catch(() => [])) as Runs[];
-    const runs = threads.find((thread) => thread.id === mainThreadId)?.modelSelection ?? model;
-    return typeof runs?.instanceId === "string" && !covered.includes(runs.instanceId) ? runs.instanceId : null;
-  },
+  uncovered: uncoveredInstance,
   vault: async () => {
     const items = await vaultStore.list();
     return {

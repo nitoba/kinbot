@@ -182,9 +182,9 @@ test("an isolated Bot isn't told to use the T3 tools it can't, and the text is m
     codingWork: { preferred: { environmentId: "env-1", label: "Box" }, fallback: null },
   };
   const off = renderAgentsMd({ bot, settings, botsRoot: "/bots" });
-  assert.equal(renderAgentsMd({ bot, settings, botsRoot: "/bots", isolated: false }), off);
+  assert.equal(renderAgentsMd({ bot, settings, botsRoot: "/bots", isolation: "off" }), off);
   assert.match(off, /send a message to its main thread with `t3_thread_send`/);
-  const on = renderAgentsMd({ bot, settings, botsRoot: "/bots", isolated: true });
+  const on = renderAgentsMd({ bot, settings, botsRoot: "/bots", isolation: "own" });
   for (const told of [
     /start or continue a real thread there/,
     /`delegate_task` with `target.environmentId`/,
@@ -192,7 +192,7 @@ test("an isolated Bot isn't told to use the T3 tools it can't, and the text is m
   ])
     assert.doesNotMatch(on, told);
   assert.match(on, /T3's tools reach only your own conversations/);
-  assert.match(on, /leave its `target` out/);
+  assert.match(on, /leave its `target` and `isolation` out/);
   assert.match(on, /send a message to another Bot's main thread with `t3_thread_send`/);
   assert.match(on, /set `bindToCurrentThread` to true/);
   assert.match(
@@ -207,6 +207,24 @@ test("an isolated Bot isn't told to use the T3 tools it can't, and the text is m
   );
   assert.match(on, /never another Bot's folder/);
   assert.match(off, /each folder in `\/bots` with a `\.bot\/bot\.json`/);
+});
+
+test("isolation on: a project's Bot and one on another provider read what is true for them", () => {
+  const bot = { name: "Roka", slug: "roka", projectId: "p", mainThreadId: "t" };
+  const own = /T3's tools reach only your own conversations/;
+  const text = (isolation: "project" | "uncovered", adopted = false) =>
+    renderAgentsMd({ bot: { ...bot, adopted }, settings: { userName: "Sam" }, botsRoot: "/bots", isolation });
+  const project = text("project", true);
+  assert.doesNotMatch(project, own);
+  assert.match(project, /can't start, message, configure or hand off.*`delegate_task`.*are blocked/);
+  assert.match(project, /still reach every conversation/);
+  assert.match(project, /you can't message other Bots/);
+  assert.match(project, /set `bindToCurrentThread` to true/);
+  assert.doesNotMatch(project, /subagents or `delegate_task`|see only your own folder/);
+  const codex = text("uncovered");
+  assert.doesNotMatch(codex, own);
+  assert.match(codex, /runs on another provider, so T3's tools reach every conversation/);
+  assert.doesNotMatch(codex, /are blocked|set `bindToCurrentThread` to true|see only your own folder/);
 });
 
 test("(#204) the Visuals section teaches ui_show: when it helps, that errors come back, and that html_render stays for big pages", () => {

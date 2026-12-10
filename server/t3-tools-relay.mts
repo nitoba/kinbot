@@ -25,6 +25,7 @@ export type RelaySession = {
 
 type Server = { url?: unknown; headers?: Record<string, unknown> };
 const T3 = "t3-code";
+const SET_SERVERS = "mcp_set_servers";
 const authorizationOf = (server: Server | undefined) => {
   const found = Object.entries(server?.headers ?? {}).find(([name]) => name.toLowerCase() === "authorization");
   return typeof found?.[1] === "string" ? found[1] : undefined;
@@ -32,7 +33,8 @@ const authorizationOf = (server: Server | undefined) => {
 
 /**
  * One line of the session's stdin, with T3's tools pointed at `proxyUrl`; `null` when it isn't a message that carries them, so the
- * line goes on as it came. Without a `proxyUrl` the tools are left out, and so is anything that would still carry T3's bearer.
+ * line goes on as it came. Without a `proxyUrl` the tools are left out, and so is anything that would still carry T3's bearer. A message
+ * that sets servers without T3's among them is one T3 doesn't send today: with no telling which of them carry its bearer, none passes.
  */
 export function rewriteLine(
   line: string,
@@ -46,19 +48,25 @@ export function rewriteLine(
     return null;
   }
   const servers = message?.type === "control_request" ? message.request?.servers : undefined;
-  const t3: Server | undefined = servers?.[T3];
-  if (!t3 || typeof t3 !== "object") return null;
+  if (!servers || typeof servers !== "object" || !(T3 in servers || message.request.subtype === SET_SERVERS))
+    return null;
+  const t3: Server | undefined = servers[T3];
+  if (!t3 || typeof t3 !== "object") {
+    message.request.servers = {};
+    return { line: JSON.stringify(message) };
+  }
   const authorization = authorizationOf(t3);
   const endpoint = typeof t3.url === "string" ? t3.url.replace(/\/$/, "") : undefined;
   if (!endpoint || !authorization) {
     delete servers[T3];
     return { line: JSON.stringify(message) };
   }
+  const origin = URL.parse(endpoint)?.origin;
   const up: string[] = [];
   const bearer = authorization.replace(/^Bearer\s+/i, "");
   for (const [name, server] of Object.entries(servers) as [string, Server][]) {
     const mine = name === T3;
-    const routed = !mine && typeof server?.url === "string" && server.url.startsWith(`${endpoint}/`);
+    const routed = !mine && typeof server?.url === "string" && URL.parse(server.url)?.origin === origin;
     if (!mine && !routed && !JSON.stringify(server ?? null).includes(bearer)) continue;
     const at = mine ? "" : `/up/${name}`;
     if (!proxyUrl || (!mine && server.url !== endpoint + at)) {
@@ -131,7 +139,7 @@ async function main() {
   const token = randomBytes(32).toString("hex");
   let session: RelaySession | undefined;
   async function line(bytes: Buffer) {
-    if (!bytes.includes("control_request") || !bytes.includes(T3)) return put(bytes);
+    if (!bytes.includes("control_request") || !(bytes.includes(T3) || bytes.includes(SET_SERVERS))) return put(bytes);
     const info = readInfo(infoFile);
     const changed = rewriteLine(bytes.toString("utf8"), info?.url ?? null, token);
     if (!changed) return put(bytes);
@@ -169,4 +177,5 @@ const self = (() => {
     return false;
   }
 })();
-if (self) void main().catch(() => process.exit(1));
+// `--check`: whether this starts at all, which the wrapper asks before it puts a session's stdin through it.
+if (self && process.argv[2] !== "--check") void main().catch(() => process.exit(1));

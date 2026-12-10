@@ -20,10 +20,15 @@ const BOTS: ToolsBot[] = [
   { slug: "site", workspaceRoot: "/work/site", mainThreadId: "s-main", adopted: true },
 ];
 const on = (instanceId: string) => ({ modelSelection: { instanceId, model: "m" } });
+const TASK = "thread:delegated-task:command%3Amcp%3Aa";
 const SHELL = {
   projects: [
-    ...["alpha", "beta", "gamma", "delta"].map((name) => ({ id: `p-${name}`, workspaceRoot: `/bots/${name}` })),
-    { id: "p-site", workspaceRoot: "/work/site" },
+    ...["alpha", "beta", "gamma", "delta"].map((name) => ({
+      id: `p-${name}`,
+      workspaceRoot: `/bots/${name}`,
+      repositoryIdentity: name === "alpha" ? { canonicalKey: "github.com/Me/alpha" } : null,
+    })),
+    { id: "p-site", repositoryIdentity: { canonicalKey: "github.com/me/site" }, workspaceRoot: "/work/site" },
     { id: "p-owner", workspaceRoot: "/work/repo" },
   ],
   threads: [
@@ -37,6 +42,12 @@ const SHELL = {
     { id: "d-main", projectId: "p-delta", ...on("codex") },
     { id: "s-main", projectId: "p-site", ...on("claudeAgent") },
     { id: "owner-chat", projectId: "p-owner", ...on("claudeAgent") },
+    { id: TASK, projectId: "p-alpha", ...on("claudeAgent") },
+  ],
+  archivedThreads: [
+    { id: "a-old", projectId: "p-alpha", ...on("claudeAgent") },
+    { id: "a-old-helper", projectId: "p-other", lineage: { parentThreadId: "a-old" }, ...on("claudeAgent") },
+    { id: "b-old", projectId: "p-beta", ...on("claudeAgent") },
   ],
 };
 const ownershipOf = (
@@ -61,7 +72,16 @@ const alpha = async (name: string, args: Record<string, unknown> = {}) =>
   checkT3Call(name, args, await contextOf("alpha"));
 
 test("a bot's own threads, helpers and routines work", async () => {
-  for (const threadId of ["a-main", "a-routine", "a-helper", "a-far"])
+  for (const threadId of [
+    "a-main",
+    "a-routine",
+    "a-helper",
+    "a-far",
+    "a-old", // Archived
+    "a-old-helper",
+    TASK,
+    "thread:delegated-task:command:mcp:a", // As T3 takes it too
+  ])
     for (const name of ["t3_thread_read", "t3_thread_wait", "t3_thread_update", "t3_thread_organize", "t3_thread_send"])
       assert.equal(await alpha(name, { threadId, message: "hi" }), null, `${name} ${threadId}`);
   for (const [name, args] of [
@@ -86,7 +106,18 @@ test("a bot's own threads, helpers and routines work", async () => {
 });
 
 test("another bot's and the owner's threads, projects and routines are refused", async () => {
-  for (const threadId of ["b-main", "b-room", "owner-chat", "s-main", "no-such-thread", 7, ["b-main"], null])
+  for (const threadId of [
+    "b-main",
+    "b-room",
+    "b-old",
+    "owner-chat",
+    "s-main",
+    "no-such-thread",
+    "command:mcp:a",
+    7,
+    ["b-main"],
+    null,
+  ])
     for (const name of [
       "t3_thread_read",
       "t3_thread_wait",
@@ -113,6 +144,83 @@ test("another bot's and the owner's threads, projects and routines are refused",
   for (const args of [{ threadId: "a-main", environmentId: "other" }, { target: { environmentId: "other" } }])
     assert.match((await alpha("t3_thread_read", args)) ?? "ran", /Other machines/);
   assert.match((await alpha("html_render", { path: "/bots/beta/library/x.html" })) ?? "ran", /your own folder/);
+});
+
+test("links, worktree and group work on the bot's own threads; pull requests and CI on its own repository", async () => {
+  const OWN_THREAD = [
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "unlink_pull_requests",
+    "list_thread_pull_requests",
+    "watch_pull_request",
+    "unwatch_pull_request",
+    "link_issue",
+    "unlink_issue",
+    "list_thread_issues",
+    "t3_worktree_status",
+    "t3_worktree_list",
+    "t3_thread_group",
+  ];
+  for (const name of OWN_THREAD) {
+    for (const args of [{}, { threadId: "a-main" }]) assert.equal(await alpha(name, args), null, name);
+    for (const threadId of ["b-main", "owner-chat"])
+      assert.match((await alpha(name, { threadId })) ?? "ran", /only yours/, name);
+    assert.match((await alpha(name, { environmentId: "other" })) ?? "ran", /Other machines/, name);
+  }
+  assert.match((await alpha("link_issue", { key: "1", projectId: "p-owner" })) ?? "ran", /only yours/);
+  const beta = await contextOf("beta");
+  for (const name of [
+    "pull_request_read",
+    "pull_request_list",
+    "pull_request_update",
+    "pull_request_respond",
+    "pull_request_review",
+    "ci_logs",
+    "ci_rerun",
+    "read_pull_request_guide",
+  ]) {
+    for (const args of [
+      { number: 3 },
+      { repository: "me/Alpha" },
+      { repository: "github.com/me/alpha", host: "github.com" },
+      { url: "https://github.com/me/alpha/pull/3" },
+    ])
+      assert.equal(await alpha(name, args), null, `${name} ${JSON.stringify(args)}`);
+    for (const args of [
+      { repository: "me/site" },
+      { repository: ["me/alpha"] },
+      { repository: "" },
+      { repository: "me/alpha", host: "example.com" },
+      { url: "https://github.com/me/alpha/../site/pull/3" },
+      { url: "https://github.com/me/alphabet/pull/3" },
+      { url: "https://example.com/me/alpha/pull/3" },
+      { url: "me/alpha" },
+    ])
+      assert.match((await alpha(name, args)) ?? "ran", /own project's repository/, `${name} ${JSON.stringify(args)}`);
+    assert.match((await alpha(name, { environmentId: "other" })) ?? "ran", /Other machines/);
+    // T3 knows no repository for beta's project.
+    assert.equal(await checkT3Call(name, { number: 3 }, beta), null);
+    assert.match((await checkT3Call(name, { repository: "me/alpha" }, beta)) ?? "ran", /own project's repository/);
+  }
+  assert.equal(await alpha("pull_request_respond", { number: 3, reviewThreadId: "PRRT_x", body: "done" }), null);
+  // The owner hasn't said yes to these, and T3 runs a repository's hooks for the last.
+  for (const name of [
+    "pull_request_merge",
+    "list_issues",
+    "read_issue",
+    "create_issue",
+    "comment_on_issue",
+    "set_issue_state",
+    "pull_request_create",
+  ])
+    assert.match((await alpha(name)) ?? "ran", /isn't available/, name);
+});
+
+test("a helper never gets a worktree, which T3 makes outside the sandbox", async () => {
+  for (const isolation of ["worktree", "new", "", null, true])
+    assert.match((await alpha("delegate_task", { task: "x", isolation })) ?? "ran", /shared/);
+  assert.equal(await alpha("delegate_task", { task: "x", isolation: "shared" }), null);
 });
 
 test("a helper runs only on the Claude that is in the sandbox", async () => {
@@ -179,7 +287,7 @@ test("lists and searches are asked for the bot's project, and come back with onl
     { content: [{ type: "text", text: JSON.stringify(answer) }] },
   ]) {
     const kept = (await filterT3Result("t3_thread_list", result, context)) as any;
-    assert.deepEqual(kept.structuredContent, { threads: [answer.threads[0]], nextCursor: 2 });
+    assert.deepEqual(kept.structuredContent, { threads: [answer.threads[0]], nextCursor: 2, total: 1 });
     assert.doesNotMatch(JSON.stringify(kept), /BETA|450/);
   }
   const projects = { projects: SHELL.projects, nextCursor: null };
@@ -258,9 +366,17 @@ test("the relay gives the session Kinbot's address, and T3's bearer stays out of
   for (const line of [
     "not json",
     JSON.stringify({ type: "user", message: { content: "mcp_set_servers control_request t3-code" } }),
-    setServers({ bot: SERVERS.bot }),
+    JSON.stringify({ type: "control_request", request: { subtype: "other", servers: { bot: SERVERS.bot } } }),
   ])
     assert.equal(rewriteLine(line, "http://x", "tok"), null);
+  // One that sets servers without T3's: nothing says which of them has T3's bearer.
+  for (const set of [{ notes: SERVERS.notes }, { "t3-code": "?", notes: SERVERS.notes }])
+    assert.deepEqual(JSON.parse(rewriteLine(setServers(set), "http://x", "tok")!.line).request.servers, {});
+  // Another door of T3's.
+  const other = { "t3-code": SERVERS["t3-code"], odd: { type: "http", url: "http://127.0.0.1:1/other" } };
+  assert.deepEqual(Object.keys(JSON.parse(rewriteLine(setServers(other), "http://x", "tok")!.line).request.servers), [
+    "t3-code",
+  ]);
 });
 
 const SECRET = "relay-key";
@@ -283,12 +399,12 @@ async function serve(t: TestContext) {
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const folder = path.join(root, "alpha");
   mkdirSync(folder);
-  const seen: { url: string; auth?: string; message: any }[] = [];
+  const seen: { url: string; auth?: string; again?: unknown; message: any }[] = [];
   const t3 = http.createServer(async (req, res) => {
     let text = "";
     for await (const chunk of req) text += chunk;
     const message = text ? JSON.parse(text) : null;
-    seen.push({ url: req.url!, auth: req.headers.authorization, message });
+    seen.push({ url: req.url!, auth: req.headers.authorization, again: req.headers["last-event-id"], message });
     const result = (value: unknown) => ({ jsonrpc: "2.0", id: message?.id, result: value });
     if (req.headers.authorization !== "Bearer T3-SECRET") return void res.writeHead(401).end();
     if (req.method === "GET") {
@@ -402,9 +518,10 @@ test("only MCP's own messages pass, one a request, and the stream stays open", a
   const twice = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"t3_thread_read","arguments":{"threadId":"b-main","threadId":"a-main"}}}`;
   await s.post(s.base, TOKEN, twice);
   assert.deepEqual(s.seen.at(-1)!.message.params.arguments, { threadId: "a-main" });
-  const stream = await fetch(s.base, { headers: { authorization: `Bearer ${TOKEN}` } });
+  const stream = await fetch(s.base, { headers: { authorization: `Bearer ${TOKEN}`, "last-event-id": "4" } });
   const first = await stream.body!.getReader().read();
   assert.equal(new TextDecoder().decode(first.value), "data: one\n\n", "what T3 sends comes as it is sent");
+  assert.equal(s.seen.at(-1)!.again, undefined, "an answer sent again would pass unfiltered");
   // The person's server T3 serves this session, and no other.
   assert.equal((await s.post(`${s.base}/up/notes`, TOKEN, { method: "tools/list" })).status, 200);
   assert.equal(s.seen.at(-1)!.url, "/mcp/up/notes");

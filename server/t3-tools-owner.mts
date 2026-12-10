@@ -9,7 +9,12 @@ type Thread = {
   lineage?: { parentThreadId?: string | null } | null;
   modelSelection?: unknown;
 };
-type Project = { id: string; workspaceRoot?: string; archivedAt?: string | null };
+type Project = {
+  id: string;
+  workspaceRoot?: string;
+  archivedAt?: string | null;
+  repositoryIdentity?: { canonicalKey?: string } | null;
+};
 export type ToolsBot = { slug: string; workspaceRoot: string; mainThreadId: string | null; adopted?: boolean };
 type Routine = { id?: string; projectId?: string | null };
 type Known = { threads: Map<string, Thread>; projects: Project[] };
@@ -17,6 +22,13 @@ type Known = { threads: Map<string, Thread>; projects: Project[] };
 /** What was read from T3 is believed this long, and something that isn't in it makes one new read at most this often. */
 const FRESH_MS = 30_000;
 const AGAIN_MS = 1_000;
+
+/** A helper's thread id as T3 keeps it, when it was written without its `%3A`: T3 takes both. */
+const TASK = "thread:delegated-task:";
+function encodedTask(id: string): string {
+  if (!id.startsWith(TASK) || id.includes("%")) return id;
+  return TASK + encodeURIComponent(id.slice(TASK.length));
+}
 
 const within = (root: string, dir: string) => dir === root || dir.startsWith(root + path.sep);
 
@@ -29,8 +41,8 @@ export function createT3Ownership({
   now = Date.now,
 }: {
   bots: () => Promise<ToolsBot[]>;
-  /** Every project and thread T3 has, subagents too. */
-  shell: () => Promise<{ threads?: Thread[]; projects?: Project[] }>;
+  /** Every project and thread T3 has, subagents too. The archived threads come apart. */
+  shell: () => Promise<{ threads?: Thread[]; archivedThreads?: Thread[]; projects?: Project[] }>;
   routines: () => Promise<Routine[]>;
   /** The Claude instances in the sandbox. */
   instances: () => readonly string[];
@@ -43,8 +55,8 @@ export function createT3Ownership({
   let reading: Promise<void> | undefined;
   const read = () =>
     (reading ??= shell()
-      .then(({ threads = [], projects = [] }) => {
-        known = { threads: new Map(threads.map((thread) => [thread.id, thread])), projects };
+      .then(({ threads = [], archivedThreads = [], projects = [] }) => {
+        known = { threads: new Map([...archivedThreads, ...threads].map((thread) => [thread.id, thread])), projects };
       })
       .finally(() => {
         readAt = now();
@@ -55,15 +67,14 @@ export function createT3Ownership({
     if (reading || now() - readAt > (find() === undefined ? AGAIN_MS : FRESH_MS)) await read();
     return find();
   }
-  const thread = (id: string) => look(() => known.threads.get(id));
-  const projectOf = async (bot: ToolsBot): Promise<string | null> => {
+  const thread = (id: string) => look(() => known.threads.get(id) ?? known.threads.get(encodedTask(id)));
+  const projectOf = async (bot: ToolsBot): Promise<Project | undefined> => {
     const folder = resolve(bot.workspaceRoot);
-    const found = await look(() =>
+    return look(() =>
       known.projects.find(
         ({ workspaceRoot, archivedAt }) => workspaceRoot && !archivedAt && resolve(workspaceRoot) === folder,
       ),
     );
-    return found?.id ?? null;
   };
 
   async function ownsThread(projectId: string | null, id: string): Promise<boolean> {
@@ -85,7 +96,7 @@ export function createT3Ownership({
     if (!own) {
       const others = (await bots()).filter((one) => one.slug !== bot.slug && !one.adopted && one.mainThreadId === id);
       // Its own file says which its main conversation is, so T3 has to say the conversation is in its project.
-      const theirs = await Promise.all(others.map(async (one) => at && (await projectOf(one)) === at.projectId));
+      const theirs = await Promise.all(others.map(async (one) => at && (await projectOf(one))?.id === at.projectId));
       if (!theirs.some(Boolean))
         return {
           refused:
@@ -108,13 +119,15 @@ export function createT3Ownership({
       const named = own.find((bot) => within(resolve(bot.workspaceRoot), cwd));
       if (named || !threadId) return named ?? null;
       const projectId = (await thread(threadId).catch(() => undefined))?.projectId;
-      for (const bot of own) if (projectId && (await projectOf(bot)) === projectId) return bot;
+      for (const bot of own) if (projectId && (await projectOf(bot))?.id === projectId) return bot;
       return null;
     },
     async context(bot: ToolsBot, mayOpen: T3ToolContext["mayOpen"]): Promise<T3ToolContext> {
-      const projectId = await projectOf(bot);
+      const project = await projectOf(bot);
+      const projectId = project?.id ?? null;
       return {
         projectId,
+        repository: project?.repositoryIdentity?.canonicalKey ?? null,
         ownsThread: (id) => ownsThread(projectId, id),
         sendTo: (id) => sendTo(bot, projectId, id),
         ownsRoutine: async (id) =>

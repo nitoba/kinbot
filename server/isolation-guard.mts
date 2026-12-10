@@ -36,7 +36,7 @@ export function t3ToolVerdict(
   if (RELAYED_T3_TOOLS.includes(name))
     return relayed
       ? null
-      : "While Kinbot isolates bots, this conversation can't do that yet: it works once the conversation is started again.";
+      : "While Kinbot isolates bots, T3's tools can't start a helper or message another conversation from this one. Do the work here, with your own subagents.";
   if (name === "schedule_task") {
     const bind = input.bindToCurrentThread;
     if ((bind !== undefined && bind !== true) || (input.projectId !== undefined && bind !== true))

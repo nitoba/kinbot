@@ -662,7 +662,7 @@ export type T3Relay = { runtime: string; script: string; info: string; dir: stri
 /**
  * T3 hands a session its own tools, with a bearer that reaches every thread, on the session's stdin. In a bot's session (`k`) that
  * stdin goes through the relay, which runs out here and gives the session Kinbot's address instead. It is a named pipe, removed once
- * open, so `bwrap` is still what T3 launched (its process id, exit code and signals). Without the relay (Kinbot's runtime gone), `sed`
+ * open, so `bwrap` is still what T3 launched (its process id, exit code and signals). Without the relay (Kinbot's runtime gone, or not starting), `sed`
  * empties every bearer in that message: the session starts all the same, without the tools. `--mcp-config`, which T3 doesn't pass
  * today, would show a bearer on the command line, so it is dropped. The relay runs with nothing of the session's: not its folder (Bun
  * runs a `bunfig.toml` it finds where it starts), its variables or its `HOME`.
@@ -678,7 +678,7 @@ const relayStep = ({ runtime, script, info, dir }: T3Relay) => `if [ -n "$k" ]; 
   if [ -n "$j" ]; then
     f=$(mktemp -d ${quote(path.join(dir, "t3-relay.XXXXXX"))}) && mkfifo -m 600 "$f/in" || fail "a pipe for T3's tools couldn't be made."
     exec 3<&0
-    if [ -x ${quote(runtime)} ] && [ -f ${quote(script)} ]; then
+    if ( cd / && exec timeout 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} --check ) </dev/null >/dev/null 2>&1 3<&-; then
       ( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} ${quote(info)} "$w" "\${T3CODE_THREAD_ID:-}" ) <&3 >"$f/in" 2>/dev/null 3<&- &
       set -- --setenv KINBOT_T3_TOOLS 1 "$@"
     else

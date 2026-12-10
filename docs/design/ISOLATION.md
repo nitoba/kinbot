@@ -369,7 +369,7 @@ O T3 dá a toda sessão as ferramentas dele (o servidor MCP `t3-code`), com um e
 1. **O relay** (`server/t3-tools-relay.mts`, copiado para `$KINBOT_HOME/bin`). Numa sessão de bot o wrapper passa o stdin por ele, **fora** do bwrap: ele troca, nessa mensagem, o endereço do T3 pelo do Kinbot e o bearer por um só da sessão; o resto passa byte a byte. O endereço e o bearer de verdade vão para o gateway, pelo loopback, com uma chave que só os dois têm (`t3-tools.json` na pasta das chaves, escondida; nova a cada vez que o gateway sobe). O bearer do T3 **nunca entra no sandbox**: nem memória de processo, nem arquivo, e o `/proc` de lá não mostra processos de fora. É um pipe nomeado, apagado depois de aberto, então `bwrap` continua sendo o processo que o T3 lançou (PID, código de saída, sinais). O relay sobe em `/`, sem as variáveis da sessão: o Bun roda o `bunfig.toml` da pasta onde sobe, e a do bot é do bot. `--mcp-config` (que o T3 não usa hoje) é tirado do argv de um bot.
 2. **O proxy** (`/mcp/t3`, `server/t3-tools-proxy.mts`): só do próprio computador, com o bearer da sessão. Uma mensagem por pedido (lote é recusado), e o T3 recebe o JSON que foi conferido, escrito de novo. Streams e chamadas longas passam sem prazo.
 3. **As regras** (`server/t3-tools-rules.mts`): **negado por padrão**. Ferramenta fora da lista não aparece em `tools/list` nem roda. Todo argumento com nome de máquina, projeto ou thread é conferido, em qualquer nível, inclusive um que um T3 novo acrescente.
-4. **De quem é** (`server/t3-tools-owner.mts`): o bot é o da pasta onde a sessão sobe (ou, num worktree, o do projeto da thread); o projeto dele é o que **o T3** diz estar nessa pasta. Nunca o `bot.json`, que o bot edita. Uma thread é dele se está no projeto dele ou descende de uma que está.
+4. **De quem é** (`server/t3-tools-owner.mts`): o bot é o da pasta onde a sessão sobe (ou, num worktree, o do projeto da thread); o projeto dele é o que **o T3** diz estar nessa pasta. Nunca o `bot.json`, que o bot edita (o #236 diz que o `projectId` e o `mainThreadId` de lá ainda são confiados em outros lugares; aqui não). Uma thread é dele se está no projeto dele ou descende de uma que está.
 
 | O bot usa | Como |
 |---|---|
@@ -380,17 +380,23 @@ O T3 dá a toda sessão as ferramentas dele (o servidor MCP `t3-code`), com um e
 | `preview_*` | o T3 procura a aba entre as da própria thread |
 | `request_secret`, `send_to_user`, `html_preview`/`html_render` | `path` só na pasta do bot, na da sessão ou na temporária |
 | `t3_project_list`/`_read` | só o dele |
+| vínculos de PR e issue, `watch_pull_request`, `t3_worktree_status`/`_list`, `t3_thread_group` | só as threads dele |
+| `pull_request_read`/`_list`/`_update`/`_respond`/`_review`, `ci_logs`, `ci_rerun`, `read_pull_request_guide` | o T3 usa o repositório da própria thread; `repository`, `host` e `url` só passam se forem o que o T3 diz ser o do projeto dele |
 
-Fora da lista: criar, mover e configurar threads e projetos, outras máquinas, servidores MCP, preferências, dispositivos, anexos, grupos, worktrees, e as de issue e pull request (agem com a conta do dono em qualquer repositório).
+Fora da lista: criar, mover e configurar threads e projetos, outras máquinas, servidores MCP, preferências, dispositivos, anexos, `write_pull_request_guides`, `pull_request_create` (o push do T3 pode rodar hooks do repositório, fora do sandbox) e, até o dono decidir, `pull_request_merge` e as de issue (para incluir, o nome entra numa das listas de `T3_TOOL_RULES`).
 
-**Nunca segura a sessão.** Sem o gateway, o relay espera no máximo 2 s e a sessão sobe com as ferramentas do T3 fora do ar ("Kinbot isn't ready to pass on T3's tools"). Sem o runtime do Kinbot, um `sed` apaga os bearers da mensagem e a sessão sobe sem ferramenta MCP. O relay repete a sessão ao gateway a cada 15 s: depois de um reinício do Kinbot as ferramentas voltam sozinhas, e uma sessão calada por um minuto é esquecida. A exceção: se nem um pipe dá para criar em `$KINBOT_HOME/bin` (disco cheio), o wrapper sai com 126.
+A conferência do repositório evita engano, não é uma barreira contra o GitHub: o bot escreve o remoto do git da pasta dele, e o `reviewThreadId` de uma resposta é um id do GitHub que o Kinbot não sabe de que repositório é.
+
+**`delegate_task` só com a pasta compartilhada** (`isolation` ausente ou `shared`): com `worktree` o T3 roda `git worktree add` como o dono, fora do sandbox, num repositório em que o bot escreve, e com ele os hooks de lá.
+
+**Nunca segura a sessão.** Sem o gateway, o relay espera no máximo 2 s e a sessão sobe com as ferramentas do T3 fora do ar ("Kinbot isn't ready to pass on T3's tools"). Sem o runtime do Kinbot (ou se ele não sobe: o wrapper testa com `--check`), um `sed` apaga os bearers da mensagem e a sessão sobe sem ferramenta MCP. O relay repete a sessão ao gateway a cada 15 s: depois de um reinício do Kinbot as ferramentas voltam sozinhas, e uma sessão calada por um minuto é esquecida. A exceção: se nem um pipe dá para criar em `$KINBOT_HOME/bin` (disco cheio), o wrapper sai com 126.
 
 **Registro:** `[t3-tools] <bot>: <ferramenta> refused`, nunca o que foi pedido.
 
 **O que isto não cobre:**
 
 - **Com a opção desligada, no macOS e no Windows**: nada muda; o bot alcança todas as conversas. Um bot **no Codex** (ou outro provedor) idem, ligada ou não. A aba Acesso diz isso.
-- **Um bot feito de um projeto**: a sessão dele e a do dono são a mesma pasta, e o wrapper não as distingue. Continua como antes (as ferramentas negadas e o guard), e lê todas as conversas. A aba diz "todas".
+- **Um bot feito de um projeto**: a sessão dele e a do dono são a mesma pasta, e o wrapper não as distingue. Continua como antes (as ferramentas negadas e o guard), e lê todas as conversas. A aba diz "todas", e as instruções dele (e as de um bot no Codex) dizem o que vale para ele (`BotIsolation` em `server/bot-template.mts`).
 - **Sessões que já rodavam** guardam o bearer do T3: reinicie as threads de bot.
 - **As threads do dono no projeto do bot** contam como do bot.
 - **Imagens locais numa página** (`html_render`): o T3 embute as que o HTML aponta por caminho absoluto, lendo como o dono; só imagens.

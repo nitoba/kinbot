@@ -166,11 +166,14 @@ test("a session starts without T3's tools when the gateway or Kinbot's runtime i
   assert.doesNotMatch(first.out, /T3-SECRET|"t3-code"/);
   assert.ok(first.out.includes(`line=${USER}`));
 
-  const noRuntime = await install(t, { runtime: "/nonexistent/bun" });
-  const second = await noRuntime.run(noRuntime.bot, [SET_SERVERS, USER, "bye"]);
-  assert.equal(second.code, 7);
-  assert.doesNotMatch(second.out, /T3-SECRET/);
-  assert.match(second.out, /^relayed=$/m, "the guard keeps refusing what the gateway can't check");
-  assert.match(second.out, /"t3-code":\{"type":"http"/);
-  assert.ok(second.out.includes(`line=${USER}`));
+  // Gone, or there and not starting.
+  for (const runtime of ["/nonexistent/bun", "/bin/false"]) {
+    const noRuntime = await install(t, { runtime });
+    const second = await noRuntime.run(noRuntime.bot, [SET_SERVERS, USER, "bye"]);
+    assert.equal(second.code, 7, runtime);
+    assert.doesNotMatch(second.out, /T3-SECRET/);
+    assert.match(second.out, /^relayed=$/m, "the guard keeps refusing what the gateway can't check");
+    assert.match(second.out, /"t3-code":\{"type":"http"/);
+    assert.ok(second.out.includes(`line=${USER}`));
+  }
 });

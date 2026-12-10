@@ -145,6 +145,7 @@ export {
   openHealth,
   openAllChats,
   openRoutines,
+  NEW_ROUTINE,
   openMemory,
   openSettings,
   openHome,

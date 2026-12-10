@@ -717,3 +717,14 @@ test("whether a request still waits, from the thread's loaded copy", () => {
   assert.equal(requestWaiting(data("resolved"), "r1"), false, "answered elsewhere");
   assert.equal(requestWaiting(undefined, "r1"), false, "not loaded: nothing to say");
 });
+
+test("what has no time goes last, after everything that has one, and is never first", () => {
+  const at = Date.now();
+  const list = [{ at: "" }, { at: new Date(at - 3 * 86_400_000).toISOString() }, { at: new Date(at).toISOString() }];
+  const groups = groupNeeds(list, at);
+  assert.deepEqual(
+    groups.map((group) => group.id),
+    ["today", "earlier", "undated"],
+  );
+  assert.equal(groups.flatMap((group) => group.items).length, 3, "nothing is lost");
+});

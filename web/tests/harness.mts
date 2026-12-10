@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk } from "./support.mts";
+import { buildOnce, domWindow, entryChunk, passTime } from "./support.mts";
 
 export const src = fileURLToPath(new URL("../src/", import.meta.url));
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -117,8 +117,10 @@ export async function moduleEnv<Exports>(
       if (mounted) await mod.act(async () => mounted.unmount());
       document.body.replaceChildren();
     },
+    /** A press by someone who has read what is on screen: a card drops the ones that land as it appears (useClickGuard). */
     click: async (el: Element | null | undefined) => {
       assert.ok(el, "the control exists");
+      passTime(1_000);
       await mod.act(async () => {
         (el as HTMLElement).click();
         await flush();

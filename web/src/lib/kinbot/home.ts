@@ -1,13 +1,36 @@
-// The Home page's data (delivery 7; "06 · Home" in docs/design). One typed model, `homeModel`, built by a pure
+// The Home page's data (delivery 7; boards "28 · Home" in docs/design). One typed model, `homeModel`, built by a pure
 // function from what the app already holds: the bots, their chats (`allChatRows`), what waits on the user (`needsItems`),
-// what Work shows (`WorkRow`) and the routines (`ScheduledTask`). Nothing here reads the store or calls an RPC. A number that has no source in that
-// data is not in the model: the design's "Last approval 2 h ago", a bot's "Asleep until Sun 8:00 AM" and its "Reading
-// 12 papers" have none, so the page doesn't show them.
-import { rowTime, type AllChatRow } from "./allChats.ts";
+// what Work shows (`WorkRow`) and the routines (`ScheduledTask`). Nothing here reads the store or calls an RPC. A thing that
+// has no source in that data is not in the model: the board's "Step 3 of 5" and its bar (T3 reports no steps; only a
+// subagent's own `progress` line exists), "Asleep until Sunday" and "Reading 12 articles" have none, so the page doesn't
+// show them. Words go through `t`, so the model speaks the page's language.
+import { fmt, getLocale, t } from "../i18n.ts";
+import type { AllChatRow } from "./allChats.ts";
 import type { NeedsItem, NeedsKind } from "./needsYou.ts";
-import { clockText, instantIn, wall, WEEKDAYS, zoneNote } from "./routines.ts";
+import { instantIn, wall, zoneNote } from "./routines.ts";
+import type { HealthDot } from "./routineHealth.ts";
+import { routinePlace } from "../routineAlerts.ts";
+import { markerOf } from "../../../../shared/routine-run-state.mts";
 import type { Bot, ScheduledTask } from "../types.ts";
-import type { WorkRow } from "../workOverview.ts";
+import type { RowFacts } from "./workBoard.ts";
+
+/** What Home reads of a Work row: who, what, whether it runs, when it began or ended. */
+export type WorkLike = {
+  id: string;
+  bot: Bot;
+  title: string;
+  inApp?: boolean;
+  group: string;
+  /** "Completed", "Failed", "Working"…: only a completed run is "finished". */
+  status?: string;
+  at?: string | null;
+  /** A helper's question its own bot answers: not waiting on the person. */
+  waitsOnBot?: boolean;
+  facts?: Pick<RowFacts, "kind" | "progress" | "startedAt" | "taskId">;
+};
+
+/** A thing that needs you and is not a chat's: a sign-in, a spending limit, a size past its limit, a helper bot to approve. */
+export type NeedExtraKind = "signin" | "limit" | "health" | "helper";
 
 export type HomeInput = {
   now: number;
@@ -22,10 +45,12 @@ export type HomeInput = {
    * What the budget has paused, or warned about and the person hasn't seen: the bot each belongs to, when it has one. It
    * counts with `needs`, so Home says the number the sidebar and the Needs you page say.
    */
-  budget?: readonly { bot: Bot | null }[];
+  budget?: readonly { id: string; bot: Bot | null; kind: NeedExtraKind }[];
   /** What the Work page lists: a routine run or a subagent at work counts as its bot working. */
-  work: readonly Pick<WorkRow, "bot" | "title" | "group">[];
+  work: readonly WorkLike[];
   tasks: readonly ScheduledTask[];
+  /** Task id → its last runs as the gateway read them from T3: the outcome of a run that has no Work row. */
+  routineDots?: Readonly<Record<string, readonly HealthDot[]>>;
   /** The zone routine times read in (`routineZone`): the T3 server's, so Home and the Routines page agree. */
   zone: string;
   /** The person's own zone: the routines are named in `zone` only when it reads differently. */
@@ -34,20 +59,6 @@ export type HomeInput = {
 
 /** What a face on Home acts out: the same need, run or rest that picks the line beside it. */
 export type Mood = "waiting" | "failed" | "working" | "idle";
-/** Where a stat card goes. `null`: there is no page for it yet. */
-export type StatTarget = "needs" | "work" | "chats" | "routines" | null;
-
-export type HomeStat = {
-  id: "needs" | "working" | "routine" | "chats";
-  value: string;
-  label: string;
-  faces: Bot[];
-  /** Amber: something is waiting on you. */
-  highlight: boolean;
-  target: StatTarget;
-  /** The routine the card names, which its page opens on. */
-  routine?: string;
-};
 
 export type LineTone = "warn" | "live" | "muted";
 
@@ -63,8 +74,25 @@ export type HomeChat = {
   time: string;
 };
 
-export type RoutineStatus = "done" | "failed" | "next" | "later";
-export type HomeRoutine = { id: string; bot: Bot; title: string; status: RoutineStatus; time: string };
+/**
+ * `done`, `failed` and `cancelled` are how the run ended; `started` is a run T3 sent off that nothing says the end of;
+ * `missed` is a time that passed with nothing run.
+ */
+export type RoutineStatus =
+  "done" | "failed" | "cancelled" | "missed" | "running" | "waiting" | "started" | "next" | "later";
+const AHEAD: ReadonlySet<RoutineStatus> = new Set(["next", "later"]);
+/** Behind the "now" mark: it ran, or its time passed. */
+export const isBehind = (status: RoutineStatus) => !AHEAD.has(status);
+export type HomeRoutine = {
+  id: string;
+  bot: Bot;
+  title: string;
+  status: RoutineStatus;
+  /** The clock time the routine ran or runs, in the server's zone. */
+  time: string;
+  /** For the next routine: how long until it runs ("38 min"). */
+  until: string | null;
+};
 
 export type HomeBot = {
   bot: Bot;
@@ -75,17 +103,42 @@ export type HomeBot = {
   ready: boolean;
 };
 
+/** A bot at work: what it does and since when (null when nothing says). */
+export type HomeWorking = {
+  bot: Bot;
+  /** The task or chat it works on; null for the bot's own conversation, which says nothing more. */
+  task: string | null;
+  /** ISO time the run began, when the app knows it. */
+  since: string | null;
+  /** A subagent's own status line: the only progress T3 reports. */
+  progress: string | null;
+  threadId: string | null;
+  inApp: boolean;
+};
+
+/** A run that finished today: a routine's, or a task a bot completed. */
+export type HomeFinished = { id: string; bot: Bot; title: string; at: number; time: string };
+
+/** `id` is the row's id on the Needs you page (`extraId`). */
+export type HomeNeedExtra = { id: string; kind: NeedExtraKind; bot: Bot | null };
+
+/** The id the Needs you page knows a thing that is no chat's by. Every sign-in is one item, so it needs no key. */
+export const extraId = (kind: NeedExtraKind, key = "") => (key ? `extra:${kind}:${key}` : `extra:${kind}`);
+
 export type HomeModel = {
-  /** `first-time`: no bot yet. `calm`: nothing waits and nothing runs. */
-  mode: "first-time" | "active" | "calm";
+  /** `first-time`: no bot yet. */
+  mode: "first-time" | "active";
   greeting: { text: string; summary: string };
   /** The faces beside the greeting: the bots that wait on you, then the ones working, then the rest. */
   crew: { bot: Bot; mood: Mood }[];
-  stats: HomeStat[];
-  /** The line that replaces the stats when mode is `calm`. */
-  calm: { title: string; detail: string } | null;
+  /** What waits on you from a chat or a routine, newest first. */
+  needs: NeedsItem[];
+  /** What waits on you that is no chat's (a sign-in, a limit, a size, a helper bot), counted with `needs`. */
+  extras: HomeNeedExtra[];
+  working: HomeWorking[];
+  finished: HomeFinished[];
   recent: HomeChat[];
-  routines: { title: string; rows: HomeRoutine[]; zoneNote: string | null };
+  routines: { title: string; rows: HomeRoutine[]; zoneNote: string | null; allRan: boolean };
   bots: HomeBot[];
   needsCount: number;
   workingCount: number;
@@ -95,44 +148,55 @@ const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 export const RECENT_LIMIT = 4;
-export const ROUTINE_LIMIT = 6;
-export const CREW_LIMIT = 4;
-const FACE_LIMIT = 3;
-
-const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+export const CREW_LIMIT = 3;
+export const FINISHED_LIMIT = 5;
 
 export function greetingText(now: number, userName?: string | null) {
   const hour = new Date(now).getHours();
   const part = hour >= 5 && hour < 12 ? "morning" : hour >= 12 && hour < 18 ? "afternoon" : "evening";
+  const greeting = t(`home.greeting.${part}`);
   const name = userName?.trim();
-  return name ? `Good ${part}, ${name}` : `Good ${part}`;
+  return name ? t("home.greeting.named", { greeting, name }) : greeting;
 }
 
 /** "2 bots are working and 6 things need you." The two halves drop out when they are zero. */
 export function summaryText(working: number, needs: number) {
-  if (!working && !needs) return "All quiet. Nothing needs you and no bot is working.";
-  const work = `${working} ${plural(working, "bot is", "bots are")} working`;
-  const ask = `${needs} ${plural(needs, "thing needs", "things need")} you`;
-  if (working && needs) return `${work} and ${ask}.`;
-  return working ? `${work} and nothing needs you.` : `No bot is working and ${ask}.`;
+  if (!working && !needs) return t("home.summary.quiet");
+  if (working && needs) return t("home.summary.both", { working, needs });
+  return working ? t("home.summary.working", { working }) : t("home.summary.needs", { needs });
 }
 
-/** The clock time of a routine in a zone, "7:30 AM", written the way the Routines page writes it. */
+/**
+ * The clock time of an instant in a zone, the way the language writes it: "7:30 AM" in English, "7:30" in Portuguese
+ * (24 hours, no leading zero, never "7h30": docs/design/GLOSSARY-pt-BR.md).
+ */
 export function clock(at: number, zone: string) {
-  const w = wall(at, zone);
-  return clockText(`${w.hour}:${w.minute}`);
+  const text = fmt.date(at, "time", zone);
+  return getLocale() === "pt-BR" ? text.replace(/^0(\d:)/, "$1") : text;
+}
+
+/** When a chat last moved, in the page's language: "now", "3:22 PM" today, "Yesterday", a weekday, a date. */
+export function chatTime(at: string, now: number) {
+  const when = Date.parse(at);
+  const startOfToday = new Date(now).setHours(0, 0, 0, 0);
+  if (Number.isNaN(when)) return "";
+  if (now - when < 45_000) return t("time.justNow");
+  if (when >= startOfToday) return clock(when, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  if (when >= startOfToday - DAY) return t("home.time.yesterday");
+  if (when >= startOfToday - 6 * DAY) return new Intl.DateTimeFormat(getLocale(), { weekday: "short" }).format(when);
+  return fmt.date(when, new Date(when).getFullYear() === new Date(now).getFullYear() ? "monthDay" : "date");
 }
 
 /** How long until a routine runs: "38 min", "2 h 10 min", "3 d". */
 export function untilText(ms: number) {
   const minutes = Math.max(1, Math.round(ms / MIN));
-  if (minutes < 60) return `${minutes} min`;
+  if (minutes < 60) return t("time.min", { n: minutes });
   if (ms < DAY) {
-    const hours = Math.floor(minutes / 60);
-    const rest = minutes % 60;
-    return rest ? `${hours} h ${rest} min` : `${hours} h`;
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
+    return m ? t("time.hMin", { h, m }) : t("time.h", { h });
   }
-  return `${Math.round(ms / DAY)} d`;
+  return t("time.d", { n: Math.round(ms / DAY) });
 }
 
 /**
@@ -145,13 +209,6 @@ function midnight(at: number, zone: string, days = 0) {
   return instantIn(`${day}T00:00`, zone);
 }
 
-/** "tomorrow 7:30 AM", "Sun 8:00 AM" or "7:30 AM": when a routine that isn't today runs. */
-export function nextText(at: number, now: number, zone: string) {
-  if (at < midnight(now, zone, 1)) return clock(at, zone);
-  if (at < midnight(now, zone, 2)) return `tomorrow ${clock(at, zone)}`;
-  return `${WEEKDAYS[wall(at, zone).weekday]} ${clock(at, zone)}`;
-}
-
 const stamp = (value: string | null | undefined) => {
   const at = value ? Date.parse(value) : NaN;
   return Number.isNaN(at) ? null : at;
@@ -159,74 +216,160 @@ const stamp = (value: string | null | undefined) => {
 
 type OwnedTask = { task: ScheduledTask; bot: Bot };
 
-/** The routines of the bots the app shows that can run: enabled, not held back by a policy. */
+/** The routines of the bots the app shows, paused ones included: a run that happened today happened. */
 function ownedTasks(tasks: readonly ScheduledTask[], bots: readonly Bot[]): OwnedTask[] {
   const byProject = new Map(bots.flatMap((bot) => (bot.projectId ? [[bot.projectId, bot] as const] : [])));
   return tasks.flatMap((task) => {
     const bot = byProject.get(task.projectId);
-    return bot && task.enabled && !task.blockedByPolicy ? [{ task, bot }] : [];
+    return bot ? [{ task, bot }] : [];
   });
 }
 
-/** The soonest routine still to run, with the wait. */
-export function nextRoutine(tasks: readonly ScheduledTask[], bots: readonly Bot[], now: number) {
-  const upcoming = ownedTasks(tasks, bots).flatMap(({ task, bot }) => {
-    const at = stamp(task.nextRunAt);
-    return at !== null && at > now ? [{ task, bot, at }] : [];
-  });
-  return upcoming.toSorted((a, b) => a.at - b.at || a.task.id.localeCompare(b.task.id))[0] ?? null;
+/** Whether a Work row is a run of this routine: T3 labelled it with the task, or it is the routine's own conversation. */
+const isRunOf = (row: WorkLike, { task, bot }: OwnedTask) =>
+  row.facts?.taskId === task.id || (row.id === task.threadId && routinePlace(task, bot) === "own");
+
+/** The task's clock and its run's can differ by a moment. */
+const SKEW = 60_000;
+
+const OF_DOT: Partial<Record<HealthDot["state"], RoutineStatus>> = {
+  ok: "done",
+  quiet: "done",
+  duplicated: "done",
+  failed: "failed",
+  missed: "missed",
+  running: "running",
+};
+
+/**
+ * The run of a routine that matters today: the one going, else the last one. How it ended comes from its Work row, else
+ * from the gateway's record of it. T3's own `lastRunStatus` only says the run was sent off, so alone it never makes a run
+ * done; "failed" there is a run that could not start.
+ */
+function todaysRun(
+  owned: OwnedTask,
+  work: readonly WorkLike[],
+  dots: readonly HealthDot[],
+  now: number,
+  today: number,
+): { at: number; status: RoutineStatus } | null {
+  const { task } = owned;
+  const mine = work.filter((row) => isRunOf(row, owned)).toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? ""));
+  const last = stamp(task.lastRunAt);
+  const live = mine.find((row) => row.group === "needs" || row.group === "working");
+  if (live) {
+    const at = stamp(live.facts?.startedAt) ?? last ?? stamp(live.at) ?? now;
+    return { at, status: live.group === "needs" && !live.waitsOnBot ? "waiting" : "running" };
+  }
+  const ended = mine.find((row) => row.group === "done");
+  const endedAt = stamp(ended?.at);
+  // A row older than the last dispatch is the run before it.
+  if (ended && endedAt !== null && endedAt >= today && endedAt <= now && (last === null || endedAt >= last - SKEW)) {
+    const status = ended.status === "Completed" ? "done" : ended.status === "Failed" ? "failed" : "cancelled";
+    return { at: last !== null && last >= today ? last : endedAt, status };
+  }
+  if (last === null || last < today || last > now) return null;
+  const dot = dots.toSorted((a, b) => b.at.localeCompare(a.at)).find((entry) => OF_DOT[entry.state]);
+  const said = dot && (stamp(dot.at) ?? 0) >= last - SKEW ? OF_DOT[dot.state] : undefined;
+  if (said) return { at: last, status: said };
+  // T3 writes "failed" too on a time it passed over: nothing ran then.
+  const marker = markerOf(task);
+  if (marker) return marker === "missed" ? { at: last, status: "missed" } : null;
+  if (task.lastRunStatus === "failed" || task.lastRunStatus === "running")
+    return { at: last, status: task.lastRunStatus };
+  return { at: last, status: "started" };
 }
 
 /**
- * Today's routines, one row per routine: the run still to come today, else the run that happened today. The first of
- * the ones still to come says how long it is away.
+ * Today's routines, one row per routine: the run going now, else the run still to come today, else the one that happened
+ * today. The first of the ones still to come says how long it is away.
  */
-export function todaysRoutines(tasks: readonly ScheduledTask[], bots: readonly Bot[], now: number, zone: string) {
+export function todaysRoutines(
+  tasks: readonly ScheduledTask[],
+  bots: readonly Bot[],
+  now: number,
+  zone: string,
+  work: readonly WorkLike[] = [],
+  routineDots: HomeInput["routineDots"] = {},
+) {
   const today = midnight(now, zone);
   const tomorrow = midnight(now, zone, 1);
-  const entries = ownedTasks(tasks, bots).flatMap(({ task, bot }) => {
-    const next = stamp(task.nextRunAt);
-    const last = stamp(task.lastRunAt);
-    if (next !== null && next > now && next < tomorrow) return [{ task, bot, at: next, upcoming: true }];
-    if (last !== null && last >= today && last <= now) return [{ task, bot, at: last, upcoming: false }];
-    return [];
+  const entries = ownedTasks(tasks, bots).flatMap((owned) => {
+    const { task, bot } = owned;
+    const run = todaysRun(owned, work, routineDots[task.id] ?? [], now, today);
+    if (run && (run.status === "running" || run.status === "waiting")) return [{ task, bot, ...run }];
+    const next = task.enabled && !task.blockedByPolicy ? stamp(task.nextRunAt) : null;
+    if (next !== null && next > now && next < tomorrow) return [{ task, bot, at: next, status: "later" as const }];
+    return run ? [{ task, bot, ...run }] : [];
   });
   const sorted = entries.toSorted((a, b) => a.at - b.at || a.task.id.localeCompare(b.task.id));
-  const first = sorted.find((entry) => entry.upcoming);
-  const rows = sorted.map<HomeRoutine>((entry) => {
-    const failed = !entry.upcoming && entry.task.lastRunStatus === "failed";
-    const status: RoutineStatus = failed ? "failed" : !entry.upcoming ? "done" : entry === first ? "next" : "later";
-    const soon = status === "next" && entry.at - now < HOUR;
-    return {
-      id: entry.task.id,
-      bot: entry.bot,
-      title: entry.task.title,
-      status,
-      time: soon ? `in ${untilText(entry.at - now)}` : clock(entry.at, zone),
-    };
-  });
-  const ran = rows.length > 0 && rows.every((row) => row.status === "done");
-  return { title: ran ? "Today's routines · all ran" : "Today's routines", rows };
+  const first = sorted.find((entry) => entry.status === "later");
+  const rows = sorted.map<HomeRoutine>((entry) => ({
+    id: entry.task.id,
+    bot: entry.bot,
+    title: entry.task.title,
+    status: entry === first ? "next" : entry.status,
+    time: clock(entry.at, zone),
+    until: entry === first ? untilText(entry.at - now) : null,
+  }));
+  const allRan = rows.length > 0 && rows.every((row) => row.status === "done");
+  return { title: allRan ? t("home.today.allRan") : t("home.today.title"), rows, allRan };
+}
+
+/**
+ * What finished today, newest first: every run a bot completed, one entry per run. A chat that finished is the person's
+ * own conversation and is left out, unless it is a routine's. A routine whose runs have no Work row (it answers in the
+ * bot's chat) is read from the gateway's record of its runs.
+ */
+function finishedToday(input: HomeInput, bots: readonly Bot[], startOfToday: number): HomeFinished[] {
+  const { now, zone } = input;
+  const slugs = new Set(bots.map((bot) => bot.slug));
+  const owned = ownedTasks(input.tasks, bots);
+  const inToday = (at: number | null): at is number => at !== null && at >= startOfToday && at <= now;
+  const entries = new Map<string, Omit<HomeFinished, "time">>();
+  const seen = new Set<string>();
+  for (const row of input.work) {
+    const routine = owned.find((entry) => isRunOf(row, entry));
+    if (routine) seen.add(routine.task.id);
+    const at = stamp(row.at);
+    if (row.group !== "done" || row.status !== "Completed" || !inToday(at) || !slugs.has(row.bot.slug)) continue;
+    const kind = row.facts?.kind;
+    if (!routine && (!kind || kind === "chat")) continue;
+    entries.set(row.id, { id: `run:${row.id}`, bot: row.bot, title: routine?.task.title ?? row.title, at });
+  }
+  for (const { task, bot } of owned) {
+    if (seen.has(task.id)) continue;
+    for (const dot of input.routineDots?.[task.id] ?? []) {
+      const at = stamp(dot.at);
+      if (OF_DOT[dot.state] !== "done" || !inToday(at)) continue;
+      const id = `${task.id}:${dot.id}`;
+      entries.set(id, { id: `run:${id}`, bot, title: task.title, at });
+    }
+  }
+  return [...entries.values()]
+    .toSorted((a, b) => b.at - a.at || a.id.localeCompare(b.id))
+    .slice(0, FINISHED_LIMIT)
+    .map((entry) => ({ ...entry, time: clock(entry.at, zone) }));
 }
 
 const URGENCY: Record<NeedsKind, number> = { approval: 0, question: 1, failed: 2, stuck: 3, missed: 4 };
 
 const botLine = (kind: NeedsKind) =>
   kind === "approval"
-    ? "Wants your approval"
+    ? t("home.bot.waitingApproval")
     : kind === "question"
-      ? "Waits on your answer"
+      ? t("home.bot.waitingQuestion")
       : kind === "stuck"
-        ? "May be stuck"
+        ? t("home.bot.waitingStuck")
         : kind === "missed"
-          ? "A run was missed"
-          : "A run failed";
+          ? t("home.bot.waitingMissed")
+          : t("home.bot.waitingFailed");
 
 function chatLine(row: AllChatRow): Pick<HomeChat, "line" | "tone"> {
-  if (row.state === "approval") return { line: "Wants your approval", tone: "warn" };
-  if (row.state === "question") return { line: row.preview || "Waits on your answer", tone: "warn" };
-  if (row.state === "failed") return { line: "Failed", tone: "warn" };
-  if (row.state === "running") return { line: row.preview || "Working…", tone: "live" };
+  if (row.state === "approval") return { line: t("home.chat.approval"), tone: "warn" };
+  if (row.state === "question") return { line: row.preview || t("home.chat.question"), tone: "warn" };
+  if (row.state === "failed") return { line: t("home.chat.failed"), tone: "warn" };
+  if (row.state === "running") return { line: row.preview || t("home.chat.running"), tone: "live" };
   return { line: row.preview, tone: "muted" };
 }
 
@@ -260,12 +403,16 @@ export function homeModel(input: HomeInput): HomeModel {
     if (!was || URGENCY[item.kind] < URGENCY[was]) waiting.set(item.bot.slug, item.kind);
   }
   // What each working bot is doing: a chat first (its main conversation says nothing more), else what Work shows.
-  const running = new Map<string, string | null>();
+  const running = new Map<string, { task: string | null; threadId: string | null }>();
   for (const row of open)
-    if (row.state === "running" && !running.has(row.slug)) running.set(row.slug, row.main ? null : row.title);
-  for (const row of input.work) {
-    if (row.group === "working" && slugs.has(row.bot.slug) && !running.has(row.bot.slug))
-      running.set(row.bot.slug, row.title);
+    if (row.state === "running" && !running.has(row.slug))
+      running.set(row.slug, { task: row.main ? null : row.title, threadId: row.threadId });
+  const workRows = input.work.filter((row) => row.group === "working" && slugs.has(row.bot.slug));
+  for (const row of workRows) {
+    if (!running.has(row.bot.slug)) {
+      const main = row.id === row.bot.mainThreadId;
+      running.set(row.bot.slug, { task: main ? null : row.title, threadId: row.id });
+    }
   }
   const chatCount = (slug: string) => open.filter((row) => row.slug === slug).length;
 
@@ -280,15 +427,20 @@ export function homeModel(input: HomeInput): HomeModel {
         tone: "warn",
       };
     if (running.has(bot.slug)) {
-      const doing = running.get(bot.slug);
-      return { ...base, mood: "working", line: doing ? `Working · ${doing}` : "Working", tone: "live" };
+      const doing = running.get(bot.slug)!.task;
+      return {
+        ...base,
+        mood: "working",
+        line: doing ? t("home.bot.workingOn", { task: doing }) : t("home.bot.working"),
+        tone: "live",
+      };
     }
-    if (!bot.mainThreadId) return { ...base, mood: "idle", line: "Getting ready…", tone: "muted" };
+    if (!bot.mainThreadId) return { ...base, mood: "idle", line: t("home.bot.preparing"), tone: "muted" };
     const count = chatCount(bot.slug);
     return {
       ...base,
       mood: "idle",
-      line: count ? `Ready · ${count} ${plural(count, "chat", "chats")}` : "Ready",
+      line: count ? t("home.bot.readyChats", { count }) : t("home.bot.ready"),
       tone: "muted",
     };
   });
@@ -296,59 +448,31 @@ export function homeModel(input: HomeInput): HomeModel {
 
   const needsCount = needs.length + budget.length;
   const workingCount = running.size;
-  const mode = !bots.length ? "first-time" : !needsCount && !workingCount ? "calm" : "active";
+  const mode = bots.length ? "active" : "first-time";
 
-  const needsBots = [
-    ...new Map(
-      [...needs.map((item) => item.bot), ...budget.flatMap((item) => item.bot ?? [])].map((bot) => [
-        bot.slug,
-        botBySlug.get(bot.slug) ?? bot,
-      ]),
-    ).values(),
-  ];
-  const workingBots = [...running.keys()].flatMap((slug) => botBySlug.get(slug) ?? []);
-  const next = nextRoutine(tasks, bots, now);
-  const openCount = open.length;
+  const today = todaysRoutines(tasks, bots, now, zone, input.work, input.routineDots);
 
-  const stats: HomeStat[] = [
-    {
-      id: "needs",
-      value: String(needsCount),
-      label: "need you",
-      faces: needsBots.slice(0, FACE_LIMIT),
-      highlight: needsCount > 0,
-      target: "needs",
-    },
-    {
-      id: "working",
-      value: String(workingCount),
-      label: plural(workingCount, "bot working", "bots working"),
-      faces: workingBots.slice(0, FACE_LIMIT),
-      highlight: false,
-      target: "work",
-    },
-    ...(next
-      ? [
-          {
-            id: "routine",
-            value: untilText(next.at - now),
-            label: `to ${next.task.title}`,
-            faces: [],
-            highlight: false,
-            target: "routines",
-            routine: next.task.id,
-          } satisfies HomeStat,
-        ]
-      : []),
-    {
-      id: "chats",
-      value: String(openCount),
-      label: plural(openCount, "open chat", "open chats"),
-      faces: [],
-      highlight: false,
-      target: "chats",
-    },
-  ];
+  // The bots at work: the run that began last for each, with the time it began when T3 said.
+  const working = [...running.entries()].flatMap<HomeWorking>(([slug, doing]) => {
+    const bot = botBySlug.get(slug);
+    if (!bot) return [];
+    const row = workRows
+      .filter((entry) => entry.bot.slug === slug && (!doing.threadId || entry.id === doing.threadId))
+      .toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0];
+    const since = row?.facts?.startedAt ?? row?.at ?? null;
+    return [
+      {
+        bot,
+        task: doing.task,
+        since: since && stamp(since) !== null ? since : null,
+        progress: row?.facts?.progress ?? null,
+        threadId: doing.threadId,
+        inApp: row?.inApp ?? true,
+      },
+    ];
+  });
+
+  const finished = finishedToday(input, bots, midnight(now, zone));
 
   const recent = open
     .filter((row) => !row.empty)
@@ -364,13 +488,12 @@ export function homeModel(input: HomeInput): HomeModel {
               title: row.title,
               ...chatLine(row),
               mood: moodOf(row.state),
-              time: rowTime(row.at, now),
+              time: chatTime(row.at, now),
             },
           ]
         : [];
     });
 
-  const today = todaysRoutines(tasks, bots, now, zone);
   const crewBots = [
     ...cards.filter((card) => card.mood === "waiting" || card.mood === "failed"),
     ...cards.filter((card) => card.mood === "working"),
@@ -381,21 +504,20 @@ export function homeModel(input: HomeInput): HomeModel {
     mode,
     greeting: {
       text: greetingText(now, input.userName),
-      summary: mode === "first-time" ? "Your bots will show up here." : summaryText(workingCount, needsCount),
+      summary: mode === "first-time" ? t("home.summary.firstTime") : summaryText(workingCount, needsCount),
     },
     crew: crewBots.map((card) => ({ bot: card.bot, mood: moodOfBot(card.bot) })),
-    stats,
-    calm:
-      mode === "calm"
-        ? {
-            title: "You're all caught up",
-            detail: next
-              ? `Next routine ${nextText(next.at, now, zone)} (${next.task.title})`
-              : "Nothing is scheduled.",
-          }
-        : null,
+    needs: [...needs],
+    extras: [...budget],
+    working,
+    finished,
     recent,
-    routines: { ...today, zoneNote: zoneNote(zone, input.viewerZone, now) },
+    routines: {
+      title: today.title,
+      rows: today.rows,
+      allRan: today.allRan,
+      zoneNote: zoneNote(zone, input.viewerZone, now),
+    },
     bots: cards,
     needsCount,
     workingCount,

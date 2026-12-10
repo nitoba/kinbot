@@ -83,7 +83,11 @@ export function Segmented<T extends string>({
         >
           {item.label}
           {item.count !== undefined && (
-            <span key={item.count} className="kin-count tabular text-[11.5px] opacity-70">
+            <span
+              key={item.count}
+              data-zero={item.count === 0 || undefined}
+              className="kin-count tabular text-[11.5px] opacity-70"
+            >
               {item.count}
             </span>
           )}

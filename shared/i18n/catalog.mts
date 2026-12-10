@@ -6,6 +6,8 @@ import { EN_CONNECTORS } from "./en/connectors.mts";
 import { PT_CONNECTORS } from "./pt-BR/connectors.mts";
 import { EN_SKILLS } from "./en/skills.mts";
 import { PT_SKILLS } from "./pt-BR/skills.mts";
+import { EN_HOME } from "./en/home.mts";
+import { PT_HOME } from "./pt-BR/home.mts";
 import { EN_NEEDS } from "./en/needs.mts";
 import { PT_NEEDS } from "./pt-BR/needs.mts";
 import { EN_ONBOARDING } from "./en/onboarding.mts";
@@ -26,6 +28,7 @@ import { PT_PUSH } from "./pt-BR/push.mts";
 export const EN = {
   ...EN_COMMON,
   ...EN_CONNECTORS,
+  ...EN_HOME,
   ...EN_NEEDS,
   ...EN_ONBOARDING,
   ...EN_PUSH,
@@ -40,6 +43,7 @@ export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
   ...PT_COMMON,
   ...PT_CONNECTORS,
+  ...PT_HOME,
   ...PT_NEEDS,
   ...PT_ONBOARDING,
   ...PT_PUSH,

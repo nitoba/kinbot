@@ -7,6 +7,7 @@ export const PT_COMMON: Record<keyof typeof EN_COMMON, string> = {
   "time.min": "{n} min",
   "time.hMin": "{h} h {m} min",
   "time.h": "{h} h",
+  "time.d": "{n} d",
   "time.justNow": "agora",
   "time.minAgo": "há {n} min",
   "time.hAgo": "há {n} h",

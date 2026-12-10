@@ -5,6 +5,7 @@ export const EN_COMMON = {
   "time.min": "{n} min",
   "time.hMin": "{h} h {m} min",
   "time.h": "{h} h",
+  "time.d": "{n} d",
   "time.justNow": "just now",
   "time.minAgo": "{n}m ago",
   "time.hAgo": "{n}h ago",

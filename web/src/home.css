@@ -1,0 +1,773 @@
+/* The Home page and the Needs you list (boards "28 · Home" and "29 · Needs you"). Tokens only: the panel fills, the amber
+ * of a request that waits, the bot's own colour (`--bot`, from the surface's `botTokens`). Motion runs on --motion-* and
+ * --ease-kin, so reduced motion (every duration 0 s) stops it; the loops that never end are also gated on
+ * `prefers-reduced-motion: no-preference`. Targets are 44 px on a phone. */
+
+/* ---- Layout ---- */
+.home-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+/* The two panels at the top end on the same line. */
+.home-grid-even {
+  align-items: stretch;
+}
+@media (max-width: 760px) {
+  .home-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+
+/* A face's halo is for the one that leads the crew. In a row or a card it would spill over the text and be cut by the edge. */
+.home-page .kin-face[data-lit]::before,
+.needs-page .kin-face[data-lit]::before {
+  content: none;
+}
+.home-crew > [data-lead] .kin-face[data-lit]::before {
+  content: "";
+  opacity: 0.6;
+}
+/* A bot's name on a light page: its colour, dark enough to read. */
+:root:not(.dark) .home-page [style*="--bot-fill"],
+:root:not(.dark) .needs-page [style*="--bot-fill"] {
+  --bot-text: color-mix(in srgb, var(--bot-ink) 56%, black);
+}
+
+/* ---- The crew beside the greeting ---- */
+.home-crew {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: flex-end;
+}
+.home-crew > * {
+  position: relative;
+  display: inline-flex;
+}
+.home-crew > * + * {
+  margin-left: -8px;
+}
+
+/* ---- The panel ---- */
+.home-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px 14px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background: var(--fill-1);
+}
+.home-panel-head {
+  display: flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 4px;
+}
+/* What isn't a card lines up with the title. */
+.home-panel > p,
+.home-usage,
+.home-today-empty,
+.home-finished {
+  padding-inline: 4px;
+}
+/* On a phone the page has the width: a panel is its title and its cards, with no box around them. */
+@media (max-width: 760px) {
+  .home-panel {
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .home-panel-head,
+  .home-panel > p,
+  .home-usage,
+  .home-today-empty,
+  .home-finished {
+    padding-inline: 0;
+  }
+}
+/* The nudge's X has its own corner: the title never runs under it. */
+.home-nudge > [data-notify-stage] {
+  padding-right: 44px;
+}
+.home-panel-title {
+  margin: 0;
+  font-size: 16.5px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.home-count {
+  display: inline-grid;
+  min-width: 24px;
+  height: 22px;
+  place-items: center;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+.home-count[data-tone="warn"] {
+  background: var(--warn);
+  color: var(--on-warn);
+}
+.home-count[data-tone="warn"][data-count="0"] {
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.home-seeall {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  gap: 2px;
+  margin-right: -6px;
+  padding: 0 6px 0 8px;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.home-seeall svg {
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.home-seeall:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.home-seeall:hover svg {
+  transform: translateX(2px);
+}
+.home-seeall:focus-visible,
+.home-row-action:focus-visible,
+.home-row-main:focus-visible,
+.home-work:focus-visible,
+.home-chat:focus-visible,
+.home-bot:focus-visible,
+.home-more:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Rows (a request, a bot at work, a chat) ---- */
+.home-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 16px;
+  background: var(--rich-fill, color-mix(in srgb, var(--fg) 5%, transparent));
+  transition: background-color var(--motion-fast) ease-out;
+}
+.home-row:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.home-row-main {
+  display: flex;
+  min-width: 0;
+  min-height: 56px;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 6px 10px 12px;
+  border-radius: 16px;
+  text-align: left;
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+.home-row-main:active {
+  transform: scale(0.992);
+}
+.home-row-action {
+  display: inline-flex;
+  min-height: 36px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  margin-right: 10px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.home-row-action:hover {
+  background: var(--bg-hover);
+}
+.home-row-action:active {
+  transform: scale(0.96);
+}
+.home-row-tile {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.home-row-tile[data-tone="success"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.home-more {
+  align-self: flex-start;
+  min-height: 28px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.home-more:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+
+/* The full card: the one the chat draws, as wide as its panel, with the whole command in view (no inner scroll above Approve). */
+.home-featured [data-pending-cards],
+.needs-detail [data-pending-cards] {
+  padding: 0;
+}
+.needs-detail .rich-card {
+  max-width: none;
+  margin-block: 0;
+}
+.home-featured .rich-card {
+  max-width: none;
+  margin-block: 0;
+}
+.home-featured [data-settle] {
+  margin-block: 0;
+}
+.home-featured .rich-inset pre {
+  max-height: none;
+  overflow: visible;
+}
+.home-receipt.rich-card {
+  max-width: none;
+  margin-block: 0;
+}
+
+/* A panel with nothing in it: a face and two lines, in the middle. */
+.home-empty {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 26px 12px 22px;
+  text-align: center;
+}
+.home-empty-tight {
+  flex: none;
+  padding: 10px 12px 8px;
+}
+.home-resting {
+  margin-bottom: 8px;
+}
+
+/* ---- Working now ---- */
+.home-work {
+  display: flex;
+  width: 100%;
+  min-height: 64px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--rich-fill, color-mix(in srgb, var(--fg) 5%, transparent));
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.home-work:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.home-work:active {
+  transform: scale(0.992);
+}
+.home-finished {
+  margin-top: 6px;
+}
+.home-done {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+/* ---- Continue where you left off ---- */
+.home-chat {
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.home-chat:hover {
+  background: var(--bg-hover);
+}
+.home-chat:active {
+  transform: scale(0.992);
+}
+
+/* ---- Your bots: each card glows in its own colour ---- */
+.home-bot {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 140px;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 18px 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: 22px;
+  background:
+    radial-gradient(110% 80% at 50% 0%, color-mix(in srgb, var(--bot, var(--fg)) 13%, transparent) 0%, transparent 72%),
+    var(--fill-1);
+  text-align: center;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    box-shadow var(--motion-in) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.home-bot:hover {
+  border-color: color-mix(in srgb, var(--bot, var(--fg)) 32%, var(--border));
+  box-shadow: 0 6px 28px -10px color-mix(in srgb, var(--bot, var(--fg)) 60%, transparent);
+}
+.home-bot:active {
+  transform: scale(0.985);
+}
+.home-bot-new {
+  border-style: dashed;
+  border-color: var(--border-strong);
+  background: var(--fill-1);
+}
+.home-bot-new:hover {
+  border-color: var(--fg-muted);
+  box-shadow: none;
+}
+.home-new-plus {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 14px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+  transition: transform var(--motion-in) var(--ease-kin);
+}
+.home-bot-new:hover .home-new-plus {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* A bot at work breathes: its glow rises and falls, slowly. */
+  .home-bot[data-state="working"] {
+    animation: home-glow 2.6s ease-in-out infinite alternate;
+  }
+}
+@media (max-width: 760px) {
+  .home-bot {
+    min-height: 124px;
+    padding: 16px 8px 12px;
+  }
+}
+@keyframes home-glow {
+  from {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  to {
+    box-shadow: 0 4px 26px -10px color-mix(in srgb, var(--bot, var(--fg)) 55%, transparent);
+  }
+}
+
+/* ---- The first time ---- */
+.home-primary {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+  border-radius: 12px;
+  background: var(--success-text);
+  color: var(--on-bot);
+  font-size: 14.5px;
+  font-weight: 600;
+  transition:
+    opacity var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.home-primary:hover {
+  opacity: 0.9;
+}
+.home-primary:active {
+  transform: scale(0.97);
+}
+.home-primary:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- Today: the day's routines on a line ---- */
+.home-tl {
+  display: flex;
+  align-items: flex-start;
+  margin: 0;
+  padding: 4px 0 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  list-style: none;
+}
+.home-tl > [data-routine] {
+  display: flex;
+  min-width: 150px;
+  flex: 1 1 0;
+}
+.home-tl-item {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  padding: 6px 4px 8px;
+  border-radius: 14px;
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.home-tl-item:hover {
+  background: var(--bg-hover);
+}
+.home-tl-item:active {
+  transform: scale(0.985);
+}
+.home-tl-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.home-tl-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.home-tl-dot {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg-muted);
+  transition: transform var(--motion-in) var(--ease-kin);
+}
+.home-tl-dot[data-status="done"],
+.home-tl-dot[data-status="next"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.home-tl-dot[data-status="failed"],
+.home-tl-dot[data-status="missed"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.home-tl-dot[data-status="running"] {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+.home-tl-dot[data-status="waiting"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.home-tl-item:hover .home-tl-dot {
+  transform: scale(1.08);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-tl-dot[data-status="running"] svg {
+    animation: home-turn 2.4s linear infinite;
+  }
+}
+@keyframes home-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.home-tl-time {
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+[data-routine="later"] .home-tl-time {
+  color: var(--fg-muted);
+}
+.home-tl-line {
+  height: 2px;
+  min-width: 12px;
+  flex: 1;
+  border-radius: 2px;
+  background: var(--border-strong);
+}
+[data-routine="next"] .home-tl-line,
+[data-routine="later"] .home-tl-line {
+  background: var(--border);
+}
+.home-tl-title {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14.5px;
+  line-height: 20px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-tl-sub {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.home-tl-status[data-status="failed"],
+.home-tl-status[data-status="missed"] {
+  color: var(--danger-text);
+}
+.home-tl-status[data-status="done"],
+.home-tl-status[data-status="next"] {
+  color: var(--success-text);
+}
+.home-tl-status[data-status="running"] {
+  color: var(--bot-text);
+}
+.home-tl-status[data-status="waiting"] {
+  color: var(--warn-text);
+}
+/* The marker has a place of its own on the line, between what is behind and what is ahead: it covers nothing. */
+.home-tl-now {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 6px 0;
+}
+.home-tl-now:first-child {
+  padding-left: 0;
+}
+.home-tl-now:last-child {
+  padding-right: 0;
+}
+.home-tl-now-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--fg);
+  color: var(--bg-chat);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.home-tl-now-tick {
+  width: 2px;
+  height: 34px;
+  border-radius: 2px;
+  background: var(--fg);
+}
+.home-today-empty {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.home-today-empty .home-row-action {
+  margin-right: 0;
+}
+
+/* On a phone the line runs down: the dot, the routine and its bot, and the time at the right. */
+.home-tl-narrow {
+  flex-direction: column;
+  align-items: stretch;
+  padding: 0;
+  overflow: visible;
+}
+.home-tl-narrow > [data-routine] {
+  min-width: 0;
+  flex: none;
+}
+.home-tl-narrow .home-tl-item {
+  display: grid;
+  min-height: 58px;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "dot title time"
+    "dot sub time";
+  column-gap: 12px;
+  align-items: center;
+  padding: 6px 0;
+}
+.home-tl-narrow .home-tl-top {
+  display: contents;
+}
+.home-tl-narrow .home-tl-dot {
+  grid-area: dot;
+}
+.home-tl-narrow .home-tl-time {
+  grid-area: time;
+}
+.home-tl-narrow .home-tl-title {
+  grid-area: title;
+  align-self: end;
+}
+.home-tl-narrow .home-tl-sub {
+  grid-area: sub;
+  align-self: start;
+}
+.home-tl-narrow .home-tl-line {
+  display: none;
+}
+.home-tl-narrow .home-tl-now {
+  flex-direction: row;
+  gap: 10px;
+  padding: 2px 0;
+}
+.home-tl-narrow .home-tl-now-tick {
+  width: auto;
+  height: 2px;
+  flex: 1;
+}
+
+/* ---- Account usage ---- */
+.home-usage-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.home-usage-row[data-warn] [data-left] {
+  color: var(--warn-text);
+}
+.home-bar {
+  display: block;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.home-bar-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--success-text);
+  transform-origin: left center;
+  transition:
+    transform var(--motion-in) var(--ease-kin),
+    background-color var(--motion-in) ease-out;
+}
+.home-bar[data-warn] .home-bar-fill {
+  background: var(--warn);
+}
+
+/* ---- A phone: every target is 44 px ---- */
+@media (max-width: 760px) {
+  .home-row-action,
+  .home-seeall,
+  .home-more {
+    min-height: 44px;
+  }
+  .home-row-main {
+    min-height: 60px;
+  }
+  .home-row-action {
+    margin-right: 8px;
+  }
+}
+
+/* A tab with nothing in it shows no 0: five labels then fit the list in Portuguese. */
+.needs-page .kin-seg [data-zero] {
+  display: none;
+}
+@media (min-width: 761px) {
+  .needs-page .kin-seg [role="tab"]:first-of-type:nth-last-of-type(n + 5),
+  .needs-page .kin-seg [role="tab"]:first-of-type:nth-last-of-type(n + 5) ~ [role="tab"] {
+    gap: 3px;
+    padding-inline: 3px;
+    font-size: 12px;
+  }
+}
+
+/* ---- Needs you: the list's rows ---- */
+.needs-row {
+  display: flex;
+  min-height: 76px;
+  width: 100%;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px 12px;
+  border-radius: 18px;
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.needs-row:hover {
+  background: var(--bg-hover);
+}
+.needs-row[aria-selected="true"] {
+  background: var(--bg-active);
+}
+.needs-row:active {
+  transform: scale(0.992);
+}
+.needs-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.needs-kind {
+  font-weight: 600;
+  color: var(--warn-text);
+}
+.needs-kind[data-kind="question"] {
+  color: var(--bot-text);
+}
+.needs-kind[data-kind="failed"],
+.needs-kind[data-kind="missed"] {
+  color: var(--danger-text);
+}
+.needs-kind[data-kind="stuck"] {
+  color: var(--warn-text);
+}
+.needs-extra-tile {
+  margin-top: 2px;
+}

@@ -249,7 +249,7 @@ const choose = async (name: RegExp) => {
 const settle = async () => {
   for (let quiet = 0; quiet < 2;) {
     await env.mod.act(async () => {
-      await Promise.allSettled([...inflight]);
+      await Promise.allSettled(inflight);
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
     quiet = inflight.size === 0 ? quiet + 1 : 0;

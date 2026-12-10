@@ -31,7 +31,7 @@ import { elapsed, type StepKind, type WorkStep } from "../../lib/kinbot/workLog"
 import { CallBody, hasBody } from "./ToolBodies";
 import { ShimmerText } from "./Shimmer";
 import { MaskedText } from "./SecretMark";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 
 const ICON: Record<StepKind, typeof TerminalIcon> = {
   command: TerminalIcon,
@@ -75,7 +75,7 @@ function Node({ step, state, nested }: { step: WorkStep; state: StepState; neste
   );
 }
 
-const signed = (count: number) => count.toLocaleString("en-US");
+const signed = (count: number) => fmt.number(count);
 
 /** The right side of a row: +N −M for an edit, how long it took, `exit 1` for a command that failed, "waits for you". */
 function Meta({

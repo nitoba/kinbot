@@ -25,7 +25,7 @@ import { BotImportPreview } from "./BotArchive";
 import { availableSections } from "../lib/sections";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 import { FileButton } from "./kinbot/FileButton";
-import { t } from "../lib/i18n"; // The app's file button, not the browser's file field
+import { fmt, t } from "../lib/i18n"; // The app's file button, not the browser's file field
 
 export { AvatarPicker } from "./AvatarEditor";
 
@@ -304,7 +304,7 @@ export function NewBotDialog() {
               </label>
               {instructions.length > BOT_INSTRUCTIONS_MAX * 0.9 && (
                 <p className={tooLong ? "text-right text-[11.5px] text-danger" : "text-right text-[11.5px] text-muted"}>
-                  {instructions.length.toLocaleString()} / {BOT_INSTRUCTIONS_MAX.toLocaleString()}
+                  {fmt.number(instructions.length)} / {fmt.number(BOT_INSTRUCTIONS_MAX)}
                 </p>
               )}
               <AvatarPicker
@@ -325,7 +325,7 @@ export function NewBotDialog() {
           )}
           {tooLong && (
             <p role="alert" className="mt-2 text-[12px] text-danger">
-              {t("newBotDialog.tooLong", { max: BOT_INSTRUCTIONS_MAX.toLocaleString() })}
+              {t("newBotDialog.tooLong", { max: fmt.number(BOT_INSTRUCTIONS_MAX) })}
             </p>
           )}
           {!more && newSection && !sectionName.trim() && (

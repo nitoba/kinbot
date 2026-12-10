@@ -550,7 +550,7 @@ export function ImageViewer({
       {/* The foot: where you are among the files, the arrows (they sat over the picture) and the keys */}
       <div className="image-viewer-foot">
         <span className="image-viewer-where">
-          {many ? `${index + 1} of ${images.length} files in this chat` : "1 file"}
+          {many ? t("wd.imageWhere", { index: index + 1, total: images.length }) : t("wd.oneFile")}
         </span>
         <span className="flex-1" />
         {many && (

@@ -3,6 +3,7 @@
 // only observes; nothing here stops a run. One poll serves every screen that shows it (the conversation's notice, a
 // Work card, the Needs you page), and it runs only while one of them is on screen.
 import { useSyncExternalStore } from "react";
+import { t } from "../i18n";
 
 export type StuckSignal = {
   signal: "looping" | "failing" | "quiet" | "card";
@@ -37,7 +38,7 @@ export function parseStuck(value: unknown): StuckMap {
 
 /** The notice's headline: the bot is the subject. A card that waited long is a reminder, not a fault. */
 export function stuckTitle(botName: string, signal: StuckSignal["signal"]): string {
-  return signal === "card" ? `${botName} is still waiting for you` : `${botName} may be stuck`;
+  return signal === "card" ? t("wd.stuckWaiting", { name: botName }) : t("wd.stuckMaybe", { name: botName });
 }
 
 /** The detail as a sentence ("No progress for over an hour."). */

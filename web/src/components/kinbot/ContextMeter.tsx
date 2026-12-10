@@ -26,7 +26,7 @@ function titleOf(reading: ContextReading, name: string) {
         max: tokensLabel(reading.max),
       });
     case "tokens":
-      return `${tokensLabel(reading.used)} tokens used; this model's size is unknown`;
+      return t("wd.tokensUnknown", { count: tokensLabel(reading.used) });
     case "unreadable":
       return t("words.noUsage");
     default:

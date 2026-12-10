@@ -9,7 +9,7 @@ import { Group, Row, Select } from "./SettingsParts";
 import { Pill, Spinner } from "./ui";
 import { MACHINE_STATUS, machineDot } from "./MachineBadge";
 import { loadMachines, refreshBots, toast, useApp } from "../store";
-import { t } from "../lib/i18n";
+import { fmt, t } from "../lib/i18n";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 
 export const LOCAL: CodingMachine = {
@@ -28,7 +28,7 @@ export function ago(at: string | null) {
   if (minutes < 60) return t("machines.ago.min", { count: minutes });
   const hours = Math.round(minutes / 60);
   if (hours < 48) return t("machines.ago.hours", { count: hours });
-  return new Date(at).toLocaleDateString();
+  return fmt.date(new Date(at), "date");
 }
 
 export const ROUTE: Record<Machine["route"], string> = {

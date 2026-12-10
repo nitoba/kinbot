@@ -2,7 +2,7 @@
 // ("07 · Modal · New bot · 2 Role and model"). The role is the bot's one-line job, the model is Kinbot's own
 // picker, the access level is Kinbot's per-bot level (set once the bot exists) and the instructions its
 // standing instructions.
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import {
   BookOpenIcon,
@@ -161,7 +161,7 @@ export function RoleStep({
             role={tooLong ? "alert" : undefined}
             className={clsx("text-right text-[11.5px]", tooLong ? "text-danger" : "text-muted")}
           >
-            {draft.instructions.length.toLocaleString()} / {BOT_INSTRUCTIONS_MAX.toLocaleString()}
+            {fmt.number(draft.instructions.length)} / {fmt.number(BOT_INSTRUCTIONS_MAX)}
           </p>
         )}
       </div>

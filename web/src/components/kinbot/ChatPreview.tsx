@@ -12,7 +12,7 @@ import { Highlight } from "./Highlight";
 import { Skeleton } from "./Shimmer";
 import { StatusFace } from "./StatusFace";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 
 export function ChatPreview({
   row,
@@ -41,9 +41,8 @@ export function ChatPreview({
   const room = useApp((state) => roomThreadsOf(state.rooms).has(row.threadId));
   const { messages, total } = useMemo(() => previewMessages(data?.items ?? {}, 6, room), [data?.items, room]);
   const loaded = !!data?.loaded;
-  const more = data?.hasMoreHistory ? "more than " : "";
   const started = row.createdAt
-    ? ` · started ${new Date(row.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}`
+    ? ` · ${t("fmt.started", { date: fmt.date(new Date(row.createdAt), "monthDay") })}`
     : "";
   return (
     <aside
@@ -63,8 +62,8 @@ export function ChatPreview({
           <h2 className="truncate text-[14.5px] font-semibold text-fg">{row.title}</h2>
           <p className="truncate text-[12px] text-muted">
             <span className="font-display font-semibold text-bot-text">{row.botName}</span>
-            {loaded && total > 0 ? ` · ${more}${total} ${total === 1 && !more ? "message" : "messages"}` : ""}
-            {row.archived ? " · archived" : started}
+            {loaded && total > 0 ? ` · ${t(data?.hasMoreHistory ? "fmt.messagesMore" : "fmt.messages", { count: total })}` : ""}
+            {row.archived ? ` · ${t("fmt.archived")}` : started}
           </p>
         </div>
         <button

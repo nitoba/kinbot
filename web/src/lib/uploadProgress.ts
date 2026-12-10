@@ -1,5 +1,6 @@
 // Fetch can't report how much of a request body has gone out, XMLHttpRequest can. Only an upload
 // somebody is watching (a camera photo, a shared file) pays for it; every other upload stays a fetch.
+import { t } from "./i18n";
 
 /** POST `body` and report the fraction sent (0..1). Rejects with the status the way the fetch path does. */
 export function postWithProgress(
@@ -19,10 +20,10 @@ export function postWithProgress(
       if (request.status >= 200 && request.status < 300) {
         onProgress(1);
         resolve();
-      } else reject(new Error(`upload failed (${request.status})`));
+      } else reject(new Error(t("wd.uploadFailedCode", { status: request.status })));
     };
-    request.onerror = () => reject(new Error("upload failed"));
-    request.onabort = () => reject(new Error("upload failed"));
+    request.onerror = () => reject(new Error(t("wd.uploadFailed")));
+    request.onabort = () => reject(new Error(t("wd.uploadFailed")));
     request.send(body);
   });
 }

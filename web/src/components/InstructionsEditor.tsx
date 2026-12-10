@@ -4,7 +4,7 @@ import { Modal, Pill } from "./ui";
 import { RichMarkdown } from "./RichMarkdown";
 import type { Bot } from "../lib/types";
 import type { InstructionFile } from "../lib/instructions";
-import { t } from "../lib/i18n";
+import { fmt, t } from "../lib/i18n";
 
 type View = "write" | "preview";
 
@@ -103,7 +103,7 @@ export function InstructionsEditor({
             <div className="instructions-editor-pane-head">
               <span>{t("instructionsEd.markdown")}</span>
               <span>
-                {draft.length.toLocaleString()} / {file.maxChars.toLocaleString()}
+                {fmt.number(draft.length)} / {fmt.number(file.maxChars)}
               </span>
             </div>
             <textarea
@@ -192,7 +192,7 @@ export function InstructionsEditor({
         <div className="instructions-editor-footer">
           <div className="instructions-editor-meta">
             <span>
-              {t("knowledge.chars", { count: draft.length.toLocaleString(), max: file.maxChars.toLocaleString() })}
+              {t("knowledge.chars", { count: fmt.number(draft.length), max: fmt.number(file.maxChars) })}
             </span>
             <span aria-hidden="true">·</span>
             <span className={overWarn ? "text-attention" : undefined}>

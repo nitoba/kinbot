@@ -1,4 +1,5 @@
 import type { Bot, ThreadShell } from "./types";
+import { t } from "./i18n";
 
 /**
  * One notification dot per Bot or thread, chosen from the three semantic states. The colour is a
@@ -18,9 +19,15 @@ export type NotificationDot = {
 };
 
 export const DOT_LABEL: Readonly<Record<NotificationDotState, string>> = {
-  needs_you: "needs your reply",
-  failed: "failed",
-  unread: "unread",
+  get needs_you() {
+    return t("wd.dotNeeds");
+  },
+  get failed() {
+    return t("wd.dotFailed");
+  },
+  get unread() {
+    return t("wd.dotUnread");
+  },
 };
 
 const WORKING_STATUSES = new Set(["preparing", "queued", "starting", "running", "waiting"]);
@@ -83,7 +90,7 @@ export function threadDot(
 
 /** Words for the row's accessible name. Never rely on the dot's colour. */
 export function notificationStateWords(dot: NotificationDot | null | undefined, working: boolean): string {
-  return [dot ? DOT_LABEL[dot.state] : null, working ? "working" : null].filter(Boolean).join(", ");
+  return [dot ? DOT_LABEL[dot.state] : null, working ? t("wd.phoneWorking") : null].filter(Boolean).join(", ");
 }
 
 export function notificationStateSuffix(dot: NotificationDot | null | undefined, working: boolean): string {

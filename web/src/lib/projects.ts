@@ -1,6 +1,6 @@
 // The Projects board in the browser: one snapshot, then a live stream of every change made by
 // the user (on any device) or by a Bot. Saves are sent to the gateway and confirmed by the stream.
-import { fmt, t as tr } from "./i18n.ts";
+import { fmt, getLocale, t as tr } from "./i18n.ts";
 import { create } from "zustand";
 
 export const KINDS = ["project", "task", "machine", "service", "repo", "note", "link"] as const;
@@ -415,8 +415,8 @@ export function dueLabel(due: string | undefined, now = new Date()) {
           : days < 0
             ? tr("projects.daysLate", { n: -days })
             : days < 7
-              ? new Date(`${due}T00:00:00`).toLocaleDateString([], { weekday: "long" })
-              : new Date(`${due}T00:00:00`).toLocaleDateString([], { month: "short", day: "numeric" });
+              ? new Date(`${due}T00:00:00`).toLocaleDateString(getLocale(), { weekday: "long" })
+              : fmt.date(new Date(`${due}T00:00:00`), "monthDay");
   return { text, tone } as const;
 }
 

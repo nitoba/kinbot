@@ -111,7 +111,7 @@ import { AllChatsRow } from "./kinbot/AllChatsRow";
 import { RoutinesRow } from "./kinbot/RoutinesRow";
 import { HomeRow } from "./kinbot/HomeRow";
 import { setThreadArchived } from "../lib/kinbot/chatActions";
-import { t } from "../lib/i18n";
+import { fmt, getLocale, t } from "../lib/i18n";
 import { RAIL_WIDTH, useSidebarMotion } from "../lib/kinbot/sidebarMotion"; // The rail animates its width
 import { enterOnce } from "../lib/kinbot/enter"; // Rows fade up once, not on every reorder
 
@@ -1034,12 +1034,12 @@ export function messageDate(iso?: string, now = new Date()) {
   if (!iso) return "";
   const date = new Date(iso);
   if (date.toDateString() === now.toDateString())
-    return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    return fmt.date(date, "time");
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (date.toDateString() === yesterday.toDateString()) return t("words.yesterday");
-  if (now.getTime() - date.getTime() < 6 * 86_400_000) return date.toLocaleDateString([], { weekday: "long" });
-  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+  if (now.getTime() - date.getTime() < 6 * 86_400_000) return date.toLocaleDateString(getLocale(), { weekday: "long" });
+  return fmt.date(date, "monthDay");
 }
 
 function AccountRow({ compact = false }: { compact?: boolean }) {

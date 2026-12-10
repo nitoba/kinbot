@@ -49,7 +49,7 @@ import { FilesGroup, FirstTime, ListSkeleton, NoResults, Notice, OfflineNotice, 
 import { ChatPreview } from "./ChatPreview";
 import { DeleteChatsDialog } from "./DeleteChats";
 import { useNow } from "./useNeedsYou";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 
 const PAGE = 50;
 const FLASH_MS = 1500;
@@ -495,7 +495,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const body = (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto" data-all-chats-scroll>
       {offlineSince && (
-        <OfflineNotice since={new Date(offlineSince).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} />
+        <OfflineNotice since={fmt.date(new Date(offlineSince), "time")} />
       )}
       {sweep === "error" && (
         <Notice tone="danger" action={{ label: t("words.retry"), run: () => void retry() }}>

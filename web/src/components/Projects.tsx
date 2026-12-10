@@ -576,7 +576,7 @@ function ProjectRow({ item, items }: { item: BoardItem; items: BoardItem[] }) {
       </button>
       <FlashTag id={item.id} />
       {tasks.length > 0 && (
-        <span className="projects-progress" aria-label={`${done} of ${tasks.length} to-dos done`}>
+        <span className="projects-progress" aria-label={tr("wd.todosDone", { done, total: tasks.length })}>
           <span style={{ width: `${Math.round((done / tasks.length) * 100)}%` }} />
         </span>
       )}

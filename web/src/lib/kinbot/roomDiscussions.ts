@@ -165,11 +165,11 @@ export function rowStamp(at: string | null | undefined, now: number): string {
   if (!ms) return "";
   const date = new Date(ms);
   const today = new Date(now);
-  if (now - ms < MINUTE && now >= ms - MINUTE) return "now";
+  if (now - ms < MINUTE && now >= ms - MINUTE) return t("words.now");
   if (date.toDateString() === today.toDateString())
-    return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  if (now - ms < 6 * DAY) return date.toLocaleDateString("en-US", { weekday: "short" });
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return fmt.date(date, "time");
+  if (now - ms < 6 * DAY) return date.toLocaleDateString(getLocale(), { weekday: "short" });
+  return fmt.date(date, "monthDay");
 }
 
 /** "just now", "4 min ago", "3 h ago", "2 d ago". */

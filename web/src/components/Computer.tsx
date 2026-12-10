@@ -23,7 +23,7 @@ import {
   type StreamState,
 } from "../lib/kinbot/browserStream";
 import { BrowserCursor } from "./kinbot/BrowserCursor";
-import { t } from "../lib/i18n"; // The Bot's cursor (#119)
+import { fmt, t } from "../lib/i18n"; // The Bot's cursor (#119)
 
 // The Bot's computer: T3's headless browser on the server, streamed as JPEG frames over
 // /api/preview-stream/ws. Watching is read-only; "Take control" forwards mouse and keys.
@@ -689,13 +689,13 @@ export function ComputerScreen({
             className="text-white/70"
           >
             {text.length > TEXT_LIMIT
-              ? t("computerView.tooLong", { count: text.length.toLocaleString(), max: TEXT_LIMIT.toLocaleString() })
+              ? t("computerView.tooLong", { count: fmt.number(text.length), max: fmt.number(TEXT_LIMIT) })
               : (textError ??
                 (!canInput
                   ? t("computerView.takeToSend")
                   : t("computerView.chars", {
-                      count: text.length.toLocaleString(),
-                      max: TEXT_LIMIT.toLocaleString(),
+                      count: fmt.number(text.length),
+                      max: fmt.number(TEXT_LIMIT),
                     })))}
           </p>
           <div className="flex gap-2 overflow-x-auto">

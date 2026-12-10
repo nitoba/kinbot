@@ -5,7 +5,7 @@ import { toast, useApp } from "../store";
 import { Group, Row } from "./SettingsParts";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { PRODUCT_NAME } from "../../../shared/brand.mts";
-import { t } from "../lib/i18n";
+import { fmt, t } from "../lib/i18n";
 import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
 import { useStatsPromptMayOpen } from "../lib/kinbot/usageStatsPrompt"; // When the question may open
 
@@ -92,7 +92,7 @@ export function UsageStatsPane() {
         <Spinner />
       </div>
     );
-  const lastSent = status.lastSentAt ? new Date(status.lastSentAt).toLocaleString() : t("words.never");
+  const lastSent = status.lastSentAt ? fmt.date(new Date(status.lastSentAt), "dateTime") : t("words.never");
   return (
     <>
       <p className="mb-4 text-[13px] text-muted">

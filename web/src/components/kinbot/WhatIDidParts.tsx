@@ -22,7 +22,7 @@ import { reducedMotion } from "../../lib/kinbot/faceMotion";
 import type { RedoLink } from "./WorkLog";
 import { WorkspaceFileContext } from "../WorkspaceResource";
 import { MaskedText } from "./SecretMark";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 
 /** The element id of a turn's head: "redo of 10:43" and "Redone below ↓" scroll to it. */
 export const turnAnchor = (runId: string) => `kin-turn-${runId}`;
@@ -31,7 +31,7 @@ export const redoAnchor = (itemId: string) => `kin-redo-${itemId}`;
 /** "10:43", the way the boards write the time a turn started. */
 export const clock = (at: string) => {
   const ms = Date.parse(at);
-  return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "earlier";
+  return Number.isFinite(ms) ? fmt.date(new Date(ms), "time") : t("fmt.earlier");
 };
 
 /** Scrolls to an element of the conversation and lets the jump highlight say where it landed. */

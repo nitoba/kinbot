@@ -1010,7 +1010,7 @@ export async function uploadAttachment(
   if (onProgress && typeof XMLHttpRequest !== "undefined") await postWithProgress(target, file, headers, onProgress);
   else {
     const res = await fetch(target, { method: "POST", body: file, headers });
-    if (!res.ok) throw new Error(`upload failed (${res.status})`);
+    if (!res.ok) throw new Error(t("wd.uploadFailedCode", { status: res.status }));
   }
   return {
     type,

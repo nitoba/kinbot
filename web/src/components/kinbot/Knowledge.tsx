@@ -23,7 +23,7 @@ import { modelDisplayName } from "../ModelPicker";
 import { RichMarkdown } from "../RichMarkdown";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 
 type Props = ComponentProps<typeof InstructionsEditor>;
 type View = "read" | "edit";
@@ -477,7 +477,7 @@ export function KnowledgeDialog({
               <ConflictNotice
                 what={t("knowledge.theseInstructions")}
                 who={bot.name}
-                tail=" or in another tab"
+                tail={t("wd.otherTab")}
                 saving={saving}
                 onOverwrite={onOverwrite}
                 onTheirs={onUseTheirs}
@@ -491,7 +491,7 @@ export function KnowledgeDialog({
           <>
             <span className="kin-know-note instructions-editor-meta">
               <span>
-                {t("knowledge.chars", { count: draft.length.toLocaleString(), max: file.maxChars.toLocaleString() })}
+                {t("knowledge.chars", { count: fmt.number(draft.length), max: fmt.number(file.maxChars) })}
               </span>
               <span aria-hidden="true">·</span>
               <span className={overWarn ? "text-warn-text" : undefined}>

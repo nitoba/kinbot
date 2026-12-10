@@ -28,7 +28,7 @@ import {
 } from "../../../../shared/memory-review.mts";
 import { Menu, Pill, type MenuItem } from "../ui";
 import { KeepButton, SourceIcon } from "./MemoryCards";
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 
 /** A row the person undid or couldn't undo: it stays where it was, so Redo and Try again are where the eye is. */
 export type Ghost = { entry: MemoryEntry; state: "forgotten" | "failed"; until: number };
@@ -40,7 +40,7 @@ export type RowOps = {
   openChat: (entry: MemoryEntry) => void;
 };
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => fmt.date(new Date(iso), "time");
 
 function Disc({ entry }: { entry: MemoryEntry }) {
   const { kind } = entry.source;

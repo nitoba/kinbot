@@ -7,7 +7,7 @@ import { openDialog, toast, useApp } from "../store";
 import { registerBackGuard } from "../lib/backGuard";
 import { instructionsExample, instructionsApi, type InstructionFile } from "../lib/instructions";
 import type { Bot } from "../lib/types";
-import { t } from "../lib/i18n";
+import { fmt, t } from "../lib/i18n";
 
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
 const REFRESH_MS = 5_000;
@@ -179,7 +179,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
   const overWarn = totalBytes > file.warnAt;
   const unchanged = draft === file.text && !conflict;
   const lengthError = tooManyChars
-    ? t("instructionsUi.tooLong", { max: file.maxChars.toLocaleString() })
+    ? t("instructionsUi.tooLong", { max: fmt.number(file.maxChars) })
     : tooManyBytes
       ? t("instructionsUi.tooBig", { size: formatBytes(totalBytes), max: formatBytes(file.maxTotalBytes) })
       : "";
@@ -232,7 +232,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
           )}
 
           <p className="instructions-section-meta mt-2">
-            {t("instructionsUi.pathWords", { path: file.path, count: words(file.text).toLocaleString() })}
+            {t("instructionsUi.pathWords", { path: file.path, count: fmt.number(words(file.text)) })}
           </p>
           {saved && (
             <p role="status" className="instructions-saved mt-2 text-[12px] text-muted">

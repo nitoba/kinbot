@@ -257,7 +257,11 @@ export function LockedRows({ view, pending }: { view: AccessView; pending: boole
     <Expandable
       icon={<LockIcon size={15} />}
       pending={pending}
-      label={`${pending ? "Read-only once T3 uses the sandbox" : "Read-only"}: your settings, shell start-up and ${view.locked.count - 2 > 0 ? `${view.locked.count - 2} more places` : "tools"}`}
+      label={
+        view.locked.count - 2 > 0
+          ? t(pending ? "wd.lockedLaterMore" : "wd.lockedNowMore", { count: view.locked.count - 2 })
+          : t(pending ? "wd.lockedLaterTools" : "wd.lockedNowTools")
+      }
       items={view.locked.paths.map((file) => ({ key: file, icon: <LockIcon size={13} />, text: file }))}
     />
   );

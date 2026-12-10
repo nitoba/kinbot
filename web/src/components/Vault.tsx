@@ -18,7 +18,7 @@ import { toast, useApp } from "../store";
 import {
   addressLines,
   contactSummary,
-  exportUrl,
+  exportCsv,
   siteDomain,
   siteUrl,
   vaultApi,
@@ -30,6 +30,7 @@ import {
 } from "../lib/vault";
 import { parseVaultCsv, type CsvImport } from "../lib/vaultCsv";
 import { siteIconUrl } from "../lib/siteIcons";
+import { TicketImg } from "./TicketImg";
 
 // Settings › Vault: tabs with counts, search, New item, a list of logins and
 // contact info, and a dialog per item. Passwords are fetched only to reveal or copy them.
@@ -240,20 +241,20 @@ export function VaultPane() {
         available to your Bots.
       </div>
       <div className="vault-exports mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
-        <a
-          href={exportUrl("login")}
-          download
+        <button
+          type="button"
+          onClick={() => void exportCsv("login").catch(() => toast("Could not export the file. Try again."))}
           className="inline-flex items-center gap-1 text-muted underline-offset-2 hover:text-fg hover:underline"
         >
           <DownloadIcon size={12} /> Export logins (CSV)
-        </a>
-        <a
-          href={exportUrl("contact")}
-          download
+        </button>
+        <button
+          type="button"
+          onClick={() => void exportCsv("contact").catch(() => toast("Could not export the file. Try again."))}
           className="inline-flex items-center gap-1 text-muted underline-offset-2 hover:text-fg hover:underline"
         >
           <DownloadIcon size={12} /> Export contact info (CSV)
-        </a>
+        </button>
       </div>
 
       {sheet?.kind === "view" && (
@@ -308,13 +309,13 @@ export function SiteIcon({ domain, size = 32 }: { domain: string; size?: number 
       style={{ width: size, height: size, fontSize: size * 0.42 }}
     >
       {logo ? (
-        <img
+        <TicketImg
           src={siteIconUrl(domain)}
           alt=""
           loading="lazy"
           className="object-contain"
           style={{ width: size * 0.68, height: size * 0.68 }}
-          onError={() => setBroken(domain)}
+          onBroken={() => setBroken(domain)}
         />
       ) : domain ? (
         domain[0].toUpperCase()

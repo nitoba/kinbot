@@ -8,6 +8,7 @@ import { binary } from "./binaries.mts";
 import { createDataWatch } from "./data-watch.mts";
 import {
   addressChecks,
+  localhostChecks,
   backupChecks,
   createHealth,
   foldersChecks,
@@ -80,6 +81,7 @@ export function createGatewayHealth({
   access,
   memorySearch,
   address,
+  localhost,
   backup,
   folders,
   send,
@@ -110,6 +112,7 @@ export function createGatewayHealth({
   memorySearch?: () => Promise<MemorySearchStatus>;
   /** The name https://kinbot.localhost (issue #88). */
   address?: SourceDeps["address"];
+  localhost?: SourceDeps["localhost"];
   /** (#170) The folders a backup needs, and when one stops being enough. Null: no row. */
   backup?: () => BackupReport | null;
   /** (#162, #175) The keys' folder that started again, and copies of hidden folders. Null: no rows. */
@@ -178,6 +181,7 @@ export function createGatewayHealth({
     push,
     access,
     address,
+    localhost,
   };
 
   const sources: Source[] = [
@@ -190,6 +194,7 @@ export function createGatewayHealth({
       fallback: (error) => [unanswered({ id: "providers", group: "providers", title: "AI providers" }, error)],
     },
     fixed("address", "reach", "The address", () => addressChecks(deps)),
+    fixed("localhost", "reach", "localhost", () => localhostChecks(deps)),
     fixed("push", "reach", "Notifications", () => pushChecks(deps)),
     fixed("remote", "reach", "Away from this computer", () => remoteChecks(deps)),
     ...(memorySearch

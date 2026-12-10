@@ -57,6 +57,7 @@ import {
 import { linkedOnly } from "./authSlice";
 import { select, toast } from "./uiSlice";
 import { createTurnItemBatcher } from "./turnItemBatch";
+import { withTicket } from "../lib/pageKey";
 
 export { t3http, environmentT3, environmentHttp, threadClient, threadKey, threadTarget };
 
@@ -491,8 +492,8 @@ async function showNotice(
     body,
     tag: target.tag,
     url: target.url,
-    icon: `/api/bots/${encodeURIComponent(bot.slug)}/avatar.png`,
-    badge: botBadge(bot),
+    icon: withTicket(`/api/bots/${encodeURIComponent(bot.slug)}/avatar.png`),
+    badge: withTicket(botBadge(bot)),
     timestamp: Date.now(),
   });
   const stale = () => {
@@ -1265,7 +1266,7 @@ export async function assetUrl(resource: Record<string, unknown>, environmentId?
   const { relativeUrl } = await environmentT3(scope).call("assets.createUrl", {
     resource: target ? { ...resource, threadId: target.threadId } : resource,
   });
-  return `${environmentPrefix(scope)}${relativeUrl}`;
+  return `${environmentPrefix(scope)}${relativeUrl}`; // T3 signed it: it opens with no ticket (#245)
 }
 
 export async function listFiles(

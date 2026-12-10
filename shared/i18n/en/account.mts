@@ -332,6 +332,8 @@ export const EN_ACCOUNT = {
   "account.error.two-steps-on": "The two steps are already on.",
   "account.error.two-steps-off": "The two steps are off.",
   "account.error.account-unreadable": "Kinbot can't read its account right now.",
+  "account.error.localhost-taken":
+    "Another program is using this port of localhost. Open Kinbot at 127.0.0.1, with the same port, to sign in.",
   "account.error.needs-account": "Create your access before opening Kinbot to the internet.",
   "account.error.network": "Couldn't reach Kinbot. Check the connection and try again.",
   "account.error.unknown": "Something went wrong. Try again.",

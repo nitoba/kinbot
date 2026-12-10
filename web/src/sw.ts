@@ -84,7 +84,11 @@ async function reused(entry: PrecacheEntry, url: URL, previous: readonly Cache[]
   return null;
 }
 
+/** This worker replaces another one: the windows open now may be running the app from before it. */
+let takesOver = false;
+
 self.addEventListener("install", (event) => {
+  takesOver = Boolean(self.registration?.active);
   event.waitUntil(
     (async () => {
       const cache = await caches.open(SHELL);
@@ -119,6 +123,37 @@ self.addEventListener("install", (event) => {
   );
 });
 
+const knowsKeys = (client: Client) =>
+  new Promise<boolean>((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    const done = (knows: boolean) => {
+      clearTimeout(late);
+      port1.close();
+      resolve(knows);
+    };
+    const late = setTimeout(() => done(false), 2_000);
+    port1.addEventListener("message", () => done(true));
+    port1.start();
+    client.postMessage("kinbot-key?", [port2]);
+  });
+
+/**
+ * (#245) A window from before the page's key drops the key a sign-in gives it, so it would ask for the password again and
+ * again until it reloads. With nobody signed in there is nothing to lose there: such a window is reloaded. One of this
+ * version answers, and is left alone.
+ */
+async function reloadKeyless() {
+  if ((await keyHeaders())["x-kinbot-key"]) return;
+  const session = await fetch(new URL("/api/session", self.location.origin), { cache: "no-store" });
+  if (!session.ok || (await session.json()).authenticated !== false) return;
+  await Promise.all(
+    (await self.clients.matchAll({ type: "window" })).map(async (client) => {
+      // Never waited for: the reload itself waits for this worker to finish taking over, and the app would hang until the browser gave up.
+      if (!(await knowsKeys(client))) void client.navigate(client.url).catch(() => null);
+    }),
+  );
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -137,6 +172,7 @@ self.addEventListener("activate", (event) => {
       await self.clients.claim();
       // No longer navigates the open windows. Taking over fires `controllerchange` in the page, which shows
       // "New version · Reload" (lib/kinbot/appUpdate.ts) and lets the person pick the moment.
+      if (takesOver) await reloadKeyless().catch(() => {}); // but for one that can't be signed in to
     })(),
   );
 });
@@ -325,18 +361,34 @@ self.addEventListener("fetch", (event) => {
 // Always a data: image, so Android never fetches at display time, where it may be offline or signed
 // out and would draw a letter instead. Kept apart from the shell caches, which updates replace.
 const ICONS = "bot-icons-" + scopeKey;
+// (#245) The session cookie opens nothing without the page's key, which the page leaves here (lib/pageKey.ts).
+async function keyHeaders(): Promise<Record<string, string>> {
+  try {
+    const kept = await (
+      await caches.open("bot-page-key")
+    ).match(new URL("/__kinbot-page-key__", self.location.origin).href);
+    const key = await kept?.text();
+    return key ? { "x-kinbot-key": key } : {};
+  } catch {
+    return {};
+  }
+}
 async function imageData(url: unknown, embedded: unknown): Promise<string | undefined> {
   const fallback = typeof embedded === "string" && embedded.startsWith("data:image/") ? embedded : undefined;
   if (typeof url !== "string" || !url.startsWith("/")) return fallback;
   try {
     const key = new URL(url, SCOPE).href;
+    if (new URL(key).origin !== SCOPE.origin) return fallback;
     // The cache only helps: a storage failure must not cost an image the network can give.
     const cache = await caches.open(ICONS).catch(() => undefined);
     let response = await cache?.match(key).catch(() => undefined);
     if (!response) {
-      const fresh = await fetch(key, { credentials: "same-origin", signal: AbortSignal.timeout(4_000) }).catch(
-        () => null,
-      );
+      const fresh = await fetch(key, {
+        credentials: "same-origin",
+        headers: await keyHeaders(),
+        redirect: "error",
+        signal: AbortSignal.timeout(4_000),
+      }).catch(() => null);
       // A sign-in page answers with HTML: only an image is used.
       if (fresh?.ok && fresh.headers.get("content-type")?.startsWith("image/")) {
         // A drawn stand-in for a picture the gateway couldn't read is shown, not kept under the picture's URL.
@@ -464,7 +516,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
       if (!subscription || !replaces) return;
       await fetch("/api/push/subscribe", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(await keyHeaders()) },
         body: JSON.stringify({ subscription: subscription.toJSON(), replaces }),
       }).catch(() => {});
     })(),

@@ -47,12 +47,12 @@ export function createAttempts({
     // request shares one count (and every 127.x address is the same machine), unless the kernel says the other end is a
     // proxy no bot can be (#173): then a browser coming through it has its own count, which a bot can't use up.
     if (isolated() && !proxyPeer(req.socket)) return "loopback";
-    return (
+    const client =
       String(req.headers["x-forwarded-for"] ?? "")
         .split(",")
         .pop()!
-        .trim() || peer
-    );
+        .trim() || peer;
+    return client === "::1" ? "127.0.0.1" : client.replace(/^::ffff:(?=127\.)/i, ""); // [::1] is the same computer, not five more tries (#245)
   }
 
   /** How long this client still waits, in milliseconds; 0 when it may try. `device`: the device it is known to be. */

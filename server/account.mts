@@ -8,6 +8,7 @@ import type { Person } from "../shared/account.mts";
 import { createAccountAuth, type AccountAuth } from "./account-auth.mts";
 import { appKeysDir, assertAppKeys } from "./app-keys.mts";
 import { isolationEnabled } from "./isolation-control.mts";
+import { hashPageKey, mintTicket, newPageKey, presentedKey, showsSecondSecret, type PageTicket } from "./page-key.mts";
 import {
   ACCOUNT_DB,
   openAccountStore,
@@ -132,7 +133,19 @@ export function createAccount({
 
   // ---------- who ----------
 
-  const live = (req: IncomingMessage): LiveSession | null => store.session(jar(req)[SESSION]);
+  /** (#245) Signs the read tickets of this account's sessions; the session's own secret, kept with them. */
+  const ticketSecret = () => store.meta(SECRET_KEY) ?? "";
+  /** The session this request is in: its cookie, and the second secret that only its pages have (#245). */
+  function live(req: IncomingMessage): LiveSession | null {
+    const session = store.session(jar(req)[SESSION]);
+    if (!session) return null;
+    const shown = showsSecondSecret(req, {
+      keyHashes: () => store.pageKeys(session.sessionId),
+      ticketSecret: ticketSecret(),
+      now: now(),
+    });
+    return shown ? session : null;
+  }
   const device = (req: IncomingMessage): Device | null => store.deviceByToken(jar(req)[DEVICE]);
   /** The person a session belongs to, with an account. Being used is what keeps a session going. */
   function who(req: IncomingMessage): Person | null {
@@ -195,13 +208,34 @@ export function createAccount({
     /** The pending second step's name, from the cookie better-auth keeps while it waits. */
     codePending: (req: IncomingMessage) =>
       store.codePending((jar(req)[`${prefix}.two_factor`] ?? "").replace(/\.[^.]*$/, "")),
+    /** (#245) A key for the page that just signed in to this session; it answers in the `x-kinbot-key` header. */
+    issueKey(sessionId: string): string {
+      const key = newPageKey();
+      store.addPageKey(sessionId, hashPageKey(key));
+      return key;
+    },
+    /** A read ticket for this request's session, only when it showed the key itself (a ticket never makes another). */
+    ticket(req: IncomingMessage): PageTicket | null {
+      const session = store.session(jar(req)[SESSION]);
+      const key = presentedKey(req);
+      const hash = key && hashPageKey(key);
+      const secret = ticketSecret();
+      return session && hash && secret && store.pageKeys(session.sessionId).includes(hash)
+        ? mintTicket(secret, hash, now())
+        : null;
+    },
     /** Isolation goes on: a bot could have read the tokens until now, so this device gets new ones and the others end. */
-    renew(req: IncomingMessage): string[] {
+    renew(req: IncomingMessage): { cookies: string[]; key: string } | null {
       const session = live(req);
-      if (!session) return [];
+      if (!session) return null;
       const renewed = store.renew(session);
       ended(renewed.ended);
-      return [sessionCookie(req, renewed.token, session.device.remember), deviceCookie(req, renewed.deviceToken)];
+      const key = newPageKey();
+      store.addPageKey(session.sessionId, hashPageKey(key));
+      return {
+        cookies: [sessionCookie(req, renewed.token, session.device.remember), deviceCookie(req, renewed.deviceToken)],
+        key,
+      };
     },
     stop() {
       for (const timer of timers) clearInterval(timer);

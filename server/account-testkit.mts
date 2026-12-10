@@ -16,9 +16,10 @@ export function totp(secret: string, at = Date.now()): string {
 
 export type Answer = { status: number; body: any; headers: Headers; set: string[] };
 
-/** A browser: one cookie jar, its own pages' origin on every request. */
+/** A browser: one cookie jar, its own pages' origin on every request, and the key its page keeps (#245). */
 export function browser(base: string, defaults: Record<string, string> = {}) {
   const jar = new Map<string, string>();
+  let key: string | null = null;
   async function go(
     method: string,
     path: string,
@@ -30,6 +31,7 @@ export function browser(base: string, defaults: Record<string, string> = {}) {
       redirect: "manual",
       headers: {
         ...(jar.size ? { cookie: [...jar].map(([k, v]) => `${k}=${v}`).join("; ") } : {}),
+        ...(key ? { "x-kinbot-key": key } : {}),
         ...(method === "GET" ? {} : { origin: new URL(base).origin }),
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...defaults,
@@ -37,6 +39,7 @@ export function browser(base: string, defaults: Record<string, string> = {}) {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
+    key = res.headers.get("x-kinbot-key") ?? key;
     const set = res.headers.getSetCookie();
     for (const line of set) {
       const [pair] = line.split(";");
@@ -56,6 +59,10 @@ export function browser(base: string, defaults: Record<string, string> = {}) {
   return {
     jar,
     cookie: () => [...jar].map(([k, v]) => `${k}=${v}`).join("; "),
+    /** The key the page keeps in its localStorage; null before a sign-in gave it one. */
+    key: () => key,
+    /** Another tab of the same page (it shares the storage), or null: a page whose storage was cleared. */
+    setKey: (value: string | null) => void (key = value),
     get: (path: string, headers?: Record<string, string>) => go("GET", path, undefined, headers),
     post: (path: string, body?: unknown, headers?: Record<string, string>) => go("POST", path, body ?? {}, headers),
     put: (path: string, body: unknown) => go("PUT", path, body),

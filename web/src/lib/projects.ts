@@ -2,6 +2,7 @@
 // the user (on any device) or by a Bot. Saves are sent to the gateway and confirmed by the stream.
 import { fmt, t } from "./i18n.ts";
 import { create } from "zustand";
+import { openEventSource } from "./pageKey.ts";
 
 export const KINDS = ["project", "task", "machine", "service", "repo", "note", "link"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -226,7 +227,7 @@ let users = 0;
 export function followBoard() {
   users += 1;
   if (!source && typeof EventSource !== "undefined") {
-    source = new EventSource("/api/projects/events");
+    source = openEventSource("/api/projects/events");
     source.addEventListener("open", () => set({ live: true }));
     source.addEventListener("error", () => set({ live: false }));
     // The stream says which version it follows; anything else means changes were missed while away.

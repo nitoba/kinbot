@@ -6,6 +6,7 @@
 //   an account, a password link that works -> a new password
 //   an account                            -> the sign-in (the password, the e-mail, the code)
 // Nothing is signed in here, so nothing is saved in the settings: the language is the page's own.
+import { reloadSignedIn } from "../../../lib/pageKey";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { captureLink, dropLink, useLink } from "../../../lib/kinbot/account/accountLink";
 import { refreshAccountState, useAccount } from "../../../lib/kinbot/account/accountStore";
@@ -27,7 +28,6 @@ export function AccountGate({ legacy }: { legacy: ReactNode }) {
   }, []);
 
   const retry = useCallback(() => void refreshAccountState(), []);
-  const reloadIn = useCallback(() => window.location.reload(), []);
 
   const setupToken = link?.kind === "setup" && state?.status === "setup" ? link.token : null;
   const passwordToken = link?.kind === "password" && state?.status === "ready" && !signInAnyway ? link.token : null;
@@ -45,7 +45,7 @@ export function AccountGate({ legacy }: { legacy: ReactNode }) {
   if (state.status === "setup") {
     if (!link || link.kind !== "setup") return <MissingLink />;
     if (setupVerdict === "valid")
-      return <SetupStep token={link.token} onBadLink={() => dropLink()} onDone={reloadIn} />;
+      return <SetupStep token={link.token} onBadLink={() => dropLink()} onDone={reloadSignedIn} />;
     if (setupVerdict === "bad") return <UsedLink kind="setup" signedUp={false} onSignIn={retry} />;
     return <Checking />;
   }
@@ -59,7 +59,7 @@ export function AccountGate({ legacy }: { legacy: ReactNode }) {
           token={link.token}
           onBadLink={() => dropLink()}
           onSaved={(entered) => {
-            if (entered) return reloadIn();
+            if (entered) return reloadSignedIn();
             dropLink();
             setChanged(true);
             setSignInAnyway(true);
@@ -74,7 +74,7 @@ export function AccountGate({ legacy }: { legacy: ReactNode }) {
     <SignInScreen
       key={`${state.needs}-${changed}`}
       state={state}
-      onIn={reloadIn}
+      onIn={reloadSignedIn}
       notice={changed ? t("account.signin.changed") : null}
     />
   );

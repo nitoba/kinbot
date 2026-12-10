@@ -10,6 +10,7 @@ export const EN_SETTINGS_ACCESS = {
     "One exception to “only use”: API tokens marked as readable, and contact info, are available to your Bots.",
   "vault.empty": "Nothing saved yet. Add a login or contact info with Add item.",
   "vault.exportContact": "Export contact info (CSV)",
+  "vault.exportFailed": "Couldn't export. Try again.",
   "vault.revealFailed": "Couldn't reveal password",
   "vault.copyFailed": "Couldn't copy password",
   "vault.loadFailed": "Couldn't load Vault",

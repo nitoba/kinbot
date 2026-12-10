@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { appDomain, siteIconUrl } from "../lib/siteIcons";
+import { TicketImg } from "./TicketImg";
 
 type Source = string | null | undefined;
 
@@ -37,12 +38,13 @@ export function AppIcon({
       className={`grid size-9 shrink-0 place-items-center overflow-hidden rounded-xl text-[13px] font-medium ${logo ? "bg-white" : "bg-card"}`}
     >
       {logo ? (
-        <img
+        <TicketImg
+          key={logo}
           src={logo}
           alt=""
           loading="lazy"
           className="size-6 object-contain"
-          onError={() => setFailed((list) => [...list, logo])}
+          onBroken={() => setFailed((list) => [...list, logo])}
         />
       ) : (
         (fallback ?? name.slice(0, 1).toUpperCase())

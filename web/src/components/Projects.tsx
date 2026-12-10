@@ -68,6 +68,7 @@ import "./projects.css";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 import { DatePicker } from "./kinbot/DateField"; // The app's date field, not the browser's
 import { Suggest } from "./kinbot/Suggest"; // The app's suggestions, not the browser's <datalist>
+import { withTicket } from "../lib/pageKey";
 
 // The Projects page: everything the user is working on, kept by them and their Bots together.
 // The overview shows to-dos, projects, machines with what runs on each, what's running in T3
@@ -1847,7 +1848,9 @@ function LinkRow({
     if (bot) action = () => select(bot.slug);
     else if (owner && thread) action = () => selectThread(owner, thread.id);
     else if (link.environmentId)
-      href = `/api/thread-link?environmentId=${encodeURIComponent(link.environmentId)}&threadId=${encodeURIComponent(link.threadId)}`;
+      href = withTicket(
+        `/api/thread-link?environmentId=${encodeURIComponent(link.environmentId)}&threadId=${encodeURIComponent(link.threadId)}`,
+      );
   } else if (link.type === "bot") {
     const bot = bots[link.slug];
     icon = bot ? (

@@ -21,7 +21,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addressLines,
   contactSummary,
-  exportUrl,
+  exportCsv,
   vaultApi,
   type VaultContact,
   type VaultItem,
@@ -404,20 +404,20 @@ export function VaultSection() {
       {shownRevealed && <RevealedCard revealed={shownRevealed} onHide={hideRevealed} />}
       {items !== null && total > 0 && (
         <div className={clsx("flex flex-wrap items-center gap-x-4 gap-y-1 px-1 text-[12px] text-text-subtle")}>
-          <a
-            href={exportUrl("login")}
-            download
+          <button
+            type="button"
+            onClick={() => void exportCsv("login").catch(() => toast(t("vault.exportFailed")))}
             className="inline-flex items-center gap-1 underline-offset-2 hover:text-fg hover:underline"
           >
             <DownloadIcon size={12} aria-hidden="true" /> {t("vault.exportLogins")}
-          </a>
-          <a
-            href={exportUrl("contact")}
-            download
+          </button>
+          <button
+            type="button"
+            onClick={() => void exportCsv("contact").catch(() => toast(t("vault.exportFailed")))}
             className="inline-flex items-center gap-1 underline-offset-2 hover:text-fg hover:underline"
           >
             <DownloadIcon size={12} aria-hidden="true" /> {t("vault.exportContact")}
-          </a>
+          </button>
           <span className="basis-full">{t("vault.exception")}</span>
         </div>
       )}

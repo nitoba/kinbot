@@ -191,6 +191,17 @@ import {
 } from "./safe-write.mts";
 import { safeEqual } from "./safe-equal.mts";
 import {
+  hashPageKey,
+  mintTicket,
+  PAGE_KEY_HEADER,
+  PAGE_TICKET_HEADER,
+  PAGE_TICKET_LIFE_HEADER,
+  presentedKey,
+  showsSecondSecret,
+  type PageTicket,
+} from "./page-key.mts";
+import { TICKET_PARAM } from "../shared/page-ticket.mts";
+import {
   createAccessStore,
   createRemoteAccess,
   createTailscale,
@@ -366,6 +377,7 @@ import { openChannelToParent } from "./ipc.mts";
 import { currentRuntime, stableRuntime } from "./runtime.mts";
 import { runtimeNote } from "./migrate.mts";
 import { listenOnHeld } from "./listen.mts";
+import { holdTwin, localhostTakenMessage, viaLocalhost, type TwinState } from "./loopback-twin.mts";
 import { listenInherited, PORT_FD_ENV } from "./port-hold.mts";
 import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./remote-bot-access.mts";
 import {
@@ -460,7 +472,8 @@ const cfg: {
   executorMcpUrl?: string;
 } = {
   port: Number(process.env.PORT ?? 3780),
-  host: process.env.HOST ?? "127.0.0.1",
+  // `localhost` is either address, as the computer likes: the usual one, and `holdTwin` holds the other (#245).
+  host: process.env.HOST === "localhost" ? "127.0.0.1" : (process.env.HOST ?? "127.0.0.1"),
   t3Url: (process.env.T3_URL ?? "http://127.0.0.1:3773").replace(/\/$/, ""),
   botsRoot: process.env.BOTS_ROOT ?? path.join(dataRoot, "bots"),
   staticDir: process.env.STATIC_DIR ?? path.join(here, "..", "web", "dist"),
@@ -602,6 +615,7 @@ function answerClosed(answer: http.RequestListener): Promise<never> {
   const closed = http.createServer(answer);
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
+  void holdTwin(closed, { host: cfg.host, port: cfg.port });
   return new Promise<never>(() => {});
 }
 // The keys live outside every folder a bot can write (app-keys.mts), at a path fixed here, once; made before
@@ -1328,6 +1342,25 @@ function makeSession() {
   const v = `v1.${exp}`;
   return `${v}.${sign(v)}`;
 }
+/** (#245) The key a page keeps for a session from before accounts: derived from it, so nothing is stored. */
+const pageKeyOf = (raw: string) => sign(`page-key.${raw}`);
+/** A session from before accounts, with its page's key (or a read ticket): the cookie alone, copied by another port, isn't one. */
+function keyedSession(req: IncomingMessage, raw: string | undefined) {
+  return (
+    validSession(raw) &&
+    showsSecondSecret(req, {
+      keyHashes: () => [hashPageKey(pageKeyOf(raw!))],
+      ticketSecret: sessionSecret,
+    })
+  );
+}
+/** A read ticket for this request's session, only when it showed the key (a ticket never makes another). */
+async function pageTicket(req: IncomingMessage): Promise<PageTicket | null> {
+  if (account?.status() === "ready") return account.ticket(req);
+  const raw = cookies(req)[COOKIE];
+  if (!validSession(raw) || !safeEqual(presentedKey(req), pageKeyOf(raw!))) return null;
+  return mintTicket(sessionSecret, hashPageKey(pageKeyOf(raw!)));
+}
 /** The password the app asked for before there was an account: whether this browser's session cookie is one of its. */
 function validSession(raw: string | undefined) {
   if (!raw) return false;
@@ -1352,7 +1385,7 @@ function isHttps(req: IncomingMessage) {
 
 /** A browser that signed in, with the account or with the password from before it. */
 const hasSession = (req: IncomingMessage) =>
-  account?.status() === "none" ? validSession(cookies(req)[COOKIE]) : Boolean(account?.who(req));
+  account?.status() === "none" ? keyedSession(req, cookies(req)[COOKIE]) : Boolean(account?.who(req));
 
 // Requests that came through Cloudflare Access with a valid token for an allowed email skip the password.
 const accessEmails = (process.env.CF_ACCESS_EMAILS ?? "")
@@ -1375,6 +1408,7 @@ const checkUpdates = createUpdateChecker({
   jitterRatio: DEFAULT_UPDATE_JITTER_RATIO,
 });
 const selfUpdating = installedRuntime() && process.env.KINBOT_SERVICE === "1";
+let twinState: TwinState = "absent"; // (#245) the other address `localhost` means (loopback-twin.mts)
 let tailnetServer: http.Server | null = null;
 // Open WebSockets outlive the cookie or listener that let them in, so access changes close them.
 // Upgrade requests arrive on the server's TCP sockets, so these are net.Sockets (closeTailnet reads localPort).
@@ -1685,7 +1719,7 @@ async function signedInBefore(req: IncomingMessage) {
       return Boolean(accessToken && verifyAccess && (await verifyAccess(accessToken)));
     },
     passwordSet: passwordRequired,
-    session: () => validSession(jar[COOKIE]),
+    session: () => keyedSession(req, jar[COOKIE]),
   });
 }
 /** Whoever is in on an install with no account: the owner, whose name nobody asked yet. */
@@ -3933,6 +3967,7 @@ const gatewayHealth = createGatewayHealth({
   },
   access: accessStatus,
   address: addressSource.report,
+  localhost: () => ({ state: twinState, port: cfg.port, host: cfg.host, profile: secondaryProfile ? profileId : null }),
   memorySearch: () => memoryWire.status(),
   // (#170) A backup of the data folder alone stops being enough when the old copies of the keys go.
   backup: () =>
@@ -4135,7 +4170,7 @@ const isolationRoutes = createIsolationRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   passwordSet: passwordRequired,
-  freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
+  freshSession: async (req) => freshSessionHeaders(req),
 });
 // one run of "Replace the keys a bot could have copied": the files change under the journal (`rotate-keys.mts`), then
 // this process takes the new keys, and every bot's tool settings are written again with its new one.
@@ -4573,6 +4608,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: s
 const authRoutes = createAuthRoutes({
   cookieName: COOKIE,
   makeSession,
+  pageKey: pageKeyOf,
   sign: signDevice, // Device cookies only, keyed apart from the sessions
   passwordRequired,
   passwordMatches,
@@ -4607,13 +4643,23 @@ const accountRoutes =
     send,
     isHttps,
   });
-/** This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
-function freshSessionCookies(req: IncomingMessage) {
-  if (account?.status() === "ready") return account.renew(req);
-  return [
-    `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
-    authRoutes.deviceCookie(req),
-  ];
+/**
+ * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. The session
+ * gets its page's new key with it (#245).
+ */
+function freshSessionHeaders(req: IncomingMessage): Record<string, string | string[]> {
+  if (account?.status() === "ready") {
+    const renewed = account.renew(req);
+    return renewed ? { "set-cookie": renewed.cookies, [PAGE_KEY_HEADER]: renewed.key } : {};
+  }
+  const value = makeSession();
+  return {
+    "set-cookie": [
+      `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
+      authRoutes.deviceCookie(req),
+    ],
+    [PAGE_KEY_HEADER]: pageKeyOf(value),
+  };
 }
 // a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.
@@ -4866,6 +4912,8 @@ const webhookRoutes = () =>
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
   const p = url.pathname;
+  // (#245) A read ticket rides in this app's own addresses: no page here tells another origin where it came from.
+  res.setHeader("referrer-policy", "same-origin");
   try {
     if (
       secondaryProfile &&
@@ -4891,6 +4939,7 @@ const server = http.createServer(async (req, res) => {
         version,
         runtime: currentRuntime(),
         ...(secondaryProfile ? { profile: profileId } : {}),
+        ...(twinState === "taken" ? { localhostTaken: true } : {}), // `kinbot doctor` says it
       }); // The runtime, so a move to Bun can tell who answered
     // The deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
     if (p === "/api/health/ready" && req.method === "GET") {
@@ -4923,6 +4972,24 @@ const server = http.createServer(async (req, res) => {
     ) {
       return send(res, 403, { error: "cross-site request refused" });
     }
+    // (#245) Another program has the other address `localhost` means: no new sign-in by that name, which that program could
+    // be handed. A profile has no other name, so there it is only said (the log, Health, `kinbot doctor`).
+    if (
+      twinState === "taken" &&
+      !secondaryProfile &&
+      req.method === "POST" &&
+      /^\/api\/(login|account|account\/(sign-in|code|password\/reset))$/.test(p) &&
+      viaLocalhost(req.headers.host, cfg.port)
+    )
+      return send(res, 409, accountRefusal("localhost-taken"));
+    // (#245) The page's read ticket, for what the browser loads by itself, renewed each time it asks who it is.
+    if (p === "/api/session" || (p === "/api/account" && req.method === "GET")) {
+      const ticket = await pageTicket(req).catch(() => null);
+      if (ticket) {
+        res.setHeader(PAGE_TICKET_HEADER, ticket.ticket);
+        res.setHeader(PAGE_TICKET_LIFE_HEADER, String(ticket.lifeMs));
+      }
+    }
     if (p === "/api/account" || p.startsWith("/api/account/")) {
       if (!accountRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
       if (await accountRoutes.handle(req, res, url)) return;
@@ -4952,6 +5019,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, account ? 401 : 503, refusedEntry());
       account?.hold(req, res); // a stream ends with the device it is for
+      if (url.searchParams.has(TICKET_PARAM)) url.searchParams.delete(TICKET_PARAM); // it was for this gateway: T3 and the routes never see it
     }
     // (#119) Clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
     if (p === "/api/preview/clear-profile" && req.method === "POST") {
@@ -5044,6 +5112,9 @@ const server = http.createServer(async (req, res) => {
         const target = new URL(entry.url);
         const setup = id === profileId ? null : profileSetupToken(homedir(), profileHome(profileRoot, id));
         if (setup) target.hash = `setup=${setup}`;
+        // The app asks with its key and goes there itself: a redirect to another address would take the key along (#245).
+        if (String(req.headers.accept ?? "").includes("application/json"))
+          return send(res, 200, { url: target.href }, { "cache-control": "no-store" });
         res.writeHead(302, { location: target.href, "cache-control": "no-store", "referrer-policy": "no-referrer" });
         return res.end();
       }
@@ -5239,7 +5310,7 @@ const server = http.createServer(async (req, res) => {
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
       await rotateSecrets();
       dropUpgraded();
-      return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // With a device cookie
+      return send(res, 200, await accessStatus(), password ? freshSessionHeaders(req) : {}); // With a device cookie
     }
     if (p === "/api/access/tailscale" && req.method === "POST") {
       const { on } = await readBody(req, 1024);
@@ -6151,6 +6222,17 @@ if (!secondaryProfile) {
   telemetry.start();
 }
 const onListening = () => {
+  void holdTwin(server, {
+    host: cfg.host,
+    port: cfg.port,
+    onChange: (state, address) => {
+      const was = twinState;
+      twinState = state;
+      if (state === "taken")
+        console.error(`[localhost] ${localhostTakenMessage(cfg.port, cfg.host, secondaryProfile ? profileId : null)}`);
+      else if (was === "taken") console.log(`[localhost] port ${cfg.port} of ${address} is ${PRODUCT_NAME}'s again`);
+    },
+  });
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error));
   if (!secondaryProfile) gatewayHealth.data.start(); // Folds the WAL back on a schedule and writes it down

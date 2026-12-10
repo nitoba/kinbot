@@ -106,9 +106,9 @@ function install(t: TestContext) {
       },
     }),
   });
-  /** Runs `script` (sh) as the session. `during` runs once the session prints `ready`; the script goes on when a line comes. */
+  /** Runs `script` (sh) as the session, once the relay has sent it a line or its end. `during` runs once the session prints `ready`; the script goes on when a line comes. */
   function session(cwd: string, thread: string, script: string, during?: (send: (line: string) => void) => void) {
-    writeFileSync(claude, `#!/bin/sh\n${script}\n`);
+    writeFileSync(claude, `#!/bin/sh\n${script}\nexit 0\n`);
     chmodSync(claude, 0o755);
     return new Promise<string>((resolve, reject) => {
       const child = spawn(wrapper, ["--input-format", "stream-json"], {
@@ -125,7 +125,8 @@ function install(t: TestContext) {
       child.stdin.on("error", () => {});
       child.on("error", reject);
       child.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(`${code}: ${out}`))));
-      if (!during) child.stdin.end();
+      if (during) child.stdin.write("{}\n");
+      else child.stdin.end();
     });
   }
   return { at, plan, put, session };
@@ -203,6 +204,7 @@ test(
     const deep = path.join(l.at.alpha, "w".repeat(120), "x".repeat(90));
     mkdirSync(deep, { recursive: true });
     const own = path.join(l.at.claude, "projects", claudeFolder(deep));
+    mkdirSync(path.dirname(own));
     await l.session(deep, ALPHA, `echo transcript > "${own}/s.jsonl"`);
     assert.equal(readFileSync(path.join(own, "s.jsonl"), "utf8"), "transcript\n");
     l.put(path.join(l.at.claude, "projects", "-owner", "s.jsonl"), "OWNER-TRANSCRIPT");
@@ -219,13 +221,13 @@ test(
     l.put(path.join(l.at.secrets, "b".repeat(32)), "BETAS-SECRET");
     const later = path.join(l.at.attachments, `${ALPHA}-9${ID.slice(1)}-txt.txt`);
     const view = path.join(l.at.views, "threads", ALPHA);
-    const READ = `cat "${l.at.attachments}"/* "${l.at.secrets}"/* 2>&1`;
+    const READ = `read -r line; cat "${l.at.attachments}"/* "${l.at.secrets}"/* 2>&1`;
     const seen = await l.session(
       l.at.alpha,
       ALPHA,
       `cd /; ${READ}; ls -A "${l.at.views}" | wc -l
 ( echo x > "${l.at.attachments}/new" ) 2>/dev/null && echo WROTE
-echo ready; read -r line; ${READ}`,
+echo ready; ${READ}`,
       (send) => {
         writeFileSync(later, "LATER-FILE");
         assert.ok(linkSecret(l.at.views, view, l.at.secrets, SECRET));
@@ -288,7 +290,7 @@ test("a worktree whose bot isn't known yet starts, with its own thread's files",
   const worktree = path.join(path.dirname(path.dirname(l.at.attachments)), "worktrees", "a");
   mkdirSync(worktree, { recursive: true });
   await writeBotWorktrees(l.plan, new Map([[worktree, l.at.alpha]]));
-  const seen = await l.session(worktree, ALPHA, `cat "${l.at.attachments}"/* "$HOME/.claude/history.jsonl"`);
+  const seen = await l.session(worktree, ALPHA, `read -r line; cat "${l.at.attachments}"/* "$HOME/.claude/history.jsonl"`);
   assert.equal(seen.trim(), "ALPHA-FILE");
 });
 

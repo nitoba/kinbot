@@ -15,6 +15,7 @@ export function createAccessViewRoutes({
   platform = process.platform,
   getBot,
   isRemote,
+  uncovered,
   vault,
   executorFor,
   since,
@@ -27,6 +28,8 @@ export function createAccessViewRoutes({
   platform?: string;
   getBot: (slug: string) => Promise<{ slug: string; workspaceRoot: string; adopted?: boolean } | null>;
   isRemote: (bot: { slug: string }) => Promise<boolean>;
+  /** The provider instance the bot runs on, when the wrapper isn't around it; null when it is (or it isn't known). */
+  uncovered?: (bot: { slug: string }) => Promise<string | null>;
   vault: () => Promise<{ logins: number; tokens: number }>;
   executorFor: (slug: string) => boolean;
   since: () => string | null;
@@ -45,7 +48,7 @@ export function createAccessViewRoutes({
           ? { remote: true, slug: bot.slug }
           : buildAccessView({
               plan: plan(),
-              bot,
+              bot: { ...bot, uncovered: (await uncovered?.(bot)) ?? null },
               isolation: await isolation(),
               platform,
               vault: await vault(),

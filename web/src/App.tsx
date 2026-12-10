@@ -74,6 +74,9 @@ import { Radio } from "./components/kinbot/Checkbox"; // The app's radio, not th
 import { KinbotMark } from "./components/kinbot/KinbotMark";
 import { useFavicon, useMarkState } from "./lib/kinbot/useMarkState";
 import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide takes the place of the whole shell while it is active
+import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
+import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
+import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -93,7 +96,10 @@ function useTheme() {
       migrateDeviceCorners(settings?.corners);
     }
   }, [loaded]);
-  const { theme, palette, themeId, corners, font, uiScale } = settings ?? {};
+  // The door (sign-in, first access) is drawn before the settings can be read: it follows the system, as the design's light and dark do.
+  const atTheDoor = useApp((s) => s.auth === "password" || s.auth === "unreadable");
+  const { theme: chosen, palette, themeId, corners, font, uiScale } = settings ?? {};
+  const theme = chosen ?? (atTheDoor ? "system" : undefined);
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
     // The look is a preset or one of your own themes (a preset with no light face, AMOLED and Graphite, wears Midnight's in light mode), plus corners, font and Interface size.
@@ -189,11 +195,13 @@ export default function App() {
       </div>
     );
   if (auth === "access") return <AccessLogin />;
-  if (auth === "password") return <Login />;
+  if (auth === "password") return <AccountGate legacy={<Login />} />;
+  if (auth === "unreadable") return <UnreadableAccount />;
   if (browserWindow)
     return (
       <ErrorBoundary>
         <BrowserWindow slug={browserWindow.slug} threadId={browserWindow.threadId} />
+        <AccountOverApp />
       </ErrorBoundary>
     ); // The separate window of the Browser view (#119)
   return (
@@ -210,6 +218,7 @@ export default function App() {
       <FirstRun>
         <Shell />
       </FirstRun>
+      <AccountOverApp />
     </ErrorBoundary>
   );
 }

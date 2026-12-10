@@ -15,12 +15,14 @@ const env = await moduleEnv("onboarding-ui", (path) =>
     `export { useCrew } from ${path("lib/kinbot/useCrew.ts")};`,
     `export { FinishSetup } from ${path("components/kinbot/FinishSetup.tsx")};`,
     `export { useApp } from ${path("store.ts")};`,
+    `export { useAccount, resetAccountForTest } from ${path("lib/kinbot/account/accountStore.ts")};`,
     `export { setProviders, resetProvidersForTest } from ${path("lib/kinbot/providers.ts")};`,
     `export { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } from ${path("lib/kinbot/onboarding.ts")};`,
   ].join("\n"),
 );
 const { h, mod, click, typeInto, buttonNamed, flush } = env;
 const { Onboarding, useCrew, FinishSetup, useApp, setProviders, resetProvidersForTest } = mod as any;
+const { useAccount, resetAccountForTest } = mod as any;
 const { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } = mod as any;
 after(() => env.close());
 
@@ -62,6 +64,7 @@ const provider = (patch: Record<string, unknown> = {}) => ({
 const signedOut = () => provider({ signedIn: false, account: null });
 
 beforeEach(() => {
+  resetAccountForTest();
   resetOnboardingForTest();
   resetProvidersForTest();
   server = seedState("new", 1);
@@ -238,6 +241,21 @@ test("the rail lists the five steps of the usual path and the page opens on the 
   assert.equal(railItem("providers").getAttribute("aria-current"), "step");
   assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
   assert.ok(buttonNamed("Skip setup for now"));
+});
+
+test("with an account made, its step opens the rail as done and the others are counted after it (issue #240)", async () => {
+  useAccount.setState({ state: { status: "ready", signedIn: true, person: { name: "Maria" } } });
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.deepEqual(
+    [...document.querySelectorAll(".kin-ob-rail li")].map((li) => li.getAttribute("data-step")),
+    ["account", "providers", "bot", "app", "notify", "ready"],
+  );
+  assert.equal(railItem("account").getAttribute("data-status"), "done");
+  assert.match(text(railItem("account")), /Create your access/);
+  assert.equal(railItem("providers").getAttribute("aria-current"), "step");
+  assert.equal(text(railItem("providers").querySelector(".kin-ob-dot")), "2");
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 2 OF 6/);
+  assert.ok(!railItem("account").querySelector("button"), "it is not a place to go back to");
 });
 
 test("with a tool another app holds, Connect your apps is on the path", async () => {

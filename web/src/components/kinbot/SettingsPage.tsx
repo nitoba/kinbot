@@ -27,6 +27,7 @@ import { SearchBox, SectionList, SideNav } from "./SettingsNav";
 import { ProfileLink } from "./SettingsProfile";
 import { SettingsHeadSlots, SettingsView } from "./SettingRows";
 import { t } from "../../lib/i18n";
+import { useAccount } from "../../lib/kinbot/account/accountStore";
 import { CloudState, useCloudTranscription } from "./SettingsYou";
 import type { CloudTranscription } from "../../lib/cloudSpeech";
 
@@ -37,6 +38,8 @@ function useEnv(cloud: CloudTranscription | null): Env {
   // The key and model rows show once the gateway names a provider, so a search offers them only then.
   const provider = !!cloud?.provider;
   const router = !!useRouterView().view?.provider; // the daily limit row exists once a decision model is set up
+  const accountStatus = useAccount((store) => store.state?.status); // the account's rows exist once there is one
+  const appPassword = useAccount((store) => store.state?.appPassword === true); // an install with a password has a session to leave too
   return useMemo(
     () => ({
       fullscreen: fullscreenSupported(),
@@ -45,8 +48,11 @@ function useEnv(cloud: CloudTranscription | null): Env {
       "cloud-provider": provider,
       "cloud-model": provider,
       router,
+      account: accountStatus === "ready",
+      "no-account": accountStatus === "none",
+      "sign-out": accountStatus === "ready" || (accountStatus === "none" && appPassword),
     }),
-    [t3, provider, router],
+    [t3, provider, router, accountStatus, appPassword],
   );
 }
 
@@ -230,7 +236,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
                   searching={query.trim() !== ""}
                   profile={
                     query.trim() ? null : (
-                      <ProfileLink name={settings?.userName ?? ""} onOpen={() => choose("general")} />
+                      <ProfileLink name={settings?.userName ?? ""} onOpen={() => choose("account")} />
                     )
                   }
                 />

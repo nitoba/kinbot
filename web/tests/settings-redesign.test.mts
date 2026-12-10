@@ -7,13 +7,15 @@ import { moduleEnv } from "./harness.mts";
 const env = await moduleEnv("settings-redesign", (path) =>
   [
     `export { ModelsSection, PermissionsSection } from ${path("components/kinbot/SettingsBots.tsx")};`,
-    `export { GeneralSection } from ${path("components/kinbot/SettingsYou.tsx")};`,
+    `export { AccountSection } from ${path("components/kinbot/account/SettingsAccount.tsx")};`,
+    `export { useAccount } from ${path("lib/kinbot/account/accountStore.ts")};`,
     `export { useApp } from ${path("store.ts")};`,
     `export { setProviders, resetProvidersForTest } from ${path("lib/kinbot/providers.ts")};`,
   ].join("\n"),
 );
 const { h, mod, click, flush } = env;
-const { ModelsSection, PermissionsSection, GeneralSection, useApp, setProviders, resetProvidersForTest } = mod as any;
+const { ModelsSection, PermissionsSection, AccountSection, useAccount, useApp, setProviders, resetProvidersForTest } =
+  mod as any;
 after(() => env.close());
 
 const globals = globalThis as Record<string, any>;
@@ -143,8 +145,22 @@ test("Permissions: with approvals off the default is Full access, and its card s
   assert.match(current.textContent!, /only an instruction/);
 });
 
-test("General: Change name puts the cursor in the name, and saves nothing by itself", async () => {
-  await env.mount(h(GeneralSection, { settings }));
+test("Your account: Change name puts the cursor in the name, and saves nothing by itself", async () => {
+  // An install from before accounts: the name is the card it always was, now at the top of Your account (issue #240).
+  useAccount.setState({
+    state: {
+      status: "none",
+      signedIn: false,
+      needs: null,
+      known: null,
+      person: null,
+      canCreate: true,
+      appPassword: false,
+      insecure: false,
+      retryAfterMs: 0,
+    },
+  });
+  await env.mount(h(AccountSection, { settings }));
   await settle();
   await click(document.querySelector("[data-profile-edit]"));
   const field = document.querySelector<HTMLInputElement>('input[aria-label="Your name"]')!;

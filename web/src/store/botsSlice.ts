@@ -165,6 +165,7 @@ export async function refreshPreviews() {
     Object.entries(previews).filter(([id]) => get().threads[id]?.updatedAt === stamps[id]),
   );
   set((s) => ({ previews: { ...s.previews, ...current } }));
+  if (storeShared.forgetting) return current; // signed out: nothing is kept
   try {
     localStorage.setItem(PREVIEWS_KEY, JSON.stringify(get().previews));
   } catch {

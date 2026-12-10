@@ -41,8 +41,8 @@ import { McpServersPane } from "./McpServers";
 import { setSquareCorners, squareCorners } from "../lib/corners";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../lib/fullscreen";
 import { fastDrawingModel } from "../lib/avatarDrawing";
-import { defaultModel, forgetDeviceCopy, openDialog, saveFallbackModel, saveSettings, toast, useApp } from "../store";
-import { api, signOutTarget } from "../lib/api";
+import { signOutOfKinbot } from "../lib/kinbot/account/sessionActions";
+import { defaultModel, openDialog, saveFallbackModel, saveSettings, toast, useApp } from "../store";
 import {
   disablePushNotifications,
   enablePushNotifications,
@@ -253,10 +253,7 @@ function SettingsHome({
     if (signingOut) return;
     setSigningOut(true);
     try {
-      const target = await signOutTarget();
-      await forgetDeviceCopy();
-      await api.logout();
-      location.href = target;
+      await signOutOfKinbot();
     } catch {
       setSigningOut(false);
       toast("Couldn't sign out. Try again.");

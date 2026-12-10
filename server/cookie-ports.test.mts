@@ -6,7 +6,9 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdirSync, writeFileSync } from "node:fs";
-import net from "node:net";
+import http from "node:http";
+import net, { type AddressInfo } from "node:net";
+import { networkInterfaces } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -66,7 +68,7 @@ async function gatewayOn(t: TestContext, extra: Record<string, string> = {}) {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   const base = `http://127.0.0.1:${/bot gateway on http:\/\/[^:]+:(\d+)/.exec(log)![1]}`;
-  return { base, keys };
+  return { base, keys, log: () => log };
 }
 
 /** The raw status of a WebSocket handshake to T3's socket, as any client (another port's page, a program) could send it. */
@@ -149,11 +151,27 @@ test(
     assert.ok(ticket, "/api/session answers a read ticket to a page with its key");
     const withTicket = (route: string) => `${route}${route.includes("?") ? "&" : "?"}kinbot_ticket=${ticket}`;
     const read = (route: string, cookie: string, init: RequestInit = {}) =>
-      fetch(base + withTicket(route), { ...init, headers: { cookie, ...init.headers } }).then(
-        async (res) => (await res.body?.cancel(), res.status),
-      );
+      fetch(base + withTicket(route), {
+        redirect: "manual",
+        ...init,
+        headers: { cookie, ...init.headers },
+      }).then(async (res) => (await res.body?.cancel(), res.status));
     assert.equal(await read("/api/push/badge.png", page.cookie()), 200);
-    assert.equal(await read("/t3/.well-known/t3/environment", page.cookie()), 200);
+    assert.equal(await read("/api/thread-link?environmentId=e&threadId=t", page.cookie()), 404, "asked, and not found");
+    // Nothing else, so a link the owner copied to somebody tells nothing: no passwords, no account, no way out or in.
+    for (const route of [
+      "/api/vault/export.csv",
+      "/api/vault",
+      "/api/account/me",
+      "/api/settings",
+      "/api/bots",
+      "/api/profiles/lab/open",
+      "/api/account/sign-out",
+      "/t3/.well-known/t3/environment",
+    ])
+      assert.equal(await read(route, page.cookie()), route.endsWith("sign-out") ? 404 : 401, route);
+    await read("/api/logout", page.cookie());
+    assert.equal((await page.get("/api/bots")).status, 200, "a ticket signs nobody out");
     assert.equal(await read("/api/push/badge.png", ""), 401, "a ticket without the cookie is nothing");
     const write = await read("/api/settings", page.cookie(), {
       method: "PUT",
@@ -205,6 +223,7 @@ test(
     const begun = await page.post("/api/account/two-steps", { password: ANA.password });
     assert.equal((await page.post("/api/account/two-steps/confirm", { code: totp(begun.body.secret) })).status, 200);
     assert.equal((await page.get("/api/bots")).status, 200);
+    assert.equal(await read("/api/push/badge.png", page.cookie()), 200, "and its pictures still load");
 
     // Only the keys' hashes are kept, with their session.
     const db = new DatabaseSync(path.join(keys, ACCOUNT_DB), { readOnly: true });
@@ -262,6 +281,87 @@ test(
     assert.equal((await page.get("/api/session")).body.authenticated, false);
     assert.equal((await page.post("/api/login", { password: "fixture-password-1" })).status, 200);
     assert.equal((await page.get("/api/bots")).status, 200);
+  },
+);
+
+test("signing in again gives this page a new key, and that key its own ticket", posix, async (t) => {
+  const { base } = await gatewayOn(t);
+  const page = browser(base);
+  await page.post("/api/account", ANA);
+  const ticketOf = async () => (await page.get("/api/session")).headers.get("x-kinbot-ticket");
+  const badge = async (ticket: string | null) =>
+    (await fetch(`${base}/api/push/badge.png?kinbot_ticket=${ticket}`, { headers: { cookie: page.cookie() } })).status;
+  const before = await ticketOf();
+  assert.equal(await badge(before), 200);
+  assert.equal(await ticketOf(), before, "the same one while it lasts, so addresses don't change");
+  const changed = await page.post("/api/account/sign-in", { password: ANA.password, remember: true });
+  assert.equal(changed.status, 200);
+  assert.notEqual(await ticketOf(), before);
+  assert.equal(await badge(await ticketOf()), 200);
+});
+
+const ipv6 = Object.values(networkInterfaces()).some((list) => list?.some((one) => one.address === "::1"));
+const bothAddresses = { skip: posix.skip || (!ipv6 && "this computer has no ::1") };
+
+test("localhost is Kinbot at both its addresses, and nobody else can be there", bothAddresses, async (t) => {
+  const { base } = await gatewayOn(t);
+  const port = Number(new URL(base).port);
+  const there = `http://[::1]:${port}`;
+  const health = (await (await fetch(`${there}/api/health`)).json()) as { product: string; localhostTaken?: boolean };
+  assert.deepEqual([health.product, health.localhostTaken], ["kinbot", undefined]);
+  assert.equal((await fetch(`${there}/api/health/ready`)).status, 200, "this computer, as at 127.0.0.1");
+  const page = browser(there);
+  assert.equal((await page.post("/api/account", ANA, { origin: there })).status, 201);
+  assert.equal((await page.get("/api/bots")).status, 200);
+  assert.equal((await replay(there, page.cookie())).api, 401);
+  const squatter = net.createServer();
+  const outcome = await new Promise((resolve) => {
+    squatter.once("error", (error: NodeJS.ErrnoException) => resolve(error.code));
+    squatter.listen(port, "::1", () => resolve("bound"));
+  });
+  assert.equal(outcome, "EADDRINUSE");
+});
+
+test(
+  "another program on localhost's other address: Kinbot starts, says so, and takes no sign-in by that name",
+  bothAddresses,
+  async (t) => {
+    const squatter = net.createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) => squatter.listen(0, "::1", resolve));
+    t.after(() => squatter.close());
+    const { port } = squatter.address() as AddressInfo;
+    const { base, log } = await gatewayOn(t, { PORT: String(port) });
+    assert.match(log(), /\[localhost\] Another program is using port \d+ of \[::1\]/);
+    assert.equal(
+      ((await (await fetch(`${base}/api/health`)).json()) as { localhostTaken: boolean }).localhostTaken,
+      true,
+    );
+    const byName = (route: string, body: unknown) =>
+      new Promise<{ status: number; code: string }>((resolve, reject) => {
+        const data = JSON.stringify(body);
+        const request = http.request(
+          base + route,
+          {
+            method: "POST",
+            headers: { host: `localhost:${port}`, "content-type": "application/json", "content-length": data.length },
+          },
+          (response) => {
+            let text = "";
+            response.on("data", (chunk) => (text += chunk));
+            response.on("end", () => resolve({ status: response.statusCode!, code: JSON.parse(text).code }));
+          },
+        );
+        request.on("error", reject);
+        request.end(data);
+      });
+    for (const route of ["/api/account", "/api/account/sign-in", "/api/account/code", "/api/login"])
+      assert.deepEqual(await byName(route, ANA), { status: 409, code: "localhost-taken" }, route);
+    const page = browser(base);
+    assert.equal((await page.post("/api/account", ANA)).status, 201, "at 127.0.0.1 it is as ever");
+    const row = (await page.get("/api/health/report")).body.checks.find(
+      (each: { id: string }) => each.id === "localhost",
+    );
+    assert.equal(row?.state, "problem");
   },
 );
 

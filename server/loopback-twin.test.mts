@@ -35,7 +35,7 @@ test("who got here by a name the other address answers to", () => {
     "a-localhost:3780",
     undefined,
   ])
-    assert.equal(viaLocalhost(host, 3780), false, host);
+    assert.equal(viaLocalhost(host, 3780), false, String(host));
 });
 
 for (const [host, other] of [

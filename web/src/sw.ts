@@ -135,8 +135,13 @@ async function reloadKeyless() {
   const knowsKeys = (client: Client) =>
     new Promise<boolean>((resolve) => {
       const { port1, port2 } = new MessageChannel();
-      const late = setTimeout(() => resolve(false), 2_000);
-      port1.addEventListener("message", () => (clearTimeout(late), resolve(true)));
+      const done = (knows: boolean) => {
+        clearTimeout(late);
+        port1.close();
+        resolve(knows);
+      };
+      const late = setTimeout(() => done(false), 2_000);
+      port1.addEventListener("message", () => done(true));
       port1.start();
       client.postMessage("kinbot-key?", [port2]);
     });

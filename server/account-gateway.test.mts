@@ -364,6 +364,12 @@ test(
     const token = link.hash.replace("#setup=", "");
     const owner = await ask(`${urlOf("lab")}/api/account`, { method: "POST", body: { ...ANA, token } });
     assert.equal(owner.status, 201, JSON.stringify(owner.body));
+    const asked = await open("lab", { accept: "application/json" });
+    assert.deepEqual(
+      [asked.status, asked.body],
+      [200, { url: `${urlOf("lab")}/` }],
+      "the app asks, and goes by itself",
+    );
     assert.equal((await open("lab")).headers.get("location"), `${urlOf("lab")}/`, "once");
     assert.ok(!gateway.log().includes(token));
   },

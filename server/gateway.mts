@@ -321,7 +321,7 @@ import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } 
 import { createExpiryWarner } from "./approval-expiry.mts";
 import { createApprovalEnforcer, findApproval, type ShellThread as ApprovalShellThread } from "./approval-enforcer.mts";
 import { hasNever, hasNeverOnCommands } from "../shared/approval-rules.mts";
-import { effectiveAccessLevel } from "../shared/access-level.mts";
+import { botsOnDefault, effectiveAccessLevel, raisesDefaultToFull } from "../shared/access-level.mts";
 import { isTaggedBotChat as isTaggedChat } from "../shared/bot-chat.mts";
 import { openChannelToParent } from "./ipc.mts";
 import { currentRuntime, stableRuntime } from "./runtime.mts";
@@ -4777,7 +4777,8 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/settings" && req.method === "GET") return send(res, 200, await settingsOrDefaults());
     if (p === "/api/settings" && req.method === "PUT") {
-      const patch = await readBody(req);
+      // The confirmation, and the bots it named, go with the save and are never saved themselves.
+      const { confirmFullAccess, confirmedBots, ...patch } = (await readBody(req)) ?? {};
       return await withFileLock(settingsPath, async () => {
         const current = await getSettings();
         const lookError = await lookProblem(patch, themeStore); // Palette, theme, accent, corners, font, size and themeId are checked (#118)
@@ -4786,6 +4787,22 @@ const server = http.createServer(async (req, res) => {
         if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
         if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
         if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);
+        if ("autoReview" in patch && typeof patch.autoReview !== "boolean")
+          return send(res, 400, { error: "autoReview must be true or false" });
+        // Full access as the default reaches every bot with no level of its own (#224): the same confirmation one bot takes,
+        // enforced here as it is in `setLevel`, so an old tab or another client can't skip it.
+        // The answer holds for the bots it named: one that joined them while the question was open asks again.
+        if (raisesDefaultToFull(current, next)) {
+          const reached = botsOnDefault(await listBots());
+          const named: unknown[] = Array.isArray(confirmedBots) ? confirmedBots : [];
+          if (confirmFullAccess !== true || reached.some(({ slug }) => !named.includes(slug)))
+            return send(res, 409, {
+              error:
+                "Full access as the default also reaches the bots without their own level, so it needs your confirmation. Send confirmFullAccess: true and their slugs in confirmedBots once you have confirmed it.",
+              code: "confirm-full-access",
+              bots: reached.map(({ slug, name }) => ({ slug, name })),
+            });
+        }
         if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean")
           return send(res, 400, { error: "chatPermissions must be true or false" });
         if ("helperBots" in patch && !HELPER_BOTS_MODES.includes(patch.helperBots))

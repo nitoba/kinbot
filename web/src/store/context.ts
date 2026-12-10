@@ -60,6 +60,7 @@ export type Dialog =
   | { kind: "main-bot"; intent: MainBotIntent; initialSlug?: string }
   | { kind: "room"; id?: string }
   | "mobile"
+  | { kind: "default-full-access" }
   | { kind: "whats-new"; auto?: true }
   | { kind: "share"; id: string }; // The release notes dialog
 

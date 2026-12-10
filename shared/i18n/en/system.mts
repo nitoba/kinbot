@@ -1,7 +1,7 @@
 // English, the source of the words of system. Its keys are the type of the other catalogs.
 export const EN_SYSTEM = {
   "remoteUi.scan": "Scan with your phone to open Kinbot, then add it to your Home Screen.",
-  "remoteUi.fromEnv": "Set by BOT_PASSWORD in .env.",
+  "remoteUi.fromEnv": "Set by BOT_PASSWORD, in .env or secrets.env in the keys' folder.",
   "remoteUi.passwordSet": "Set. Changing it signs out every other device.",
   "remoteUi.require": "Require a password to open this profile.",
   "remoteUi.publicNeeds":

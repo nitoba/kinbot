@@ -92,4 +92,11 @@ export const PT_REST_HEALTH: Record<keyof typeof EN_REST_HEALTH, string> = {
   "hl.g.kinbot": "Kinbot e T3 Code",
   "hl.g.reach": "Notificações e acesso",
   "hl.g.data": "Espaço e memória",
+  "hl.localhostTaken":
+    "Outro programa está usando a porta {port} de {other}. Por isso, um endereço terminado em “localhost” pode abrir esse programa no lugar do {product}, com o seu acesso. Feche esse programa: o {product} pega a porta em até meio minuto. Até lá, abra o {product} em {address}.",
+  "hl.localhostTakenProfile":
+    "Outro programa está usando a porta {port} de {other}. Por isso, um endereço terminado em “localhost” pode abrir esse programa no lugar do perfil {profile}, com o seu acesso. Feche esse programa: o {product} pega a porta em até meio minuto. Até lá, não abra esse perfil.",
+  "hl.localhostClose":
+    "Feche o programa listado ali que não seja o {product}, ou peça ao bot que o abriu para pará-lo.",
+  "hl.localhostWait": "Espere meio minuto e verifique de novo.",
 };

@@ -152,7 +152,8 @@ export const PT_SERVER_ERRORS: Record<keyof typeof EN_SERVER_ERRORS, string> = {
   "srv.err.thisAddressNowPointsToA": "Este endereço agora aponta para outro ambiente do T3 Code.",
   "srv.err.thisChangeDidnTComeFrom": "Essa mudança não veio do aplicativo.",
   "srv.err.noSuchProvider": "Esse provedor não existe.",
-  "srv.err.thePasswordIsSetByBot": "A senha vem de BOT_PASSWORD no .env.",
+  "srv.err.thePasswordIsSetByBot":
+    "A senha vem de BOT_PASSWORD, no .env ou no secrets.env da pasta das chaves. Para trocá-la, defina BOT_PASSWORD no .env (essa linha vale mais) e reinicie o Kinbot.",
   "srv.err.turnOffTheCloudflareLinkBefore": "Desligue o link do Cloudflare antes de tirar a senha.",
   "srv.err.tailscaleIsSetUpInEnv": "O Tailscale está configurado no .env (TAILNET_PORT).",
   "srv.err.couldnTTellWhichTailscaleUser": "Não deu para saber a qual usuário do Tailscale este computador pertence.",
@@ -218,4 +219,12 @@ export const PT_SERVER_ERRORS: Record<keyof typeof EN_SERVER_ERRORS, string> = {
   "srv.err.theTranscriptionServiceIsnTSet": "O serviço de transcrição não está configurado.",
   "srv.err.methodNotAllowed": "Essa ação não é permitida aqui.",
   "srv.err.methodNotAllowed2": "Essa ação não é permitida aqui.",
+  "srv.err.anotherProgramIsUsingThisPort":
+    "Outro programa está usando esta porta do localhost. Para entrar, abra o Kinbot em 127.0.0.1, com a mesma porta.",
+  "srv.err.kinbotCanTTrustItsOwnFiles":
+    "O Kinbot não pode confiar nos próprios arquivos com os bots isolados; o registro do servidor diz por quê. Corrija e reinicie o Kinbot, ou rode `kinbot isolation off` neste computador.",
+  "srv.err.kinbotIsClosed": "O Kinbot está fechado",
+  "srv.err.memoryContainsHiddenCharacters": "A memória tem caracteres de controle ou de direção do texto.",
+  "srv.err.memoryContainsAPossibleSecret": "A memória parece ter uma senha ou chave. Guarde isso no Cofre.",
+  "srv.err.memoryContainsAPossibleOverride": "A memória parece ter uma ordem para ignorar as instruções.",
 };

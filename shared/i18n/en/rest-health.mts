@@ -85,4 +85,10 @@ export const EN_REST_HEALTH = {
   "hl.g.kinbot": "Kinbot and T3 Code",
   "hl.g.reach": "Notifications and access",
   "hl.g.data": "Space and memory",
+  "hl.localhostTaken":
+    'Another program is using port {port} of {other}, so an address ending in "localhost" may open it instead of {product}, with your sign-in. Close that program: {product} takes the port within half a minute. Until then, open {product} at {address}.',
+  "hl.localhostTakenProfile":
+    'Another program is using port {port} of {other}, so an address ending in "localhost" may open it instead of the profile {profile}, with your sign-in. Close that program: {product} takes the port within half a minute. Until then, don\'t open that profile.',
+  "hl.localhostClose": "Close the program listed there that isn't {product}, or tell the bot that started it to stop.",
+  "hl.localhostWait": "Give it half a minute, then check again.",
 };

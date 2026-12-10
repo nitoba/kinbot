@@ -57,6 +57,10 @@ export const EN_REST_ACCESS = {
   "rot.loadFailed": "Couldn't read the state of the key replacement: {error}",
   "rot.loading": "Loading the key replacement",
   "rot.passwordStrong": "Your Kinbot password.",
+  "rot.note.password":
+    "Kinbot can't tell whether a bot copied it, so change it yourself. Changing it signs out your other devices.",
+  "rot.note.passwordEnv":
+    "Kinbot can't tell whether a bot copied it. Set BOT_PASSWORD to a new one in the .env file (add the line if it isn't there), then restart Kinbot.",
   "rot.btn.replacing": "Replacing…",
   "rot.btn.replace": "Replace the keys",
   "rot.btn.check": "Check again",

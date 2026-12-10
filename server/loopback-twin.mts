@@ -92,14 +92,19 @@ export async function holdTwin(
 
 const shown = (address: string) => (address.includes(":") ? `[${address}]` : address);
 
-/** What to say, in the log, Health and `kinbot doctor`, when another program has the other address. `profile`: which one's. */
-export function localhostTakenMessage(port: number, host: string, profile?: string | null): string {
+/** The two addresses as a person types them: the one another program has, and Kinbot's own. */
+export function twinNames(host: string) {
   const other = twinOf(host) ?? "::1";
-  const own = other === "127.0.0.1" ? "[::1]" : "127.0.0.1";
+  return { other: shown(other), own: other === "127.0.0.1" ? "[::1]" : "127.0.0.1" };
+}
+
+/** What to say, in the log and `kinbot doctor`, when another program has the other address. `profile`: which one's. */
+export function localhostTakenMessage(port: number, host: string, profile?: string | null): string {
+  const { other, own } = twinNames(host);
   const name = profile ? `the profile ${profile}` : PRODUCT_NAME;
   // A profile opens by its name only, so there is no other address to send the person to.
   const until = profile ? "don't open that profile" : `open ${PRODUCT_NAME} at http://${own}:${port}`;
-  return `Another program is using port ${port} of ${shown(other)}, so an address ending in "localhost" may open it instead of ${name}, with your sign-in. Close that program: ${PRODUCT_NAME} takes the port within half a minute. Until then, ${until}.`;
+  return `Another program is using port ${port} of ${other}, so an address ending in "localhost" may open it instead of ${name}, with your sign-in. Close that program: ${PRODUCT_NAME} takes the port within half a minute. Until then, ${until}.`;
 }
 
 /** Whether the browser got here by a name that the other address answers to too, straight to this port (no proxy's name). */

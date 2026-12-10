@@ -148,7 +148,8 @@ export const EN_SERVER_ERRORS = {
   "srv.err.thisAddressNowPointsToA": "This address now points to a different T3 Code environment",
   "srv.err.thisChangeDidnTComeFrom": "This change didn't come from the app.",
   "srv.err.noSuchProvider": "No such provider.",
-  "srv.err.thePasswordIsSetByBot": "The password is set by BOT_PASSWORD in .env.",
+  "srv.err.thePasswordIsSetByBot":
+    "The password is set by BOT_PASSWORD, in .env or in secrets.env in the keys' folder. To change it, set BOT_PASSWORD in .env (that line wins) and restart Kinbot.",
   "srv.err.turnOffTheCloudflareLinkBefore": "Turn off the Cloudflare link before removing the password.",
   "srv.err.tailscaleIsSetUpInEnv": "Tailscale is set up in .env (TAILNET_PORT).",
   "srv.err.couldnTTellWhichTailscaleUser": "Couldn't tell which Tailscale user this machine belongs to.",
@@ -213,4 +214,12 @@ export const EN_SERVER_ERRORS = {
   "srv.err.theTranscriptionServiceIsnTSet": "The transcription service isn't set up.",
   "srv.err.methodNotAllowed": "Method not allowed",
   "srv.err.methodNotAllowed2": "method not allowed",
+  "srv.err.anotherProgramIsUsingThisPort":
+    "Another program is using this port of localhost. Open Kinbot at 127.0.0.1, with the same port, to sign in.",
+  "srv.err.kinbotCanTTrustItsOwnFiles":
+    "Kinbot can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart Kinbot, or run `kinbot isolation off` on this machine.",
+  "srv.err.kinbotIsClosed": "Kinbot is closed",
+  "srv.err.memoryContainsHiddenCharacters": "Memory contains control or bidirectional formatting characters.",
+  "srv.err.memoryContainsAPossibleSecret": "Memory contains a possible secret. Store secrets in the Vault.",
+  "srv.err.memoryContainsAPossibleOverride": "Memory contains a possible instruction override.",
 } as const;

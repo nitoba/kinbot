@@ -161,6 +161,9 @@ export const staleSentence = (names: string[]) =>
 /** What a step is called: the gateway sends English, the page says it by the step's id. */
 export const stepLabel = (step: Pick<RotationStep, "id">) => t(`rot.step.${step.id}` as MessageKey);
 export const itemLabel = (item: Pick<RotationItem, "id">) => t(`rot.item.${item.id}` as MessageKey);
+/** The line under it. The password's is said here; the others are still the gateway's. */
+export const itemNote = (item: Pick<RotationItem, "id" | "note">, passwordInEnv: boolean) =>
+  item.id === "password" ? t(passwordInEnv ? "rot.note.passwordEnv" : "rot.note.password") : item.note;
 
 /** What the card shows while a run is going: the gateway answers once, at the end, so these say "working", not how far. */
 export const runningSteps = (): RotationStep[] => [

@@ -9,7 +9,7 @@ import { checkT3, type T3Range } from "./t3-compat.mts";
 import type { Provider } from "./providers.mts";
 import type { AddressReport } from "./portless.mts"; // The name (issue #88)
 import type { CheckpointEntry, HealthAction, HealthCheck, HealthReport } from "../shared/health.mts";
-import { localhostTakenMessage, type TwinState } from "./loopback-twin.mts";
+import { twinNames, type TwinState } from "./loopback-twin.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import { formatDate } from "../shared/i18n/index.mts";
 import { ownerLocale, tr } from "./owner-language.mts";
@@ -366,20 +366,25 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
 export async function localhostChecks(d: SourceDeps): Promise<HealthCheck[]> {
   const at = d.localhost?.();
   if (at?.state !== "taken") return [];
+  const { other, own } = twinNames(at.host);
+  const values = { product: PRODUCT_NAME, port: String(at.port), other };
   return [
     {
       id: "localhost",
       group: "reach",
       title: "localhost",
       state: "problem",
-      message: localhostTakenMessage(at.port, at.host, at.profile),
-      ...guide("Show me how", [
-        "Open a terminal.",
-        d.platform === "win32"
-          ? `Run: netstat -ano | findstr :${at.port}`
-          : `Run: lsof -nP -i :${at.port} -sTCP:LISTEN`,
-        `Close the program listed there that isn't ${PRODUCT_NAME}, or tell the bot that started it to stop.`,
-        "Give it half a minute, then check again.",
+      message: at.profile
+        ? tr("hl.localhostTakenProfile", { ...values, profile: at.profile })
+        : tr("hl.localhostTaken", { ...values, address: `http://${own}:${at.port}` }),
+      ...guide(tr("hl.showMe"), [
+        tr("hl.openTerminal"),
+        tr("hl.run", {
+          command:
+            d.platform === "win32" ? `netstat -ano | findstr :${at.port}` : `lsof -nP -i :${at.port} -sTCP:LISTEN`,
+        }),
+        tr("hl.localhostClose", { product: PRODUCT_NAME }),
+        tr("hl.localhostWait"),
       ]),
     },
   ];

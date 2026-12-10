@@ -244,7 +244,16 @@ export function createGatewayHealth({
           ),
         ]
       : []),
-    ...(backup ? [fixed("backup", "data", "Backup", async () => backupChecks(backup()))] : []),
+    ...(backup
+      ? [
+          fixed(
+            "backup",
+            "data",
+            () => tr("health.backup.title"),
+            async () => backupChecks(backup()),
+          ),
+        ]
+      : []),
     {
       owns: (id) => DATA_IDS.has(id),
       get title() {

@@ -3,7 +3,7 @@ import type { EN_SYSTEM } from "../en/system.mts";
 
 export const PT_SYSTEM: Record<keyof typeof EN_SYSTEM, string> = {
   "remoteUi.scan": "Leia o código com o celular para abrir o Kinbot e adicione à Tela de Início.",
-  "remoteUi.fromEnv": "Definida por BOT_PASSWORD no arquivo .env.",
+  "remoteUi.fromEnv": "Definida por BOT_PASSWORD, no .env ou no secrets.env da pasta das chaves.",
   "remoteUi.passwordSet": "Definida. Trocar desconecta todos os outros aparelhos.",
   "remoteUi.require": "Pedir uma senha para abrir este perfil.",
   "remoteUi.publicNeeds":

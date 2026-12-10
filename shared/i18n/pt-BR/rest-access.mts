@@ -60,6 +60,10 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "rot.loadFailed": "Não deu para ler o estado da troca das chaves: {error}",
   "rot.loading": "Carregando a troca das chaves",
   "rot.passwordStrong": "A sua senha do Kinbot.",
+  "rot.note.password":
+    "O Kinbot não tem como saber se um bot a copiou, então troque você. Trocar a senha desconecta os seus outros aparelhos.",
+  "rot.note.passwordEnv":
+    "O Kinbot não tem como saber se um bot a copiou. Defina uma BOT_PASSWORD nova no arquivo .env (crie a linha se não existir) e reinicie o Kinbot.",
   "rot.btn.replacing": "Trocando…",
   "rot.btn.replace": "Trocar as chaves",
   "rot.btn.check": "Conferir de novo",

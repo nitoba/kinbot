@@ -11,6 +11,7 @@ import {
   runningSteps,
   stepLabel,
   itemLabel,
+  itemNote,
   sessionLine,
   staleSentence,
   type RotationItem,
@@ -76,7 +77,7 @@ function Steps({ steps }: { steps: RotationStep[] }) {
   );
 }
 
-function Offer({ items }: { items: RotationItem[] }) {
+function Offer({ items, passwordInEnv }: { items: RotationItem[]; passwordInEnv: boolean }) {
   return (
     <ul className="kin-rot-rows">
       {items.map((item, index) => (
@@ -92,7 +93,7 @@ function Offer({ items }: { items: RotationItem[] }) {
               {itemLabel(item)}
               <span className="sr-only">{item.replace ? t("rot.replacesIt") : t("rot.youDoIt")}</span>
             </span>
-            <span className="kin-rot-detail">{item.note}</span>
+            <span className="kin-rot-detail">{itemNote(item, passwordInEnv)}</span>
           </span>
         </li>
       ))}
@@ -269,7 +270,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
       </div>
 
       {view === "offer" ? (
-        <Offer items={state.items} />
+        <Offer items={state.items} passwordInEnv={state.passwordInEnv} />
       ) : view === "running" ? (
         <Steps steps={runningSteps()} />
       ) : (
@@ -311,7 +312,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
 
       {view === "done" && password ? (
         <p className="kin-rot-foot">
-          <strong>{t("rot.passwordStrong")}</strong> {password.note}
+          <strong>{t("rot.passwordStrong")}</strong> {itemNote(password, state.passwordInEnv)}
         </p>
       ) : null}
 

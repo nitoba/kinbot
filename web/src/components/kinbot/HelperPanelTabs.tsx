@@ -1,7 +1,7 @@
 // The other two tabs of a helper's panel, its list of ten or more and its footer (board "37 · Helpers · Panel"). The result and every
 // word of the helper are plain text; the files open the comparison the work log already draws; the footer holds the two things a
 // person can do to a helper: open its conversation and stop it (in place, the confirm armed for half a second).
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CheckIcon, ChevronRightIcon, CopyIcon, FileTextIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { stopAll, stopTargets, teamStats } from "../../lib/kinbot/helpers";
@@ -260,6 +260,26 @@ export function useStopOne(threadId: string, view: HelperView) {
   return { stage, note, ask, cancel, confirm };
 }
 
+/**
+ * Where Stop lives. When it goes (the helper stopped or ended) while the focus is on it, the focus would fall to the page and Escape
+ * would stop closing the panel: it goes to the panel instead.
+ */
+function StopSlot({ children }: { children: ReactNode }) {
+  const slot = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const element = slot.current;
+    return () => {
+      if (element?.contains(document.activeElement))
+        element.closest<HTMLElement>(".kin-hp")?.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <span ref={slot} className="kin-hp-stop">
+      {children}
+    </span>
+  );
+}
+
 export function PanelFoot({
   bot,
   view,
@@ -309,7 +329,7 @@ export function PanelFoot({
           </button>
         )}
         {canStop ? (
-          <span className="kin-hp-stop">
+          <StopSlot>
             <StopControls
               stage={stop.stage}
               offline={offline}
@@ -318,7 +338,7 @@ export function PanelFoot({
               onCancel={stop.cancel}
               onConfirm={() => void stop.confirm()}
             />
-          </span>
+          </StopSlot>
         ) : null}
       </div>
     </footer>

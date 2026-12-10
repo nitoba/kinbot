@@ -861,6 +861,21 @@ test("Cancel and Escape go back from the question; a stop that fails says so; on
   assert.match(q(".kin-hp-foot-text")!.textContent!, /can't be stopped from here/);
 });
 
+test("when Stop goes away under the focus (the helper stopped), the focus stays in the panel so Escape still closes it", async () => {
+  const running = [sub("a", { runId: "run-9" })];
+  world(running, { a: {} });
+  await mount(openFor(running));
+  await settle(400);
+  const stop = button("Stop")!;
+  stop.focus();
+  assert.equal(document.activeElement === stop, true);
+  const ended = [sub("a", { runId: "run-9", status: "cancelled", completedAt: iso(1) })];
+  world(ended, { a: { shell: childShell("a", { status: "idle" }) } });
+  await mount(openFor(ended));
+  assert.equal(found(".kin-hp-stop"), 0, "Stop is gone");
+  assert.equal(document.activeElement === q(".kin-hp"), true, "the focus did not fall to the page");
+});
+
 // ---------- safety ----------
 test("everything a helper wrote is plain text: no markup, no direction tricks, masked secrets, never in a sealed card", async () => {
   const mark = secretMark("0123456789ab");

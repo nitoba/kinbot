@@ -44,6 +44,7 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | Inglês | Português |
 | --- | --- |
 | Helpers (team card) | Ajudantes (cartão da equipe) |
+| Helper's panel | Painel do ajudante ("Ajudante de Atlas"; abas Trabalho, Resultado, Arquivos; "Abrir conversa", "Parar") |
 | New bot requests | Pedidos de novos bots |
 | Needs you | Precisa de você |
 | Home | Início |

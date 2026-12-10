@@ -23,6 +23,7 @@ import { modelDisplayName } from "../ModelPicker";
 import { RichMarkdown } from "../RichMarkdown";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
+import { t } from "../../lib/i18n";
 
 type Props = ComponentProps<typeof InstructionsEditor>;
 type View = "read" | "edit";
@@ -32,7 +33,7 @@ const formatBytes = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes 
 /** Read | Edit, over the file's text. The values are Kinbot's write/preview hooks (`data-view`). */
 function ViewSwitch({ view, onView }: { view: View; onView: (view: View) => void }) {
   return (
-    <div className="kin-seg" role="group" aria-label="Editor view">
+    <div className="kin-seg" role="group" aria-label={t("knowledge.editorView")}>
       {(["read", "edit"] as const).map((value) => (
         <button
           key={value}
@@ -41,7 +42,7 @@ function ViewSwitch({ view, onView }: { view: View; onView: (view: View) => void
           aria-pressed={view === value}
           onClick={() => onView(value)}
         >
-          {value === "read" ? "Read" : "Edit"}
+          {value === "read" ? t("words.read") : t("words.edit")}
         </button>
       ))}
     </div>
@@ -58,14 +59,18 @@ function DiscardNotice({
   busy?: boolean;
 }) {
   return (
-    <div role="alertdialog" aria-label="Discard changes?" className="instructions-editor-confirm kin-know-notice">
-      <span>Discard unsaved changes?</span>
+    <div
+      role="alertdialog"
+      aria-label={t("knowledge.discardAsk")}
+      className="instructions-editor-confirm kin-know-notice"
+    >
+      <span>{t("knowledge.discardUnsaved")}</span>
       <div className="ml-auto flex shrink-0 gap-2">
         <Pill variant="soft" autoFocus onClick={onKeep}>
-          Keep editing
+          {t("knowledge.keepEditing")}
         </Pill>
         <Pill variant="danger" disabled={busy} onClick={onDiscard}>
-          Discard
+          {t("words.discard")}
         </Pill>
       </div>
     </div>
@@ -90,14 +95,13 @@ function ConflictNotice({
 }) {
   return (
     <div role="alert" className="instructions-editor-conflict kin-know-notice">
-      {what} changed while you were editing, maybe by {who}
-      {tail}.
+      {t("knowledge.conflict", { what, who, tail })}
       <div className="mt-2 flex flex-wrap gap-2">
         <Pill variant="soft" disabled={saving} onClick={onOverwrite}>
-          Save mine over it
+          {t("knowledge.saveOver")}
         </Pill>
         <Pill variant="soft" onClick={onTheirs}>
-          Load theirs
+          {t("knowledge.loadTheirs")}
         </Pill>
       </div>
     </div>
@@ -152,10 +156,12 @@ function FilePane({
       data-view={view === "edit" ? "write" : "preview"}
     >
       <div className="kin-know-body">
-        <nav className="kin-know-files" aria-label="Files">
+        <nav className="kin-know-files" aria-label={t("words.files")}>
           <button type="button" className="kin-know-file" aria-current="true" title={path}>
             <span className="kin-know-file-name">{fileName(path)}</span>
-            <span className={clsx("kin-know-file-note", unsaved && "is-unsaved")}>{unsaved ? "Unsaved" : note}</span>
+            <span className={clsx("kin-know-file-note", unsaved && "is-unsaved")}>
+              {unsaved ? t("words.unsaved") : note}
+            </span>
           </button>
         </nav>
         <section className="kin-know-editor" aria-label={label}>
@@ -250,13 +256,13 @@ function MemoryPane({
         setConflict(null);
         setBase(result.revision);
         setView("read");
-        toast("Memory saved");
+        toast(t("knowledge.saved"));
         onSaved();
         return;
       }
       setConflict({ revision: result.revision, text: result.text });
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't save memory");
+      toast(cause instanceof Error ? cause.message : t("knowledge.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -274,18 +280,14 @@ function MemoryPane({
       text={draft}
       onText={setDraft}
       onSave={() => void save()}
-      placeholder={`What ${botName} should remember, one fact to a line.`}
-      label={scope === "bot" ? `Edit ${botName} memory` : "Edit Shared by all Bots memory"}
-      empty={
-        scope === "bot"
-          ? `Nothing yet. ${botName} adds things here as it learns them, or write them yourself.`
-          : "Nothing shared yet. Facts every Bot should know go here: your name, time zone, key people."
-      }
+      placeholder={t("knowledge.shouldRemember", { name: botName })}
+      label={scope === "bot" ? t("knowledge.editBot", { name: botName }) : t("knowledge.editShared")}
+      empty={scope === "bot" ? t("knowledge.nothingBot", { name: botName }) : t("knowledge.nothingShared")}
       alerts={
         <>
           {conflict && (
             <ConflictNotice
-              what="This file"
+              what={t("words.thisFile")}
               who={botName}
               saving={saving}
               onOverwrite={() => void save(conflict.revision)}
@@ -305,15 +307,15 @@ function MemoryPane({
           {editing ? (
             <>
               <Pill variant="soft" onClick={cancel}>
-                Cancel
+                {t("words.cancel")}
               </Pill>
               <Pill disabled={saving || (draft === file.text && !conflict)} onClick={() => void save()}>
-                {saving ? "Saving…" : "Save"}
+                {saving ? t("words.saving") : t("words.save")}
               </Pill>
             </>
           ) : (
             <Pill variant="soft" onClick={onClose}>
-              Close
+              {t("words.close")}
             </Pill>
           )}
         </>
@@ -364,7 +366,7 @@ export function KnowledgeDialog({
         setMemoryError("");
       })
       .catch((cause: unknown) => {
-        if (mounted.current) setMemoryError(cause instanceof Error ? cause.message : "Couldn't load memory");
+        if (mounted.current) setMemoryError(cause instanceof Error ? cause.message : t("words.memoryFailed"));
       });
   }, [bot.slug]);
   useEffect(() => {
@@ -413,13 +415,11 @@ export function KnowledgeDialog({
   return (
     <Modal
       onClose={requestClose}
-      title={`What ${bot.name} knows`}
+      title={t("knowledge.knows", { name: bot.name })}
       className="instructions-editor kin-know w-full sm:w-[820px]"
     >
-      <p className="kin-modal-note">
-        Instructions are rules you write. Memory is what {bot.name} learned and wrote down.
-      </p>
-      <div className="kin-know-tabs" role="tablist" aria-label="What it knows">
+      <p className="kin-modal-note">{t("knowledge.explain", { name: bot.name })}</p>
+      <div className="kin-know-tabs" role="tablist" aria-label={t("knowledge.whatKnows")}>
         {KNOWLEDGE_TABS.map(({ id, label }) => (
           <button
             key={id}
@@ -447,19 +447,19 @@ export function KnowledgeDialog({
         onSave={() => {
           if (!tooLong && !saving && !conflict) onSave();
         }}
-        placeholder="Say what this Bot is for, what it owns, and how it should work."
-        label="Edit instructions"
-        empty="Nothing yet. The preview appears as you write."
+        placeholder={t("knowledge.sayWhat")}
+        label={t("knowledge.editInstructions")}
+        empty={t("knowledge.noPreview")}
         hint={
           <>
-            <ShieldCheckIcon size={12} aria-hidden="true" /> No passwords, keys or tokens here; use the Vault.
+            <ShieldCheckIcon size={12} aria-hidden="true" /> {t("knowledge.noSecrets")}
           </>
         }
         alerts={
           <>
             {error && (
               <p role="alert" className="instructions-editor-alert text-danger-text">
-                Couldn't refresh instructions: {error}
+                {t("knowledge.refreshFailed", { error })}
               </p>
             )}
             {lengthError && (
@@ -470,12 +470,12 @@ export function KnowledgeDialog({
             {overWarn && !tooLong && (
               <p className="instructions-editor-alert text-warn-text">
                 <TriangleAlertIcon size={12} className="mr-1 inline-block align-[-2px]" aria-hidden="true" />
-                Some models may cut a file this long. Consider tightening it.
+                {t("knowledge.tooLong")}
               </p>
             )}
             {conflict && (
               <ConflictNotice
-                what="These instructions"
+                what={t("knowledge.theseInstructions")}
                 who={bot.name}
                 tail=" or in another tab"
                 saving={saving}
@@ -491,22 +491,22 @@ export function KnowledgeDialog({
           <>
             <span className="kin-know-note instructions-editor-meta">
               <span>
-                {draft.length.toLocaleString()} / {file.maxChars.toLocaleString()} characters
+                {t("knowledge.chars", { count: draft.length.toLocaleString(), max: file.maxChars.toLocaleString() })}
               </span>
               <span aria-hidden="true">·</span>
               <span className={overWarn ? "text-warn-text" : undefined}>
-                {formatBytes(totalBytes)} total / {formatBytes(file.maxTotalBytes)} max
+                {t("knowledge.total", { total: formatBytes(totalBytes), max: formatBytes(file.maxTotalBytes) })}
               </span>
             </span>
             <Pill variant="soft" className="instructions-editor-cancel" onClick={requestClose}>
-              Cancel
+              {t("words.cancel")}
             </Pill>
             <Pill
               className="instructions-editor-save"
               disabled={saving || tooLong || unchanged || Boolean(conflict)}
               onClick={onSave}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? t("words.saving") : t("words.save")}
             </Pill>
           </>
         }
@@ -535,7 +535,7 @@ export function KnowledgeDialog({
             file={memory.shared}
             botName={bot.name}
             slug={bot.slug}
-            note="Every bot reads this file."
+            note={t("knowledge.everyReads")}
             onSaved={loadMemory}
             onDirty={setSharedDirty}
             onSaving={setSharedSaving}
@@ -548,9 +548,9 @@ export function KnowledgeDialog({
           <div className="kin-know-wait" role={memoryError ? "alert" : undefined}>
             {memoryError ? (
               <>
-                <span>Couldn't load memory: {memoryError}</span>
+                <span>{t("words.memoryFailedError", { error: memoryError })}</span>
                 <Pill variant="soft" onClick={loadMemory}>
-                  Retry
+                  {t("words.retry")}
                 </Pill>
               </>
             ) : (

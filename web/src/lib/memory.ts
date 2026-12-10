@@ -2,6 +2,8 @@
 // whole, as plain text. Saves carry the revision they started from, so they never silently
 // replace an edit the Bot made in the meantime.
 
+import { t } from "./i18n.ts";
+
 export type MemoryScope = "bot" | "shared";
 
 export type MemoryFile = { path: string; text: string; revision: string; unjudged?: string[] }; // (#66) Shared lines no one checked yet
@@ -47,7 +49,7 @@ export const memoryApi = {
       method: "POST",
       body: JSON.stringify({ slug, frequency }),
     });
-    if (result.status !== 200) throw new Error(result.body?.error ?? "Couldn't change the tidy schedule");
+    if (result.status !== 200) throw new Error(result.body?.error ?? t("memTab.scheduleFailed"));
     return result.body;
   },
 };

@@ -35,6 +35,7 @@ import { botStatus, useApp } from "../../store";
 import type { Bot } from "../../lib/types";
 import { Pill } from "../ui";
 import { StatusFace } from "./StatusFace";
+import { t } from "../../lib/i18n";
 
 /** The one green button of the page: Keep, and Save on what you write. The bot's own colour, as New chat wears it. */
 export function KeepButton({ children, className, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -67,9 +68,27 @@ export function RollNumber({ value, className }: { value: number; className?: st
 }
 
 const MODE_PILL: Record<MemoryMode, { label: string; tone: string; icon: typeof ZapIcon }> = {
-  auto: { label: "Saves on its own", tone: "bg-success-bg text-success-text", icon: SparklesIcon },
-  "ask-all": { label: "Asks first", tone: "bg-warn-bg text-warn-text", icon: ShieldCheckIcon },
-  off: { label: "Off", tone: "bg-fill-2 text-muted", icon: XIcon },
+  auto: {
+    get label() {
+      return t("memCards.savesOwn");
+    },
+    tone: "bg-success-bg text-success-text",
+    icon: SparklesIcon,
+  },
+  "ask-all": {
+    get label() {
+      return t("memCards.asksFirst");
+    },
+    tone: "bg-warn-bg text-warn-text",
+    icon: ShieldCheckIcon,
+  },
+  off: {
+    get label() {
+      return t("words.off");
+    },
+    tone: "bg-fill-2 text-muted",
+    icon: XIcon,
+  },
 };
 
 /** Re-renders every half minute, so "2 min since the last one" stays true while the page is open. */
@@ -100,22 +119,26 @@ export function MemoryHero({
   const since = agoWords(stats.lastAt, now);
   return (
     <section
-      aria-label={`What ${bot.name} knows about you`}
+      aria-label={t("memCards.aboutYou", { name: bot.name })}
       className="kin-mr-hero flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-line bg-card px-4 py-3.5"
     >
       <StatusFace bot={bot} status={status} size={56} threadId={bot.mainThreadId} />
       <div className="min-w-0 flex-1 basis-[220px]">
-        <h2 className="font-display text-[20px] leading-6 font-semibold">What {bot.name} knows about you</h2>
+        <h2 className="font-display text-[20px] leading-6 font-semibold">
+          {t("memCards.aboutYou", { name: bot.name })}
+        </h2>
         <p className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[13px] text-muted">
           <span>
-            <RollNumber value={stats.remembered} className="text-[15px] font-semibold text-fg" /> remembered
+            <RollNumber value={stats.remembered} className="text-[15px] font-semibold text-fg" />{" "}
+            {t("memCards.remembered")}
           </span>
           <span>
-            <RollNumber value={stats.writtenByYou} className="text-[15px] font-semibold text-fg" /> written by you
+            <RollNumber value={stats.writtenByYou} className="text-[15px] font-semibold text-fg" />{" "}
+            {t("memCards.written")}
           </span>
           {since && (
             <span>
-              <span className="text-[15px] font-semibold text-fg tabular-nums">{since}</span> since the last one
+              <span className="text-[15px] font-semibold text-fg tabular-nums">{since}</span> {t("memCards.sinceLast")}
             </span>
           )}
         </p>
@@ -123,7 +146,7 @@ export function MemoryHero({
       <button
         type="button"
         onClick={onSettings}
-        aria-label={`Memory settings: ${pill.label}`}
+        aria-label={t("memCards.settings", { label: pill.label })}
         className={clsx(
           "kin-mr-pill inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium",
           pill.tone,
@@ -169,7 +192,7 @@ export function KeepCard({
   const link = entry.source.url ? shortUrl(entry.source.url) : (entry.source.fileName ?? entry.source.label);
   return (
     <section
-      aria-label="Waiting for your yes"
+      aria-label={t("memCards.waitingYes")}
       data-leaving={leaving ? "" : undefined}
       className="kin-mr-keep overflow-hidden rounded-2xl border border-warn bg-card"
     >
@@ -180,9 +203,7 @@ export function KeepCard({
         <div className="min-w-0">
           <h3 className="text-[14px] font-semibold text-warn-text max-[640px]:hidden">{keepItTitle(name, kind)}</h3>
           <h3 className="hidden text-[13.5px] font-semibold text-warn-text max-[640px]:block">{keepItShort(kind)}</h3>
-          <p className="text-[12.5px] text-muted max-[640px]:hidden">
-            Things from pages, emails and files never save without you.
-          </p>
+          <p className="text-[12.5px] text-muted max-[640px]:hidden">{t("memCards.outside")}</p>
         </div>
       </div>
       <div className="px-4 pt-3 pb-3.5">
@@ -202,10 +223,10 @@ export function KeepCard({
             disabled={busy}
             onClick={onDecline}
           >
-            Don’t keep
+            {t("memCards.dontKeep")}
           </Pill>
           <KeepButton className="max-[640px]:order-1 max-[640px]:h-11" disabled={busy} onClick={onKeep}>
-            <CheckIcon size={15} aria-hidden="true" /> Keep
+            <CheckIcon size={15} aria-hidden="true" /> {t("words.keep")}
           </KeepButton>
         </div>
       </div>
@@ -226,9 +247,9 @@ export function WaitingList({
   onDecline: (entry: MemoryEntry) => void;
 }) {
   return (
-    <section aria-label="Waiting for you">
+    <section aria-label={t("words.waitingForYou")}>
       <h3 className="mb-2 flex items-center gap-2 text-[15px] font-semibold">
-        Waiting for you{" "}
+        {t("words.waitingForYou")}{" "}
         <span className="kin-mr-count grid min-w-5 place-items-center rounded-full bg-warn-bg px-1.5 text-[11.5px] text-warn-text">
           {entries.length}
         </span>
@@ -255,7 +276,7 @@ export function WaitingList({
                 <p className="truncate text-[12px] text-muted">
                   {entry.source.kind === "outside"
                     ? `${entry.source.url ? shortUrl(entry.source.url) : entry.source.label}`
-                    : `${entry.source.kind === "routine" ? "Routine" : "Chat"} · ${entry.source.label}`}
+                    : `${entry.source.kind === "routine" ? t("words.routine") : t("words.chat")} · ${entry.source.label}`}
                 </p>
               </div>
               <div className="flex gap-2">
@@ -264,7 +285,7 @@ export function WaitingList({
                   disabled={busy.has(entry.id)}
                   onClick={() => onKeep(entry)}
                 >
-                  <CheckIcon size={14} aria-hidden="true" /> Keep
+                  <CheckIcon size={14} aria-hidden="true" /> {t("words.keep")}
                 </KeepButton>
                 <Pill
                   variant="soft"
@@ -272,7 +293,7 @@ export function WaitingList({
                   disabled={busy.has(entry.id)}
                   onClick={() => onDecline(entry)}
                 >
-                  Don’t keep
+                  {t("memCards.dontKeep")}
                 </Pill>
               </div>
             </li>
@@ -308,32 +329,30 @@ export function AboutYou({
   const fits = (items: MemoryEntry[]) => (expanded ? items : items.slice(0, 5));
   return (
     <section
-      aria-label="About you"
+      aria-label={t("words.aboutYouTitle")}
       className="rounded-2xl border border-line bg-card px-4 pt-3.5 pb-3"
       hidden={collapsed}
     >
       <header className="flex items-baseline justify-between">
-        <h3 className="text-[15px] font-semibold">About you</h3>
-        <span className="text-[12.5px] text-muted">{total} things</span>
+        <h3 className="text-[15px] font-semibold">{t("words.aboutYouTitle")}</h3>
+        <span className="text-[12.5px] text-muted">{t("memCards.things", { count: total })}</span>
       </header>
-      {entries.length === 0 && (
-        <p className="py-4 text-[13px] text-muted">Facts you write, and the ones it learns about you, show up here.</p>
-      )}
+      {entries.length === 0 && <p className="py-4 text-[13px] text-muted">{t("memCards.factsHint")}</p>}
       {groups.map(({ group, items }) => (
         <FactGroup key={group} title={MEMORY_GROUP_LABELS[group as MemoryGroup]} items={fits(items)} />
       ))}
-      {ungrouped.length > 0 && <FactGroup title={groups.length ? "More" : null} items={fits(ungrouped)} />}
+      {ungrouped.length > 0 && <FactGroup title={groups.length ? t("words.more") : null} items={fits(ungrouped)} />}
       <footer className="mt-2 flex items-center justify-between border-t border-line pt-2.5 text-[12.5px]">
         <button
           type="button"
           onClick={onSeeAll}
           className="inline-flex min-h-8 items-center gap-1 text-success-text hover:underline"
         >
-          {expanded ? "Show fewer" : `See all ${total}`}{" "}
+          {expanded ? t("memCards.showFewer") : t("memCards.seeAll", { total })}{" "}
           <ChevronRightIcon size={14} aria-hidden="true" className={expanded ? "-rotate-90" : undefined} />
         </button>
         <span className="inline-flex items-center gap-1.5 text-muted">
-          <LockIcon size={12} aria-hidden="true" /> you wrote it, nothing changes it
+          <LockIcon size={12} aria-hidden="true" /> {t("memCards.youWrote")}
         </span>
       </footer>
     </section>
@@ -352,9 +371,9 @@ function FactGroup({ title, items }: { title: string | null; items: MemoryEntry[
             {entry.label && <span className="w-[34%] shrink-0 text-muted">{entry.label}</span>}
             <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{factValue(entry)}</span>
             {entry.author === "owner" ? (
-              <LockIcon size={14} className="shrink-0 text-muted" aria-label="You wrote this; nothing changes it" />
+              <LockIcon size={14} className="shrink-0 text-muted" aria-label={t("memCards.youWroteTitle")} />
             ) : (
-              <SparklesIcon size={13} className="shrink-0 text-text-subtle" aria-label="Learned by itself" />
+              <SparklesIcon size={13} className="shrink-0 text-text-subtle" aria-label={t("memCards.learned")} />
             )}
           </li>
         ))}
@@ -365,13 +384,16 @@ function FactGroup({ title, items }: { title: string | null; items: MemoryEntry[
 
 export function HowItWorks({ name, onSettings }: { name: string; onSettings: () => void }) {
   const rows = [
-    { icon: ZapIcon, title: "Saves on its own", body: "From your chats and its routines." },
-    { icon: ShieldCheckIcon, title: "Asks you first", body: "Anything from pages, emails or files." },
-    { icon: LockIcon, title: "Never touches your words", body: "Cleanup skips what you wrote." },
+    { icon: ZapIcon, title: t("memCards.savesOwn"), body: t("memCards.fromChats") },
+    { icon: ShieldCheckIcon, title: t("memCards.asksYouFirst"), body: t("memCards.anything") },
+    { icon: LockIcon, title: t("memCards.neverTouches"), body: t("memCards.cleanupSkips") },
   ];
   return (
-    <section aria-label={`How ${name} remembers`} className="rounded-2xl border border-line bg-card px-4 pt-3.5 pb-3.5">
-      <h3 className="mb-2 text-[15px] font-semibold">How {name} remembers</h3>
+    <section
+      aria-label={t("memCards.how", { name })}
+      className="rounded-2xl border border-line bg-card px-4 pt-3.5 pb-3.5"
+    >
+      <h3 className="mb-2 text-[15px] font-semibold">{t("memCards.how", { name })}</h3>
       <ul className="flex flex-col gap-2.5">
         {rows.map(({ icon: Icon, title, body }) => (
           <li key={title} className="flex items-start gap-3">
@@ -391,7 +413,7 @@ export function HowItWorks({ name, onSettings }: { name: string; onSettings: () 
         className="mt-3 flex min-h-10 w-full items-center gap-2 rounded-lg bg-fill-2 px-3 text-left text-[13.5px] hover:bg-hover"
       >
         <Settings2Icon size={14} aria-hidden="true" className="text-muted" />
-        <span className="flex-1">Memory settings</span>
+        <span className="flex-1">{t("words.memorySettings")}</span>
         <ChevronRightIcon size={14} aria-hidden="true" className="text-muted" />
       </button>
     </section>

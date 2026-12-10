@@ -12,6 +12,7 @@ import type {
   MemorySettings,
   MemoryTurnSummary,
 } from "../../../../shared/memory-review.mts";
+import { t } from "../i18n.ts";
 
 export type {
   MemoryEntry,
@@ -130,7 +131,7 @@ export function useMemoryReview(slug: string): MemoryReviewState {
       setHeld((before) => ({
         slug,
         review: before.slug === slug ? before.review : null,
-        error: cause instanceof Error ? cause.message : "Couldn't load memory",
+        error: cause instanceof Error ? cause.message : t("words.memoryFailed"),
         stale: true,
       }));
     }

@@ -60,7 +60,7 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "column.resize.sidebar": "Redimensionar a barra lateral",
   "column.resize.details": "Redimensionar os detalhes",
   "share.uploading": "Enviando {name}",
-  "provider.flow.codeLabel": "Código {code}",
+  "provider.flow.codeValue": "Código {code}",
   "field.noAnswer": "O T3 Code não respondeu",
   "allChats.results": "{count, plural, one {# resultado} other {# resultados}} em {chats}",
   "allChats.searched":

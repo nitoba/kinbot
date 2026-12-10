@@ -1,7 +1,7 @@
 // Settings › Permissions › Isolation › "Replace the keys a bot could have copied": what the gateway answers
 // (`GET` and `POST /api/isolation/rotation`, server/rotate-keys-routes.mts) and the words each state of the step uses.
 import { apiRequest } from "../api";
-import { fmt, t } from "../i18n.ts";
+import { fmt, getLocale, t } from "../i18n.ts";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 
 export type RotationStepState = "pending" | "running" | "done" | "partial" | "skipped" | "failed" | "rolled-back";
@@ -89,7 +89,8 @@ export function rotationView({
   return state?.blocked ? "blocked" : "offer";
 }
 
-const day = (at: string) => fmt.date(new Date(at), "date");
+// English keeps the plain 2026-12-09 it always showed; Portuguese writes the date its own way.
+const day = (at: string) => (getLocale() === "en" ? at.slice(0, 10) : fmt.date(new Date(at), "date"));
 
 /** The title and the line under it. */
 export function rotationWords(
@@ -154,7 +155,8 @@ export function rotationWords(
 }
 
 /** The sentence for bots still holding a key Kinbot replaced. */
-export const staleSentence = (names: string[]) => t("rot.stale", { count: names.length, names: fmt.list(names) });
+export const staleSentence = (names: string[]) =>
+  t("rot.stale", { count: names.length, names: getLocale() === "en" ? names.join(", ") : fmt.list(names) }); // English keeps the plain commas it had
 
 /** What a step is called: the gateway sends English, the page says it by the step's id. */
 export const stepLabel = (step: Pick<RotationStep, "id">) => t(`rot.step.${step.id}` as MessageKey);

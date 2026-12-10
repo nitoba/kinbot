@@ -194,7 +194,7 @@ export function DevServersSheet({ state, onClose }: { state: State; onClose: () 
                     aria-label={t("dev.copyAddress", {
                       kind: t(
                         item.kind === "lan" ? "dev.lan" : item.kind === "tailscale" ? "dev.tailscale" : "dev.localhost",
-                      ),
+                      ).toLowerCase(),
                       url: item.url,
                     })}
                     className="min-h-11 rounded-lg border border-line px-3 hover:bg-hover"

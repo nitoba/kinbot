@@ -201,8 +201,9 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.match(t, /~\/\.kinbot\/bots\/\.botapp/, "the one shared folder in the bots' folder, not the folder itself");
   assert.doesNotMatch(t, /~\/\.kinbot\/bots(?!\/)/);
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 2);
-  assert.match(t, /Hidden: your keys, T3's data, other bots and 6 more/);
+  assert.match(t, /Hidden: your keys, T3's data, other bots, and 6 more/);
   assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
+  assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
   assert.match(t, /Any website/);
   assert.match(t, /Connected apps · through Kinbot/);
@@ -235,6 +236,24 @@ test("the hidden line opens in place into the groups the plan makes, and closes 
     assert.match(text(), new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   await click(head);
   assert.equal(head.getAttribute("aria-expanded"), "false");
+});
+
+test("a bot made from a project: the owner's own sessions there lose the GPG keys and the AWS sign-in too, and the tab says so", async () => {
+  answers = [view({ bot: { ...bot, workspaceRoot: "/home/sam/site", adopted: true } })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
+});
+
+test("a bot on Codex isn't shown as sandboxed", async () => {
+  answers = [view({ bot: { ...bot, uncovered: "codex" } })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /Not isolated/);
+  assert.match(text(), /Bots on Codex aren't covered yet\. Atlas runs as you here/);
+  assert.match(text(), /Everything you can open/);
+  assert.match(text(), /Nothing is hidden(?! while)/);
+  assert.doesNotMatch(text(), /in its own sandbox|GPG keys/);
 });
 
 test("isolation off: 'Atlas runs as you' in amber with Turn on isolation, which opens Settings › Permissions", async () => {

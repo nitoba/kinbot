@@ -46,6 +46,8 @@ export type AccessView = {
     active: boolean | null;
     /** Why this computer can't, for `unavailable`. */
     reason: string | null;
+    /** The provider this bot runs on, when it is one the sandbox doesn't cover (Codex) while the switch is on: `state` is `unavailable`. */
+    provider?: string;
     /** The switch's last failure, when it has one. */
     error: string | null;
   };

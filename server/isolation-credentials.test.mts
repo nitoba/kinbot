@@ -2,13 +2,14 @@
 // made for the test (never the real one): the folders themselves, through links, made after the session started, where the environment
 // says they are instead, and gpg-agent's sockets. The owner's own session through the same wrapper keeps all of it.
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -24,6 +25,7 @@ import {
   isolationPlan,
   ownerCredentials,
   renderWrapper,
+  writeBotWorktrees,
   type IsolationPaths,
 } from "./isolation.mts";
 
@@ -36,6 +38,11 @@ function write(file: string, text: string) {
   writeFileSync(file, text);
 }
 
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "gc.auto=0", ...args], {
+    cwd,
+    stdio: "pipe",
+  });
 const cat = (files: string[]) => `cat ${files.map((file) => `'${file}'`).join(" ")} 2>/dev/null; true`;
 
 /** A temp HOME with a bot `alpha`, a project a bot was made from, a folder of the owner's, and their SSH key. */
@@ -69,10 +76,12 @@ function install(t: TestContext, paths: Partial<IsolationPaths> = {}) {
   for (const dir of [...plan.required, l.alpha, l.project, l.own, l.runtime]) mkdirSync(dir, { recursive: true });
   write(path.join(home, ".ssh", "id_ed25519"), "ssh-key");
   const fake = path.join(root, "fake-claude");
-  const wrapper = installWrapper({
-    binDir: path.join(kinbotHome, "bin"),
-    script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan }),
-  });
+  const writeWrapper = () =>
+    installWrapper({
+      binDir: path.join(kinbotHome, "bin"),
+      script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan }),
+    });
+  const wrapper = writeWrapper();
   /** Runs `script` (sh) in a session the wrapper starts in `cwd`. */
   const run = (cwd: string, script: string, env: Record<string, string> = {}) => {
     writeFileSync(fake, `#!/bin/sh\n${script}\n`);
@@ -84,7 +93,9 @@ function install(t: TestContext, paths: Partial<IsolationPaths> = {}) {
     assert.equal(result.status, 0, result.stderr + result.stdout);
     return result.stdout;
   };
-  return { ...l, plan, fake, wrapper, run, says };
+  /** The wrapper written again, as the gateway does when it starts. */
+  const rewrite = () => void writeWrapper();
+  return { ...l, plan, fake, wrapper, run, says, rewrite };
 }
 
 test("the GPG keys and the AWS sign-in are gone in a bot's session and a project's, ~/.ssh stays", needsBwrap, (t) => {
@@ -168,18 +179,148 @@ test(
     ];
     writeFileSync(
       l.fake,
-      `#!/bin/sh\n: > '${ready}'\ni=0; while [ ! -e '${go}' ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done\n[ -e '${go}' ] && echo went\n${cat(files)}\n`,
+      `#!/bin/sh\n: > '${ready}'\ni=0; while [ ! -e '${go}' ] && [ $i -lt 600 ]; do sleep 0.05; i=$((i+1)); done\n[ -e '${go}' ] && echo went\n${cat(files)}\n`,
     );
     chmodSync(l.fake, 0o755);
     const child = spawn(l.wrapper, [], { cwd: l.alpha, env: { PATH: process.env.PATH!, HOME: l.home } });
     let out = "";
     child.stdout.on("data", (chunk) => (out += chunk));
     const closed = new Promise((resolve) => child.once("close", resolve));
-    for (let i = 0; i < 100 && !existsSync(ready); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let i = 0; i < 600 && !existsSync(ready); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));
     for (const file of files) write(file, SECRET);
     writeFileSync(go, "");
     await closed;
     assert.equal(out, "went\n");
+  },
+);
+
+// What a bot does in one session that would leave the owner's credentials open to its next one. Without the fix, the second read them.
+const UNDO: [
+  string,
+  (l: ReturnType<typeof install>) => { files: string[]; bot: string; env?: Record<string, string> },
+][] = [
+  [
+    "a link of the folder itself replaced",
+    (l) => {
+      symlinkSync(path.join(l.dotfiles, "aws"), l.aws);
+      return {
+        files: [path.join(l.dotfiles, "aws", "credentials"), path.join(l.home, "d2", "aws", "credentials")],
+        bot: `rm '${l.aws}' && mkdir '${l.aws}'; mv '${l.dotfiles}' '${l.home}/d2'`,
+      };
+    },
+  ],
+  [
+    "the folder above what a link in it leads to",
+    (l) => {
+      mkdirSync(l.aws);
+      symlinkSync(path.join(l.dotfiles, "aws", "credentials"), path.join(l.aws, "credentials"));
+      return {
+        files: [path.join(l.dotfiles, "aws", "credentials"), path.join(l.home, "d2", "aws", "credentials")],
+        bot: `mv '${l.dotfiles}' '${l.home}/d2'; mv '${l.dotfiles}/aws' '${l.dotfiles}/aws2'`,
+      };
+    },
+  ],
+  [
+    "the folder above a GNUPGHOME only T3's environment names",
+    (l) => ({
+      files: [path.join(l.home, "keys", "gpg", "key"), path.join(l.home, "k2", "gpg", "key")],
+      bot: `mv '${l.home}/keys' '${l.home}/k2'`,
+      env: { GNUPGHOME: path.join(l.home, "keys", "gpg") },
+    }),
+  ],
+];
+for (const [name, plant] of UNDO)
+  test(`what a bot can't undo for its next session: ${name}`, needsBwrap, (t) => {
+    const l = install(t);
+    const { files, bot, env } = plant(l);
+    write(files[0]!, SECRET);
+    l.rewrite(); // after the link is there
+    l.says(l.alpha, `${bot}\ntrue`, env);
+    assert.equal(l.says(l.alpha, cat(files), env), "");
+    assert.equal(l.says(l.own, cat(files), env), SECRET, "the owner's session still reads it");
+  });
+
+test("a folder above the credentials that became a link stops nobody's session", needsBwrap, (t) => {
+  const l = install(t);
+  const file = path.join(l.dotfiles, "aws", "credentials");
+  write(file, SECRET);
+  symlinkSync(path.join(l.dotfiles, "aws"), l.aws);
+  l.rewrite();
+  renameSync(l.dotfiles, path.join(l.home, "moved"));
+  symlinkSync(path.join(l.home, "moved"), l.dotfiles);
+  assert.equal(l.says(l.own, cat([file])), SECRET);
+  assert.equal(l.says(l.alpha, cat([file, path.join(l.home, "moved", "aws", "credentials")])), "");
+});
+
+test("links to another bot's folder or to ~/.ssh: the session starts and ~/.ssh stays", needsBwrap, (t) => {
+  const l = install(t);
+  const sibling = path.join(l.home, ".kinbot", "bots", "beta", "f");
+  write(sibling, SECRET);
+  mkdirSync(l.aws);
+  mkdirSync(l.gnupg);
+  symlinkSync(sibling, path.join(l.aws, "f"));
+  symlinkSync(path.dirname(sibling), path.join(l.aws, "dir"));
+  symlinkSync(path.join(l.home, ".ssh"), path.join(l.gnupg, "s"));
+  const probe = cat([sibling, path.join(l.home, ".ssh", "id_ed25519")]);
+  assert.equal(l.says(l.alpha, probe, { AWS_CONFIG_FILE: sibling }), "ssh-key");
+  // In a project the other bots' folders are there, so the file is hidden as anywhere else.
+  assert.equal(l.says(l.project, probe), "ssh-key");
+  // A file in the bot's own folder is hidden too.
+  const mine = path.join(l.alpha, "aws-config");
+  write(mine, SECRET);
+  assert.equal(l.says(l.alpha, cat([mine]), { AWS_CONFIG_FILE: mine }), "");
+});
+
+test("a file where a credentials folder should be reads empty", needsBwrap, (t) => {
+  const l = install(t);
+  write(l.aws, SECRET);
+  write(l.gnupg, SECRET);
+  assert.equal(l.says(l.alpha, cat([l.aws, l.gnupg])), "");
+  assert.equal(l.says(l.own, cat([l.aws])), SECRET);
+});
+
+test(
+  "a worktree of a project a bot was made from hides them too, by the gateway's list or its .git",
+  needsBwrap,
+  async (t) => {
+    const l = install(t);
+    const secret = path.join(l.aws, "credentials");
+    write(secret, SECRET);
+    const tree = path.join(l.home, ".t3", "worktrees", "project", "wt");
+    const others = path.join(l.home, ".t3", "worktrees", "own", "wt");
+    for (const [repo, at] of [
+      [l.project, tree],
+      [l.own, others],
+    ] as const) {
+      git(repo, "init", "-q", "-b", "main");
+      git(repo, "commit", "-q", "--allow-empty", "-m", "first");
+      git(repo, "worktree", "add", "-q", at, "-b", "wt");
+    }
+    mkdirSync(path.join(tree, "src"));
+    const probe = `${cat([secret])}; echo x > "$PWD/here" && git status >/dev/null && echo works`;
+    // Not listed yet: the .git file says whose it is.
+    for (const cwd of [tree, path.join(tree, "src")]) assert.equal(l.says(cwd, probe), "works\n", cwd);
+    assert.equal(l.says(others, probe), `${SECRET}works\n`, "a worktree of a project with no bot stays the owner's");
+    // Listed: it holds whatever the .git file says.
+    assert.deepEqual(
+      await writeBotWorktrees(
+        l.plan,
+        new Map([
+          [tree, l.project],
+          [others, l.own],
+          [l.home, l.project],
+        ]),
+      ),
+      [`${tree}\tproject`],
+    );
+    rmSync(path.join(tree, ".git"));
+    assert.equal(l.says(path.join(tree, "src"), cat([secret])), "");
+    // One whose .git leads nowhere says why it runs as a bot's.
+    const broken = path.join(l.home, ".t3", "worktrees", "broken");
+    write(path.join(broken, ".git"), "gitdir: /nowhere\n");
+    assert.match(l.run(broken, "true").stderr, /worktrees\/broken\/\.git leads to no repository/);
+    // It is a project's session, not a bot's: the owner's other folders of bots are still there.
+    assert.match(l.says(tree, `ls '${path.dirname(l.alpha)}'`), /alpha/);
   },
 );
 

@@ -114,6 +114,18 @@ test("isolation on: the bot's own folder, .botapp and T3's attachments, what is 
   assert.ok(!JSON.stringify(view).includes("/home/me"));
 });
 
+test("a bot on a provider the wrapper isn't around is answered as not isolated, and only while isolation is on", () => {
+  const codex = { ...bot, uncovered: "codex" };
+  const view = buildAccessView({ plan: plan(), bot: codex, isolation: ON, ...base });
+  assert.equal(view.isolation.state, "unavailable");
+  assert.equal(view.isolation.provider, "Codex");
+  assert.equal(view.reach, "as-you");
+  assert.deepEqual([view.hidden, view.locked], [[], { count: 0, paths: [] }]);
+  const off = buildAccessView({ plan: plan(), bot: codex, isolation: OFF, ...base });
+  assert.equal(off.isolation.state, "off");
+  assert.equal(off.isolation.provider, undefined);
+});
+
 test("a bot made from a project: the project's folder is the one it works in", () => {
   const view = buildAccessView({
     plan: plan(),

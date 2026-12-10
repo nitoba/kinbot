@@ -129,6 +129,13 @@ export function Expandable({
 /** The big card at the top: green when the bot is in its sandbox, amber when it runs as you (or can't be isolated here). */
 export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: string; onTurnOn: () => void }) {
   const { isolation } = view;
+  if (isolation.provider) {
+    return (
+      <Card tone="warn" icon={<ShieldOffIcon size={16} />} title={t("access.uncovered")}>
+        {t("access.uncovered.text", { provider: isolation.provider, name })}
+      </Card>
+    );
+  }
   if (isolation.state === "unavailable") {
     const mac = view.platform === "darwin";
     return (
@@ -222,7 +229,7 @@ export function HiddenRows({ view, pending }: { view: AccessView; pending: boole
   if (!view.hidden.length) {
     return (
       <AccessRow icon={<EyeOffIcon size={15} />} tone={undefined}>
-        {view.isolation.state === "on" ? "Nothing is hidden" : "Nothing is hidden while isolation is off"}
+        {t(view.isolation.state === "off" ? "access.hidden.off" : "access.hidden.none")}
       </AccessRow>
     );
   }
@@ -232,8 +239,8 @@ export function HiddenRows({ view, pending }: { view: AccessView; pending: boole
       pending={pending}
       label={
         pending
-          ? hiddenSummary(view.hidden).replace("Hidden:", "Hidden once T3 uses the sandbox:")
-          : hiddenSummary(view.hidden)
+          ? t("access.hidden.later", { what: hiddenSummary(view.hidden) })
+          : t("access.hidden.now", { what: hiddenSummary(view.hidden) })
       }
       items={view.hidden.map((group) => ({
         key: group.id,

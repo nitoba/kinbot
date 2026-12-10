@@ -22,10 +22,9 @@ test("the hidden line names the first groups and counts the rest", () => {
     "owner-memory",
     "session",
   ] as const;
-  assert.equal(hiddenSummary(ids.map((id) => ({ id }))), "Hidden: your keys, T3's data, other bots and 6 more");
-  assert.equal(hiddenSummary(ids.slice(0, 3).map((id) => ({ id }))), "Hidden: your keys, T3's data and other bots");
-  assert.equal(hiddenSummary([{ id: "browsers" }]), "Hidden: browser cookies");
-  assert.equal(hiddenSummary([]), "Nothing is hidden");
+  assert.equal(hiddenSummary(ids.map((id) => ({ id }))), "your keys, T3's data, other bots, and 6 more");
+  assert.equal(hiddenSummary(ids.slice(0, 3).map((id) => ({ id }))), "your keys, T3's data, and other bots");
+  assert.equal(hiddenSummary([{ id: "browsers" }]), "browser cookies");
 });
 
 test("a folder tag says what the bot may do there", () => {

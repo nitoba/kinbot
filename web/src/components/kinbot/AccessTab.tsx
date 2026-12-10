@@ -163,13 +163,17 @@ function AccessBody({ bot }: { bot: Bot }) {
         )}
         {view.reach === "own-folders" && (
           <AccessRow icon={<EyeIcon size={15} />} tag="read only">
-            {`Reads: the rest of your files, except what's ${pending ? "to be " : ""}hidden`}
+            {t(pending ? "access.reads.later" : "access.reads")}
           </AccessRow>
         )}
-        {/* The owner's choice (#166): the sandbox leaves ~/.ssh to the bots, so git over SSH works. */}
+        {/* The owner's choice (#166): the sandbox leaves ~/.ssh to the bots. */}
         <AccessRow icon={<KeyRoundIcon size={15} />}>{t("access.sshKeys")}</AccessRow>
         <LockedRows view={view} pending={pending} />
         <HiddenRows view={view} pending={pending} />
+        {/* (#166) The wrapper can't tell the owner's sessions in a project from its bot's. */}
+        {view.isolation.state === "on" && !pending && view.folders.some((folder) => folder.kind === "project") && (
+          <AccessRow icon={<BanIcon size={15} />}>{t("access.project.yours")}</AccessRow>
+        )}
       </AccessSection>
       <AccessSection title="Network" index={2}>
         <AccessRow icon={<GlobeIcon size={15} />} tag="on">

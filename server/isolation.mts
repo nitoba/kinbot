@@ -185,7 +185,7 @@ export type IsolationPlan = {
   botHideFiles: string[];
   botPrivateDirs: string[];
   /**
-   * Kinbot's own database (`kinbot.db`, with its WAL and journal files; the rooms are in it) and what it keeps that
+   * Kinbot's own database (`kinbot.db`, with its WAL and journal files; the rooms are in it), the rooms' JSON copies, and what it keeps that
    * isn't a bot's: `logs/` and the bots taken to the trash. They read as empty in a bot's session (the wrapper) and its tools may
    * not read them (the `Read` rules and Claude's `denyRead`). The owner's sessions keep them.
    */
@@ -366,7 +366,13 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.home, ".codex"),
   ];
   const botEmptyDirs = [userdata, path.join(p.home, ".codex")];
-  const botDataFiles = ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(appDir, `kinbot.db${suffix}`));
+  const botDataFiles = [
+    ...["", "-wal", "-shm", "-journal"].map((suffix) => `kinbot.db${suffix}`),
+    // What the rooms said, and what other bots asked the owner for.
+    "rooms.json",
+    "room-discussions.json",
+    "helper-requests.json",
+  ].map((name) => path.join(appDir, name));
   const botDataDirs = [path.join(p.kinbotHome, "logs"), path.join(appDir, "trash")];
   const botTranscripts = path.join(claudeDir, "projects");
   return {

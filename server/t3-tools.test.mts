@@ -39,7 +39,9 @@ const SHELL = {
     { id: "owner-chat", projectId: "p-owner", ...on("claudeAgent") },
   ],
 };
-const ownershipOf = (shell = async () => SHELL as Awaited<ReturnType<Parameters<typeof createT3Ownership>[0]["shell"]>>) =>
+const ownershipOf = (
+  shell = async () => SHELL as Awaited<ReturnType<Parameters<typeof createT3Ownership>[0]["shell"]>>,
+) =>
   createT3Ownership({
     bots: async () => BOTS,
     shell,
@@ -50,7 +52,10 @@ const ownershipOf = (shell = async () => SHELL as Awaited<ReturnType<Parameters<
     instances: () => ["claudeAgent"],
   });
 const contextOf = (slug: string) =>
-  ownershipOf().context(BOTS.find((bot) => bot.slug === slug)!, (file) => file.startsWith("/bots/alpha/"));
+  ownershipOf().context(
+    BOTS.find((bot) => bot.slug === slug)!,
+    (file) => file.startsWith("/bots/alpha/"),
+  );
 /** `null` when alpha's call runs, else why not. */
 const alpha = async (name: string, args: Record<string, unknown> = {}) =>
   checkT3Call(name, args, await contextOf("alpha"));
@@ -111,7 +116,13 @@ test("another bot's and the owner's threads, projects and routines are refused",
 });
 
 test("a helper runs only on the Claude that is in the sandbox", async () => {
-  for (const target of [{ driverKind: "codex" }, { providerInstanceId: "codex" }, { providerInstanceId: 1 }, "codex", []])
+  for (const target of [
+    { driverKind: "codex" },
+    { providerInstanceId: "codex" },
+    { providerInstanceId: 1 },
+    "codex",
+    [],
+  ])
     assert.match((await alpha("delegate_task", { task: "x", target })) ?? "ran", /sandbox|object/);
   // A model alone is asked of that Claude, not of whichever provider has one by that name.
   const args: Record<string, any> = { task: "x", target: { model: "m" } };
@@ -173,9 +184,16 @@ test("lists and searches are asked for the bot's project, and come back with onl
   }
   const projects = { projects: SHELL.projects, nextCursor: null };
   const own = (await filterT3Result("t3_project_list", { structuredContent: projects }, context)) as any;
-  assert.deepEqual(own.structuredContent.projects.map((one: { id: string }) => one.id), ["p-alpha"]);
+  assert.deepEqual(
+    own.structuredContent.projects.map((one: { id: string }) => one.id),
+    ["p-alpha"],
+  );
   // A shape Kinbot doesn't know is not handed over.
-  for (const result of [{ structuredContent: { rows: ["BETA"] } }, { content: [{ type: "text", text: "BETA" }] }, "BETA"])
+  for (const result of [
+    { structuredContent: { rows: ["BETA"] } },
+    { content: [{ type: "text", text: "BETA" }] },
+    "BETA",
+  ])
     assert.doesNotMatch(JSON.stringify(await filterT3Result("t3_thread_search", result, context)), /BETA/);
 });
 
@@ -209,7 +227,12 @@ test("a thread made after T3 was last read is found, without a read for every qu
 });
 
 const SERVERS = {
-  "t3-code": { type: "http", url: "http://127.0.0.1:1/mcp", headers: { Authorization: "Bearer T3-SECRET" }, timeout: 9 },
+  "t3-code": {
+    type: "http",
+    url: "http://127.0.0.1:1/mcp",
+    headers: { Authorization: "Bearer T3-SECRET" },
+    timeout: 9,
+  },
   bot: { type: "http", url: "http://127.0.0.1:2/mcp/bot", headers: { Authorization: "Bearer bot" } },
   notes: { type: "http", url: "http://127.0.0.1:1/mcp/up/notes", headers: { authorization: "Bearer T3-SECRET" } },
   odd: { type: "stdio", command: "x", env: { KEY: "T3-SECRET" } },
@@ -293,7 +316,10 @@ async function serve(t: TestContext) {
   const t3Port = await listen(t3);
   const base = `http://127.0.0.1:${await listen(gateway)}/mcp/t3`;
   t.after(() => {
-    for (const server of [t3, gateway]) (server.closeAllConnections(), server.close());
+    for (const server of [t3, gateway]) {
+      server.closeAllConnections();
+      server.close();
+    }
   });
   const post = (url: string, bearer: string, body: unknown, headers = {}) =>
     fetch(url, {
@@ -312,7 +338,9 @@ async function serve(t: TestContext) {
       ...change,
     });
   const call = async (name: string, args: unknown = {}) =>
-    (await post(base, TOKEN, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } })).json();
+    (
+      await post(base, TOKEN, { jsonrpc: "2.0", id: 7, method: "tools/call", params: { name, arguments: args } })
+    ).json();
   return { base, post, open, call, seen, logged, folder, later: (ms: number) => (now += ms) };
 }
 
@@ -365,7 +393,8 @@ test("only MCP's own messages pass, one a request, and the stream stays open", a
   await s.open();
   const ask = async (body: unknown) => (await s.post(s.base, TOKEN, body)).json();
   assert.equal((await ask({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).result.ok, true);
-  assert.equal((await ask({ jsonrpc: "2.0", id: 1, method: "resources/read", params: {} })).error.code, -32601);
+  for (const method of ["resources/read", "server/discover"])
+    assert.equal((await ask({ jsonrpc: "2.0", id: 1, method, params: {} })).error.code, -32601);
   for (const body of ["[]", "nope", JSON.stringify([{ jsonrpc: "2.0", id: 1, method: "ping" }])])
     assert.equal((await s.post(s.base, TOKEN, body)).status, 400);
   // A key written twice is one thing: what was checked is what T3 gets.

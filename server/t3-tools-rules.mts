@@ -133,7 +133,11 @@ export const t3ToolAllowed = (name: string) => Object.hasOwn(T3_TOOL_RULES, name
  * Every machine, project and thread named anywhere in a call, checked by the argument's name, so one a newer T3 adds to a tool we
  * know is checked too. A schema the bot writes for an answer isn't looked into.
  */
-async function refusedReference(value: unknown, context: T3ToolContext, skip: readonly string[] = []): Promise<string | undefined> {
+async function refusedReference(
+  value: unknown,
+  context: T3ToolContext,
+  skip: readonly string[] = [],
+): Promise<string | undefined> {
   if (!value || typeof value !== "object") return undefined;
   for (const [key, held] of Object.entries(value)) {
     if (held === undefined || skip.includes(key)) continue;
@@ -173,7 +177,8 @@ export const t3ResultFiltered = (name: string) => T3_TOOL_RULES[name]?.list !== 
 export async function filterT3Result(name: string, result: unknown, context: T3ToolContext): Promise<unknown> {
   const list = T3_TOOL_RULES[name]?.list;
   if (!list) return result;
-  const unknown = () => errorResult("T3 Code answered in a way Kinbot doesn't know, so it can't tell what is yours in it.");
+  const unknown = () =>
+    errorResult("T3 Code answered in a way Kinbot doesn't know, so it can't tell what is yours in it.");
   if (!isRecord(result)) return unknown();
   let data = result.structuredContent;
   if (data === undefined)
@@ -186,7 +191,8 @@ export async function filterT3Result(name: string, result: unknown, context: T3T
   for (const item of items) if (isRecord(item) && (await list.keep(item, context))) kept.push(item);
   // Only what a list is: its items and how to ask for more. A total counts everyone's.
   const own: Args = { [list.key]: kept };
-  for (const key of ["projectId", "currentThreadId", "nextCursor"]) if ((data as Args)[key] !== undefined) own[key] = (data as Args)[key];
+  for (const key of ["projectId", "currentThreadId", "nextCursor"])
+    if ((data as Args)[key] !== undefined) own[key] = (data as Args)[key];
   return { isError: false, structuredContent: own, content: [{ type: "text", text: JSON.stringify(own) }] };
 }
 

@@ -68,7 +68,8 @@ export function createT3Ownership({
 
   async function ownsThread(projectId: string | null, id: string): Promise<boolean> {
     const seen = new Set<string>();
-    for (let next: string | null | undefined = id; projectId && next && !seen.has(next);) {
+    if (!projectId) return false;
+    for (let next: string | null | undefined = id; next && !seen.has(next);) {
       seen.add(next);
       const at: Thread | undefined = await thread(next);
       if (!at) return false;

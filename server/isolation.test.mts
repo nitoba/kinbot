@@ -1153,7 +1153,9 @@ test("hardening keeps the bot from asking an agent outside the sandbox to act: T
     "t3_project_update",
   ].map((name) => `mcp__t3-code__${name}`);
   // A helper and a message run only where the gateway checks them (the guard asks).
-  const guarded = ["schedule_task", "t3_queue", "t3_pending_request", "delegate_task", "t3_thread_send"].map((name) => `mcp__t3-code__${name}`);
+  const guarded = ["schedule_task", "t3_queue", "t3_pending_request", "delegate_task", "t3_thread_send"].map(
+    (name) => `mcp__t3-code__${name}`,
+  );
   const guard = "'/rt/bun' '/h/.kb/bin/kinbot-t3-guard.mts' || exit 2";
   const { settings } = applyClaudeHardening({}, { ...OPTIONS, guard }) as { settings: any };
   for (const rule of blocked) assert.ok(settings.permissions.deny.includes(rule), rule);

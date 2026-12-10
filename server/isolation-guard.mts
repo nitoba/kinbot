@@ -7,7 +7,13 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** T3's tools the guard decides on; the rest of the escape tools are denied outright by the hardening. */
-export const GUARDED_T3_TOOLS = ["schedule_task", "t3_queue", "t3_pending_request", "delegate_task", "t3_thread_send"] as const;
+export const GUARDED_T3_TOOLS = [
+  "schedule_task",
+  "t3_queue",
+  "t3_pending_request",
+  "delegate_task",
+  "t3_thread_send",
+] as const;
 /** The ones that run only in a session whose T3 tools go through the gateway, which checks them itself (`t3-tools-rules.mts`). */
 const RELAYED_T3_TOOLS = ["delegate_task", "t3_thread_send"];
 

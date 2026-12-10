@@ -114,20 +114,22 @@ const REGISTER_MS = 2_000;
 /** The gateway is told again this often: it forgets a session that stopped saying so, and learns of it after a restart. */
 const ALIVE_MS = 15_000;
 
+/** Writes to the session, all of it. */
+const put = (bytes: Buffer) => {
+  for (let at = 0; at < bytes.length;) {
+    try {
+      at += writeSync(1, bytes, at);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EAGAIN") continue;
+      process.exit(0); // The session is gone
+    }
+  }
+};
+
 async function main() {
   const [infoFile = "", cwd = "", threadId = ""] = process.argv.slice(2);
   const token = randomBytes(32).toString("hex");
   let session: RelaySession | undefined;
-  const put = (bytes: Buffer) => {
-    for (let at = 0; at < bytes.length;) {
-      try {
-        at += writeSync(1, bytes, at);
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "EAGAIN") continue;
-        process.exit(0); // The session is gone
-      }
-    }
-  };
   async function line(bytes: Buffer) {
     if (!bytes.includes("control_request") || !bytes.includes(T3)) return put(bytes);
     const info = readInfo(infoFile);

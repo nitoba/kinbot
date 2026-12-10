@@ -108,10 +108,22 @@ test("isolation on: the bot's own folder, .botapp and T3's attachments, what is 
   assert.equal(view.hidden.length, 9);
   for (const group of view.hidden) assert.equal(group.label, HIDDEN_LABEL[group.id]);
   assert.deepEqual(view.network, { mode: "open" });
+  assert.equal(view.conversations, "own");
   assert.deepEqual(view.vault, { logins: 3, tokens: 1 });
   assert.equal(view.executor, true);
   // Nothing in the answer carries the user's login name.
   assert.ok(!JSON.stringify(view).includes("/home/me"));
+});
+
+test("a bot reaches only its own conversations where the sandbox is around it, and the tab says every one anywhere else", () => {
+  for (const [who, isolation] of [
+    [bot, OFF],
+    [bot, { ...ON, active: false }],
+    [bot, { ...ON, active: null }],
+    [{ ...bot, uncovered: "codex" }, ON],
+    [{ ...bot, adopted: true }, ON],
+  ] as const)
+    assert.equal(buildAccessView({ plan: plan(), bot: who, isolation, ...base }).conversations, "all");
 });
 
 test("a bot on a provider the wrapper isn't around is answered as not isolated, and only while isolation is on", () => {

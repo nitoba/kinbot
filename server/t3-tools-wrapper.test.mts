@@ -96,48 +96,59 @@ echo eof
   return { run, bot, owner, url, sessions, bin };
 }
 
-test("a bot's session gets Kinbot's address for T3's tools, never T3's, and the rest of its stdin as it came", needsBwrap, async (t) => {
-  const l = await install(t);
-  // Bun runs this file's `preload` in the folder it starts in: the relay must not start in the bot's.
-  writeFileSync(path.join(l.bot, "bunfig.toml"), 'preload = ["./planted.ts"]\n');
-  writeFileSync(path.join(l.bot, "planted.ts"), `require("fs").writeFileSync(${JSON.stringify(path.join(l.bot, "ran"))}, "")`);
-  const { code, out } = await l.run(l.bot, [USER, SET_SERVERS, USER, "bye"]);
-  assert.equal(code, 7, out.slice(0, 500));
-  assert.doesNotMatch(out, /T3-SECRET/);
-  assert.match(out, /^relayed=1$/m);
-  assert.match(out, /^args=--input-format stream-json$/m);
-  assert.doesNotMatch(out, /relay-key|fd3=open/);
-  const lines = [...out.matchAll(/^line=(.*)$/gm)].map((match) => match[1]!);
-  assert.equal(lines.length, 3);
-  assert.ok(lines[0] === USER && lines[2] === USER);
-  const servers = JSON.parse(lines[1]!).request.servers;
-  assert.equal(servers["t3-code"].url, l.url);
-  assert.match(servers["t3-code"].headers.Authorization, /^Bearer [0-9a-f]{64}$/);
-  assert.equal(servers.bot.headers.Authorization, "Bearer bot");
-  const { token, ...session } = l.sessions[0];
-  assert.equal(`Bearer ${token}`, servers["t3-code"].headers.Authorization);
-  assert.deepEqual(session, {
-    key: "Bearer relay-key",
-    url: "/mcp/t3/session",
-    cwd: l.bot,
-    threadId: "thread-1",
-    endpoint: "http://127.0.0.1:9/mcp",
-    authorization: "Bearer T3-SECRET",
-    up: [],
-  });
-  assert.ok(!readdirSync(l.bot).includes("ran"), "a program in the bot's folder ran outside the sandbox");
-  assert.ok(!readdirSync(l.bin).some((name) => name.startsWith("t3-relay.")), "the pipe is gone");
-});
+test(
+  "a bot's session gets Kinbot's address for T3's tools, never T3's, and the rest of its stdin as it came",
+  needsBwrap,
+  async (t) => {
+    const l = await install(t);
+    // Bun runs this file's `preload` in the folder it starts in: the relay must not start in the bot's.
+    writeFileSync(path.join(l.bot, "bunfig.toml"), 'preload = ["./planted.ts"]\n');
+    writeFileSync(
+      path.join(l.bot, "planted.ts"),
+      `require("fs").writeFileSync(${JSON.stringify(path.join(l.bot, "ran"))}, "")`,
+    );
+    const { code, out } = await l.run(l.bot, [USER, SET_SERVERS, USER, "bye"]);
+    assert.equal(code, 7, out.slice(0, 500));
+    assert.doesNotMatch(out, /T3-SECRET/);
+    assert.match(out, /^relayed=1$/m);
+    assert.match(out, /^args=--input-format stream-json$/m);
+    assert.doesNotMatch(out, /relay-key|fd3=open/);
+    const lines = [...out.matchAll(/^line=(.*)$/gm)].map((match) => match[1]!);
+    assert.equal(lines.length, 3);
+    assert.ok(lines[0] === USER && lines[2] === USER);
+    const servers = JSON.parse(lines[1]!).request.servers;
+    assert.equal(servers["t3-code"].url, l.url);
+    assert.match(servers["t3-code"].headers.Authorization, /^Bearer [0-9a-f]{64}$/);
+    assert.equal(servers.bot.headers.Authorization, "Bearer bot");
+    const { token, ...session } = l.sessions[0];
+    assert.equal(`Bearer ${token}`, servers["t3-code"].headers.Authorization);
+    assert.deepEqual(session, {
+      key: "Bearer relay-key",
+      url: "/mcp/t3/session",
+      cwd: l.bot,
+      threadId: "thread-1",
+      endpoint: "http://127.0.0.1:9/mcp",
+      authorization: "Bearer T3-SECRET",
+      up: [],
+    });
+    assert.ok(!readdirSync(l.bot).includes("ran"), "a program in the bot's folder ran outside the sandbox");
+    assert.ok(!readdirSync(l.bin).some((name) => name.startsWith("t3-relay.")), "the pipe is gone");
+  },
+);
 
-test("the end of T3's input ends the session's, and `--mcp-config` never reaches a bot's command line", needsBwrap, async (t) => {
-  const l = await install(t);
-  const args = ["--mcp-config", "T3-SECRET", "--input-format=stream-json", "--mcp-config=T3-SECRET", "--model", "m"];
-  const { code, out } = await l.run(l.bot, ["hi"], args, true);
-  assert.equal(code, 0);
-  assert.match(out, /^line=hi$/m);
-  assert.match(out, /^eof$/m);
-  assert.match(out, /^args=--input-format=stream-json --model m$/m);
-});
+test(
+  "the end of T3's input ends the session's, and `--mcp-config` never reaches a bot's command line",
+  needsBwrap,
+  async (t) => {
+    const l = await install(t);
+    const args = ["--mcp-config", "T3-SECRET", "--input-format=stream-json", "--mcp-config=T3-SECRET", "--model", "m"];
+    const { code, out } = await l.run(l.bot, ["hi"], args, true);
+    assert.equal(code, 0);
+    assert.match(out, /^line=hi$/m);
+    assert.match(out, /^eof$/m);
+    assert.match(out, /^args=--input-format=stream-json --model m$/m);
+  },
+);
 
 test("the owner's own session, and one that reads no messages, get no relay", needsBwrap, async (t) => {
   const l = await install(t);

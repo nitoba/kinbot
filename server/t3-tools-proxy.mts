@@ -31,9 +31,19 @@ const MAX_OPEN = 32;
 const GONE_MS = 60_000;
 const MAX_SESSIONS = 2_000;
 const FORWARDED_REQUEST = ["accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id"];
-const FORWARDED_RESPONSE = ["content-type", "cache-control", "mcp-session-id", "mcp-protocol-version", "retry-after", "allow"];
-/** The MCP messages a client may send on; a call to a tool is checked besides. */
-const METHODS = new Set(["initialize", "server/discover", "ping", "logging/setLevel", "tools/list", "tools/call"]);
+const FORWARDED_RESPONSE = [
+  "content-type",
+  "cache-control",
+  "mcp-session-id",
+  "mcp-protocol-version",
+  "retry-after",
+  "allow",
+];
+/**
+ * The MCP messages a client may send on; a call to a tool is checked besides. Not `server/discover`, which starts the newer protocol
+ * (its requests repeat the call in headers of their own): without an answer to it, a client speaks the one with `initialize`.
+ */
+const METHODS = new Set(["initialize", "ping", "logging/setLevel", "tools/list", "tools/call"]);
 const DOWN = "Kinbot isn't ready to pass on T3's tools. Carry on without them, or try again in a few seconds.";
 
 type Session = {
@@ -90,6 +100,12 @@ async function changeResults(body: string, contentType: string, change: (result:
   return events.join("");
 }
 
+const json = (res: ServerResponse, status: number, body: unknown) => {
+  if (res.headersSent) return void res.destroy();
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+};
+
 export function createT3ToolsProxy({
   secret,
   ownership,
@@ -103,12 +119,6 @@ export function createT3ToolsProxy({
   now?: () => number;
 }) {
   const sessions = new Map<string, Session>();
-
-  const json = (res: ServerResponse, status: number, body: unknown) => {
-    if (res.headersSent) return void res.destroy();
-    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
-    res.end(JSON.stringify(body));
-  };
 
   async function openSession(req: IncomingMessage, res: ServerResponse, bearer: string | null) {
     if (!tokenMatches(bearer, secret)) return json(res, 401, { error: "unauthorized" });
@@ -127,7 +137,8 @@ export function createT3ToolsProxy({
       return json(res, 403, { error: "Not a bot's session." });
     }
     for (const [token, session] of sessions) if (now() - session.seen > GONE_MS) sessions.delete(token);
-    if (!sessions.has(asked.token) && sessions.size >= MAX_SESSIONS) return json(res, 429, { error: "Too many sessions." });
+    if (!sessions.has(asked.token) && sessions.size >= MAX_SESSIONS)
+      return json(res, 429, { error: "Too many sessions." });
     const held = sessions.get(asked.token);
     sessions.set(
       asked.token,
@@ -147,7 +158,9 @@ export function createT3ToolsProxy({
   const mayOpen = (session: Session) => (file: string) => {
     try {
       const at = realpathSync(file);
-      return [session.bot.workspaceRoot, session.cwd, tmpdir()].some((dir) => at.startsWith(realpathSync(dir) + path.sep));
+      return [session.bot.workspaceRoot, session.cwd, tmpdir()].some((dir) =>
+        at.startsWith(realpathSync(dir) + path.sep),
+      );
     } catch {
       return false;
     }

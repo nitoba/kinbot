@@ -12,6 +12,7 @@ import {
   GlobeIcon,
   KeyRoundIcon,
   MailIcon,
+  MessagesSquareIcon,
   ServerIcon,
 } from "../../icons";
 import { useEffect, useRef, useState } from "react";
@@ -181,6 +182,9 @@ function AccessBody({ bot }: { bot: Bot }) {
         </AccessRow>
       </AccessSection>
       <AccessSection title="Apps and secrets" index={3}>
+        <AccessRow icon={<MessagesSquareIcon size={15} />} tag={view.conversations === "own" ? "read only" : "all"}>
+          {t(view.conversations === "own" ? "access.conversations.own" : "access.conversations.all")}
+        </AccessRow>
         {view.executor && executorUrl && (
           <AccessRow icon={<BlocksIcon size={15} />} tag="app">
             Connected apps · through Kinbot

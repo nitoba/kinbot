@@ -94,8 +94,8 @@ A new install belongs to whoever opens its **setup link**: the installer opens i
 
 An install from before accounts keeps working as it did until you create yours. From then on nobody gets in without signing in, not even on the computer Kinbot runs on: bots run there. Opening Kinbot to other devices (Tailscale, the Cloudflare link) asks for an account first; one that was already open stays open.
 
-- **Forgot the password:** `kinbot password` on the computer prints a link to choose another, good for 30 minutes. It signs out every device. With the phone and the backup codes lost too: `kinbot password --reset-2fa`.
-- **Where it is:** `account.db` in `~/.config/kinbot/keys/<install>/`, outside KINBOT_HOME. Back it up too, or keep the recovery in mind: data without it asks for a setup link again.
+- **Forgot the password:** `kinbot password` on the computer prints a link to choose another, good for 30 minutes. It signs out every device, and shows the e-mail the account has. With the phone and the backup codes lost too: `kinbot password --reset-2fa`.
+- **Where it is:** `account.db` in `~/.config/kinbot/keys/<install>/`, outside KINBOT_HOME. Back it up too, or keep the recovery in mind: data without its keys, or keys without their data, ask for a setup link again, whether there was an account or not.
 - **Going back to an older Kinbot:** it doesn't know accounts, so it asks for a password that nobody knows. Run that version's `kinbot password` to set one. Your account is there when you update again.
 - **Plain http across a network** sends the password in the open. Use Tailscale, the Cloudflare link or your own https.
 - **From a checkout or a container:** `KINBOT_ACCOUNT_SETUP=off` in the environment starts a new install with no account, as before. `BOT_PASSWORD` does too.
@@ -208,7 +208,8 @@ gateway and its own T3 Code environment. It never gets the default profile's T3 
 or sessions, and it only opens on this computer: remote access links always open the default
 profile. To add one, open the profile menu, choose **Add profile**, and enter a name and the T3 Code
 environment's URL and access token. You can also give its secrets directory for Bot login secret
-cards.
+cards. A new profile has an account of its own: open it from the default profile the first time, which
+takes you to create it. Opened any other way it says it isn't set up.
 
 **Manage profiles** lets you edit the appearance, open profiles side by side, archive them, and
 restore their data later. **Show on startup** displays the picker in new tabs. The manager also

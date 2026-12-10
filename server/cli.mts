@@ -157,7 +157,7 @@ Usage: ${CLI_NAME} <command> [options]
   service <install|uninstall|start|stop|restart|status|migrate>
                        install --runtime <node|bun> writes the service for that runtime (node is the way back).
                        migrate moves a service on node to bun, and back to node if bun never answers.
-  tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve.
+  tailscale <on|off|status>   Private link for your tailnet, through Tailscale Serve. Needs an account.
   tunnel <on|off|status>      Public Cloudflare quick-tunnel link. Needs an account.
   bridge <install|uninstall|status>  Configure Antigravity's global MCP bridge.
   setup-link         A one-use link, good for a day, to create this ${PRODUCT_NAME}'s account in the browser.
@@ -433,7 +433,9 @@ PORT=${port}
     say(`Warning: T3 Code doesn't answer at ${t3Url}. Start it (\`t3 up\` or the desktop app) before creating Bots.`);
   }
 
-  if (flags.tailscale) await tailscaleCommand(["on"], { restart: false });
+  if (flags.tailscale && accountSummary()?.state === "ready") await tailscaleCommand(["on"], { restart: false });
+  else if (flags.tailscale)
+    say(`Tailscale comes after your account: create it, then run \`${CLI_NAME} tailscale on\`.`);
 
   if (flags.service === false) {
     say("Settings are ready. Start Kinbot with `kinbot serve`.");
@@ -1237,6 +1239,13 @@ async function restartIfManaged() {
   return false;
 }
 
+/** Kinbot is opened to other devices only once it has an account, as in the app. */
+function requireAccount(why: string) {
+  const state = accountSummary()?.state;
+  if (state === "unreadable") fail("The account can't be read; the gateway's log says why.");
+  if (state !== "ready") fail(`${why} Create your account first: \`${CLI_NAME} setup-link\` prints the link to do it.`);
+}
+
 async function tailscaleCommand([action = "status"]: string[], { restart = true }: { restart?: boolean } = {}) {
   const store = await accessStore();
   const ts = createTailscale();
@@ -1261,6 +1270,7 @@ async function tailscaleCommand([action = "status"]: string[], { restart = true 
     return;
   }
   if (action !== "on") fail(`Unknown tailscale action: ${action}`);
+  requireAccount("A Tailscale link opens Kinbot on your other devices.");
   if (!state.installed) fail("Install Tailscale first: https://tailscale.com/download");
   if (!state.running)
     fail(
@@ -1293,10 +1303,7 @@ async function tunnelCommand([action = "status"]: string[]) {
     return void (await restartIfManaged());
   }
   if (action !== "on") fail(`Unknown tunnel action: ${action}`);
-  if (!accountSummary())
-    fail(
-      `A Cloudflare link is public. Create your account first: \`${CLI_NAME} setup-link\` prints the link to do it.`,
-    );
+  requireAccount("A Cloudflare link is public.");
   if (!findCloudflared(home)) {
     say("Downloading cloudflared");
     await installCloudflared(home);
@@ -1326,7 +1333,9 @@ function accountSummary() {
     try {
       const owner = store.owner();
       if (owner) return { state: "ready" as const, twoSteps: owner.twoSteps };
-      return store.meta("setup") === "required" ? { state: "setup" as const } : null;
+      // BOT_PASSWORD closes the install meanwhile (gateway.mts).
+      const closed = Boolean(settings().BOT_PASSWORD) && !existsSync(path.join(home, ".has-account"));
+      return store.meta("setup") === "required" && !closed ? { state: "setup" as const } : null;
     } finally {
       store.close();
     }
@@ -1374,6 +1383,8 @@ async function passwordCommand(flags: Flags) {
       explain(
         `Open this link to choose a new password${resetTwoSteps ? " and turn two steps off" : ""}. It works once, for 30 minutes, and signs out every device.`,
       );
+      // The next sign-in asks for it. Only to the person at the terminal: never to a file or a log.
+      if (process.stderr.isTTY) explain(`The account's e-mail: ${owner.email}`);
       return say(link);
     }
     if (flags["reset-2fa"]) fail(`This ${PRODUCT_NAME} has no account yet, so it has no two steps to turn off.`);

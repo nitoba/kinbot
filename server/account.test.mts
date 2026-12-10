@@ -203,7 +203,8 @@ test("an install stays not set up across restarts, until it has an account", () 
   };
   assert.equal(open(true), "setup");
   assert.equal(open(false), "setup");
-  assert.equal(open(false, false), "none", "KINBOT_ACCOUNT_SETUP=off");
+  assert.equal(open(false, false), "none", "BOT_PASSWORD or KINBOT_ACCOUNT_SETUP=off");
+  assert.equal(open(false), "setup", "and only while it is set");
 });
 
 test("the link makes the owner, once, and signs that browser in", async (t) => {
@@ -375,6 +376,17 @@ test("the cookies: out of scripts' reach, Secure on https, 90 days only when ask
   assert.match(line(stay, "session"), /Max-Age=7776000/);
   const leave = await enter({}, false);
   assert.doesNotMatch(line(leave, "session"), /Max-Age|Secure/);
+  // The one that asks to stay undoes what the one before it said, with two steps as well.
+  const page = kit.visit();
+  const enterHere = (remember: boolean) =>
+    page.post("/api/account/sign-in", { email: ANA.email, password: ANA.password, remember });
+  const { secret } = await kit.twoSteps((await enterHere(true), page));
+  for (const remember of [false, true, false]) {
+    assert.equal((await enterHere(remember)).body.needs, "code");
+    const entered = await page.post("/api/account/code", { code: totp(secret) });
+    assert.equal(entered.status, 200);
+    assert.equal(/Max-Age=7776000/.test(line(entered, "session")), remember, `remember ${remember}`);
+  }
 });
 
 test("a session runs out on time, and starts over while it is used", async (t) => {
@@ -635,13 +647,19 @@ test("isolation going on: this device gets new tokens, the old ones and the othe
 test("a password link: once, half an hour, every device out, two steps kept unless the link says otherwise", async (t) => {
   const kit = await setup(t);
   const page = await kit.owner();
-  await kit.twoSteps(page);
+  const { secret } = await kit.twoSteps(page);
   const reset = (token: string, password: string) =>
     kit.visit().post("/api/account/password/reset", { token, password });
   assert.equal((await reset("guess", "new password")).body.code, "bad-link");
   const first = kit.account.store.mintLink("password");
   assert.equal((await reset(first, "short")).body.code, "password", "and the link is still good");
+  const halfway = kit.visit();
+  assert.equal(
+    (await halfway.post("/api/account/sign-in", { email: ANA.email, password: ANA.password })).body.needs,
+    "code",
+  );
   assert.equal((await reset(first, "new password")).status, 200);
+  assert.equal((await halfway.post("/api/account/code", { code: totp(secret) })).body.code, "code-expired");
   assert.equal((await reset(first, "again again")).body.code, "bad-link");
   assert.equal((await page.get("/api/account")).body.signedIn, false);
   const enter = (password: string) => kit.visit().post("/api/account/sign-in", { email: ANA.email, password });

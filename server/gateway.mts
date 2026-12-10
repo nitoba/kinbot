@@ -249,7 +249,7 @@ import { createSecretRoutes } from "./secret-routes.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
-import { createAccount } from "./account.mts"; // the owner's account (#240)
+import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
 import { accountRefusal, createAccountRoutes } from "./routes/account.mts";
 import type { Person } from "../shared/account.mts";
 import { createBotRoutes } from "./routes/bots.mts";
@@ -276,6 +276,7 @@ import {
   isLocalProfileRequest,
   profileConnections,
   profileDirectory,
+  profileHome,
   readProfiles,
   removeProfile,
   renewProfileToken,
@@ -528,22 +529,6 @@ if (!token && !remoteOnly) {
   process.exit(1);
 }
 const firstStart = !existsSync(appDir); // a new install updates itself (auto-update.mts seedNewInstall)
-await fs.mkdir(appDir, { recursive: true });
-// The first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
-// A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
-// `events` (below) exists by the time anything changes the state; seeding never emits.
-const onboarding = createOnboardingStore({
-  file: path.join(appDir, "onboarding.json"),
-  onChange: (state) => events.emit("onboarding", state),
-});
-const chatLinks = createChatLinksStore({ file: path.join(appDir, "chat-links.json") });
-const needsDismissed = createDismissedStore({
-  file: path.join(appDir, "needs-dismissed.json"),
-  onChange: (dismissed) => events.emit("needs-dismissed", dismissed),
-});
-await onboarding
-  .seed(firstStart && !secondaryProfile)
-  .catch((error) => console.error("onboarding: couldn't save its first state", error));
 /**
  * With bots isolated and a link a bot could swap on the way to the keys or KINBOT_HOME, nothing the gateway
  * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
@@ -575,6 +560,53 @@ const keysDir = await prepareAppKeys({
 }).catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** Every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// (#240) The owner's account. One that can't be read (made by a newer version, a broken file) opens nothing: every request
+// of the app is refused until it can, so going back to an older Kinbot never opens an install that has an account.
+// The data folder says it has an account, so data that loses its keys' folder (moved, restored from a backup) asks for a
+// setup link instead of opening.
+const secretPath = path.join(keysDir, "session-secret"); // keysDir
+const hadAccountFile = path.join(dataRoot, ".has-account");
+// An install that already ran has both its data and its keys: with either gone it is a new one, or one that lost a half,
+// and opens only with a setup link. Recorded here, before `.botapp` or any key is made, so a first start that fails or
+// is cut off leaves nothing that looks like an install that already ran.
+const ranBefore = !firstStart && existsSync(secretPath);
+const account = (() => {
+  try {
+    return createAccount({
+      keysDir,
+      beforeWrite: checkKeys,
+      firstStart: !ranBefore || existsSync(hadAccountFile),
+      // Only while they are set. BOT_PASSWORD already closes the install, unless it is data that lost its account.
+      required: process.env.KINBOT_ACCOUNT_SETUP !== "off" && (!cfg.password || existsSync(hadAccountFile)),
+      onEnded: (ended) => {
+        for (const { pushEndpoint } of ended)
+          if (pushEndpoint) void pushStore.unsubscribe(pushEndpoint).catch(() => {});
+      },
+    });
+  } catch (error) {
+    if (!ranBefore) throw error; // going on would make the data and keys the next start takes for an install that ran
+    console.error(
+      `[account] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME} stays closed until this is fixed and it restarts.`,
+    );
+    return null;
+  }
+})();
+await fs.mkdir(appDir, { recursive: true });
+// The first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
+// A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
+// `events` (below) exists by the time anything changes the state; seeding never emits.
+const onboarding = createOnboardingStore({
+  file: path.join(appDir, "onboarding.json"),
+  onChange: (state) => events.emit("onboarding", state),
+});
+const chatLinks = createChatLinksStore({ file: path.join(appDir, "chat-links.json") });
+const needsDismissed = createDismissedStore({
+  file: path.join(appDir, "needs-dismissed.json"),
+  onChange: (dismissed) => events.emit("needs-dismissed", dismissed),
+});
+await onboarding
+  .seed(firstStart && !secondaryProfile)
+  .catch((error) => console.error("onboarding: couldn't save its first state", error));
 // "Replace the keys a bot could have copied" (docs/design/ISOLATION.md). Its journal is in the keys' folder, and a run
 // a crash cut off is finished or undone here, before anything opens the vault or reads the bots' key.
 const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
@@ -790,8 +822,6 @@ async function loadSecret(file: string) {
     console.warn(`[keys] ${file} didn't hold a key Kinbot made; it has a new one, and every device signs in again.`);
   return newSecretFile(file);
 }
-const secretPath = path.join(keysDir, "session-secret"); // keysDir
-const neverRan = firstStart && !existsSync(secretPath); // before its first key is made
 let sessionSecret = await loadSecret(secretPath);
 // The device cookie's own key (routes/auth.mts). A new password or turning isolation on replaces it, and the
 // browser that did it gets a new cookie: a cookie minted with the old password, or forged while a bot could read the
@@ -806,31 +836,6 @@ async function rotateSecrets() {
   sessionSecret = await newSecretFile(secretPath); // Memory changes only once the disk has it
   deviceSecret = await newSecretFile(deviceSecretPath);
 }
-// (#240) The owner's account. One that can't be read (made by a newer version, a broken file) opens nothing: every request
-// of the app is refused until it can, so going back to an older Kinbot never opens an install that has an account.
-// The data folder says it has an account, so data that loses its keys' folder (moved, restored from a backup) asks for a
-// setup link instead of opening.
-const hadAccountFile = path.join(dataRoot, ".has-account");
-const account = (() => {
-  try {
-    return createAccount({
-      keysDir,
-      beforeWrite: checkKeys,
-      // A profile is made by its owner, signed in on this machine; BOT_PASSWORD already closes the install it is set on.
-      firstStart: (neverRan && !secondaryProfile && !cfg.password) || existsSync(hadAccountFile),
-      required: process.env.KINBOT_ACCOUNT_SETUP !== "off",
-      onEnded: (ended) => {
-        for (const { pushEndpoint } of ended)
-          if (pushEndpoint) void pushStore.unsubscribe(pushEndpoint).catch(() => {});
-      },
-    });
-  } catch (error) {
-    console.error(
-      `[account] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME} stays closed until this is fixed and it restarts.`,
-    );
-    return null;
-  }
-})();
 // Bearer for the Bots' tool server: BOT_MCP_TOKEN, or a random one kept next to the vault key.
 let botMcpToken = (process.env.BOT_MCP_TOKEN ?? readIfExists(botMcpTokenPath) ?? "").trim();
 if (!botMcpToken) {
@@ -4531,7 +4536,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== "GET" && url.pathname.startsWith("/api/mcp/")) scheduleCodexRefresh(); // Codex bots follow a change of servers
       return;
     }
-    const profileRoute = /^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart))?)?$/.exec(p);
+    const profileRoute = /^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart|open))?)?$/.exec(p);
     // Settings → Beta → User profiles: while it's off, the default profile has no profiles at all.
     if ((profileRoute || p === "/api/profile-connections") && !(await profilesOn())) {
       if (p === "/api/profiles" && req.method === "GET") return send(res, 200, null, { "cache-control": "no-store" });
@@ -4563,6 +4568,20 @@ const server = http.createServer(async (req, res) => {
         });
       if (!id && req.method === "GET")
         return send(res, 200, local ? directory() : null, { "cache-control": "no-store" });
+      // (#240) Where the app's links to a profile go. A new one belongs to whoever opens its setup link, so the person signed
+      // in here gets it on the way; nobody who finds the profile's port does. Another site's page can't spend it.
+      if (id && subAction === "open" && req.method === "GET") {
+        const site = req.headers["sec-fetch-site"];
+        if (!local || secondaryProfile || (site !== undefined && site !== "same-origin" && site !== "none"))
+          return send(res, 403, { error: "Open profiles from the default profile on this device" });
+        const entry = directory().entries.find((each) => each.id === id && !each.archived);
+        if (!entry) return send(res, 404, { error: "Active profile not found" });
+        const target = new URL(entry.url);
+        const setup = id === profileId ? null : profileSetupToken(homedir(), profileHome(profileRoot, id));
+        if (setup) target.hash = `setup=${setup}`;
+        res.writeHead(302, { location: target.href, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+        return res.end();
+      }
       if (!local || secondaryProfile || !sameOriginRequest(req, { allowed: originPolicy.allowed }))
         return send(res, 403, { error: "Manage profiles from the default profile on this device" });
       try {

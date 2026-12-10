@@ -68,7 +68,10 @@ type Props = {
   setStartup: (value: boolean) => void;
 };
 
-export function profileDestination(profile: UserProfile) {
+export function profileDestination(profile: UserProfile, current: string) {
+  // Opened by the default profile, which hands a new one's setup link over on the way (issue #240).
+  if (current === "personal" && profile.id !== "personal")
+    return `/api/profiles/${encodeURIComponent(profile.id)}/open`;
   const url = new URL(profile.url);
   if (profile.id === "personal") url.searchParams.set("profiles", "switch");
   return url.href;
@@ -294,7 +297,10 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 </Pill>
                               )
                             ) : connection?.gateway === "unavailable" ? null : (
-                              <a className="rounded-lg px-2 py-1.5 hover:bg-hover" href={profileDestination(profile)}>
+                              <a
+                                className="rounded-lg px-2 py-1.5 hover:bg-hover"
+                                href={profileDestination(profile, directory.current)}
+                              >
                                 Switch
                               </a>
                             )}
@@ -311,7 +317,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             {connection?.gateway !== "unavailable" && (
                               <a
                                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-hover"
-                                href={profileDestination(profile)}
+                                href={profileDestination(profile, directory.current)}
                                 target="_blank"
                                 rel="noopener"
                               >

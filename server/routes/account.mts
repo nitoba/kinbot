@@ -206,6 +206,7 @@ export function createAccountRoutes({
         ...NO_STORE,
         "set-cookie": [
           cookies.session(req, reply.token!, remember),
+          ...(remember ? cookies.stay(req) : []),
           ...(bound.deviceToken ? [cookies.device(req, bound.deviceToken)] : []),
           ...cookies.passOn(req, reply.cookies),
         ],
@@ -347,7 +348,7 @@ export function createAccountRoutes({
       res,
       200,
       { signedIn: false, needs: "code" },
-      { ...NO_STORE, "set-cookie": cookies.passOn(req, reply.cookies) },
+      { ...NO_STORE, "set-cookie": [...(remember ? cookies.stay(req) : []), ...cookies.passOn(req, reply.cookies)] },
     );
   });
   router.post("/api/account/sign-in", signIn);
@@ -378,7 +379,7 @@ export function createAccountRoutes({
       if (reply.result === "locked")
         throw new Refusal("wait", { retryAfterMs: Math.max(1000, store.codesLockedUntil() - now()) });
       // The password step said whether to stay signed in; better-auth kept it in its own cookie.
-      const remember = !Object.keys(jar).some((name) => name.endsWith(".dont_remember"));
+      const remember = !account.forgets(req);
       return enter(req, res, reply, remember);
     }),
   );

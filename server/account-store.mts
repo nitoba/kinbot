@@ -242,7 +242,9 @@ export function openAccountStore(
   function setPassword(hash: string, { endOthers, keep }: { endOthers: boolean; keep: string }): Ended {
     return change(() => {
       writePassword(hash);
-      return endOthers ? dropDevices("id <> ?", keep) : [];
+      if (!endOthers) return [];
+      dropCodesPending();
+      return dropDevices("id <> ?", keep);
     });
   }
 
@@ -253,11 +255,14 @@ export function openAccountStore(
       if (!row || !owner()) return "bad-link";
       run("DELETE FROM kinbot_link WHERE kind = 'password'");
       writePassword(hash);
+      dropCodesPending();
       if (row.reset_two_steps) clearTwoSteps();
       return dropDevices("1 = 1");
     });
   }
 
+  /** Whoever got past the old password and has only the code to go starts again. */
+  const dropCodesPending = () => run(`DELETE FROM "verification" WHERE identifier LIKE '2fa-%'`);
   function clearTwoSteps() {
     run(`DELETE FROM "twoFactor"`);
     run(`UPDATE "user" SET twoFactorEnabled = 0`);

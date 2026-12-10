@@ -1,9 +1,11 @@
 // The owner's account (issue #240) through the real gateway and the real CLI, on a temp machine: what is closed, what
 // keeps working, and the ways back in. The routes' own rules are in account.test.mts.
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import http from "node:http";
 import net from "node:net";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -11,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { WebSocket } from "ws";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
-import { ACCOUNT_DB } from "./account-store.mts";
+import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
 import { ANA, browser, totp } from "./account-testkit.mts";
 import { appKeysDir } from "./app-keys.mts";
 import { requestAuthed } from "./isolation-control.mts";
@@ -57,6 +59,14 @@ async function machine(t: TestContext, { env: extra = {} }: { env?: Record<strin
     keys,
     botsRoot,
     kinbotHome,
+    env,
+    /** What every release leaves once it ran: its folder among the bots, and its keys. */
+    ranBefore() {
+      mkdirSync(path.join(botsRoot, ".botapp"), { recursive: true });
+      mkdirSync(keys, { recursive: true, mode: 0o700 });
+      for (const name of ["session-secret", "device-secret"])
+        writeFileSync(path.join(keys, name), randomBytes(32).toString("hex"), { mode: 0o600 });
+    },
     /** Starts the gateway. */
     async start(more: Record<string, string> = {}) {
       let log = "";
@@ -146,6 +156,217 @@ test("a new install: not set up for anyone, this computer included, until its li
   assert.equal(JSON.parse(pc.cli("status", "--json").stdout).account, "ready");
 });
 
+/** The gateway answers, and to nobody who didn't open a setup link. */
+async function closed(gateway: { page: () => ReturnType<typeof browser> }, why: string) {
+  const refused = await gateway.page().get("/api/bots");
+  assert.deepEqual([refused.status, refused.body.code], [401, "not-set-up"], why);
+}
+
+test("a first start that fails leaves nothing that opens the next one", posix, async (t) => {
+  if (process.getuid?.() === 0) return t.skip("root writes anywhere");
+  const pc = await machine(t);
+  const config = path.join(pc.home, ".config");
+  mkdirSync(config);
+  chmodSync(config, 0o500);
+  await assert.rejects(pc.start(), /EACCES|permission/i);
+  chmodSync(config, 0o700);
+  // The keys' folder is there now, but the account can't be opened.
+  mkdirSync(path.join(pc.keys, ACCOUNT_DB), { recursive: true });
+  await assert.rejects(pc.start(), /not a regular file/);
+  assert.ok(!existsSync(path.join(pc.botsRoot, ".botapp")) && !existsSync(path.join(pc.keys, "session-secret")));
+  rmSync(path.join(pc.keys, ACCOUNT_DB), { recursive: true });
+  await closed(await pc.start(), "after two failures");
+});
+
+test("a first start cut off at any point still waits for its link", posix, async (t) => {
+  const pc = await machine(t);
+  const there = [
+    path.join(pc.keys, ACCOUNT_DB),
+    path.join(pc.botsRoot, ".botapp"),
+    path.join(pc.keys, "session-secret"),
+    path.join(pc.keys, "device-secret"),
+  ];
+  for (const sign of there) {
+    for (const each of [pc.kinbotHome, path.join(pc.home, ".config")]) rmSync(each, { recursive: true, force: true });
+    mkdirSync(pc.kinbotHome);
+    const child = spawn(process.execPath, [script("gateway.mts")], {
+      env: { ...pc.env, PORT: "0" },
+      stdio: "ignore",
+    });
+    for (let waited = 0; !existsSync(sign) && waited < 20_000; waited += 1)
+      await new Promise((resolve) => setTimeout(resolve, 1));
+    if (sign !== there[0] && existsSync(sign)) {
+      const store = openAccountStore(pc.keys);
+      assert.equal(store.meta("setup"), "required", `recorded before ${path.basename(sign)} is made`);
+      store.close();
+    }
+    const over = once(child, "exit");
+    child.kill("SIGKILL");
+    await over;
+    assert.ok(existsSync(sign));
+    const gateway = await pc.start();
+    await closed(gateway, `cut off at ${path.basename(sign)}`);
+    await gateway.stop();
+  }
+});
+
+test("an install with no account that lost its data or its keys asks for a link", posix, async (t) => {
+  for (const lost of ["data", "keys"]) {
+    const pc = await machine(t);
+    pc.ranBefore();
+    let gateway = await pc.start();
+    assert.equal((await gateway.page().get("/api/bots")).status, 200);
+    await gateway.stop();
+    rmSync(lost === "data" ? pc.kinbotHome : pc.keys, { recursive: true });
+    mkdirSync(pc.kinbotHome, { recursive: true });
+    gateway = await pc.start();
+    await closed(gateway, lost);
+    const link = pc.cli("setup-link", "--if-needed");
+    assert.match(link.stdout, /#setup=/, "and the installer opens one");
+    assert.equal((await gateway.page().post("/api/account", { ...ANA, token: pc.tokenIn(link.stdout) })).status, 201);
+  }
+});
+
+test("an update of an install with no account changes nothing, however often it restarts", posix, async (t) => {
+  const pc = await machine(t);
+  pc.ranBefore();
+  for (let start = 0; start < 2; start++) {
+    const gateway = await pc.start();
+    const page = gateway.page();
+    assert.equal((await page.get("/api/bots")).status, 200);
+    assert.equal((await page.get("/api/account")).body.status, "none");
+    assert.equal(pc.cli("setup-link", "--if-needed").stdout, "");
+    await gateway.stop();
+  }
+});
+
+test("BOT_PASSWORD stands in for the link only while it is set", posix, async (t) => {
+  const pc = await machine(t);
+  let gateway = await pc.start({ BOT_PASSWORD: "from the service" });
+  let page = gateway.page();
+  assert.equal((await page.get("/api/bots")).status, 401);
+  assert.equal((await page.post("/api/login", { password: "from the service" })).status, 200);
+  assert.equal((await page.get("/api/bots")).status, 200);
+  await gateway.stop();
+  gateway = await pc.start();
+  await closed(gateway, "without it");
+  await gateway.stop();
+  gateway = await pc.start({ BOT_PASSWORD: "from the service" });
+  page = gateway.page();
+  assert.equal((await page.post("/api/login", { password: "from the service" })).status, 200);
+  writeFileSync(path.join(pc.kinbotHome, ".env"), "BOT_PASSWORD=from the service\n");
+  assert.equal(pc.cli("setup-link", "--if-needed").stdout, "", "nobody waits for a link");
+});
+
+const t3Url = (t3: { port: number }) => `http://127.0.0.1:${t3.port}`;
+/** A request to a profile's own name, which not every system resolves. */
+async function ask(
+  url: string,
+  { method = "GET", body, headers = {} }: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+) {
+  const target = new URL(url);
+  return new Promise<{ status: number; headers: http.IncomingHttpHeaders; body: any }>((resolve, reject) => {
+    const req = http.request(
+      {
+        hostname: "127.0.0.1",
+        port: target.port,
+        path: target.pathname,
+        method,
+        agent: false,
+        headers: {
+          host: target.host,
+          ...(method === "GET" ? {} : { origin: target.origin, "content-type": "application/json" }),
+          ...headers,
+        },
+      },
+      async (res) => {
+        let text = "";
+        for await (const chunk of res) text += chunk;
+        let parsed: unknown = text;
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          /* no JSON */
+        }
+        resolve({ status: res.statusCode!, headers: res.headers, body: parsed });
+      },
+    );
+    req.on("error", reject);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+test(
+  "a new profile opens only with the link its owner gets on the way to it; one that already ran is as it was",
+  posix,
+  async (t) => {
+    const pc = await machine(t);
+    pc.ranBefore();
+    const lab = await startFakeT3(path.join(pc.root, "t3"), 0, { environmentId: "test-lab" });
+    const old = await startFakeT3(path.join(pc.root, "t3"), 0, { environmentId: "test-old" });
+    t.after(() => Promise.all([lab.close(), old.close()]));
+    // A profile from before: its folder, its keys and its line in the list.
+    const oldHome = path.join(pc.kinbotHome, "profiles", "old");
+    mkdirSync(path.join(oldHome, "bots", ".botapp"), { recursive: true });
+    writeFileSync(path.join(oldHome, "t3-token"), "fixture-renewed\n");
+    const oldKeys = appKeysDir(pc.home, oldHome);
+    mkdirSync(oldKeys, { recursive: true, mode: 0o700 });
+    writeFileSync(path.join(oldKeys, "session-secret"), randomBytes(32).toString("hex"), { mode: 0o600 });
+    const free = net.createServer().listen(0, "127.0.0.1");
+    await once(free, "listening");
+    const oldPort = (free.address() as net.AddressInfo).port;
+    free.close();
+    const before = [{ id: "old", name: "Old", port: oldPort, t3Url: t3Url(old), environmentId: "test-old" }];
+    writeFileSync(path.join(pc.kinbotHome, "profiles.json"), JSON.stringify(before));
+
+    const gateway = await pc.start();
+    const page = gateway.page();
+    assert.equal((await page.post("/api/account", ANA)).status, 201);
+    assert.equal((await page.put("/api/settings", { beta: { profiles: true } })).status, 200);
+    const made = await page.post("/api/profiles", {
+      name: "Lab",
+      color: "purple",
+      avatar: "code",
+      t3Url: t3Url(lab),
+      token: "fixture-renewed",
+    });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const urlOf = (id: string): string => made.body.entries.find((each: { id: string }) => each.id === id).url;
+    const up = async (id: string) => {
+      for (let waited = 0; ; waited += 100) {
+        if ((await ask(`${urlOf(id)}/api/health`).catch(() => null))?.status === 200) return;
+        assert.ok(waited < 20_000, `${id} starts\n${gateway.log()}`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    };
+    await Promise.all([up("lab"), up("old")]);
+
+    assert.equal((await ask(`${urlOf("old")}/api/bots`)).status, 200, "as it was");
+    const refused = await ask(`${urlOf("lab")}/api/bots`);
+    assert.deepEqual([refused.status, refused.body.code], [401, "not-set-up"]);
+    assert.equal(
+      (await ask(`${urlOf("lab")}/api/account`, { method: "POST", body: ANA })).body.code,
+      "not-set-up",
+      "whoever comes first doesn't get it",
+    );
+
+    const open = (id: string, headers: Record<string, string> = {}) => page.get(`/api/profiles/${id}/open`, headers);
+    assert.equal((await gateway.page().get("/api/profiles/lab/open")).status, 401, "only who is signed in");
+    assert.equal((await open("lab", { "sec-fetch-site": "cross-site" })).status, 403);
+    assert.equal((await open("nothing")).status, 404);
+    assert.equal((await open("old")).headers.get("location"), `${urlOf("old")}/`, "nothing to set up there");
+    const handed = await open("lab", { "sec-fetch-site": "same-origin" });
+    assert.equal(handed.status, 302);
+    const link = new URL(handed.headers.get("location")!);
+    assert.equal(link.origin, urlOf("lab"));
+    const token = link.hash.replace("#setup=", "");
+    const owner = await ask(`${urlOf("lab")}/api/account`, { method: "POST", body: { ...ANA, token } });
+    assert.equal(owner.status, 201, JSON.stringify(owner.body));
+    assert.equal((await open("lab")).headers.get("location"), `${urlOf("lab")}/`, "once");
+    assert.ok(!gateway.log().includes(token));
+  },
+);
+
 test("KINBOT_ACCOUNT_SETUP=off opens a new install with no account, for development", posix, async (t) => {
   const pc = await machine(t, { env: { KINBOT_ACCOUNT_SETUP: "off" } });
   const page = (await pc.start()).page();
@@ -158,7 +379,7 @@ test(
   posix,
   async (t) => {
     const pc = await machine(t);
-    mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true }); // it ran before
+    pc.ranBefore();
     const gateway = await pc.start();
     const page = gateway.page();
     const bystander = gateway.page();
@@ -173,7 +394,8 @@ test(
       const refused = await page.post(`/api/access/${what}`, { on: true });
       assert.deepEqual([refused.status, refused.body.code], [409, "needs-account"], what);
     }
-    assert.match(pc.cli("tunnel", "on").stderr, /Create your account first/);
+    for (const what of ["tunnel", "tailscale"])
+      assert.match(pc.cli(what, "on").stderr, /Create your account first/, what);
     const open = await socket(gateway.base, "");
     assert.equal(open.result, "open");
 
@@ -208,7 +430,7 @@ test(
 
 test("an install with the app password: that password makes the account, and old sign-ins end", posix, async (t) => {
   const pc = await machine(t);
-  mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+  pc.ranBefore();
   assert.equal(pc.cli("password").status, 0); // "typed on stdin"
   const gateway = await pc.start();
   const page = gateway.page();
@@ -228,7 +450,7 @@ test(
   posix,
   async (t) => {
     const pc = await machine(t);
-    mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+    pc.ranBefore();
     let gateway = await pc.start();
     const page = gateway.page();
     await page.post("/api/account", ANA);
@@ -268,7 +490,7 @@ test(
   posix,
   async (t) => {
     const pc = await machine(t);
-    mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+    pc.ranBefore();
     let gateway = await pc.start();
     const page = gateway.page();
     await page.post("/api/account", ANA);
@@ -276,10 +498,22 @@ test(
     assert.equal((await page.post("/api/account/two-steps/confirm", { code: totp(begun.body.secret) })).status, 200);
     const running = pc.cli("password");
     assert.match(running.stdout, /^http:\/\/127\.0\.0\.1:4567\/#password=[\w-]{43}\n$/);
+    // The next sign-in asks for the e-mail: said at a terminal, and only there.
+    assert.ok(!running.stderr.includes(ANA.email));
+    const quoted = [process.execPath, script("cli.mts"), "password"].map((part) => `'${part}'`).join(" ");
+    const terminal = spawnSync("script", ["-qec", quoted, "/dev/null"], {
+      encoding: "utf8",
+      env: { ...pc.env, PORT: "4567" },
+      timeout: 60_000,
+    });
+    if (!terminal.error && terminal.status === 0) assert.match(terminal.stdout, /ana@example\.com/);
+    else t.diagnostic("no util-linux `script` here: the terminal's line is not tested");
+    // That was another link, which replaced the one before.
+    const latest = pc.cli("password");
     const stranger = gateway.page();
     const reset = (token: string, password: string) =>
       stranger.post("/api/account/password/reset", { token, password });
-    assert.equal((await reset(pc.tokenIn(running.stdout), "second password")).status, 200);
+    assert.equal((await reset(pc.tokenIn(latest.stdout), "second password")).status, 200);
     assert.equal((await page.get("/api/bots")).status, 401);
     const half = await stranger.post("/api/account/sign-in", { email: ANA.email, password: "second password" });
     assert.equal(half.body.needs, "code");
@@ -302,7 +536,7 @@ test(
   posix,
   async (t) => {
     const pc = await machine(t);
-    mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+    pc.ranBefore();
     let gateway = await pc.start();
     const page = gateway.page();
     const before = page.jar.size;
@@ -338,7 +572,7 @@ test(
 
 test("an account that can't be read opens nothing, and says why", posix, async (t) => {
   const pc = await machine(t);
-  mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+  pc.ranBefore();
   let gateway = await pc.start();
   await gateway.page().post("/api/account", ANA);
   await gateway.stop();
@@ -364,7 +598,7 @@ test("an account that can't be read opens nothing, and says why", posix, async (
 
 test("the account is in the keys' folder, outside everything a bot writes or a cluster syncs", posix, async (t) => {
   const pc = await machine(t);
-  mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+  pc.ranBefore();
   await (await pc.start()).page().post("/api/account", ANA);
   assert.ok(existsSync(path.join(pc.keys, ACCOUNT_DB)));
   assert.ok(pc.keys.startsWith(path.join(pc.home, ".config", "kinbot", "keys") + path.sep));
@@ -381,7 +615,7 @@ test(
   posix,
   async (t) => {
     const pc = await machine(t);
-    mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+    pc.ranBefore();
     let gateway = await pc.start();
     await gateway.page().post("/api/account", ANA);
     await gateway.stop();
@@ -394,7 +628,7 @@ test(
 test("two installs of one person have an account each, and cookies that don't mix", posix, async (t) => {
   const one = await machine(t);
   const two = await machine(t);
-  for (const pc of [one, two]) mkdirSync(path.join(pc.botsRoot, ".botapp"), { recursive: true });
+  for (const pc of [one, two]) pc.ranBefore();
   const first = (await one.start()).page();
   const second = (await two.start()).page();
   assert.equal((await first.post("/api/account", ANA)).status, 201);

@@ -2,9 +2,14 @@
 // with a session. The routes are in routes/account.mts; what is on disk, in account-store.mts.
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { Person } from "../shared/account.mts";
 import { createAccountAuth, type AccountAuth } from "./account-auth.mts";
+import { appKeysDir, assertAppKeys } from "./app-keys.mts";
+import { isolationEnabled } from "./isolation-control.mts";
 import {
+  ACCOUNT_DB,
   openAccountStore,
   REMEMBER_MS,
   type Device,
@@ -16,6 +21,21 @@ import {
 const YEAR_S = 365 * 24 * 3600;
 const SECRET_KEY = "secret";
 const SETUP_KEY = "setup";
+
+/** A new profile's setup link, for the default profile's gateway to hand to its owner; null when it waits for none. */
+export function profileSetupToken(home: string, profileHome: string): string | null {
+  const keysDir = appKeysDir(home, profileHome);
+  // Its own gateway makes it, at its first start.
+  if (!existsSync(path.join(keysDir, ACCOUNT_DB))) return null;
+  const store = openAccountStore(keysDir, {
+    beforeWrite: () => assertAppKeys(keysDir, { isolated: isolationEnabled(profileHome) }),
+  });
+  try {
+    return store.meta(SETUP_KEY) === "required" && !store.owner() ? store.mintLink("setup") : null;
+  } finally {
+    store.close();
+  }
+}
 
 /** Something that stays open: a response that streams, or an upgraded socket. */
 type Closable = { once(event: "close", listener: () => void): unknown; destroy(): unknown };
@@ -67,7 +87,7 @@ export function createAccount({
   beforeWrite?: () => void;
   /** This install never ran: nobody gets in before a setup link is used. Remembered until there is an account. */
   firstStart: boolean;
-  /** False with KINBOT_ACCOUNT_SETUP=off: a new install opens as installs did before accounts. */
+  /** False with BOT_PASSWORD or KINBOT_ACCOUNT_SETUP=off: not now. What is remembered stays, for a start without them. */
   required?: boolean;
   /** Devices that were ended or signed out. */
   onEnded?: (ended: Ended) => void;
@@ -77,8 +97,9 @@ export function createAccount({
   const prefix = `kinbot-${keysDir.split(/[\\/]/).pop()!.slice(0, 8)}`;
   const SESSION = `${prefix}.session`;
   const DEVICE = `${prefix}.device`;
+  const FORGET = `${prefix}.dont_remember`; // better-auth's, from a sign-in that didn't ask to stay
   const store = openAccountStore(keysDir, { now, ...(beforeWrite ? { beforeWrite } : {}) });
-  if (firstStart && required && !store.owner()) store.setMeta(SETUP_KEY, "required");
+  if (firstStart && !store.owner()) store.setMeta(SETUP_KEY, "required");
 
   const setupRequired = () => required && store.meta(SETUP_KEY) === "required" && !store.owner();
   const status = () => (store.owner() ? "ready" : setupRequired() ? "setup" : "none");
@@ -105,6 +126,9 @@ export function createAccount({
     cookie(req, SESSION, token, remember ? REMEMBER_MS / 1000 : null);
   const deviceCookie = (req: IncomingMessage, token: string) => cookie(req, DEVICE, token, YEAR_S);
   const endSessionCookie = (req: IncomingMessage) => cookie(req, SESSION, "", 0);
+  const forgets = (req: IncomingMessage) => FORGET in jar(req);
+  /** What an earlier sign-in said of staying signed in doesn't hold for one that asks to. */
+  const stayCookies = (req: IncomingMessage) => (forgets(req) ? [cookie(req, FORGET, "", 0)] : []);
 
   // ---------- who ----------
 
@@ -165,7 +189,9 @@ export function createAccount({
     /** Everything that opened with no account, when one is created. */
     closeBefore: () => close(""),
     sweepOpen,
-    cookies: { session: sessionCookie, device: deviceCookie, endSession: endSessionCookie, passOn },
+    cookies: { session: sessionCookie, device: deviceCookie, endSession: endSessionCookie, stay: stayCookies, passOn },
+    /** Whether the sign-in this browser is in the middle of asked not to stay signed in. */
+    forgets,
     /** The pending second step's name, from the cookie better-auth keeps while it waits. */
     codePending: (req: IncomingMessage) =>
       store.codePending((jar(req)[`${prefix}.two_factor`] ?? "").replace(/\.[^.]*$/, "")),

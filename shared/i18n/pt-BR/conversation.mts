@@ -288,4 +288,7 @@ export const PT_CONVERSATION: Record<keyof typeof EN_CONVERSATION, string> = {
   "secretMark.show10": "Mostrar por 10 segundos",
   "devChip.open": "{shown}, ver os servidores de desenvolvimento",
   "devChip.running": "Servidores de desenvolvimento ligados deste bot",
+  "words.chat": "Conversa",
+  "chatRefs.archivedProblem": "Esta conversa foi arquivada. Remova para enviar.",
+  "chatRefs.deletedProblem": "Esta conversa foi apagada. Remova para enviar.",
 };

@@ -20,7 +20,7 @@ import { botTokens } from "../../lib/kinbot/botTokens";
 import { createChat } from "../../lib/kinbot/chatActions";
 import { t } from "../../lib/i18n";
 import { chatLive, modelChip, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
-import { NEW_CHAT_TITLE } from "../../lib/kinbot/chats";
+import { chatTitle } from "../../lib/kinbot/chats";
 import { usePresence } from "../../lib/kinbot/presence";
 import { threadTarget } from "../../lib/t3";
 import type { Bot } from "../../lib/types";
@@ -87,7 +87,7 @@ export function ConversationHeader({
   const [switching, setSwitching] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
-  const title = main ? t("words.main") : shell?.title || NEW_CHAT_TITLE;
+  const title = main ? t("words.main") : chatTitle(shell?.title);
   const model = modelChip(shell?.modelSelection, providers);
   const subagents = runningSubagents(threads, threadId);
   // While the chip leaves, it keeps the last count it showed.
@@ -195,7 +195,7 @@ export function PhoneHeader({
   const [creating, setCreating] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
-  const title = main ? t("words.main") : shell?.title || NEW_CHAT_TITLE;
+  const title = main ? t("words.main") : chatTitle(shell?.title);
   const line = statusText || phoneLine(chatLive(shell));
   const startChat = async () => {
     if (creating) return;

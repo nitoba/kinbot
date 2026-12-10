@@ -12,17 +12,44 @@ import { StatusFace } from "./StatusFace";
 import { HoldButton, type MenuPoint } from "../ui";
 import { Highlight } from "./Highlight";
 import { enterOnce } from "../../lib/kinbot/enter";
+import { t } from "../../lib/i18n";
 
 const PILL: Record<ChatState | "archived", { label: string; className: string; icon: ReactNode }> = {
   running: {
-    label: "Running",
+    get label() {
+      return t("words.running");
+    },
     className: "bg-success-bg text-success-text",
     icon: <span className="kin-live-dot size-1.5 rounded-full bg-current" />,
   },
-  approval: { label: "Approval", className: "bg-warn-bg text-warn-text", icon: <HandIcon size={12} /> },
-  question: { label: "Question", className: "bg-warn-bg text-warn-text", icon: <CircleHelpIcon size={12} /> },
-  failed: { label: "Failed", className: "bg-danger-bg text-danger-text", icon: <TriangleAlertIcon size={12} /> },
-  archived: { label: "Archived", className: "bg-fill-1 text-muted", icon: <ArchiveIcon size={12} /> },
+  approval: {
+    get label() {
+      return t("words.approval");
+    },
+    className: "bg-warn-bg text-warn-text",
+    icon: <HandIcon size={12} />,
+  },
+  question: {
+    get label() {
+      return t("words.question");
+    },
+    className: "bg-warn-bg text-warn-text",
+    icon: <CircleHelpIcon size={12} />,
+  },
+  failed: {
+    get label() {
+      return t("words.failed");
+    },
+    className: "bg-danger-bg text-danger-text",
+    icon: <TriangleAlertIcon size={12} />,
+  },
+  archived: {
+    get label() {
+      return t("words.archivedOne");
+    },
+    className: "bg-fill-1 text-muted",
+    icon: <ArchiveIcon size={12} />,
+  },
 };
 
 const matches = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
@@ -85,7 +112,7 @@ export function AllChatRowItem(props: RowProps) {
   const style: CSSProperties = botTokens(bot.color);
   const pill = row.archived ? "archived" : row.state;
   const time = rowTime(row.at, now);
-  const preview = row.empty ? "No messages yet" : row.preview;
+  const preview = row.empty ? t("words.noMessages") : row.preview;
   const inlineBot = !!found && found.snippets.length > 0;
   const face = (
     <StatusFace
@@ -101,7 +128,7 @@ export function AllChatRowItem(props: RowProps) {
       type="button"
       role="checkbox"
       aria-checked={checked}
-      aria-label={`Select ${row.title}`}
+      aria-label={t("words.selectNamed", { title: row.title })}
       onClick={(event) => {
         event.stopPropagation();
         props.onToggle(event);
@@ -130,7 +157,7 @@ export function AllChatRowItem(props: RowProps) {
         {face}
         <input
           name="title"
-          aria-label="Chat name"
+          aria-label={t("words.chatName")}
           defaultValue={row.title}
           autoFocus
           maxLength={120}
@@ -230,7 +257,7 @@ export function AllChatRowItem(props: RowProps) {
             ) : pill ? (
               <StatePill kind={pill} />
             ) : row.unread ? (
-              <span role="img" aria-label="Unread" className="size-2 rounded-full bg-bot" />
+              <span role="img" aria-label={t("words.unread")} className="size-2 rounded-full bg-bot" />
             ) : null}
           </span>
         )}
@@ -238,7 +265,7 @@ export function AllChatRowItem(props: RowProps) {
           {narrow && row.unread && (
             <span
               role="img"
-              aria-label="Unread"
+              aria-label={t("words.unread")}
               className="mr-1.5 inline-block size-2 rounded-full bg-bot align-middle"
             />
           )}
@@ -246,7 +273,7 @@ export function AllChatRowItem(props: RowProps) {
         </span>
       </HoldButton>
       {!narrow && !selecting && !!props.actions?.length && (
-        <span role="group" aria-label={`Actions for ${row.title}`} className="kin-row-actions">
+        <span role="group" aria-label={t("words.actionsFor", { title: row.title })} className="kin-row-actions">
           {props.actions.map((action) => (
             <button
               key={action.id}

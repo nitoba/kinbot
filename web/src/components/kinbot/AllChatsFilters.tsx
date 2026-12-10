@@ -22,6 +22,7 @@ import {
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
 import { Menu, type MenuItem } from "../ui";
+import { t } from "../../lib/i18n";
 
 type Option<T extends string> = { id: T; label: string };
 
@@ -111,7 +112,7 @@ export function AllChatsFilters({
   const only = bots.find((bot) => filters.bots[0] === bot.slug);
   const botItems: MenuItem[] = [
     {
-      label: `All ${bots.length}`,
+      label: t("words.allCount", { count: bots.length }),
       icon: check(filters.bots.length === 0),
       onSelect: () => onChange({ ...filters, bots: [] }),
     },
@@ -125,13 +126,13 @@ export function AllChatsFilters({
   return (
     <div
       role="group"
-      aria-label="Filters"
+      aria-label={t("filters.filters")}
       className="scroll-thin flex shrink-0 items-center gap-2 overflow-x-auto px-4 py-2 md:px-5"
     >
       <FilterButton
         narrow={narrow}
         name="Bot"
-        value={only ? only.name : `All ${bots.length}`}
+        value={only ? only.name : t("words.allCount", { count: bots.length })}
         active={filters.bots.length > 0}
         items={botItems}
         faces={
@@ -179,7 +180,7 @@ export function AllChatsFilters({
             selecting && "bg-active text-fg",
           )}
         >
-          <ListChecksIcon size={14} aria-hidden="true" /> Select
+          <ListChecksIcon size={14} aria-hidden="true" /> {t("words.select")}
         </button>
       )}
     </div>

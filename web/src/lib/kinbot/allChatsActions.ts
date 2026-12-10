@@ -4,10 +4,11 @@ import { markThreadRead, useApp } from "../../store";
 import type { Bot } from "../types";
 import { runBulk, type AllChatRow, type BulkResult } from "./allChats";
 import { archiveChat, deleteChat, pinChat } from "./chatActions";
+import { t } from "../i18n.ts";
 
 function botOf(row: AllChatRow): Bot {
   const bot = useApp.getState().bots[row.slug];
-  if (!bot) throw new Error(`${row.botName} isn't here any more.`);
+  if (!bot) throw new Error(t("allChats.botGone", { name: row.botName }));
   return bot;
 }
 

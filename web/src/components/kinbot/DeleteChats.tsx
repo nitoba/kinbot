@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
 import { Spinner } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 /** `onDelete` resolves when every chat is gone, or throws a message to show; the dialog stays open on a throw. */
 export function DeleteChatsDialog({
@@ -22,14 +23,16 @@ export function DeleteChatsDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const one = titles.length === 1;
-  const heading = one ? `Delete “${titles[0]}” forever?` : `Delete ${titles.length} chats forever?`;
+  const heading = one
+    ? t("deleteChats.askOne", { title: titles[0] })
+    : t("deleteChats.askMany", { count: titles.length });
   const confirm = async () => {
     setBusy(true);
     try {
       await onDelete();
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't delete.");
+      setError(cause instanceof Error ? cause.message : t("words.deleteFailed"));
       setBusy(false);
     }
   };
@@ -45,8 +48,10 @@ export function DeleteChatsDialog({
         </span>
         <h2 className="font-display text-[15px] leading-5 font-semibold break-words">{heading}</h2>
         <p className="mt-2 text-[13.5px] leading-6 text-muted">
-          {one ? "The chat and its messages are" : "The chats and their messages are"} deleted from T3 Code.{" "}
-          {botName ?? "The bot"} keeps what it saved to memory and files in its Library.
+          {t("deleteChats.body", {
+            what: one ? t("deleteChats.oneChat") : t("deleteChats.manyChats"),
+            name: botName ?? t("deleteChats.theBot"),
+          })}
         </p>
         {!one && (
           <ul className="mt-3 max-h-32 overflow-y-auto rounded-lg bg-fill-1 px-3 py-2 text-[12.5px] text-muted">
@@ -55,7 +60,7 @@ export function DeleteChatsDialog({
                 {title}
               </li>
             ))}
-            {titles.length > 20 && <li>and {titles.length - 20} more</li>}
+            {titles.length > 20 && <li>{t("deleteChats.andMore", { count: titles.length - 20 })}</li>}
           </ul>
         )}
         {error && (
@@ -64,12 +69,12 @@ export function DeleteChatsDialog({
           </p>
         )}
       </div>
-      <ModalFooter note={<span className="text-danger-text">This can't be undone</span>}>
+      <ModalFooter note={<span className="text-danger-text">{t("words.cantUndo")}</span>}>
         <Pill variant="soft" onClick={onClose} disabled={busy}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill variant="danger" onClick={() => void confirm()} disabled={busy}>
-          {busy ? <Spinner /> : <TrashIcon size={14} aria-hidden="true" />} Delete forever
+          {busy ? <Spinner /> : <TrashIcon size={14} aria-hidden="true" />} {t("words.deleteForever")}
         </Pill>
       </ModalFooter>
     </Modal>

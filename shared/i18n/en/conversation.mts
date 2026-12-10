@@ -280,4 +280,7 @@ export const EN_CONVERSATION = {
   "secretMark.show10": "Show for 10 seconds",
   "devChip.open": "{shown}, open dev servers status",
   "devChip.running": "Dev servers running for this bot",
+  "words.chat": "Chat",
+  "chatRefs.archivedProblem": "This conversation was archived. Remove it to send.",
+  "chatRefs.deletedProblem": "This conversation was deleted. Remove it to send.",
 } as const;

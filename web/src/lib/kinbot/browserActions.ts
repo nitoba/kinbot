@@ -6,6 +6,8 @@
 // Two privacy rules live here. Text the Bot typed is shown as a count, never the characters (the item's input holds
 // them; nothing below reads `text`, `values` or `paths` as content). And a snapshot's page text is read only for the
 // names of elements (`button "Emitir nota" [ref=e12]`), never shown as it is.
+import { t } from "../i18n.ts";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { shortToolName } from "../botMessages.ts";
 import type { TurnItem } from "../types.ts";
 
@@ -196,94 +198,79 @@ export function refNames(output: unknown): Map<string, string> {
 
 const quote = (name: string | null) =>
   name ? `“${name.length > 40 ? `${name.slice(0, 39).trimEnd()}…` : name}”` : null;
-const plural = (count: number, word: string) => `${count.toLocaleString()} ${word}${count === 1 ? "" : "s"}`;
+/** One call's sentence, in the tense of its state: "Clicking …", "Couldn't click …", "Clicked …". */
+type Line = (state: BrowserActionState) => string;
+const line =
+  (key: MessageKey, params: Record<string, string | number> = {}): Line =>
+  (state) =>
+    t(key, { ...params, state });
+/** A sentence that names its target when the page gave it a name. */
+const aimed = (key: MessageKey, target: string | null, params: Record<string, string | number> = {}): Line =>
+  line(key, { ...params, named: target ? "yes" : "no", target: target ?? "" });
 
-type Words = { ing: string; ed: string; can: string };
-function words(
-  item: TurnItem,
-  kind: BrowserActionKind,
-  label: string | null,
-  previousDomain: string | null,
-): { w: Words; target: string } {
+function words(item: TurnItem, kind: BrowserActionKind, label: string | null, previousDomain: string | null): Line {
   const input = record(item.input);
   const named = quote(label);
   switch (kind) {
     case "click": {
       const doubled = (num(input.clickCount) ?? 1) > 1;
       const right = input.button === "right";
-      const verb = doubled ? "double-click" : right ? "right-click" : "click";
-      const ing = doubled ? "Double-clicking" : right ? "Right-clicking" : "Clicking";
-      const ed = doubled ? "Double-clicked" : right ? "Right-clicked" : "Clicked";
-      return { w: { ing, ed, can: verb }, target: named ?? "on the page" };
+      return aimed("bact.click", named, { how: doubled ? "double" : right ? "right" : "once" });
     }
-    case "type": {
+    case "type":
       // Only the length: the characters never leave the item.
-      const count = str(input.text).length;
-      const where = named ? ` in ${named}` : "";
-      return { w: { ing: "Typing", ed: "Typed", can: "type" }, target: `${plural(count, "character")}${where}` };
-    }
+      return aimed("bact.type", named, { count: str(input.text).length });
     case "press": {
       const mods = Array.isArray(input.modifiers)
         ? input.modifiers.filter((m): m is string => typeof m === "string").map((m) => (m === "Control" ? "Ctrl" : m))
         : [];
       // Only a named key is shown: a letter or a digit could be part of a password, so it is "a key".
       const keyName = NAMED_KEYS[str(input.key)];
-      return {
-        w: { ing: "Pressing", ed: "Pressed", can: "press" },
-        target: keyName ? [...mods, keyName].join("+") : "a key",
-      };
+      return aimed("bact.press", keyName ? [...mods, keyName].join("+") : null);
     }
     case "select":
-      return {
-        w: { ing: "Choosing", ed: "Chose", can: "choose" },
-        target: named ? `an option in ${named}` : "an option",
-      };
+      return aimed("bact.select", named);
     case "upload": {
-      const count = Array.isArray(input.paths) ? input.paths.length : 0;
-      return {
-        w: { ing: "Sending", ed: "Sent", can: "send" },
-        target: count === 0 && Array.isArray(input.paths) ? "no file" : count > 1 ? `${count} files` : "a file",
-      };
+      const count = Array.isArray(input.paths) ? input.paths.length : 1;
+      return line("bact.upload", { count });
     }
     case "drag":
-      return { w: { ing: "Dragging", ed: "Dragged", can: "drag" }, target: named ? `to ${named}` : "an item" };
+      return aimed("bact.drag", named);
     case "hover":
-      return { w: { ing: "Hovering over", ed: "Hovered over", can: "hover over" }, target: named ?? "the page" };
+      return aimed("bact.hover", named);
     case "scroll": {
       const dx = num(input.deltaX) ?? 0,
         dy = num(input.deltaY) ?? 0;
       const way = Math.abs(dx) > Math.abs(dy) ? (dx < 0 ? "left" : "right") : dy < 0 ? "up" : "down";
-      return { w: { ing: "Scrolling", ed: "Scrolled", can: "scroll" }, target: way };
+      return line("bact.scroll", { way });
     }
     case "go": {
       const url = pageUrl(item);
       const domain = domainOf(url);
       if (domain && previousDomain === domain) {
         const place = pathWords(url);
-        if (place) return { w: { ing: "Going to", ed: "Went to", can: "go to" }, target: place };
+        if (place) return line("bact.goTo", { target: place });
       }
-      return { w: { ing: "Opening", ed: "Opened", can: "open" }, target: domain ?? "a page" };
+      return aimed("bact.openPage", domain);
     }
     case "look":
-      return { w: { ing: "Looking at", ed: "Looked at", can: "look at" }, target: "the page" };
+      return line("bact.look");
     case "script":
-      return { w: { ing: "Running", ed: "Ran", can: "run" }, target: "a script on the page" };
+      return line("bact.script");
     case "wait":
-      return { w: { ing: "Waiting for", ed: "Waited for", can: "wait for" }, target: "the page" };
+      return line("bact.wait");
     case "dialog":
-      return { w: { ing: "Answering", ed: "Answered", can: "answer" }, target: "a page dialog" };
+      return line("bact.dialog");
     case "resize":
-      return { w: { ing: "Resizing", ed: "Resized", can: "resize" }, target: "the window" };
+      return line("bact.resize");
     case "appearance":
-      return { w: { ing: "Changing", ed: "Changed", can: "change" }, target: "how the page looks" };
+      return line("bact.appearance");
     case "record":
-      return toolOf(item).endsWith("stop")
-        ? { w: { ing: "Stopping", ed: "Stopped", can: "stop" }, target: "the recording" }
-        : { w: { ing: "Starting", ed: "Started", can: "start" }, target: "a recording" };
+      return line(toolOf(item).endsWith("stop") ? "bact.recordStop" : "bact.recordStart");
     case "open":
-      return { w: { ing: "Opening", ed: "Opened", can: "open" }, target: "a browser tab" };
+      return line("bact.openTab");
     case "close":
-      return { w: { ing: "Closing", ed: "Closed", can: "close" }, target: "the browser tab" };
+      return line("bact.closeTab");
   }
 }
 
@@ -310,14 +297,7 @@ const GROUPED = new Set<BrowserActionKind>(["scroll", "look", "wait"]);
 
 /** The text of one call, in the tense of its state. */
 export function actionText(item: TurnItem, label: string | null, previousDomain: string | null): string {
-  const kind = kindOf(item);
-  const { w, target } = words(item, kind, label, previousDomain);
-  const state = stateOf(item);
-  return state === "running"
-    ? `${w.ing} ${target}`
-    : state === "failed"
-      ? `Couldn't ${w.can} ${target}`
-      : `${w.ed} ${target}`;
+  return words(item, kindOf(item), label, previousDomain)(stateOf(item));
 }
 
 /**

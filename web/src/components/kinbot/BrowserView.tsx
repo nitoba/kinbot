@@ -27,6 +27,7 @@ import { BrowserTabs, BrowserToolbar, ClearProfileConfirm } from "./BrowserChrom
 import { BrowserTimeline, TimelineSheet } from "./BrowserTimeline";
 import { useBrowserWork } from "./useBrowserWork";
 import { useNow } from "./WorkLog";
+import { t } from "../../lib/i18n";
 
 export type BrowserMode = "card" | "panel" | "floating" | "window" | "full";
 
@@ -204,7 +205,7 @@ export function BrowserView({
       setTabId(opened.tabId);
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t open the browser");
+      setError(cause instanceof Error ? cause.message : t("bviewUi.openFailed"));
     } finally {
       setPending(false);
     }
@@ -218,7 +219,7 @@ export function BrowserView({
       await closeBrowser(threadId, id);
       await refresh();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t close the tab");
+      setError(cause instanceof Error ? cause.message : t("bviewUi.closeFailed"));
     } finally {
       setPending(false);
     }
@@ -228,9 +229,9 @@ export function BrowserView({
       const next = new URL(value.includes(":") ? value.trim() : `https://${value.trim()}`);
       if (!["http:", "https:"].includes(next.protocol) || next.href.length > 2048 || next.username || next.password)
         throw new Error("bad");
-      return send({ type: "navigate", url: next.href }) ? null : "Take control before opening an address.";
+      return send({ type: "navigate", url: next.href }) ? null : t("words.takeBefore");
     } catch {
-      return "Enter a web address using http or https.";
+      return t("words.httpOnly");
     }
   };
   const resizeTo = (size: { width: number; height: number } | null) => {
@@ -259,7 +260,7 @@ export function BrowserView({
       setClearing({
         offer: null,
         busy: false,
-        error: cause instanceof Error ? cause.message : "Couldn’t check the profile.",
+        error: cause instanceof Error ? cause.message : t("bviewUi.profileFailed"),
       });
     }
   };
@@ -271,15 +272,13 @@ export function BrowserView({
       await confirmClearProfile(threadId, tab.tabId, offer.token, typed);
       setClearing(null);
     } catch (cause) {
-      setClearing({ offer, busy: false, error: cause instanceof Error ? cause.message : "Couldn’t clear it." });
+      setClearing({ offer, busy: false, error: cause instanceof Error ? cause.message : t("bviewUi.clearFailed") });
     }
   };
 
   const openTimeline = () => (onTimeline ? onTimeline() : setTimeline((value) => !value));
   const holder = status.holder;
-  const readOnlyHint = noOperate
-    ? "This device can watch but not act. Pair it again in Settings with browser access on."
-    : null;
+  const readOnlyHint = noOperate ? t("bviewUi.watchOnly") : null;
   const level = phone ? "compact" : mode === "panel" ? "basic" : "full";
   const showTimelineColumn = (mode === "full" || mode === "window") && !phone && timeline;
   const timelineNode = (
@@ -314,7 +313,7 @@ export function BrowserView({
                 </span>
               )}
             </span>
-            <span className="kin-bv-title">{title ?? tab?.title ?? `${name}’s browser`}</span>
+            <span className="kin-bv-title">{title ?? tab?.title ?? t("words.botBrowser", { name })}</span>
             {headerActions}
           </header>
         ) : (
@@ -356,7 +355,7 @@ export function BrowserView({
             <button
               type="button"
               className="kin-bv-open"
-              aria-label={`Open ${name}’s browser full screen`}
+              aria-label={t("bviewUi.fullScreen", { name })}
               onClick={onTimeline}
             />
           )}

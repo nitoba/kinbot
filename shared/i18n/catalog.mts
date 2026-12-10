@@ -72,6 +72,8 @@ import { EN_APP } from "./en/app.mts";
 import { PT_APP } from "./pt-BR/app.mts";
 import { EN_BOTS } from "./en/bots.mts";
 import { PT_BOTS } from "./pt-BR/bots.mts";
+import { EN_BROWSER } from "./en/browser.mts";
+import { PT_BROWSER } from "./pt-BR/browser.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -110,6 +112,7 @@ export const EN = {
   ...EN_MEMORY,
   ...EN_APP,
   ...EN_BOTS,
+  ...EN_BROWSER,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -149,6 +152,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_MEMORY,
   ...PT_APP,
   ...PT_BOTS,
+  ...PT_BROWSER,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

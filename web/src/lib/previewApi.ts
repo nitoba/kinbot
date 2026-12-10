@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import { environmentPrefix, threadClient, threadTarget, type StreamHandle, type T3Client } from "./t3";
+import { t } from "./i18n.ts";
 
 // The v0.1.5 preview UI contract is distinct from the agent-only automation API.
 export type BrowserTab = {
@@ -20,16 +21,16 @@ export type BrowserState =
   | { kind: "error"; message: string; index: BrowserIndex | null };
 
 function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid browser response");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error(t("previewApi.invalid"));
   return Object.fromEntries(Object.entries(value));
 }
 function string(value: unknown): string {
-  if (typeof value !== "string") throw new Error("Invalid browser text field");
+  if (typeof value !== "string") throw new Error(t("previewApi.badText"));
   return value;
 }
 function revision(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0)
-    throw new Error("Invalid browser revision");
+    throw new Error(t("previewApi.badRevision"));
   return value;
 }
 export function parseBrowserTab(value: unknown): BrowserTab {
@@ -37,7 +38,7 @@ export function parseBrowserTab(value: unknown): BrowserTab {
     nav = record(tab.navStatus);
   const status = nav._tag;
   if (status !== "Idle" && status !== "Loading" && status !== "Success" && status !== "LoadFailed")
-    throw new Error("Unsupported browser status");
+    throw new Error(t("previewApi.unsupported"));
   const download = nav.download == null ? null : record(nav.download);
   return {
     threadId: string(tab.threadId),
@@ -53,7 +54,7 @@ export function parseBrowserTab(value: unknown): BrowserTab {
 }
 export function parseBrowserIndex(value: unknown): BrowserIndex {
   const result = record(value);
-  if (!Array.isArray(result.sessions)) throw new Error("Browser sessions are unavailable");
+  if (!Array.isArray(result.sessions)) throw new Error(t("previewApi.sessions"));
   return {
     serverEpoch: string(result.serverEpoch),
     revision: revision(result.revision),
@@ -78,8 +79,7 @@ function parseEvent(value: unknown): BrowserEvent {
     case "navigated":
     case "resized": {
       const tab = parseBrowserTab(event.snapshot);
-      if (tab.threadId !== base.threadId || tab.tabId !== base.tabId)
-        throw new Error("Browser event target differs from its session");
+      if (tab.threadId !== base.threadId || tab.tabId !== base.tabId) throw new Error(t("previewApi.mismatch"));
       return { ...base, type: "upsert", tab };
     }
     case "closed":
@@ -96,7 +96,7 @@ function parseEvent(value: unknown): BrowserEvent {
       };
     }
     default:
-      throw new Error("Unsupported browser event");
+      throw new Error(t("previewApi.unknownEvent"));
   }
 }
 function applyEvent(index: BrowserIndex, event: BrowserEvent): BrowserIndex {
@@ -144,7 +144,7 @@ export function watchBrowser(
     buffered: BrowserEvent[] = [];
   const fail = (error: unknown) => {
     if (!stopped)
-      emit({ kind: "error", message: error instanceof Error ? error.message : "Browser unavailable", index });
+      emit({ kind: "error", message: error instanceof Error ? error.message : t("words.browserUnavailable"), index });
   };
   const publish = () => {
     if (streamFailure) fail(streamFailure);
@@ -200,7 +200,7 @@ export function watchBrowser(
     });
     void stream.done.catch((error) => {
       if (streamGeneration !== generation) return;
-      streamFailure = error instanceof Error ? error : new Error("Browser updates unavailable");
+      streamFailure = error instanceof Error ? error : new Error(t("previewApi.updates"));
       fail(streamFailure);
     });
     void refresh();
@@ -211,7 +211,7 @@ export function watchBrowser(
     if (state === "closed") {
       generation++;
       loading = false;
-      fail(new Error("Connection lost. Reconnecting…"));
+      fail(new Error(t("previewApi.lost")));
     }
   });
   start();
@@ -271,7 +271,7 @@ export async function openBrowser(threadKey: string, profileId?: string) {
     }),
   );
   if (tab.threadId !== threadTarget(threadKey).threadId || tab.runtime !== "server")
-    throw new Error("This environment did not open a server browser");
+    throw new Error(t("previewApi.noServer"));
   return tab;
 }
 export async function closeBrowser(threadKey: string, tabId: string) {
@@ -318,15 +318,16 @@ export async function confirmClearProfile(threadKey: string, tabId: string, toke
 }
 export function profileLabel(profileId: string | null) {
   return profileId === null
-    ? "Profile not reported"
+    ? t("previewApi.noProfile")
     : profileId === "default"
-      ? "Shared profile"
+      ? t("words.sharedProfile")
       : profileId === "incognito"
-        ? "Incognito"
+        ? t("previewApi.incognito")
         : `Profile: ${profileId}`;
 }
 
 // v0.1.5 has no UI RPC or stream message for recording. Do not guess an RPC,
 // impersonate an agent MCP session, or build a second recording backend.
+// i18n-ok: nothing shows it
 export const BROWSER_TEACH_LIMITATION =
   "Browser demonstrations require a Bot running with T3’s recording tools. Recording from this view is not available on this runtime. A recording is a demonstration; creating a reusable skill is a separate step.";

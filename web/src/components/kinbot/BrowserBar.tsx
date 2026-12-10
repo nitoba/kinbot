@@ -6,6 +6,7 @@ import { useEffect, useRef } from "react";
 import type { BrowserAction } from "../../lib/kinbot/browserActions";
 import type { BrowserStatus } from "../../lib/kinbot/browserState";
 import { ActionIcon } from "./BrowserTimeline";
+import { t } from "../../lib/i18n";
 
 export type StopPhase = "idle" | "confirm" | "sending" | "error";
 export type BarVariant = "card" | "panel" | "full" | "floating" | "phone";
@@ -68,15 +69,15 @@ export function BrowserBar({
   const holder = status.holder;
   const showStop = working && !noTab;
   const done = ended && !working;
-  const doneLine = `Done · ${count} action${count === 1 ? "" : "s"}`;
+  const doneLine = t("bview.doneActions", { count });
   const waiting = status.overlay === "connecting";
   const lineText = waiting
-    ? "Waiting for the first picture"
+    ? t("words.waitingPicture")
     : download
-      ? `Downloaded ${download.fileName} · ${size(download.sizeBytes)}`
+      ? t("bbar.downloaded", { file: download.fileName, size: size(download.sizeBytes) })
       : done
         ? doneLine
-        : (line?.text ?? (status.overlay === "connecting" ? "Waiting for the first picture" : null));
+        : (line?.text ?? (status.overlay === "connecting" ? t("words.waitingPicture") : null));
   const lineIcon = waiting ? (
     line ? (
       <ActionIcon kind={line.kind} size={13} />
@@ -101,11 +102,13 @@ export function BrowserBar({
         <>
           <span className="kin-bv-stopq">
             <SquareIcon size={12} aria-hidden="true" />
-            <span role="alertdialog" aria-label={`Stop ${name}?`}>{`Stop ${name}? This ends the turn.`}</span>
+            <span role="alertdialog" aria-label={t("bbar.stopAsk", { name })}>
+              {t("bview.askStop", { name })}
+            </span>
           </span>
           <span className="kin-bv-spacer" />
           <button type="button" className="kin-bv-btn" onClick={onKeepGoing}>
-            Keep going
+            {t("bbar.keepGoing")}
           </button>
           <button
             ref={confirm}
@@ -115,11 +118,11 @@ export function BrowserBar({
             disabled={stop === "sending"}
             onClick={onConfirmStop}
           >
-            {stop === "sending" ? "Stopping…" : "Stop"}
+            {stop === "sending" ? t("words.stopping") : t("words.stop")}
           </button>
           {stop === "error" && (
             <span role="alert" className="kin-bv-danger">
-              Couldn’t stop it. Try again.
+              {t("bbar.stopFailed")}
             </span>
           )}
         </>
@@ -134,7 +137,7 @@ export function BrowserBar({
           >
             <i aria-hidden="true" />
             {status.chip.label}
-            {holder === "you" && variant !== "floating" ? " · Shift+Esc to leave" : ""}
+            {holder === "you" && variant !== "floating" ? t("bbar.leave") : ""}
           </span>
           {!icons && (
             <span className="kin-bv-line" role="status" aria-live="polite">
@@ -146,7 +149,7 @@ export function BrowserBar({
               )}
               {download && downloadHref && (
                 <a className="kin-bv-save" href={downloadHref} download={download.fileName}>
-                  Save
+                  {t("words.save")}
                 </a>
               )}
             </span>
@@ -154,14 +157,14 @@ export function BrowserBar({
           {icons && <span className="kin-bv-spacer" />}
           {variant === "phone" && (
             <button type="button" className="kin-bv-ghost kin-bv-count" aria-pressed={timelineOn} onClick={onTimeline}>
-              {count} action{count === 1 ? "" : "s"}
+              {t("bview.actions", { count })}
               <ChevronUpIcon size={14} aria-hidden="true" />
             </button>
           )}
           {variant !== "panel" && variant !== "floating" && variant !== "phone" && (
             <button type="button" className="kin-bv-ghost" aria-pressed={timelineOn} onClick={onTimeline}>
               <ListIcon size={13} aria-hidden="true" />
-              Timeline
+              {t("words.timeline")}
             </button>
           )}
           {holder === "you" ? (
@@ -169,10 +172,10 @@ export function BrowserBar({
               type="button"
               className="kin-bv-btn"
               onClick={onRelease}
-              aria-label={icons ? "Done, hand back" : undefined}
+              aria-label={icons ? t("bbar.handBack") : undefined}
             >
               <CheckIcon size={14} aria-hidden="true" />
-              {!icons && "Done, hand back"}
+              {!icons && t("bbar.handBack")}
             </button>
           ) : canTake &&
             !done &&
@@ -184,10 +187,10 @@ export function BrowserBar({
               type="button"
               className="kin-bv-btn"
               onClick={onTake}
-              aria-label={icons ? "Take control" : undefined}
+              aria-label={icons ? t("words.takeControl") : undefined}
             >
               <HandIcon size={14} aria-hidden="true" />
-              {!icons && (holder === "other" ? "Take control here" : "Take control")}
+              {!icons && (holder === "other" ? t("bbar.takeHere") : t("words.takeControl"))}
             </button>
           ) : null}
           {showStop && holder !== "other" ? (
@@ -196,15 +199,15 @@ export function BrowserBar({
               className="kin-bv-btn"
               data-danger=""
               onClick={onStop}
-              aria-label={icons ? "Stop" : undefined}
+              aria-label={icons ? t("words.stop") : undefined}
             >
               <SquareIcon size={12} aria-hidden="true" />
-              {!icons && "Stop"}
+              {!icons && t("words.stop")}
             </button>
           ) : (done || noTab) && count > 0 && !icons ? (
             <button type="button" className="kin-bv-btn" data-danger="" onClick={onTimeline}>
               <SquareIcon size={12} aria-hidden="true" />
-              See what it did
+              {t("words.seeWhat")}
             </button>
           ) : null}
         </>

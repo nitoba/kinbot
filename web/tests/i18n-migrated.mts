@@ -221,4 +221,13 @@ export const MIGRATED: readonly string[] = [
   "web/src/lib/routineReports.ts",
   "web/src/lib/routineAlerts.ts",
   "web/src/lib/kinbot/routineActions.ts",
+  // Tools, call groups, conversation log (#68)
+  "web/src/lib/kinbot/toolCall.ts",
+  "web/src/lib/kinbot/toolGroups.ts",
+  "web/src/lib/transcript.ts",
+  // Access tab and key replacement (#68)
+  "web/src/lib/kinbot/isolationRotation.ts",
+  "web/src/components/kinbot/IsolationRotation.tsx",
+  "web/src/components/kinbot/AccessTab.tsx",
+  "web/src/components/kinbot/AccessRows.tsx",
 ];

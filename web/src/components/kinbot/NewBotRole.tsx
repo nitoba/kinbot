@@ -17,7 +17,8 @@ import {
   type IconComponent,
 } from "../../icons";
 import { useRef, type KeyboardEvent } from "react";
-import { ACCESS_DESCRIPTION, ACCESS_LABEL, ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
+import { ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
+import { accessDescription, accessLabel } from "../../lib/kinbot/accessWords";
 import { ModelPicker } from "../ModelPicker";
 import { ProviderNeeds } from "./ProviderNeeds";
 import {
@@ -132,11 +133,11 @@ export function RoleStep({
                 draft.access === level ? "bg-active text-fg" : "text-muted hover:bg-hover",
               )}
             >
-              {ACCESS_LABEL[level]}
+              {accessLabel(level)}
             </button>
           ))}
         </div>
-        <p className="text-[12px] text-muted">{ACCESS_DESCRIPTION[draft.access]}</p>
+        <p className="text-[12px] text-muted">{accessDescription(draft.access)}</p>
       </div>
       <div className={field}>
         <label

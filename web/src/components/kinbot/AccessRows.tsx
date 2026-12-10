@@ -1,6 +1,7 @@
 // (#67) The rows and cards Details › Access is made of (board "24 · Access · Details panel" and "State sheet"). Drawing only: what
 // they say comes from `GET /api/bots/:slug/access` (see `lib/kinbot/accessView.ts`).
 import { clsx } from "clsx";
+import { t } from "../../lib/i18n";
 import {
   ChevronRightIcon,
   EyeOffIcon,
@@ -237,7 +238,7 @@ export function HiddenRows({ view, pending }: { view: AccessView; pending: boole
       items={view.hidden.map((group) => ({
         key: group.id,
         icon: <EyeOffIcon size={14} />,
-        text: group.label,
+        text: t(`access.hidden.${group.id}`),
         title: group.paths.join("\n"),
         count: group.count,
       }))}

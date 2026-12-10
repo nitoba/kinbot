@@ -76,6 +76,17 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "isolation.criteria.loading": "Carregando os critérios",
   "isolation.criteria.met": "cumprido",
   "isolation.criteria.notYet": "ainda não",
+  // Details › Access
+  "access.sshKeys": "Este bot pode ler suas chaves SSH (~/.ssh), para o Git por SSH funcionar",
+  "access.hidden.kinbot-keys": "Chaves e configurações do Kinbot",
+  "access.hidden.kinbot-data": "Banco de dados, registros e bots apagados do Kinbot",
+  "access.hidden.t3-data": "Dados e transcrições do T3 Code",
+  "access.hidden.other-bots": "Pastas dos outros bots",
+  "access.hidden.browsers": "Cookies e senhas dos navegadores",
+  "access.hidden.credentials": "Suas chaves GPG e o seu acesso à AWS",
+  "access.hidden.history": "O seu histórico do Claude e do Codex",
+  "access.hidden.owner-memory": "Suas notas do ai-memory",
+  "access.hidden.session": "Sockets de controle da sessão do computador",
   "rules.yours": "Suas regras",
   "rules.yours.hint":
     "Para todos os bots, até com acesso total. São instruções que os bots seguem; o Kinbot não garante.",

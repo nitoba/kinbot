@@ -17,11 +17,12 @@ test("the hidden line names the first groups and counts the rest", () => {
     "other-bots",
     "kinbot-data",
     "browsers",
+    "credentials",
     "history",
     "owner-memory",
     "session",
   ] as const;
-  assert.equal(hiddenSummary(ids.map((id) => ({ id }))), "Hidden: your keys, T3's data, other bots and 5 more");
+  assert.equal(hiddenSummary(ids.map((id) => ({ id }))), "Hidden: your keys, T3's data, other bots and 6 more");
   assert.equal(hiddenSummary(ids.slice(0, 3).map((id) => ({ id }))), "Hidden: your keys, T3's data and other bots");
   assert.equal(hiddenSummary([{ id: "browsers" }]), "Hidden: browser cookies");
   assert.equal(hiddenSummary([]), "Nothing is hidden");

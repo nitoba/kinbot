@@ -12,6 +12,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +32,7 @@ import {
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
 // No auto maintenance: `git commit` would start one in the background (`gc --auto`), and it prunes the `worktrees/x` entry the
-// worktree test makes by hand a moment later, which turns the session into the owner's. It only showed under load.
+// worktree test makes by hand a moment later. It only showed under load.
 const git = (cwd: string, ...args: string[]) =>
   execFileSync(
     "git",
@@ -393,6 +394,107 @@ test(
     assert.equal(readFileSync(path.join(beta, "notes.md"), "utf8"), "BETA-PRIVATE-NOTES");
   },
 );
+
+const folder = (...parts: string[]) => {
+  const dir = path.join(...parts);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+};
+
+// (#205) The gateway's list is what says a worktree is a bot's; until it does, the `.git` file is a hint. One that leads nowhere used to
+// make the session the owner's.
+const BROKEN: [string, (git: string, l: ReturnType<typeof install>) => void][] = [
+  ["a target whose folder is gone", (at) => writeFileSync(at, "gitdir: /nowhere/at/all\n")],
+  [
+    "a pruned worktree entry",
+    (at, l) => writeFileSync(at, `gitdir: ${path.join(l.alpha, ".git", "worktrees", "x")}\n`),
+  ],
+  ["only the last part missing", (at, l) => writeFileSync(at, `gitdir: ${path.join(l.root, "gone")}\n`)],
+  ["a relative target", (at) => writeFileSync(at, "gitdir: ../../gone/x\n")],
+  ["a folder that is no git folder", (at, l) => writeFileSync(at, `gitdir: ${l.root}\n`)],
+  ["no target", (at) => writeFileSync(at, "gitdir: ")],
+  ["an empty file", (at) => writeFileSync(at, "")],
+  ["something else", (at) => writeFileSync(at, "x=$(id)`id`\n")],
+  ["a link to nothing", (at) => symlinkSync("/nowhere/.git", at)],
+  [
+    "a file it can't read",
+    (at) => {
+      writeFileSync(at, "gitdir: /nowhere\n");
+      chmodSync(at, 0);
+    },
+  ],
+];
+test(
+  "a worktree whose .git leads nowhere is a bot's session with no bot folder, never the owner's (#205)",
+  needsBwrap,
+  async (t) => {
+    for (const [name, plant] of BROKEN)
+      await t.test(name, (sub) => {
+        const l = install(sub);
+        const worktree = path.join(l.home, ".t3", "worktrees", "proj", "wt");
+        const sibling = path.join(l.home, ".t3", "worktrees", "proj", "other");
+        mkdirSync(path.join(worktree, "src"), { recursive: true });
+        mkdirSync(sibling);
+        plant(path.join(worktree, ".git"), l);
+        for (const cwd of [worktree, path.join(worktree, "src")]) {
+          const seen = session(
+            l,
+            cwd,
+            `${PROBES}
+( echo x > "$PWD/here" ) 2>/dev/null && r cwd-write ok || r cwd-write denied
+( echo x > ${JSON.stringify(path.join(sibling, "x"))} ) 2>/dev/null && r other-write ok || r other-write denied`,
+          );
+          assert.equal(seen.siblings, ".botapp ", `no bot's folder (${cwd})`);
+          assert.equal(seen["sibling-write"], "denied");
+          assert.equal(seen["cwd-write"], "ok", "where it starts is writable");
+          assert.equal(seen["other-write"], "denied", "another worktree is not");
+        }
+      });
+  },
+);
+
+test("the owner's own sessions are not caught by it (#205)", needsBwrap, (t) => {
+  const l = install(t);
+  const SIBLINGS = `r siblings "$(ls -A "$B" | tr '\\n' ' ')"`;
+  const roots = path.join(l.home, ".t3", "worktrees");
+  const repo = folder(l.root, "repo");
+  git(repo, "init", "-q", "-b", "main");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "first");
+  const tree = path.join(roots, "repo", "feat");
+  git(repo, "worktree", "add", "-q", tree, "-b", "feat");
+  const separate = folder(roots, "separate");
+  git(separate, "init", "-q", "--separate-git-dir", path.join(l.root, "separate.git"));
+  const clone = folder(roots, "clone");
+  git(clone, "init", "-q");
+  // A real repository inside a folder whose own `.git` is broken.
+  const outer = folder(roots, "outer");
+  writeFileSync(path.join(outer, ".git"), "gitdir: /nowhere\n");
+  const inner = folder(outer, "inner");
+  git(inner, "init", "-q");
+  const outside = folder(l.root, "outside");
+  writeFileSync(path.join(outside, ".git"), "gitdir: /nowhere\n");
+  const lookalike = folder(l.home, ".t3", "worktrees-old", "x");
+  writeFileSync(path.join(lookalike, ".git"), "gitdir: /nowhere\n");
+  const owners = {
+    "an ordinary folder": folder(roots, "plain", "deep"),
+    "T3's worktrees folder itself": roots,
+    "a worktree that works": tree,
+    "a subfolder of one": folder(tree, "src"),
+    "a git folder kept elsewhere": separate,
+    "a clone": clone,
+    "a clone inside a broken one": inner,
+    "a broken one outside the worktree folders": outside,
+    "a broken one in a folder with a like name": lookalike,
+    "the home folder": l.home,
+  };
+  for (const [name, cwd] of Object.entries(owners)) {
+    const seen = session(l, cwd, SIBLINGS);
+    assert.equal(seen.siblings, ".botapp alpha beta ", name);
+  }
+  // A broken `.git` in the worktrees folder itself catches nothing below it.
+  writeFileSync(path.join(roots, ".git"), "gitdir: /nowhere\n");
+  assert.equal(session(l, owners["an ordinary folder"], SIBLINGS).siblings, ".botapp alpha beta ");
+});
 
 test("Claude's sandbox lets a bot's commands write nowhere but its own folder: not `.botapp`, not the bots' folder", async (t) => {
   const l = install(t);

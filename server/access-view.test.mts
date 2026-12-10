@@ -41,6 +41,9 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
     ...p.hideDirs,
     ...p.hideChildFiles,
     ...p.botHideDirs,
+    ...p.botCredentialDirs,
+    ...p.botCredentialFiles,
+    ...p.botAgentDirs,
     ...p.botHideFiles,
     ...p.botPrivateDirs,
     ...p.botDataFiles,
@@ -53,7 +56,17 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
   assert.equal(new Set(grouped).size, grouped.length);
   assert.deepEqual(
     p.hiddenGroups.map((group) => group.id),
-    ["kinbot-keys", "t3-data", "other-bots", "kinbot-data", "browsers", "history", "owner-memory", "session"],
+    [
+      "kinbot-keys",
+      "t3-data",
+      "other-bots",
+      "kinbot-data",
+      "browsers",
+      "credentials",
+      "history",
+      "owner-memory",
+      "session",
+    ],
   );
   const byId = Object.fromEntries(p.hiddenGroups.map((group) => [group.id, group.paths]));
   assert.ok(
@@ -63,6 +76,9 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
   assert.ok(byId["t3-data"]!.includes("/home/me/.t3/userdata"));
   assert.ok(byId.history!.includes("/home/me/.codex") && byId.history!.includes("/home/me/.claude/projects"));
   assert.ok(byId.browsers!.some((file) => file.endsWith("/google-chrome")));
+  // #166: the GPG keys and the AWS sign-in, and not ~/.ssh, which the tab says a bot can read.
+  assert.deepEqual(byId.credentials!.slice(0, 2), ["/home/me/.gnupg", "/home/me/.aws"]);
+  assert.ok(!grouped.some((file) => file.startsWith("/home/me/.ssh")));
   // #169: the other bots' folders whole, and Kinbot's database and logs: what the wrapper empties in a bot's session.
   assert.deepEqual(byId["other-bots"], ["/home/me/.kinbot/bots/*"]);
   assert.ok(byId["kinbot-data"]!.includes("/home/me/.kinbot/bots/.botapp/kinbot.db"));
@@ -89,7 +105,7 @@ test("isolation on: the bot's own folder, .botapp and T3's attachments, what is 
   assert.ok(
     view.locked.count > 5 && view.locked.paths.includes("~/.config") && view.locked.paths.includes("~/.bashrc"),
   );
-  assert.equal(view.hidden.length, 8);
+  assert.equal(view.hidden.length, 9);
   for (const group of view.hidden) assert.equal(group.label, HIDDEN_LABEL[group.id]);
   assert.deepEqual(view.network, { mode: "open" });
   assert.deepEqual(view.vault, { logins: 3, tokens: 1 });
@@ -109,7 +125,7 @@ test("a bot made from a project: the project's folder is the one it works in", (
   assert.equal(view.folders[0]!.kind, "project");
   // The wrapper can't tell its session from yours in the project, so it doesn't empty the bots' folder there, and the tab doesn't claim it.
   const ids = view.hidden.map((group) => group.id);
-  assert.ok(!ids.includes("other-bots") && ids.includes("kinbot-data") && ids.includes("kinbot-keys"));
+  assert.ok(!ids.includes("other-bots") && ids.includes("kinbot-data") && ids.includes("credentials"));
   // ...and `.botapp` is read-only there too: the wrapper holds it so in a project's session as in a bot's own.
   assert.deepEqual(
     view.folders.find((folder) => folder.kind === "shared"),

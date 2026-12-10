@@ -325,6 +325,7 @@ import {
   isolationPlan,
   linkedSecret,
   makeHiddenPaths,
+  ownerCredentials,
   syncClaudeHardening,
   writeBotWorktrees,
   type IsolationPaths,
@@ -691,6 +692,7 @@ const isolationPaths: IsolationPaths = {
       : undefined,
   runtime: guardRuntime,
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
+  credentials: ownerCredentials(homedir()),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });

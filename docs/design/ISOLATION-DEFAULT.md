@@ -19,7 +19,7 @@ Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tel
 
 - **Condição:** cada item das seções "Status: experimental", "O que não está coberto" e "Próximas fatias" de ISOLATION.md está no registro (`GAPS`) como **fechada** (com a razão) ou **em issue** (uma issue filha da #67, ou uma issue que já existia, como a #78 para o macOS).
 - **Como se confere:** o registro vem no código; um teste lê ISOLATION.md e falha se um item novo não estiver nele, ou se uma issue citada não aparecer na seção "Registro das lacunas". Na tela: cumprido quando nenhuma lacuna está "em issue" sem número.
-- **O que este critério não diz:** que as lacunas estejam **resolvidas**. Ele garante que nenhuma ficou sem dono. Fechar as lacunas que importam para o padrão (#165 e #166 entre elas; a #169 já foi) é decisão do dono, item a item, antes de pedir a mudança.
+- **O que este critério não diz:** que as lacunas estejam **resolvidas**. Ele garante que nenhuma ficou sem dono. Fechar as lacunas que importam para o padrão (a #165, a #166 e a #169 já foram) é decisão do dono, item a item, antes de pedir a mudança.
 
 ### 2. O git do gateway roda no sandbox do bot
 

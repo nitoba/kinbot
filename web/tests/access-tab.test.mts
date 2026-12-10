@@ -201,7 +201,8 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.match(t, /~\/\.kinbot\/bots\/\.botapp/, "the one shared folder in the bots' folder, not the folder itself");
   assert.doesNotMatch(t, /~\/\.kinbot\/bots(?!\/)/);
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 2);
-  assert.match(t, /Hidden: your keys, T3's data, other bots and 5 more/);
+  assert.match(t, /Hidden: your keys, T3's data, other bots and 6 more/);
+  assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
   assert.match(t, /Any website/);
   assert.match(t, /Connected apps · through Kinbot/);
@@ -228,6 +229,7 @@ test("the hidden line opens in place into the groups the plan makes, and closes 
     "Other bots' folders",
     "Kinbot's database, logs and deleted bots",
     "Browser cookies and passwords",
+    "Your GPG keys and AWS sign-in",
     "Your own Claude and Codex history",
   ])
     assert.match(text(), new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
@@ -251,6 +253,7 @@ test("isolation off: 'Atlas runs as you' in amber with Turn on isolation, which 
   assert.doesNotMatch(text(), /Reads: the rest of your files/, "off: it isn't a sandboxed read");
   assert.match(text(), /Everything you can open/);
   assert.match(text(), /Nothing is hidden while isolation is off/);
+  assert.match(text(), /This bot can read your SSH keys/, "off: it reads them too");
   await click(button("Turn on isolation"));
   assert.equal(useApp.getState().page, "settings");
   assert.equal(useApp.getState().settingsSection, "permissions");

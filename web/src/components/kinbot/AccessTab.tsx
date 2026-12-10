@@ -36,6 +36,7 @@ import {
 } from "../../lib/kinbot/accessView";
 import { getAccessView } from "../../lib/kinbot/accessApi";
 import { loadApprovalRules, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
+import { t } from "../../lib/i18n";
 import type { Bot } from "../../lib/types";
 import { openSettings, useApp } from "../../store";
 import { useMcpList } from "../McpServers";
@@ -165,6 +166,8 @@ function AccessBody({ bot }: { bot: Bot }) {
             {`Reads: the rest of your files, except what's ${pending ? "to be " : ""}hidden`}
           </AccessRow>
         )}
+        {/* The owner's choice (#166): the sandbox leaves ~/.ssh to the bots, so git over SSH works. */}
+        <AccessRow icon={<KeyRoundIcon size={15} />}>{t("access.sshKeys")}</AccessRow>
         <LockedRows view={view} pending={pending} />
         <HiddenRows view={view} pending={pending} />
       </AccessSection>

@@ -22,6 +22,7 @@ const SHORT: Record<HiddenGroupId, string> = {
   "t3-data": "T3's data",
   "other-bots": "other bots",
   browsers: "browser cookies",
+  credentials: "GPG keys and AWS sign-in",
   history: "Claude and Codex history",
   "owner-memory": "your notes",
   session: "session sockets",

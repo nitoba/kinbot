@@ -71,6 +71,17 @@ export const EN_SETTINGS_BOTS = {
   "isolation.criteria.loading": "Loading the criteria",
   "isolation.criteria.met": "met",
   "isolation.criteria.notYet": "not yet",
+  // Details › Access
+  "access.sshKeys": "This bot can read your SSH keys (~/.ssh), so Git over SSH works",
+  "access.hidden.kinbot-keys": "Kinbot's keys and settings",
+  "access.hidden.kinbot-data": "Kinbot's database, logs and deleted bots",
+  "access.hidden.t3-data": "T3 Code's data and transcripts",
+  "access.hidden.other-bots": "Other bots' folders",
+  "access.hidden.browsers": "Browser cookies and passwords",
+  "access.hidden.credentials": "Your GPG keys and AWS sign-in",
+  "access.hidden.history": "Your own Claude and Codex history",
+  "access.hidden.owner-memory": "Your ai-memory notes",
+  "access.hidden.session": "The desktop session's control sockets",
   "rules.yours": "Your rules",
   "rules.yours.hint":
     "For every bot, even with full access. They are instructions the bots follow; Kinbot doesn't enforce them.",

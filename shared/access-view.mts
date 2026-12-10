@@ -2,7 +2,15 @@
 // The folders and what is hidden come from `isolationPlan` (server/isolation.mts), never from a list written for the screen.
 
 export type HiddenGroupId =
-  "kinbot-keys" | "kinbot-data" | "t3-data" | "other-bots" | "browsers" | "history" | "owner-memory" | "session";
+  | "kinbot-keys"
+  | "kinbot-data"
+  | "t3-data"
+  | "other-bots"
+  | "browsers"
+  | "credentials"
+  | "history"
+  | "owner-memory"
+  | "session";
 
 /** The words the tab uses for each group of hidden paths. */
 export const HIDDEN_LABEL: Record<HiddenGroupId, string> = {
@@ -11,6 +19,7 @@ export const HIDDEN_LABEL: Record<HiddenGroupId, string> = {
   "t3-data": "T3 Code's data and transcripts",
   "other-bots": "Other bots' folders",
   browsers: "Browser cookies and passwords",
+  credentials: "Your GPG keys and AWS sign-in",
   history: "Your own Claude and Codex history",
   "owner-memory": "Your ai-memory notes",
   session: "The desktop session's control sockets",

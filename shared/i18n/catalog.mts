@@ -76,6 +76,8 @@ import { EN_BROWSER } from "./en/browser.mts";
 import { PT_BROWSER } from "./pt-BR/browser.mts";
 import { EN_THEMES } from "./en/themes.mts";
 import { PT_THEMES } from "./pt-BR/themes.mts";
+import { EN_VAULT } from "./en/vault.mts";
+import { PT_VAULT } from "./pt-BR/vault.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -116,6 +118,7 @@ export const EN = {
   ...EN_BOTS,
   ...EN_BROWSER,
   ...EN_THEMES,
+  ...EN_VAULT,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -157,6 +160,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_BOTS,
   ...PT_BROWSER,
   ...PT_THEMES,
+  ...PT_VAULT,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

@@ -30,6 +30,7 @@ import {
 } from "../lib/vault";
 import { parseVaultCsv, type CsvImport } from "../lib/vaultCsv";
 import { siteIconUrl } from "../lib/siteIcons";
+import { t } from "../lib/i18n";
 
 // Settings › Vault: tabs with counts, search, New item, a list of logins and
 // contact info, and a dialog per item. Passwords are fetched only to reveal or copy them.
@@ -66,7 +67,7 @@ export function VaultPane() {
         if (active) useApp.setState({ vault });
       })
       .catch((error: unknown) => {
-        if (active) setError(error instanceof Error ? error.message : "Couldn't load Vault");
+        if (active) setError(error instanceof Error ? error.message : t("vaultUi.loadFailed"));
       });
     return () => {
       active = false;
@@ -108,17 +109,15 @@ export function VaultPane() {
   }, [items, tab, query]);
 
   const tabs: [Tab, string, number][] = [
-    ["all", "All", logins.length + contacts.length],
-    ["login", "Logins", logins.length],
-    ["payment", "Payments", 0],
-    ["contact", "Contact info", contacts.length],
+    ["all", t("words.all"), logins.length + contacts.length],
+    ["login", t("vaultUi.logins"), logins.length],
+    ["payment", t("vaultUi.payments"), 0],
+    ["contact", t("words.contactInfo"), contacts.length],
   ];
 
   return (
     <div className="vault-pane">
-      <p className="vault-inline-description mb-4 text-[12.5px] text-muted">
-        Logins and contact info your Bots can type in for you.
-      </p>
+      <p className="vault-inline-description mb-4 text-[12.5px] text-muted">{t("vaultUi.intro")}</p>
 
       <div className="vault-tabs scroll-thin -mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-0.5">
         {tabs.map(([id, label, n]) => (
@@ -141,21 +140,30 @@ export function VaultPane() {
         <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-elevated px-3 focus-within:border-line-strong">
           <SearchIcon size={14} className="shrink-0 text-muted" />
           <input
-            aria-label="Search Vault"
+            aria-label={t("vaultUi.search")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search Vault"
+            placeholder={t("vaultUi.search")}
             className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none placeholder:text-faint"
           />
           {query && (
-            <button onClick={() => setQuery("")} className="text-muted hover:text-fg" aria-label="Clear search">
+            <button
+              onClick={() => setQuery("")}
+              className="text-muted hover:text-fg"
+              aria-label={t("words.clearSearch")}
+            >
               <XIcon size={13} />
             </button>
           )}
         </label>
         <div ref={newItemMenu} className="vault-new-item relative shrink-0">
-          <Pill onClick={() => setMenu((v) => !v)} aria-label="New item" aria-expanded={menu} className="h-9">
-            New item <ChevronDownIcon size={14} />
+          <Pill
+            onClick={() => setMenu((v) => !v)}
+            aria-label={t("vaultUi.newItem")}
+            aria-expanded={menu}
+            className="h-9"
+          >
+            {t("vaultUi.newItem")} <ChevronDownIcon size={14} />
           </Pill>
           {menu && (
             <>
@@ -168,17 +176,17 @@ export function VaultPane() {
                   icon={<KeyRoundIcon size={14} />}
                   onClick={() => openFromMenu({ kind: "new", type: "login" })}
                 >
-                  Login
+                  {t("words.login")}
                 </MenuButton>
                 <MenuButton
                   icon={<UserRoundIcon size={14} />}
                   onClick={() => openFromMenu({ kind: "new", type: "contact" })}
                 >
-                  Contact info
+                  {t("words.contactInfo")}
                 </MenuButton>
                 <div className="my-1 h-px bg-line" />
                 <MenuButton icon={<FileUpIcon size={14} />} onClick={() => openFromMenu({ kind: "import" })}>
-                  Import from CSV…
+                  {t("vaultUi.importCsv")}
                 </MenuButton>
               </div>
             </>
@@ -191,25 +199,23 @@ export function VaultPane() {
           role="alert"
           className="mb-3 flex flex-wrap items-center gap-2 rounded-xl bg-danger/10 p-3.5 text-[13px] text-danger"
         >
-          <span className="min-w-0 flex-1 break-words">Couldn't load Vault: {error}</span>
+          <span className="min-w-0 flex-1 break-words">{t("vaultUi.loadFailedError", { error })}</span>
           <Pill variant="soft" onClick={() => retry((n) => n + 1)}>
-            Retry
+            {t("words.retry")}
           </Pill>
         </div>
       )}
       {tab === "payment" ? (
         <div role="status" className="vault-payments-boundary">
-          <h3>Payments aren’t available yet</h3>
-          <p>Vault supports logins and contact info. Saving cards requires a secure payment provider.</p>
+          <h3>{t("vaultUi.noPayments")}</h3>
+          <p>{t("vaultUi.noPaymentsText")}</p>
         </div>
       ) : items === null && !error ? (
         <div className="grid h-32 place-items-center text-muted">
           <Spinner />
         </div>
       ) : items === null ? null : shown.length === 0 ? (
-        <Empty icon={<KeyRoundIcon size={18} />}>
-          {query ? "No matches." : "Nothing saved yet. Add a login or contact info with New item."}
-        </Empty>
+        <Empty icon={<KeyRoundIcon size={18} />}>{query ? t("words.noMatchesDot") : t("vaultUi.empty")}</Empty>
       ) : (
         <div className="vault-items settings-card overflow-hidden rounded-[18px]">
           {shown.map((i) => (
@@ -222,7 +228,9 @@ export function VaultPane() {
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-[13.5px]">{i.title}</span>
                 <span className="block truncate text-[12.5px] text-muted">
-                  {i.type === "login" ? i.username || i.domain || "No username" : contactSummary(i) || "Contact info"}
+                  {i.type === "login"
+                    ? i.username || i.domain || t("vaultUi.noUsername")
+                    : contactSummary(i) || t("words.contactInfo")}
                 </span>
               </span>
               {i.type === "contact" && i.kind && (
@@ -235,24 +243,21 @@ export function VaultPane() {
         </div>
       )}
 
-      <div className="vault-boundary mt-4 text-[12px] leading-relaxed text-muted">
-        Your Bots can fill website passwords without reading them. API tokens marked as readable and contact info are
-        available to your Bots.
-      </div>
+      <div className="vault-boundary mt-4 text-[12px] leading-relaxed text-muted">{t("vaultUi.privacy")}</div>
       <div className="vault-exports mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
         <a
           href={exportUrl("login")}
           download
           className="inline-flex items-center gap-1 text-muted underline-offset-2 hover:text-fg hover:underline"
         >
-          <DownloadIcon size={12} /> Export logins (CSV)
+          <DownloadIcon size={12} /> {t("vaultUi.exportLogins")}
         </a>
         <a
           href={exportUrl("contact")}
           download
           className="inline-flex items-center gap-1 text-muted underline-offset-2 hover:text-fg hover:underline"
         >
-          <DownloadIcon size={12} /> Export contact info (CSV)
+          <DownloadIcon size={12} /> {t("vaultUi.exportContacts")}
         </a>
       </div>
 
@@ -377,14 +382,23 @@ function Sheet({
   );
 }
 
+/** The password manager a file came from, in the reader's language; the brands stay as they are. */
+const formatName = (format: string) => {
+  // i18n-ok: the names vaultCsv gives, matched here
+  const ids: Record<string, string> = { "Bot contact info": "contacts", "Safari or Apple Passwords": "safari" };
+  // i18n-ok: the name vaultCsv gives, matched here
+  const id = format === "Chrome or Edge" ? "chrome" : ids[format];
+  return id ? t("vaultUi.format", { format: id }) : format;
+};
+
 export function copy(text: string, what: string) {
   if (!navigator.clipboard) {
-    toast("Clipboard is unavailable");
+    toast(t("vaultUi.clipboard"));
     return;
   }
   navigator.clipboard.writeText(text).then(
-    () => toast(`${what} copied`),
-    () => toast("Couldn't copy"),
+    () => toast(t("vaultUi.copied", { what })),
+    () => toast(t("words.couldntCopy")),
   );
 }
 
@@ -408,7 +422,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
     try {
       await vaultApi.remove(id);
       useApp.setState((s) => ({ vault: s.vault?.filter((item) => item.id !== id) ?? null }));
-      toast("Removed from Vault");
+      toast(t("vaultUi.removed"));
       onClose();
     } catch (e: any) {
       toast(e.message);
@@ -429,19 +443,19 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
             disabled={busy}
             className={confirmRemove ? "" : "!text-danger"}
           >
-            {confirmRemove ? "Remove for good" : "Remove"}
+            {confirmRemove ? t("vaultUi.removeForGood") : t("words.remove")}
           </Pill>
           <span className="flex-1" />
           <Pill variant="soft" onClick={onEdit}>
-            Edit
+            {t("words.edit")}
           </Pill>
-          <Pill onClick={onClose}>Done</Pill>
+          <Pill onClick={onClose}>{t("words.done")}</Pill>
         </>
       }
     >
       {item.type === "login" ? (
         <div className="overflow-hidden rounded-xl border border-line">
-          <ViewRow label="Website">
+          <ViewRow label={t("words.website")}>
             {siteUrl(item.website) ? (
               <a
                 href={siteUrl(item.website)!}
@@ -453,11 +467,11 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
                 <ExternalLinkIcon size={12} className="shrink-0 text-muted" />
               </a>
             ) : (
-              <span className="text-muted">{item.website || "None"}</span>
+              <span className="text-muted">{item.website || t("words.none")}</span>
             )}
           </ViewRow>
           {(item.websites ?? []).slice(1).map((website) => (
-            <ViewRow key={website} label="Website">
+            <ViewRow key={website} label={t("words.website")}>
               {siteUrl(website) ? (
                 <a href={siteUrl(website) ?? undefined} target="_blank" rel="noreferrer" className="underline">
                   {website}
@@ -468,25 +482,25 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
             </ViewRow>
           ))}
           <ViewRow
-            label="Username"
-            action={item.username ? <CopyButton onClick={() => copy(item.username!, "Username")} /> : null}
+            label={t("words.username")}
+            action={item.username ? <CopyButton onClick={() => copy(item.username!, t("words.username"))} /> : null}
           >
-            {item.username || <span className="text-muted">None</span>}
+            {item.username || <span className="text-muted">{t("words.none")}</span>}
           </ViewRow>
           <ViewRow
-            label="Password"
+            label={t("words.password")}
             action={
               item.hasPassword ? (
                 <>
                   <IconButton
                     className="size-7"
-                    aria-label={reveal ? "Hide password" : "Show password"}
+                    aria-label={reveal ? t("words.hidePassword") : t("words.showPassword")}
                     onClick={async () => {
                       try {
                         if (!reveal) await fetchPassword();
                         setReveal(!reveal);
                       } catch (error) {
-                        toast(error instanceof Error ? error.message : "Couldn't reveal password");
+                        toast(error instanceof Error ? error.message : t("vaultUi.revealFailed"));
                       }
                     }}
                   >
@@ -495,7 +509,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
                   <CopyButton
                     onClick={() =>
                       fetchPassword().then(
-                        (p) => copy(p, "Password"),
+                        (p) => copy(p, t("words.password")),
                         (e) => toast(e.message),
                       )
                     }
@@ -505,33 +519,41 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
             }
           >
             {!item.hasPassword ? (
-              <span className="text-muted">None</span>
+              <span className="text-muted">{t("words.none")}</span>
             ) : reveal && password !== null ? (
               <span className="font-mono text-[13px] break-all">{password}</span>
             ) : (
               <span className="tracking-[0.2em] text-muted">••••••••••</span>
             )}
           </ViewRow>
-          <ViewRow label="Hints">
-            {item.hints || <span className="text-muted">Tell Bot when to use this entry</span>}
+          <ViewRow label={t("words.hints")}>
+            {item.hints || <span className="text-muted">{t("vaultUi.tellWhen")}</span>}
           </ViewRow>
-          {item.botCanRead && <ViewRow label="Bots">Can read it as an API token</ViewRow>}
+          {item.botCanRead && <ViewRow label={t("words.bots")}>{t("vaultUi.canRead")}</ViewRow>}
         </div>
       ) : (
         <div className="overflow-hidden rounded-xl border border-line">
-          {item.label && <ViewRow label="Label">{item.label}</ViewRow>}
-          <ViewRow label="Name">{item.name || <span className="text-muted">None</span>}</ViewRow>
-          <ViewRow label="Email" action={item.email ? <CopyButton onClick={() => copy(item.email!, "Email")} /> : null}>
-            {item.email || <span className="text-muted">None</span>}
+          {item.label && <ViewRow label={t("words.label")}>{item.label}</ViewRow>}
+          <ViewRow label={t("words.name")}>
+            {item.name || <span className="text-muted">{t("words.none")}</span>}
           </ViewRow>
-          <ViewRow label="Phone" action={item.phone ? <CopyButton onClick={() => copy(item.phone!, "Phone")} /> : null}>
-            {item.phone || <span className="text-muted">None</span>}
+          <ViewRow
+            label={t("words.email")}
+            action={item.email ? <CopyButton onClick={() => copy(item.email!, t("words.email"))} /> : null}
+          >
+            {item.email || <span className="text-muted">{t("words.none")}</span>}
+          </ViewRow>
+          <ViewRow
+            label={t("words.telephone")}
+            action={item.phone ? <CopyButton onClick={() => copy(item.phone!, t("words.telephone"))} /> : null}
+          >
+            {item.phone || <span className="text-muted">{t("words.none")}</span>}
           </ViewRow>
           {(item.emails ?? []).slice(1).map((email, index) => (
             <ViewRow
               key={email}
-              label={`Email address ${index + 2}`}
-              action={<CopyButton onClick={() => copy(email, "Email")} />}
+              label={t("vaultUi.emailN", { n: index + 2 })}
+              action={<CopyButton onClick={() => copy(email, t("words.email"))} />}
             >
               {email}
             </ViewRow>
@@ -539,27 +561,27 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
           {(item.phones ?? []).slice(1).map((phone, index) => (
             <ViewRow
               key={phone}
-              label={`Phone ${index + 2}`}
-              action={<CopyButton onClick={() => copy(phone, "Phone")} />}
+              label={t("vaultUi.phoneN", { n: index + 2 })}
+              action={<CopyButton onClick={() => copy(phone, t("words.telephone"))} />}
             >
               {phone}
             </ViewRow>
           ))}
-          <ViewRow label="Address">
+          <ViewRow label={t("words.address")}>
             {addressLines(item).length ? (
               addressLines(item).map((l) => <div key={l}>{l}</div>)
             ) : (
-              <span className="text-muted">None</span>
+              <span className="text-muted">{t("words.none")}</span>
             )}
           </ViewRow>
-          <ViewRow label="Type">
+          <ViewRow label={t("words.type")}>
             <span className="capitalize">{item.kind ?? "home"}</span>
           </ViewRow>
-          {item.hints && <ViewRow label="Hints">{item.hints}</ViewRow>}
+          {item.hints && <ViewRow label={t("words.hints")}>{item.hints}</ViewRow>}
         </div>
       )}
       {item.type === "login" && item.domain && !item.botCanRead && (
-        <div className="mt-3 text-[12px] text-muted">Fills on {item.domain} and its subdomains</div>
+        <div className="mt-3 text-[12px] text-muted">{t("vaultUi.fillsOn", { domain: item.domain })}</div>
       )}
     </Sheet>
   );
@@ -579,7 +601,7 @@ function ViewRow({ label, children, action }: { label: string; children: ReactNo
 
 function CopyButton({ onClick }: { onClick: () => void }) {
   return (
-    <IconButton className="size-7" onClick={onClick} aria-label="Copy">
+    <IconButton className="size-7" onClick={onClick} aria-label={t("words.copy")}>
       <CopyIcon size={13} />
     </IconButton>
   );
@@ -639,7 +661,7 @@ export function PasswordInput({
         type="button"
         onClick={() => setShow(!show)}
         className="absolute top-1/2 right-1.5 grid size-6 -translate-y-1/2 place-items-center rounded-md text-muted hover:text-fg"
-        aria-label={show ? "Hide password" : "Show password"}
+        aria-label={show ? t("words.hidePassword") : t("words.showPassword")}
       >
         {show ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
       </button>
@@ -661,7 +683,7 @@ function RepeatedFields({
   values: string[];
   onChange: (values: string[]) => void;
 }) {
-  const label = kind === "website" ? "Website" : kind === "phone" ? "Phone" : "Email";
+  const label = kind === "website" ? t("words.website") : kind === "phone" ? t("words.telephone") : t("words.email");
   return (
     <div className={`vault-repeated-fields vault-repeated-${kind}`}>
       {values.map((value, index) => (
@@ -671,8 +693,8 @@ function RepeatedFields({
               index === 0 || kind === "website"
                 ? label
                 : kind === "phone"
-                  ? `Phone ${index + 1}`
-                  : `Email address ${index + 1}`
+                  ? t("vaultUi.phoneN", { n: index + 1 })
+                  : t("vaultUi.emailN", { n: index + 1 })
             }
           >
             <input
@@ -691,7 +713,7 @@ function RepeatedFields({
             <div className="vault-repeated-actions">
               {index > 0 && kind !== "website" && (
                 <button type="button" onClick={() => onChange([value, ...values.filter((_, at) => at !== index)])}>
-                  Make primary
+                  {t("vaultUi.makePrimary")}
                 </button>
               )}
               <button
@@ -699,7 +721,7 @@ function RepeatedFields({
                 className={kind === "website" ? "text-muted" : "text-danger"}
                 onClick={() => onChange(values.filter((_, at) => at !== index))}
               >
-                Remove
+                {t("words.remove")}
               </button>
             </div>
           )}
@@ -711,7 +733,11 @@ function RepeatedFields({
         disabled={values.length >= 20}
         onClick={() => onChange([...values, ""])}
       >
-        {kind === "website" ? "Add website" : kind === "phone" ? "Add phone" : "Add email"}
+        {kind === "website"
+          ? t("vaultUi.addWebsite")
+          : kind === "phone"
+            ? t("vaultUi.addPhone")
+            : t("vaultUi.addEmail")}
       </button>
     </div>
   );
@@ -734,12 +760,12 @@ export function ContactFields({
     <div className="vault-contact-fields space-y-2.5">
       <div className="vault-contact-group">
         {!compact && (
-          <Field label="Label">
-            <input {...f("label")} placeholder="Home" className={inputClass} />
+          <Field label={t("words.label")}>
+            <input {...f("label")} placeholder={t("vaultUi.homeExample")} className={inputClass} />
           </Field>
         )}
-        <Field label="Full name">
-          <input {...f("name")} autoComplete="name" placeholder="Optional" className={inputClass} />
+        <Field label={t("vaultUi.fullName")}>
+          <input {...f("name")} autoComplete="name" placeholder={t("words.optional")} className={inputClass} />
         </Field>
         <RepeatedFields
           kind="phone"
@@ -752,26 +778,41 @@ export function ContactFields({
           onChange={(emails) => onChange({ ...value, emails, email: emails[0] ?? "" })}
         />
       </div>
-      <p className="vault-contact-caption">Contact info needs an address, a phone number, or an email address.</p>
-      <div className="vault-address-title">Address</div>
+      <p className="vault-contact-caption">{t("vaultUi.contactNeeds")}</p>
+      <div className="vault-address-title">{t("words.address")}</div>
       <div className="vault-contact-group">
-        <Field label="Country">
-          <input {...f("country")} placeholder="US" autoComplete="country" className={inputClass} />
+        <Field label={t("vaultUi.country")}>
+          <input
+            {...f("country")}
+            placeholder={t("vaultUi.countryExample")}
+            autoComplete="country"
+            className={inputClass}
+          />
         </Field>
-        <Field label="Street" desktopLabel="Address">
-          <input {...f("street")} autoComplete="address-line1" placeholder="Street address" className={inputClass} />
+        <Field label={t("vaultUi.street")} desktopLabel="Address">
+          <input
+            {...f("street")}
+            autoComplete="address-line1"
+            placeholder={t("vaultUi.streetAddress")}
+            className={inputClass}
+          />
         </Field>
-        <Field label="Apt or unit" desktopLabel="Address line 2">
-          <input {...f("apt")} autoComplete="address-line2" placeholder="Optional" className={inputClass} />
+        <Field label={t("vaultUi.apt")} desktopLabel={t("vaultUi.line2")}>
+          <input {...f("apt")} autoComplete="address-line2" placeholder={t("words.optional")} className={inputClass} />
         </Field>
-        <Field label="City">
-          <input {...f("city")} placeholder="City" autoComplete="address-level2" className={inputClass} />
+        <Field label={t("vaultUi.city")}>
+          <input {...f("city")} placeholder={t("vaultUi.city")} autoComplete="address-level2" className={inputClass} />
         </Field>
-        <Field label="State" desktopLabel="State or region">
-          <input {...f("state")} placeholder="State" autoComplete="address-level1" className={inputClass} />
+        <Field label={t("vaultUi.state")} desktopLabel={t("vaultUi.stateRegion")}>
+          <input
+            {...f("state")}
+            placeholder={t("vaultUi.state")}
+            autoComplete="address-level1"
+            className={inputClass}
+          />
         </Field>
-        <Field label="ZIP code" desktopLabel="ZIP or postal code">
-          <input {...f("zip")} placeholder="ZIP code" autoComplete="postal-code" className={inputClass} />
+        <Field label={t("vaultUi.zip")} desktopLabel={t("vaultUi.zipPostal")}>
+          <input {...f("zip")} placeholder={t("vaultUi.zip")} autoComplete="postal-code" className={inputClass} />
         </Field>
       </div>
       <div className="flex gap-1">
@@ -845,13 +886,13 @@ export function EditDialog({
         if (!item || password) body.password = password;
         saved = item ? await vaultApi.update(item.id, body) : await vaultApi.create({ type: "login", ...body });
       } else {
-        const title = contact.label || contact.name || contact.email || "Contact info";
+        const title = contact.label || contact.name || contact.email || t("words.contactInfo");
         saved = item
           ? await vaultApi.update(item.id, { ...contact, title })
           : await vaultApi.create({ type: "contact", ...contact, title });
       }
       useApp.setState((s) => ({ vault: [...(s.vault ?? []).filter((entry) => entry.id !== saved.id), saved] }));
-      toast(item ? "Saved" : "Saved to Vault");
+      toast(item ? t("words.savedShort") : t("vaultUi.saved"));
       onClose();
     } catch (e: any) {
       toast(e.message);
@@ -861,12 +902,18 @@ export function EditDialog({
 
   return (
     <Sheet
-      title={item ? `Edit ${item.title}` : kind === "login" ? "New login" : "New contact info"}
+      title={
+        item
+          ? t("vaultUi.editNamed", { title: item.title })
+          : kind === "login"
+            ? t("vaultUi.newLogin")
+            : t("vaultUi.newContact")
+      }
       className={clsx("vault-edit-sheet", kind === "login" ? "vault-login-sheet" : "vault-contact-sheet")}
       headerActions={
         kind === "login" ? (
           <Pill className="vault-header-save" variant="soft" onClick={save} disabled={!canSave || busy}>
-            {busy ? <Spinner /> : "Save"}
+            {busy ? <Spinner /> : t("words.save")}
           </Pill>
         ) : undefined
       }
@@ -878,10 +925,10 @@ export function EditDialog({
         <>
           <span className="flex-1" />
           <Pill className="vault-cancel-edit" variant="soft" onClick={onClose}>
-            Cancel
+            {t("words.cancel")}
           </Pill>
           <Pill onClick={save} disabled={!canSave || busy}>
-            {busy && <Spinner />} {kind === "login" ? "Save login" : "Save contact info"}
+            {busy && <Spinner />} {kind === "login" ? t("vaultUi.saveLogin") : t("vaultUi.saveContact")}
           </Pill>
         </>
       }
@@ -895,7 +942,7 @@ export function EditDialog({
         <fieldset disabled={busy} className="min-w-0 space-y-2.5">
           {kind === "login" ? (
             <>
-              <Field label="Name">
+              <Field label={t("words.name")}>
                 <input
                   value={login.title ?? ""}
                   onChange={(e) => setLogin({ ...login, title: e.target.value })}
@@ -908,7 +955,7 @@ export function EditDialog({
                 onChange={(websites) => setLogin({ ...login, websites, website: websites[0] ?? "" })}
               />
               <div className="vault-credentials">
-                <Field label="Username or email">
+                <Field label={t("vaultUi.userOrEmail")}>
                   <input
                     value={login.username ?? ""}
                     onChange={(e) => setLogin({ ...login, username: e.target.value })}
@@ -916,15 +963,15 @@ export function EditDialog({
                     className={inputClass}
                   />
                 </Field>
-                <Field label="Password">
+                <Field label={t("words.password")}>
                   <PasswordInput
                     value={password}
                     onChange={setPassword}
-                    placeholder={item?.type === "login" && item.hasPassword ? "Unchanged" : ""}
+                    placeholder={item?.type === "login" && item.hasPassword ? t("vaultUi.unchanged") : ""}
                   />
                 </Field>
               </div>
-              <Field label="Hints">
+              <Field label={t("words.hints")}>
                 <textarea
                   value={login.hints ?? ""}
                   onChange={(e) => setLogin({ ...login, hints: e.target.value })}
@@ -932,26 +979,23 @@ export function EditDialog({
                   className={clsx(inputClass, "h-auto resize-none py-2")}
                 />
               </Field>
-              <p className="vault-hints-helper">Tell Bot when to use this entry</p>
+              <p className="vault-hints-helper">{t("vaultUi.tellWhen")}</p>
               <div className="flex items-center gap-3 rounded-xl bg-card px-3 py-2.5">
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px]">API token or key</span>
-                  <span className="block text-[12px] text-muted">
-                    Bots can read it to call an API. Leave off for website passwords, which Bots only type into the
-                    sign-in page.
-                  </span>
+                  <span className="block text-[13.5px]">{t("vaultUi.apiToken")}</span>
+                  <span className="block text-[12px] text-muted">{t("vaultUi.apiTokenText")}</span>
                 </span>
                 <Switch
                   checked={login.botCanRead === true}
                   onChange={(v) => setLogin({ ...login, botCanRead: v })}
-                  label="API token or key"
+                  label={t("vaultUi.apiToken")}
                 />
               </div>
             </>
           ) : (
             <>
               <ContactFields value={contact} onChange={setContact} />
-              <Field label="Hints">
+              <Field label={t("words.hints")}>
                 <textarea
                   value={contact.hints ?? ""}
                   onChange={(e) => setContact({ ...contact, hints: e.target.value })}
@@ -959,7 +1003,7 @@ export function EditDialog({
                   className={clsx(inputClass, "h-auto resize-none py-2")}
                 />
               </Field>
-              <p className="vault-hints-helper">Tell Bot when to use this entry</p>
+              <p className="vault-hints-helper">{t("vaultUi.tellWhen")}</p>
             </>
           )}
           <button type="submit" hidden />
@@ -980,16 +1024,13 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const read = async (file: File) => {
     setError("");
     setParsed(null);
-    if (file.size > 20 * 1024 * 1024) return setError("That file is too big for a password export.");
+    if (file.size > 20 * 1024 * 1024) return setError(t("vaultUi.tooBig"));
     try {
       const result = parseVaultCsv(await file.text());
-      if (!result.items.length)
-        return setError(
-          "No logins or contact info found in that file. Export a CSV from your password manager and try again.",
-        );
+      if (!result.items.length) return setError(t("vaultUi.nothingFound"));
       setParsed({ ...result, fileName: file.name });
     } catch {
-      setError("Couldn't read that file as CSV.");
+      setError(t("vaultUi.notCsv"));
     }
   };
   const doImport = async () => {
@@ -1000,13 +1041,11 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
       try {
         useApp.setState({ vault: await vaultApi.list() });
       } catch {
-        toast("Import completed, but couldn't refresh Vault. Reopen Vault to reload it.");
+        toast(t("vaultUi.refreshFailed"));
         onClose();
         return;
       }
-      toast(
-        `Imported ${r.added + r.updated} item${r.added + r.updated === 1 ? "" : "s"}${r.skipped ? ` (${r.skipped} already saved)` : ""}`,
-      );
+      toast(t("vaultUi.imported", { count: r.added + r.updated, skipped: r.skipped }));
       onClose();
     } catch (e: any) {
       setError(e.message);
@@ -1016,28 +1055,23 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Sheet
-      title="Import from CSV"
+      title={t("vaultUi.importTitle")}
       icon={<FileUpIcon size={18} className="text-muted" />}
       onClose={onClose}
       footer={
         <>
           <span className="flex-1" />
           <Pill className="vault-cancel-edit" variant="soft" onClick={onClose}>
-            Cancel
+            {t("words.cancel")}
           </Pill>
           <Pill onClick={doImport} disabled={!parsed || busy}>
-            {busy && <Spinner />} Import {parsed ? parsed.items.length : ""} items
+            {busy && <Spinner />} {t("vaultUi.importN", { count: parsed ? parsed.items.length : "" })}
           </Pill>
         </>
       }
     >
-      <p className="text-[13px] text-muted">
-        Export a CSV from 1Password, Chrome or Edge, Safari or Apple Passwords, Firefox, Bitwarden or LastPass, then
-        choose it here.
-      </p>
-      <p className="mt-2 text-[13px] text-muted">
-        The file is read on this device and never uploaded. Only the items in it are saved to your Vault.
-      </p>
+      <p className="text-[13px] text-muted">{t("vaultUi.howExport")}</p>
+      <p className="mt-2 text-[13px] text-muted">{t("vaultUi.local")}</p>
       <input
         ref={input}
         type="file"
@@ -1046,25 +1080,19 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         onChange={(e) => e.target.files?.[0] && read(e.target.files[0])}
       />
       <Pill variant="soft" className="mt-4" onClick={() => input.current?.click()}>
-        <FileUpIcon size={14} /> Choose CSV file
+        <FileUpIcon size={14} /> {t("vaultUi.chooseCsv")}
       </Pill>
       {parsed && (
         <div className="mt-4 rounded-xl border border-line px-3.5 py-3 text-[13px]">
           <div className="truncate font-medium">{parsed.fileName}</div>
           <div className="mt-0.5 text-muted">
-            {parsed.format} export · {logins} login{logins === 1 ? "" : "s"}
-            {contacts ? ` · ${contacts} contact info` : ""}
-            {parsed.skipped ? ` · ${parsed.skipped} skipped (notes, cards or empty rows)` : ""}
+            {t("vaultUi.fileSummary", { format: formatName(parsed.format), logins, contacts, skipped: parsed.skipped })}
           </div>
-          <div className="mt-2 text-[12px] text-muted">
-            Logins already in your Vault for the same site and username are updated.
-          </div>
+          <div className="mt-2 text-[12px] text-muted">{t("vaultUi.updates")}</div>
         </div>
       )}
       {error && <div className="mt-3 text-[13px] text-danger">{error}</div>}
-      <p className="mt-4 text-[12px] text-muted">
-        Delete the exported file afterwards; it holds your passwords in plain text.
-      </p>
+      <p className="mt-4 text-[12px] text-muted">{t("vaultUi.deleteFile")}</p>
     </Sheet>
   );
 }

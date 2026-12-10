@@ -94,7 +94,7 @@ const clip = (text: string) =>
 const plain = (text: string) =>
   text
     .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/[*_`]/g, "")
+    .replace(/[*`]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, "") // an _ inside a word (SOME_NAME) is the word's
     .replace(/\s+/g, " ")
     .trim();
 

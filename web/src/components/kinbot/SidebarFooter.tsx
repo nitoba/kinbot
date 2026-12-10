@@ -1,4 +1,4 @@
-// The expanded sidebar's footer (Guide · Sidebar): you, "T3 connected" with its dot, and the settings gear. The
+// The expanded sidebar's footer (Guide · Sidebar): you, "T3 connected" with its dot, What's new's icon once read and the settings gear. The
 // account menu is Kinbot's own (Sidebar.tsx's AccountMenu), and the rail keeps Kinbot's AccountRow: your initial.
 import { useState, type ReactNode } from "react";
 import { clsx } from "clsx";
@@ -7,6 +7,7 @@ import { openDialog, useApp } from "../../store";
 import { AccountMenu } from "../Sidebar";
 import { RoundButton } from "../ui";
 import { InstallApp } from "./InstallApp";
+import { WhatsNewBadge, WhatsNewIconButton } from "./WhatsNewBadge";
 import { t } from "../../lib/i18n";
 
 const CONNECTION = {
@@ -25,6 +26,11 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
   return (
     <>
       <InstallApp variant="row" />
+      {/* The corner above the footer: "Restart for X" while an update waits, else What's new until it is read (#200) */}
+      <div className="wn-corner empty:hidden">
+        {update}
+        <WhatsNewBadge />
+      </div>
       <div className="kin-footer flex h-[52px] shrink-0 items-center gap-3 pr-4 pl-[22px]">
         <button
           type="button"
@@ -52,6 +58,7 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
             </span>
           </span>
         </button>
+        <WhatsNewIconButton onlySeen />
         <RoundButton
           className="kin-gear rounded-[8px]! border-0 bg-transparent"
           onClick={() => openDialog("settings")}
@@ -60,7 +67,6 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
         >
           <SettingsIcon size={16} aria-hidden="true" />
         </RoundButton>
-        {update}
         {menu && <AccountMenu {...menu} onClose={() => setMenu(null)} />}
       </div>
     </>

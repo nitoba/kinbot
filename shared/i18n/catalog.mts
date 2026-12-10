@@ -50,6 +50,8 @@ import { EN_APPS } from "./en/apps.mts";
 import { PT_APPS } from "./pt-BR/apps.mts";
 import { EN_PUSH } from "./en/push.mts";
 import { PT_PUSH } from "./pt-BR/push.mts";
+import { EN_WHATS_NEW } from "./en/whats-new.mts";
+import { PT_WHATS_NEW } from "./pt-BR/whats-new.mts";
 import { EN_UI } from "./en/ui.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
 
@@ -79,6 +81,7 @@ export const EN = {
   ...EN_SIDEBAR,
   ...EN_SETTINGS_SYSTEM,
   ...EN_SETTINGS_BOTS,
+  ...EN_WHATS_NEW,
   ...EN_UI,
 };
 export type MessageKey = keyof typeof EN;
@@ -108,6 +111,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_SIDEBAR,
   ...PT_SETTINGS_SYSTEM,
   ...PT_SETTINGS_BOTS,
+  ...PT_WHATS_NEW,
   ...PT_UI,
 };
 

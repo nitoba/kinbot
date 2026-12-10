@@ -28,6 +28,7 @@ import { seedSpend } from "./fixture-spend.mts";
 import { SKILLS_PROVIDER_SKILLS, SKILLS_SAMPLES } from "./fixture-skills.mts";
 
 import { BROWSER_SCENARIO, createBrowserFixture, seedBrowser } from "./fixture-browser.mts"; // a Bot's browser and its stream (#119)
+import { whatsNewReleases } from "./fixture-whats-new.mts"; // (#200) GitHub's list for the What's new scenario
 import {
   ACTIVITY_SAMPLES,
   AVATAR_PROVIDERS,
@@ -1137,6 +1138,8 @@ export async function startFakeT3(
       if (url.pathname === "/api/projects" && req.method === "GET") return json(res, 200, { projects });
       if (scenario === "release-notes" && url.pathname === "/fixture/releases" && req.method === "GET")
         return json(res, 200, fixtureReleases(String(url.searchParams.get("current"))).list);
+      if (scenario === "whats-new" && url.pathname === "/fixture/releases" && req.method === "GET")
+        return json(res, 200, whatsNewReleases(String(url.searchParams.get("current")))); // (#200) GitHub's list for the What's new scenario
       if (latest && url.pathname === "/api/voice/status" && req.method === "GET")
         return json(res, 200, latest.voiceStatus);
       if (latest && url.pathname === "/api/voice/transcribe" && req.method === "POST") {

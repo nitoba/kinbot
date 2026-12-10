@@ -19,7 +19,10 @@ function UiButton({ id }: { id: string }) {
   const emphasised = variant === "primary" || variant === "danger";
   const busy = card.sending === id;
   // A long label for the main button, next to another button, gets a row of its own on a phone.
-  const wide = emphasised && footerKeys(card.spec).length > 1 && String(node.props.label ?? "").length > 16;
+  const wide =
+    emphasised &&
+    footerKeys(card.spec).length > 1 &&
+    String(node.props.label ?? "").length + (node.props.icon ? 3 : 0) > 14;
   return (
     <button
       type="button"
@@ -31,6 +34,7 @@ function UiButton({ id }: { id: string }) {
       data-wide={wide ? "" : undefined}
       data-variant={variant}
       aria-busy={busy || undefined}
+      aria-describedby={card.sends[id] && card.sends[id] !== node.props.label ? sendsId(id) : undefined}
       disabled={card.locked}
       onClick={() => card.press(id)}
     >
@@ -40,6 +44,45 @@ function UiButton({ id }: { id: string }) {
       </span>
       {busy && <span role="presentation" className="uic-button-busy" />}
     </button>
+  );
+}
+
+const sendsId = (key: string) => `uic-sends-${key}`;
+
+/** The message each button sends, when it isn't the button's own label: what the person sees is what goes out. */
+function UiSends({ keys }: { keys: string[] }) {
+  const card = useUiCard();
+  const label = (key: string) => String(card.spec.elements[key]?.props.label ?? "");
+  const differing = keys.filter((key) => card.sends[key] && card.sends[key] !== label(key));
+  if (!differing.length) return null;
+  return (
+    <div className="uic-sends">
+      {differing.map((key) => (
+        <p key={key} id={sendsId(key)}>
+          {keys.length > 1 && <b>{label(key)} · </b>}
+          {t("ui.sends", { text: card.sends[key]! })}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+/** How far a process is, in the header: a segment for each step, the one running filled as far as it got. */
+function UiSegments() {
+  const { spec } = useUiCard();
+  const steps = Object.values(spec.elements).filter((node) => node.type === "Steps");
+  const items = steps.length === 1 ? (steps[0]!.props.items as { state?: string; progress?: number }[]) : [];
+  if (items.length < 2 || items.length > 8) return null;
+  return (
+    <span className="uic-segments" aria-hidden="true">
+      {items.map((item, index) => (
+        <i key={index}>
+          <span
+            style={{ width: `${item.state === "done" ? 100 : item.state === "now" ? (item.progress ?? 50) : 0}%` }}
+          />
+        </i>
+      ))}
+    </span>
   );
 }
 
@@ -57,14 +100,21 @@ export function UiCardShell({ props, children }: { props: Record<string, any>; c
         tile={<IconTile>{uiIcon(props.icon ?? "sparkles", 20)}</IconTile>}
         title={String(props.title ?? "")}
         subtitle={typeof props.subtitle === "string" ? props.subtitle : undefined}
-        aside={typeof props.value === "string" ? <span className="uic-value">{props.value}</span> : undefined}
+        aside={typeof props.value === "string" ? <span className="uic-value">{props.value}</span> : <UiSegments />}
       />
       <RichBody className="uic-body">{children}</RichBody>
-      {card.footer === "error" ? (
+      {Object.values(card.spec.elements).some((node) => node.type === "TextField") && (
+        <p className="uic-no-secrets">
+          <InfoIcon size={13} aria-hidden="true" />
+          {t("ui.noSecrets")}
+        </p>
+      )}
+      {card.footer !== "moved" && card.footer !== "archived" && <UiSends keys={keys} />}
+      {card.footer === "offline" || card.footer === "access" || card.footer === "unconfirmed" ? (
         <div className="uic-foot-error" role="alert">
           <span>
             <CircleAlertIcon size={14} aria-hidden="true" />
-            {t("ui.sendError")}
+            {t(`ui.sendError.${card.footer}`)}
           </span>
           <button type="button" className={richButton("outline")} onClick={card.retry}>
             <RotateCcwIcon size={14} aria-hidden="true" />

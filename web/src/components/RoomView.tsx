@@ -26,7 +26,7 @@ import { replaceText } from "../lib/chatBehavior";
 import { botTextColor } from "../lib/character";
 import { roomCards, type RoomCard } from "../lib/roomCards";
 import { roomUiCards, type RoomUiCard } from "../lib/roomUiCards";
-import { UiCard } from "./kinbot/UiCard";
+import { UiCardSlot } from "./kinbot/UiCardSlot";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../lib/roomDrafts";
 import { useMobileChat } from "../lib/useMobileChat";
 import { delegatedRows, roomLines, type DelegatedRow, type RoomLine } from "../lib/roomDelegation";
@@ -444,7 +444,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                         <MessageTime at={row.at} />
                       </span>
                     </div>
-                    <UiCard
+                    <UiCardSlot
                       entry={row.entry}
                       threadId={row.threadId}
                       room={{ roomId, botSlug: row.member.slug, userName }}

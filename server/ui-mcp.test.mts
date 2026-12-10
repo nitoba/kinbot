@@ -1,9 +1,9 @@
 // (#204) ui_show on the Bots' tool server: a good spec is accepted, a bad one comes back to the bot with every problem, and
-// the tool is listed beside the Vault's with the catalog in its description.
+// the tool is listed beside the Vault's: a description short enough for every agent to read whole, the catalog in its parameter's.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { UI_EXAMPLES } from "../shared/ui-examples.mts";
-import { UI_CATALOG } from "../shared/ui-spec.mts";
+import { UI_CATALOG, checkUiSpec } from "../shared/ui-spec.mts";
 import { UI_TOOLS, createUiTools } from "./ui-mcp.mts";
 import { createBotTools } from "./vault-mcp.mts";
 
@@ -23,14 +23,19 @@ const call = async (bot: ReturnType<typeof tools>, args: Record<string, unknown>
   (await bot.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ui_show", arguments: args } }))!
     .result as ToolResult;
 
-test("the tool is listed beside the Vault's, and its description holds the whole catalog", async () => {
+test("the tool is listed beside the Vault's: its description fits where an agent cuts it, its parameter's holds the catalog", async () => {
   const bot = tools();
   const list = await bot.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
-  const listed = (list!.result as { tools: { name: string; description: string }[] }).tools;
+  const listed = (list!.result as { tools: { name: string; description: string; inputSchema: any }[] }).tools;
   const tool = listed.find((entry) => entry.name === "ui_show");
   assert.ok(tool);
   assert.ok(listed.some((entry) => entry.name === "vault_list"));
-  for (const type of Object.keys(UI_CATALOG)) assert.ok(tool.description.includes(`${type}:`), type);
+  const pieces = tool.inputSchema.properties.spec.description as string;
+  for (const type of Object.keys(UI_CATALOG)) assert.ok(pieces.includes(`${type}:`), type);
+  assert.ok(Buffer.byteLength(tool.description) < 2048, String(Buffer.byteLength(tool.description)));
+  const example = /^\{"root".*$/m.exec(tool.description);
+  assert.equal(checkUiSpec(example![0]).ok, true, "the example is a card");
+  assert.match(tool.description, /question tool/);
   assert.match(tool.description, /request_secret/);
   assert.equal(UI_TOOLS[0].name, "ui_show");
 });

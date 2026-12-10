@@ -17,13 +17,15 @@ export type UiCardContext = {
   /** The card is only being shown (inside a receipt, after the answer): the choices are the ones made, nothing is clickable. */
   frozen: boolean;
   variants: Record<string, ButtonVariant>;
+  /** What each button sends, word for word, with the choices made so far. */
+  sends: Record<string, string>;
   /** The button whose answer is on its way. */
   sending: string | null;
-  press: (buttonKey: string, again?: boolean) => void;
+  press: (buttonKey: string) => void;
   /** Whether a click is accepted now (see `useLayoutGuard`). */
   armed: () => boolean;
   /** What the footer says in place of the bot's hint, when something is going on. */
-  footer: "idle" | "sending" | "error" | "moved" | "archived";
+  footer: "idle" | "sending" | "offline" | "access" | "unconfirmed" | "moved" | "archived";
   retry: () => void;
   /** After a try to send with a field wrong: the footer says why nothing was sent. */
   attempted: boolean;

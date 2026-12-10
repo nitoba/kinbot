@@ -4,20 +4,23 @@
 // makes the bot answer in text). A good spec is recorded as this tool call in the thread's history, which is where the page
 // reads the card from, in the chat, after a reload, in a room and in an archived chat. The tool shows and nothing else:
 // what the person taps becomes a chat message (`shared/ui-answer.mts`), never an approval, a command or a sign-in.
-import { checkUiSpec, describeCatalog, UI_LIMITS } from "../shared/ui-spec.mts";
+import { checkUiSpec, describeCatalog, UI_CATALOG, UI_LIMITS } from "../shared/ui-spec.mts";
 import type { ExtraTools } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 
-const GUIDE = `Draw a card in the chat: choices to compare, a form, a schedule, a chart, a table, a process. Use it only when it helps the person decide or fill something in faster than text would; a plain answer stays plain text, and a big free-form page stays html_render.
+// Some agents read only the first 2,048 characters of a tool's description, so it stays under that and shows one card; the
+// pieces are in the description of the `spec` parameter, which is sent whole.
+const GUIDE = `Draw a card in the chat: choices to compare, a form, a schedule, a chart, a table, the steps of a process. Use it when it helps the person decide or fill something in faster than text; a plain answer stays plain text and a big free-form page stays html_render. If you can't continue without the answer, use the question tool instead.
 
-The spec is { "root": "<key>", "elements": { "<key>": { "type": "...", "props": {...}, "children": ["<key>", ...] } } }. The root is a Card; its children are the body and its slots.footer lists its buttons (at most 3, at most one primary or danger: the card ends in one main action). Each element is used once. Up to ${UI_LIMITS.nodes} elements, ${UI_LIMITS.depth} deep, ${UI_LIMITS.bytes} bytes.
+spec = { "root": key, "elements": { key: { "type", "props", "children": [keys] } } }. The root is a Card: its children are the body, its slots.footer lists its buttons (at most 3, one primary or danger). Each element is used once. Example:
+{"root":"c","elements":{"c":{"type":"Card","props":{"title":"Pick a plan"},"children":["plan"],"slots":{"footer":["go"]}},"plan":{"type":"Choice","props":{"name":"plan","layout":"rows"},"children":["a","b"]},"a":{"type":"Option","props":{"value":"a","label":"Plan A","trailing":"$29"}},"b":{"type":"Option","props":{"value":"b","label":"Plan B","trailing":"$42"}},"go":{"type":"Button","props":{"label":"Continue","variant":"primary","answer":"I'll take {plan}"}}}}
 
-A tap on a button becomes a chat message from the person (its answer, with their choices filled in), and the card collapses to a receipt; you continue from that message. It can't approve, run or sign in anything. Ask for a secret with request_secret, never here: there is no password field, no lock or shield icon, and the "Kinbot request" look is drawn only by Kinbot. All text is plain text. Pictures must be https and the person chooses to load them.
+A tap sends a chat message from the person (they see its text first); continue from it. It never approves, runs or signs in anything. Never ask for a password, code or key: use request_secret. Never sign a card as Kinbot. Text is plain text.
 
-If the spec is refused you get every problem back: fix them and call again. If it fails twice, answer in text.
+If it is refused you get every problem: fix them and call again; after two refusals answer in text. The pieces (${Object.keys(UI_CATALOG).join(", ")}) and their props are in the description of spec.`;
 
-Pieces:
+const PIECES = `The card: { root, elements }. At most ${UI_LIMITS.nodes} elements, ${UI_LIMITS.depth} deep, ${UI_LIMITS.bytes} bytes. The pieces:
 ${describeCatalog()}`;
 
 export const UI_TOOLS = [
@@ -31,7 +34,7 @@ export const UI_TOOLS = [
         spec: {
           // An object; the gateway takes it as JSON text too, since a model often sends it that way.
           type: ["object", "string"],
-          description: "The card: { root, elements }. See the tool's description for the pieces.",
+          description: PIECES,
           properties: { root: { type: "string" }, elements: { type: "object" } },
           required: ["root", "elements"],
         },

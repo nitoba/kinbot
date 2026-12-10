@@ -81,6 +81,7 @@ export {
   markThreadUnread,
   loadThreadFamily,
   uploadAttachment,
+  sendCardAnswer,
   sendMessage,
   compactThread, // Summarize and continue (#65)
   interrupt,

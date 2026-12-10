@@ -121,7 +121,16 @@ export const SCHEDULE: UiSpec = {
       slots.map(([, time]) => `s${time}`),
     ),
     ...Object.fromEntries(
-      slots.map(([group, time, off]) => [`s${time}`, el("Option", { value: time, label: time, group, disabled: off })]),
+      slots.map(([group, time, off]) => [
+        `s${time}`,
+        el("Option", {
+          value: time,
+          label: time,
+          group,
+          groupIcon: group === "Manhã" ? "sun" : "cloud",
+          disabled: off,
+        }),
+      ]),
     ),
     remind: el("Toggle", {
       name: "remind",
@@ -152,7 +161,7 @@ export const INCIDENT: UiSpec = {
         icon: "server",
         hint: "Voltar a versão leva uns 2 minutos",
       },
-      ["time", "chart", "figures", "pages"],
+      ["time", "chart", "figures", "slow"],
       ["logs", "revert"],
     ),
     time: el("Stat", { label: "Tempo de resposta", value: "820 ms", delta: "4 vezes mais lento", tone: "warning" }),
@@ -183,6 +192,7 @@ export const INCIDENT: UiSpec = {
     }),
     cpu: el("Stat", { label: "Processador", value: "38%", delta: "normal", trend: [40, 36, 41, 37, 39, 38] }),
     disk: el("Stat", { label: "Disco", value: "72%", delta: "sobram 22 GB", trend: [64, 66, 68, 70, 71, 72] }),
+    slow: el("Group", { label: "Páginas mais lentas" }, ["pages"]),
     pages: el("BarList", {
       mono: true,
       items: [
@@ -266,7 +276,7 @@ export const MIGRATION: UiSpec = {
         icon: "route",
         hint: "Dá para mudar até a hora da troca",
       },
-      ["steps", "when"],
+      ["steps", "line", "when"],
       ["confirm"],
     ),
     steps: el("Steps", {
@@ -285,6 +295,7 @@ export const MIGRATION: UiSpec = {
         { title: "Desligar o servidor antigo", state: "next" },
       ],
     }),
+    line: el("Divider"),
     when: el("Group", { label: "Quando eu troco o domínio?" }, ["timing"]),
     timing: el("Choice", { name: "timing", layout: "rows", default: ["night"] }, ["now", "night", "tell"]),
     now: el("Option", {
@@ -324,7 +335,13 @@ export const SPENDING: UiSpec = {
       ["total", "parts", "tip"],
       ["look", "cancel"],
     ),
-    total: el("Stat", { label: "Você gastou", value: "R$ 4.280", delta: "↓ R$ 620 a menos que outubro", tone: "good" }),
+    total: el("Stat", {
+      label: "Você gastou",
+      value: "R$ 4.280",
+      delta: "↓ R$ 620 a menos que outubro",
+      deltaAt: "end",
+      tone: "good",
+    }),
     parts: el("BarList", {
       stacked: true,
       items: [

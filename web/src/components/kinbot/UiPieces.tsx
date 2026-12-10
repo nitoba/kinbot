@@ -79,7 +79,11 @@ export function UiStat({ props }: { props: P }) {
   const sparkColor = tone === "bad" ? "red" : tone === "warning" ? "amber" : tone === "good" ? "green" : "teal";
   const hasTrend = trend.length >= 2;
   return (
-    <div className="uic-stat" data-has-trend={hasTrend ? "" : undefined}>
+    <div
+      className="uic-stat"
+      data-delta-at={props.deltaAt === "end" ? "end" : undefined}
+      data-has-trend={hasTrend ? "" : undefined}
+    >
       {props.label && <p className="uic-stat-label">{str(props.label)}</p>}
       <div className="uic-stat-main">
         <p className="uic-stat-value">

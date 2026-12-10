@@ -29,7 +29,7 @@ export function RowCard({
   tone?: "bot" | "warn" | "danger";
   className?: string;
   children?: ReactNode;
-} & Omit<React.HTMLAttributes<HTMLElement>, "title">) {
+} & Omit<React.ComponentProps<"section">, "title">) {
   return (
     <section
       {...rest}

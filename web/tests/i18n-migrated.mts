@@ -171,6 +171,7 @@ export const MIGRATED: readonly string[] = [
   "shared/waiting-words.mts",
   // (#204) the cards a bot draws: everything around the bot's own text
   "web/src/components/kinbot/UiCard.tsx",
+  "web/src/components/kinbot/UiCardSlot.tsx",
   "web/src/components/kinbot/UiCardShell.tsx",
   "web/src/components/kinbot/UiFields.tsx",
   "web/src/components/kinbot/UiPieces.tsx",

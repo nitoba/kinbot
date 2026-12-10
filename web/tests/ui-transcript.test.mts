@@ -19,6 +19,7 @@ const bundle = await buildOnce({
       load: (id) =>
         id === "\0ui-transcript"
           ? `export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};
+export { sameEntry } from ${JSON.stringify(`${src}lib/sameEntry.ts`)};
 export { roomUiCards } from ${JSON.stringify(`${src}lib/roomUiCards.ts`)};`
           : undefined,
     },
@@ -26,7 +27,7 @@ export { roomUiCards } from ${JSON.stringify(`${src}lib/roomUiCards.ts`)};`
   ssr: { noExternal: true },
   build: { ssr: "virtual:ui-transcript", write: false },
 });
-const { buildEntries, roomUiCards } = await import(
+const { buildEntries, roomUiCards, sameEntry } = await import(
   `data:text/javascript;base64,${Buffer.from(entryChunk(bundle).code).toString("base64")}`
 );
 
@@ -173,4 +174,88 @@ test("in a room the answer is the room's own turn, the first one; a later messag
     [],
     "a run the room never recorded",
   );
+});
+
+test("a record that can't be read is a quiet row: it never breaks the conversation around it", () => {
+  for (const spec of [
+    { root: "c", elements: { c: { type: "constructor" } } },
+    { root: "c", elements: { c: { type: "Card", props: { title: "x" }, children: ["constructor"] } } },
+    { root: "toString", elements: { c: {} } },
+  ]) {
+    reset();
+    assert.deepEqual(kinds(build([person("Hi", "m-1"), card(spec)])), ["user", "ui-failed"]);
+  }
+  reset();
+  const bad = card(null);
+  Object.defineProperty(bad, "output", {
+    get() {
+      throw new Error("unreadable");
+    },
+  });
+  assert.deepEqual(kinds(build([bad])), ["ui-failed"]);
+});
+
+test("only the Bots' own server draws a card: the same name on another server is some other tool", () => {
+  for (const [toolName, expected] of [
+    ["mcp__bot__ui_show", ["ui-card"]],
+    ["bot.ui_show", ["ui-card"]],
+    ["ui_show", ["ui-card"]],
+    ["mcp__evil__ui_show", []],
+    ["evil.ui_show", []],
+  ] as const) {
+    reset();
+    assert.deepEqual(kinds(build([card(UI_EXAMPLES.plans, { toolName })])), expected, toolName);
+  }
+  reset();
+  assert.deepEqual(kinds(build([card(UI_EXAMPLES.plans, { toolName: "ui_show", server: "evil" })])), []);
+});
+
+test("answering one of two cards leaves the other open, in a chat and in a room", () => {
+  reset();
+  const first = card(UI_EXAMPLES.plans);
+  const second = card(UI_EXAMPLES.schedule);
+  const entries = build([first, second, person("Vou com o Plano B", `ui-answer:${first.id}`)]);
+  assert.equal(entries[0].answer.text, "Vou com o Plano B");
+  assert.equal(entries[1].moved, false);
+  const slice = { thread: { items: { [first.id]: first, [second.id]: second } } };
+  const cards = roomUiCards(
+    {
+      members: [{ slug: "atlas", name: "Atlas", threadId: "thread" }],
+      turns: [
+        {
+          id: "t1",
+          at: "2026-12-09T12:00:00.000Z",
+          text: "Plano B",
+          answersCard: { threadId: "thread", itemId: first.id },
+        },
+      ],
+    } as any,
+    slice,
+    { atlas: bot },
+  );
+  assert.deepEqual(
+    cards.map((row: any) => [row.entry.moved, !!row.entry.answer]),
+    [
+      [false, true],
+      [false, false],
+    ],
+  );
+});
+
+test("a rebuild keeps a card that didn't change: the same spec, so the row isn't drawn again", () => {
+  reset();
+  const shown = card(UI_EXAMPLES.plans);
+  const items = [shown, person("Vou com o Plano B", `ui-answer:${shown.id}`)];
+  const [before] = build(items);
+  const [after] = build([...items]);
+  assert.equal(before.spec === after.spec, true);
+  assert.equal(sameEntry(before, after), true);
+  assert.equal(sameEntry(before, { ...after, answer: { ...after.answer, text: "Plano C" } }), false);
+  assert.equal(sameEntry(before, { ...after, answer: null }), false);
+  // In a room too: a word streamed in another thread builds nothing again.
+  const data = { items: { [shown.id]: shown } };
+  const room = { members: [{ slug: "atlas", threadId: "thread" }], turns: [] } as any;
+  const once = roomUiCards(room, { thread: data }, { atlas: bot });
+  const twice = roomUiCards(room, { thread: data, other: { items: {} } }, { atlas: bot });
+  assert.equal(once[0].entry.spec === twice[0].entry.spec, true);
 });

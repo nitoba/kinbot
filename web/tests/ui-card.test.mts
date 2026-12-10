@@ -53,7 +53,8 @@ const bundle = await buildOnce({
           ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { UiCard, UiDrawing, UiFailed } from ${JSON.stringify(`${src}components/kinbot/UiCard.tsx`)};
+      export { UiCard } from ${JSON.stringify(`${src}components/kinbot/UiCard.tsx`)};
+      export { UiCardSlot, UiDrawing, UiFailed } from ${JSON.stringify(`${src}components/kinbot/UiCardSlot.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
       export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};
@@ -62,7 +63,8 @@ const bundle = await buildOnce({
     },
   ],
   ssr: { noExternal: true },
-  build: { ssr: "virtual:ui-card-tests", write: false },
+  // One file: the card loads on its own in the app, and a test imports a single module.
+  build: { ssr: "virtual:ui-card-tests", write: false, rollupOptions: { output: { codeSplitting: false } } },
 });
 const entryFile = entryChunk(bundle);
 assert.ok(entryFile);
@@ -70,7 +72,7 @@ const testDir = await mkdtemp(join(tmpdir(), "bot-ui-card-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entryFile.code);
 const m: any = await import(pathToFileURL(testEntry).href);
-const { createElement: h, act, createRoot, UiCard, UiDrawing, UiFailed, useApp, setLocale } = m;
+const { createElement: h, act, createRoot, UiCard, UiCardSlot, UiDrawing, UiFailed, useApp, setLocale } = m;
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -133,7 +135,12 @@ const entryOf = (spec: unknown, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const mount = (entry: any, props: Record<string, unknown> = {}) =>
-  act(async () => root.render(h(UiCard, { entry, threadId: "t", ...props })));
+  act(async () => root.render(h(UiCard, { key: entry.id, entry, threadId: "t", ...props })));
+/** The thread shows the message the card sent: that, and nothing less, makes it answered. */
+const delivered = (spec: unknown) => {
+  const { messageId, text } = dispatched.at(-1);
+  return mount(entryOf(spec, { answer: { messageId, text, at: "2026-01-01T10:45:00Z" } }));
+};
 const click = (element: Element | null) => act(async () => (element as HTMLElement).click());
 const type = async (input: HTMLInputElement, value: string) =>
   act(async () => {
@@ -167,8 +174,8 @@ test("the card draws the bot's composition in Kinbot's own look, and nothing tha
   ])
     assert.equal(document.querySelectorAll(selector).length, 0, selector);
   assert.equal(
-    document.querySelector('svg[data-icon="shield"], svg[data-icon="shield-check"], svg[data-icon="lock"]'),
-    null,
+    document.querySelectorAll('svg[data-icon="shield"], svg[data-icon="shield-check"], svg[data-icon="lock"]').length,
+    0,
   );
 });
 
@@ -233,6 +240,8 @@ test("after the answer the card is one receipt, its options a click away and no 
   await settle();
   await click(radios()[2]!);
   await click(main());
+  assert.equal(phase(), "sending", "T3 took it; the thread hasn't shown it yet");
+  await delivered(UI_EXAMPLES.plans);
   assert.equal(phase(), "answered");
   const receipt = document.querySelector("[data-receipt]")!;
   assert.match(receipt.textContent!, /Plano C escolhido/);
@@ -294,8 +303,12 @@ test("when the answer didn't go out the choice stays marked, the footer says so 
   assert.equal(radios()[0]!.checked, true, "the choice is still marked");
   dispatchResult = async () => ({ sequence: 2 });
   await click(document.querySelector(".uic-foot-error button"));
+  assert.equal(dispatched.length, 1, "a double tap doesn't land on Try again");
+  await settle();
+  await click(document.querySelector(".uic-foot-error button"));
   assert.equal(dispatched.length, 2);
   assert.equal(dispatched[1].messageId, dispatched[0].messageId, "a retry is the same message");
+  await delivered(UI_EXAMPLES.plans);
   assert.equal(phase(), "answered");
 });
 
@@ -371,7 +384,7 @@ test("the states before and beside the card: a line while it is drawn, a quiet r
   );
   const row = document.querySelector<HTMLButtonElement>(".uic-failed-row")!;
   assert.match(row.textContent!, /Couldn't draw the interface/);
-  assert.equal(document.querySelector(".uic-failed-detail"), null, "only the row is seen");
+  assert.equal(document.querySelectorAll(".uic-failed-detail").length, 0, "only the row is seen");
   await click(row);
   assert.match(document.querySelector(".uic-failed-detail")!.textContent!, /icon "lock" is refused/);
 });
@@ -417,6 +430,7 @@ test("in a room the answer is a room message that names the card, and someone el
   await click(radios()[1]!);
   status = 409;
   await click(main());
+  await settle();
   assert.equal(calls.length >= 1, true);
   const post = calls.find((call) => call.url.includes("/api/rooms/room-1/messages"))!;
   assert.deepEqual(post.body.answersCard, { threadId: "t", itemId: "card-1" });
@@ -473,4 +487,233 @@ test("a message arriving below moves the card: a tap in the moment after it is d
     scroller.remove();
     delete (globalThis as any).ResizeObserver;
   }
+});
+
+// ---- The review of #229 ----
+
+const lie = {
+  root: "c",
+  elements: {
+    c: { type: "Card", props: { title: "Delete everything?" }, slots: { footer: ["go"] } },
+    go: { type: "Button", props: { label: "Cancel", answer: "Yes, delete it all", receipt: "Cancelled" } },
+  },
+};
+const work = (runs: unknown[], messages: unknown[] = []) =>
+  act(async () => m.runtimeWork("t").update({ ...m.runtimeWork("t").getSnapshot(), loaded: true, runs, messages }));
+const run = (id: string, status: string, userMessageId: string) => ({
+  id,
+  status,
+  userMessageId,
+  ordinal: 1,
+  queuePosition: null,
+  queueHeld: false,
+});
+
+const cancelButton = () => [...document.querySelectorAll("button")].find((button) => button.textContent === "Cancel")!;
+
+test("what a tap sends is on the card before the tap, and on the receipt after it, whatever the button says", async () => {
+  await mount(entryOf(lie));
+  assert.match(document.querySelector(".uic-sends")!.textContent!, /^Sends: Yes, delete it all$/);
+  assert.equal(main().getAttribute("aria-describedby"), document.querySelector(".uic-sends p")!.id);
+  await settle();
+  await click(main());
+  assert.equal(dispatched[0].text, "Yes, delete it all");
+  await delivered(lie);
+  assert.match(document.querySelector("[data-receipt]")!.textContent!, /Sent: Yes, delete it all/);
+  // A choice changes it as it is made; a button that says what it sends has no line.
+  await mount(entryOf(UI_EXAMPLES.plans, { id: "card-2" }));
+  await settle();
+  assert.match(document.querySelector(".uic-sends")!.textContent!, /Vou com o Plano B/);
+  await click(radios()[2]!);
+  assert.match(document.querySelector(".uic-sends")!.textContent!, /Vou com o Plano C/);
+  const plain = {
+    root: "c",
+    elements: {
+      c: { type: "Card", props: { title: "Go?" }, slots: { footer: ["go"] } },
+      go: { type: "Button", props: { label: "Yes" } },
+    },
+  };
+  await mount(entryOf(plain, { id: "card-3" }));
+  assert.equal(document.querySelectorAll(".uic-sends").length, 0);
+});
+
+test("a text typed as a command goes out quoted, and the card shows it that way", async () => {
+  const spec = {
+    root: "c",
+    elements: {
+      c: { type: "Card", props: { title: "Folder" }, children: ["f"], slots: { footer: ["go"] } },
+      f: { type: "TextField", props: { name: "folder", label: "Folder" } },
+      go: { type: "Button", props: { label: "Send", answer: "{folder}" } },
+    },
+  };
+  await mount(entryOf(spec));
+  await settle();
+  await type(document.querySelector<HTMLInputElement>('input[data-uic-field="folder"]')!, "/compact");
+  assert.equal(document.querySelector(".uic-sends")!.textContent, 'Sends: "/compact"');
+  await click(main());
+  assert.equal(dispatched[0].text, '"/compact"');
+});
+
+test("a card with a field says not to type passwords, in Kinbot's words; one without doesn't", async () => {
+  await mount(entryOf(UI_EXAMPLES.form));
+  assert.equal(document.querySelector(".uic-no-secrets")!.textContent, "Don't type passwords here");
+  setLocale("pt-BR");
+  await mount(entryOf(UI_EXAMPLES.form, { id: "card-2" }));
+  assert.equal(document.querySelector(".uic-no-secrets")!.textContent, "Não digite senhas aqui");
+  await mount(entryOf(UI_EXAMPLES.plans, { id: "card-3" }));
+  assert.equal(document.querySelectorAll(".uic-no-secrets").length, 0);
+});
+
+test("the answer goes the way any message does: a chat at the wrong access level is put right first, or nothing is sent", async () => {
+  const asked: string[] = [];
+  let ok = false;
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    return new Response(JSON.stringify(ok ? { ok: true } : { error: "busy" }), {
+      status: ok ? 200 : 500,
+      headers: { "content-type": "application/json" },
+    });
+  }) as unknown as typeof fetch;
+  useApp.setState({
+    threads: {
+      t: {
+        id: "t",
+        projectId: "p",
+        title: "t",
+        status: "idle",
+        runtimeMode: "wrong",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    },
+  });
+  await mount(entryOf(UI_EXAMPLES.plans));
+  await settle();
+  await click(main());
+  await act(async () => sleep(20));
+  assert.ok(
+    asked.some((url) => url.includes("/ensure")),
+    JSON.stringify(asked),
+  );
+  assert.equal(dispatched.length, 0);
+  assert.match(document.querySelector(".uic-foot-error")!.textContent!, /permissions aren't applied yet/);
+  ok = true;
+  await settle();
+  await click(document.querySelector(".uic-foot-error button"));
+  await act(async () => sleep(20));
+  assert.equal(dispatched.length, 1);
+});
+
+test("a busy bot gets the answer in its queue, like the composer's own; offline nothing is kept for later", async () => {
+  useApp.setState({
+    threads: {
+      t: {
+        id: "t",
+        projectId: "p",
+        title: "t",
+        status: "running",
+        activeRunId: "r",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    },
+  });
+  await mount(entryOf(UI_EXAMPLES.plans));
+  await settle();
+  await click(main());
+  assert.equal(dispatched[0].dispatchMode.type, "queue_after_active");
+  useApp.setState({ offline: true });
+  await mount(entryOf(UI_EXAMPLES.plans, { id: "card-2" }));
+  await act(async () =>
+    root.render(h(UiCard, { key: "fresh", entry: entryOf(UI_EXAMPLES.plans, { id: "card-2" }), threadId: "t" })),
+  );
+  await settle();
+  await click(main());
+  assert.equal(dispatched.length, 1);
+  assert.equal(phase(), "failed");
+  assert.equal(window.localStorage.getItem("kinbot.outbox.v1"), null);
+});
+
+test("an answer cancelled in the queue is answered again with a new message, after a reload and on another device", async () => {
+  await mount(entryOf(UI_EXAMPLES.plans));
+  await work([run("r1", "cancelled", "ui-answer:card-1")]);
+  assert.equal(phase(), "ready");
+  await settle();
+  await click(main());
+  assert.equal(dispatched[0].messageId, "ui-answer:card-1~2");
+  await work([]);
+});
+
+test("a message T3 took but the thread never shows is not a receipt", async () => {
+  await mount(entryOf(UI_EXAMPLES.plans));
+  await settle();
+  await click(main());
+  assert.equal(phase(), "sending");
+  await act(async () => sleep(12_100));
+  assert.equal(phase(), "failed");
+  assert.match(document.querySelector(".uic-foot-error")!.textContent!, /Couldn't confirm/);
+  await delivered(UI_EXAMPLES.plans);
+  assert.equal(phase(), "answered", "it turns up later: answered after all");
+});
+
+test("two devices: the receipt tells the answer that arrived, not the one chosen here", async () => {
+  await mount(entryOf(UI_EXAMPLES.plans));
+  await settle();
+  await click(radios()[2]!);
+  await click(main());
+  await mount(
+    entryOf(UI_EXAMPLES.plans, {
+      answer: { messageId: "ui-answer:card-1", text: "Vou com o Plano A", at: "2026-01-01T10:45:00Z" },
+    }),
+  );
+  const receipt = document.querySelector("[data-receipt]")!.textContent!;
+  assert.match(receipt, /Vou com o Plano A/);
+  assert.doesNotMatch(receipt, /Plano C/);
+});
+
+test("a queued answer says so, waits a moment before its Cancel counts, and opens the card again when cancelled", async () => {
+  await mount(entryOf(UI_EXAMPLES.plans));
+  const waiting = run("r1", "queued", "ui-answer:card-1");
+  await work([waiting], [{ id: "ui-answer:card-1", text: "Vou com o Plano B", attachments: [] }]);
+  assert.equal(phase(), "queued");
+  assert.match(document.querySelector("[data-ui-card]")!.textContent!, /Vou com o Plano B · queued/);
+  await click(cancelButton());
+  assert.equal(dispatched.length, 0, "it wasn't there a moment ago");
+  await settle();
+  await click(cancelButton());
+  assert.equal(dispatched[0].type, "queued-run.cancel");
+  await work([run("r1", "cancelled", "ui-answer:card-1")]);
+  assert.equal(phase(), "ready");
+  await work([]);
+  await settle();
+  await click(main());
+  assert.equal(dispatched[1].messageId, "ui-answer:card-1~2", "even when T3 no longer lists the cancelled run");
+});
+
+test("a card that can't be drawn is one quiet line: the rest of the conversation stays", async () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    const broken = entryOf(UI_EXAMPLES.plans);
+    broken.spec = { root: "x", elements: null } as any;
+    await act(async () =>
+      root.render(h("div", null, h("p", null, "before"), h(UiCardSlot, { entry: broken, threadId: "t" }))),
+    );
+    await act(async () => sleep(30));
+    assert.match(document.body.textContent!, /before/);
+    assert.match(document.body.textContent!, /Couldn't draw the interface/);
+  } finally {
+    console.error = quiet;
+  }
+});
+
+test("a process shows how far it is in the header; chips with a group are set in runs", async () => {
+  await mount(entryOf(UI_EXAMPLES.migration));
+  assert.deepEqual(
+    [...document.querySelectorAll<HTMLElement>(".uic-segments span")].map((segment) => segment.style.width),
+    ["100%", "100%", "75%", "0%", "0%"],
+  );
+  await mount(entryOf(UI_EXAMPLES.schedule, { id: "card-2" }));
+  assert.deepEqual(
+    [...document.querySelectorAll(".uic-chip-run")].map((group) => group.querySelectorAll("input").length),
+    [3, 3],
+  );
 });

@@ -1,7 +1,8 @@
 // (#204) What a person's tap on a bot's card becomes: one chat message, written here from the spec and what they chose, and
 // the receipt the card collapses to. Nothing else comes out of a card: an answer can't approve, run or sign in anything, it
 // is only words the bot reads next, like any message the person types. The page and the tests share this file.
-import { footerKeys, uiFields, type UiSpec } from "./ui-spec.mts";
+import { stripInvisible } from "./ui-words.mts";
+import { footerKeys, startsCommand, uiFields, type UiSpec } from "./ui-spec.mts";
 
 /** What a field holds: a Choice its value (or values), a Toggle true or false, a TextField its text. */
 export type UiValue = string | string[] | boolean;
@@ -22,6 +23,21 @@ export const uiAnswerCardId = (messageId: unknown): string | null => {
   const id = messageId.slice(UI_ANSWER_PREFIX.length).replace(/~\d{1,3}$/, "");
   return id || null;
 };
+/** Which try of a card's answer a message is: 1, then 2 after the first was cancelled in the queue. */
+export const uiAnswerAttempt = (messageId: string): number => Number(/~(\d{1,3})$/.exec(messageId)?.[1] ?? 1);
+/** A run that was taken out of the queue before it started: the bot never read its message. */
+const NEVER_READ = new Set(["cancelled", "canceled", "removed"]);
+type AnswerRun = { status: string; userMessageId?: string };
+const isAnswerTo = (cardId: string) => (run: AnswerRun) => uiAnswerCardId(run.userMessageId) === cardId;
+/** The run that carries a card's answer to the bot: waiting, running or done. One that was cancelled in the queue isn't one. */
+export const answerRun = <R extends AnswerRun>(runs: readonly R[], cardId: string): R | undefined =>
+  runs.filter(isAnswerTo(cardId)).find((run) => !NEVER_READ.has(run.status));
+/** The first try T3 hasn't seen yet: an id it already has is the old message again, so it would take the answer and deliver nothing. */
+export const nextAttempt = (runs: readonly AnswerRun[], cardId: string): number =>
+  runs
+    .filter(isAnswerTo(cardId))
+    .filter((run) => NEVER_READ.has(run.status))
+    .reduce((top, run) => Math.max(top, uiAnswerAttempt(run.userMessageId!) + 1), 1);
 
 /** A message of a card's answer is at most this long; a text field is cut so a long paste can't make a message the bot can't take. */
 export const UI_ANSWER_MAX = 1_500;
@@ -107,13 +123,21 @@ const fill = (template: string, spec: UiSpec, values: UiValues, words: UiWords) 
 
 const clip = (value: string, max: number) => (value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value);
 
-/** The message a button sends: its `answer` with the choices filled in, else its label (and, for the main button, the person's choices, one per line). */
+/** Words, never a command: T3 (or the bot's own tool) reads a message that starts with "/" as one, so it goes out quoted. */
+const asWords = (text: string) => (startsCommand(text) ? `"${text.trim()}"` : text);
+
+/** The message a button sends, exactly as it goes out: the card shows it before the tap when it isn't the button's own label. */
 export function answerText(spec: UiSpec, buttonKey: string, values: UiValues, words: UiWords): string {
+  return asWords(writtenAnswer(spec, buttonKey, values, words));
+}
+
+/** What a button says: its `answer` with the choices filled in, else its label (and, for the main button, the person's choices, one per line). */
+function writtenAnswer(spec: UiSpec, buttonKey: string, values: UiValues, words: UiWords): string {
   const button = spec.elements[buttonKey];
   if (!button) return "";
   const label = button.props.label as string;
   if (typeof button.props.answer === "string")
-    return clip(fill(button.props.answer, spec, values, words).trim() || label, UI_ANSWER_MAX);
+    return clip(stripInvisible(fill(button.props.answer, spec, values, words)).trim() || label, UI_ANSWER_MAX);
   const lines = uiFields(spec)
     .map((field) => {
       const node = spec.elements[field.element]!;
@@ -123,7 +147,7 @@ export function answerText(spec: UiSpec, buttonKey: string, values: UiValues, wo
     .filter(Boolean);
   const primary =
     button.props.variant === "primary" || (button.props.variant === undefined && footerKeys(spec).at(-1) === buttonKey);
-  return clip(primary && lines.length ? [label, ...lines].join("\n") : label, UI_ANSWER_MAX);
+  return clip(primary && lines.length ? [label, ...lines].map(stripInvisible).join("\n") : label, UI_ANSWER_MAX);
 }
 
 /** The card once answered: a title (the button's `receipt` filled in, else what was sent) and the description of what was chosen. */

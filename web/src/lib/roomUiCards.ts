@@ -17,6 +17,21 @@ export type RoomUiCard = {
 
 type ThreadSlice = { items: Record<string, TurnItem>; requests?: Record<string, RuntimeRequest> };
 
+/** What a member's thread drew, kept until that thread changes: a word streamed in another one rebuilds nothing. */
+const drawn = new WeakMap<object, { requests: unknown; bot: Bot; entries: UiEntry[] }>();
+function drawnIn(data: ThreadSlice, bot: Bot): UiEntry[] {
+  const kept = drawn.get(data.items);
+  if (kept && kept.requests === data.requests && kept.bot === bot) return kept.entries;
+  const entries = buildEntries(Object.values(data.items), {
+    bot,
+    botsByThread: new Map<string, Bot>(),
+    tasks: [],
+    requests: data.requests ?? {},
+  }).filter((entry): entry is UiEntry => entry.kind === "ui-card");
+  drawn.set(data.items, { requests: data.requests, bot, entries });
+  return entries;
+}
+
 const sameCard = (turn: RoomTurn, threadId: string, itemId: string) =>
   turn.answersCard?.threadId === threadId && turn.answersCard.itemId === itemId;
 
@@ -37,14 +52,7 @@ export function roomUiCards(
     const data = threadId ? threadData[threadId] : undefined;
     const bot = bots[member.slug];
     if (!threadId || !data || !bot) continue;
-    const entries = buildEntries(Object.values(data.items), {
-      bot,
-      botsByThread: new Map<string, Bot>(),
-      tasks: [],
-      requests: data.requests ?? {},
-    });
-    for (const entry of entries) {
-      if (entry.kind !== "ui-card") continue;
+    for (const entry of drawnIn(data, bot)) {
       if (knownRuns && (!entry.runId || !knownRuns.has(entry.runId))) continue;
       const answeredBy = room.turns.find((turn) => sameCard(turn, threadId, entry.id));
       const at = Date.parse(entry.at);
@@ -58,7 +66,7 @@ export function roomUiCards(
           ...entry,
           // The member's thread holds only what the room sent it: the answer and what closes the card come from the room's own turns.
           answer: answeredBy ? { messageId: `room:${answeredBy.id}`, text: answeredBy.text, at: answeredBy.at } : null,
-          moved: !answeredBy && room.turns.some((turn) => Date.parse(turn.at) > at),
+          moved: !answeredBy && room.turns.some((turn) => !turn.answersCard && Date.parse(turn.at) > at),
         },
       });
     }

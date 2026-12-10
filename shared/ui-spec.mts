@@ -11,6 +11,15 @@
 // An answer can only become a chat message (`shared/ui-answer.mts`): it never approves, runs or signs in anything.
 import { isPrivateAddress } from "./private-host.mts";
 import { plainText } from "./plain-text.mts";
+import {
+  SEAL_EMOJI,
+  asksSecretAround,
+  asksSecretField,
+  claimsSeal,
+  foldText,
+  namesKinbot,
+  stripInvisible,
+} from "./ui-words.mts";
 
 /** What a spec may weigh. A bigger one comes back to the bot to be made smaller. */
 export const UI_LIMITS = {
@@ -24,6 +33,8 @@ export const UI_LIMITS = {
   points: 120,
   options: 30,
   footerButtons: 3,
+  /** A chart's numbers stay where its arithmetic does (1e308 minus -1e308 is no number at all). */
+  number: 1e15,
 } as const;
 
 /** The icons a card may use: Kinbot's own, minus every one that could pass for a request of Kinbot's (shield, lock, key, vault). */
@@ -96,12 +107,12 @@ type Rule =
   | { kind: "boolean" }
   | { kind: "icon" }
   | { kind: "url"; schemes: readonly ("https" | "http" | "mailto")[]; required?: boolean }
-  | { kind: "name" }
-  | { kind: "numbers"; max: number; min?: number }
+  | { kind: "name"; required: true }
+  | { kind: "numbers"; max: number; min?: number; required?: boolean }
   | { kind: "texts"; max: number; length: number }
   | { kind: "values" }
-  | { kind: "rows"; max: number; width: number; length: number }
-  | { kind: "list"; max: number; of: Shape; min?: number }
+  | { kind: "rows"; max: number; width: number; length: number; required?: boolean }
+  | { kind: "list"; max: number; of: Shape; min?: number; required?: boolean }
   | { kind: "object"; of: Shape };
 type Shape = Record<string, Rule>;
 
@@ -152,7 +163,7 @@ export const UI_CATALOG: Record<string, Component> = {
   },
   Stat: {
     children: "none",
-    doc: "A figure: label, prefix ('R$'), value, suffix ('per month'), delta ('4x slower') with tone good|bad|warning|neutral, a trend (up to 40 numbers, a sparkline) and a note.",
+    doc: "A figure: label, prefix ('R$'), value, suffix ('per month'), delta ('4x slower') with tone good|bad|warning|neutral, a trend (up to 40 numbers, a sparkline) and a note. deltaAt end puts delta at the right edge.",
     props: {
       label: text(40),
       prefix: text(8),
@@ -160,6 +171,7 @@ export const UI_CATALOG: Record<string, Component> = {
       suffix: text(24),
       delta: text(40),
       tone: oneOf("neutral", "good", "bad", "warning"),
+      deltaAt: oneOf("start", "end"),
       trend: { kind: "numbers", max: 40, min: 2 },
       note: text(60),
     },
@@ -195,6 +207,7 @@ export const UI_CATALOG: Record<string, Component> = {
         kind: "list",
         max: UI_LIMITS.items,
         min: 1,
+        required: true,
         of: {
           label: text(40, true),
           detail: text(60),
@@ -216,9 +229,10 @@ export const UI_CATALOG: Record<string, Component> = {
         kind: "list",
         max: 3,
         min: 1,
+        required: true,
         of: {
           name: text(30, true),
-          values: { kind: "numbers", max: UI_LIMITS.points, min: 2 },
+          values: { kind: "numbers", max: UI_LIMITS.points, min: 2, required: true },
           color: oneOf(...UI_COLORS),
         },
       },
@@ -241,6 +255,7 @@ export const UI_CATALOG: Record<string, Component> = {
         kind: "list",
         max: 12,
         min: 1,
+        required: true,
         of: {
           title: text(60, true),
           meta: text(24),
@@ -261,9 +276,10 @@ export const UI_CATALOG: Record<string, Component> = {
         kind: "list",
         max: UI_LIMITS.columns,
         min: 1,
+        required: true,
         of: { label: text(24, true), align: oneOf("start", "end"), mono: { kind: "boolean" } },
       },
-      rows: { kind: "rows", max: UI_LIMITS.rows, width: UI_LIMITS.columns, length: 60 },
+      rows: { kind: "rows", max: UI_LIMITS.rows, width: UI_LIMITS.columns, length: 60, required: true },
       empty: text(80),
     },
   },
@@ -275,6 +291,7 @@ export const UI_CATALOG: Record<string, Component> = {
         kind: "list",
         max: UI_LIMITS.items,
         min: 1,
+        required: true,
         of: { title: text(80, true), description: text(100), trailing: text(30), icon: { kind: "icon" } },
       },
     },
@@ -298,7 +315,7 @@ export const UI_CATALOG: Record<string, Component> = {
     children: "options",
     doc: "Pick one (or several with multiple). name (letters and digits, starts with a letter) is how buttons refer to it as {name}. layout rows|cards|chips|days|segmented|select. Its children are Option elements. required defaults to true for one, false for several; default lists the values chosen at first.",
     props: {
-      name: { kind: "name" },
+      name: { kind: "name", required: true },
       label: text(80),
       multiple: { kind: "boolean" },
       layout: oneOf("rows", "cards", "chips", "days", "segmented", "select"),
@@ -309,7 +326,7 @@ export const UI_CATALOG: Record<string, Component> = {
   Option: {
     where: "option",
     children: "content",
-    doc: "One choice of a Choice: value, label, description, badge, trailing (a short figure at the right, a price), icon, disabled, dots (0-3: openings a day has, layout days), group (chips: a small heading over a run of options, 'Morning'). With layout days, description is the weekday over the label's number. With layout cards its children are the card's content.",
+    doc: "One choice of a Choice: value, label, description, badge, trailing (a short figure at the right, a price), icon, disabled, dots (0-3: openings a day has, layout days), group (chips: a small heading over a run of options, 'Morning') with groupIcon. With layout days, description is the weekday over the label's number. With layout cards its children are the card's content.",
     props: {
       value: text(40, true),
       label: text(60, true),
@@ -317,6 +334,7 @@ export const UI_CATALOG: Record<string, Component> = {
       badge: text(20),
       trailing: text(24),
       group: text(24),
+      groupIcon: { kind: "icon" },
       icon: { kind: "icon" },
       disabled: { kind: "boolean" },
       dots: { kind: "number", min: 0, max: 3, integer: true },
@@ -326,7 +344,7 @@ export const UI_CATALOG: Record<string, Component> = {
     children: "none",
     doc: "A yes or no. name, label, description, default, style switch|checkbox, icon.",
     props: {
-      name: { kind: "name" },
+      name: { kind: "name", required: true },
       label: text(80, true),
       description: text(100),
       default: { kind: "boolean" },
@@ -338,7 +356,7 @@ export const UI_CATALOG: Record<string, Component> = {
     children: "none",
     doc: "A field the person types in. name, label, placeholder, kind text|email|number|multiline, required, maxLength (up to 500). Never ask for a password, a code or a key here: those go through request_secret.",
     props: {
-      name: { kind: "name" },
+      name: { kind: "name", required: true },
       label: text(80, true),
       placeholder: text(80),
       kind: oneOf("text", "email", "number", "multiline"),
@@ -361,18 +379,21 @@ export const UI_CATALOG: Record<string, Component> = {
   },
 };
 
+/** Where a card says who it is from: Kinbot's name there would make it look like one of Kinbot's own. */
+const SIGNED: Record<string, readonly string[]> = {
+  Card: ["title", "subtitle", "hint", "value"],
+  Badge: ["text"],
+  Button: ["label", "receipt"],
+  Option: ["badge"],
+  Group: ["label"],
+  Stat: ["label", "value"],
+};
+
 /** What Kinbot draws itself: a type, a prop or a word of these in a spec is refused with a reason, never ignored. */
 const RESERVED_TYPE = /pass|secret|seal|trust|approv|sign.?in|login|auth|vault|lock|shield|key|token|pin\b|otp/i;
 const RESERVED_PROP =
   /^(data-|aria-|style$|class|border|outline|shadow|html|dangerously|on[A-Z]|on$|visible|repeat|watch|slots?$|\$)/;
 const AMBER = /amber|yellow|orange-?border|warn(?!ing)|attention/i;
-/** The words of Kinbot's own seal and what it says, in both languages the app speaks. */
-const SEAL_WORDS =
-  /kinbot\s+request|request\s+from\s+kinbot|pedido\s+d[eo]\s+kinbot|drawn\s+by\s+kinbot|desenhad[oa]\s+pel[oa]\s+kinbot|kinbot\s+(?:is\s+)?asks?|kinbot\s+pergunta/i;
-/** A field a bot may not ask for in a card: Kinbot has a secure card for those (`request_secret`). */
-const SENSITIVE =
-  /pass(?:word|code|phrase)|senha|secret|segredo|token|api[\s_-]?key|cvv|cvc|\botp\b|2fa|seed\s+phrase|private\s+key|chave\s+privada|recovery\s+code|c[oó]digo\s+de\s+(?:verifica|seguran|acesso)|card\s+number|n[uú]mero\s+do\s+cart/i;
-
 export type UiNode = {
   type: string;
   props: Record<string, unknown>;
@@ -385,9 +406,20 @@ export type UiCheck = { ok: true; spec: UiSpec } | { ok: false; errors: string[]
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
+/** The names every object answers to (`constructor`, `toString`, `__proto__`): never a key or a field of a card. */
+const RESERVED_KEYS = new Set([...Object.getOwnPropertyNames(Object.prototype), "prototype"]);
+
+/** The address of something at home: T3's, a router's, a NAS's. A card has no business linking there. */
+const HOME_HOST =
+  /(?:^|\.)(?:localhost|local|lan|home|internal|intranet|private|corp|home\.arpa|ts\.net|localdomain)$/i;
+
+/** What a chat reads as a command when a message starts with it, look-alikes included (NFKC turns "／" into "/"). */
+export const startsCommand = (value: string): boolean =>
+  /^[/\\!]|^[\u2044\u2215\u29f8\u2571]/.test(stripInvisible(plainText(value)).normalize("NFKC").trim());
+
 /** A text as it may be drawn: no hidden or bidirectional characters, no secret-mark brackets, one line unless it may have more. */
 export function cleanText(value: string, multiline = false): string {
-  const plain = plainText(value).replace(/[⟦⟧]/g, "");
+  const plain = stripInvisible(plainText(value)).replace(/[⟦⟧]/g, "");
   return (multiline ? plain.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n") : plain.replace(/\s+/g, " ")).trim();
 }
 
@@ -409,8 +441,14 @@ export function safeUrl(value: string, schemes: readonly string[]): string | nul
   if (!schemes.includes(scheme)) return null;
   if (scheme === "mailto") return /^mailto:[^\s@/?#]+@[^\s@/?#]+(?:\?[^\s]*)?$/.test(value) ? url.href : null;
   if (url.username || url.password || !url.hostname) return null;
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  if (isPrivateAddress(host) || host.includes(":") || /^\d+(?:\.\d+){3}$/.test(host) || !host.includes("."))
+  const host = url.hostname.replace(/^\[|\]$/g, "").replace(/\.+$/, "");
+  if (
+    HOME_HOST.test(host) ||
+    isPrivateAddress(host) ||
+    host.includes(":") ||
+    /^\d+(?:\.\d+){3}$/.test(host) ||
+    !host.includes(".")
+  )
     return null;
   return url.href;
 }
@@ -421,8 +459,10 @@ const fail = (ctx: Ctx, message: string) => {
   else if (ctx.errors.length === UI_LIMITS.errors) ctx.errors.push("…and more. Fix these first.");
 };
 
-function sensitiveWords(value: string) {
-  return SENSITIVE.test(value) || SEAL_WORDS.test(value);
+function sealProblem(value: string): string | null {
+  if (claimsSeal(value)) return "uses the words of Kinbot's own request seal, which only Kinbot draws";
+  if (SEAL_EMOJI.test(value)) return "has a lock, key or shield: those mean a request from Kinbot itself";
+  return null;
 }
 
 function checkValue(rule: Rule, value: unknown, ctx: Ctx): unknown {
@@ -434,8 +474,8 @@ function checkValue(rule: Rule, value: unknown, ctx: Ctx): unknown {
       if (!cleaned) return rule.required ? fail(ctx, "can't be empty") : undefined;
       if ([...cleaned].length > rule.max)
         return fail(ctx, `is limited to ${rule.max} characters (it has ${[...cleaned].length})`);
-      if (SEAL_WORDS.test(cleaned))
-        return fail(ctx, "uses the words of Kinbot's own request seal, which only Kinbot draws");
+      const seal = sealProblem(cleaned);
+      if (seal) return fail(ctx, seal);
       if (rule.template) {
         const open = (cleaned.match(/\{/g) ?? []).length;
         if (open !== templateNames(cleaned).length) return fail(ctx, "has a { that isn't a {name} of a field");
@@ -477,7 +517,8 @@ function checkValue(rule: Rule, value: unknown, ctx: Ctx): unknown {
     case "name":
       if (typeof value !== "string" || !FIELD_NAME.test(value))
         return fail(ctx, "must start with a lowercase letter and use only letters, digits and _ (at most 30)");
-      return sensitiveWords(value)
+      if (RESERVED_KEYS.has(value)) return fail(ctx, "is a reserved word: choose another name");
+      return asksSecretField(value)
         ? fail(ctx, "asks for something Kinbot collects itself (use request_secret)")
         : value;
     case "numbers":
@@ -485,6 +526,8 @@ function checkValue(rule: Rule, value: unknown, ctx: Ctx): unknown {
         return fail(ctx, "must be a list of numbers");
       if (value.length > rule.max || value.length < (rule.min ?? 0))
         return fail(ctx, `must have ${rule.min ?? 0} to ${rule.max} numbers (it has ${value.length})`);
+      if (value.some((entry: number) => Math.abs(entry) > UI_LIMITS.number))
+        return fail(ctx, `must have numbers of at most ${UI_LIMITS.number}`);
       return value;
     case "texts": {
       if (!Array.isArray(value) || value.some((entry) => typeof entry !== "string"))
@@ -493,8 +536,8 @@ function checkValue(rule: Rule, value: unknown, ctx: Ctx): unknown {
       const cells = value.map((entry: string) => cleanText(entry));
       if (cells.some((cell) => [...cell].length > rule.length))
         return fail(ctx, `each entry is limited to ${rule.length} characters`);
-      if (cells.some((cell) => SEAL_WORDS.test(cell))) return fail(ctx, "uses the words of Kinbot's own request seal");
-      return cells;
+      const seal = cells.map(sealProblem).find(Boolean);
+      return seal ? fail(ctx, seal) : cells;
     }
     case "values": {
       const list = typeof value === "string" ? [value] : value;
@@ -539,7 +582,7 @@ function checkShape(shape: Shape, value: unknown, ctx: Ctx, path: string): Recor
       fail(inner, "is refused: a card has no border or amber of its own; Kinbot draws it");
       continue;
     }
-    const rule = shape[key];
+    const rule = Object.hasOwn(shape, key) ? shape[key] : undefined;
     if (!rule) {
       fail(
         inner,
@@ -553,8 +596,9 @@ function checkShape(shape: Shape, value: unknown, ctx: Ctx, path: string): Recor
     if (checked !== undefined) out[key] = checked;
   }
   for (const [key, rule] of Object.entries(shape)) {
-    const required = (rule.kind === "text" || rule.kind === "number" || rule.kind === "url") && rule.required;
-    if (required && !(key in out) && !(key in value)) fail({ ...ctx, path: `${path}.${key}` }, "is required");
+    const required = "required" in rule && rule.required;
+    if (required && !Object.hasOwn(out, key) && !Object.hasOwn(value, key))
+      fail({ ...ctx, path: `${path}.${key}` }, "is required");
   }
   return out;
 }
@@ -586,6 +630,15 @@ export function buttonVariants(spec: UiSpec): Record<string, ButtonVariant> {
 
 /** Checks a spec against the catalog. On success the spec comes back cleaned (hidden characters gone); on failure, every problem found, worded for the bot. */
 export function checkUiSpec(input: unknown): UiCheck {
+  try {
+    return readSpec(input);
+  } catch {
+    // A card that can't be read is refused like any other: it never takes the conversation down with it.
+    return { ok: false, errors: ["spec can't be read. Send { root, elements } as plain JSON."] };
+  }
+}
+
+function readSpec(input: unknown): UiCheck {
   const parsed = parseInput(input);
   if ("error" in parsed) return { ok: false, errors: [parsed.error] };
   const raw = parsed.value;
@@ -594,14 +647,14 @@ export function checkUiSpec(input: unknown): UiCheck {
   if (!isRecord(raw)) return { ok: false, errors: ["spec must be an object with root and elements"] };
   let size = 0;
   try {
-    size = JSON.stringify(raw).length;
+    size = new TextEncoder().encode(JSON.stringify(raw)).length;
   } catch {
     return { ok: false, errors: ["spec can't be read as JSON (a loop?)"] };
   }
   if (size > UI_LIMITS.bytes)
     return {
       ok: false,
-      errors: [`spec is ${size} bytes; the limit is ${UI_LIMITS.bytes}. Show less, or split it in two cards.`],
+      errors: [`spec is ${size} bytes; the limit is ${UI_LIMITS.bytes}. Show less.`],
     };
   for (const key of Object.keys(raw))
     if (key !== "root" && key !== "elements")
@@ -620,10 +673,14 @@ export function checkUiSpec(input: unknown): UiCheck {
   if (keys.length > UI_LIMITS.nodes) fail(top, `has ${keys.length} elements; the limit is ${UI_LIMITS.nodes}`);
   if (errors.length) return { ok: false, errors };
 
-  const clean: Record<string, UiNode> = {};
+  const clean = new Map<string, UiNode>();
   for (const key of keys) {
     const ctx = { errors, path: `elements.${key}` };
     const element = elements[key];
+    if (RESERVED_KEYS.has(key)) {
+      fail(ctx, "is a reserved word: choose another key");
+      continue;
+    }
     if (!/^[\w.:-]{1,40}$/.test(key)) fail(ctx, "keys are letters, digits and - _ . : (at most 40)");
     if (!isRecord(element)) {
       fail(ctx, "must be an object { type, props, children }");
@@ -641,7 +698,7 @@ export function checkUiSpec(input: unknown): UiCheck {
       fail(ctx, "needs a type");
       continue;
     }
-    const component = UI_CATALOG[type];
+    const component = Object.hasOwn(UI_CATALOG, type) ? UI_CATALOG[type] : undefined;
     if (!component) {
       fail(
         { ...ctx, path: `${ctx.path}.type` },
@@ -655,18 +712,23 @@ export function checkUiSpec(input: unknown): UiCheck {
     const checked =
       checkShape(component.props, props, { errors, path: `${ctx.path}.props` }, `${ctx.path}.props`) ?? {};
     for (const [prop, value] of Object.entries(checked)) {
-      if (
-        typeof value === "string" &&
-        !(component.props[prop]?.kind === "name") &&
-        SENSITIVE.test(value) &&
-        type === "TextField" &&
-        ["label", "placeholder"].includes(prop)
-      )
+      if (typeof value !== "string") continue;
+      const at = { ...ctx, path: `${ctx.path}.props.${prop}` };
+      if (type === "TextField" && ["label", "placeholder", "default"].includes(prop) && asksSecretField(value))
+        fail(at, "asks for a secret in a card. Use request_secret, which Kinbot draws itself and never shows");
+      if (SIGNED[type]?.includes(prop) && namesKinbot(value))
         fail(
-          { ...ctx, path: `${ctx.path}.props.${prop}` },
-          "asks for a secret in a card. Use request_secret, which Kinbot draws itself and never shows",
+          at,
+          "names Kinbot where a card says who it is from: only Kinbot's own cards do. Say it in the body instead",
         );
+      if (type === "Button" && startsCommand(value)) fail(at, "can't start with /: an answer is words, not a command");
     }
+    if (type === "Text" && ["heading", "big", "label"].includes(checked.variant as string))
+      if (namesKinbot(checked.text as string))
+        fail({ ...ctx, path: `${ctx.path}.props.text` }, "names Kinbot in a heading: only Kinbot's own cards do");
+    const signed = `${checked.title ?? ""} ${checked.subtitle ?? ""}`;
+    if (type === "Card" && (claimsSeal(signed) || namesKinbot(signed)))
+      fail({ ...ctx, path: `${ctx.path}.props.subtitle` }, "uses the words of Kinbot's own request seal");
     const node: UiNode = { type, props: checked };
     if (element.children !== undefined) {
       if (!Array.isArray(element.children) || element.children.some((child) => typeof child !== "string"))
@@ -683,20 +745,24 @@ export function checkUiSpec(input: unknown): UiCheck {
         fail({ ...ctx, path: `${ctx.path}.slots.footer` }, "must be a list of Button keys");
       else node.slots = { footer: slots.footer as string[] };
     }
-    clean[key] = node;
+    clean.set(key, node);
   }
   if (errors.length) return { ok: false, errors };
 
   // The tree: one root, each element used once, nothing left over, no deeper than the limit.
   const rootKey = root as string;
-  const rootNode = clean[rootKey];
+  const rootNode = clean.get(rootKey);
   if (!rootNode) fail(top, `root "${rootKey}" isn't one of the elements`);
   else if (rootNode.type !== "Card") fail({ errors, path: `elements.${rootKey}` }, "the root must be a Card");
-  const parentOf = new Map<string, { key: string; slot: "children" | "footer" }>();
   const seen = new Set<string>();
   const fields = new Map<string, string>();
-  const walk = (key: string, depth: number, place: "root" | "body" | "footer" | "option") => {
-    const node = clean[key];
+  const walk = (
+    key: string,
+    depth: number,
+    place: "root" | "body" | "footer" | "option",
+    choice: UiNode | null = null,
+  ) => {
+    const node = clean.get(key);
     const ctx = { errors, path: `elements.${key}` };
     if (!node) return;
     if (seen.has(key)) return fail(ctx, "is used in two places (or in a loop): each element has one parent");
@@ -712,30 +778,20 @@ export function checkUiSpec(input: unknown): UiCheck {
       const name = node.props.name as string;
       if (fields.has(name)) fail(ctx, `the name "${name}" is used twice; every field needs its own`);
       fields.set(name, node.type);
+      if (choice) fail(ctx, "is a field inside an Option, which holds only display elements");
     }
-    if (node.type === "Choice" && !node.children?.length) fail(ctx, "a Choice needs Option children");
+    if (node.type === "Choice") checkChoice(node, clean, ctx);
     if (node.children && node.children.length > (component.max ?? UI_LIMITS.options + 20))
       fail(ctx, `holds ${node.children.length} elements; the limit is ${component.max ?? UI_LIMITS.options + 20}`);
     if (node.type === "Choice" && node.children && node.children.length > UI_LIMITS.options)
       fail(ctx, `a Choice holds at most ${UI_LIMITS.options} options`);
     for (const child of node.children ?? []) {
-      if (!clean[child]) fail({ errors, path: `${ctx.path}.children` }, `"${child}" isn't one of the elements`);
-      else {
-        parentOf.set(child, { key, slot: "children" });
-        walk(child, depth + 1, node.type === "Choice" ? "option" : "body");
-      }
+      if (!clean.has(child)) fail({ errors, path: `${ctx.path}.children` }, `"${child}" isn't one of the elements`);
+      else walk(child, depth + 1, node.type === "Choice" ? "option" : "body", node.type === "Option" ? node : choice);
     }
-    if (
-      node.type === "Option" &&
-      node.children?.some((child) => ["Choice", "Toggle", "TextField"].includes(clean[child]?.type ?? ""))
-    )
-      fail(ctx, "an Option holds only display elements, not another field");
     for (const child of node.slots?.footer ?? []) {
-      if (!clean[child]) fail({ errors, path: `${ctx.path}.slots.footer` }, `"${child}" isn't one of the elements`);
-      else {
-        parentOf.set(child, { key, slot: "footer" });
-        walk(child, depth + 1, "footer");
-      }
+      if (!clean.has(child)) fail({ errors, path: `${ctx.path}.slots.footer` }, `"${child}" isn't one of the elements`);
+      else walk(child, depth + 1, "footer");
     }
   };
   if (rootNode) walk(rootKey, 1, "root");
@@ -744,7 +800,7 @@ export function checkUiSpec(input: unknown): UiCheck {
       fail({ errors, path: `elements.${key}` }, "isn't used by any element. Remove it or put it in a children list");
 
   // The footer: at most three buttons and one that stands out, and every field has a button that sends it.
-  const footer = (rootNode?.slots?.footer ?? []).map((key) => clean[key]!).filter(Boolean);
+  const footer = (rootNode?.slots?.footer ?? []).flatMap((key) => clean.get(key) ?? []);
   if (rootNode && footer.length > UI_LIMITS.footerButtons)
     fail({ errors, path: `elements.${rootKey}.slots.footer` }, `at most ${UI_LIMITS.footerButtons} buttons`);
   if (footer.filter(isEmphasis).length > 1)
@@ -754,8 +810,33 @@ export function checkUiSpec(input: unknown): UiCheck {
     );
   if (rootNode && fields.size && !footer.length)
     fail({ errors, path: `elements.${rootKey}` }, "has fields but no button to send them: add one in slots.footer");
+  else if (
+    rootNode &&
+    fields.size &&
+    !footer.some(isEmphasis) &&
+    footer.at(-1)?.props.variant !== undefined &&
+    !footer.some((node) => templateNames(String(node.props.answer ?? "")).length)
+  )
+    fail(
+      { errors, path: `elements.${rootKey}.slots.footer` },
+      "no button sends the fields: make one primary, or name the fields in its answer",
+    );
+  const labels = new Set<string>();
+  for (const node of footer) {
+    const label = foldText(String(node.props.label ?? ""));
+    if (labels.has(label))
+      fail({ errors, path: `elements.${rootKey}.slots.footer` }, "two buttons have the same label: each needs its own");
+    labels.add(label);
+  }
+  if ([...fields.values()].includes("TextField"))
+    for (const [key, node] of clean)
+      if (node.type !== "TextField" && textsOf(node.props).some(asksSecretAround))
+        fail(
+          { errors, path: `elements.${key}` },
+          "asks for a secret in a card a person types in. Use request_secret, which Kinbot draws itself and never shows",
+        );
   for (const key of rootNode?.slots?.footer ?? []) {
-    const node = clean[key];
+    const node = clean.get(key);
     for (const prop of ["answer", "receipt"] as const) {
       const template = node?.props[prop];
       if (typeof template !== "string") continue;
@@ -768,7 +849,32 @@ export function checkUiSpec(input: unknown): UiCheck {
     }
   }
   if (errors.length) return { ok: false, errors };
-  return { ok: true, spec: { root: rootKey, elements: clean } };
+  return { ok: true, spec: { root: rootKey, elements: Object.fromEntries(clean) } };
+}
+
+/** Every text inside an element's props, the rows and items of a list included. */
+const textsOf = (value: unknown): string[] =>
+  typeof value === "string" ? [value] : value && typeof value === "object" ? Object.values(value).flatMap(textsOf) : [];
+
+/** A Choice a person can answer: options to pick, each with its own words and value, and a list drawn the way it is picked. */
+function checkChoice(node: UiNode, clean: Map<string, UiNode>, ctx: Ctx) {
+  const options = (node.children ?? []).flatMap((key) => {
+    const option = clean.get(key);
+    return option?.type === "Option" ? [option] : [];
+  });
+  if (!node.children?.length) return fail(ctx, "a Choice needs Option children");
+  if (node.props.multiple === true && node.props.layout === "select")
+    fail(ctx, "layout select picks one: use rows or chips with multiple");
+  if (options.length && options.every((option) => option.props.disabled === true))
+    fail(ctx, "has every Option disabled: there is nothing to choose");
+  for (const prop of ["value", "label"] as const) {
+    const seen = new Set<string>();
+    for (const option of options) {
+      const said = prop === "label" ? foldText(String(option.props.label ?? "")) : String(option.props.value ?? "");
+      if (seen.has(said)) fail(ctx, `two Options have the same ${prop} "${said}": the answer would be ambiguous`);
+      seen.add(said);
+    }
+  }
 }
 
 /** The element keys of a footer, in order. */

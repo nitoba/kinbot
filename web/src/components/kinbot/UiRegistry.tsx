@@ -59,11 +59,7 @@ export const UI_REGISTRY: ComponentRegistry = {
   Image: ({ element }: Props) => <UiImage props={element.props} />,
   Link: ({ element }: Props) => <UiLink props={element.props} />,
   Choice,
-  Option: ({ element, children }: Props) => (
-    <UiOption props={element.props} elementKey={keyOf(element)}>
-      {children}
-    </UiOption>
-  ),
+  Option: ({ element, children }: Props) => <UiOption props={element.props}>{children}</UiOption>,
   Toggle: ({ element }: Props) => <UiToggle props={element.props} />,
   TextField: ({ element }: Props) => <UiTextField props={element.props} />,
 };

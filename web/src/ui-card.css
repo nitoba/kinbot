@@ -33,6 +33,70 @@
   .uic-body {
     gap: 14px;
   }
+  /* The quiet surface of a note, a switch and the footer: the light theme's own inset is too close to the card to be seen. */
+  .uic-card {
+    --rich-inset: color-mix(in srgb, var(--fg) 3%, var(--surface-raised));
+  }
+  .dark .uic-card {
+    --rich-inset: color-mix(in srgb, #000 42%, var(--surface-raised));
+  }
+  .uic-card .rich-foot,
+  .uic-foot-note {
+    background: var(--rich-inset);
+  }
+  .uic-segments {
+    display: flex;
+    width: 150px;
+    max-width: 28vw;
+    gap: 4px;
+  }
+  .uic-segments > i {
+    height: 6px;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--border-strong);
+  }
+  .uic-segments > i > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--tint);
+    transition: width var(--motion-in) ease-out;
+  }
+  /* Kinbot's own lines under what the bot wrote: what a tap sends, and the reminder under a field. */
+  .uic-sends,
+  .uic-no-secrets {
+    display: flex;
+    margin: 0;
+    padding: 0 18px 14px;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  .uic-sends {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .uic-sends p,
+  .uic-sent {
+    margin: 0;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .uic-sends b {
+    font-weight: 500;
+    color: var(--fg);
+  }
+  .uic-sent {
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  .uic-no-secrets {
+    align-items: center;
+    gap: 6px;
+  }
   .uic-value {
     font-size: 16px;
     line-height: 20px;
@@ -167,6 +231,10 @@
     align-self: flex-start;
     margin-top: 2px;
   }
+  .uic-badge {
+    padding-inline: 8px;
+    border-radius: 6px;
+  }
   .uic-badge[data-tone="warning"] {
     background: color-mix(in srgb, var(--uic-amber) 16%, transparent);
     color: var(--uic-amber);
@@ -219,8 +287,11 @@
     min-width: 0;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
     gap: 6px 12px;
+  }
+  .uic-stat[data-has-trend] .uic-stat-main,
+  .uic-stat[data-delta-at="end"] .uic-stat-main {
+    justify-content: space-between;
   }
   .uic-stat-value {
     display: flex;
@@ -267,7 +338,7 @@
     align-items: center;
     gap: 5px;
     padding: 3px 9px;
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--rich-fill);
     color: var(--fg-muted);
     font-size: 12.5px;
@@ -822,15 +893,29 @@
     flex-flow: row wrap;
     align-items: center;
   }
+  .uic-chip-runs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+    gap: 14px;
+  }
+  .uic-chip-run {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .uic-chip-run .uic-option[data-layout="chips"] {
+    flex: 1 1 76px;
+    padding-inline: 8px;
+  }
   .uic-chip-group {
-    flex: 1 0 100%;
-    margin: 6px 0 -2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
     font-size: 12.5px;
     line-height: 16px;
     color: var(--fg-muted);
-  }
-  .uic-chip-group:first-child {
-    margin-top: 0;
   }
   .uic-option {
     position: relative;
@@ -838,7 +923,7 @@
     min-width: 0;
     align-items: center;
     gap: 12px;
-    border: 1.5px solid var(--border);
+    border: 1.5px solid var(--border-strong);
     background: var(--rich-fill);
     color: var(--fg);
     cursor: pointer;
@@ -848,17 +933,7 @@
       scale var(--motion-fast) ease-out;
   }
   /* The real input covers the whole option: the whole row is the target, and the keyboard and the screen reader get a radio or a checkbox. */
-  .uic-option > input {
-    position: absolute;
-    inset: -1.5px;
-    z-index: 1;
-    width: calc(100% + 3px);
-    height: calc(100% + 3px);
-    margin: 0;
-    opacity: 0;
-    cursor: inherit;
-  }
-  .uic-option:has(> input:focus-visible) {
+  .uic-option:has(> .uic-hit > input:focus-visible) {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
@@ -966,6 +1041,9 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
+  .uic-option-price > small {
+    font-size: inherit;
+  }
   /* A card option with a description and a price also reads as one compact row on a phone (the body steps aside). */
   .uic-option[data-layout="cards"][data-compact] .uic-option-price {
     display: none;
@@ -987,6 +1065,13 @@
     }
     .uic-option[data-layout="cards"][data-compact] .uic-option-price {
       display: block;
+      font-size: 20px;
+      line-height: 24px;
+    }
+    .uic-option-price > small {
+      font-size: 13px;
+      font-weight: 400;
+      color: var(--fg-muted);
     }
     .uic-option[data-layout="cards"][data-compact] .uic-mark {
       position: static;
@@ -1152,15 +1237,6 @@
     height: 24px;
     flex-shrink: 0;
   }
-  .uic-switch > input {
-    position: absolute;
-    inset: -10px;
-    width: calc(100% + 20px);
-    height: calc(100% + 20px);
-    margin: 0;
-    opacity: 0;
-    cursor: inherit;
-  }
   .uic-switch > i {
     position: absolute;
     inset: 0;
@@ -1184,13 +1260,14 @@
     background: var(--tint);
   }
   .uic-switch[data-on] > i::after {
+    background: var(--tint-ink);
     translate: 16px 0;
   }
-  .uic-switch:has(> input:focus-visible) > i {
+  .uic-switch:has(> .uic-hit > input:focus-visible) > i {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
-  .uic-switch:has(> input:disabled) {
+  .uic-switch:has(> .uic-hit > input:disabled) {
     opacity: 0.55;
   }
   .uic-field {
@@ -1358,9 +1435,6 @@
     .uic-card .rich-actions > [data-wide] {
       flex-basis: 100%;
     }
-    .uic-chip-group {
-      margin-top: 4px;
-    }
     .uic-step {
       grid-template-columns: 26px minmax(0, 1fr);
     }
@@ -1387,8 +1461,20 @@
     font-size: 13px;
     color: var(--fg-muted);
   }
+  .uic-drawing-icon {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 7px;
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+  }
   .uic-skeleton {
     margin: 0;
+  }
+  .uic-skeleton-foot {
+    background: color-mix(in srgb, var(--fg) 3%, transparent);
   }
   .uic-skeleton-head {
     display: flex;
@@ -1504,4 +1590,27 @@
       animation: rich-breathe 1400ms ease-in-out infinite;
     }
   }
+}
+
+/* Unlayered, like the rules they answer (controls.css): the option and the switch draw themselves, so the app's checkbox and
+ * radio are only the place a click, a key and a screen reader find. The sweep keeps its own colour over a visible base. */
+.uic-hit.kin-check {
+  position: absolute;
+  inset: -1.5px;
+  z-index: 1;
+  width: auto;
+  height: auto;
+  opacity: 1;
+}
+.uic-switch > .uic-hit.kin-check {
+  inset: -10px;
+}
+.uic-hit > input {
+  cursor: inherit;
+}
+.uic-hit > .kin-check-box {
+  display: none;
+}
+.uic-skeleton .kin-skeleton {
+  background-color: color-mix(in srgb, var(--fg) 9%, transparent);
 }

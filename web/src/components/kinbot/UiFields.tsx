@@ -3,11 +3,11 @@
 // and each holds its value in the card's context until a button sends it. There is no password input in this file or in
 // the catalog: a bot asks for a secret with `request_secret`, which Kinbot draws itself.
 import { clsx } from "clsx";
-import { createContext, useContext, useId, type ReactNode } from "react";
+import { Children, createContext, useContext, useId, type ReactNode } from "react";
 import { CircleAlertIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import type { UiFieldProblem } from "../../../../shared/ui-answer.mts";
-import { Checkbox } from "./Checkbox";
+import { Checkbox, Radio } from "./Checkbox";
 import { DrawnCheck } from "./OptionRow";
 import { Select } from "./Select";
 import { uiIcon } from "./uiIcons";
@@ -22,7 +22,6 @@ type ChoiceContext = {
   name: string;
   multiple: boolean;
   layout: Layout;
-  groups: Map<string, string | undefined>;
   legend: string;
 };
 const ChoiceCtx = createContext<ChoiceContext | null>(null);
@@ -57,14 +56,9 @@ export function UiChoice({ props, children, options }: { props: P; children?: Re
   const legendId = useId();
   const errorId = `${legendId}-error`;
   const invalid = !!card.problems[name] && card.showProblems;
-  const groups = new Map(
-    options.map(
-      (option) => [option.key, typeof option.props.group === "string" ? option.props.group : undefined] as const,
-    ),
-  );
   const legend = str(props.label) || (multiple ? t("ui.choice.many") : t("ui.choice.one"));
   return (
-    <ChoiceCtx.Provider value={{ name, multiple, layout, groups, legend }}>
+    <ChoiceCtx.Provider value={{ name, multiple, layout, legend }}>
       <fieldset
         className="uic-choice"
         data-layout={layout}
@@ -78,11 +72,54 @@ export function UiChoice({ props, children, options }: { props: P; children?: Re
         {layout === "select" ? (
           <ChoiceSelect options={options} describedBy={invalid ? errorId : undefined} labelledBy={legendId} />
         ) : (
-          <div className="uic-options">{children}</div>
+          <ChoiceOptions layout={layout} options={options} nodes={Children.toArray(children)} />
         )}
         <FieldError id={errorId} name={name} />
       </fieldset>
     </ChoiceCtx.Provider>
+  );
+}
+
+/** The options; chips with a `group` are set in runs (Morning, Afternoon), each under its small heading, side by side where there is room. */
+function ChoiceOptions({ layout, options, nodes }: { layout: Layout; options: ChoiceOption[]; nodes: ReactNode[] }) {
+  if (layout !== "chips" || nodes.length !== options.length || !options.some((option) => str(option.props.group)))
+    return <div className="uic-options">{nodes}</div>;
+  const runs: { group: string; icon: unknown; nodes: ReactNode[] }[] = [];
+  options.forEach(({ props }, index) => {
+    const group = str(props.group);
+    if (runs.at(-1)?.group !== group) runs.push({ group, icon: props.groupIcon, nodes: [] });
+    runs.at(-1)!.nodes.push(nodes[index]);
+  });
+  return (
+    <div className="uic-chip-runs">
+      {runs.map((run, index) => (
+        <div key={index} className="uic-chip-run">
+          {run.group && (
+            <p className="uic-chip-group">
+              {uiIcon(run.icon, 14)}
+              {run.group}
+            </p>
+          )}
+          <div className="uic-options">{run.nodes}</div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** "R$ 42" as the currency, small, and the figure. */
+function Price({ text }: { text: string }) {
+  const parts = /^([A-Z]{0,3}[$€£¥])\s*(\d.*)$/.exec(text);
+  return (
+    <span className="uic-option-price">
+      {parts ? (
+        <>
+          <small>{parts[1]}</small> {parts[2]}
+        </>
+      ) : (
+        text
+      )}
+    </span>
   );
 }
 
@@ -118,7 +155,7 @@ function ChoiceSelect({
   );
 }
 
-export function UiOption({ props, children, elementKey }: { props: P; children?: ReactNode; elementKey: string }) {
+export function UiOption({ props, children }: { props: P; children?: ReactNode }) {
   const card = useUiCard();
   const choice = useContext(ChoiceCtx);
   if (!choice || choice.layout === "select") return null;
@@ -126,9 +163,6 @@ export function UiOption({ props, children, elementKey }: { props: P; children?:
   const current = card.values[choice.name];
   const selected = choice.multiple ? Array.isArray(current) && current.includes(value) : current === value;
   const disabled = card.locked || props.disabled === true;
-  const group = choice.groups.get(elementKey);
-  const order = [...choice.groups.keys()];
-  const first = group !== undefined && group !== choice.groups.get(order[order.indexOf(elementKey) - 1] ?? "");
   const toggle = () => {
     if (disabled || !card.armed()) return;
     if (!choice.multiple) return card.setValue(choice.name, value);
@@ -138,9 +172,10 @@ export function UiOption({ props, children, elementKey }: { props: P; children?:
   const dots = Math.min(3, Math.max(0, Math.round(typeof props.dots === "number" ? props.dots : 0)));
   const label = str(props.label);
   const layout = choice.layout;
+  // The app's own radio or checkbox, unseen, over the whole option: the option draws its own mark.
+  const Input = choice.multiple ? Checkbox : Radio;
   return (
     <>
-      {layout === "chips" && first && <p className="uic-chip-group">{group}</p>}
       <label
         className="uic-option"
         data-layout={layout}
@@ -150,9 +185,9 @@ export function UiOption({ props, children, elementKey }: { props: P; children?:
         data-disabled={disabled ? "" : undefined}
         data-frozen={card.frozen ? "" : undefined}
       >
-        <input
-          type={choice.multiple ? "checkbox" : "radio"}
-          name={`${choice.name}`}
+        <Input
+          className="uic-hit"
+          name={choice.name}
           value={value}
           checked={selected}
           disabled={disabled}
@@ -160,7 +195,6 @@ export function UiOption({ props, children, elementKey }: { props: P; children?:
           onClick={(event) => {
             if (!card.armed()) event.preventDefault();
           }}
-          aria-describedby={undefined}
         />
         {layout === "days" ? (
           <>
@@ -197,7 +231,7 @@ export function UiOption({ props, children, elementKey }: { props: P; children?:
               {props.description && <span className="uic-option-desc">{str(props.description)}</span>}
               {layout === "cards" && children && <span className="uic-option-body">{children}</span>}
             </span>
-            {props.trailing && <span className="uic-option-price">{str(props.trailing)}</span>}
+            {props.trailing && <Price text={str(props.trailing)} />}
             <span className="uic-mark" data-box={choice.multiple ? "" : undefined} aria-hidden="true">
               {selected && <DrawnCheck size={choice.multiple ? 14 : 13} />}
             </span>
@@ -234,8 +268,8 @@ export function UiToggle({ props }: { props: P }) {
         />
       ) : (
         <span className="uic-switch" data-on={on ? "" : undefined}>
-          <input
-            type="checkbox"
+          <Checkbox
+            className="uic-hit"
             role="switch"
             checked={on}
             disabled={card.locked}

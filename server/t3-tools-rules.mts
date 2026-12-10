@@ -22,7 +22,12 @@ type Rule = {
   /** Why the call is refused, or nothing; it may change `args`. Runs after the checks every tool gets. */
   args?: (args: Args, context: T3ToolContext) => Promise<string | undefined> | string | undefined;
   /** Keeps only the bot's own in what T3 answered: the name of the list, and whether an item stays. */
-  list?: { key: string; keep: (item: Args, context: T3ToolContext) => Promise<boolean> | boolean };
+  list?: {
+    key: string;
+    keep: (item: Args, context: T3ToolContext) => Promise<boolean> | boolean;
+    /** Which of `nextCursors`, the next page of each source the list was made from, stay. */
+    more?: (key: string, context: T3ToolContext) => boolean;
+  };
 };
 
 const NOT_YOURS =
@@ -36,23 +41,32 @@ const opensFile: Rule = {
       ? undefined
       : "While Kinbot isolates bots, this opens only files in your own folder.",
 };
+/** The repository T3 knows the bot's project as, split, and whether a web address is inside it. `null` when it knows none. */
+function ownRepositoryOf(repository: string | null) {
+  const [host = "", ...rest] = (repository ?? "").toLowerCase().split("/");
+  const name = rest.join("/");
+  if (host === "" || name === "") return null;
+  const inside = (value: unknown) => {
+    const url = typeof value === "string" ? URL.parse(value.toLowerCase()) : null;
+    return url !== null && url.host === host && url.pathname.startsWith(`/${name}/`);
+  };
+  return { host, name, inside };
+}
 /**
  * A pull request tool: T3 runs it on the calling thread's own repository, unless the call names another. GitHub itself isn't kept from
- * a bot by this (its `gh`, its git remote and a review thread's id are its own to give): it is what the tools are for.
+ * a bot by this (its `gh`, its git remote and a review thread's id are its own to give): it is what the tools are for. Linking or
+ * watching one is checked the same way: T3 would read another repository's pull request for the bot, and wake it on its comments.
  */
 const ownRepository: Rule = {
   args: (args, { repository }) => {
-    const [host, ...rest] = (repository ?? "").toLowerCase().split("/");
-    const name = rest.join("/");
+    const own = ownRepositoryOf(repository);
     const says = (key: string, fits: (value: string) => boolean) =>
-      args[key] === undefined || (typeof args[key] === "string" && name !== "" && fits(args[key].toLowerCase()));
-    const inside = (value: string) => {
-      const url = URL.parse(value);
-      return url !== null && url.host === host && url.pathname.startsWith(`/${name}/`);
-    };
-    return says("repository", (value) => value === name || value === `${host}/${name}`) &&
-      says("host", (value) => value === host) &&
-      says("url", inside)
+      args[key] === undefined || (typeof args[key] === "string" && own !== null && fits(args[key].toLowerCase()));
+    const urls = args.urls === undefined ? [] : Array.isArray(args.urls) ? args.urls : [null];
+    return says("repository", (value) => value === own?.name || value === `${own?.host}/${own?.name}`) &&
+      says("host", (value) => value === own?.host) &&
+      says("url", (value) => own!.inside(value)) &&
+      urls.every((url) => own?.inside(url))
       ? undefined
       : "While Kinbot isolates bots, T3's pull request tools reach only your own project's repository: leave repository, host and url out.";
   },
@@ -73,6 +87,52 @@ const inProject = (key: string): Rule => ({
   },
   list: { key, keep: (item, { projectId }) => item.projectId === projectId },
 });
+
+const ISSUES_OWN =
+  "While Kinbot isolates bots, T3's issue tools reach only your own project's repository: pass the issue's number as key, or a url in it.";
+/**
+ * An issue tool. T3 finds an issue by `url` on any project of the owner's that is on its host, and by `key` in whichever of the
+ * project's trackers the key's prefix names (a project may hold a Jira or Linear one, and the repository its fork came from). So only a
+ * url inside the bot's own repository passes, and a key, a number, becomes that url.
+ */
+const ownIssue: Rule = {
+  args: (args, { repository }) => {
+    if (args.url === undefined && args.key === undefined) return undefined; // T3 asks for one
+    const own = ownRepositoryOf(repository);
+    if (!own) return ISSUES_OWN;
+    if (args.url === undefined) {
+      const number = typeof args.key === "string" ? /^#?(\d+)$/.exec(args.key.trim())?.[1] : undefined;
+      if (number === undefined) return ISSUES_OWN;
+      args.url = `https://${own.host}/${own.name}/issues/${number}`;
+    } else if (!own.inside(args.url)) return ISSUES_OWN;
+    delete args.key;
+    return undefined;
+  },
+};
+/** A new issue goes to the bot's own repository, named: T3 would put one with no `scope` in the project's first tracker. */
+const newIssue: Rule = {
+  args: (args, { repository }) => {
+    const own = ownRepositoryOf(repository);
+    const scope = typeof args.scope === "string" ? args.scope.toLowerCase() : args.scope;
+    if (!own || (scope !== undefined && scope !== own.name && scope !== `${own.host}/${own.name}`)) return ISSUES_OWN;
+    args.scope = own.name;
+    return undefined;
+  },
+};
+/** Issues are listed for the bot's project only, and only those in its own repository come back. */
+const issueList: Rule = {
+  args: (args, context) =>
+    ownRepositoryOf(context.repository) ? inProject("issues").args!(args, context) : ISSUES_OWN,
+  list: {
+    key: "issues",
+    keep: (item, { repository }) => !!ownRepositoryOf(repository)?.inside(item.url),
+    // T3 keys a tracker's next page by `<host> <scope>`.
+    more: (key, { repository }) => {
+      const own = ownRepositoryOf(repository);
+      return own !== null && key === `${own.host} ${own.name}`;
+    },
+  },
+};
 
 export const T3_TOOL_RULES: Record<string, Rule> = {
   // Helpers. T3 itself gives a task's status, and stops it, only for the thread that started it.
@@ -125,25 +185,23 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
     list: { key: "projects", keep: (item, { projectId }) => projectId !== null && item.id === projectId },
   },
   t3_project_read: any,
-  // Its threads' links, worktree and group, with the thread's own check. The issue tools (`list_issues`, `read_issue`, `create_issue`,
-  // `comment_on_issue`, `set_issue_state`) are out until the owner says otherwise: they would be names in this list.
+  // Its threads' links, worktree and group, with the thread's own check; what a link names is checked as the pull request and issue
+  // tools check it.
   ...named(any, [
-    "link_pull_request",
-    "link_pull_requests",
-    "unlink_pull_request",
     "unlink_pull_requests",
     "list_thread_pull_requests",
-    "watch_pull_request",
-    "unwatch_pull_request",
-    "link_issue",
-    "unlink_issue",
     "list_thread_issues",
     "t3_worktree_status",
     "t3_worktree_list",
     "t3_thread_group",
   ]),
-  // Pull requests and CI. `pull_request_merge` is out until the owner says otherwise: it would be a name in this list.
+  // Pull requests and CI. `pull_request_merge` stays out: the owner decided (2026-12-10) a bot doesn't merge.
   ...named(ownRepository, [
+    "link_pull_request",
+    "link_pull_requests",
+    "unlink_pull_request",
+    "watch_pull_request",
+    "unwatch_pull_request",
     "pull_request_read",
     "pull_request_list",
     "pull_request_update",
@@ -153,6 +211,10 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
     "ci_rerun",
     "read_pull_request_guide",
   ]),
+  // Issues, in its own repository only: the owner decided (2026-12-10) a bot may use them.
+  list_issues: issueList,
+  create_issue: newIssue,
+  ...named(ownIssue, ["read_issue", "comment_on_issue", "set_issue_state", "link_issue", "unlink_issue"]),
   // What it shows and asks the person.
   html_preview: opensFile,
   html_render: opensFile,
@@ -249,6 +311,9 @@ export async function filterT3Result(name: string, result: unknown, context: T3T
   for (const key of ["projectId", "currentThreadId", "nextCursor"])
     if ((data as Args)[key] !== undefined) own[key] = (data as Args)[key];
   if (isRecord(data) && data.total !== undefined) own.total = kept.length;
+  const more = (data as Args).nextCursors;
+  if (list.more && isRecord(more))
+    own.nextCursors = Object.fromEntries(Object.entries(more).filter(([key]) => list.more!(key, context)));
   return { isError: false, structuredContent: own, content: [{ type: "text", text: JSON.stringify(own) }] };
 }
 

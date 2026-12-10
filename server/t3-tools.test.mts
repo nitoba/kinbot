@@ -204,17 +204,106 @@ test("links, worktree and group work on the bot's own threads; pull requests and
     assert.match((await checkT3Call(name, { repository: "me/alpha" }, beta)) ?? "ran", /own project's repository/);
   }
   assert.equal(await alpha("pull_request_respond", { number: 3, reviewThreadId: "PRRT_x", body: "done" }), null);
-  // The owner hasn't said yes to these, and T3 runs a repository's hooks for the last.
-  for (const name of [
-    "pull_request_merge",
-    "list_issues",
-    "read_issue",
-    "create_issue",
-    "comment_on_issue",
-    "set_issue_state",
-    "pull_request_create",
-  ])
+  // A link or a watch names a pull request the same way, and the several of `link_pull_requests` each.
+  for (const name of ["link_pull_request", "unlink_pull_request", "watch_pull_request", "unwatch_pull_request"]) {
+    assert.equal(await alpha(name, { url: "https://github.com/me/alpha/pull/3" }), null, name);
+    for (const args of [{ url: "https://github.com/me/site/pull/3" }, { repository: "me/site", number: 3 }])
+      assert.match((await alpha(name, args)) ?? "ran", /own project's repository/, name);
+  }
+  assert.equal(await alpha("link_pull_requests", { urls: ["https://github.com/me/alpha/pull/3"] }), null);
+  for (const urls of [["https://github.com/me/alpha/pull/3", "https://github.com/me/site/pull/4"], "x", [3]])
+    assert.match((await alpha("link_pull_requests", { urls })) ?? "ran", /own project's repository/);
+  // The owner decided (2026-12-10) a bot doesn't merge; T3 runs a repository's hooks for the last.
+  for (const name of ["pull_request_merge", "pull_request_create"])
     assert.match((await alpha(name)) ?? "ran", /isn't available/, name);
+});
+
+test("issues work in the bot's own repository only, and a key becomes its url there", async () => {
+  const beta = await contextOf("beta");
+  for (const name of ["read_issue", "comment_on_issue", "set_issue_state", "link_issue", "unlink_issue"]) {
+    for (const [args, url] of [
+      [{ key: "7" }, "https://github.com/me/alpha/issues/7"],
+      [{ key: "#7", projectId: "p-alpha" }, "https://github.com/me/alpha/issues/7"],
+      [{ url: "https://github.com/Me/alpha/issues/7", key: "OPS-1" }, "https://github.com/Me/alpha/issues/7"],
+    ] as const) {
+      const sent: Record<string, unknown> = { ...args, body: "b", state: "closed" };
+      assert.equal(await alpha(name, sent), null, `${name} ${JSON.stringify(args)}`);
+      assert.equal(sent.url, url);
+      assert.equal(sent.key, undefined);
+    }
+    for (const args of [
+      { key: "OPS-12" }, // A Jira or Linear tracker of the project's
+      { key: 7 },
+      { key: "7 or 8" },
+      { url: "https://github.com/me/site/issues/7" },
+      { url: "https://github.com/me/alpha/../site/issues/7" },
+      { url: "https://github.com/me/alphabet/issues/7" },
+      { url: "https://example.atlassian.net/browse/OPS-12" },
+      { url: "https://github.com@example.com/me/alpha/issues/7" },
+      { url: 7 },
+    ])
+      assert.match((await alpha(name, args)) ?? "ran", /own project's repository/, `${name} ${JSON.stringify(args)}`);
+    assert.match((await alpha(name, { key: "7", projectId: "p-owner" })) ?? "ran", /only yours/, name);
+    assert.match((await alpha(name, { key: "7", environmentId: "other" })) ?? "ran", /Other machines/, name);
+    // T3 knows no repository for beta's project.
+    assert.match((await checkT3Call(name, { key: "7" }, beta)) ?? "ran", /own project's repository/, name);
+  }
+  for (const name of ["link_issue", "unlink_issue"])
+    assert.match((await alpha(name, { key: "7", threadId: "b-main" })) ?? "ran", /only yours/, name);
+
+  for (const scope of [undefined, "me/alpha", "Me/Alpha", "github.com/me/alpha"]) {
+    const sent: Record<string, unknown> = { title: "t", ...(scope ? { scope } : {}) };
+    assert.equal(await alpha("create_issue", sent), null, String(scope));
+    assert.equal(sent.scope, "me/alpha");
+  }
+  for (const args of [
+    { title: "t", scope: "OPS" },
+    { title: "t", scope: "me/site" },
+    { title: "t", projectId: "p-owner" },
+  ])
+    assert.match((await alpha("create_issue", args)) ?? "ran", /own project's repository|only yours/);
+  assert.match((await checkT3Call("create_issue", { title: "t" }, beta)) ?? "ran", /own project's repository/);
+
+  const context = await contextOf("alpha");
+  const args: Record<string, unknown> = { projectId: "p-alpha", allProjects: true, query: "repo:me/site" };
+  assert.equal(await checkT3Call("list_issues", args, context), null);
+  assert.deepEqual(args, { projectId: "p-alpha", query: "repo:me/site" });
+  assert.match((await checkT3Call("list_issues", { projectId: "p-owner" }, context)) ?? "ran", /only yours/);
+  assert.match((await checkT3Call("list_issues", {}, beta)) ?? "ran", /own project's repository/);
+  const answer = {
+    issues: [
+      {
+        projectId: "p-alpha",
+        host: "github.com",
+        scope: "me/alpha",
+        key: "7",
+        url: "https://github.com/me/alpha/issues/7",
+      },
+      {
+        projectId: "p-alpha",
+        host: "github.com",
+        scope: "up/alpha",
+        key: "9",
+        url: "https://github.com/up/alpha/issues/9",
+      },
+      {
+        projectId: "p-alpha",
+        host: "x.atlassian.net",
+        scope: "OPS",
+        key: "OPS-1",
+        url: "https://x.atlassian.net/browse/OPS-1",
+      },
+      { projectId: "p-alpha", key: "1" },
+    ],
+    nextCursors: { "github.com me/alpha": "c1", "github.com up/alpha": "UPSTREAM", "x.atlassian.net a/ops": "JIRA" },
+    errors: [{ projectId: "p-alpha", message: "JIRA down" }],
+  };
+  const kept = (await filterT3Result("list_issues", { structuredContent: answer }, context)) as any;
+  assert.deepEqual(kept.structuredContent, {
+    issues: [answer.issues[0]],
+    nextCursors: { "github.com me/alpha": "c1" },
+  });
+  assert.doesNotMatch(JSON.stringify(kept), /up\/alpha|UPSTREAM|JIRA|OPS/);
 });
 
 test("a helper never gets a worktree, which T3 makes outside the sandbox", async () => {

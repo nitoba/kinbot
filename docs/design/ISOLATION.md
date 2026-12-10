@@ -407,10 +407,13 @@ O T3 dá a toda sessão as ferramentas dele (o servidor MCP `t3-code`), com um e
 | `preview_*` | o T3 procura a aba entre as da própria thread |
 | `request_secret`, `send_to_user`, `html_preview`/`html_render` | `path` só na pasta do bot, na da sessão ou na temporária |
 | `t3_project_list`/`_read` | só o dele |
-| vínculos de PR e issue, `watch_pull_request`, `t3_worktree_status`/`_list`, `t3_thread_group` | só as threads dele |
-| `pull_request_read`/`_list`/`_update`/`_respond`/`_review`, `ci_logs`, `ci_rerun`, `read_pull_request_guide` | o T3 usa o repositório da própria thread; `repository`, `host` e `url` só passam se forem o que o T3 diz ser o do projeto dele |
+| vínculos de PR e issue, `watch_pull_request`, `t3_worktree_status`/`_list`, `t3_thread_group` | só as threads dele; o PR ou a issue que um vínculo ou um `watch` nomeia passa pela mesma conferência das linhas abaixo (com um PR de outro repositório, o T3 leria o estado dele e acordaria o bot nos comentários de lá) |
+| `pull_request_read`/`_list`/`_update`/`_respond`/`_review`, `ci_logs`, `ci_rerun`, `read_pull_request_guide` | o T3 usa o repositório da própria thread; `repository`, `host` e `url` (e cada um dos `urls` de `link_pull_requests`) só passam se forem o que o T3 diz ser o do projeto dele |
+| `read_issue`, `comment_on_issue`, `set_issue_state`, `link_issue`/`unlink_issue` | o dono decidiu (2026-12-10) que pode, só no repositório do projeto dele. O T3 acha a issue pela `url` em qualquer projeto do dono naquele host, e pela `key` no rastreador do projeto que o prefixo dela nomeia (um projeto pode ter um Jira ou Linear, e o repositório de onde o fork veio). Então só passa uma `url` dentro do repositório dele, e uma `key` que é um número vira essa `url` (`https://<host>/<dono>/<nome>/issues/<n>`, a forma do GitHub); `projectId` só o dele. Sem repositório conhecido pelo T3, recusa |
+| `create_issue` | idem: `scope` ausente vira o repositório dele (sem ele, o T3 usaria o primeiro rastreador do projeto); outro `scope` é recusado |
+| `list_issues` | idem: pede só o projeto dele e volta só as issues cuja `url` está no repositório dele, com o `nextCursors` só dele (sem `errors`). O `query` vai ao rastreador como está; um `repo:` lá dentro traz outras, e o filtro as tira |
 
-Fora da lista: criar, mover e configurar threads e projetos, outras máquinas, servidores MCP, preferências, dispositivos, anexos, `write_pull_request_guides`, `pull_request_create` (o push do T3 pode rodar hooks do repositório, fora do sandbox) e, até o dono decidir, `pull_request_merge` e as de issue (para incluir, o nome entra numa das listas de `T3_TOOL_RULES`).
+Fora da lista: criar, mover e configurar threads e projetos, outras máquinas, servidores MCP, preferências, dispositivos, anexos, `write_pull_request_guides`, `pull_request_create` (o push do T3 pode rodar hooks do repositório, fora do sandbox) e `pull_request_merge` (o dono decidiu, em 2026-12-10, que um bot não faz merge). Uma ferramenta entra quando o nome entra numa das listas de `T3_TOOL_RULES`.
 
 A conferência do repositório evita engano, não é uma barreira contra o GitHub: o bot escreve o remoto do git da pasta dele, e o `reviewThreadId` de uma resposta é um id do GitHub que o Kinbot não sabe de que repositório é.
 

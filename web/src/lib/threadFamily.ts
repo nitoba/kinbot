@@ -135,7 +135,7 @@ export function subagentTarget(item: TurnItem): ThreadTarget | null {
       kind: "remote",
       threadId: remote.threadId,
       environmentId: remote.environmentId,
-      label: typeof remote.label === "string" ? remote.label : "Another machine",
+      label: typeof remote.label === "string" ? remote.label : t("words.anotherMachine"),
     };
   }
   return typeof item.childThreadId === "string" && item.childThreadId
@@ -156,23 +156,23 @@ export function subagentStatus(status: string) {
     case "queued":
     case "starting":
     case "running":
-      return "Working";
+      return t("words.workingState");
     case "waiting":
-      return "Waiting";
+      return t("words.waiting");
     case "completed":
-      return "Done";
+      return t("words.doneState");
     case "failed":
-      return "Failed";
+      return t("words.failed");
     case "cancelled":
-      return "Cancelled";
+      return t("familyLib.cancelled");
     case "interrupted":
-      return "Stopped";
+      return t("words.stopped");
     case "rolled_back":
-      return "Rolled back";
+      return t("familyLib.rolledBack");
     case "idle":
-      return "Idle";
+      return t("words.idle");
     default:
-      return "Unknown";
+      return t("words.unknown");
   }
 }
 

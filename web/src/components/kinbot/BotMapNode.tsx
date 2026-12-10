@@ -9,10 +9,16 @@ import type { Bot } from "../../lib/types";
 import { botStatus, useApp, type BotStatus } from "../../store";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
 import { StatusFace } from "./StatusFace";
+import { t } from "../../lib/i18n";
 
 // Working, waiting and failed are the face's badge now (StatusFace); unread has none and keeps its dot.
 const STATUS_DOT: Partial<Record<BotStatus, { label: string; className: string }>> = {
-  unread: { label: "Unread", className: "bg-focus" },
+  unread: {
+    get label() {
+      return t("words.unread");
+    },
+    className: "bg-focus",
+  },
 };
 
 export type NodeHandlers = {
@@ -99,7 +105,9 @@ export function BotNode({
         {!compact &&
           (lead ? (
             <span className="flex items-center gap-1.5">
-              <span className="rounded-md bg-bot-bg px-2 py-0.5 text-[11.5px] font-medium text-bot-text">Lead</span>
+              <span className="rounded-md bg-bot-bg px-2 py-0.5 text-[11.5px] font-medium text-bot-text">
+                {t("words.lead")}
+              </span>
               {bot.label && <span className="max-w-[120px] truncate text-[11.5px] text-muted">{bot.label}</span>}
             </span>
           ) : (
@@ -123,6 +131,6 @@ export function tipOf(edges: (TalkEdge & { other: string })[], nameOf: (slug: st
   if (!edges.length) return null;
   return edges
     .slice(0, 4)
-    .map((edge) => `${edge.count} with ${nameOf(edge.other)}`)
+    .map((edge) => t("map.countWith", { count: edge.count, name: nameOf(edge.other) }))
     .join(" · ");
 }

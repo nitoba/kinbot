@@ -1,7 +1,7 @@
 import { memo, useEffect } from "react";
 import { ChevronRightIcon } from "../icons";
 import { MachineBadge } from "./MachineBadge";
-import { t } from "../lib/i18n";
+import { t, t as tr } from "../lib/i18n";
 import { threadKey } from "../lib/t3";
 import clsx from "clsx";
 import { ActivityAvatar } from "./ActivityAvatar";
@@ -213,7 +213,11 @@ function ThreadRow({
           selectThread(bot, key);
         }
       }}
-      title={target.kind === "remote" ? `Open ${title} on ${target.label}` : `Open ${title}`}
+      title={
+        target.kind === "remote"
+          ? tr("family.openOn", { title, machine: target.label })
+          : tr("words.openNamed", { title })
+      }
       data-thread-id={target.threadId}
       data-subagent-status={status}
       data-avatar-shape={shape}
@@ -249,18 +253,18 @@ export function ThreadFamily({ bot, threadId }: { bot: Bot; threadId: string }) 
       return t?.kind === "local" ? [t.threadId] : [];
     }),
   );
-  const rows = parents.map((t) => ({ thread: t, relation: "Parent" }));
+  const rows = parents.map((t) => ({ thread: t, relation: tr("family.parent") }));
   if (
     bot.mainThreadId &&
     threadId !== bot.mainThreadId &&
     !parentIds.has(bot.mainThreadId) &&
     threads[bot.mainThreadId]
   )
-    rows.unshift({ thread: threads[bot.mainThreadId], relation: "Bot" });
-  if (current) rows.push({ thread: current, relation: "Current" });
+    rows.unshift({ thread: threads[bot.mainThreadId], relation: tr("words.bot") });
+  if (current) rows.push({ thread: current, relation: tr("words.current") });
   return (
-    <section aria-label="Thread lineage" className="mb-5">
-      <h3 className="mb-2 px-1 text-[12.5px] text-muted">Lineage</h3>
+    <section aria-label={tr("family.lineageLabel")} className="mb-5">
+      <h3 className="mb-2 px-1 text-[12.5px] text-muted">{tr("family.lineage")}</h3>
       <div className="overflow-hidden rounded-2xl bg-card p-1">
         {rows.map(({ thread, relation }) => {
           const identity = threadIdentity(bot, thread.id, threads);

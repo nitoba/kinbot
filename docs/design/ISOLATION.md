@@ -109,7 +109,8 @@ Rodar de novo não muda nada (o registro é gravado antes do arquivo, então uma
 
 O wrapper só cobre o `claude` que o T3 lança. Um bot dentro dele podia pedir a outro agente que lesse o cofre por ele: `delegate_task` para outro provedor ou máquina, `t3_thread_launch`, `t3_thread_send` numa thread do usuário (que talvez rode Codex; "Chats can give permissions" faz esse pedido valer como do usuário), `t3_mcp_server_update` ou um script de projeto (o T3 roda os dois ele mesmo), ou o `bot.json` de um bot auxiliar pedindo Codex. Com a opção ligada:
 
-- **Ferramentas negadas** (`permissions.deny`, pelo nome que o bot vê, `mcp__t3-code__<nome>`): `delegate_task`, `create_threads`, `t3_thread_launch`, `t3_thread_send`, `t3_thread_send_attachments`, `t3_thread_configure` (trocaria o provedor da própria thread), `t3_thread_transfer`, `t3_thread_handoff`, `t3_worktree_handoff`, `t3_project_create`, `t3_project_update`, `t3_project_clone` (scripts de projeto e modelo padrão), `t3_mcp_server_update`, `t3_environment_link`, `t3_environment_preferences_update`. Medido com o `claude` real: a ferramenta some ("No such tool available"), mesmo com o `--allowedTools=mcp__t3-code__*` que o T3 passa.
+- **Ferramentas negadas** (`permissions.deny`, pelo nome que o bot vê, `mcp__t3-code__<nome>`): `create_threads`, `t3_thread_launch`, `t3_thread_send_attachments`, `t3_thread_configure` (trocaria o provedor da própria thread), `t3_thread_transfer`, `t3_thread_handoff`, `t3_worktree_handoff`, `t3_project_create`, `t3_project_update`, `t3_project_clone` (scripts de projeto e modelo padrão), `t3_mcp_server_update`, `t3_environment_link`, `t3_environment_preferences_update`. Medido com o `claude` real: a ferramenta some ("No such tool available"), mesmo com o `--allowedTools=mcp__t3-code__*` que o T3 passa.
+- **`delegate_task` e `t3_thread_send`** passam só numa sessão cujas ferramentas do T3 vão pelo Kinbot, que confere de quem é cada coisa (ver "As ferramentas do T3 pelo Kinbot"); nas outras (aberta antes da atualização, de um bot feito de um projeto) o guard as recusa, como antes.
 - **Guard** (`server/isolation-guard.mts`, hook `PreToolUse`): `schedule_task`, `t3_queue` e `t3_pending_request` passam só quando agem nesta thread, nesta máquina (`bindToCurrentThread: true` ou ausente, sem `projectId` de outra; sem `threadId` alheio; sem `environmentId`; prompt de rotina existente não muda). Assim rotinas continuam. O gateway copia o guard para `$KINBOT_HOME/bin` e o comando é `'<runtime>' '<guard>' || exit 2`: qualquer falha recusa (o Claude deixa passar quando um hook falha de outro jeito). O runtime fica somente leitura no wrapper. O guard exige os valores exatos: medido que o haiku mandou `bindToCurrentThread: "false"` (string) contra um esquema frouxo, e a primeira versão, que comparava `=== false`, deixava passar.
 - **Bots novos no Claude isolado:** o provisionador lança todo bot numa instância `claudeAgent` que roda o wrapper, seja qual for o modelo do `bot.json` ou o padrão do projeto.
 - **Instruções do bot:** com a opção ligada, o bloco gerenciado não manda usar o que está bloqueado (sem passar trabalho a outro Bot, sem "Where coding work runs"; rotinas com `bindToCurrentThread: true`). Desligada, o texto é byte a byte o do `main`.
@@ -346,7 +347,7 @@ Um bot ainda pode usar o nome de **outro bot** seu; só os nomes do Kinbot são 
 **O que quebra e como foi tratado** (olhado no código e provado com bubblewrap de verdade, `server/isolation-own-folder.test.mts`):
 
 - *Criar bot escrevendo a pasta:* quebra de propósito; o `AGENTS.md` agora manda usar `bot_create`. O gateway segue achando a pasta de um bot posta ali à mão pelo dono (fora de uma sessão de bot), como antes.
-- *Falar com outro bot (`t3_thread_send`) lendo o `mainThreadId` na pasta dele:* com a opção ligada essas ferramentas já são negadas (`T3_ESCAPE_TOOLS`) e o texto do bot já dizia "You can't message other Bots"; agora diz também que ele só vê a pasta dele. Sem a opção, nada muda.
+- *Falar com outro bot (`t3_thread_send`) lendo o `mainThreadId` na pasta dele:* com a opção ligada o bot não lê mais o id na pasta do outro; com o id dado pelo dono, a mensagem passa pelo Kinbot (ver "As ferramentas do T3 pelo Kinbot"). Sem a opção, nada muda.
 - *Salas:* as mensagens e as menções passam pelo gateway e pelo T3, nunca por arquivo de outro bot; uma busca no código das salas (`room-turn`, `room-*`, `rooms`) não acha nenhuma leitura da pasta de um colega. **Não medi** uma sala de ponta a ponta com o bubblewrap ligado (a fixture não roda o `claude`).
 - *Um bot que lê arquivos de outro de propósito* (um relatório em `library/` do colega, a memória dele): **quebra**, pelo desenho do #169. Nenhum caminho do produto faz isso (os cartões de arquivo e os links são lidos pelo dono, no navegador, pelo gateway; `memory_search` e `memory_read` rodam no gateway). O que vale ser compartilhado vai em `.botapp/shared-memory.md` (por `memory_remember` com `everyBot`).
 - *Skills e memória:* ficam na pasta do próprio bot (`.agents/skills`, `.claude/skills`, `memory/`); o gateway as grava, o cache de skills é somente leitura como era. Provados na sessão: o bot escreve `memory/MEMORY.md` e uma skill nova.
@@ -357,6 +358,54 @@ Um bot ainda pode usar o nome de **outro bot** seu; só os nomes do Kinbot são 
 - *Links físicos (hard links), anterior ao #169:* o wrapper esconde por caminho, então um arquivo com um segundo nome (`nlink > 1`) numa pasta que o bot grava segue legível pelo outro nome. Não há varredura; fica documentado (decisão do dono, revisão do #194).
 
 **Testes.** `server/isolation-own-folder.test.mts` (bubblewrap de verdade: o irmão não existe, `kinbot.db`, `logs/` e `trash/` lêem vazios, nada se cria na pasta dos bots nem se move, `adopted.json`, `settings.json` e `main-bot.json` não se escrevem, trocam, apagam nem se criam outros em `.botapp`, a pasta do bot, um worktree e uma subpasta funcionam, um `.git` que nomeia um irmão não o monta, a sessão do dono fica como era e a de um projeto adotado tem `.botapp` somente leitura e os dados vazios, e o `allowWrite` e o `denyRead` do Claude); `server/main-bot.test.mts` (entradas plantadas em `adopted.json`); `server/provisioner.test.mts` (o `brief` chega como "From <criador>: ..." e sem criador nunca como do dono); `server/access-view.test.mts` (a aba lê tudo do plano); `server/helper-bot-mcp.test.mts` e `scripts/helper-bot-fixture.test.mts` (o gateway real faz o auxiliar, o limite de 5 e o audit, e uma criação recusada não deixa pasta).
+
+## As ferramentas do T3 pelo Kinbot
+
+O T3 dá a toda sessão as ferramentas dele (o servidor MCP `t3-code`), com um endereço e um bearer que alcançam **toda** conversa: sem mais nada, um bot isolado lia as dos outros bots e as do dono. Com a opção ligada, o Kinbot fica no meio.
+
+**Onde o T3 as entrega** (lido no código do T3 0.1.16-nightly instalado): o Agent SDK escreve, no stdin do `claude`, uma mensagem `control_request` `mcp_set_servers` com `{"t3-code": {url, headers: {Authorization}}}`. Nada no argv, no ambiente ou em arquivo. Com o "MCP gateway" do T3 ligado, servidores da pessoa vêm na mesma mensagem como `<endereço do T3>/up/<nome>`, com o **mesmo** bearer.
+
+**Onde o Kinbot entra:**
+
+1. **O relay** (`server/t3-tools-relay.mts`, copiado para `$KINBOT_HOME/bin`). Numa sessão de bot o wrapper passa o stdin por ele, **fora** do bwrap: ele troca, nessa mensagem, o endereço do T3 pelo do Kinbot e o bearer por um só da sessão; o resto passa byte a byte. O endereço e o bearer de verdade vão para o gateway, pelo loopback, com uma chave que só os dois têm (`t3-tools.json` na pasta das chaves, escondida; nova a cada vez que o gateway sobe). O bearer do T3 **nunca entra no sandbox**: nem memória de processo, nem arquivo, e o `/proc` de lá não mostra processos de fora. É um pipe nomeado, apagado depois de aberto, então `bwrap` continua sendo o processo que o T3 lançou (PID, código de saída, sinais). O relay sobe em `/`, sem as variáveis da sessão: o Bun roda o `bunfig.toml` da pasta onde sobe, e a do bot é do bot. `--mcp-config` (que o T3 não usa hoje) é tirado do argv de um bot.
+2. **O proxy** (`/mcp/t3`, `server/t3-tools-proxy.mts`): só do próprio computador, com o bearer da sessão. Uma mensagem por pedido (lote é recusado), e o T3 recebe o JSON que foi conferido, escrito de novo. Streams e chamadas longas passam sem prazo.
+3. **As regras** (`server/t3-tools-rules.mts`): **negado por padrão**. Ferramenta fora da lista não aparece em `tools/list` nem roda. Todo argumento com nome de máquina, projeto ou thread é conferido, em qualquer nível, inclusive um que um T3 novo acrescente.
+4. **De quem é** (`server/t3-tools-owner.mts`): o bot é o da pasta onde a sessão sobe (ou, num worktree, o do projeto da thread); o projeto dele é o que **o T3** diz estar nessa pasta. Nunca o `bot.json`, que o bot edita (o #236 diz que o `projectId` e o `mainThreadId` de lá ainda são confiados em outros lugares; aqui não). Uma thread é dele se está no projeto dele ou descende de uma que está.
+
+| O bot usa | Como |
+|---|---|
+| ler, esperar, renomear, arquivar, interromper, buscar e listar threads | só as dele; listas e buscas pedem só o projeto dele e voltam filtradas, sem o total |
+| `t3_thread_send` | as dele; e **a conversa principal de outro bot** que esteja na pasta dos bots e rode no Claude isolado. Nesse caso só a mensagem passa (sem `restart`, `freshContext`, `outputSchema`), e ele não lê a resposta lá. Antes desta mudança a opção ligada proibia toda mensagem |
+| `delegate_task`, `task_status`, `task_cancel` | auxiliares no Claude isolado, no projeto dele, nesta máquina. Antes era proibido |
+| rotinas | as do projeto dele (e o guard continua exigindo que postem na própria thread) |
+| `preview_*` | o T3 procura a aba entre as da própria thread |
+| `request_secret`, `send_to_user`, `html_preview`/`html_render` | `path` só na pasta do bot, na da sessão ou na temporária |
+| `t3_project_list`/`_read` | só o dele |
+| vínculos de PR e issue, `watch_pull_request`, `t3_worktree_status`/`_list`, `t3_thread_group` | só as threads dele |
+| `pull_request_read`/`_list`/`_update`/`_respond`/`_review`, `ci_logs`, `ci_rerun`, `read_pull_request_guide` | o T3 usa o repositório da própria thread; `repository`, `host` e `url` só passam se forem o que o T3 diz ser o do projeto dele |
+
+Fora da lista: criar, mover e configurar threads e projetos, outras máquinas, servidores MCP, preferências, dispositivos, anexos, `write_pull_request_guides`, `pull_request_create` (o push do T3 pode rodar hooks do repositório, fora do sandbox) e, até o dono decidir, `pull_request_merge` e as de issue (para incluir, o nome entra numa das listas de `T3_TOOL_RULES`).
+
+A conferência do repositório evita engano, não é uma barreira contra o GitHub: o bot escreve o remoto do git da pasta dele, e o `reviewThreadId` de uma resposta é um id do GitHub que o Kinbot não sabe de que repositório é.
+
+**`delegate_task` só com a pasta compartilhada** (`isolation` ausente ou `shared`): com `worktree` o T3 roda `git worktree add` como o dono, fora do sandbox, num repositório em que o bot escreve, e com ele os hooks de lá.
+
+**Nunca segura a sessão.** Sem o gateway, o relay espera no máximo 2 s e a sessão sobe com as ferramentas do T3 fora do ar ("Kinbot isn't ready to pass on T3's tools"). Sem o runtime do Kinbot (ou se ele não sobe: o wrapper testa com `--check`), um `sed` apaga os bearers da mensagem e a sessão sobe sem ferramenta MCP. O relay repete a sessão ao gateway a cada 15 s: depois de um reinício do Kinbot as ferramentas voltam sozinhas, e uma sessão calada por um minuto é esquecida. A exceção: se nem um pipe dá para criar em `$KINBOT_HOME/bin` (disco cheio), o wrapper sai com 126.
+
+**Registro:** `[t3-tools] <bot>: <ferramenta> refused`, nunca o que foi pedido.
+
+**O que isto não cobre:**
+
+- **Com a opção desligada, no macOS e no Windows**: nada muda; o bot alcança todas as conversas. Um bot **no Codex** (ou outro provedor) idem, ligada ou não. A aba Acesso diz isso.
+- **Um bot feito de um projeto**: a sessão dele e a do dono são a mesma pasta, e o wrapper não as distingue. Continua como antes (as ferramentas negadas e o guard), e lê todas as conversas. A aba diz "todas", e as instruções dele (e as de um bot no Codex) dizem o que vale para ele (`BotIsolation` em `server/bot-template.mts`).
+- **Sessões que já rodavam** guardam o bearer do T3: reinicie as threads de bot.
+- **As threads do dono no projeto do bot** contam como do bot.
+- **Imagens locais numa página** (`html_render`): o T3 embute as que o HTML aponta por caminho absoluto, lendo como o dono; só imagens.
+- **O navegador** continua um só, com os logins do dono.
+- **As conversas em repouso:** `rooms.json`, `room-discussions.json` e `helper-requests.json` em `.botapp` agora lêem vazio numa sessão de bot (com a ressalva do `rename`: uma sessão que já rodava pode ver um reescrito por fora pelo Claude em si; o Bash e o Read são negados pelo caminho). **Ainda legíveis** em `.botapp`: `projects.json` (o quadro), `thread-meta.json` (reações), `routine-history.json`, `bot-map.json`, `usage/`, `settings.json`; e `~/.t3/userdata/attachments` (os anexos de todos) e `secrets/files`.
+- **Um T3 que entregue as ferramentas de outro jeito** (nem essa mensagem, nem `--mcp-config`) passaria sem o Kinbot ver. Conferir a cada versão nova do T3.
+
+**Prova.** `server/t3-tools.test.mts` (as regras, a posse e o proxy na frente de um T3 de mentira), `server/t3-tools-wrapper.test.mts` (bubblewrap de verdade: o `claude` de mentira nunca vê o bearer do T3), `server/t3-tools-gateway.test.mts` (o gateway de verdade). Medido uma vez com o Claude Code instalado, sem login, e um T3 de mentira: ele conecta pelo proxy, lista as ferramentas filtradas e o T3 só vê o bearer de verdade. **Não medido** com o T3 real.
 
 ## O que não está coberto
 

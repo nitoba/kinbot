@@ -29,6 +29,7 @@ import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside
 
 export const WRAPPER_NAME = "kinbot-claude";
 export const GUARD_NAME = "kinbot-t3-guard.mts";
+export const RELAY_NAME = "kinbot-t3-relay.mts";
 /** What a bot's session reads as the owner's `~/.claude/settings.json` while the wrapper runs it (#111): nothing of theirs. */
 export const BOT_SETTINGS_NAME = "kinbot-bot-settings.json";
 /**
@@ -98,6 +99,8 @@ export type IsolationPaths = {
   ownerMemoryDirs?: string[];
   /** The owner's GPG and AWS credentials (`ownerCredentials`), hidden in a bot's session. Defaults to `~/.gnupg` and `~/.aws`. */
   credentials?: Credentials;
+  /** What the T3 tools relay reads (`t3-tools-relay.mts`), in the keys' folder. Without it, no session gets a relay. */
+  t3ToolsInfo?: string;
 };
 
 export type IsolationPlan = {
@@ -182,7 +185,7 @@ export type IsolationPlan = {
   botHideFiles: string[];
   botPrivateDirs: string[];
   /**
-   * Kinbot's own database (`kinbot.db`, with its WAL and journal files; the rooms are in it) and what it keeps that
+   * Kinbot's own database (`kinbot.db`, with its WAL and journal files; the rooms are in it), the rooms' JSON copies, and what it keeps that
    * isn't a bot's: `logs/` and the bots taken to the trash. They read as empty in a bot's session (the wrapper) and its tools may
    * not read them (the `Read` rules and Claude's `denyRead`). The owner's sessions keep them.
    */
@@ -363,7 +366,13 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     path.join(p.home, ".codex"),
   ];
   const botEmptyDirs = [userdata, path.join(p.home, ".codex")];
-  const botDataFiles = ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(appDir, `kinbot.db${suffix}`));
+  const botDataFiles = [
+    ...["", "-wal", "-shm", "-journal"].map((suffix) => `kinbot.db${suffix}`),
+    // What the rooms said, and what other bots asked the owner for.
+    "rooms.json",
+    "room-discussions.json",
+    "helper-requests.json",
+  ].map((name) => path.join(appDir, name));
   const botDataDirs = [path.join(p.kinbotHome, "logs"), path.join(appDir, "trash")];
   const botTranscripts = path.join(claudeDir, "projects");
   return {
@@ -647,6 +656,39 @@ const hideCredential = (word: string, refuse = true) =>
 const hideFile = (word: string) =>
   `f=${word}; case "$f" in "~/"*) f=$HOME/\${f#"~/"} ;; esac; [ -d "$f" ] || { ${hideCredential('"$f"')} };`;
 
+/** What the wrapper runs between T3 and a bot's session: Kinbot's runtime, the relay, what it reads, and where a pipe can be made. */
+export type T3Relay = { runtime: string; script: string; info: string; dir: string };
+
+/**
+ * T3 hands a session its own tools, with a bearer that reaches every thread, on the session's stdin. In a bot's session (`k`) that
+ * stdin goes through the relay, which runs out here and gives the session Kinbot's address instead. It is a named pipe, removed once
+ * open, so `bwrap` is still what T3 launched (its process id, exit code and signals). Without the relay (Kinbot's runtime gone, or not starting), `sed`
+ * empties every bearer in that message: the session starts all the same, without the tools. `--mcp-config`, which T3 doesn't pass
+ * today, would show a bearer on the command line, so it is dropped. The relay runs with nothing of the session's: not its folder (Bun
+ * runs a `bunfig.toml` it finds where it starts), its variables or its `HOME`.
+ */
+const relayStep = ({ runtime, script, info, dir }: T3Relay) => `if [ -n "$k" ]; then
+  c=$#; j=; s=
+  while [ "$c" -gt 0 ]; do
+    a=$1; shift; c=$((c - 1))
+    if [ -n "$s" ]; then s=; continue; fi
+    case "$a" in --mcp-config) s=1; continue ;; --mcp-config=*) continue ;; --input-format | --input-format=stream-json) j=1 ;; esac
+    set -- "$@" "$a"
+  done
+  if [ -n "$j" ]; then
+    f=$(mktemp -d ${quote(path.join(dir, "t3-relay.XXXXXX"))}) && mkfifo -m 600 "$f/in" || fail "a pipe for T3's tools couldn't be made."
+    exec 3<&0
+    if ( cd / && exec timeout 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} --check ) </dev/null >/dev/null 2>&1 3<&-; then
+      ( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} ${quote(info)} "$w" "\${T3CODE_THREAD_ID:-}" ) <&3 >"$f/in" 2>/dev/null 3<&- &
+      set -- --setenv KINBOT_T3_TOOLS 1 "$@"
+    else
+      sed -u '/mcp_set_servers/s/"\\([Aa]uthorization\\)":"[^"]*"/"\\1":""/g' <&3 >"$f/in" 2>/dev/null 3<&- &
+    fi
+    exec 0<"$f/in" 3<&-
+    rm -rf -- "$f"
+  fi
+fi`;
+
 /**
  * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
  * stdio pass untouched. A shell function can't change the caller's `$@`, so each step is one line that puts its flags
@@ -658,11 +700,14 @@ export function renderWrapper({
   bwrap,
   claude,
   plan,
+  relay,
   writable,
 }: {
   bwrap: string;
   claude: string;
   plan: IsolationPlan;
+  /** The program that keeps T3's own address and bearer from a bot's session (`t3-tools-relay.mts`): see `relayStep`. */
+  relay?: T3Relay;
   writable?: (dir: string) => boolean;
 }): string {
   const c: IsolationPlan = {
@@ -921,6 +966,7 @@ ${checks.join("\n")}
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 set -- -- "$CLAUDE" "$@"
 ${lines.join("\n")}
+${relay ? relayStep(relay) : ""}
 set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 "$@"
 exec "$BWRAP" "$@"
 `;
@@ -1093,6 +1139,14 @@ export function installGuard(binDir: string): string {
   return target;
 }
 
+/** Copies the T3 tools relay next to the wrapper, where bots can't change it. */
+export function installRelay(binDir: string): string {
+  mkdirSync(binDir, { recursive: true });
+  const target = path.join(binDir, RELAY_NAME);
+  replaceFileSync(target, readFileSync(new URL("./t3-tools-relay.mts", import.meta.url)));
+  return target;
+}
+
 /** The hook command that runs the guard. Anything but a clean exit refuses the call: Claude lets a call through when a hook fails any other way. */
 export const guardCommand = (runtime: string, kinbotHome: string) =>
   `${quote(runtime)} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))} || exit 2`;
@@ -1162,15 +1216,14 @@ export type HardeningRecord = {
  * would take the bot's own files with it.
  */
 /**
- * T3's tools that make another agent act or change what runs outside this sandbox: start, message, move or reconfigure
+ * T3's tools that make another agent act or change what runs outside this sandbox: start, move or reconfigure
  * a thread (which may run Codex, or on another machine), add an MCP server or a project script (T3 runs both itself),
- * link a machine. A bot calls them as `mcp__t3-code__<name>`.
+ * link a machine. A bot calls them as `mcp__t3-code__<name>`. Starting a helper and messaging a thread (`RELAYED_T3_TOOLS`) are the
+ * guard's to decide: they run when the gateway checks them (`t3-tools-rules.mts`), and only then.
  */
 export const T3_ESCAPE_TOOLS = [
-  "delegate_task",
   "create_threads",
   "t3_thread_launch",
-  "t3_thread_send",
   "t3_thread_send_attachments",
   "t3_thread_configure",
   "t3_thread_transfer",

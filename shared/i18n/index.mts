@@ -231,7 +231,7 @@ export const formatNumber = (locale: Locale, value: number, options?: Intl.Numbe
 export const formatMoney = (locale: Locale, amount: number, currency: string, options?: Intl.NumberFormatOptions) =>
   numberFormat(locale, { style: "currency", currency, ...options }).format(amount);
 
-export type DateStyle = "date" | "dateLong" | "time" | "dateTime" | "weekdayTime" | "monthDay";
+export type DateStyle = "date" | "dateLong" | "time" | "dateTime" | "weekdayTime" | "monthDay" | "dayMonthLong";
 const DATE_OPTIONS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
   date: { dateStyle: "medium" },
   dateLong: { dateStyle: "long" },
@@ -239,6 +239,7 @@ const DATE_OPTIONS: Record<DateStyle, Intl.DateTimeFormatOptions> = {
   dateTime: { dateStyle: "medium", timeStyle: "short" },
   weekdayTime: { weekday: "short", hour: "numeric", minute: "2-digit" },
   monthDay: { month: "short", day: "numeric" },
+  dayMonthLong: { month: "long", day: "numeric" }, // "9 de dezembro", "December 9"
 };
 
 export const formatDate = (locale: Locale, value: Date | number, style: DateStyle = "date", timeZone?: string) =>

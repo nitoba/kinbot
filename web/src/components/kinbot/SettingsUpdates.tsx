@@ -9,6 +9,7 @@ import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { api, type SystemInfo } from "../../lib/api";
 import { fmt, t } from "../../lib/i18n";
+import { readSystem } from "../../lib/kinbot/systemInfo";
 import { timeAgo } from "../../lib/projects";
 import type { AvatarState } from "../../lib/character";
 import { PRODUCT_NAME } from "../../../../shared/brand.mts";
@@ -132,7 +133,7 @@ export function UpdatesSection() {
   const check = async (force: boolean) => {
     setChecking(true);
     try {
-      setInfo(await api.system(force));
+      setInfo(await readSystem(force));
       setError("");
     } catch (cause) {
       setError(message(cause));
@@ -142,8 +143,7 @@ export function UpdatesSection() {
   };
   useEffect(() => {
     let live = true;
-    api
-      .system(false)
+    readSystem()
       .then((value) => live && setInfo(value))
       .catch((cause) => live && setError(message(cause)));
     return () => {

@@ -21,6 +21,7 @@ import {
 } from "./fixture.mts";
 import { FIXTURE_PAIRING_CODE, startFakeT3, type FixtureLink } from "./fixture-t3.mts";
 import { BOT_MAP_LAST_DAY, BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
+import { whatsNewVersions, writeWhatsNewVariant } from "./fixture-whats-new.mts"; // (#200)
 import {
   APPROVAL_OPTIONS,
   DUMMY_SECRET,
@@ -2559,6 +2560,102 @@ test(
       assert.deepEqual([body.notice.kind, body.notice.version], ["updated", body.version]);
       assert.equal(body.runtime, process.versions.bun ? "bun" : "node");
       assert.equal(body.runtimeNote, null);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+// What's new after an update (issue #200) on the real gateway: the baseline a first start sets, the versions since the one seen
+// (files, a release body, English only), the rules of the saved "seen" version, and a file that changes between two requests.
+test(
+  "whats-new scenario: the real gateway lists the versions since the one seen and keeps the seen version forward only",
+  { timeout: 40000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "whats-new" });
+    try {
+      const system = (await fixture.request("/api/system")).body;
+      const v = whatsNewVersions(system.version);
+      const settings = (await fixture.request("/api/settings")).body;
+      assert.equal(settings.whatsNewSeen, v.seen, "the scenario starts a few versions behind");
+
+      const all = (await fixture.request(`/api/whats-new?since=${v.seen}`)).body;
+      assert.equal(all.current, system.version);
+      assert.deepEqual(
+        all.versions.map((x: any) => [x.version, x.important, x.file !== null, x.notes !== null]),
+        [
+          [system.version, true, true, false],
+          [v.previous, false, false, true],
+          [v.fixes, false, true, false],
+          [v.english, false, true, false],
+        ],
+        "a file, GitHub's release body, a file of only fixes, a file in English only",
+      );
+      assert.equal(all.versions[0].file.items.length, 5);
+      assert.equal(all.versions[0].file.moreFixes, 12);
+      assert.match(all.versions[1].notes, /^## What's Changed\n\* Landing: show the GitHub star count/);
+      assert.equal(all.more, false);
+      assert.deepEqual(
+        (await fixture.request("/api/whats-new")).body.versions.map((x: any) => x.version),
+        [system.version],
+        "without ?since only the running one",
+      );
+
+      // The seen version: forward only, never newer than the running Kinbot, and it is the same on every device (it is in the settings).
+      assert.equal(
+        (await fixture.request("/api/settings", "PUT", { whatsNewSeen: system.version })).body.whatsNewSeen,
+        system.version,
+      );
+      assert.equal(
+        (await fixture.request("/api/settings", "PUT", { whatsNewSeen: v.seen })).body.whatsNewSeen,
+        system.version,
+        "never back",
+      );
+      assert.equal((await fixture.request("/api/settings", "PUT", { whatsNewSeen: "99.0.0" })).status, 400);
+      assert.equal((await fixture.request("/api/settings", "PUT", { whatsNewSeen: "soon" })).status, 400);
+      assert.equal((await fixture.request("/api/settings")).body.whatsNewSeen, system.version);
+
+      // Every state of the boards is a file away: the next request sees it.
+      await writeWhatsNewVariant(fixture.root, system.version, "fixes-only");
+      const fixesOnly = (await fixture.request(`/api/whats-new?since=${v.seen}`)).body.versions[0];
+      assert.deepEqual(
+        [fixesOnly.important, fixesOnly.file.items.length, fixesOnly.file.fixes.length > 0],
+        [false, 0, true],
+      );
+      await writeWhatsNewVariant(fixture.root, system.version, "no-notes");
+      const none = (await fixture.request(`/api/whats-new?since=${v.seen}`)).body.versions[0];
+      assert.deepEqual([none.file, none.notes, none.important], [null, null, false]);
+      await assert.rejects(writeWhatsNewVariant(fixture.root, system.version, "nope"), /Variant must be one of/);
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test("a settings.json that can't be read shows the notes instead of hiding them", { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: "basic" });
+  try {
+    const file = path.join(fixture.root, "bots", ".botapp", "settings.json");
+    await writeFile(file, "{ broken");
+    assert.match((await fixture.request("/api/settings")).body.whatsNewSeen, /^\d+\.\d+\.\d+$/);
+    assert.equal(await readFile(file, "utf8"), "{ broken", "and the file is left alone");
+  } finally {
+    await fixture.close();
+  }
+});
+
+test(
+  "a first start sets the What's new baseline and shows nothing: the running version is already seen",
+  { timeout: 30000 },
+  async () => {
+    const fixture = await createFixture({ scenario: "basic" });
+    try {
+      const running = (await fixture.request("/api/system")).body.version;
+      assert.equal((await fixture.request("/api/settings")).body.whatsNewSeen, running);
+      assert.deepEqual(
+        (await fixture.request(`/api/whats-new?since=${running}`)).body.versions.map((x: any) => x.version),
+        [running],
+      );
     } finally {
       await fixture.close();
     }

@@ -8,6 +8,8 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { withFileLock } from "./file-lock.mts";
+import { isolationEnabled } from "./isolation-control.mts";
+import { saveHidden } from "./safe-write.mts";
 import { T3Client } from "./t3rpc.mts";
 import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./ipc.mts";
@@ -564,7 +566,6 @@ async function updateProfiles<T>(
 ) {
   return withFileLock(profileFile(home), async () => {
     const lock = profileFile(home) + ".lock";
-    const temp = profileFile(home) + `.${process.pid}.tmp`;
     await mkdir(home, { recursive: true, mode: 0o700 });
     const lockBody = () => JSON.stringify({ pid: process.pid, createdAt: Date.now() }) + "\n";
     try {
@@ -583,11 +584,10 @@ async function updateProfiles<T>(
     }
     try {
       return await update(readProfiles(home, port), async (profiles) => {
-        await writeFile(temp, JSON.stringify(profiles, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-        await rename(temp, profileFile(home));
+        const text = JSON.stringify(profiles, null, 2) + "\n";
+        await saveHidden(profileFile(home), text, { isolated: isolationEnabled(home) }); // (#248)
       });
     } finally {
-      await unlink(temp).catch(() => {});
       await unlink(lock).catch(() => {});
     }
   });
@@ -715,14 +715,7 @@ export async function editProfile(
         color: patch.color ?? ("color" in current ? current.color : undefined),
         avatar: patch.avatar ?? ("avatar" in current ? current.avatar : undefined),
       });
-      const file = personalFile(home);
-      const temp = `${file}.${process.pid}.tmp`;
-      try {
-        await writeFile(temp, JSON.stringify(style) + "\n", { flag: "wx", mode: 0o600 });
-        await rename(temp, file);
-      } finally {
-        await unlink(temp).catch(() => {});
-      }
+      await saveHidden(personalFile(home), JSON.stringify(style) + "\n", { isolated: isolationEnabled(home) });
       return;
     }
     const profile = profiles.find((p) => p.id === id);

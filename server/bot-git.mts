@@ -7,6 +7,7 @@ import { open } from "node:fs/promises"; // Read without following a link
 import path from "node:path";
 import { botGitSandboxed, runInGitSandbox } from "./git-sandbox.mts";
 import { commitAll, commitOnly, initRepository, plainRepository, safeGit } from "./safe-git.mts"; // Git can't run what the repository names
+import { executorTokenIn } from "./tool-file-tokens.mts";
 import { writeInside } from "./safe-write.mts"; // Never write through a link or into a file with another name
 
 /**
@@ -137,4 +138,24 @@ export async function untrackToolFiles(dir: string): Promise<boolean> {
   return commitOnly(dir, [".gitignore"], "Stop tracking the bot's tool config (it holds the bot's token)", {
     remove: BOT_TOOL_FILES,
   });
+}
+
+/** The most versions of the tool files `oldExecutorTokens` reads. */
+const MAX_OLD_FILES = 300;
+
+/** (#174) The hashes of Executor's token in the bot's history, where its tool files were versioned before #101. */
+export async function oldExecutorTokens(dir: string): Promise<string[]> {
+  if (botGitSandboxed()) return sandboxed("oldExecutorTokens", dir);
+  if (!(await isGitRepo(dir))) return [];
+  const listed = await safeGit(dir, ["rev-list", "--all", "--objects", "--full-history", "--", ...BOT_TOOL_FILES]);
+  const versions = listed.split("\n").flatMap((line) => {
+    const name = line.slice(line.indexOf(" ") + 1);
+    return isToolFile(name) ? [{ id: line.slice(0, line.indexOf(" ")), name }] : [];
+  });
+  const hashes = new Set<string>();
+  for (const { id, name } of versions.slice(0, MAX_OLD_FILES)) {
+    const hash = executorTokenIn(name, await safeGit(dir, ["cat-file", "blob", id]).catch(() => ""));
+    if (hash) hashes.add(hash);
+  }
+  return [...hashes];
 }

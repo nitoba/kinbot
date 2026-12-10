@@ -105,6 +105,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/ConnectorsFirstTime.tsx",
   "web/src/components/kinbot/BotChoice.tsx",
   "web/src/components/kinbot/ExecutorSetup.tsx",
+  "web/src/components/kinbot/ExecutorCopies.tsx",
   "web/src/components/kinbot/AddMcpDialog.tsx",
   "web/src/lib/kinbot/connectors.ts",
   "web/src/lib/kinbot/connectorsAdd.ts",

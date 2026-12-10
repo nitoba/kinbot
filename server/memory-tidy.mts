@@ -76,7 +76,8 @@ export async function findMemoryTidy(client: RoutineClient, bot: Bot): Promise<M
   const tasks = await listScheduledTasks(client);
   const linked = typeof bot.memoryTidyRoutineId === "string" ? bot.memoryTidyRoutineId : null;
   return (
-    tasks.find((task) => task.id === linked) ??
+    // The link is in the bot's own file: it only ever names a routine of the bot's own project.
+    tasks.find((task) => task.id === linked && (!task.projectId || task.projectId === bot.projectId)) ??
     tasks.find((task) => task.title === MEMORY_TIDY_TITLE && task.projectId === bot.projectId) ??
     null
   );

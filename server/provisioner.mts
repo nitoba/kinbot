@@ -30,7 +30,7 @@ export type SeedDeps = {
 };
 
 /**
- * A main-thread launch reserved in bot.json before it is sent, so a retry reuses its IDs.
+ * A main-thread launch reserved (with where the bot lives, bot-homes.mts) before it is sent, so a retry reuses its IDs.
  * goneSince: when T3 first said, after a failed launch, that the thread was not there.
  */
 type MainOperation = { projectId: string; threadId: string; commandId: string; goneSince?: number };
@@ -318,6 +318,8 @@ export function startProvisioner({
         // is owned by that host's T3: never recreate or overwrite its project/thread here.
         const activeEnv = bot.activeEnvironmentId ?? bot.environmentId;
         if (activeEnv && activeEnv !== "local" && activeEnv !== localId) continue;
+        // Which conversation is the Bot's isn't known yet (bot-homes.mts): a new one would leave its own behind.
+        if (bot.homeProblem && !(bot.projectId && bot.mainThreadId)) continue;
         // One bad Bot (a malformed seed, an unavailable project) must not starve the rest of the roster.
         try {
           // Seed the standing role before either path can launch a session.

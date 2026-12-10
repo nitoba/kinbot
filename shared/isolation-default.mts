@@ -76,6 +76,13 @@ export const GAPS: readonly Gap[] = [
     issues: [164],
   },
   {
+    id: "cookie-ports",
+    sources: ["Uma página em outra porta"],
+    title: "A page a bot serves on another port receives the owner's sign-in cookie",
+    status: "tracked",
+    issues: [245],
+  },
+  {
     id: "credentials-off",
     sources: ["Credenciais lidas com a opção"],
     title: "Credentials read while it was off are not rotated",

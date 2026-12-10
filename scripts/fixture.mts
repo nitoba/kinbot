@@ -321,6 +321,22 @@ async function seed(root: string, scenario = "basic") {
       ) + "\n",
     );
   }
+  if (!fresh) {
+    // Where each bot lives in T3 is the gateway's state too (bot-homes.mts); a gateway that finds none checks every bot.json first.
+    const keys = appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"));
+    await mkdir(keys, { recursive: true });
+    await writeFile(
+      path.join(keys, "bot-homes.json"),
+      JSON.stringify(
+        Object.fromEntries(
+          samplesFor(scenario).map(({ slug }) => [
+            slug,
+            { projectId: `project-${slug}`, mainThreadId: `thread-${slug}` },
+          ]),
+        ),
+      ) + "\n",
+    );
+  }
   if (Object.keys(accessLevels).length)
     await writeFile(path.join(root, "bots/.botapp/access-levels.json"), JSON.stringify(accessLevels) + "\n");
   const settings = landing

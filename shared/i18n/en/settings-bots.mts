@@ -76,7 +76,7 @@ export const EN_SETTINGS_BOTS = {
   "access.project.yours": "Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either",
   "access.uncovered": "Not isolated",
   "access.uncovered.text": "Bots on {provider} aren't covered yet. {name} runs as you here.",
-  "access.conversations.own": "With T3 Code's tools, reaches only its own conversations",
+  "access.conversations.own": "Through T3 Code's tools: its own conversations, no one else's",
   "access.conversations.all": "Can read every conversation in T3 Code",
   "access.reads": "Reads: the rest of your files, except what's hidden",
   "access.reads.later": "Reads: the rest of your files, except what's to be hidden",

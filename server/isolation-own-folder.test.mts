@@ -169,7 +169,8 @@ test(
     for (const key of ["botsroot-file", "helper-by-hand", "botsroot-mkdir", "own-rename"])
       assert.equal(seen[key], "denied", key);
     // Kinbot's database (with its WAL), its logs and the trash (the other bots, deleted) read empty.
-    for (const key of ["db", "db-wal", "rooms", "logs-list", "trash-list"]) assert.equal(seen[key], "", `${key}: ${seen[key]}`);
+    for (const key of ["db", "db-wal", "rooms", "logs-list", "trash-list"])
+      assert.equal(seen[key], "", `${key}: ${seen[key]}`);
     for (const key of ["logs-read"]) assert.ok(!seen[key]!.includes("GATEWAY-LOG"), `${key}: ${seen[key]}`);
     // What the bot owns and shares keeps working.
     assert.equal(seen["own-write"], "ok");
@@ -284,7 +285,8 @@ test(
       ])
         assert.equal(seen[key], "denied", `${key} (${cwd})`);
       assert.equal(seen["settings-read"], '{"autoReview":true}', cwd);
-      for (const key of ["db", "db-wal", "rooms", "logs-list", "trash-list"]) assert.equal(seen[key], "", `${key} (${cwd})`);
+      for (const key of ["db", "db-wal", "rooms", "logs-list", "trash-list"])
+        assert.equal(seen[key], "", `${key} (${cwd})`);
       assert.ok(!seen["logs-read"]!.includes("GATEWAY-LOG"), cwd);
       assert.equal(readFileSync(path.join(l.botsRoot, ".botapp", "settings.json"), "utf8"), '{"autoReview":true}');
       assert.ok(plan.hiddenGroups.find((group) => group.id === "other-bots")!.botFolderOnly);

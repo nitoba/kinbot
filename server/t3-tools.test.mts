@@ -266,6 +266,17 @@ test("the relay gives the session Kinbot's address, and T3's bearer stays out of
 const SECRET = "relay-key";
 const TOKEN = "a".repeat(64);
 
+const listen = (server: http.Server) =>
+  new Promise<number>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)),
+  );
+const post = (url: string, bearer: string, body: unknown, headers = {}) =>
+  fetch(url, {
+    method: "POST",
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", ...headers },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
 /** A T3 that says what reached it, the proxy in front of it, and how to ask the proxy. */
 async function serve(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-"));
@@ -309,10 +320,6 @@ async function serve(t: TestContext) {
   });
   const proxy = createT3ToolsProxy({ secret: SECRET, ownership, log: (line) => logged.push(line), now: () => now });
   const gateway = http.createServer((req, res) => void proxy.handle(req, res, new URL(req.url!, "http://x").pathname));
-  const listen = (server: http.Server) =>
-    new Promise<number>((resolve) =>
-      server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)),
-    );
   const t3Port = await listen(t3);
   const base = `http://127.0.0.1:${await listen(gateway)}/mcp/t3`;
   t.after(() => {
@@ -321,12 +328,6 @@ async function serve(t: TestContext) {
       server.close();
     }
   });
-  const post = (url: string, bearer: string, body: unknown, headers = {}) =>
-    fetch(url, {
-      method: "POST",
-      headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json", ...headers },
-      body: typeof body === "string" ? body : JSON.stringify(body),
-    });
   const open = (change: Record<string, unknown> = {}, key = SECRET) =>
     post(`${base}/session`, key, {
       token: TOKEN,

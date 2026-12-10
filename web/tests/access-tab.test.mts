@@ -203,7 +203,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 2);
   assert.match(t, /Hidden: your keys, T3's data, other bots, and 6 more/);
   assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
-  assert.match(t, /With T3 Code's tools, reaches only its own conversations/);
+  assert.match(t, /Through T3 Code's tools: its own conversations, no one else's/);
   assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
   assert.match(t, /Any website/);

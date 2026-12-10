@@ -12,6 +12,13 @@ import { test } from "node:test";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { appKeysDir } from "./app-keys.mts";
 
+const post = (at: string, bearer: string, body: unknown) =>
+  fetch(at, {
+    method: "POST",
+    headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
 test("the gateway serves a bot's session T3's tools, for the relay's key only, and without a login", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-gateway-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -72,12 +79,6 @@ test("the gateway serves a bot's session T3's tools, for the relay's key only, a
   assert.ok(existsSync(info), said);
   assert.equal(statSync(info).mode & 0o077, 0, "nobody else reads the key");
   const { url, secret } = JSON.parse(readFileSync(info, "utf8"));
-  const post = (at: string, bearer: string, body: unknown) =>
-    fetch(at, {
-      method: "POST",
-      headers: { authorization: `Bearer ${bearer}`, "content-type": "application/json" },
-      body: JSON.stringify(body),
-    });
   const token = "c".repeat(64);
   const session = {
     token,

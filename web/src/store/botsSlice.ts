@@ -779,7 +779,8 @@ function queueSettingsSave<T>(operation: () => Promise<T>) {
   return result;
 }
 
-export function saveSettings(patch: Partial<Settings>) {
+/** `confirmFullAccess` goes only with a default of Full access the person confirmed: without it the gateway answers 409. */
+export function saveSettings(patch: Partial<Settings> & { confirmFullAccess?: true }) {
   return queueSettingsSave(() => persistSettings(patch));
 }
 
@@ -806,7 +807,7 @@ export function ensureBotSection(name: string) {
   });
 }
 
-async function persistSettings(patch: Partial<Settings>) {
+async function persistSettings(patch: Parameters<typeof saveSettings>[0]) {
   let next: Settings;
   try {
     next = await api.saveSettings(patch);

@@ -19,6 +19,8 @@ const env = await moduleEnv("settings-parity", (path) =>
     `export { MachinesSection } from ${path("components/kinbot/SettingsMachines.tsx")};`,
     `export { UpdatesSection, UsageStatsSection } from ${path("components/kinbot/SettingsSystem.tsx")};`,
     `export { SettingsPage } from ${path("components/kinbot/SettingsPage.tsx")};`,
+    `export { DefaultFullAccessDialog } from ${path("components/kinbot/AccessLevel.tsx")};`,
+    `export { searchActions } from ${path("lib/kinbot/searchActions.ts")};`,
     `export { useApp } from ${path("store.ts")};`,
   ].join("\n"),
 );
@@ -62,7 +64,7 @@ beforeEach(() => {
     desktop: null,
   };
   routes = {
-    "PUT /api/settings": (call) => (settings = { ...settings, ...call.body }),
+    "PUT /api/settings": (call) => (settings = { ...settings, ...call.body, confirmFullAccess: undefined }),
     "GET /api/vault": () => ({ items: [] }),
     "GET /api/machines?fresh=1": () => ({ machines: [], linksSupported: true }),
     "GET /api/cluster/status": () => ({ enabled: false, peers: [] }),
@@ -395,7 +397,66 @@ test("Permissions on a phone can change the default for new bots", async () => {
   await click(labeled("Approvals"));
   await click($("[role=option][data-value=full]"));
   await settle();
-  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: false });
+  assert.equal(sent("PUT", "/api/settings").length, 0, "Full access asks first");
+  await click(buttonNamed("Make it the default"));
+  await settle();
+  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: false, confirmFullAccess: true });
+});
+
+test("Permissions: Full access as the default asks, names the bots without their own level, and lowering never asks (#224)", async () => {
+  m.useApp.setState({
+    bots: {
+      atlas: bot("atlas"),
+      scout: bot("scout", { hidden: true }),
+      iris: bot("iris", { accessLevel: "ask-first" }),
+    },
+  });
+  await section("PermissionsSection");
+  assert.match(text(), /New bots, and bots without their own level:/, "the label says who it reaches");
+  const pick = async (value: string) => {
+    await click(labeled("Approvals"));
+    await click($(`[role=option][data-value=${value}]`));
+    await settle();
+  };
+  await pick("full");
+  const asked = $("[role=dialog]")!.textContent!;
+  assert.match(asked, /Make Full access the default\?/);
+  assert.match(asked, /Atlas/);
+  assert.match(asked, /Scout/, "a hidden bot is reached too, so it is named");
+  assert.doesNotMatch(asked, /Iris/, "a bot with its own level is not reached");
+  await click(buttonNamed("Cancel"));
+  await settle();
+  assert.equal(sent("PUT", "/api/settings").length, 0, "asking is not saving");
+  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "auto");
+
+  m.useApp.setState({ settings: (settings = { ...settings, autoReview: false }) });
+  await settle();
+  await pick("auto");
+  assert.ok(!$("[role=dialog]"), "lowering never asks");
+  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: true });
+});
+
+test("⌘K's Toggle Auto-review asks the same question before Full access, and turns it back on without asking (#224)", async () => {
+  const toggle = () =>
+    m
+      .searchActions(undefined)
+      .find((action: { id: string }) => action.id === "auto-review")!
+      .run();
+  m.useApp.setState({ bots: { atlas: bot("atlas") }, settings: { ...settings, autoReview: true } as never });
+  toggle();
+  assert.deepEqual(m.useApp.getState().dialog, { kind: "default-full-access" });
+  await settle();
+  assert.equal(sent("PUT", "/api/settings").length, 0);
+  await mount(h(m.DefaultFullAccessDialog));
+  assert.match($("[role=dialog]")!.textContent!, /Atlas/);
+  await click(buttonNamed("Make it the default"));
+  await settle();
+  assert.equal(m.useApp.getState().dialog, null);
+  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: false, confirmFullAccess: true });
+  toggle();
+  await settle();
+  assert.equal(m.useApp.getState().dialog, null);
+  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: true });
 });
 
 test("Permissions: Full access asks first from this page, and only the answer saves it", async () => {

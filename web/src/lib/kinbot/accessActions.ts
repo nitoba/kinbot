@@ -4,7 +4,7 @@
 // bot's level before it is live.
 import type { AccessLevel } from "../../../../shared/access-level.mts";
 import { api } from "../api";
-import { refreshBots } from "../../store/botsSlice";
+import { refreshBots, saveSettings } from "../../store/botsSlice";
 import type { Bot } from "../types";
 
 /**
@@ -19,6 +19,10 @@ export async function setAccessLevel(bot: Bot, level: AccessLevel | null, confir
     await refreshBots().catch(() => {});
   }
 }
+
+/** Saves the default level. `confirmed`: the person answered the Full access question, which the gateway wants for a raise. */
+export const setDefaultAccess = (level: "auto-review" | "full-access", confirmed = false) =>
+  saveSettings({ autoReview: level !== "full-access", ...(confirmed ? { confirmFullAccess: true } : {}) });
 
 /**
  * The gateway wants the Full access confirmation (this page was out of date about the bot's level). Only the access

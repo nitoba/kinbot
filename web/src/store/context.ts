@@ -61,6 +61,7 @@ export type Dialog =
   | { kind: "room"; id?: string }
   | "mobile"
   | { kind: "whats-new" }
+  | { kind: "default-full-access" }
   | { kind: "share"; id: string }; // The release notes dialog
 
 export type SearchFilter = "All" | "Messages" | "Bots" | "Rooms" | "Routines" | "Files" | "Apps";

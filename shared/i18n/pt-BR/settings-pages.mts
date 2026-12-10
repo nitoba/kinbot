@@ -129,7 +129,7 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
   "access.isDefault": "{level} é o padrão",
   "access.default": "padrão",
   "access.default.tag": "Padrão",
-  "access.default.forNew": "Padrão para bots novos:",
+  "access.default.forNew": "Bots novos e bots sem nível próprio:",
   "access.notApplied": "Ainda não aplicado, tentando de novo.",
   "access.stops.commands": "Comandos de terminal e publicações",
   "access.stops.files": "Editar e apagar arquivos na pasta dele e nos seus projetos",
@@ -145,6 +145,16 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
   "access.confirm.note":
     "As regras Nunca permitir são garantidas pelo Kinbot. A lista Sempre perguntar é só uma instrução que {bot} segue; nada o impede se ele não seguir, então só dê acesso total a um bot em quem você confia.",
   "access.confirm.footer": "Mude quando quiser em {bot} › Permissões",
+  "access.confirm.default.title": "Fazer do Acesso total o padrão?",
+  "access.confirm.default.lede":
+    "Os bots novos e os que não têm nível próprio vão executar comandos, editar arquivos e usar aplicativos conectados sem perguntar antes, em todas as conversas e salas.",
+  "access.confirm.default.reaches": "Bots que ganham acesso total agora",
+  "access.confirm.default.reachesNone":
+    "Nenhum. Cada um dos seus bots tem o próprio nível, então só vale para os novos.",
+  "access.confirm.default.note":
+    "As regras Nunca permitir são garantidas pelo Kinbot. A lista Sempre perguntar é só uma instrução que os bots seguem; nada impede um bot que não siga, então só faça isso se você confia em todos.",
+  "access.confirm.default.footer": "Mude quando quiser em Configurações › Permissões",
+  "access.confirm.default.give": "Usar como padrão",
   "access.confirm.cancel": "Cancelar",
   "access.confirm.give": "Dar acesso total",
 };

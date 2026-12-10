@@ -647,7 +647,10 @@ test("a switch and a select save on change and show their own state", async () =
   assert.equal(status("permissions.chat-permissions"), "✓ Saved");
   await choose("Approvals", "full");
   await settle();
-  assert.deepEqual(puts().at(-1)!.body, { autoReview: false });
+  assert.equal(puts().length, 1, "Full access asks first");
+  await click(button("Make it the default"));
+  await settle();
+  assert.deepEqual(puts().at(-1)!.body, { autoReview: false, confirmFullAccess: true });
   assert.equal(status("permissions.default"), "✓ Saved");
   assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
 });
@@ -745,6 +748,8 @@ test("a failed select keeps the choice with Try again, and Try again saves it", 
       ? Response.json({ error: "Gateway is restarting" }, { status: 503 })
       : defaultHandler(req);
   await choose("Approvals", "full");
+  await settle();
+  await click(button("Make it the default"));
   await settle();
   assert.equal(status("permissions.default"), "Couldn't save · Gateway is restarting Try again");
   assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");

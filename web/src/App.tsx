@@ -3,6 +3,7 @@ import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type R
 import clsx from "clsx";
 import { usePresence } from "./lib/kinbot/presence"; // The details panel slides in and out
 import { Avatar } from "./components/Avatar";
+import { DefaultFullAccessDialog } from "./components/kinbot/AccessLevel";
 import { BotMapPage as BotMap } from "./components/kinbot/BotMapPage"; // The Bot map as an org chart (components/BotMap.tsx is left untouched and unused)
 import { Chat } from "./components/Chat";
 import { RemoteThread } from "./components/RemoteThread";
@@ -533,6 +534,7 @@ function Dialogs() {
         {dialog === "mobile" && <MobileDialog />}
         {typeof dialog === "object" && dialog?.kind === "share" && <ShareDialog shareId={dialog.id} />}
         {typeof dialog === "object" && dialog?.kind === "whats-new" && <WhatsNew />} {/* The release notes dialog */}
+        {typeof dialog === "object" && dialog?.kind === "default-full-access" && <DefaultFullAccessDialog />}
         {dialog === "connect-apps" && <ConnectApps />}
         {typeof dialog === "object" && dialog?.kind === "connect-apps" && <ConnectApps initialUrl={dialog.url} />}
         {typeof dialog === "object" && dialog?.kind === "rename-bot" && <RenameBotDialog slug={dialog.slug} />}

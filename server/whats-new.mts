@@ -127,7 +127,7 @@ export const existingInstallSeen = (version: string) =>
  * True when Kinbot has started here before: its first start writes `paletteVersion` (palette.mts), in every release of it
  * (0.2.0 on). Ask with the settings as they were read, before that start settles anything.
  */
-export const startedBefore = (saved: { paletteVersion?: unknown } | null | undefined) =>
+export const startedBefore = (saved: { paletteVersion?: unknown; [key: string]: unknown } | null | undefined) =>
   saved?.paletteVersion !== undefined;
 
 /**

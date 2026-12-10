@@ -853,7 +853,7 @@ test("a request that arrives while it is open: one that opened by itself makes w
 
 // ---------- the moment, looked at again ----------
 test("the moment is looked at again after the gateway's slow answer", async () => {
-  let release = () => {};
+  let release: (() => void) | undefined;
   statsWait = new Promise((resolve) => (release = resolve));
   await mountHost();
   await wait(3000);
@@ -861,7 +861,7 @@ test("the moment is looked at again after the gateway's slow answer", async () =
   document.body.append(field);
   field.focus();
   field.value = "I went back to typing";
-  release();
+  release?.();
   await act(async () => void (await flush(50)));
   assert.equal(useApp.getState().dialog, null);
   field.remove();
@@ -910,12 +910,13 @@ test("a first load that failed is tried again when the network comes back", asyn
 });
 
 // ---------- the corner's one source ----------
+const updateIcon = () => document.querySelector(".update-button")!;
 const restart = () => document.querySelector<HTMLElement>(".wn-restart");
 test("the corner is Restart for X or What's new, from one answer: never both, never a request each", async () => {
   useWhatsNew.setState({ status: "ready", answer: whatsNew });
   useSystemInfo.setState({ info: null, asked: false });
   useApp.setState({ dialog: null });
-  let release = () => {};
+  let release: (() => void) | undefined;
   const waiting = new Promise<void>((resolve) => (release = resolve));
   const original = globalThis.fetch;
   globalThis.fetch = (async (path: string, init?: RequestInit) => {
@@ -934,7 +935,7 @@ test("the corner is Restart for X or What's new, from one answer: never both, ne
     ),
   );
   assert.ok(restart() === null && corner().badge === null && corner().icon === null, "nobody knows yet: neither shows");
-  release();
+  release?.();
   await act(async () => void (await flush(20)));
   assert.equal(systemCalls, 1, "one request for all five");
   assert.ok(restart() === null && corner().badge !== null);
@@ -966,13 +967,12 @@ test("Restart for X says the update is running and that it failed, with its popo
   setLocale("pt-BR");
   system = UPDATE();
   await render(() => h("div", null, h(UpdateButton, { pill: true }), h(UpdateButton, {})));
-  const icon = () => document.querySelector(".update-button")!;
   assert.equal(restart()!.textContent, "Reiniciar para 0.2.3");
   assert.equal(restart()!.hasAttribute("aria-label"), false, "its name is what it shows");
-  assert.equal(icon().getAttribute("aria-label"), "Reiniciar para 0.2.3");
+  assert.equal(updateIcon().getAttribute("aria-label"), "Reiniciar para 0.2.3");
   await act(async () => useUpdateRun.setState({ version: "0.2.3" }));
   assert.equal(restart()!.textContent, "Atualizando para 0.2.3…");
-  assert.equal(icon().getAttribute("aria-label"), "Atualizando para 0.2.3…");
+  assert.equal(updateIcon().getAttribute("aria-label"), "Atualizando para 0.2.3…");
   await act(async () => useUpdateRun.setState({ version: null, error: "x" }));
   assert.equal(restart()!.textContent, "A atualização não terminou");
   await click(restart());

@@ -329,8 +329,8 @@ test("every file in shared/whats-new is shown whole: named for a version, nothin
   }
 });
 
+const problems = (body: unknown) => whatsNewProblems(typeof body === "string" ? body : JSON.stringify(body));
 test("the slips that check catches", () => {
-  const problems = (body: unknown) => whatsNewProblems(typeof body === "string" ? body : JSON.stringify(body));
   const image = { url: "https://github.com/nitoba/kinbot/releases/download/v0.2.2/a.png" };
   assert.deepEqual(problems(file({ items: [item("A", { try: { go: "home" }, image })], moreFixes: 3 })), []);
   for (const [body, expected] of [

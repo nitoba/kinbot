@@ -69,8 +69,20 @@ test("an image anywhere else is refused, however it is named: also through a lin
   assert.ok("refused" in wholePage({ html: "x", path: path.join(own, "p.html") }, mayOpen));
 });
 
-test("a big page with a lot of quotes is read in good time", () => {
-  const start = Date.now();
-  assert.equal(localImages(`<i a="/" b='/x'>url( "`.repeat(100_000)).length, 0);
-  assert.ok(Date.now() - start < 5_000);
+test("a big page with a lot of quotes is read in good time, or refused", (t) => {
+  const { page } = folders(t);
+  for (const [piece, refused] of [
+    [`<i a="/" b='/x'>url( "`, false],
+    [`'/<!--`, true],
+    [`"/a`, false],
+    [`url(/.png#`, false],
+    [`"/x.png" `, true],
+    [`url(${" ".repeat(50)}`, false],
+  ] as const) {
+    const html = piece.repeat(Math.ceil(2_000_000 / piece.length));
+    const start = Date.now();
+    assert.equal("refused" in page(html), refused, piece);
+    assert.ok(Date.now() - start < 5_000, `${piece}: ${Date.now() - start} ms`);
+  }
+  assert.equal(localImages(`url(${"/.png#".repeat(700)} `)?.length, 0);
 });

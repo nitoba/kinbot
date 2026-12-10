@@ -18,14 +18,16 @@ const IMAGE_TYPES: Record<string, string> = {
 const MAX_IMAGE = 10 << 20;
 const MAX_PAGE = 20 << 20;
 const EXTENSIONS = Object.keys(IMAGE_TYPES).join("|");
+/** More than this is no page a bot shows: each one is a file to open. */
+const MAX_IMAGES = 500;
+/** How far T3 looks for the end of a path, and how much of that this reads again past a quote that may be in a comment. */
+const REACH = 4200;
+const MAX_AGAIN = 4 << 20;
 const ABSOLUTE = String.raw`(?:/(?!/)|[a-z]:[\\/])`;
-/** What is in quotes, when it is an image's path; and what follows a `url(`, up to its end. */
-const QUOTED = new RegExp(String.raw`^(${ABSOLUTE}[\s\S]*?\.(${EXTENSIONS}))(?:#[\s\S]*)?$`, "i");
-const IN_URL = new RegExp(
-  String.raw`(\s*)(${ABSOLUTE}[^\s"'\x60()]{0,4200}?\.(${EXTENSIONS}))(?:#[^\s"'\x60()]{0,4200})?\s*\)`,
-  "iy",
-);
-const STARTS = new RegExp(ABSOLUTE, "iy");
+/** What is in quotes or in a `url(…)`, when it is an image's path. */
+const IMAGE = new RegExp(String.raw`^(${ABSOLUTE}[\s\S]*?\.(${EXTENSIONS}))(?:#[\s\S]*)?$`, "i");
+const OPENS = new RegExp(String.raw`(["'\x60])(?=${ABSOLUTE})|url\(\s*(?=${ABSOLUTE})`, "gi");
+const IN_URL = /([^\s"'`()]{1,8400})\s*\)/y;
 
 type Found = { start: number; end: number; path: string; type: string };
 
@@ -34,31 +36,33 @@ const typeOf = (extension: string) => IMAGE_TYPES[extension.toLowerCase()]!;
 /**
  * Every place T3 could take for an image on this machine: an absolute path in quotes or in `url(…)`. It takes fewer (it passes over
  * comments), and more here is only a refusal too many: each quote is tried as one that opens, whatever came before it.
+ * `null`: more of it is in a comment's way than is read in good time, which no page a bot makes is.
  */
-export function localImages(html: string): Found[] {
+export function localImages(html: string): Found[] | null {
   const found: Found[] = [];
-  for (const { 0: open, index } of html.matchAll(/["'`]|url\(/gi)) {
-    const from = index + open.length;
-    if (open.length > 1) {
+  let again = 0;
+  const add = (start: number, inside: string) => {
+    const [, path, extension] = IMAGE.exec(inside) ?? [];
+    if (path !== undefined) found.push({ start, end: start + path.length, path, type: typeOf(extension!) });
+    return path !== undefined;
+  };
+  for (const { 0: opening, 1: quote, index } of html.matchAll(OPENS)) {
+    const from = index + opening.length;
+    if (!quote) {
       IN_URL.lastIndex = from;
-      const [, space, path, extension] = IN_URL.exec(html) ?? [];
-      if (path === undefined) continue;
-      const start = from + space!.length;
-      found.push({ start, end: start + path.length, path, type: typeOf(extension!) });
+      const inside = IN_URL.exec(html)?.[1];
+      if (inside) add(from, inside);
       continue;
     }
-    STARTS.lastIndex = from;
-    if (!STARTS.test(html)) continue;
-    const line = html.slice(from, from + 4200).split(/[\r\n]/, 1)[0]!;
-    for (let at = line.indexOf(open); at !== -1; at = line.indexOf(open, at + 1)) {
-      const inside = line.slice(0, at);
-      const [, path, extension] = QUOTED.exec(inside) ?? [];
-      if (path !== undefined) {
-        found.push({ start: from, end: from + path.length, path, type: typeOf(extension!) });
-        break;
-      }
+    let line = "";
+    for (let end = html.indexOf(quote, from); end !== -1 && end - from < REACH; end = html.indexOf(quote, end + 1)) {
+      const inside = html.slice(from, end);
+      if (/[\r\n]/.test(inside) || add(from, inside)) break;
       // T3 doesn't see a quote in a comment, so the path may end at a later one.
-      if (!inside.includes("<!--")) break;
+      if (!(line || inside).includes("<!--")) break;
+      line = "<!--";
+      again += inside.length;
+      if (again > MAX_AGAIN) return null;
     }
   }
   return found;
@@ -98,6 +102,8 @@ function readAllowed(file: string, mayOpen: (file: string) => boolean, limit: nu
   }
 }
 
+const CONFUSING = "That page names images on this machine in a way Kinbot can't read.";
+
 export type Page = { html: string } | { refused: string };
 
 /** The page a call is for, with its images in it, or why not. */
@@ -113,7 +119,9 @@ export function wholePage(args: { html?: unknown; path?: unknown }, mayOpen: (fi
   const missing = new Set<string>();
   let from = 0;
   let size = html.length;
-  for (const image of localImages(html)) {
+  const images = localImages(html);
+  if (!images || images.length > MAX_IMAGES) return { refused: CONFUSING };
+  for (const image of images) {
     if (image.start < from) continue; // in one that is already replaced
     const bytes = spellings(image.path)
       .map((file) => readAllowed(file, mayOpen, MAX_IMAGE))
@@ -134,7 +142,6 @@ export function wholePage(args: { html?: unknown; path?: unknown }, mayOpen: (fi
     };
   const whole = parts.join("") + html.slice(from);
   // What was put in named no file; one that is still there was inside another.
-  if (localImages(whole).length)
-    return { refused: "That page names images on this machine in a way Kinbot can't read." };
+  if (localImages(whole)?.length !== 0) return { refused: CONFUSING };
   return { html: whole };
 }

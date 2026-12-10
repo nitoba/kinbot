@@ -6,6 +6,7 @@
 //   t3-tools-relay.mts <info file> <session's folder> <thread id> <T3's attachments> <the thread's view, or nothing>
 //   t3-tools-relay.mts --folder <folder>                     Claude's name for it
 //   t3-tools-relay.mts --seed <.claude.json> <copy> <folder> the copy a bot's session reads
+//   t3-tools-relay.mts --servers <.claude.json> <copy>       only its MCP servers, of every folder
 // The gateway copies it to `$KINBOT_HOME/bin`, read-only for bots. No imports beyond Node's: it runs from that copy.
 import { randomBytes } from "node:crypto";
 import {
@@ -233,9 +234,24 @@ export function seedClaudeConfig(ownerFile: string, copyFile: string, folder: st
   const known = isConfig(owner.projects) ? owner.projects[folder] : undefined;
   const projects = isConfig(copy.projects) ? copy.projects : {};
   if (known !== undefined && projects[folder] === undefined) copy.projects = { ...projects, [folder]: known };
-  const next = JSON.stringify(copy, null, 2) + "\n";
   // In place, not renamed over: another session of the bot has this very file mounted.
-  if (!text || JSON.stringify(JSON.parse(next)) !== compact(text)) writeFileSync(copyFile, next, { mode: 0o600 });
+  if (!text || JSON.stringify(copy) !== compact(text))
+    writeFileSync(copyFile, JSON.stringify(copy, null, 2) + "\n", { mode: 0o600 });
+}
+
+/** Of the owner's `.claude.json` only the MCP servers and what was said of them, for each folder. Throws when it can't be read. */
+export function copyClaudeServers(ownerFile: string, copyFile: string) {
+  const owner: unknown = JSON.parse(readFileSync(ownerFile, "utf8"));
+  if (!isConfig(owner)) throw new Error("not a config");
+  const servers = (of: unknown) =>
+    Object.fromEntries(Object.entries(isConfig(of) ? of : {}).filter(([key]) => /^mcp|mcp[a-z]*servers$/i.test(key)));
+  const projects = Object.entries(isConfig(owner.projects) ? owner.projects : {});
+  const copy = { ...servers(owner), projects: Object.fromEntries(projects.map(([dir, of]) => [dir, servers(of)])) };
+  let held = "";
+  try {
+    held = readFileSync(copyFile, "utf8");
+  } catch {}
+  if (JSON.stringify(copy) !== held) writeFileSync(copyFile, JSON.stringify(copy), { mode: 0o600 });
 }
 const compact = (text: string) => {
   try {
@@ -295,4 +311,5 @@ const self = (() => {
 if (self && process.argv[2] === "--folder") process.stdout.write(claudeFolder(process.argv[3] ?? ""));
 else if (self && process.argv[2] === "--seed")
   seedClaudeConfig(process.argv[3]!, process.argv[4]!, process.argv[5] ?? "");
+else if (self && process.argv[2] === "--servers") copyClaudeServers(process.argv[3]!, process.argv[4]!);
 else if (self && process.argv[2] !== "--check") void main().catch(() => process.exit(1));

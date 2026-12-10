@@ -123,7 +123,7 @@ import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
-import { sweepThreadViews, type ThreadView } from "./own-files.mts";
+import { claudeAccounts, sweepClaudeRooms, sweepThreadViews, type ThreadView } from "./own-files.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { T3Client } from "./t3rpc.mts";
 import {
@@ -393,6 +393,7 @@ import { createRevealOnce } from "./reveal-once.mts";
 import { createRetiredTokens } from "./retired-tokens.mts";
 import { parseEnv } from "./env.mts";
 import {
+  claudeFolders,
   createIsolation,
   createIsolationRoutes,
   isolatedInstances,
@@ -759,6 +760,10 @@ const isolationPaths: IsolationPaths = {
       ? (process.env.XDG_RUNTIME_DIR ?? (process.getuid ? `/run/user/${process.getuid()}` : undefined))
       : undefined,
   runtime: guardRuntime,
+  // As they are now: one may be added while the gateway runs.
+  get claudeAccounts() {
+    return claudeAccounts(homedir(), claudeFolders(dataRoot));
+  },
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
   credentials: ownerCredentials(homedir()),
   containers: { sockets: containerSocketsOf(process.env) },
@@ -3210,6 +3215,7 @@ const t3Tools = createT3ToolsProxy({
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
     secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
+    attachments: path.join(isolationPaths.t3Userdata!, "attachments"),
   },
 });
 // (#178) What T3 deletes (a secret's file, after a day) goes from the threads' own views too.
@@ -3217,6 +3223,7 @@ const sweepViews = () => {
   const { botSessions, botKeepDirs } = isolationPlan(isolationPaths);
   const of = (view: ThreadView) => botKeepDirs.find((keep) => keep.view === view)!.dir;
   sweepThreadViews(botSessions, { attachments: of("attachments"), secrets: of("secrets") });
+  sweepClaudeRooms(botSessions);
 };
 rmSync(path.join(isolationPlan(isolationPaths).botSessions, "pages"), { recursive: true, force: true });
 setTimeout(sweepViews, 20_000).unref();
@@ -3894,6 +3901,13 @@ try {
 } catch (error) {
   console.warn("[isolation] Couldn't refresh the wrapper:", error instanceof Error ? error.message : error);
 }
+// (#178) The folders of the Claude accounts T3 knows, which an upgrade or a change there may have brought.
+const learnClaudeFolders = () =>
+  void isolation
+    .exclusive(isolation.learnFolders)
+    .catch((error) => console.warn("[isolation] Couldn't read T3's Claude accounts:", (error as Error).message ?? error));
+setTimeout(learnClaudeFolders, 10_000).unref();
+setInterval(learnClaudeFolders, 15 * 60_000).unref();
 const isolationRoutes = createIsolationRoutes({
   isolation,
   send,

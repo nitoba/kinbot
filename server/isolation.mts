@@ -24,12 +24,15 @@ import type { HiddenGroupId } from "../shared/access-view.mts";
 import { keysRootOf } from "./app-keys.mts";
 import { findBinary } from "./binaries.mts";
 import {
+  accountsStep,
   BOT_SESSIONS_DIR,
+  claudeConfigPaths,
+  claudeFilePaths,
   claudeFolderStep,
   claudeStatePaths,
-  claudeStateStep,
   roomsStep,
   threadViewStep,
+  type ClaudePaths,
   type ThreadView,
 } from "./own-files.mts";
 import { GUARDED_T3_TOOLS } from "./isolation-guard.mts";
@@ -138,6 +141,8 @@ export type IsolationPaths = {
   runtimeDir?: string;
   /** Claude's own folder, `~/.claude`. */
   claudeDir?: string;
+  /** (#178) The folders of the owner's other Claude accounts (`claudeAccounts`). */
+  claudeAccounts?: string[];
   /** `$XDG_CONFIG_HOME` or `~/.config`, where the user's tools keep their settings (`configHome`). */
   configDir?: string;
   /** The runtime that runs the T3 tool guard (`GUARD_NAME`): locked, or a bot could swap it for one that allows all. */
@@ -256,8 +261,10 @@ export type IsolationPlan = {
   botKeepDirs: { dir: string; view: ThreadView }[];
   /** (#178) Kinbot's folder of what it keeps for each bot's session (`BOT_SESSIONS_DIR`): hidden itself, its parts mounted where they go. */
   botSessions: string;
-  /** (#178) What of Claude's own folder a bot's session doesn't see (`claudeStateStep`). */
-  botClaude: { dir: string; config: string };
+  /** (#178) Claude's own folder and the owner's other accounts', of which a bot's session sees only its own part (`accountsStep`). */
+  botClaude: ClaudePaths;
+  /** (#178) The files of those a bot's tools may not read, by their path: see `claudeFilePaths`. */
+  botClaudeFiles: string[];
   /** (#178) The files of `.botapp` a bot's session reads; the rest of that folder isn't there. */
   botAppFiles: string[];
   /**
@@ -441,7 +448,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   ].map((name) => path.join(appDir, name));
   const botDataDirs = [path.join(p.kinbotHome, "logs"), path.join(appDir, "trash")];
   const botSessions = path.join(p.kinbotHome, BOT_SESSIONS_DIR);
-  const botClaude = { dir: claudeDir, config: path.join(p.home, ".claude.json") };
+  const botClaude = { dir: claudeDir, config: path.join(p.home, ".claude.json"), others: p.claudeAccounts ?? [] };
   const claudeState = claudeStatePaths(botClaude);
   const botTranscripts = path.join(claudeDir, "projects");
   const containers: ContainerPaths = {
@@ -459,7 +466,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     readOnlyDirs,
     writableDirs,
     // (#102) Cursor reads ~/.cursor/mcp.json for every project, so a server a bot wrote there would start in the user's own Cursor.
-    toolLockedFiles: [path.join(p.home, ".claude.json"), path.join(p.home, ".cursor", "mcp.json")],
+    toolLockedFiles: [...claudeConfigPaths(botClaude), path.join(p.home, ".cursor", "mcp.json")],
     appDataDirs: [configDir],
     noSwappableLinks: [p.kinbotHome, keysRoot],
     noLinkFiles: [...new Set(kinbotFiles.map((file) => path.resolve(file)))],
@@ -482,6 +489,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     ],
     botSessions,
     botClaude,
+    botClaudeFiles: claudeFilePaths(botClaude),
     botAppFiles: ["shared-memory.md", "shared-memory.md.tombstones.json"].map((name) => path.join(appDir, name)),
     botTranscripts,
     userSettings: path.join(claudeDir, "settings.json"),
@@ -870,6 +878,7 @@ export function renderWrapper({
     botKeepDirs: plan.botKeepDirs.map((keep) => ({ ...keep, dir: canonicalPath(keep.dir) })),
     botSessions: canonicalPath(plan.botSessions),
     botClaude: plan.botClaude, // resolved when a session starts
+    botClaudeFiles: plan.botClaudeFiles, // for Claude's own sandbox and rules
     botAppFiles: plan.botAppFiles.map((file) => path.join(canonicalPath(plan.appDir), path.basename(file))),
     botTranscripts: canonicalPath(plan.botTranscripts),
     userSettings: canonicalPath(plan.userSettings),
@@ -984,8 +993,7 @@ export function renderWrapper({
     roomsStep(c.botSessions),
     ...c.botKeepDirs.map(({ dir, view }) => threadViewStep(dir, view)),
     ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
-    claudeStateStep(c.botClaude, relay),
-    `p=$(readlink -f -- ${quote(c.botTranscripts)}) && [ -d "$p" ] && { if [ -n "$e" ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
+    accountsStep(c.botClaude, c.botUserSettings, relay),
   ].join(" ");
   // Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), hidden in a bot's session and in one of a
   // bot made from a project. A file that isn't there is left alone.
@@ -1457,7 +1465,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ...plan.botDataDirs,
     ...plan.botCredentialFiles,
     ...plan.botCredentialDirs,
-    ...(privacy ? plan.botHideDirs : []),
+    ...(privacy ? [...plan.botHideDirs, ...plan.botClaudeFiles] : []),
   ];
   const folders = new Set([
     ...plan.hideDirs,

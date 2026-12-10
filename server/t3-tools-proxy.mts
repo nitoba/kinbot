@@ -7,7 +7,7 @@
 // A refusal is logged with the bot and the tool, never what was asked.
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
@@ -126,8 +126,8 @@ export function createT3ToolsProxy({
   /** The relay's key, which only it and the gateway know. */
   secret: string;
   ownership: Pick<T3Ownership, "botOf" | "context">;
-  /** Kinbot's folder of what it keeps for sessions (`own-files.mts`), and where T3 leaves `request_secret`'s files. */
-  files?: { botSessions: string; secrets: string };
+  /** Kinbot's folder of what it keeps for sessions (`own-files.mts`), and where T3 keeps attachments and `request_secret`'s files. */
+  files?: { botSessions: string; secrets: string; attachments: string };
   log?: (line: string) => void;
   now?: () => number;
 }) {
@@ -168,13 +168,21 @@ export function createT3ToolsProxy({
     return json(res, 200, { ok: true });
   }
 
-  /** T3 may open a file for the bot only where the bot's own commands could: its folder, its session's, and the temporary one. */
+  /** One of T3's attachments that is in the thread's view, so the session reads it. */
+  const attached = (session: Session, at: string) =>
+    !!files &&
+    path.dirname(session.view) === path.join(files.botSessions, "threads") &&
+    path.dirname(at) === realpathSync(files.attachments) &&
+    existsSync(path.join(session.view, "attachments", path.basename(at)));
+
+  /** T3 may open a file for the bot only where its session could: its folder, its session's, the temporary one, and what was attached. */
   const mayOpen = (session: Session) => (file: string) => {
     try {
       const at = realpathSync(file);
-      return [session.bot.workspaceRoot, session.cwd, tmpdir()].some((dir) =>
+      const inside = [session.bot.workspaceRoot, session.cwd, tmpdir()].some((dir) =>
         at.startsWith(realpathSync(dir) + path.sep),
       );
+      return inside || attached(session, at);
     } catch {
       return false;
     }

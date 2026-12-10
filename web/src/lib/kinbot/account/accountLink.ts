@@ -59,8 +59,6 @@ export function dropLink() {
   useLink.setState({ link: null });
 }
 
-export const heldLink = (): HeldLink | null => useLink.getState().link;
-
 /** A link opened in a tab that is already running changes only the hash, which reloads nothing: listen for it. */
 const readHash = () => void captureLink();
 export function watchLinks(): () => void {

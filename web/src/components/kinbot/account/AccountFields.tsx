@@ -2,10 +2,8 @@
 // note that unfolds under it; the password field's eye; the strength bars and the three rule chips; the six boxes of a code;
 // a banner; a button that sweeps while it works and says "Done!"; a command to copy. Styles: account.css. Every move is under
 // `no-preference`; reduced motion draws the end state.
-import { clsx } from "clsx";
 import {
   useEffect,
-  useId,
   useRef,
   useState,
   type ChangeEvent,
@@ -403,18 +401,6 @@ export function Stays({ children }: { children: ReactNode }) {
       <LockIcon size={13} aria-hidden="true" />
       {children}
     </p>
-  );
-}
-
-/** A heading that takes the focus when it appears, so a screen reader starts at the new screen. */
-export function FocusHeading({ children, className, id }: { children: ReactNode; className?: string; id?: string }) {
-  const ref = useRef<HTMLHeadingElement>(null);
-  const own = useId();
-  useEffect(() => ref.current?.focus({ preventScroll: true }), []);
-  return (
-    <h1 ref={ref} id={id ?? own} tabIndex={-1} className={clsx("acc-title", className)}>
-      {children}
-    </h1>
   );
 }
 

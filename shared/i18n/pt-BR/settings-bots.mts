@@ -127,6 +127,10 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.sshKeys": "Este bot pode ler suas chaves SSH (~/.ssh)",
   "access.project.yours":
     "Suas próprias sessões do T3 neste projeto também não usam suas chaves GPG nem o seu acesso à AWS",
+  "access.unhardened":
+    "O sandbox do próprio Claude não está ativo neste bot: o .claude/settings.local.json dele é rastreado pelo git ou não é JSON. Os comandos dele ainda gravam na sua pasta pessoal e podem criar um arquivo de inicialização, como ~/.zlogin, ou um servidor em ~/.claude.json que roda depois como você.",
+  "access.profilesElsewhere":
+    "Os perfis de navegadores e apps ficam escondidos onde costumam ficar; um guardado em outro lugar (--user-data-dir) continua legível",
   "access.containers": "Podman e Docker",
   "access.containers.off": "Escondidos deste bot.",
   "access.containers.on":
@@ -160,6 +164,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.hidden.short.history": "histórico do Claude e do Codex",
   "access.hidden.short.owner-memory": "suas notas",
   "access.hidden.short.session": "sockets da sessão",
+  "access.hidden.short.desktop": "sua tela e seu chaveiro",
   "access.hidden.short.containers": "Podman e Docker",
   "access.hidden.kinbot-keys": "Chaves e configurações do Kinbot",
   "access.hidden.kinbot-data": "Banco de dados, registros e bots apagados do Kinbot",
@@ -170,6 +175,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.hidden.history": "O seu histórico do Claude e do Codex",
   "access.hidden.owner-memory": "Suas notas do ai-memory",
   "access.hidden.session": "Sockets de controle da sessão do computador",
+  "access.hidden.desktop": "Sua tela, o som, o chaveiro e o barramento do sistema",
   "access.hidden.containers": "Podman e Docker",
   "rules.yours": "Suas regras",
   "rules.yours.hint":

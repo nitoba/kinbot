@@ -137,8 +137,8 @@ test(
     mkdirSync(worktree, { recursive: true });
     writeFileSync(path.join(worktree, ".git"), "gitdir: /nowhere\n");
     const all = [...sockets, path.join(l.home, "link.sock"), path.join(l.runtime, "wayland-link"), ...others];
-    for (const cwd of [l.alpha, l.beta, l.project, worktree])
-      assert.deepEqual(l.seen(cwd, all), [path.join(l.runtime, "wayland-link"), ...others], cwd);
+    // (#168) The screen and the system bus go with them (`desktop-access.test.mts`).
+    for (const cwd of [l.alpha, l.beta, l.project, worktree]) assert.deepEqual(l.seen(cwd, all), [], cwd);
     assert.deepEqual(l.seen(l.own, all), all, "the owner's own sessions are as they were");
     assert.equal(l.run(l.alpha, `stat -c %a '${l.runtime}'`).stdout.trim(), "700");
   },

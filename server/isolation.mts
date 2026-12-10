@@ -50,6 +50,13 @@ export const BOT_SETTINGS_NAME = "kinbot-bot-settings.json";
  * the bot's to rewrite, so it can't be what decides.
  */
 export const BOT_WORKTREES_NAME = "kinbot-bot-worktrees";
+/** (#167) Your T3 projects' folders, one a line, for the wrapper (`writeOwnerRepos`). In the bin folder, which no bot writes. */
+export const OWNER_REPOS_NAME = "kinbot-owner-repos";
+/**
+ * (#159) Where a bot's own global installs go (npm, Bun, Cargo, pnpm, Go, Deno, uv, pipx) while the PATH folders of your home are
+ * read-only for it: inside its own folder (a project's `.bot/`, which git ignores through `.git/info/exclude`; a bot's, by `.gitignore`).
+ */
+export const BOT_TOOLS_DIR = ".bot/tools";
 /** In that list, where a bot's folder goes, for a worktree of a project a bot was made from: never a path. */
 const PROJECT_WORKTREE = "project";
 
@@ -103,6 +110,50 @@ const CONTAINER_HOME_DIRS = [
   ".local/share/containers/podman/machine",
 ];
 
+/**
+ * (#168) The desktop's own doors in the user's runtime folder, hidden with the container sockets (a bot allowed those keeps these too):
+ * the session bus, the screen (Wayland, and the keys Xwayland and a display manager give X clients), the sound server, the keyring
+ * (gnome-keyring, gcr, KWallet, p11-kit) and the accessibility bus, which reads the text of every window. The SSH agent comes back
+ * even when it lives in one of them (`gcr/ssh`): the owner keeps `~/.ssh` for the bots (#166), so git over SSH works.
+ */
+const DESKTOP_NAMES = [
+  "bus",
+  "wayland-*",
+  ".mutter-Xwaylandauth.*",
+  "xauth_*",
+  "pipewire-*",
+  "pulse",
+  "keyring",
+  "gcr",
+  "kwallet*",
+  "p11-kit",
+  "at-spi",
+];
+
+/**
+ * (#159) Where the usual tools put the programs your shell finds by name, besides `~/.local/bin` (read-only for every session):
+ * read-only in a bot's session when they are there, whatever the PATH it was started with says.
+ */
+const HOME_PATH_DIRS = [
+  ".bun/bin",
+  ".cargo/bin",
+  ".npm-global",
+  ".npm-global/bin",
+  ".deno/bin",
+  ".volta/bin",
+  ".yarn/bin",
+  ".local/share/pnpm",
+  ".dotnet/tools",
+  "go/bin",
+  "bin",
+];
+
+/** (#159) The PATH folders of `env` and the usual ones, as written (the wrapper resolves them when a session starts). */
+export function pathFolders(home: string, env: NodeJS.ProcessEnv = process.env): string[] {
+  const listed = (env.PATH ?? "").split(path.delimiter).filter((dir) => path.isAbsolute(dir) && !/[\r\n]/.test(dir));
+  return [...new Set([...listed, ...HOME_PATH_DIRS.map((dir) => path.join(home, dir))])];
+}
+
 /** (#168) The Unix sockets `DOCKER_HOST` and `CONTAINER_HOST` name. */
 export function containerSocketsOf(env: NodeJS.ProcessEnv): string[] {
   return ["DOCKER_HOST", "CONTAINER_HOST"].flatMap((name) => {
@@ -122,6 +173,9 @@ export type ContainerPaths = {
   sockets: string[];
   /** The list of the bots that keep all of it (`CONTAINER_BOTS_NAME`). */
   allowed: string;
+  /** (#168) The system bus's socket (`DBUS_SYSTEM_BUS_ADDRESS` is read too), and the folder of the X servers' sockets. */
+  systemBus: string;
+  x11Dir: string;
 };
 
 export type IsolationPaths = {
@@ -154,7 +208,9 @@ export type IsolationPaths = {
   /** The owner's GPG and AWS credentials (`ownerCredentials`), hidden in a bot's session. Defaults to `~/.gnupg` and `~/.aws`. */
   credentials?: Credentials;
   /** (#168) Where Podman's and Docker's sockets are, besides the usual places: `containerSocketsOf`, and `/run` by another name. */
-  containers?: { sockets?: string[]; systemDir?: string };
+  containers?: { sockets?: string[]; systemDir?: string; x11Dir?: string };
+  /** (#159) The PATH folders the gateway knows of (`pathFolders`); the wrapper adds its own PATH's. */
+  pathDirs?: string[];
   /** What the T3 tools relay reads (`t3-tools-relay.mts`), in the keys' folder. Without it, no session gets a relay. */
   t3ToolsInfo?: string;
 };
@@ -290,6 +346,21 @@ export type IsolationPlan = {
    */
   containers: ContainerPaths;
   /**
+   * (#167) Folders read-only in a bot's session and in one of a bot made from a project: `~/.ssh`, which the bots read (#166) but must
+   * not write (a `config` with a `ProxyCommand`, or an `rc`, runs when you use ssh). Its `known_hosts` stays writable.
+   */
+  botLockedDirs: string[];
+  /**
+   * (#159) The PATH folders (`pathFolders`): in the same sessions, the ones in the home folder are read-only, with their subfolders
+   * writable again and what each link in them leads to read-only. The wrapper adds the folders of the PATH it is started with.
+   */
+  botPathDirs: string[];
+  /**
+   * (#167) The folders of your T3 projects, one a line (`OWNER_REPOS_NAME`, written by the gateway): in a bot's session the `.git` of each
+   * one it doesn't start in is read-only, so no hook or `core.*` command lands where you commit.
+   */
+  ownerRepos: string;
+  /**
    * (#67) Everything a bot's session can't read, sorted into the groups the Access tab shows, by `hiddenGroups`. Derived from
    * the lists above, so a path added to one of them lands in a group by itself (a test checks that every one does).
    */
@@ -310,6 +381,12 @@ export const BOT_SECRET_FILES = [".codex/config.toml", ".pi/mcp.json"];
 /** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
 export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
 
+/**
+ * Start-up files in the home folder: read by a shell, git, a package manager, an editor or the desktop when you use them, and each can
+ * run a command of its own. Read-only in every session where they exist (#167: `.gitconfig` and the rest). One that doesn't exist yet
+ * can't be held by bubblewrap without making it; in a bot's session nothing it makes at the top of the home folder reaches yours
+ * (`homeStep`), and Claude's own sandbox holds them in the rest (`Edit` rules, and Bash writes only the bot's folder).
+ */
 const SHELL_FILES = [
   ".bashrc",
   ".bash_profile",
@@ -320,6 +397,19 @@ const SHELL_FILES = [
   ".zshenv",
   ".zprofile",
   ".zlogin",
+  ".zlogout",
+  ".gitconfig",
+  ".npmrc",
+  ".yarnrc",
+  ".bunfig.toml",
+  ".vimrc",
+  ".exrc",
+  ".tmux.conf",
+  ".inputrc",
+  ".xprofile",
+  ".xinitrc",
+  ".xsessionrc",
+  ".pam_environment",
 ];
 
 /**
@@ -451,13 +541,18 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const botClaude = { dir: claudeDir, config: path.join(p.home, ".claude.json"), others: p.claudeAccounts ?? [] };
   const claudeState = claudeStatePaths(botClaude);
   const botTranscripts = path.join(claudeDir, "projects");
+  const systemDir = p.containers?.systemDir ?? "/run";
   const containers: ContainerPaths = {
     runtimeDirs: p.runtimeDir ? [p.runtimeDir] : [],
-    systemDir: p.containers?.systemDir ?? "/run",
+    systemDir,
     dirs: CONTAINER_HOME_DIRS.map((name) => path.join(p.home, name)),
     sockets: p.containers?.sockets ?? [],
     allowed: path.join(p.kinbotHome, "bin", CONTAINER_BOTS_NAME),
+    systemBus: path.join(systemDir, "dbus", "system_bus_socket"),
+    x11Dir: p.containers?.x11Dir ?? "/tmp/.X11-unix",
   };
+  const botLockedDirs = [path.join(p.home, ".ssh")];
+  const botPathDirs = p.pathDirs ?? HOME_PATH_DIRS.map((dir) => path.join(p.home, dir));
   return {
     hideFiles,
     hideDirs,
@@ -498,6 +593,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
     home: p.home,
     containers,
+    botLockedDirs,
+    botPathDirs,
+    ownerRepos: path.join(p.kinbotHome, "bin", OWNER_REPOS_NAME),
     hiddenGroups: hiddenGroups({
       home: p.home,
       userdata,
@@ -530,6 +628,13 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
           ...containers.sockets,
         ]),
       ],
+      desktop: [
+        ...containers.runtimeDirs.flatMap((dir) =>
+          DESKTOP_NAMES.filter((name) => name !== "bus").map((name) => path.join(dir, name)),
+        ),
+        containers.systemBus,
+        path.join(containers.x11Dir, "X*"),
+      ],
     }),
   };
 }
@@ -555,6 +660,7 @@ function hiddenGroups({
   transcripts,
   claudeState,
   containers,
+  desktop,
 }: {
   home: string;
   transcripts: string;
@@ -569,6 +675,7 @@ function hiddenGroups({
   credentials: string[];
   data: string[];
   containers: string[];
+  desktop: string[];
 }): HiddenGroup[] {
   const codex = path.join(home, ".codex");
   const groupOf = (file: string): HiddenGroupId => {
@@ -590,6 +697,8 @@ function hiddenGroups({
   // and `.botapp`), not just their tokens and Git history.
   groups.set("other-bots", [path.join(botsRoot, "*")]);
   groups.set("containers", containers);
+  // (#168) Kept, with the containers, by a bot the owner allowed those.
+  groups.set("desktop", desktop);
   const ORDER: HiddenGroupId[] = [
     "kinbot-keys",
     "t3-data",
@@ -600,6 +709,7 @@ function hiddenGroups({
     "history",
     "owner-memory",
     "session",
+    "desktop",
     "containers",
   ];
   return ORDER.flatMap((id): HiddenGroup[] =>
@@ -701,6 +811,26 @@ export async function writeContainerBots(plan: IsolationPlan, folders: readonly 
   const sorted = [...new Set(lines)].toSorted();
   await fs.mkdir(path.dirname(plan.containers.allowed), { recursive: true });
   await replaceFile(plan.containers.allowed, sorted.map((line) => line + "\n").join(""), 0o644);
+  return sorted;
+}
+
+/**
+ * (#167) Writes your T3 projects' folders for the wrapper (`OWNER_REPOS_NAME`), resolved, one a line. A bot's own folder in the bots'
+ * one is left out (the wrapper empties that folder for a bot's session), and so is one that holds the home folder or the bots' one.
+ */
+export async function writeOwnerRepos(plan: IsolationPlan, folders: readonly string[]): Promise<string[]> {
+  const bots = canonicalPath(plan.botsRoot);
+  const held = [canonicalPath(plan.home), bots];
+  const lines = real([...folders]).filter(
+    (dir) =>
+      listable(dir) &&
+      dir !== path.parse(dir).root &&
+      !within(bots, dir) &&
+      !held.some((folder) => folder === dir || isInside(dir, folder)),
+  );
+  const sorted = [...new Set(lines)].toSorted();
+  await fs.mkdir(path.dirname(plan.ownerRepos), { recursive: true });
+  await replaceFile(plan.ownerRepos, sorted.map((line) => line + "\n").join(""), 0o644);
   return sorted;
 }
 
@@ -816,19 +946,92 @@ fi`;
  * rather than stop a session. The user's folder only when it is the user's and holds nothing a session lives in; the system's only
  * when the user could use a socket there (it is theirs to write, or a group says so).
  */
-const CONTAINER_CASE = CONTAINER_NAMES.join("|");
+const CONTAINER_CASE = [...CONTAINER_NAMES, ...DESKTOP_NAMES].join("|");
+// The SSH agent's socket goes back where it was, after what covers it (`DESKTOP_NAMES`: `gcr/ssh`, `keyring/ssh`).
+const sshAgentBack = `[ -n "\${SSH_AUTH_SOCK:-}" ] && xs=$(readlink -f -- "$SSH_AUTH_SOCK") && [ -S "$xs" ] && case "$xs" in "$r"/?*) set -- --dev-bind-try "$xs" "$xs" "$@" ;; esac; `;
 const hideInFolder = (perms: string) =>
+  sshAgentBack +
   `if [ "$S" = full ]; then for f in ${every("$r")}; do case "\${f##*/}" in ${CONTAINER_CASE}) continue ;; esac; ` +
   `if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then set -- --dev-bind-try "$f" "$f" "$@"; fi; done; ` +
   `set -- --perms ${perms} --tmpfs "$r" "$@"; `;
 const hideRuntimeSockets = (c: ContainerPaths) =>
   `D=$N; for r in ${c.runtimeDirs.map(quote).join(" ")} "\${XDG_RUNTIME_DIR:-}" ${quote(c.systemDir)}/user/"$(id -u)"; do r=$(readlink -f -- "$r") && [ -d "$r" ] && [ -O "$r" ] && [ "$r" != ${quote(canonicalPath(c.systemDir))} ] && ! holds "$r" || continue; case "$D" in *"$N$r$N"*) continue ;; esac; D=$D$r$N; ` +
   hideInFolder("0700") +
-  `else [ -e "$r/podman" ] || mkdir -m 700 -- "$r/podman" 2>/dev/null; for f in "$r"/*; do case "\${f##*/}" in ${CONTAINER_CASE}) if [ -L "$f" ]; then :; elif [ -d "$f" ]; then set -- --tmpfs "$f" "$@"; elif [ -e "$f" ]; then set -- --dev-bind /dev/null "$f" "$@"; fi ;; esac; done; fi; done`;
+  `else [ -e "$r/podman" ] || mkdir -m 700 -- "$r/podman" 2>/dev/null; for f in ${every("$r")}; do case "\${f##*/}" in ${CONTAINER_CASE}) if [ -L "$f" ]; then :; elif [ -d "$f" ]; then set -- --tmpfs "$f" "$@"; elif [ -e "$f" ]; then set -- --dev-bind /dev/null "$f" "$@"; fi ;; esac; done; fi; done`;
 const hideSystemSockets = (c: ContainerPaths) =>
   `r=$(readlink -f -- ${quote(c.systemDir)}) && [ -d "$r" ] && { [ -w "$r/docker.sock" ] || [ -w "$r/podman/podman.sock" ] || case " $(id -nG) " in *" docker "* | *" podman "*) true ;; *) false ;; esac; } && { ` +
   hideInFolder("0755") +
   `else for f in "$r/docker.sock" "$r/podman/podman.sock"; do [ -w "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done; fi; }`;
+
+/**
+ * (#168) With the container sockets, the desktop's doors outside the user's runtime folder: the system bus (where `DBUS_SYSTEM_BUS_ADDRESS`
+ * says, and the usual place), the X server of the session's `DISPLAY` and the key X clients sign in with (`XAUTHORITY`, else
+ * `~/.Xauthority`); and the variables that point at them, so a client looks nowhere else. Another X display, such as a virtual screen the
+ * owner set up for the bots (Settings › Computer), stays: it is never the session's `DISPLAY`, and doesn't take the owner's key.
+ */
+const hideDesktop = (c: ContainerPaths) =>
+  `for f in "\${DBUS_SYSTEM_BUS_ADDRESS:-}" ${quote(`unix:path=${c.systemBus}`)}; do case "$f" in unix:path=/*) f=\${f#unix:path=}; f=\${f%%,*}; f=$(readlink -f -- "$f") && [ -S "$f" ] && set -- --dev-bind /dev/null "$f" "$@" ;; esac; done; ` +
+  `case "\${DISPLAY:-}" in :[0-9]* | unix:[0-9]*) xn=\${DISPLAY#*:}; xn=\${xn%%.*}; f=$(readlink -f -- ${quote(c.x11Dir)}/X"$xn") && [ -S "$f" ] && set -- --dev-bind /dev/null "$f" "$@" ;; esac; ` +
+  `f=$(readlink -f -- "\${XAUTHORITY:-$HOME/.Xauthority}") && [ -f "$f" ] && ! holds "$f" && set -- --dev-bind /dev/null "$f" "$@"; ` +
+  `set -- --unsetenv DISPLAY --unsetenv WAYLAND_DISPLAY --unsetenv XAUTHORITY --unsetenv DBUS_SESSION_BUS_ADDRESS --unsetenv PULSE_SERVER "$@"`;
+
+/**
+ * (#167) In a bot's session the home folder is an empty one with everything in it put back: a file it makes at the top of your home
+ * (a `~/.zlogin`, a `~/.xinitrc`, any start-up file that doesn't exist yet) stays in the session and is gone with it, and none is ever
+ * made in your home to hold it. `probe home` runs it alone first; where it can't be done, the session starts without it and says so.
+ */
+const homeStep = (home: string) =>
+  `xh=$(readlink -f -- ${quote(home)}) && [ -d "$xh" ] && [ "$xh" != / ] && [ -O "$xh" ] && { for f in ${every("$xh")}; do if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then set -- --dev-bind-try "$f" "$f" "$@"; fi; done; set -- --tmpfs "$xh" "$@"; }`;
+
+/**
+ * (#159) The PATH folders in the home folder (the session's PATH and `botPathDirs`, resolved; `xp` collects them), read-only: your shell
+ * runs what is there when you type a name. Deepest first, since each goes in front: a folder inside another then mounts after it. Its
+ * subfolders are writable again (pnpm keeps its store in its PATH folder; a shell never runs a folder), and what a link in it leads to is
+ * read-only, as in `~/.local/bin`. A folder already read-only for every session, or one that holds the home folder, the bots' folder or
+ * the session's, is left alone.
+ */
+const pathStep = (dirs: string[], readOnly: string[]) =>
+  `xp=; set -f; IFS=:; for xa in \${PATH:-}; do xp=$xp$xa$N; done; IFS=$N; for xa in ${dirs.map(quote).join(" ")}; do xp=$xp$xa$N; done; ` +
+  `for xa in $(printf %s "$xp" | while IFS= read -r xl; do case "$xl" in /?*) readlink -f -- "$xl" 2>/dev/null ;; esac; done | LC_ALL=C sort -ru); do set +f; ` +
+  `[ -d "$xa" ] && [ -O "$xa" ] && case "$xa/" in "$H"/?*) true ;; *) false ;; esac && ! holds "$xa" || { set -f; continue; }; ` +
+  `case "$xa/" in "$d"/* | "$w"/*${readOnly.map((dir) => ` | ${quote(dir)}/*`).join("")}) set -f; continue ;; esac; ` +
+  `for f in ${every("$xa")}; do [ -L "$f" ] && xt=$(readlink -f -- "$f") && [ -e "$xt" ] && [ "$xt" != / ] && ! holds "$xt" && set -- --ro-bind "$xt" "$xt" "$@"; done; ` +
+  `for f in "$xa"/*/ "$xa"/.[!.]*/ "$xa"/..?*/; do f=\${f%/}; [ -d "$f" ] && [ ! -L "$f" ] && set -- --bind "$f" "$f" "$@"; done; ` +
+  `set -- --ro-bind "$xa" "$xa" "$@"; set -f; done; unset IFS; set +f`;
+
+/**
+ * (#159) A bot's own global installs, now that the PATH folders of your home are read-only for it: they go to `BOT_TOOLS_DIR` in its
+ * folder (a project's, for a bot made from one), whose `bin` comes first on its PATH. Made here, as you, only where nothing on the way
+ * is a link.
+ */
+const toolsStep = () =>
+  `xd=; if [ -n "$k" ]; then xd=$o; elif [ -n "$xj" ]; then xd=$xj; fi; xb=$xd/${path.dirname(BOT_TOOLS_DIR)}; xt=$xd/${BOT_TOOLS_DIR}; ` +
+  `[ -n "$xd" ] && [ -d "$xb" ] && [ ! -L "$xb" ] && [ ! -L "$xt" ] && [ ! -L "$xt/bin" ] && mkdir -p -m 700 -- "$xt/bin" 2>/dev/null && [ -d "$xt/bin" ] && [ ! -L "$xt/bin" ] && ` +
+  `set -- --setenv NPM_CONFIG_PREFIX "$xt" --setenv BUN_INSTALL_BIN "$xt/bin" --setenv BUN_INSTALL_GLOBAL_DIR "$xt/bun" --setenv CARGO_INSTALL_ROOT "$xt" --setenv PNPM_HOME "$xt/pnpm" --setenv GOBIN "$xt/bin" --setenv DENO_INSTALL_ROOT "$xt" --setenv UV_TOOL_BIN_DIR "$xt/bin" --setenv PIPX_BIN_DIR "$xt/bin" --setenv PATH "$xt/bin:$xt/pnpm:\${PATH:-/usr/bin:/bin}" "$@";`;
+
+/**
+ * (#167) In a bot's session, the `.git` of each of your T3 projects it doesn't start in (`OWNER_REPOS_NAME`) is read-only: a hook, or a
+ * `core.fsmonitor` or `core.hooksPath` in its config, would run when you commit there. A worktree of the project counts as the project
+ * (`t`, the folder its `.git` leads to). And `botLockedDirs` (`~/.ssh`) read-only, with `known_hosts` writable, so ssh can still
+ * learn a host.
+ */
+const ownerStep = (list: string, locked: string[]) =>
+  `[ -f ${quote(list)} ] && while IFS= read -r xl || [ -n "$xl" ]; do case "$xl" in /?*) ;; *) continue ;; esac; xr=$(readlink -f -- "$xl") || continue; xg=$xr/.git; [ -d "$xg" ] && [ ! -L "$xg" ] && ! holds "$xr" || continue; case "$t/" in "$xg"/*) continue ;; esac; set -- --ro-bind "$xg" "$xg" "$@"; done < ${quote(list)}; ` +
+  locked
+    .map(
+      (dir) =>
+        `xr=$(readlink -f -- ${quote(dir)}) && [ -d "$xr" ] && ! holds "$xr" && { [ -f "$xr/known_hosts" ] && [ ! -L "$xr/known_hosts" ] && set -- --bind "$xr/known_hosts" "$xr/known_hosts" "$@"; set -- --ro-bind "$xr" "$xr" "$@"; };`,
+    )
+    .join(" ");
+
+/**
+ * (#164) In a bot's session the whole of each browser or app profile reads empty, not only its cookies: a Firefox-style one (a folder with
+ * a `profiles.ini`, at the top of your home or one below, or in a Flatpak's home), and a Chromium or Electron one (`APP_PROFILE_MARKS`)
+ * in `~/.config` or a Flatpak's `config`, at the first or second level. A profile kept anywhere else (`--user-data-dir`) stays readable.
+ */
+const profilesStep = (configDirs: string[]) =>
+  `for xb in "$H" "$H"/.var/app/*; do [ -d "$xb" ] && [ ! -L "$xb" ] || continue; for f in "$xb"/.[!.]*/profiles.ini "$xb"/..?*/profiles.ini "$xb"/.[!.]*/*/profiles.ini; do [ -f "$f" ] || continue; xa=\${f%/profiles.ini}; [ ! -L "$xa" ] && ! holds "$xa" && set -- --tmpfs "$xa" "$@"; done; done; ` +
+  `for xb in ${configDirs.map(quote).join(" ")} "$H"/.var/app/*/config; do xb=$(readlink -f -- "$xb") && [ -d "$xb" ] || continue; for xa in "$xb"/*/ "$xb"/*/*/; do xa=\${xa%/}; [ -d "$xa" ] && [ ! -L "$xa" ] || continue; { ${[...APP_PROFILE_MARKS, "profiles.ini"].map((mark) => `[ -e "$xa"/${quote(mark)} ]`).join(" || ")}; } || continue; holds "$xa" || set -- --tmpfs "$xa" "$@"; done; done;`;
 
 /**
  * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
@@ -887,6 +1090,9 @@ export function renderWrapper({
     botWorktreeRoots: real(plan.botWorktreeRoots),
     home: canonicalPath(plan.home),
     containers: plan.containers, // resolved when a session starts
+    botLockedDirs: plan.botLockedDirs, // resolved when a session starts
+    botPathDirs: plan.botPathDirs,
+    ownerRepos: canonicalPath(plan.ownerRepos),
     hiddenGroups: plan.hiddenGroups, // (#67) For the Access tab; the wrapper doesn't read it
   };
   const TARGET = "\0target";
@@ -910,13 +1116,16 @@ export function renderWrapper({
     ],
     writable,
   );
-  const pins = pinned.map(
-    (dir) =>
-      `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; [ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`,
-  );
+  // (#167) The home folder emptied in a bot's session (`homeStep`) is a mount point itself, and holds its own in place: it goes after
+  // the folders above it and before the ones in it, and isn't bound over again.
+  const holdsHome = (dir: string) => dir === c.home || isInside(dir, c.home);
+  const pin = (dir: string) =>
+    `[ -L ${quote(dir)} ] && fail ${quote(`${dir} became a link.`)}; ${dir === c.home ? '[ -z "$HL" ] && ' : ""}[ -d ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`;
+  const pinsAbove = pinned.filter(holdsHome).map(pin);
+  const pins = pinned.filter((dir) => !holdsHome(dir)).map(pin);
   // (#166) The folders above the credentials a bot's session hides, as they resolve when it starts (`K`, from `keep`): pinned too, and
   // after the ones above, which they never cover. Parents first: sorted backwards, since each goes in front of the last.
-  const credentialPins = `if [ -n "$K" ]; then set -f; IFS=$N; for a in $(printf %s "$K" | LC_ALL=C sort -ru); do s=; for b in ${pinned.map(quote).join(" ")}; do case "$b/" in "$a"/*) s=1 ;; esac; done; [ -n "$s" ] || set -- --bind "$a" "$a" "$@"; done; unset IFS; set +f; fi`;
+  const credentialPins = `if [ -n "$K" ]; then set -f; IFS=$N; for a in $(printf %s "$K" | LC_ALL=C sort -ru); do s=; for b in ${pinned.map(quote).join(" ")}; do case "$b/" in "$a"/*) s=1 ;; esac; done; [ -n "$HL" ] && case "$H/" in "$a"/*) s=1 ;; esac; [ -n "$s" ] || set -- --bind "$a" "$a" "$@"; done; unset IFS; set +f; fi`;
   // A link in a locked folder still writes through to its target (`~/.config/fish` into a dotfiles repo, a tool in
   // `~/.local/bin` into its install). Its target is locked too, unless it would take the whole home or the root.
   const linked = c.readOnlyDirs.map(
@@ -1026,7 +1235,7 @@ export function renderWrapper({
   const projectSession = c.adoptedProjects
     .map(
       (dir) =>
-        `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$t/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
+        `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$t/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
     )
     .join(" ");
   // (#205) a worktree whose `.git` leads to no git folder (`u`; a bot can write that file) fails closed: a bot's session with no bot
@@ -1057,16 +1266,22 @@ export function renderWrapper({
     `probe full || probe simple || { S=; echo "kinbot-claude: the Podman and Docker sockets couldn't be hidden in this session." >&2; }; };`,
   ].join(" ");
   const botOnly = [
-    `k=; o=; v=; q=; t=; K=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} }; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; t=; K=; xj=; HL=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${ownerStep(c.ownerRepos, c.botLockedDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && { probe home && HL=1 || echo "kinbot-claude: files made at the top of your home folder couldn't be kept out of it in this session." >&2; }; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
     // The system's runtime folder holds whatever else is mounted under it, so it goes in before everything; the user's own after the
     // folders held in place, which could cover it.
     `[ -n "$S" ] && ${hideSystemSockets(c.containers)}`,
+    ...pinsAbove,
+    // (#167) Before everything in the home folder, which it would cover.
+    `[ -n "$HL" ] && { ${homeStep(c.home)}; }`,
     ...pins,
     credentialPins,
     `[ -n "$S" ] && { ${hideRuntimeSockets(c.containers)}; }`,
+    `[ -n "$S" ] && { ${hideDesktop(c.containers)}; }`,
+    // (#159) After the folders held in place, which would make one writable again; before what is hidden or locked inside one.
+    `[ -n "$k$q" ] && { ${pathStep(c.botPathDirs, c.readOnlyDirs)}; }`,
     ...botFiles,
     ...steps.slice(0, readOnly).map(step),
     ...linked,
@@ -1121,10 +1336,14 @@ N='
 '
 keep() { case "$1" in *"$N"*) return ;; esac; a=\${1%/*}; while [ -n "$a" ]; do g=\${a%/*}; [ -w "\${g:-/}" ] && K=$K$a$N; a=$g; done; }
 # Whether hiding the container sockets the way $1 says ($S) works on this machine.
+# (#167) \`probe home\`: whether the home folder can be emptied with what is in it put back (\`homeStep\`).
 probe() {
-  S=$1; set --
+  xm=$1; [ "$xm" = home ] || S=$xm
+  set --
+  if [ "$xm" = home ]; then ${homeStep(c.home)}; else
   ${hideRuntimeSockets(c.containers)}
   ${hideSystemSockets(c.containers)}
+  fi
   "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc "$@" -- true >/dev/null 2>&1
 }
 H=$(readlink -f -- "$HOME")
@@ -1491,9 +1710,14 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
   // the wrapper, since a deny can't be undone for a subfolder.
   const lockedFiles = [...plan.readOnlyFiles, ...plan.hideFiles, ...plan.toolLockedFiles, ...plan.botCredentialFiles];
   // The credentials among them (#166): a `credential_process` a bot wrote in `~/.aws/config` would run in the owner's own AWS tools.
-  const lockedDirs = [...plan.readOnlyDirs, ...plan.hideDirs, ...plan.botCredentialDirs].filter(
-    (dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)),
-  );
+  // (#167, #159) `~/.ssh` and the PATH folders too, which the wrapper holds only in a bot's session (and where they exist).
+  const lockedDirs = [
+    ...plan.readOnlyDirs,
+    ...plan.hideDirs,
+    ...plan.botCredentialDirs,
+    ...plan.botLockedDirs,
+    ...plan.botPathDirs.filter((dir) => within(plan.home, dir) && dir !== plan.home),
+  ].filter((dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)));
   return {
     values: {
       "sandbox.enabled": true,
@@ -1636,6 +1860,23 @@ const absent = (error: NodeJS.ErrnoException) => {
   if (error.code === "ENOENT") return null;
   throw error;
 };
+
+/**
+ * (#167) Whether Claude's own sandbox is on in a bot's `.claude/settings.local.json`, as Kinbot put it there: its record says so and
+ * the file still does. False for a file git tracks (the gateway leaves it alone), one that isn't JSON, or one whose sandbox was turned off.
+ */
+export async function hardeningActive(kinbotHome: string, botDir: string): Promise<boolean> {
+  try {
+    const record = JSON.parse(await fs.readFile(hardeningRecordFile(kinbotHome, botDir), "utf8")) as HardeningRecord;
+    if (record.values?.["sandbox.enabled"]?.value !== true) return false;
+    const settings: unknown = JSON.parse(
+      await fs.readFile(path.join(botDir, ".claude", "settings.local.json"), "utf8"),
+    );
+    return isRecord(settings) && isRecord(settings.sandbox) && settings.sandbox.enabled === true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Puts the hardening in a bot's `.claude/settings.local.json` (`enabled`), or only the ai-memory part (`privacy`), or takes

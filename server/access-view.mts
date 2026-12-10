@@ -1,6 +1,7 @@
 // (#67) The answer behind Details › Access. Where a bot may write and what it can't read are read off `isolationPlan` (the list the
 // wrapper and Claude's sandbox are built from), so the screen can't say something the sandbox doesn't do. Nothing here is a hand-written
 // list of paths.
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { HIDDEN_LABEL, type AccessFolder, type AccessView, type IsolationState } from "../shared/access-view.mts";
 import type { IsolationPlan } from "./isolation.mts";
@@ -50,6 +51,7 @@ export function buildAccessView({
   vault,
   executor,
   containers = false,
+  hardened = true,
 }: {
   plan: IsolationPlan;
   /** `uncovered`: the provider instance it runs on, when the wrapper isn't around it (#163). */
@@ -60,6 +62,8 @@ export function buildAccessView({
   executor: boolean;
   /** (#168) The owner lets this bot use Podman and Docker. */
   containers?: boolean;
+  /** (#167) Claude's own sandbox is on in the bot's settings (`hardeningActive`). */
+  hardened?: boolean;
 }): AccessView {
   const provider = isolationState(isolation) === "on" && bot.uncovered ? bot.uncovered : undefined;
   const state = provider ? "unavailable" : isolationState(isolation);
@@ -71,13 +75,23 @@ export function buildAccessView({
       ? writableFolders(plan, bot)
       : [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" } as AccessFolder]
   ).map((folder) => ({ ...folder, path: shown(folder.path) }));
-  const locked = [...new Set([...plan.readOnlyDirs, ...plan.readOnlyFiles, ...plan.toolLockedFiles])];
+  // (#159, #167) With the PATH folders and `~/.ssh` a bot's session holds read-only: the ones that exist are what a session locks.
+  const locked = [
+    ...new Set([
+      ...plan.readOnlyDirs,
+      ...plan.readOnlyFiles,
+      ...plan.toolLockedFiles,
+      ...plan.botLockedDirs,
+      ...plan.botPathDirs.filter((dir) => dir.startsWith(plan.home + path.sep) && existsSync(dir)),
+    ]),
+  ];
   // A bot made from a project works in the project's folder, not in the bots' one: the wrapper can't tell its session from yours there,
   // so it doesn't empty the bots' folder for it, and the tab doesn't say it does.
   const hidden = own
     ? plan.hiddenGroups
         .filter((group) => !(bot.adopted && group.botFolderOnly))
-        .filter((group) => !(containers && group.id === "containers"))
+        // (#168) A bot allowed Podman and Docker keeps the desktop's sockets too: it can leave the sandbox anyway.
+        .filter((group) => !(containers && (group.id === "containers" || group.id === "desktop")))
         .map((group) => ({
           id: group.id,
           label: HIDDEN_LABEL[group.id],
@@ -100,6 +114,7 @@ export function buildAccessView({
     folders,
     locked: own ? { count: locked.length, paths: locked.map(shown) } : { count: 0, paths: [] },
     hidden,
+    hardening: own ? (hardened ? "on" : "missing") : null,
     containers: own ? (containers ? "allowed" : "hidden") : null,
     // What the relay and the gateway enforce: not in a project's sessions, which are the owner's too, nor while T3 isn't known to
     // launch the sandbox (`t3-tools-rules.mts`).

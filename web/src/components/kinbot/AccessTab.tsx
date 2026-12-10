@@ -199,10 +199,20 @@ function AccessBody({ bot }: { bot: Bot }) {
             {t(pending ? "access.reads.later" : "access.reads")}
           </AccessRow>
         )}
+        {/* (#167) Only the wrapper holds a bot whose settings Kinbot couldn't harden: said where the folders are. */}
+        {view.hardening === "missing" && (
+          <AccessRow icon={<BanIcon size={15} />} tone="never">
+            {t("access.unhardened")}
+          </AccessRow>
+        )}
         {/* The owner's choice (#166): the sandbox leaves ~/.ssh to the bots. */}
         <AccessRow icon={<KeyRoundIcon size={15} />}>{t("access.sshKeys")}</AccessRow>
         <LockedRows view={view} pending={pending} />
         <HiddenRows view={view} pending={pending} />
+        {/* (#164) What the sandbox can't find to hide. */}
+        {view.reach === "own-folders" && (
+          <AccessRow icon={<EyeIcon size={15} />}>{t("access.profilesElsewhere")}</AccessRow>
+        )}
         {view.containers && (
           <ContainerRow
             slug={bot.slug}

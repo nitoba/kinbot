@@ -369,6 +369,9 @@ import {
   writeBotWorktrees,
   type IsolationPaths,
   writeContainerBots,
+  writeOwnerRepos,
+  hardeningActive,
+  pathFolders,
 } from "./isolation.mts";
 import {
   codexServersToTurnOff,
@@ -770,6 +773,7 @@ const isolationPaths: IsolationPaths = {
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
   credentials: ownerCredentials(homedir()),
   containers: { sockets: containerSocketsOf(process.env) },
+  pathDirs: pathFolders(homedir()),
   t3ToolsInfo: path.join(keysDir, "t3-tools.json"),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
@@ -2184,6 +2188,25 @@ function refreshBotWorktrees() {
     );
   return botWorktreesRun;
 }
+/**
+ * (#167) Your T3 projects' folders, for the wrapper: a bot's session can't write their `.git` (`writeOwnerRepos`). From T3's own list,
+ * which no bot writes; when T3 doesn't answer, the last list stays.
+ */
+function refreshOwnerRepos() {
+  if (remoteOnly) return Promise.resolve();
+  return t3Projects(12_000)
+    .then((projects) =>
+      writeOwnerRepos(
+        isolationPlan(isolationPaths),
+        projects.map((project) => project.workspaceRoot!),
+      ),
+    )
+    .catch((error) =>
+      console.warn("[isolation] couldn't list your T3 projects:", error instanceof Error ? error.message : error),
+    );
+}
+setTimeout(() => void refreshOwnerRepos(), 2_000).unref();
+setInterval(() => void refreshOwnerRepos(), mcpPollMs).unref();
 setTimeout(() => void refreshBotWorktrees(), 2_000).unref();
 setInterval(() => void refreshBotWorktrees(), mcpPollMs).unref();
 // T3 makes a bot's worktrees, never the gateway, so the list is refreshed as soon as one appears (and again while T3 records its thread)
@@ -4214,6 +4237,7 @@ const accessViewRoutes = createAccessViewRoutes({
   },
   executorFor: (slug) => connectorBots.executorFor(slug),
   containersFor: (slug) => containerAccess.allowed(slug),
+  hardenedFor: (bot) => hardeningActive(dataRoot, bot.workspaceRoot),
   since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
 });

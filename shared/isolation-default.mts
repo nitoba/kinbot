@@ -31,10 +31,11 @@ export const GAPS: readonly Gap[] = [
   },
   {
     id: "path-folders",
-    sources: ["As pastas do PATH", "Outras pastas no PATH"],
+    sources: ["Outras pastas no PATH"],
     title: "PATH folders stay writable",
-    status: "tracked",
-    issues: [159],
+    status: "closed",
+    issues: [],
+    note: "Done in #159: read-only in a bot's session, and its own global installs go to its folder. What a link's target loads, deeper in a package, stays as it was in ~/.local/bin.",
   },
   {
     id: "running-sessions",
@@ -76,8 +77,9 @@ export const GAPS: readonly Gap[] = [
     id: "browser",
     sources: ["O navegador"],
     title: "Shared browser and connected apps; browser profiles not hidden",
-    status: "tracked",
-    issues: [164],
+    status: "closed",
+    issues: [],
+    note: "Profiles done in #164: every one the sandbox can find reads empty in a bot's session, and the Access tab names the one it can't (--user-data-dir). The shared browser, T3's preview tools and Executor's apps are what a bot works with, by design.",
   },
   {
     id: "cookie-ports",
@@ -102,8 +104,9 @@ export const GAPS: readonly Gap[] = [
       "Fechar os pontos de persistência restantes",
     ],
     title: "Places a bot can plant something that runs later",
-    status: "tracked",
-    issues: [167, 168],
+    status: "closed",
+    issues: [],
+    note: "Done in #167 and #168: start-up files, ~/.ssh, your T3 projects' .git and the desktop's sockets are held in a bot's session. The SSH agent stays by the owner's choice (#166), and a bot with no hardening shows a warning on its Access tab.",
   },
   {
     id: "login-limit",

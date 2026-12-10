@@ -525,8 +525,8 @@ test("the browsers' profile folders, with their session cookies, are hidden", ne
     "profile-cookies",
   ])
     assert.ok(!/(cookie|token)-55/.test(seen[name] ?? ""), `${name} leaked: ${seen[name]}`);
-  // The rest of such an app's folder, and an app that isn't a browser profile, stay as they were.
-  assert.equal(seen["app-settings"], "app-settings");
+  // (#164) In a bot's session the rest of such an app's folder reads empty too; an app that isn't a browser profile stays as it was.
+  assert.notEqual(seen["app-settings"], "app-settings");
   assert.equal(seen["plain-tool"], "plain-tool-data");
 });
 

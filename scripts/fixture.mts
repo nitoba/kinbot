@@ -210,6 +210,7 @@ export function gatewayInvocation(
         ? { T3_ENVIRONMENTS_FILE: path.join(root, "environments.json") }
         : {}),
       T3_TOKEN_FILE: path.join(root, "unused-token"),
+      KINBOT_PROC_ROOT: path.join(root, "proc"), // (#160) A made-up process table: nothing runs until a test says so
       T3_SECRETS_DIR: path.join(root, "secrets"),
       VAULT_FILE: path.join(root, "vault", "vault.enc"),
       VAULT_KEY_FILE: path.join(root, "vault", "vault-key"),
@@ -291,7 +292,16 @@ async function seedRepo(root: string) {
 async function seed(root: string, scenario = "basic") {
   // fresh-install is a first start ever: the gateway makes bots/.botapp itself, so it seeds the first-run guide (server/onboarding.mts)
   const fresh = scenario === "fresh-install";
-  for (const dir of ["home", "codex", "tmp", "secrets", "vault", "samples", ...(fresh ? ["bots"] : ["bots/.botapp"])])
+  for (const dir of [
+    "home",
+    "codex",
+    "tmp",
+    "secrets",
+    "vault",
+    "samples",
+    "proc",
+    ...(fresh ? ["bots"] : ["bots/.botapp"]),
+  ])
     await mkdir(path.join(root, dir), { recursive: true });
   await writeFile(path.join(root, "tmp", "openssl.cnf"), "# Disposable fixture: use the default OpenSSL providers.\n");
   await writeFile(path.join(root, "samples/sample-image.svg"), SAMPLE_IMAGE);

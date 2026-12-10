@@ -599,6 +599,25 @@ button.kin-acc-row:hover {
   opacity: 0.6;
 }
 /* Running: a bar sweeps along the top edge of the card. */
+/* (#160) A bot's session with the isolation it started with: the row's button goes under its words on a narrow card. */
+.kin-sess .kin-rot-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+.kin-sess .kin-rot-row > span {
+  flex-basis: 12rem;
+}
+.kin-sess-go {
+  flex: none;
+  margin-top: 0;
+}
+.kin-sess-go:disabled {
+  opacity: 0.6;
+}
+.kin-acc .kin-sess {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
 .kin-rot-bar {
   position: absolute;
   inset: 0 0 auto 0;

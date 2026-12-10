@@ -450,7 +450,8 @@ const cfg: {
   executorMcpUrl?: string;
 } = {
   port: Number(process.env.PORT ?? 3780),
-  host: process.env.HOST ?? "127.0.0.1",
+  // `localhost` is either address, as the computer likes: the usual one, and `holdTwin` holds the other (#245).
+  host: process.env.HOST === "localhost" ? "127.0.0.1" : (process.env.HOST ?? "127.0.0.1"),
   t3Url: (process.env.T3_URL ?? "http://127.0.0.1:3773").replace(/\/$/, ""),
   botsRoot: process.env.BOTS_ROOT ?? path.join(dataRoot, "bots"),
   staticDir: process.env.STATIC_DIR ?? path.join(here, "..", "web", "dist"),

@@ -216,6 +216,8 @@ function worker(build, caches = cacheStorage()) {
           async navigate(target) {
             if (build.navigateFails) throw new Error("not controlled");
             navigated.push(target);
+            // As in a browser: a navigation waits for the worker that is taking over.
+            if (build.navigateWaits) await new Promise(() => {});
           },
         }));
       },
@@ -920,6 +922,7 @@ test("a window from before the page's key is reloaded by the worker that replace
     return runtime.navigated;
   };
   assert.deepEqual(await taking(old), [window]);
+  assert.deepEqual(await taking({ ...old, navigateWaits: true }), [window], "taking over never waits for the reload");
   assert.deepEqual(await taking({ ...old, knowsKeys: true }), [], "a page of this version");
   assert.deepEqual(await taking(old, { key: "k".repeat(43) }), [], "somebody is signed in");
   assert.deepEqual(await taking({ ...old, session: { authenticated: true } }), [], "an install with no password");

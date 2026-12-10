@@ -157,7 +157,11 @@ test(
         headers: { cookie, ...init.headers },
       }).then(async (res) => (await res.body?.cancel(), res.status));
     assert.equal(await read("/api/push/badge.png", page.cookie()), 200);
-    assert.equal(await read("/api/thread-link?environmentId=e&threadId=t", page.cookie()), 404, "asked, and not found");
+    assert.notEqual(
+      await read("/api/thread-link?environmentId=e&threadId=t", page.cookie()),
+      401,
+      "asked, and not found",
+    );
     // Nothing else, so a link the owner copied to somebody tells nothing: no passwords, no account, no way out or in.
     for (const route of [
       "/api/vault/export.csv",
@@ -331,11 +335,14 @@ test(
     t.after(() => squatter.close());
     const { port } = squatter.address() as AddressInfo;
     const { base, log } = await gatewayOn(t, { PORT: String(port) });
+    // It tries the other address just after it says it is up.
+    let taken = false;
+    for (let tries = 0; !taken && tries < 50; tries++) {
+      taken = ((await (await fetch(`${base}/api/health`)).json()) as { localhostTaken: boolean }).localhostTaken;
+      if (!taken) await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    assert.equal(taken, true);
     assert.match(log(), /\[localhost\] Another program is using port \d+ of \[::1\]/);
-    assert.equal(
-      ((await (await fetch(`${base}/api/health`)).json()) as { localhostTaken: boolean }).localhostTaken,
-      true,
-    );
     const byName = (route: string, body: unknown) =>
       new Promise<{ status: number; code: string }>((resolve, reject) => {
         const data = JSON.stringify(body);

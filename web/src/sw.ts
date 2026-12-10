@@ -148,7 +148,8 @@ async function reloadKeyless() {
   if (!session.ok || (await session.json()).authenticated !== false) return;
   await Promise.all(
     (await self.clients.matchAll({ type: "window" })).map(async (client) => {
-      if (!(await knowsKeys(client))) await client.navigate(client.url).catch(() => null);
+      // Never waited for: the reload itself waits for this worker to finish taking over, and the app would hang until the browser gave up.
+      if (!(await knowsKeys(client))) void client.navigate(client.url).catch(() => null);
     }),
   );
 }

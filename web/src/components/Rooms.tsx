@@ -22,6 +22,7 @@ import { type RoomSummary } from "../lib/rooms";
 import { copyText } from "../lib/t3";
 import { availableSections } from "../lib/sections";
 import { roomUnread } from "../lib/kinbot/roomUnread";
+import { t } from "../lib/i18n";
 
 const COLLAPSED_KEY = "kinbot.rooms.collapsed";
 
@@ -230,7 +231,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
         >
           <UsersIcon size={12} />
-          <span className="flex-1">Rooms</span>
+          <span className="flex-1">{t("sidebar.rooms")}</span>
           {collapsed.rooms && <span className="section-count">{total}</span>}
           <ChevronDownIcon
             size={12}
@@ -290,7 +291,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
               </div>
             );
           })}
-          {empty && <p className="section-empty px-2.5 py-2 text-[13px] text-muted">No rooms yet</p>}
+          {empty && <p className="section-empty px-2.5 py-2 text-[13px] text-muted">{t("sidebar.noRooms")}</p>}
         </>
       )}
       {roomMenu}

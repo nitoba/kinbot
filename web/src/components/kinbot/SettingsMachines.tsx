@@ -13,6 +13,7 @@ import { Pill } from "../ui";
 import { FieldStatus, Target } from "./SettingRows";
 import { Group, IconTile, ListRow, Notice, Panel, RowsSkeleton, StatusPill, type PillTone } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
+import { t } from "../../lib/i18n";
 
 const TONE: Record<Machine["status"], PillTone> = { online: "ok", asleep: "warn", unreachable: "off", expired: "off" };
 
@@ -20,14 +21,14 @@ function MachineRow({ machine }: { machine: Machine }) {
   const Icon = machine.laptop ? LaptopIcon : ServerIcon;
   const details = [
     machine.local
-      ? "This computer"
+      ? t("machines.this")
       : machine.status === "online"
-        ? "Seen just now"
-        : `Last seen ${ago(machine.lastSeenAt).toLowerCase()}`,
+        ? t("machines.justNow")
+        : t("machines.lastSeen", { when: ago(machine.lastSeenAt).toLowerCase() }),
     machine.t3Version ? `T3 Code ${machine.t3Version}` : "T3 version unknown",
-    machine.kinbotVersion ? `Kinbot ${machine.kinbotVersion}` : machine.local ? null : "No Kinbot detected",
+    machine.kinbotVersion ? `Kinbot ${machine.kinbotVersion}` : machine.local ? null : t("machines.noKinbot"),
     machine.tailscaleHost ? "Tailscale" : null,
-    machine.canHandoff ? "Handoff ready" : null,
+    machine.canHandoff ? t("machines.handoff") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -46,7 +47,7 @@ function MachineRow({ machine }: { machine: Machine }) {
           <span className="truncate">{machine.label}</span>
           {machine.local && (
             <span className="rounded-md bg-fill-2 px-1.5 py-px text-[11.5px] font-normal text-text-subtle">
-              Runs Kinbot
+              {t("machines.runs")}
             </span>
           )}
         </>
@@ -114,7 +115,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
       reload();
     } catch (cause) {
       // The node stays in the list: it was not removed.
-      toast(cause instanceof Error ? cause.message : "Couldn't remove that node");
+      toast(cause instanceof Error ? cause.message : t("machines.removeFailed"));
     } finally {
       setBusy(false);
     }
@@ -124,7 +125,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
     try {
       setJoinCode(await api.clusterCreateJoinCode());
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't create join code");
+      toast(cause instanceof Error ? cause.message : t("machines.codeFailed"));
     } finally {
       setBusy(false);
     }
@@ -135,11 +136,11 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
       await api.clusterJoin(address.trim(), codeInput.trim());
       setJoining(false);
       setCodeInput("");
-      toast("Joined Kinbot failover cluster");
+      toast(t("machines.joined"));
       reload();
       void refreshBots();
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't join node");
+      toast(cause instanceof Error ? cause.message : t("machines.joinFailed"));
     } finally {
       setBusy(false);
     }
@@ -149,25 +150,18 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
     try {
       const { results } = await api.clusterSync();
       const ok = results.filter((result) => !result.error).length;
-      toast(
-        results.length
-          ? `Synced with ${ok}/${results.length} node${results.length === 1 ? "" : "s"}`
-          : "No peer nodes to sync yet",
-      );
+      toast(results.length ? t("machines.synced", { ok, count: results.length }) : t("machines.noPeers"));
       reload();
       void refreshBots();
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Sync failed");
+      toast(cause instanceof Error ? cause.message : t("machines.syncFailed"));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Group
-      title="Node sync & failover"
-      hint="Sync bot profiles, memory, context snapshots and the encrypted Vault across your Kinbot nodes, so you can keep talking on another machine if one goes offline."
-    >
+    <Group title={t("machines.syncTitle")} hint={t("machines.syncText")}>
       <Panel>
         {cluster.peers.map((peer) => (
           <ListRow
@@ -180,23 +174,30 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
             title={peer.label}
             sub={
               <span className="font-mono text-[11.5px]">
-                {peer.url} · {peer.lastError ? peer.lastError : `Synced ${ago(peer.lastSyncedAt).toLowerCase()}`}
+                {peer.url} ·{" "}
+                {peer.lastError
+                  ? peer.lastError
+                  : t("machines.syncedWhen", { when: ago(peer.lastSyncedAt).toLowerCase() })}
               </span>
             }
             end={
               removing === peer.url ? (
-                <span role="group" aria-label={`Remove ${peer.label}?`} className="flex items-center gap-2">
-                  <span className="text-[12.5px] text-text-subtle">It stops syncing with this node.</span>
+                <span
+                  role="group"
+                  aria-label={t("machines.removeAsk", { name: peer.label })}
+                  className="flex items-center gap-2"
+                >
+                  <span className="text-[12.5px] text-text-subtle">{t("machines.stops")}</span>
                   <Pill variant="ghost" autoFocus onClick={() => setRemoving(null)}>
-                    Cancel
+                    {t("machines.cancel")}
                   </Pill>
                   <Pill variant="danger" disabled={busy} onClick={() => void removePeer(peer.url)}>
-                    Remove
+                    {t("machines.remove")}
                   </Pill>
                 </span>
               ) : (
                 <Pill variant="ghost" disabled={busy} onClick={() => setRemoving(peer.url)}>
-                  Remove
+                  {t("machines.remove")}
                 </Pill>
               )
             }
@@ -204,7 +205,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
         ))}
         {joinCode && (
           <div className="border-b border-line px-4 py-3 text-[12.5px]">
-            <div className="text-text-subtle">Enter this one-time code on your other Kinbot node (valid 10 min):</div>
+            <div className="text-text-subtle">{t("machines.enterCode")}</div>
             <div className="mt-1.5 font-mono text-[14px] font-medium select-all">{joinCode.code}</div>
           </div>
         )}
@@ -217,37 +218,39 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
             }}
           >
             <input
-              aria-label="Peer Kinbot HTTPS URL"
+              aria-label={t("machines.peerUrl")}
               value={address}
               onChange={(event) => setPeerUrl(event.target.value)}
+              // i18n-ok: an example address
               placeholder="https://truenas.ts.net:8443"
               className="settings-input min-w-48 flex-1"
             />
             <input
-              aria-label="Join code"
+              aria-label={t("machines.joinCode")}
               value={codeInput}
               onChange={(event) => setCodeInput(event.target.value)}
+              // i18n-ok: the shape of a code
               placeholder="TB-XXXXXX-..."
               className="settings-input w-44 font-mono"
             />
             <Pill type="submit" disabled={busy || !address.trim() || !codeInput.trim()}>
-              {busy ? "Joining…" : "Join"}
+              {busy ? t("machines.joining") : t("machines.join")}
             </Pill>
             <Pill variant="ghost" type="button" onClick={() => setJoining(false)}>
-              Cancel
+              {t("machines.cancel")}
             </Pill>
           </form>
         )}
         <div className="flex flex-wrap items-center gap-2 px-4 py-3">
           <Pill variant="soft" disabled={busy} onClick={() => void makeCode()}>
-            Generate join code
+            {t("machines.generate")}
           </Pill>
           <Pill variant="soft" disabled={busy} onClick={() => setJoining((value) => !value)}>
-            Join another node
+            {t("machines.joinAnother")}
           </Pill>
           {cluster.peers.length > 0 && (
             <Pill variant="ghost" disabled={busy} onClick={() => void syncNow()}>
-              <RefreshCwIcon size={13} aria-hidden="true" /> Sync now
+              <RefreshCwIcon size={13} aria-hidden="true" /> {t("machines.syncNow")}
             </Pill>
           )}
         </div>
@@ -274,43 +277,39 @@ export function MachinesSection() {
   return (
     <>
       {!state.loading && !state.linksSupported && (
-        <Notice title="This T3 Code doesn't share its linked machines">
-          It needs T3 Code 0.1.9 or later. Machines in T3_ENVIRONMENTS_FILE still work.
-        </Notice>
+        <Notice title={t("machines.noShare")}>{t("machines.needs019")}</Notice>
       )}
       <Target id="machines.linked">
         <Group
-          title="Linked computers"
+          title={t("machines.linked")}
           action={
             <Pill variant="soft" aria-expanded={linking} onClick={() => setLinking((value) => !value)}>
-              <PlusIcon size={15} aria-hidden="true" /> Link a computer
+              <PlusIcon size={15} aria-hidden="true" /> {t("machines.link")}
             </Pill>
           }
         >
           {linking && (
             <div className="kin-swap mb-3 rounded-[14px] bg-fill-1 px-4 py-3 text-[12.5px] leading-5 text-text-subtle">
-              Link it in T3 Code (Settings → Connections → Linked environments) and it shows up here. Full-access links
-              connect directly in one click; a pairing code from <code>t3 auth pairing create</code> works too.
+              {t("machines.linkBefore")} <code>t3 auth pairing create</code> {t("machines.linkAfter")}
             </div>
           )}
           {machines === null ? (
-            <RowsSkeleton rows={2} label="Loading machines" />
+            <RowsSkeleton rows={2} label={t("machines.loading")} />
           ) : (
             <Panel>
               {list.map((machine) => (
                 <MachineRow key={machine.environmentId} machine={machine} />
               ))}
-              {list.length === 1 && (
-                <p className="px-4 py-3.5 text-[12.5px] text-text-subtle">
-                  No other machines yet. Link one and it shows up here.
-                </p>
-              )}
+              {list.length === 1 && <p className="px-4 py-3.5 text-[12.5px] text-text-subtle">{t("machines.none")}</p>}
             </Panel>
           )}
         </Group>
       </Target>
       <Target id="machines.work">
-        <Group title="Where work runs" action={field.state.kind !== "idle" ? <FieldStatus field={field} /> : undefined}>
+        <Group
+          title={t("machines.where")}
+          action={field.state.kind !== "idle" ? <FieldStatus field={field} /> : undefined}
+        >
           <Panel>
             <CodingWorkRows
               inSettings

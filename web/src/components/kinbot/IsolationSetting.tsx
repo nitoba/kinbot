@@ -6,7 +6,7 @@ import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/ki
 import { getIsolation, setIsolation } from "../../lib/kinbot/isolationApi";
 import { IsolationCriteria } from "./IsolationCriteria";
 import { IsolationRotation } from "./IsolationRotation";
-import { SwitchSetting } from "./SettingRows";
+import { entryOf, SwitchSetting } from "./SettingRows";
 
 const TONE = {
   ok: "text-success-text",
@@ -46,7 +46,7 @@ export function IsolationSetting() {
     <>
       <SwitchSetting
         id="permissions.isolation"
-        label="Isolate bots from Kinbot's secrets"
+        label={entryOf("permissions.isolation").label}
         checked={status?.enabled === true}
         disabled={!status?.supported || needsPassword(status)}
         save={save}

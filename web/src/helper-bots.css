@@ -6,7 +6,7 @@
 .kin-hb-seg {
   position: relative;
   display: inline-grid;
-  grid-template-columns: repeat(3, auto);
+  grid-template-columns: repeat(3, 1fr);
   padding: 3px;
   border-radius: 10px;
   background: var(--fill-2);

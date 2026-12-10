@@ -5,6 +5,8 @@
  * 4 px, pop-in 60 ms apart, the celebration's wave 80 ms apart, content sliding 16 px in 240 ms and out in 160 ms. */
 
 .kin-ob {
+  /* Where the person is and what is behind them: the lead bot's green, on both themes. */
+  --ob-green: #00c972;
   display: flex;
   height: 100%;
   min-width: 0;
@@ -85,8 +87,8 @@ li[aria-current="step"] > .kin-ob-step-row {
 }
 li[aria-current="step"] .kin-ob-dot {
   border-color: transparent;
-  background: var(--pill);
-  color: var(--pill-fg);
+  background: var(--ob-green);
+  color: var(--on-bot);
 }
 li[data-status="done"] .kin-ob-dot {
   border-color: transparent;
@@ -171,6 +173,7 @@ li[data-status="locked"] .kin-ob-step-title {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-width: thin;
   padding: 22px 2px 20px;
 }
 .kin-ob-eyebrow {
@@ -461,9 +464,43 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-ob-bullets svg {
   color: var(--success-text);
 }
+/* Notifications: what one looks like and the button that turns them on, in one card. */
+.kin-ob-notify {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface-raised);
+  padding: 28px 16px 22px;
+}
+.kin-ob-samples {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
 .kin-ob-preview {
-  margin-bottom: 12px;
-  background: var(--bg-app);
+  display: flex;
+  width: min(440px, 100%);
+  align-items: center;
+  gap: 14px;
+  border-radius: 18px;
+  background: var(--fill-2);
+  padding: 14px 16px;
+}
+.kin-ob-preview[data-kind="done"] {
+  opacity: 0.6;
+}
+.kin-ob-preview .kin-ob-card-main {
+  min-width: 0;
+  flex: 1;
+}
+.kin-ob-preview > .kin-ob-quiet {
+  flex: none;
+  align-self: flex-start;
 }
 .kin-ob-preview-icon {
   display: grid;
@@ -511,10 +548,6 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-ob-bot-card {
   display: flex;
   gap: 24px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-raised);
-  padding: 20px;
 }
 .kin-ob-bot-form {
   display: flex;
@@ -523,22 +556,23 @@ li[data-status="locked"] .kin-ob-step-title {
   flex-direction: column;
   gap: 16px;
 }
-.kin-ob-bot-card [aria-label="Preview"] {
-  width: 188px;
-  padding-inline: 10px;
+/* The live preview: big, in the colour being picked. Selected by role: its name is translated. */
+.kin-ob-bot-card > [role="group"] {
+  width: 280px;
+  align-self: stretch;
+  justify-content: center;
+  border: 1.5px solid var(--bot);
+  border-radius: 24px;
+  background:
+    radial-gradient(70% 55% at 50% 34%, color-mix(in srgb, var(--bot) 30%, transparent) 0%, transparent 75%),
+    var(--surface-raised);
+  box-shadow: none;
+  padding: 28px 16px;
 }
-.kin-ob[data-narrow] .kin-ob-bot-card [aria-label="Preview"] {
-  display: none;
-}
-.kin-ob-bot-form [aria-label="Colour"] {
-  gap: 0;
-}
-.kin-ob-bot-form [aria-label="Shape"] {
-  gap: 6px;
-}
-.kin-ob-bot-form [aria-label="Shape"] button {
-  width: 44px;
-  height: 44px;
+.kin-ob-bot-form button[data-shape] {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
 }
 .kin-ob-bot-form [data-roles] {
   display: flex;
@@ -628,13 +662,13 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-crew-bubble {
   position: absolute;
   top: 0;
-  left: 116px;
+  left: 140px;
   z-index: 2;
-  max-width: 280px;
+  max-width: 250px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 14px 14px 14px 4px;
   background: var(--bg-card);
-  padding: 8px 12px;
+  padding: 8px 14px;
 }
 .kin-crew-line {
   display: flex;
@@ -667,13 +701,11 @@ li[data-status="locked"] .kin-ob-step-title {
   bottom: calc(100% + 6px);
   left: 50%;
   translate: -50% 0;
-  border-radius: 6px;
-  background: var(--success);
-  padding: 2px 8px;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.1em;
+  background: var(--ob-green);
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
   white-space: nowrap;
   color: var(--on-bot);
   /* A long name is cut with an ellipsis: the tag stays on one line above its bot and never reaches the bubble. */
@@ -681,19 +713,67 @@ li[data-status="locked"] .kin-ob-step-title {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* With a newcomer the tag sits above its bot, so the stage grows until that band is below the bubble's tallest case
-   (a line and two lines of words, cut after that). */
-.kin-crew[data-newcomer] {
-  min-height: 184px;
+/* The last step's party: Kinbot in the middle, two bots on each side (the new one first on the right, under its tag) and
+   paper all around. What Kinbot says is the page's own title there, so its bubble is only for a screen reader. */
+.kin-crew[data-party] {
+  min-height: 210px;
+  justify-content: center;
+  gap: 12px;
+  padding-bottom: 8px;
 }
-.kin-crew[data-newcomer] .kin-crew-line > * {
-  display: -webkit-box;
+.kin-crew[data-party]::after {
+  content: none;
+}
+.kin-crew[data-party] .kin-crew-host {
+  order: 2;
+  margin: 0 24px 14px;
+}
+.kin-crew[data-party] .kin-crew-floor {
+  display: contents;
+}
+.kin-crew[data-party] .kin-crew-bot {
+  z-index: 1;
+  order: 1;
+}
+.kin-crew[data-party] .kin-crew-bot:nth-child(n + 3) {
+  order: 3;
+}
+.kin-crew[data-party] .kin-crew-bot:nth-child(5) {
+  display: none;
+}
+.kin-crew[data-party] .kin-crew-bubble {
+  width: 1px;
+  height: 1px;
   overflow: hidden;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  border: 0;
+  padding: 0;
+  clip-path: inset(50%);
 }
-.kin-crew[data-newcomer] .kin-crew-line > b {
-  -webkit-line-clamp: 1;
+.kin-crew[data-party][data-narrow] {
+  min-height: 150px;
+  gap: 6px;
+}
+.kin-crew[data-party][data-narrow] .kin-crew-tag {
+  translate: -34% 0;
+}
+.kin-crew[data-party][data-narrow] .kin-crew-host {
+  margin: 0 8px 10px;
+}
+.kin-ob-confetti {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.kin-ob-confetti i {
+  position: absolute;
+  width: 14px;
+  height: 7px;
+  rotate: var(--turn);
+  border-radius: 3px;
+}
+.kin-ob[data-narrow] .kin-ob-confetti i {
+  width: 10px;
+  height: 5px;
 }
 .kin-crew[data-narrow] {
   min-height: 112px;
@@ -701,14 +781,11 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-crew[data-narrow] .kin-crew-bubble {
   top: 0;
   left: 72px;
-  max-width: min(210px, calc(100% - 80px));
+  max-width: min(270px, calc(100% - 72px));
   padding: 6px 10px;
 }
 .kin-crew[data-narrow] .kin-crew-floor {
   gap: 8px;
-}
-.kin-crew[data-narrow][data-newcomer] {
-  min-height: 148px;
 }
 .kin-crew[data-narrow] .kin-crew-tag {
   max-width: 6.5rem;
@@ -764,10 +841,10 @@ li[data-status="locked"] .kin-ob-step-title {
   transition: background-color var(--motion-in) var(--ease-kin, ease-out);
 }
 .kin-ob-segs span[data-state="done"] {
-  background: var(--success);
+  background: var(--ob-green);
 }
 .kin-ob-segs span[data-state="current"] {
-  background: var(--fg);
+  background: var(--ob-green);
 }
 .kin-ob-count {
   font-family: var(--font-mono);
@@ -817,7 +894,11 @@ li[data-status="locked"] .kin-ob-step-title {
 }
 .kin-ob[data-narrow] .kin-ob-bot-card {
   flex-direction: column;
-  padding: 14px;
+  gap: 16px;
+}
+.kin-ob[data-narrow] .kin-ob-bot-card > [role="group"] {
+  width: 100%;
+  padding: 20px 16px;
 }
 .kin-ob[data-narrow] .kin-ob-card {
   padding: 14px;
@@ -1075,4 +1156,365 @@ li[data-status="locked"] .kin-ob-step-title {
   min-height: 44px;
   min-width: 44px;
   padding-inline: 8px;
+}
+
+/* ---------- 35 · First run (issue #211) ----------
+   The page glows in the bot's colour, the column is wider, and each step's choices are big cards. */
+.kin-ob .kin-ob-panel {
+  background:
+    radial-gradient(70% 42% at 50% 0%, color-mix(in srgb, var(--bot) 13%, transparent) 0%, transparent 72%),
+    var(--bg-chat);
+  transition: background-color 200ms ease;
+}
+.kin-ob-col {
+  width: min(808px, 100%);
+}
+.kin-ob:not([data-narrow]) .kin-ob-title {
+  margin-top: 6px;
+  font-size: 32px;
+}
+/* A desktop has the rail for "where am I"; the line over the title stays for a screen reader. */
+.kin-ob:not([data-narrow]) .kin-ob-eyebrow {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* accounts */
+.kin-ob-accounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.kin-ob-accounts[data-count="1"],
+.kin-ob[data-narrow] .kin-ob-accounts {
+  grid-template-columns: minmax(0, 1fr);
+}
+.kin-ob-account {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1.5px solid var(--border);
+  border-radius: 22px;
+  background:
+    radial-gradient(90% 100% at 0% 0%, color-mix(in srgb, var(--tint) 16%, transparent) 0%, transparent 68%),
+    var(--surface-raised);
+  padding: 20px;
+}
+.kin-ob-account[data-ready] {
+  border-color: var(--bot);
+}
+.kin-ob-account[data-failed] {
+  border-color: var(--danger);
+}
+.kin-ob-account-tile {
+  display: grid;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tint) 20%, transparent);
+  color: var(--tint);
+}
+.kin-ob-account-action,
+.kin-ob-account-state {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-ob-account-state {
+  background: var(--fill-2);
+  color: var(--text-subtle);
+}
+.kin-ob-account-state[data-tone="good"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-ob-others {
+  margin-top: 14px;
+}
+.kin-ob-others > summary {
+  display: flex;
+  min-height: 56px;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  gap: 12px;
+  border-radius: 16px;
+  background: var(--fill-2);
+  padding: 10px 16px;
+}
+.kin-ob-others > summary::-webkit-details-marker {
+  display: none;
+}
+.kin-ob-others-icons {
+  display: flex;
+  flex: none;
+}
+.kin-ob-others-icons > span {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  margin-left: -4px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.kin-ob-others-icons > span:first-child {
+  margin-left: 0;
+}
+.kin-ob-others-chevron {
+  flex: none;
+  color: var(--text-subtle);
+}
+.kin-ob-others[open] .kin-ob-others-chevron {
+  transform: rotate(180deg);
+}
+.kin-ob-others > .kin-ob-list {
+  margin-top: 10px;
+}
+
+/* ready */
+.kin-ob[data-at="ready"] .kin-ob-title,
+.kin-ob[data-at="ready"] .kin-ob-lede,
+.kin-ob[data-at="ready"] .kin-ob-eyebrow {
+  text-align: center;
+}
+.kin-ob[data-at="ready"] .kin-ob-body {
+  position: relative;
+}
+.kin-ob-requests {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 4px 0 0;
+  list-style: none;
+}
+.kin-ob[data-narrow] .kin-ob-requests {
+  grid-template-columns: minmax(0, 1fr);
+}
+.kin-ob-requests li {
+  display: flex;
+}
+.kin-ob-requests button {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background:
+    radial-gradient(100% 80% at 0% 0%, color-mix(in srgb, var(--tint) 16%, transparent) 0%, transparent 70%),
+    var(--surface-raised);
+  padding: 16px;
+  text-align: left;
+}
+.kin-ob-requests button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+.kin-ob-requests button:disabled:not([aria-busy]) {
+  opacity: 0.5;
+}
+.kin-ob-request-tile {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 8px;
+  place-items: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tint) 20%, transparent);
+  color: var(--tint);
+}
+.kin-ob-requests b {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.kin-ob-requests button > span:not(.kin-ob-request-tile) {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-subtle);
+}
+.kin-ob-requests em {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--bot-text);
+}
+.kin-ob-recap {
+  margin-top: 16px;
+  text-align: center;
+}
+.kin-ob-recap > summary {
+  display: inline-flex;
+  min-height: 36px;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.kin-ob-recap > summary::-webkit-details-marker {
+  display: none;
+}
+.kin-ob-recap[open] > summary svg {
+  transform: rotate(180deg);
+}
+.kin-ob-recap > .kin-ob-summary {
+  margin-top: 8px;
+  text-align: left;
+}
+.kin-ob[data-narrow] .kin-ob-recap > summary {
+  min-height: 44px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-ob-account,
+  .kin-ob-requests button {
+    transition:
+      transform 140ms ease,
+      border-color 140ms ease;
+  }
+  .kin-ob-requests button:hover:not(:disabled),
+  .kin-ob-account:hover {
+    transform: translateY(-2px);
+  }
+  .kin-ob-requests button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .kin-ob-others-chevron,
+  .kin-ob-recap > summary svg {
+    transition: transform 160ms ease;
+  }
+  .kin-ob-others[open] > .kin-ob-list,
+  .kin-ob-recap[open] > .kin-ob-summary {
+    animation: kin-ob-open 180ms ease;
+  }
+  .kin-ob-confetti i {
+    animation: kin-ob-confetti 520ms var(--ease-kin, ease-out) calc(var(--i) * 45ms + 120ms) both;
+  }
+}
+@keyframes kin-ob-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes kin-ob-confetti {
+  from {
+    opacity: 0;
+    transform: translateY(-46px) rotate(160deg);
+  }
+}
+
+/* The step's own action wears the bot's colour; "Not now" and "Skip this step" are a quiet button beside it. */
+.kin-ob .kin-ob-primary:not([data-quiet]) {
+  background: var(--bot);
+  color: var(--on-bot);
+}
+.kin-ob:not([data-narrow]) .kin-ob-skip-step {
+  order: 2;
+  height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 16px;
+  font-weight: 500;
+}
+.kin-ob:not([data-narrow]) .kin-ob-note {
+  order: 1;
+}
+.kin-ob:not([data-narrow]) .kin-ob-primary {
+  order: 3;
+}
+/* The last step has one thing to press, in the middle. */
+.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-footer {
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 28px;
+}
+.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-note {
+  order: 4;
+  flex: none;
+  width: 100%;
+  justify-content: center;
+}
+.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-note::before {
+  display: none;
+}
+
+/* A phone's first bot: the face and the whole form fit one screen, with "Not now" beside "Create". */
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-eyebrow,
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-step:has(.kin-ob-bot) .kin-ob-lede {
+  display: none;
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-col {
+  padding-top: 8px;
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-body {
+  padding: 8px 2px 12px;
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-title {
+  margin: 0 0 12px;
+}
+.kin-ob[data-narrow] .kin-ob-bot-card,
+.kin-ob[data-narrow] .kin-ob-bot-form,
+.kin-ob[data-narrow] .kin-ob-bot-form > div:first-child {
+  gap: 12px;
+}
+.kin-ob[data-narrow] .kin-ob-bot-card > [role="group"] {
+  gap: 4px;
+  padding: 14px 16px 12px;
+}
+.kin-ob[data-narrow] #kin-new-bot-name-help:not([role="alert"]) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) .kin-ob-note {
+  display: none;
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) {
+  flex-wrap: nowrap;
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) .kin-ob-back {
+  width: 48px;
+  padding: 0;
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-footer:has([data-skip]) .kin-ob-back > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.kin-ob[data-narrow][data-at="bot"] .kin-ob-skip-step {
+  order: 0;
+  height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 16px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--fg);
 }

@@ -1,17 +1,11 @@
 // Settings › Permissions › "Bots can make helper bots": Always, Ask me first (the default) or Never. The gateway keeps it in its
 // settings; only this page, signed in as the owner, writes it.
 import { useState } from "react";
-import {
-  HELPER_BOTS_COPY,
-  HELPER_BOTS_MODES,
-  parseHelperBotsMode,
-  type HelperBotsMode,
-} from "../../../../shared/helper-bots.mts";
+import { HELPER_BOTS_MODES, parseHelperBotsMode, type HelperBotsMode } from "../../../../shared/helper-bots.mts";
 import { saveSettings, useApp } from "../../store";
 import { FieldStatus, Setting } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
-
-const copy = HELPER_BOTS_COPY.settings;
+import { t } from "../../lib/i18n";
 
 export function HelperBotsSetting() {
   const saved = parseHelperBotsMode(useApp((state) => state.settings?.helperBots));
@@ -31,7 +25,7 @@ export function HelperBotsSetting() {
         <div className="flex flex-wrap items-center gap-2 max-md:w-full">
           <div
             role="radiogroup"
-            aria-label={copy.label}
+            aria-label={t("helperBots.label")}
             className="kin-hb-seg"
             style={{ ["--hb-index" as string]: HELPER_BOTS_MODES.indexOf(shown) }}
           >
@@ -46,14 +40,14 @@ export function HelperBotsSetting() {
                 className="kin-hb-seg-option"
                 onClick={() => choose(mode)}
               >
-                {copy.options[mode]}
+                {t(`helperBots.option.${mode}`)}
               </button>
             ))}
           </div>
           <FieldStatus field={field} />
         </div>
         <p className="kin-hb-help" key={shown} data-fresh={changed ? "" : undefined} aria-live="polite">
-          {copy.optionHelp[shown]}
+          {t(`helperBots.help.${shown}`)}
         </p>
       </div>
     </Setting>

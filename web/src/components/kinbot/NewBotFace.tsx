@@ -27,7 +27,15 @@ const avatarProps = (avatar: AvatarDraft) => ({
 });
 
 /** The big face, its name and what goes under it: the three moods (step 1) or the role (step 2). */
-export function PreviewCard({ draft, children }: { draft: NewBotDraft; children?: ReactNode }) {
+export function PreviewCard({
+  draft,
+  children,
+  size = 104,
+}: {
+  draft: NewBotDraft;
+  children?: ReactNode;
+  size?: number;
+}) {
   const name = draft.name.trim();
   return (
     <div
@@ -35,7 +43,7 @@ export function PreviewCard({ draft, children }: { draft: NewBotDraft; children?
       role="group"
       className="flex w-60 shrink-0 flex-col items-center gap-2.5 self-start rounded-2xl bg-bot-bg px-4 py-5 ring-1 ring-bot-ring max-md:w-full"
     >
-      <Avatar {...avatarProps(draft.avatar)} size={104} state="idle" />
+      <Avatar {...avatarProps(draft.avatar)} size={size} state="idle" />
       <div className={clsx("max-w-full truncate text-[20px] font-semibold", name ? "text-fg" : "text-faint")}>
         {name || t("newbot.yourBot")}
       </div>

@@ -4,7 +4,7 @@ import type { EN_SETTINGS } from "../en/settings.mts";
 export const PT_SETTINGS: Record<keyof typeof EN_SETTINGS, string> = {
   "settings.title": "Configurações",
   "settings.back": "Voltar",
-  "settings.search": "Buscar nas configurações",
+  "settings.search": "Buscar",
   "settings.clearSearch": "Limpar a busca",
   "settings.sections": "Seções das configurações",
   "settings.new": "Novo",
@@ -16,6 +16,7 @@ export const PT_SETTINGS: Record<keyof typeof EN_SETTINGS, string> = {
   "settings.group.bots": "Bots",
   "settings.group.access": "Acesso",
   "settings.group.system": "Sistema",
+  "settings.group.advanced": "Avançado",
   "settings.nav.general": "Geral",
   "settings.nav.appearance": "Aparência",
   "settings.nav.notifications": "Notificações",

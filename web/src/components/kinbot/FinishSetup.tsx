@@ -3,9 +3,8 @@
 // ends the guide for good (it can still be started from Settings › General › Set up again).
 import { t } from "../../lib/i18n";
 import { ArrowRightIcon, XIcon } from "../../icons";
-import { STEPS } from "../../../../shared/onboarding.mts";
 import { onboard, useOnboardingStore } from "../../lib/kinbot/onboarding";
-import { leftLabel, nextLine } from "../../lib/kinbot/onboardingModel";
+import { leftLabel, nextLine, pathOf } from "../../lib/kinbot/onboardingModel";
 import { useOnboardingLive } from "../../lib/kinbot/useOnboardingLive";
 import { Pill } from "../ui";
 import { KinbotMark } from "./KinbotMark";
@@ -17,17 +16,22 @@ export function FinishSetup() {
   const state = useOnboardingStore((store) => store.state);
   const { live } = useOnboardingLive(state?.botSlug);
   if (state?.status !== "paused") return null;
-  const settled = STEPS.filter((step) => state.outcomes[step]).length;
+  const path = pathOf(state, live);
+  const settled = path.filter((step) => state.outcomes[step]).length;
   return (
     <section className="kin-finish kin-swap" aria-label={t("onboarding.finish.label")} data-testid="finish-setup">
       <KinbotMark size={44} mood="idle" />
       <div className="kin-finish-main">
         <div className="kin-finish-head">
           <h2>{t("onboarding.finish.label")}</h2>
-          <span>{leftLabel(state)}</span>
+          <span>{leftLabel(state, live)}</span>
         </div>
-        <div className="kin-finish-segs" role="img" aria-label={`${settled} of ${STEPS.length} steps settled`}>
-          {STEPS.map((step) => (
+        <div
+          className="kin-finish-segs"
+          role="img"
+          aria-label={t("onboarding.finish.settled", { settled, total: path.length })}
+        >
+          {path.map((step) => (
             <span key={step} data-done={state.outcomes[step] ? "" : undefined} />
           ))}
         </div>

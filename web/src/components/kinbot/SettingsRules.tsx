@@ -3,11 +3,11 @@
 // both this. A rule is up to 1000 characters and a list holds twenty; `save` is the caller's and throws when it fails.
 import { PencilIcon, PlusIcon, TrashIcon } from "../../icons";
 import { clsx } from "clsx";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Pill } from "../ui";
 import { FieldStatus, Target } from "./SettingRows";
-import { Group, Panel } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
+import { t } from "../../lib/i18n";
 
 export const MAX_RULES = 20;
 
@@ -19,12 +19,17 @@ export function RuleRows({
   rules,
   save,
   phone,
+  icon,
+  tone,
 }: {
   id: string;
   title: string;
   hint: string;
   /** "Deleting files outside ~/bots": what an example of a rule looks like, in the add row. */
   example: string;
+  /** The mark before the card's title: amber asks, green goes on. */
+  icon?: ReactNode;
+  tone?: "warn" | "ok";
   rules: readonly string[];
   save: (next: string[]) => Promise<unknown>;
   phone?: boolean;
@@ -74,7 +79,7 @@ export function RuleRows({
       }}
     >
       <label htmlFor={label} className="text-[13px] font-medium">
-        Applies to
+        {t("rules.appliesTo")}
       </label>
       <textarea
         id={label}
@@ -88,11 +93,11 @@ export function RuleRows({
         className="settings-input h-auto w-full resize-y py-2"
       />
       <p id={hintId} className="text-[12.5px] text-text-subtle">
-        Name the action and who or what it affects, like “Emails to team@example.com”.
+        {t("rules.hint")}
       </p>
       <div className="flex justify-end gap-2">
         <Pill type="button" variant="ghost" onClick={close}>
-          Cancel
+          {t("rules.cancel")}
         </Pill>
         <Pill type="submit" disabled={!draft.trim()}>
           {saveLabel}
@@ -101,33 +106,46 @@ export function RuleRows({
     </form>
   );
   return (
-    <Target id={id}>
-      <div ref={root}>
-        <Group
-          title={title}
-          hint={hint}
-          action={field.state.kind !== "idle" ? <FieldStatus field={field} /> : undefined}
+    <Target id={id} className="h-full">
+      <div ref={root} className="h-full">
+        <section
+          aria-label={title}
+          data-rules-card={tone}
+          className="settings-card flex h-full flex-col overflow-hidden rounded-[20px]"
         >
-          <Panel>
+          <div className="flex items-start gap-2.5 px-4 pt-3.5 pb-2">
+            {icon && (
+              <span className={clsx("mt-0.5 shrink-0", tone === "warn" ? "text-warn-text" : "text-success-text")}>
+                {icon}
+              </span>
+            )}
+            <div className="min-w-0 flex-1">
+              <h4 className="text-[15px] leading-6 font-semibold">{title}</h4>
+              <p className="text-[12.5px] leading-[18px] text-text-subtle">{hint}</p>
+            </div>
+            {field.state.kind !== "idle" && <FieldStatus field={field} />}
+          </div>
+          <div>
             {rules.map((rule, index) => (
               <div key={index} className="border-b border-line last:border-b-0">
                 <div hidden={editor === index} data-rule className="flex min-h-[54px] items-center gap-2 px-4 py-2.5">
-                  <span className="min-w-0 flex-1 text-[13.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">
-                    {rule}
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{rule}</span>
+                    <span className="block text-[12px] text-text-subtle">{t("rules.allBots")}</span>
                   </span>
                   <button
                     type="button"
-                    aria-label="Edit rule"
+                    aria-label={t("rules.edit")}
                     disabled={editor !== null}
                     data-rule-edit={index}
                     onClick={() => open(index)}
-                    className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40"
+                    className="kin-press grid size-8 shrink-0 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40 max-md:size-11"
                   >
                     <PencilIcon size={14} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
-                    aria-label="Delete rule"
+                    aria-label={t("rules.delete")}
                     disabled={editor !== null}
                     onClick={() =>
                       void apply(rules.filter((_, i) => i !== index)).then(() =>
@@ -136,20 +154,20 @@ export function RuleRows({
                         ),
                       )
                     }
-                    className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40"
+                    className="kin-press grid size-8 shrink-0 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40 max-md:size-11"
                   >
                     <TrashIcon size={14} aria-hidden="true" />
                   </button>
                 </div>
-                {editor === index && form("Save")}
+                {editor === index && form(t("rules.save"))}
               </div>
             ))}
             {editor === "add" ? (
-              form("Add rule")
+              form(t("rules.addRule"))
             ) : (
               <button
                 type="button"
-                aria-label="Add a rule"
+                aria-label={t("rules.add")}
                 disabled={editor !== null || rules.length >= MAX_RULES}
                 data-rule-add
                 onClick={() => open("add")}
@@ -159,11 +177,11 @@ export function RuleRows({
                 )}
               >
                 <PlusIcon size={14} aria-hidden="true" className="shrink-0" />
-                <span className="min-w-0 truncate">{phone ? "Add a rule" : `Add a rule, e.g. “${example}”`}</span>
+                <span className="min-w-0 truncate">{phone ? t("rules.add") : t("rules.addExample", { example })}</span>
               </button>
             )}
-          </Panel>
-        </Group>
+          </div>
+        </section>
       </div>
     </Target>
   );

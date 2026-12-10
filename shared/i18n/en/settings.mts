@@ -14,6 +14,7 @@ export const EN_SETTINGS = {
   "settings.group.bots": "Bots",
   "settings.group.access": "Access",
   "settings.group.system": "System",
+  "settings.group.advanced": "Advanced",
   "settings.nav.general": "General",
   "settings.nav.appearance": "Appearance",
   "settings.nav.notifications": "Notifications",

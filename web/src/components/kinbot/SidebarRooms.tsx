@@ -11,6 +11,7 @@ import { HoldButton } from "../ui";
 import { Fold, SectionHeader, useFolded } from "./SidebarBots";
 import { ShimmerText } from "./Shimmer";
 import { roomUnread } from "../../lib/kinbot/roomUnread";
+import { t } from "../../lib/i18n";
 
 const stamp = (room: RoomSummary) => room.lastActivityAt ?? room.lastTurnAt ?? "";
 
@@ -84,7 +85,13 @@ function useRoomState() {
 }
 
 const label = (room: RoomSummary, unread: boolean) =>
-  `Open room ${room.name}${room.running ? ", answering" : ""}${unread ? ", unread" : ""}`;
+  [
+    t("sidebar.room.open", { name: room.name }),
+    room.running ? t("sidebar.room.answering") : "",
+    unread ? t("sidebar.room.unread") : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 
 export function RoomsSection() {
   const { list, selected, unread } = useRoomState();
@@ -92,13 +99,13 @@ export function RoomsSection() {
   const [open, toggle] = useFolded("rooms");
   useRoomsRefresh();
   return (
-    <section aria-label="Rooms" className="kin-rooms">
+    <section aria-label={t("sidebar.rooms")} className="kin-rooms">
       <SectionHeader
-        title="Rooms"
+        title={t("sidebar.rooms")}
         count={list.length}
         open={open}
         onToggle={toggle}
-        addLabel="New room"
+        addLabel={t("sidebar.newRoom")}
         onAdd={() => openDialog({ kind: "room" })}
       />
       <Fold open={open}>
@@ -131,13 +138,15 @@ export function RoomsSection() {
                 <span
                   className="kin-room-dot kin-count size-2 shrink-0 rounded-full bg-fg"
                   role="img"
-                  aria-label="Unread"
+                  aria-label={t("sidebar.unread")}
                 />
               )}
             </HoldButton>
           </div>
         ))}
-        {list.length === 0 && <p className="section-empty px-2.5 py-2 text-[12.5px] text-text-subtle">No rooms yet</p>}
+        {list.length === 0 && (
+          <p className="section-empty px-2.5 py-2 text-[12.5px] text-text-subtle">{t("sidebar.noRooms")}</p>
+        )}
       </Fold>
       {nodes}
     </section>
@@ -173,7 +182,7 @@ export function RoomsRail() {
             <span
               className="kin-room-dot kin-count absolute top-0.5 right-0.5 size-2 rounded-full bg-fg ring-2 ring-[var(--bg-sidebar)]"
               role="img"
-              aria-label="Unread"
+              aria-label={t("sidebar.unread")}
             />
           )}
         </HoldButton>

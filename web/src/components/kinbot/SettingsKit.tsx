@@ -22,11 +22,11 @@ export function Group({
   className?: string;
 }) {
   return (
-    <section aria-label={title} className={clsx("mb-6", className)}>
+    <section aria-label={title} className={clsx("mb-7", className)}>
       {(title || action) && (
         <div className="mb-2.5 flex min-h-8 items-end gap-3 pl-0.5">
           <div className="min-w-0 flex-1">
-            {title && <h3 className="text-[14px] leading-5 font-medium">{title}</h3>}
+            {title && <h3 className="text-[15.5px] leading-6 font-semibold">{title}</h3>}
             {hint && <p className="text-[12.5px] leading-[18px] text-text-subtle">{hint}</p>}
           </div>
           {action}

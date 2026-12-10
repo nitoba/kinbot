@@ -278,7 +278,7 @@ export function SettingBlock({ id, bare, children }: { id: string; bare?: boolea
     >
       {!bare && (
         <div className="mb-2 pl-1">
-          <h3 className="text-[13px] font-medium text-text-subtle">
+          <h3 className="text-[15.5px] leading-6 font-semibold">
             <Highlight text={entry.label} query={hit ? query : null} />
           </h3>
           <p className="mt-0.5 text-[12.5px] text-text-subtle">

@@ -4,7 +4,6 @@
 import { t } from "../i18n.ts";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { queryTerms, fold } from "./chatSearch.ts";
-import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
 
 export type SectionId =
   | "general"
@@ -238,10 +237,10 @@ export const SECTIONS: readonly SettingsSection[] = [
       {
         id: "permissions.helper-bots",
         get label() {
-          return HELPER_BOTS_COPY.settings.label;
+          return t("helperBots.label");
         },
         get helper() {
-          return HELPER_BOTS_COPY.settings.helper;
+          return t("helperBots.helper");
         },
       },
       row(

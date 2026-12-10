@@ -129,7 +129,7 @@ function BotRow({
         <>
           {role && (
             <span title={role} className="rounded-md bg-fill-2 px-2 py-0.5 text-[11.5px] text-text-subtle">
-              {role === "Main Bot" ? t("botsPage.lead") : role}
+              {role === "Main Bot" ? t("botsPage.lead") : t("sidebar.role.creator")}
             </span>
           )}
           <MoreMenu label={t("botsPage.optionsOf", { name: bot.name })} items={items} />

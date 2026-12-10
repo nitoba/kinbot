@@ -453,3 +453,49 @@ button.kin-profile-card:active {
   border-color: var(--border-strong);
   background: var(--fill-1);
 }
+
+/* The level of a bot: a track you can see, with the chosen level raised out of it. */
+.kin-settings .kin-level-track {
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.kin-settings .kin-level-track > [aria-checked="true"]:not(.bg-warn-bg) {
+  background: color-mix(in srgb, var(--fg) 13%, transparent);
+}
+
+/* Colours, as the board's strip of small cards: the swatch, the name, and the check on the one you wear. */
+.kin-settings .kin-gallery-grid {
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+}
+.kin-settings .kin-gallery-grid .kin-thumb {
+  aspect-ratio: 160 / 84;
+}
+/* At this size the swatch says the colours; the drawing of a window inside it would be noise. */
+.kin-settings .kin-gallery-grid .kin-thumb-main > * {
+  display: none;
+}
+.kin-settings .kin-gallery-grid .kin-thumb-rail {
+  gap: 4px;
+  padding: 8px 0 0 6px;
+}
+.kin-settings .kin-gallery-grid .kin-thumb-dot {
+  width: 12px;
+  height: 5px;
+}
+.kin-settings .kin-gallery-grid .kin-thumb-main::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  margin: auto 8px 8px auto;
+  border-radius: 999px;
+  background: var(--tp-accent, var(--bot));
+}
+.kin-settings .kin-gallery-grid .kin-gcard-note {
+  display: none;
+}
+@media (max-width: 760px) {
+  .kin-settings .kin-gallery-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

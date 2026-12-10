@@ -51,4 +51,8 @@ export const EN_SIDEBAR = {
   "sidebar.request.change": "Wants to change files",
   "sidebar.request.read": "Wants to read files",
   "sidebar.request.approval": "Wants your approval",
+  "sidebar.needLook": "{count, plural, one {# needs a look} other {# need a look}}",
+  "sidebar.role.main": "Main Bot",
+  "sidebar.role.creator": "Bot Creator",
+  "sidebar.voiceDefault": "Browser default ({language})",
 } as const;

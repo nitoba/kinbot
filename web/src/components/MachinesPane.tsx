@@ -9,26 +9,33 @@ import { Group, Row, Select } from "./SettingsParts";
 import { Pill, Spinner } from "./ui";
 import { MACHINE_STATUS, machineDot } from "./MachineBadge";
 import { loadMachines, refreshBots, toast, useApp } from "../store";
+import { t } from "../lib/i18n";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 
 export const LOCAL: CodingMachine = { environmentId: "local", label: "This machine" };
 
 // Ago, ROUTE and PairRow are exported for the Settings page (components/kinbot/SettingsMachines.tsx)
 export function ago(at: string | null) {
-  if (!at) return "Never";
+  if (!at) return t("machines.ago.never");
   const minutes = Math.round((Date.now() - Date.parse(at)) / 60_000);
-  if (!Number.isFinite(minutes)) return "Never";
-  if (minutes < 2) return "Just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (!Number.isFinite(minutes)) return t("machines.ago.never");
+  if (minutes < 2) return t("machines.ago.now");
+  if (minutes < 60) return t("machines.ago.min", { count: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 48) return `${hours} h ago`;
+  if (hours < 48) return t("machines.ago.hours", { count: hours });
   return new Date(at).toLocaleDateString();
 }
 
 export const ROUTE: Record<Machine["route"], string> = {
-  local: "Kinbot runs here",
-  direct: "Direct: live threads, files, MCP & handoffs",
-  linked: "Through T3's link: read and message threads",
+  get local() {
+    return t("machines.route.local");
+  },
+  get direct() {
+    return t("machines.route.direct");
+  },
+  get linked() {
+    return t("machines.route.linked");
+  },
   none: "Not linked yet (link in T3 Code or pair directly)",
 };
 
@@ -57,7 +64,10 @@ export function MachineSelect({
     options.push({ ...value, label: `${value.label} (not linked)` });
   const change = (id: string) => onChange(options.find((option) => option.environmentId === id) ?? null);
   if (inSettings) {
-    const pairs: (readonly [string, string])[] = options.map((option) => [option.environmentId, option.label]);
+    const pairs: (readonly [string, string])[] = options.map((option) => [
+      option.environmentId,
+      option.environmentId === LOCAL.environmentId ? t("machines.thisMachine") : option.label,
+    ]);
     if (allowEmpty !== undefined) pairs.unshift(["", allowEmpty]);
     return (
       <Select label={label} className="max-w-48" value={value?.environmentId ?? ""} onChange={change} options={pairs} />
@@ -96,10 +106,10 @@ export function CodingWorkRows({
   const preferred = custom ? (value?.preferred ?? LOCAL) : null;
   return (
     <>
-      <Row title="Preferred machine" desc="Bots start coding work (repos, builds, tests) here when it's reachable.">
+      <Row title={t("machines.preferred")} desc={t("machines.preferred.help")}>
         <MachineSelect
           inSettings={inSettings}
-          label="Preferred machine"
+          label={t("machines.preferred")}
           value={preferred}
           machines={machines}
           allowEmpty={inherit}
@@ -116,10 +126,10 @@ export function CodingWorkRows({
         />
       </Row>
       {preferred && preferred.environmentId !== LOCAL.environmentId && (
-        <Row title="Otherwise" desc={`Where the work goes while ${preferred.label} is asleep or offline.`}>
+        <Row title={t("machines.otherwise")} desc={t("machines.otherwise.help", { name: preferred.label })}>
           <MachineSelect
             inSettings={inSettings}
-            label="Fallback machine"
+            label={t("machines.fallback")}
             value={value?.fallback ?? LOCAL}
             machines={machines.filter((m) => m.environmentId !== preferred.environmentId)}
             onChange={(machine) => onChange({ preferred, fallback: machine ?? LOCAL })}
@@ -236,7 +246,7 @@ function MachineRow({ machine }: { machine: Machine }) {
   const Icon = machine.laptop ? LaptopIcon : ServerIcon;
   const details = [
     machine.local
-      ? "This machine"
+      ? t("machines.thisMachine")
       : machine.status === "online"
         ? "Seen just now"
         : `Last seen ${ago(machine.lastSeenAt).toLowerCase()}`,

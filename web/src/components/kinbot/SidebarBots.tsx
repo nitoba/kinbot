@@ -39,6 +39,12 @@ import { scrollParent, useSectionDrag } from "./useSectionDrag";
 import { useRosters } from "./useRosters";
 import { t } from "../../lib/i18n";
 
+/** The bot's tag ("Main Bot"), in the current language. */
+const roleName = (bot: Bot) => {
+  const role = botRole(bot);
+  return role && t(role === "Main Bot" ? "sidebar.role.main" : "sidebar.role.creator");
+};
+
 // Live work is in the bot's own colour (sidebar.css, .kin-bot-live), the way the guide draws it.
 const TONE_CLASS: Record<RosterTone, string> = {
   working: "kin-bot-live",
@@ -164,7 +170,7 @@ export const SidebarBotRow = memo(function SidebarBotRow({
   // A bot its cap holds says so, whatever its chats are doing: "Asleep" would be a quiet lie.
   const line = pausedLine(useBudgetPausedBot(bot.slug)) ?? rosterLine(roster, phrase);
   const bubble = rosterBubble(roster);
-  const role = botRole(bot);
+  const role = roleName(bot);
   const movable = !!dragProps && !!onKeyMove;
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (!onKeyMove || !event.altKey || event.ctrlKey || event.metaKey) return;
@@ -314,7 +320,7 @@ export function RailBots({
         {list.map((bot) => {
           const roster = rosters[bot.slug];
           const state = rosterState(roster);
-          const role = botRole(bot);
+          const role = roleName(bot);
           return (
             <BotPeek key={bot.slug} bot={bot}>
               <HoldButton

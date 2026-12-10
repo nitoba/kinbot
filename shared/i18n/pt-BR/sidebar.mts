@@ -53,4 +53,8 @@ export const PT_SIDEBAR: Record<keyof typeof EN_SIDEBAR, string> = {
   "sidebar.request.change": "Quer alterar arquivos",
   "sidebar.request.read": "Quer ler arquivos",
   "sidebar.request.approval": "Quer a sua aprovação",
+  "sidebar.needLook": "{count, plural, one {# pede atenção} other {# pedem atenção}}",
+  "sidebar.role.main": "Bot principal",
+  "sidebar.role.creator": "Criador de bots",
+  "sidebar.voiceDefault": "Padrão do navegador ({language})",
 };

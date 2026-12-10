@@ -111,7 +111,11 @@ function T3Row() {
           {state.kind === "loading"
             ? t("updates.loading")
             : state.kind === "ready"
-              ? t("updates.server", { version: state.value.serverVersion, protocol: state.value.protocol })
+              ? t("updates.server", {
+                  version: state.value.serverVersion,
+                  protocol:
+                    state.value.protocol === "Not reported" ? t("computer.notReported") : state.value.protocol,
+                })
               : t("updates.unavailable")}
         </span>
       </Setting>

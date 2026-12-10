@@ -9,6 +9,9 @@ const TICKET_HEADER = "x-kinbot-ticket";
 const TICKET_PARAM = "kinbot_ticket";
 const STORE = "kinbot.pageKey";
 const HOP = "#kinbot-key=";
+/** Where the service worker finds the key: it has no localStorage. Also this origin's own. Keep the two equal to sw.ts. */
+export const KEY_CACHE = "bot-page-key";
+const KEY_ENTRY = "/__kinbot-page-key__";
 /** How often the page asks for a newer ticket; it takes one only past half its life, so addresses rarely change. */
 const RENEW_MS = 30 * 60_000;
 
@@ -36,6 +39,16 @@ function keep(key: string) {
   } catch {
     stored = false;
   }
+  tellWorker(key);
+}
+
+/** The worker fetches a notification's pictures and renews a push subscription with no page open. */
+function tellWorker(key: string) {
+  if (typeof caches === "undefined") return;
+  caches
+    .open(KEY_CACHE)
+    .then((cache) => cache.put(KEY_ENTRY, new Response(key)))
+    .catch(() => {});
 }
 
 /**
@@ -98,6 +111,8 @@ export function socketProtocols(): string[] | undefined {
 /** The page's fetch, with the key on requests to this app, keeping whatever key or ticket an answer brings. */
 export function installPageKey(target: typeof globalThis = globalThis) {
   landKey();
+  const kept = pageKey();
+  if (kept) tellWorker(kept);
   const native = target.fetch.bind(target);
   target.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" || input instanceof URL ? input : input.url;

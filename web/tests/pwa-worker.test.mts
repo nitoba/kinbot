@@ -25,6 +25,8 @@ let files,
 const BOT_PNG = Buffer.from("89504e470d0a1a0a0000000d4948445200000001000000010806000000", "hex");
 const EMBEDDED = "data:image/webp;base64,UklGRg==";
 const seen = [];
+/** What a worker asked for, and the page's key it sent (#245). */
+const fetched: { url: string; key: string | null }[] = [];
 async function tree(directory) {
   const files = new Map();
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -263,9 +265,10 @@ function worker(build, caches = cacheStorage()) {
       setTimeout,
       AbortSignal,
       btoa,
-      fetch: async (request) => {
+      fetch: async (request, init?: RequestInit) => {
         if (offline) throw new TypeError("Network offline");
-        return fetch(request);
+        fetched.push({ url: String(request.url ?? request), key: new Headers(init?.headers).get("x-kinbot-key") });
+        return fetch(request, init);
       },
     },
     { filename: "produced-sw.js" },
@@ -871,6 +874,27 @@ test("offline with nothing cached, the push's own small copies show the Bot", as
   offline = false;
   assert.equal(notice!.options.icon, EMBEDDED);
   assert.equal(notice!.options.badge, "data:image/png;base64,iVBORw==");
+});
+
+test("the worker fetches a Bot's icon with the key the page left it, never from another origin", async () => {
+  const runtime = worker(app);
+  const key = "k".repeat(43);
+  const notice = { title: "Alpha", body: "Finished", tag: "alpha", url: "/", kind: "finished" };
+  fetched.length = 0;
+  await runtime.push({ ...notice, icon: "/api/bots/alpha/avatar.png?v=before" });
+  await (
+    await runtime.caches.open("bot-page-key")
+  ).put(new URL("/__kinbot-page-key__", origin).href, new Response(key));
+  await runtime.push({ ...notice, icon: "/api/bots/alpha/avatar.png?v=keyed" });
+  const other = await runtime.push({ ...notice, icon: "//127.0.0.1:1/x.png", iconData: EMBEDDED });
+  assert.equal(other!.options.icon, EMBEDDED);
+  assert.deepEqual(
+    fetched.map((one) => [new URL(one.url).search, one.key]),
+    [
+      ["?v=before", null],
+      ["?v=keyed", key],
+    ],
+  );
 });
 
 test("once fetched, a Bot's icon shows offline at full size, and a new look replaces the old one", async () => {

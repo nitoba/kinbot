@@ -30,11 +30,12 @@ test("non-browser clients send no Origin and still depend on their credential", 
   assert.equal(sameOriginRequest(request({})), true);
 });
 
+const local = (headers: Record<string, string>, peer = "127.0.0.1") => ({
+  headers: { host: "127.0.0.1:3780", ...headers },
+  socket: { remoteAddress: peer },
+});
+
 test("loopback only passes in an open dev setup, and only on this app's own port", () => {
-  const local = (headers: Record<string, string>, peer = "127.0.0.1") => ({
-    headers: { host: "127.0.0.1:3780", ...headers },
-    socket: { remoteAddress: peer },
-  });
   assert.equal(sameOriginRequest(request({ origin: "http://localhost:5173" })), false);
   assert.equal(sameOriginRequest(local({ origin: "http://localhost:3780" }), { allowLoopback: true }), true);
   assert.equal(sameOriginRequest(local({ origin: "http://localhost.evil.example" }), { allowLoopback: true }), false);

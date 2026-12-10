@@ -325,18 +325,34 @@ self.addEventListener("fetch", (event) => {
 // Always a data: image, so Android never fetches at display time, where it may be offline or signed
 // out and would draw a letter instead. Kept apart from the shell caches, which updates replace.
 const ICONS = "bot-icons-" + scopeKey;
+// (#245) The session cookie opens nothing without the page's key, which the page leaves here (lib/pageKey.ts).
+async function keyHeaders(): Promise<Record<string, string>> {
+  try {
+    const kept = await (
+      await caches.open("bot-page-key")
+    ).match(new URL("/__kinbot-page-key__", self.location.origin).href);
+    const key = await kept?.text();
+    return key ? { "x-kinbot-key": key } : {};
+  } catch {
+    return {};
+  }
+}
 async function imageData(url: unknown, embedded: unknown): Promise<string | undefined> {
   const fallback = typeof embedded === "string" && embedded.startsWith("data:image/") ? embedded : undefined;
   if (typeof url !== "string" || !url.startsWith("/")) return fallback;
   try {
     const key = new URL(url, SCOPE).href;
+    if (new URL(key).origin !== SCOPE.origin) return fallback;
     // The cache only helps: a storage failure must not cost an image the network can give.
     const cache = await caches.open(ICONS).catch(() => undefined);
     let response = await cache?.match(key).catch(() => undefined);
     if (!response) {
-      const fresh = await fetch(key, { credentials: "same-origin", signal: AbortSignal.timeout(4_000) }).catch(
-        () => null,
-      );
+      const fresh = await fetch(key, {
+        credentials: "same-origin",
+        headers: await keyHeaders(),
+        redirect: "error",
+        signal: AbortSignal.timeout(4_000),
+      }).catch(() => null);
       // A sign-in page answers with HTML: only an image is used.
       if (fresh?.ok && fresh.headers.get("content-type")?.startsWith("image/")) {
         // A drawn stand-in for a picture the gateway couldn't read is shown, not kept under the picture's URL.
@@ -464,7 +480,7 @@ self.addEventListener("pushsubscriptionchange", (event) => {
       if (!subscription || !replaces) return;
       await fetch("/api/push/subscribe", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", ...(await keyHeaders()) },
         body: JSON.stringify({ subscription: subscription.toJSON(), replaces }),
       }).catch(() => {});
     })(),

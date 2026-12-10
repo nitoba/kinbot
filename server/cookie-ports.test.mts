@@ -97,7 +97,7 @@ async function handshake(
 /** What the server on the other port can do with the cookie it received: send it back, alone, as anything. */
 async function replay(base: string, cookie: string) {
   const plain = (route: string, init: RequestInit = {}) =>
-    fetch(base + route, { redirect: "manual", ...init, headers: { cookie, ...(init.headers ?? {}) } }).then(
+    fetch(base + route, { redirect: "manual", ...init, headers: { cookie, ...init.headers } }).then(
       async (res) => (await res.body?.cancel(), res.status),
     );
   return {
@@ -149,7 +149,7 @@ test(
     assert.ok(ticket, "/api/session answers a read ticket to a page with its key");
     const withTicket = (route: string) => `${route}${route.includes("?") ? "&" : "?"}kinbot_ticket=${ticket}`;
     const read = (route: string, cookie: string, init: RequestInit = {}) =>
-      fetch(base + withTicket(route), { ...init, headers: { cookie, ...(init.headers ?? {}) } }).then(
+      fetch(base + withTicket(route), { ...init, headers: { cookie, ...init.headers } }).then(
         async (res) => (await res.body?.cancel(), res.status),
       );
     assert.equal(await read("/api/push/badge.png", page.cookie()), 200);
@@ -174,13 +174,13 @@ test(
     });
     await signed.body?.cancel();
     assert.notEqual(signed.status, 401);
-    for (const path of [
+    for (const route of [
       "/t3/api/assets/unsigned/page.html",
       "/t3/api/assets/a.b/..%2f..%2f..%2fapi/projects",
       "/t3/api/assets/a.b/../../projects",
       "/t3/api/projects",
     ])
-      assert.equal((await fetch(base + path, { headers: { cookie: page.cookie() } })).status, 401, path);
+      assert.equal((await fetch(base + route, { headers: { cookie: page.cookie() } })).status, 401, route);
 
     // A second tab shares the storage; the device signed in at another address keeps both.
     const tab = browser(base);

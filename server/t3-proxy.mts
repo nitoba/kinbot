@@ -32,6 +32,15 @@ import { PAGE_KEY_HEADER } from "./page-key.mts";
 export type TextMask = { maskBody: (body: Buffer) => Buffer; maskJsonText: (raw: string) => string };
 
 // ---------- T3 HTTP proxy ----------
+/** Whether a redirect stays at the address it was asked at. */
+function staysHere(location: string) {
+  try {
+    return new URL(location, "http://here.invalid").origin === "http://here.invalid";
+  } catch {
+    return false;
+  }
+}
+
 export async function proxyT3(
   req: IncomingMessage,
   res: ServerResponse,
@@ -68,6 +77,8 @@ export async function proxyT3(
     if (!["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"].includes(k))
       out[k] = v;
   });
+  // (#245) A page's fetch takes its key along when it follows a redirect, so one that leaves this origin isn't passed on.
+  if (out.location && !staysHere(out.location)) delete out.location;
   // A page of chat history is about 800 kB of JSON, and nothing between here and a phone compresses it.
   if (
     req.method === "GET" &&

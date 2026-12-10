@@ -598,8 +598,10 @@ test("ending a device closes what it has open, at once, and nothing else", async
   const page = await kit.owner();
   const phone = kit.visit();
   await phone.post("/api/account/sign-in", { email: ANA.email, password: ANA.password });
-  const stream = async (cookie: string) => {
-    const res = await fetch(`${kit.base}/stream`, { headers: { cookie } });
+  const stream = async (visit: typeof page) => {
+    const res = await fetch(`${kit.base}/stream`, {
+      headers: { cookie: visit.cookie(), "x-kinbot-key": visit.key()! },
+    });
     const reader = res.body!.getReader();
     await reader.read();
     const state = { open: true };
@@ -609,8 +611,8 @@ test("ending a device closes what it has open, at once, and nothing else", async
     );
     return { state, closed };
   };
-  const mine = await stream(page.cookie());
-  const theirs = await stream(phone.cookie());
+  const mine = await stream(page);
+  const theirs = await stream(phone);
   const { devices } = (await page.get("/api/account/me")).body;
   await page.delete(`/api/account/devices/${devices.find((each: any) => !each.current).id}`);
   await theirs.closed;

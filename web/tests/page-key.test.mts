@@ -158,6 +158,7 @@ test("the event stream sends the key, reads named events in pieces, and closes o
   const got: string[] = [];
   source.addEventListener("hello", (event) => got.push(`hello ${(event as MessageEvent).data}`));
   await new Promise<void>((resolve) => {
+    // eslint-disable-next-line unicorn/prefer-add-event-listener -- the app's streams set it too
     source.onmessage = (event) => (got.push(event.data), resolve());
   });
   assert.deepEqual(got, ['hello {"a":1}', "one\ntwo"]);

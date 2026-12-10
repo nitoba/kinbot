@@ -7,7 +7,7 @@ import { Modal, Pill, Spinner, Switch } from "./ui";
 import { PRODUCT_NAME } from "../../../shared/brand.mts";
 import { t } from "../lib/i18n";
 import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
-import { statsQuestionPending, useStatsPromptMayOpen } from "../lib/kinbot/usageStatsPrompt"; // When the question may open
+import { useStatsPromptMayOpen } from "../lib/kinbot/usageStatsPrompt"; // When the question may open
 
 export const PRIVACY_URL = "https://github.com/nitoba/kinbot/blob/main/PRIVACY.md";
 // The product name people see.
@@ -157,7 +157,7 @@ export function UsageStatsPrompt() {
     api
       .telemetry()
       .then((s) => {
-        if (live && statsQuestionPending(s)) setOpen(true);
+        if (live && !s.asked && !s.blockedBy && s.endpoint) setOpen(true);
       }) /* No collector, nothing to ask */
       .catch(() => {
         /* Ask next time. */

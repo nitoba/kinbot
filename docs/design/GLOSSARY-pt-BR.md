@@ -75,6 +75,11 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | More options | Mais opções |
 | Run now | Executar |
 | Ask for something | Pedir algo |
+| What's new | Novidades (a janela: "Novidades no Kinbot") |
+| Got it | Entendi |
+| Try it | Experimentar |
+| Restart for 0.2.3 | Reiniciar para 0.2.3 |
+| Earlier versions on GitHub | Versões anteriores no GitHub |
 
 ## Aprovações e pedidos
 

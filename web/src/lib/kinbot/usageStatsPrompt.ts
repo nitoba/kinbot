@@ -36,6 +36,6 @@ export function useStatsPromptMayOpen(): boolean {
   return statsPromptMayOpen({ loaded, status, sawGuide });
 }
 
-/** The usage-stats question is waiting to be asked: the gateway has a collector, and it hasn't been asked or blocked. */
+/** The usage-stats question is waiting to be asked: the gateway has a collector, and it hasn't been asked or blocked (the condition `UsageStatsPrompt` opens on; What's new waits for it). */
 export const statsQuestionPending = (state: { asked: boolean; blockedBy?: unknown; endpoint?: unknown }): boolean =>
   !state.asked && !state.blockedBy && Boolean(state.endpoint);

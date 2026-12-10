@@ -133,7 +133,9 @@ export function WhatsNewHost() {
   }, []);
 
   const unseen = status === "ready" ? unseenEntries(answer, seen) : [];
-  const wants = wantsToOpen(unseen, openedFor());
+  // An update waits for its restart: the notes of everything since come together in one dialog after it, not one now and one then.
+  const restartWaiting = useRestartPending();
+  const wants = !restartWaiting && wantsToOpen(unseen, openedFor());
   const newest = unseen[0]?.version ?? null;
   const [arming, setArming] = useState(false);
   const retryAt = useRef(0); // the usage-stats question is open: look again in a while, not every tick

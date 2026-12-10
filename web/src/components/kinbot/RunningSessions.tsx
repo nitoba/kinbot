@@ -14,6 +14,7 @@ import {
 import { toast } from "../../store";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
+import { ShimmerText } from "./Shimmer";
 
 type Restartable = RunningSession & { threadId: string };
 
@@ -118,12 +119,8 @@ export function RunningSessions({
                 aria-label={t("sessions.restart.one", { bot: row.name, title: row.title || row.name })}
                 onClick={() => ask([row])}
               >
-                <RotateCwIcon
-                  size={13}
-                  aria-hidden="true"
-                  className={busy.has(row.threadId) ? "animate-spin" : undefined}
-                />
-                {t(busy.has(row.threadId) ? "sessions.restarting" : "sessions.restart")}
+                <RotateCwIcon size={13} aria-hidden="true" />
+                {busy.has(row.threadId) ? <ShimmerText>{t("sessions.restarting")}</ShimmerText> : t("sessions.restart")}
               </button>
             ) : null}
           </li>

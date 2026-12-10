@@ -1,6 +1,7 @@
 // (#67) The rows and cards Details › Access is made of (board "24 · Access · Details panel" and "State sheet"). Drawing only: what
 // they say comes from `GET /api/bots/:slug/access` (see `lib/kinbot/accessView.ts`).
 import { clsx } from "clsx";
+import { t } from "../../lib/i18n";
 import {
   ChevronRightIcon,
   EyeOffIcon,
@@ -128,6 +129,13 @@ export function Expandable({
 /** The big card at the top: green when the bot is in its sandbox, amber when it runs as you (or can't be isolated here). */
 export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: string; onTurnOn: () => void }) {
   const { isolation } = view;
+  if (isolation.provider) {
+    return (
+      <Card tone="warn" icon={<ShieldOffIcon size={16} />} title={t("access.uncovered")}>
+        {t("access.uncovered.text", { provider: isolation.provider, name })}
+      </Card>
+    );
+  }
   if (isolation.state === "unavailable") {
     const mac = view.platform === "darwin";
     return (
@@ -221,7 +229,7 @@ export function HiddenRows({ view, pending }: { view: AccessView; pending: boole
   if (!view.hidden.length) {
     return (
       <AccessRow icon={<EyeOffIcon size={15} />} tone={undefined}>
-        {view.isolation.state === "on" ? "Nothing is hidden" : "Nothing is hidden while isolation is off"}
+        {t(view.isolation.state === "off" ? "access.hidden.off" : "access.hidden.none")}
       </AccessRow>
     );
   }
@@ -231,13 +239,13 @@ export function HiddenRows({ view, pending }: { view: AccessView; pending: boole
       pending={pending}
       label={
         pending
-          ? hiddenSummary(view.hidden).replace("Hidden:", "Hidden once T3 uses the sandbox:")
-          : hiddenSummary(view.hidden)
+          ? t("access.hidden.later", { what: hiddenSummary(view.hidden) })
+          : t("access.hidden.now", { what: hiddenSummary(view.hidden) })
       }
       items={view.hidden.map((group) => ({
         key: group.id,
         icon: <EyeOffIcon size={14} />,
-        text: group.label,
+        text: t(`access.hidden.${group.id}`),
         title: group.paths.join("\n"),
         count: group.count,
       }))}

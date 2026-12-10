@@ -21,6 +21,10 @@ import { StopAllButton, useThreadRunning } from "./RunControls";
 import { WorkFeedback } from "./QueuedWork";
 import { MentionMenu } from "./MentionMenu";
 import { ComposerStatus } from "./kinbot/ComposerStatus"; // The line above the input
+import { ComposerQuestionBar, ComposerQuestionNotes, QuestionDock } from "./kinbot/QuestionDock"; // (#227) The bot's question, from behind the composer
+import { useQuestionDock } from "../lib/kinbot/useQuestionDock";
+import { chatScope } from "../lib/kinbot/composerField";
+import { t } from "../lib/i18n";
 import { BudgetBanner } from "./kinbot/BudgetBanner"; // a bot its cap has stopped says why, above the input
 import { ComposerTools } from "./kinbot/ComposerTools"; // The @ and / buttons
 import { chatMentionEdit, parseChatRefs, type ChatRef } from "../lib/kinbot/chatRefs";
@@ -141,10 +145,16 @@ export function ChatComposer({
   useEffect(() => {
     setBlindAsked(false);
   }, [pictureCount, vision.sees, threadId]);
-  const submit = () => {
+  /** The text is a message whatever is open: a command, or words that carry a quote, a conversation or "start fresh". */
+  const isMessage =
+    isClearCommand(text) || !!side || /^\/goal(?:\s|$)/.test(text.trim()) || !!replyTo || refs.length > 0 || fresh;
+  const submit = (anyway = false) => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
     if (offline) return;
-    if (blind && !blindAsked && !atts.some((item) => item.state === "uploading")) return setBlindAsked(true);
+    const asksFirst = blind && !blindAsked && !anyway && !atts.some((item) => item.state === "uploading");
+    if (asksFirst && !isMessage && dock.filesGo && !dock.held) return setBlindAsked(true);
+    if (!isMessage && dock.submit()) return; // (#227) with a question up the text is its answer, never a message
+    if (asksFirst) return setBlindAsked(true);
     return !atts.length && isClearCommand(text)
       ? clearCommand()
       : side
@@ -167,8 +177,26 @@ export function ChatComposer({
           : null,
   );
   const ta = useRef<HTMLTextAreaElement>(null);
-  const shellRef = useRef<HTMLDivElement>(null);
   const mobile = useMobileChat();
+  const shellRef = useRef<HTMLDivElement>(null);
+  // (#227) A question the bot stops to ask rises from behind this composer; what is written here is then the answer.
+  const dock = useQuestionDock({
+    scope: chatScope(bot.slug, threadId),
+    threadIds: threadId ? [threadId] : [],
+    composer: {
+      text,
+      setText,
+      files: atts.flatMap((item) => (item.state === "ready" ? [item.attachment] : [])),
+      uploading: atts.some((item) => item.state === "uploading"),
+      removeFile: draft.removeAttachment,
+      engaged: atts.length > 0 || !!replyTo || refs.length > 0 || fresh,
+      message: isMessage,
+      field: ta,
+    },
+    offline,
+    dictating: listening || transcribing,
+    mobile,
+  });
   const focus = useMemo(() => composerFocusBehavior(mobile), [mobile]);
   // Mentions: `@` opens the list of visible Bots and picking one inserts plain text.
   const allBots = useApp((s) => s.bots);
@@ -323,8 +351,10 @@ export function ChatComposer({
           onDismiss={dictation.dismissNotice}
         />
         {/* (#75) The live words with the English terms as chips, the clock, the notices */}
+        <QuestionDock dock={dock} />
         <div
           ref={shellRef}
+          data-question={dock.mode === "open" ? "" : undefined}
           className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong"
         >
           {mention && !archived && optionCount > 0 && (
@@ -348,7 +378,9 @@ export function ChatComposer({
             />
           )}
           {!embedded && !archived && <BudgetBanner slug={bot.slug} name={bot.name} />}
-          {threadId && !embedded && !archived && <ComposerStatus bot={bot} threadId={threadId} working={working} />}
+          {threadId && !embedded && !archived && dock.stopOutside && (
+            <ComposerStatus bot={bot} threadId={threadId} working={working} escStops={dock.mode !== "open"} />
+          )}
           <div className="px-3">
             <WorkFeedback action={specialSend} />
           </div>
@@ -400,6 +432,7 @@ export function ChatComposer({
               </div>
             </div>
           ))}
+          <ComposerQuestionNotes dock={dock} />
           <ComposerChatRefs bot={bot} refs={refs} onRemove={removeRef} />
           {cameraBlocked && <CameraBlockedNotice onDismiss={() => setCameraBlocked(false)} />}
           {/* #73 */}
@@ -415,7 +448,7 @@ export function ChatComposer({
               asked={blindAsked}
               onSendAnyway={() => {
                 setBlindAsked(false);
-                draft.submit();
+                submit(true);
               }}
             />
           )}
@@ -461,7 +494,7 @@ export function ChatComposer({
             />
             {mobile && !archived && <CameraButton onFiles={addFiles} onBlocked={() => setCameraBlocked(true)} />}
             {/* #73 */}
-            {wideComposer && (
+            {wideComposer && !dock.answering && (
               <ComposerTools
                 onAt={insertAt}
                 sideChat={sideChatsOn}
@@ -508,6 +541,7 @@ export function ChatComposer({
                 recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, isComposing.current))
               }
               onChange={(e) => {
+                dock.typed();
                 const target = e.currentTarget;
                 // Typing ends the Escape dismissal.
                 mentionDismissed.current = null;
@@ -559,6 +593,8 @@ export function ChatComposer({
                     return;
                   }
                 }
+                // (#227) Esc folds a question that is up (it never stops the run: Stop is on the question)
+                if (dock.escape(e)) return;
                 // A new line in a list item continues the list: Shift+Enter on desktop, Enter on mobile.
                 if (e.key === "Enter" && (mobile || e.shiftKey)) {
                   const el = e.currentTarget;
@@ -574,7 +610,7 @@ export function ChatComposer({
                   submit();
                 }
               }}
-              placeholder={embedded ? "Ask on the side" : (placeholder ?? `Ask ${bot.name}`)}
+              placeholder={dock.placeholder ?? (embedded ? "Ask on the side" : (placeholder ?? `Ask ${bot.name}`))}
               // kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (foundations.css)
               className="kin-composer-input scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
             />
@@ -596,6 +632,7 @@ export function ChatComposer({
                 {transcribing ? <Spinner /> : <MicIcon size={16} />}
               </IconButton>
             )}
+            <ComposerQuestionBar dock={dock} />
             {threadId && (
               <ComposerRunAction
                 threadId={threadId}
@@ -606,25 +643,35 @@ export function ChatComposer({
                 stopInStatus={!embedded && !archived}
               />
             )}
-            {(text.trim() ||
-              atts.length > 0 ||
-              !embedded) /* The frames keep ↑ in place, disabled while there is nothing to send */ && (
-              <IconButton
-                onClick={submit}
-                aria-label="Send"
-                disabled={
-                  !(text.trim() || atts.length > 0) ||
-                  offline ||
-                  sending ||
-                  specialSend.disabled ||
-                  atts.some((item) => item.state === "uploading")
-                }
-                className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-                title={offline ? "You're offline. Reconnect to send." : "Send"}
-              >
-                <ArrowUpIcon size={17} />
-              </IconButton>
-            )}
+            {(!dock.primary || (!dock.answering && (!!text.trim() || atts.length > 0))) &&
+              (text.trim() ||
+                atts.length > 0 ||
+                !embedded) /* The frames keep ↑ in place, disabled while there is nothing to send */ && (
+                <IconButton
+                  onClick={() => submit()}
+                  style={dock.answering && text.trim() ? dock.tint : undefined}
+                  data-answer={dock.answering && text.trim() ? "" : undefined}
+                  aria-label={dock.answering && text.trim() ? t("qd.answerSend") : "Send"}
+                  disabled={
+                    dock.held ||
+                    !(text.trim() || atts.length > 0) ||
+                    offline ||
+                    sending ||
+                    specialSend.disabled ||
+                    atts.some((item) => item.state === "uploading")
+                  }
+                  className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
+                  title={
+                    offline
+                      ? "You're offline. Reconnect to send."
+                      : dock.answering && text.trim()
+                        ? t("qd.answerSend")
+                        : "Send"
+                  }
+                >
+                  <ArrowUpIcon size={17} />
+                </IconButton>
+              )}
           </div>
         </div>
       </div>

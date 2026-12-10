@@ -234,8 +234,6 @@ const frame = (props: Record<string, unknown> = {}) =>
   h(ApprovalFrame, {
     threadId: "thread-1",
     requestKind: "command",
-    title: "Run a thing",
-    reason: undefined,
     command: "git status",
     pending: true,
     outcome: "approved",

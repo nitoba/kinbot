@@ -480,8 +480,12 @@ test("an approval waits in amber, names the bot and the command, and its buttons
   const card = document.querySelector(".kin-approval");
   assert.ok(card, "the card");
   assert.equal(card.getAttribute("data-state"), "pending");
-  assert.ok(card.textContent!.includes("Atlas wants to run a command"));
-  assert.ok(card.textContent!.includes("Reverts only the pool line."));
+  // (#226) A helper asks: the card says so in the bot's name; the helper's own name and reason are outside the seal.
+  assert.ok(card.textContent!.includes("A helper of Atlas wants to run a command"));
+  assert.ok(!card.textContent!.includes("Reverts only the pool line."), "not under the seal");
+  const says = document.querySelector(".kin-says")!;
+  assert.ok(says.textContent!.includes("Reverts only the pool line."), "above the card, as the helper's words");
+  assert.equal(says.closest("[data-kin-trusted]") === null, true);
   assert.ok(card.querySelector(".kin-approval-command")!.textContent!.includes("git revert a3f9c21"));
   const approve = env.buttonNamed("Approve and run", card);
   assert.ok(approve, "the main button reads Approve and run");

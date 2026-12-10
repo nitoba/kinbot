@@ -2,6 +2,8 @@ import { useWatchSpend } from "./lib/kinbot/spendStore";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { usePresence } from "./lib/kinbot/presence"; // The details panel slides in and out
+import { HelperPanelHost, inScope } from "./components/kinbot/HelperPanelHost"; // A helper's panel beside the chat (#220)
+import { useHelperPanel } from "./lib/kinbot/helperPanel";
 import { Avatar } from "./components/Avatar";
 import { DefaultFullAccessDialog } from "./components/kinbot/AccessLevel";
 import { BotMapPage as BotMap } from "./components/kinbot/BotMapPage"; // The Bot map as an org chart (components/BotMap.tsx is left untouched and unused)
@@ -287,7 +289,11 @@ function Shell() {
   // (#119) The Browser view beside the chat takes the place of Details; floating it sits over the chat.
   const browserOpen = !!bot && surface.open?.slug === bot.slug ? surface.open : null;
   const sideOpen = !!browserOpen && surface.place === "beside";
-  const detailsPresence = usePresence(detailsOpen || sideOpen, 190);
+  // (#220) A helper's panel takes the place of Details while it is open; Details comes back when it closes.
+  const helperPanelOpen = useHelperPanel();
+  const helperOpen =
+    !!bot && !!activeThreadId && inScope(helperPanelOpen, { kind: "chat", slug: bot.slug, threadId: activeThreadId });
+  const detailsPresence = usePresence((detailsOpen || sideOpen) && !helperOpen, 190);
   // A thread on a machine Kinbot reaches only through T3's link reads over the gateway.
   const remoteLinked = useApp((s) => {
     const route = machineOf(activeThreadId, s.machines)?.route;
@@ -411,6 +417,9 @@ function Shell() {
                     <Details key="details" bot={bot} threadId={remoteLinked ? botMainThreadKey(bot) : activeThreadId} />
                   )}
                 </div>
+              )}
+              {activeThreadId && !remoteLinked && (
+                <HelperPanelHost scope={{ kind: "chat", slug: bot.slug, threadId: activeThreadId }} />
               )}
               {!narrow && surface.place === "floating" && browserOpen && (
                 <BrowserFloat key={browserOpen.threadId} bot={bot} threadId={browserOpen.threadId} />

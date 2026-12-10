@@ -2,7 +2,8 @@
 // from it. The gateway decides what a bot reaches; nothing here lists a path.
 import type { AccessLevel } from "../../../../shared/access-level.mts";
 import { describeScope, type RuleScope } from "../../../../shared/approval-rules.mts";
-import { HIDDEN_LABEL, type AccessFolder, type HiddenGroupId } from "../../../../shared/access-view.mts";
+import type { AccessFolder, HiddenGroupId } from "../../../../shared/access-view.mts";
+import { fmt, t } from "../i18n.ts";
 import type { Machine } from "../types";
 import type { McpList } from "../mcp";
 
@@ -15,24 +16,11 @@ export const NEW_TAG_MS = 4_000;
 /** How often an open tab asks again: a change made on another device slides in. */
 export const ACCESS_POLL_MS = 15_000;
 
-/** The short name of each group, for the one line that says what is hidden. */
-const SHORT: Record<HiddenGroupId, string> = {
-  "kinbot-keys": "your keys",
-  "kinbot-data": "Kinbot's database and logs",
-  "t3-data": "T3's data",
-  "other-bots": "other bots",
-  browsers: "browser cookies",
-  history: "Claude and Codex history",
-  "owner-memory": "your notes",
-  session: "session sockets",
-};
-
-/** "your keys, T3's data, other bots and 4 more": the groups, in the plan's order. */
+/** "your keys, T3's data, other bots, and 4 more": the groups, in the plan's order. */
 export function hiddenSummary(groups: readonly { id: HiddenGroupId }[], shown = 3): string {
-  if (!groups.length) return "Nothing is hidden";
-  const names = groups.slice(0, shown).map((group) => SHORT[group.id]);
+  const names = groups.slice(0, shown).map((group) => t(`access.hidden.short.${group.id}`));
   const rest = groups.length - names.length;
-  return `Hidden: ${rest > 0 ? `${names.join(", ")} and ${rest} more` : names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}`;
+  return fmt.list(rest > 0 ? [...names, t("access.hidden.more", { count: rest })] : names);
 }
 
 export const folderTag = (folder: AccessFolder) => (folder.mode === "write" ? "read & write" : "read only");
@@ -86,5 +74,3 @@ export function shortScope(scope: RuleScope): string {
       return describeScope(scope);
   }
 }
-
-export { HIDDEN_LABEL };

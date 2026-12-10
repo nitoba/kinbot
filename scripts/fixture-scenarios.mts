@@ -224,6 +224,7 @@ export function validateScenario(scenario: string) {
       "context",
       "memory-review",
       "share-photos",
+      "questions",
       "generative-ui",
     ].includes(scenario)
   )

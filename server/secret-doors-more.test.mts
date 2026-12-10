@@ -169,9 +169,11 @@ test("the Projects board reaches the page masked, and a save of what the page sh
   }
 });
 
-test("a file shown as text is masked; its download is the file as it is", async () => {
+test("a file shown as text is masked, whatever type it comes as; its download is the file as it is", async () => {
   const file = `API_KEY=${TOKEN}\nPASSWORD=${PASSWORD}\n`;
-  const t3 = http.createServer((_req, res) => (res.writeHead(200, { "content-type": "text/plain" }), res.end(file)));
+  const t3 = http.createServer(
+    (_req, res) => (res.writeHead(200, { "content-type": "application/octet-stream" }), res.end(file)),
+  );
   const t3Port = await listen(t3);
   const gateway = http.createServer(
     (req, res) =>

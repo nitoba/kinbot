@@ -41,7 +41,6 @@ export type TextMask = {
 export const PREVIEW_HEADER = "x-kinbot-preview";
 /** How much of a file a text preview reads and masks; a larger one is shown up to here. */
 const PREVIEW_MASK_MAX = 4 * 1024 * 1024;
-const PREVIEW_TEXT = /^(?:text\/|application\/(?:json|xml|javascript|x-ndjson|yaml|x-yaml|toml|x-sh)\b)/u;
 
 // ---------- T3 HTTP proxy ----------
 export async function proxyT3(
@@ -105,8 +104,7 @@ export async function proxyT3(
     mask &&
     preview &&
     req.method === "GET" &&
-    upstream.status === 200 &&
-    PREVIEW_TEXT.test(out["content-type"] ?? "")
+    upstream.status === 200 // whatever its type: the page reads it as text, and a `.env` may come as octet-stream
   ) {
     // Read up to the cap. A larger file is shown up to its last whole line before the cap: what was read is masked, the rest
     // never reaches the page this way (its download is whole).

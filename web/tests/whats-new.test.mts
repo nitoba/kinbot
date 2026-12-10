@@ -61,6 +61,15 @@ const bundle = await buildOnce({
              export { WhatsNewBadge, WhatsNewHost, WhatsNewIconButton } from ${JSON.stringify(`${src}components/kinbot/WhatsNewBadge.tsx`)};
              export { useAutoUpdateNotice } from ${JSON.stringify(`${src}components/RemoteAccess.tsx`)};
              export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { QuestionCard } from ${JSON.stringify(`${src}components/kinbot/QuestionCard.tsx`)};
+             export { SecretCard } from ${JSON.stringify(`${src}components/kinbot/SecretCard.tsx`)};
+             export { ExecutorConnectCard } from ${JSON.stringify(`${src}components/ExecutorConnectCard.tsx`)};
+             export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
+             export { UpdateButton } from ${JSON.stringify(`${src}components/Sidebar.tsx`)};
+             export { useSystemInfo, useUpdateRun, watchSystem } from ${JSON.stringify(`${src}lib/kinbot/systemInfo.ts`)};
+             export { threadAwaits, useWaitingCards } from ${JSON.stringify(`${src}lib/kinbot/awaitsOwner.ts`)};
+             export { useHelperRequests } from ${JSON.stringify(`${src}lib/kinbot/helperBots.ts`)};
+             export { chatDraft } from ${JSON.stringify(`${src}lib/chatDrafts.ts`)};
              export { useWhatsNew, openedFor } from ${JSON.stringify(`${src}lib/kinbot/whatsNewStore.ts`)};
              export { useOnboardingStore } from ${JSON.stringify(`${src}lib/kinbot/onboarding.ts`)};
              export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};
@@ -86,6 +95,18 @@ const {
   useApp,
   useWhatsNew,
   openedFor,
+  ExecutorConnectCard,
+  QuestionCard,
+  SecretCard,
+  UpdateButton,
+  WorkRows,
+  chatDraft,
+  threadAwaits,
+  useHelperRequests,
+  useSystemInfo,
+  useUpdateRun,
+  useWaitingCards,
+  watchSystem,
   useOnboardingStore,
   setLocale,
   lib,
@@ -148,6 +169,9 @@ let saved: any[];
 let failWhatsNew: boolean;
 let whatsNewCalls: string[];
 let statsPending: boolean;
+let statsWait: Promise<void> | null;
+let systemCalls: number;
+let helperRequests: unknown[];
 let system: any;
 const answer = async (path: string, init?: RequestInit) => {
   if (path.startsWith("/api/whats-new")) {
@@ -161,10 +185,15 @@ const answer = async (path: string, init?: RequestInit) => {
     return Response.json(settings);
   }
   if (path.startsWith("/api/settings")) return Response.json(settings);
+  if (path.startsWith("/api/helper-requests")) return Response.json({ requests: helperRequests });
+  if (path.startsWith("/api/telemetry")) await statsWait;
   if (path.startsWith("/api/telemetry"))
     return Response.json({ asked: !statsPending, blockedBy: null, endpoint: true, enabled: false });
   if (path.startsWith("/api/system/update-notice")) return Response.json({});
-  if (path.startsWith("/api/system")) return Response.json(system);
+  if (path.startsWith("/api/system")) {
+    systemCalls++;
+    return Response.json(system);
+  }
   return Response.json({});
 };
 
@@ -172,6 +201,9 @@ let root, host;
 beforeEach(() => {
   failWhatsNew = false;
   statsPending = false;
+  statsWait = null;
+  systemCalls = 0;
+  helperRequests = [];
   saved = [];
   whatsNewCalls = [];
   localStorage.clear();
@@ -188,9 +220,17 @@ beforeEach(() => {
   settings = { userName: "Sam", whatsNewSeen: "0.2.0" };
   whatsNew = { current: "0.2.1", versions: [entry("0.2.1")], more: false };
   globalThis.fetch = answer;
-  useWhatsNew.setState({ status: "idle", answer: null, since: null, restart: null });
+  useWhatsNew.setState({ status: "idle", answer: null, since: null });
+  useSystemInfo.setState({ info: null, asked: true });
+  useUpdateRun.setState({ version: null, error: "" });
+  useHelperRequests.setState({ requests: [], loaded: true });
   useOnboardingStore.setState({ loaded: true, state: null });
   useApp.setState({
+    threads: {},
+    threadData: {},
+    shellPending: false,
+    selected: null,
+    selectedThreadId: null,
     bots: {
       atlas: { slug: "atlas", name: "Atlas", color: "green", shape: "ball", hidden: false },
       dev: { slug: "dev", name: "Dev", color: "pink", shape: "ball", hidden: false },
@@ -455,9 +495,23 @@ test("a dialog that opened by itself drops a click in its first moment, and Ente
     await flush();
   });
   assert.deepEqual(keys, ["Enter"].slice(0, 0), "swallowed before anything else sees it");
+  const press = () =>
+    act(async () => {
+      dialog()!.parentElement!.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      await flush();
+    });
+  await press();
+  assert.notEqual(useApp.getState().dialog, null, "a press on the backdrop was meant for the page too");
   passTime(800);
   await click(button("Try it"));
   assert.equal(useApp.getState().settingsSection, "general");
+});
+
+test("a dialog that opened by itself still closes at once with Esc", async () => {
+  useApp.setState({ dialog: { kind: "whats-new", auto: true } });
+  await render(WhatsNew, { auto: true });
+  await escape();
+  assert.equal(useApp.getState().dialog, null);
 });
 
 test("a dialog the person opened has no wait: the first click counts", async () => {
@@ -468,6 +522,13 @@ test("a dialog the person opened has no wait: the first click counts", async () 
 });
 
 // ---------- the corner ----------
+const UPDATE = () => ({
+  ...system,
+  updateAvailable: true,
+  installed: true,
+  service: true,
+  latest: { version: "0.2.3", url: "", notes: "", publishedAt: null },
+});
 const mountCorner = () => render(() => h("div", null, h(WhatsNewBadge), h(WhatsNewIconButton, { onlySeen: true })));
 const corner = () => ({
   badge: document.querySelector<HTMLElement>(".wn-badge"),
@@ -486,13 +547,17 @@ test("unread notes: the badge says What's new and the version, with a dot; read:
   assert.deepEqual(useApp.getState().dialog, { kind: "whats-new" });
   useApp.setState({ dialog: null, settings: { ...settings, whatsNewSeen: "0.2.1" } });
   await act(async () => void (await flush()));
+  assert.ok(corner().badge!.querySelector(".wn-dot")!.hasAttribute("data-leaving"), "the dot shrinks first");
+  assert.ok(corner().badge!.hasAttribute("inert"), "and what is leaving takes no click");
+  await act(async () => void (await flush(160)));
   assert.equal(corner().badge, null);
   assert.equal(corner().icon?.getAttribute("aria-label"), "Open what's new");
   assert.equal(corner().icon?.querySelectorAll(".wn-dot").length, 0);
 });
 
 test("while an update waits for its restart the corner has neither the badge nor the icon", async () => {
-  useWhatsNew.setState({ status: "ready", answer: whatsNew, restart: "0.2.3" });
+  useWhatsNew.setState({ status: "ready", answer: whatsNew });
+  system = UPDATE();
   useApp.setState({ dialog: null, settings: { ...settings, whatsNewSeen: "0.2.0" } });
   await mountCorner();
   assert.equal(corner().badge, null);
@@ -506,7 +571,7 @@ const calm = (extra = {}) => ({
   dialogOpen: false,
   guideBusy: false,
   statsPending: false,
-  requestOnScreen: false,
+  awaitsOwner: false,
   draftInProgress: false,
   hidden: false,
   idleFor: lib.IDLE_MS,
@@ -515,15 +580,7 @@ const calm = (extra = {}) => ({
 
 test("the calm moment: it needs everything quiet and the person's hands off", () => {
   assert.equal(lib.whatsNewMayOpen(calm()), true);
-  for (const key of [
-    "wants",
-    "dialogOpen",
-    "guideBusy",
-    "statsPending",
-    "requestOnScreen",
-    "draftInProgress",
-    "hidden",
-  ])
+  for (const key of ["wants", "dialogOpen", "guideBusy", "statsPending", "awaitsOwner", "draftInProgress", "hidden"])
     assert.equal(lib.whatsNewMayOpen(calm({ [key]: key !== "wants" })), false, key);
   assert.equal(lib.whatsNewMayOpen(calm({ idleFor: lib.IDLE_MS - 1 })), false);
 });
@@ -545,38 +602,13 @@ test("what wants to open: an important unseen version, not again for one that op
   assert.equal(lib.isUnseen(null, "0.2.1"), false);
 });
 
-const store = (entries: Record<string, string>) => ({
-  length: Object.keys(entries).length,
-  key: (at: number) => Object.keys(entries)[at] ?? null,
-  getItem: (key: string) => entries[key] ?? null,
-});
-
-test("an unsent draft is text saved by a chat, an attachment or a failed message; a field with text is typing", () => {
-  assert.equal(lib.hasUnsentDraft(store({})), false);
-  assert.equal(lib.hasUnsentDraft(store({ "bot.draft.atlas": "  " })), false);
-  assert.equal(lib.hasUnsentDraft(store({ "bot.draft.atlas": "hello" })), true);
-  assert.equal(
-    lib.hasUnsentDraft(store({ "bot.draft.state.x": JSON.stringify({ attachments: [{}], failed: [] }) })),
-    true,
-  );
-  assert.equal(
-    lib.hasUnsentDraft(store({ "bot.draft.state.x": JSON.stringify({ attachments: [], failed: [] }) })),
-    false,
-  );
-  assert.equal(lib.hasUnsentDraft(store({ "bot.draft.state.x": "not json" })), false);
-  assert.equal(lib.hasUnsentDraft(store({ other: "hello" })), false);
+test("a field with text in it is typing; an empty composer with the focus is the normal state", () => {
   const field = document.createElement("textarea");
   document.body.append(field);
   field.focus();
-  assert.equal(lib.typingNow(document), false, "an empty composer with the focus is the normal state");
+  assert.equal(lib.typingNow(document), false);
   field.value = "half a thought";
   assert.equal(lib.typingNow(document), true);
-  assert.equal(lib.requestOnScreen(document), false);
-  const card = document.createElement("section");
-  card.className = "rich-card";
-  card.setAttribute("data-waiting", "");
-  document.body.append(card);
-  assert.equal(lib.requestOnScreen(document), true);
 });
 
 const mountHost = async () => {
@@ -600,25 +632,432 @@ test("the host opens the dialog once by itself, after the hands are off, and not
   assert.equal(useApp.getState().dialog, null, "closed, it stays closed");
 });
 
-test("the host leaves it for later over an unsent draft, a waiting request and a restart, then comes", async () => {
-  localStorage.setItem("bot.draft.atlas", "my half-written question");
+test("a draft in the open conversation holds it back; one forgotten in another conversation does not", async () => {
+  useApp.setState({
+    page: null,
+    selected: "atlas",
+    bots: {
+      atlas: { slug: "atlas", name: "Atlas", color: "green", shape: "ball", hidden: false, mainThreadId: "t-atlas" },
+      dev: { slug: "dev", name: "Dev", color: "pink", shape: "ball", hidden: false, mainThreadId: "t-dev" },
+    },
+  });
+  const here = chatDraft(useApp.getState().bots.atlas, "t-atlas");
+  chatDraft(useApp.getState().bots.dev, "t-dev").setText("an old idea");
+  here.setText("my half-written question");
   await mountHost();
   await wait(3000);
-  assert.equal(useApp.getState().dialog, null, "a draft");
+  assert.equal(useApp.getState().dialog, null, "the open conversation's draft");
+  here.setText("");
+  await wait(3000);
+  assert.notEqual(useApp.getState().dialog, null, "the other one can wait");
+});
+
+test("the host waits while an update waits for its restart, and comes when it is in", async () => {
+  system = UPDATE();
+  await mountHost();
+  await wait(3000);
+  assert.equal(useApp.getState().dialog, null);
+  await act(async () => useSystemInfo.setState({ info: { ...system, updateAvailable: false } }));
+  await wait(3000);
+  assert.notEqual(useApp.getState().dialog, null);
+});
+
+// ---------- never over what waits on the person ----------
+const question = {
+  id: "i-question",
+  type: "user_input_request",
+  status: "waiting",
+  requestId: "r-question",
+  questions: [{ id: "q", question: "Which server?", options: [{ label: "One" }, { label: "Two" }] }],
+  createdAt: "2026-12-10T10:00:00Z",
+};
+const approval = {
+  ...question,
+  id: "i-approval",
+  type: "approval_request",
+  requestId: "r-approval",
+  requestKind: "command",
+  prompt: "rm -rf build",
+};
+const secret = {
+  id: "i-secret",
+  type: "dynamic_tool",
+  status: "waiting",
+  secretStatus: "pending",
+  label: "OpenAI key",
+  createdAt: "2026-12-10T10:00:00Z",
+};
+const loaded = (item: any) => ({
+  t: { items: { [item.id]: item }, runs: {}, requests: {}, subagents: {}, loaded: true },
+});
+const needsRow = (kind: "approval" | "question", extra = {}) => ({
+  id: "t-dev",
+  bot: useApp.getState().bots.dev,
+  group: "needs",
+  status: "Needs you",
+  title: "Deploy",
+  at: "2026-12-10T10:00:00Z",
+  requestKind: kind,
+  request: { kind: "inline", id: "r" },
+  inApp: true,
+  ...extra,
+});
+
+/** Each way something waits on the person: how it arrives, and how it goes. */
+const WAITS: [string, () => void | Promise<void>, () => void | Promise<void>, any[]?][] = [
+  ...([question, approval, secret] as any[]).map((item): (typeof WAITS)[number] => [
+    `${item.id} in a loaded conversation`,
+    () => useApp.setState({ threadData: loaded(item) }),
+    () =>
+      useApp.setState({
+        threadData: loaded({ ...item, status: "completed", ...(item.secretStatus ? { secretStatus: "saved" } : {}) }),
+      }),
+  ]),
+  [
+    "a request of the open conversation, before its details load",
+    () =>
+      useApp.setState({
+        page: null,
+        selected: "atlas",
+        selectedThreadId: "t-open",
+        threads: { "t-open": { id: "t-open", pendingRuntimeRequest: { id: "r", kind: "command", blocking: true } } },
+      }),
+    () => useApp.setState({ threads: {}, selectedThreadId: null, selected: null, page: "home" }),
+  ],
+  [
+    "a bot asking for a helper",
+    () => useHelperRequests.setState({ requests: [{ id: "h1" }] }),
+    () => useHelperRequests.setState({ requests: [] }),
+  ],
+  [
+    "a connect card on screen",
+    () => useWaitingCards.setState({ count: 1 }),
+    () => useWaitingCards.setState({ count: 0 }),
+  ],
+  [
+    "T3's first snapshot, still on its way: nobody knows what waits",
+    () => useApp.setState({ shellPending: true }),
+    () => useApp.setState({ shellPending: false }),
+  ],
+];
+for (const [name, arrive, leave] of WAITS)
+  test(`the host never opens over what waits on the person: ${name}`, async () => {
+    helperRequests = name.includes("helper") ? [{ id: "h1" }] : [];
+    await act(async () => void (await arrive()));
+    await mountHost();
+    await wait(3000);
+    assert.equal(useApp.getState().dialog, null, "it waits");
+    await act(async () => void (await leave()));
+    await wait(3000);
+    assert.notEqual(useApp.getState().dialog, null, "answered: it comes");
+  });
+
+test("the host never opens over a chat, room or helper that waits in Needs you, wherever the person is", async () => {
+  for (const kind of ["approval", "question"] as const) {
+    localStorage.clear();
+    useApp.setState({ dialog: null, settings: { ...settings, whatsNewSeen: "0.2.0" } });
+    const at = (rows: any[]) =>
+      act(async () => {
+        root.render(h(WorkRows.Provider, { value: rows }, h(WhatsNewHost)));
+        await flush(30);
+      });
+    await at([needsRow(kind, { at: new Date().toISOString() })]);
+    await wait(3000);
+    assert.equal(useApp.getState().dialog, null, kind);
+    // A question the helper's own bot answers isn't the person's, and a failure can wait behind a dialog.
+    await at([
+      needsRow("question", { at: new Date().toISOString(), waitsOnBot: true }),
+      needsRow("question", { id: "x", group: "done", status: "Failed", at: new Date().toISOString() }),
+    ]);
+    await wait(3000);
+    assert.notEqual(useApp.getState().dialog, null, `${kind}: answered`);
+  }
+});
+
+test("the real cards of a question, a secret and a sign-in are covered by that state", async () => {
+  useApp.setState({ dialog: null });
+  // The store that draws the card is the store that holds the dialog back: a card can't be on screen with the state saying no.
+  for (const [Card, kind, item] of [
+    [QuestionCard, "question", question],
+    [SecretCard, "secret", secret],
+  ] as const) {
+    const threadData = loaded(item);
+    useApp.setState({ threadData });
+    await act(async () => {
+      root.render(h(Card, { entry: { kind, id: item.id, item, at: item.createdAt }, threadId: "t" }));
+      await flush();
+    });
+    assert.ok(document.querySelector('[data-state="pending"], [data-kin-trusted]'), `${kind} is drawn as waiting`);
+    assert.equal(threadAwaits(threadData.t), true, kind);
+  }
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) =>
+    String(path).includes("/api/executor")
+      ? Response.json({
+          kind: "app",
+          app: { id: "gmail", slug: "gmail", name: "Gmail", status: "needs-connection", requirements: [] },
+        })
+      : original(path, init)) as typeof fetch;
+  await act(async () => {
+    root.render(h(ExecutorConnectCard, { url: "http://whats-new.test/connect/gmail" }));
+    await flush(30);
+  });
+  assert.equal(document.querySelector("[data-phase]")!.getAttribute("data-phase"), "ready");
+  assert.equal(useWaitingCards.getState().count, 1);
+  await act(async () => root.render(null));
+  assert.equal(useWaitingCards.getState().count, 0, "gone with the card");
+});
+
+test("a request that arrives while it is open: one that opened by itself makes way and comes back; the person's says so", async () => {
+  await mountHost();
+  await wait(3000);
+  assert.deepEqual(useApp.getState().dialog, { kind: "whats-new", auto: true });
+  await act(async () => {
+    root.render(h("div", null, h(WhatsNewHost), h(WhatsNew, { auto: true })));
+    await flush(30);
+  });
+  let clicked = 0;
+  const below = document.createElement("button");
+  below.addEventListener("click", () => clicked++);
+  document.body.append(below);
+  await act(async () => {
+    useApp.setState({ threadData: loaded(approval) });
+    await flush();
+  });
+  assert.equal(useApp.getState().dialog, null, "it made way");
+  assert.equal(saved.length, 0, "unread");
+  below.click();
+  assert.equal(clicked, 0, "a click on its way to the dialog doesn't land on the request");
+  await act(async () => {
+    root.render(h(WhatsNewHost));
+    await flush();
+  });
+  await wait(3000);
+  assert.equal(useApp.getState().dialog, null, "still waiting");
+  await act(async () => useApp.setState({ threadData: {} }));
+  await wait(3000);
+  assert.notEqual(useApp.getState().dialog, null, "answered: it comes back");
+  // Opened by the person: it stays, and says it.
+  await act(async () => {
+    root.unmount();
+    root = createRoot(host);
+    useApp.setState({ dialog: { kind: "whats-new" }, threadData: loaded(approval) });
+    root.render(h(WhatsNew, { auto: false }));
+    await flush(30);
+  });
+  assert.match(dialog()!.querySelector('[role="status"].wn-waiting')!.textContent!, /Something is waiting for you\./);
+  await click(button("See"));
+  assert.equal(useApp.getState().page, "needs");
+  assert.equal(useApp.getState().dialog, null);
+});
+
+// ---------- the moment, looked at again ----------
+test("the moment is looked at again after the gateway's slow answer", async () => {
+  let release = () => {};
+  statsWait = new Promise((resolve) => (release = resolve));
+  await mountHost();
+  await wait(3000);
+  const field = document.createElement("textarea");
+  document.body.append(field);
+  field.focus();
+  field.value = "I went back to typing";
+  release();
+  await act(async () => void (await flush(50)));
+  assert.equal(useApp.getState().dialog, null);
+  field.remove();
+  await wait(3000);
+  assert.notEqual(useApp.getState().dialog, null);
+});
+
+test("another tab or device that already showed it: it doesn't open again", async () => {
+  await mountHost();
+  localStorage.setItem("kinbot.whatsNew.opened", "0.2.1"); // another tab, after this one was drawn
+  await wait(3000);
+  assert.equal(useApp.getState().dialog, null, "another tab");
   localStorage.clear();
-  const card = document.createElement("section");
-  card.className = "rich-card";
-  card.setAttribute("data-waiting", "");
-  document.body.append(card);
+  settings = { ...settings, whatsNewSeen: "0.2.1" }; // another device said Got it
   await wait(3000);
-  assert.equal(useApp.getState().dialog, null, "an approval");
-  card.remove();
-  useWhatsNew.setState({ restart: "0.2.3" });
-  await wait(3000);
-  assert.equal(useApp.getState().dialog, null, "an update waiting for its restart");
-  useWhatsNew.setState({ restart: null });
-  await wait(3000);
-  assert.notEqual(useApp.getState().dialog, null, "and then it comes");
+  assert.equal(useApp.getState().dialog, null, "another device");
+  assert.equal(useApp.getState().settings.whatsNewSeen, "0.2.1", "and this page knows now");
+});
+
+test("a pointer on the move and the return to the tab count as hands on", async () => {
+  await mountHost();
+  const move = (x: number) =>
+    window.dispatchEvent(Object.assign(new window.Event("pointermove"), { screenX: x, screenY: 1 }));
+  for (const touch of [() => move(10), () => document.dispatchEvent(new window.Event("visibilitychange"))]) {
+    passTime(3000);
+    touch();
+    await act(async () => void (await flush(650)));
+    assert.equal(useApp.getState().dialog, null);
+  }
+  passTime(3000);
+  move(10); // the layout moved under a still mouse
+  await act(async () => void (await flush(650)));
+  assert.notEqual(useApp.getState().dialog, null);
+});
+
+test("a first load that failed is tried again when the network comes back", async () => {
+  failWhatsNew = true;
+  await mountHost();
+  assert.equal(useWhatsNew.getState().status, "error");
+  failWhatsNew = false;
+  await act(async () => {
+    window.dispatchEvent(new window.Event("online"));
+    await flush(30);
+  });
+  assert.equal(useWhatsNew.getState().status, "ready");
+});
+
+// ---------- the corner's one source ----------
+const restart = () => document.querySelector<HTMLElement>(".wn-restart");
+test("the corner is Restart for X or What's new, from one answer: never both, never a request each", async () => {
+  useWhatsNew.setState({ status: "ready", answer: whatsNew });
+  useSystemInfo.setState({ info: null, asked: false });
+  useApp.setState({ dialog: null });
+  let release = () => {};
+  const waiting = new Promise<void>((resolve) => (release = resolve));
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    if (String(path) === "/api/system") await waiting;
+    return original(path, init);
+  }) as typeof fetch;
+  await render(() =>
+    h(
+      "div",
+      null,
+      h(UpdateButton, { pill: true }),
+      h(UpdateButton, {}),
+      h(WhatsNewBadge),
+      h(WhatsNewIconButton),
+      h(Harness),
+    ),
+  );
+  assert.ok(restart() === null && corner().badge === null && corner().icon === null, "nobody knows yet: neither shows");
+  release();
+  await act(async () => void (await flush(20)));
+  assert.equal(systemCalls, 1, "one request for all five");
+  assert.ok(restart() === null && corner().badge !== null);
+  const info = UPDATE();
+  await act(async () => useSystemInfo.setState({ info }));
+  assert.ok(restart() !== null && corner().badge === null && corner().icon === null, "at once, in the same answer");
+});
+
+test("the one reading stops in a hidden tab and is taken again on the way back", async () => {
+  let hidden = true;
+  Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+  try {
+    const stop = watchSystem();
+    assert.equal(systemCalls, 0);
+    hidden = false;
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await flush();
+    assert.equal(systemCalls, 1);
+    stop();
+    document.dispatchEvent(new window.Event("visibilitychange"));
+    await flush();
+    assert.equal(systemCalls, 1, "nothing shows it any more");
+  } finally {
+    Reflect.deleteProperty(document, "hidden");
+  }
+});
+
+test("Restart for X says the update is running and that it failed, with its popover closed and in Portuguese", async () => {
+  setLocale("pt-BR");
+  system = UPDATE();
+  await render(() => h("div", null, h(UpdateButton, { pill: true }), h(UpdateButton, {})));
+  const icon = () => document.querySelector(".update-button")!;
+  assert.equal(restart()!.textContent, "Reiniciar para 0.2.3");
+  assert.equal(restart()!.hasAttribute("aria-label"), false, "its name is what it shows");
+  assert.equal(icon().getAttribute("aria-label"), "Reiniciar para 0.2.3");
+  await act(async () => useUpdateRun.setState({ version: "0.2.3" }));
+  assert.equal(restart()!.textContent, "Atualizando para 0.2.3…");
+  assert.equal(icon().getAttribute("aria-label"), "Atualizando para 0.2.3…");
+  await act(async () => useUpdateRun.setState({ version: null, error: "x" }));
+  assert.equal(restart()!.textContent, "A atualização não terminou");
+  await click(restart());
+  const popover = document.querySelector(".update-popover")!.textContent!;
+  assert.match(popover, /Atualização disponível/);
+  assert.match(popover, /Tentar de novo/);
+});
+
+// ---------- reading ----------
+test("notes on screen count as read by Got it while they are asked for again, or when that fails", async () => {
+  useWhatsNew.setState({ status: "ready", answer: whatsNew });
+  failWhatsNew = true;
+  await render();
+  await act(async () => void (await flush(20)));
+  assert.equal(useWhatsNew.getState().status, "error");
+  assert.equal(rows().length, 2, "the notes are still there");
+  await click(button("Got it"));
+  assert.deepEqual(saved, [{ whatsNewSeen: "0.2.1" }]);
+});
+
+test("GitHub didn't answer: it says the notes didn't load, not that there are none, and Try again asks GitHub", async () => {
+  whatsNew.versions[0] = entry("0.2.1", { file: null, notes: null, important: false, unreached: true });
+  await render();
+  await act(async () => void (await flush(20)));
+  assert.match(text(), /Couldn't load what's new right now\./);
+  assert.doesNotMatch(text(), /has no notes/);
+  const calls: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    calls.push(String(path));
+    return original(path, init);
+  }) as typeof fetch;
+  await click(button("Try again"));
+  await act(async () => void (await flush(20)));
+  assert.deepEqual(calls, ["/api/system?check=1", "/api/whats-new?since=0.2.0"]);
+  await click(button("Got it"));
+  assert.equal(saved.length, 0, "unread: it asks again later");
+});
+
+test("while it loads, the hero already has the version", async () => {
+  useSystemInfo.setState({ info: { version: "0.2.1" }, asked: true });
+  failWhatsNew = true;
+  await render();
+  assert.match(text(), /Version 0\.2\.1/);
+});
+
+test("screen readers: rows are headings, a version's button says what it shows, the dialog has its title's name", async () => {
+  whatsNew.versions = [entry("0.2.1"), entry("0.2.0", { important: false })];
+  await render();
+  assert.equal(dialog()!.querySelectorAll("h3 > .wn-version-head").length, 2);
+  assert.equal(dialog()!.querySelectorAll("h4.wn-row-title").length, 4);
+  const closed = dialog()!.querySelectorAll(".wn-version-head")[1];
+  assert.equal(closed.hasAttribute("aria-label"), false);
+  assert.match(closed.textContent!, /0\.2\.0.*2 new things/);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  whatsNew.versions = [entry("0.2.1", { file: file({ important: false, items: [], fixes: [{ en: "One" }] }) })];
+  await render();
+  assert.equal(dialog()!.getAttribute("aria-label"), "Fixes and improvements");
+});
+
+test("the hero's faces are alive and the middle one smiles", async () => {
+  await render();
+  const states = [...dialog()!.querySelectorAll(".wn-crew [data-avatar-state]")].map((el) =>
+    el.getAttribute("data-avatar-state"),
+  );
+  assert.deepEqual(states, ["idle", "happy"]);
+});
+
+test("more below the edge fades out, and no longer at the end", async () => {
+  await render();
+  const body = dialog()!.querySelector<HTMLElement>(".wn-body")!;
+  const size = { clientHeight: 100, scrollHeight: 300, scrollTop: 0 };
+  for (const key of ["clientHeight", "scrollHeight", "scrollTop"] as const)
+    Object.defineProperty(body, key, { configurable: true, get: () => size[key] });
+  const scroll = () =>
+    act(async () => {
+      body.dispatchEvent(new window.Event("scroll", { bubbles: true }));
+      await flush();
+    });
+  await scroll();
+  assert.equal(body.hasAttribute("data-more"), true);
+  size.scrollTop = 200;
+  await scroll();
+  assert.equal(body.hasAttribute("data-more"), false);
 });
 
 test("the host stays out of the first-run guide, and of the session that saw it", async () => {

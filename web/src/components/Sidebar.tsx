@@ -12,6 +12,7 @@ import {
   ChevronRightIcon,
   ChevronUpIcon,
   CircleCheckIcon,
+  CircleAlertIcon,
   CloudDownloadIcon,
   CopyIcon,
   EllipsisIcon,
@@ -97,6 +98,8 @@ import { SidebarNav } from "./kinbot/SidebarNav";
 import { SidebarBrand } from "./kinbot/SidebarBrand";
 import { SidebarFooter } from "./kinbot/SidebarFooter";
 import { InstallApp } from "./kinbot/InstallApp"; // "Install app"
+import { Spinner } from "./kinbot/Shimmer";
+import { useUpdateRun } from "../lib/kinbot/systemInfo";
 import { WhatsNewIconButton } from "./kinbot/WhatsNewBadge"; // What's new's corner (#200)
 import { PRODUCT_NAME } from "../../../shared/brand.mts";
 import { RoomsRail, RoomsSection as RoomsList } from "./kinbot/SidebarRooms";
@@ -511,7 +514,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         </RailScroll>
         <div className="flex shrink-0 flex-col items-center gap-2 pt-2 empty:hidden">
           <InstallApp variant="rail" />
-          <WhatsNewIconButton />
+          <WhatsNewIconButton rail />
           <UpdateButton />
         </div>
         {/* Install app above the update button */}
@@ -1064,7 +1067,7 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
  * T3 Code's footer update button: shown once Settings → Updates could install a newer release. It opens
  * a popover with what's new in it and an Update button.
  */
-function UpdateButton({
+export function UpdateButton({
   large = false,
   pill = false,
   className,
@@ -1075,11 +1078,15 @@ function UpdateButton({
   className?: string;
 }) {
   const update = useUpdateNotice();
+  const run = useUpdateRun(); // Says it here too: the popover may be closed
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   if (!update?.installable) return null;
-  const label = pill
-    ? t("whatsNew.restartLabel", { product: PRODUCT_NAME, version: update.version })
-    : `Update to v${update.version}`;
+  const label = run.version
+    ? t("whatsNew.updating", { version: run.version })
+    : run.error
+      ? t("whatsNew.updateFailed")
+      : t("whatsNew.restart", { version: update.version });
+  const Icon = run.error && !run.version ? CircleAlertIcon : CloudDownloadIcon;
   return (
     <>
       <button
@@ -1088,10 +1095,12 @@ function UpdateButton({
           const el = e.currentTarget;
           setAnchor((open) => (open ? null : el));
         }}
-        title={label}
-        aria-label={label}
+        title={t("whatsNew.restartLabel", { product: PRODUCT_NAME, version: update.version })}
+        aria-label={pill ? undefined : label}
         aria-haspopup="dialog"
         aria-expanded={Boolean(anchor)}
+        aria-busy={run.version ? true : undefined}
+        data-failed={run.error && !run.version ? "" : undefined}
         className={
           pill
             ? clsx("wn-restart", className)
@@ -1102,9 +1111,12 @@ function UpdateButton({
               )
         }
       >
-        <CloudDownloadIcon size={large ? 21 : 16} aria-hidden="true" />
-        {pill && <span className="truncate">{t("whatsNew.restart", { version: update.version })}</span>}
+        {run.version ? <Spinner size={large ? 18 : 14} /> : <Icon size={large ? 21 : 16} aria-hidden="true" />}
+        {pill && <span className="truncate">{label}</span>}
       </button>
+      <span role="status" className="sr-only">
+        {run.version || run.error ? label : ""}
+      </span>
       {anchor && <UpdatePopover anchor={anchor} release={update.release} onClose={() => setAnchor(null)} />}
     </>
   );

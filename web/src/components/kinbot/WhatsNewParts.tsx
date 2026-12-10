@@ -23,7 +23,7 @@ import { WhatsNewIcon } from "./WhatsNewIcon";
 
 const external = { target: "_blank", rel: "noopener noreferrer" } as const;
 
-/** The faces in the hero: up to three bots, the middle one the largest. Still: the dialog is calm. */
+/** The faces in the hero: up to three bots, alive; the middle one is the largest, and smiles. */
 function Crew() {
   const bots = useApp((state) => state.bots);
   const faces = Object.values(bots)
@@ -42,7 +42,7 @@ function Crew() {
           material={bot.material}
           picture={bot.avatarImage}
           size={index === big ? 68 : 44}
-          still
+          state={index === big ? "happy" : "idle"}
         />
       ))}
     </div>
@@ -87,14 +87,26 @@ function NoteImage({ url, alt }: { url: string; alt: string }) {
   );
 }
 
-function Row({ row, index, onGo }: { row: NoteRow; index: number; onGo: (target: string) => void }) {
+type Level = "h3" | "h4";
+
+function Row({
+  row,
+  index,
+  onGo,
+  level: Heading,
+}: {
+  row: NoteRow;
+  index: number;
+  onGo: (target: string) => void;
+  level: Level;
+}) {
   return (
     <li className="wn-row" style={{ "--i": index } as CSSProperties}>
-      <IconTile tint="neutral" size={36} className="wn-tile">
-        <WhatsNewIcon name={row.icon} />
+      <IconTile tint="neutral" size={32} className="wn-tile">
+        <WhatsNewIcon name={row.icon} size={16} />
       </IconTile>
       <div className="wn-row-text">
-        <div className="wn-row-title">{row.title}</div>
+        <Heading className="wn-row-title">{row.title}</Heading>
         {row.text && <p className="wn-row-body">{row.text}</p>}
         {row.go && (
           <button type="button" className="wn-try" onClick={() => onGo(row.go!.target)}>
@@ -111,7 +123,18 @@ function Row({ row, index, onGo }: { row: NoteRow; index: number; onGo: (target:
 }
 
 /** A version's notes: the "Only available in English" chip, the rows or the short list of fixes, and "And 12 more …". */
-export function Notes({ view, onGo, label }: { view: EntryView; onGo: (target: string) => void; label: string }) {
+export function Notes({
+  view,
+  onGo,
+  label,
+  level = "h3",
+}: {
+  view: EntryView;
+  onGo: (target: string) => void;
+  label: string;
+  /** Under a version's own heading, one below it. */
+  level?: Level;
+}) {
   return (
     <div className="wn-notes">
       {view.english && (
@@ -123,7 +146,7 @@ export function Notes({ view, onGo, label }: { view: EntryView; onGo: (target: s
       {view.rows.length > 0 && (
         <ul aria-label={label} className="wn-rows">
           {view.rows.map((row, index) => (
-            <Row key={index} row={row} index={index} onGo={onGo} />
+            <Row key={index} row={row} index={index} onGo={onGo} level={level} />
           ))}
         </ul>
       )}
@@ -160,30 +183,24 @@ export function VersionPanel({
   locale: Locale;
 }) {
   const panel = useId();
-  const name = `${view.version}${view.when ? `, ${view.when}` : ""}`;
   return (
     <section className="wn-version" data-open={open ? "" : undefined}>
-      <button
-        type="button"
-        className="wn-version-head"
-        aria-expanded={open}
-        aria-controls={panel}
-        aria-label={t(open ? "whatsNew.hide" : "whatsNew.show", { version: name })}
-        onClick={onToggle}
-      >
-        <span className="wn-version-name">{view.version}</span>
-        {view.when && <span className="wn-version-when">{view.when}</span>}
-        <ChevronDownIcon size={16} className="wn-chevron" aria-hidden="true" />
-        {!open && (
-          <span className="wn-version-line">{view.empty ? t("whatsNew.noNotes") : summaryLine(view, locale)}</span>
-        )}
-      </button>
+      <h3 className="wn-version-title">
+        <button type="button" className="wn-version-head" aria-expanded={open} aria-controls={panel} onClick={onToggle}>
+          <span className="wn-version-name">{view.version}</span>
+          {view.when && <span className="wn-version-when">{view.when}</span>}
+          <ChevronDownIcon size={16} className="wn-chevron" aria-hidden="true" />
+          {!open && (
+            <span className="wn-version-line">{view.empty ? t("whatsNew.noNotes") : summaryLine(view, locale)}</span>
+          )}
+        </button>
+      </h3>
       <div id={panel} className="wn-fold" inert={!open}>
         <div className="wn-fold-inner">
           {view.empty ? (
             <p className="wn-empty">{t("whatsNew.noNotes")}</p>
           ) : (
-            <Notes view={view} onGo={onGo} label={t("whatsNew.notesFor", { version: view.version })} />
+            <Notes view={view} onGo={onGo} label={t("whatsNew.notesFor", { version: view.version })} level="h4" />
           )}
         </div>
       </div>
@@ -209,20 +226,14 @@ export function Skeleton() {
 }
 
 /** "Couldn't load the news right now": what failed and a way to try again; GitHub stays as the way out. */
-export function LoadFailed({ onRetry, busy }: { onRetry: () => void; busy: boolean }) {
+export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <div role="alert" className="wn-state">
       <WifiOffIcon size={20} aria-hidden="true" />
       <p className="wn-state-title">{t("whatsNew.failed")}</p>
       <div className="wn-state-actions">
-        <button
-          type="button"
-          className={richButton("soft")}
-          onClick={onRetry}
-          disabled={busy}
-          aria-busy={busy || undefined}
-        >
-          <RefreshCwIcon size={15} aria-hidden="true" data-spinning={busy || undefined} className="wn-retry-icon" />
+        <button type="button" className={richButton("soft")} onClick={onRetry}>
+          <RefreshCwIcon size={15} aria-hidden="true" />
           {t("whatsNew.retry")}
         </button>
         <a href={RELEASES_URL} {...external} className="wn-link">

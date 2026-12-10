@@ -67,8 +67,28 @@
   border-radius: 999px;
   background: var(--success-text);
 }
+.wn-restart[data-failed] {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: var(--danger-bg);
+}
+.wn-restart[data-failed] > svg {
+  color: var(--danger-text);
+}
+/* Read: the dot shrinks away, and the row it was in fades with it. */
+.wn-dot {
+  transition: scale var(--motion-out) ease-in;
+}
+.wn-dot[data-leaving] {
+  scale: 0;
+}
+.wn-badge {
+  transition: opacity var(--motion-out) ease-in;
+}
+.wn-badge[data-leaving] {
+  opacity: 0;
+}
 @media (prefers-reduced-motion: no-preference) {
-  .wn-dot::after {
+  .wn-dot:not([data-leaving])::after {
     content: "";
     position: absolute;
     inset: 0;
@@ -113,6 +133,20 @@
   right: 6px;
   box-shadow: 0 0 0 2px var(--bg-sidebar, var(--bg-chat));
 }
+/* On the collapsed rail: a tile in the brand's green, so it reads as the badge and not as one more tool. */
+.wn-icon-button[data-rail] {
+  border-radius: 10px;
+  background: var(--fill-1);
+  color: var(--success-text);
+}
+.wn-icon-button[data-rail]:hover {
+  background: var(--fill-2);
+  color: var(--success-text);
+}
+.wn-icon-button[data-rail] > .wn-dot {
+  top: 3px;
+  right: 3px;
+}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .mobile-home-toolbar .wn-icon-button {
     border: 1px solid var(--border-strong);
@@ -152,6 +186,9 @@
 .wn-crew > * + * {
   margin-inline-start: -10px;
 }
+.wn-crew > [data-avatar-state="happy"] {
+  z-index: 1;
+}
 .wn-kicker {
   min-height: 18px;
   font-size: 12.5px;
@@ -164,12 +201,24 @@
   font-size: 22px !important;
   line-height: 1.25;
 }
-.wn-body {
+.wn-waiting {
+  flex: none;
+  margin: 12px 22px 0;
+}
+.wn-list {
   display: flex;
-  min-height: 0;
-  flex: 1 1 auto;
+  min-width: 0;
   flex-direction: column;
   gap: 10px;
+}
+/* More below the edge (older versions, a long list): what is there fades out instead of being cut. */
+.wn-body[data-more] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 44px), transparent);
+}
+.wn-body {
+  min-height: 0;
+  flex: 1 1 auto;
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 18px 22px 14px;
@@ -191,13 +240,13 @@
   list-style: none;
 }
 .wn-rows {
-  gap: 18px;
+  gap: 16px;
 }
 .wn-row {
   display: flex;
   min-width: 0;
   align-items: flex-start;
-  gap: 14px;
+  gap: 12px;
 }
 .wn-tile {
   color: var(--tint-text);
@@ -208,27 +257,27 @@
   overflow-wrap: anywhere;
 }
 .wn-row-title {
-  padding-top: 1px;
-  font-size: 15px;
+  margin: 0;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 20px;
 }
 .wn-row-body {
-  margin: 2px 0 0;
-  font-size: 14px;
-  line-height: 20px;
+  margin: 1px 0 0;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--fg-muted);
 }
 .wn-try {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  margin-top: 6px;
+  margin-top: 4px;
   padding: 0;
   border: 0;
   background: none;
   color: var(--tint-text);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -254,8 +303,8 @@
 }
 .wn-more {
   margin: 16px 0 0;
-  padding-inline-start: 50px;
-  font-size: 13.5px;
+  padding-inline-start: 44px;
+  font-size: 13px;
   line-height: 20px;
   color: var(--text-subtle);
 }
@@ -322,6 +371,9 @@
 .wn-version {
   min-width: 0;
 }
+.wn-version-title {
+  margin: 0;
+}
 .wn-version-head {
   display: grid;
   width: 100%;
@@ -367,10 +419,10 @@
   border-radius: 12px;
   background: var(--rich-fill);
 }
-.wn-version:not([data-open]) > .wn-version-head {
+.wn-version:not([data-open]) .wn-version-head {
   padding: 12px 16px;
 }
-.wn-version:not([data-open]) > .wn-version-head:hover {
+.wn-version:not([data-open]) .wn-version-head:hover {
   background: color-mix(in srgb, var(--fg) 5%, transparent);
   border-radius: 12px;
 }
@@ -446,10 +498,10 @@
   background: var(--rich-fill);
 }
 .wn-bone-tile {
-  width: 36px;
-  height: 36px;
+  width: 32px;
+  height: 32px;
   flex: none;
-  border-radius: 12px;
+  border-radius: 10px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .wn-bone {
@@ -490,14 +542,6 @@
   gap: 10px 16px;
   margin-top: 4px;
 }
-.wn-retry-icon[data-spinning] {
-  animation: wn-spin 0.9s linear infinite;
-}
-@keyframes wn-spin {
-  to {
-    rotate: 360deg;
-  }
-}
 
 /* The footer: the changelog link on the left, "Got it" on the right. On a phone the button comes first, full width. */
 .wn-foot {
@@ -520,8 +564,21 @@
     order: 1;
     flex: 1 1 100%;
   }
+  .wn-waiting {
+    margin-inline: 20px;
+  }
+  .wn-row-title {
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .wn-row-body,
   .wn-try {
-    margin-top: 0;
+    font-size: 14px;
+    line-height: 20px;
+  }
+  /* 44 px for a finger, in the 20 px the line takes: the rest overlaps the space around it. */
+  .wn-try {
+    margin-block: -8px -12px;
   }
   .wn-try,
   .wn-earlier,
@@ -539,9 +596,28 @@
 
 /* The highlights come in one by one (40 ms apart), the open version's panel eases open, the arrow leans into its row. */
 @media (prefers-reduced-motion: no-preference) {
+  .wn-crew > * {
+    animation: wn-hop 420ms var(--ease-kin) backwards;
+  }
+  .wn-crew > :nth-child(2) {
+    animation-delay: 70ms;
+  }
+  .wn-crew > :nth-child(3) {
+    animation-delay: 140ms;
+  }
   .wn-row {
     animation: wn-rise 160ms var(--ease-kin) backwards;
     animation-delay: calc(var(--i, 0) * 40ms + 60ms);
+  }
+}
+@keyframes wn-hop {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  60% {
+    opacity: 1;
+    translate: 0 -5px;
   }
 }
 @keyframes wn-rise {

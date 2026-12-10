@@ -57,8 +57,10 @@ export interface EntryView {
   more: string | null;
   /** Something shown is English though the app isn't ("Only available in English"). */
   english: boolean;
-  /** Nothing to show: the dialog says "This version has no notes". */
+  /** Nothing to show: the dialog says "This version has no notes", or that they didn't load when `unreached`. */
   empty: boolean;
+  /** GitHub couldn't be asked, so there may be notes after all. */
+  unreached: boolean;
   url: string | null;
 }
 
@@ -103,6 +105,7 @@ export function viewEntry(entry: WhatsNewEntry, locale: Locale, now: Date = new 
       more: file.moreFixes ? translate(locale, "whatsNew.moreFixes", { count: file.moreFixes }) : null,
       english: hasFallback(file, locale),
       empty: false,
+      unreached: false,
     };
   }
   // No file: GitHub's body, as the app has always read it. It is English, so a Portuguese app says so.
@@ -124,6 +127,7 @@ export function viewEntry(entry: WhatsNewEntry, locale: Locale, now: Date = new 
     more: notes.footer,
     english: !empty && locale !== "en",
     empty,
+    unreached: empty && entry.unreached === true,
   };
 }
 
@@ -154,13 +158,13 @@ export interface Calm {
   guideBusy: boolean;
   /** "Share anonymous usage stats?" is waiting to be asked. */
   statsPending: boolean;
-  /** An approval or a question waits on screen. */
-  requestOnScreen: boolean;
-  /** A field with text in it has the focus, or a draft is saved unsent. */
+  /** An approval, a question, a secret or a sign-in waits on the person (useAwaitsOwner.ts). */
+  awaitsOwner: boolean;
+  /** A field with text in it has the focus, or the open conversation has an unsent draft. */
   draftInProgress: boolean;
   /** The tab is in the background. */
   hidden: boolean;
-  /** Milliseconds since the last key, click or touch. */
+  /** Milliseconds since the last key, click, touch or pointer move, or since the person came back to the tab. */
   idleFor: number;
 }
 
@@ -169,37 +173,10 @@ export const whatsNewMayOpen = (c: Calm): boolean =>
   !c.dialogOpen &&
   !c.guideBusy &&
   !c.statsPending &&
-  !c.requestOnScreen &&
+  !c.awaitsOwner &&
   !c.draftInProgress &&
   !c.hidden &&
   c.idleFor >= IDLE_MS;
-
-/** The chat drafts the page keeps in localStorage (lib/chatDrafts.ts): text, or an attachment or failed message waiting. */
-export function hasUnsentDraft(storage: Pick<Storage, "length" | "key" | "getItem">): boolean {
-  try {
-    for (let at = 0; at < storage.length; at++) {
-      const key = storage.key(at);
-      if (!key?.startsWith("bot.draft.")) continue;
-      const value = storage.getItem(key) ?? "";
-      if (!key.startsWith("bot.draft.state.")) {
-        if (value.trim()) return true;
-        continue;
-      }
-      const state: unknown = JSON.parse(value || "null");
-      if (state && typeof state === "object") {
-        const { attachments, failed } = state as { attachments?: unknown; failed?: unknown };
-        if ((Array.isArray(attachments) && attachments.length) || (Array.isArray(failed) && failed.length)) return true;
-      }
-    }
-  } catch {
-    // Storage blocked or unreadable: no draft to protect that we can see.
-  }
-  return false;
-}
-
-/** A card that waits on the person (an approval, a question) is on screen: a key or click now may be meant for it. */
-export const requestOnScreen = (doc: Pick<Document, "querySelector">): boolean =>
-  doc.querySelector('.rich-card[data-waiting], .rich-tokens[data-tone="warn"]') !== null;
 
 /** A text field with something in it has the focus. */
 export function typingNow(doc: Pick<Document, "activeElement">): boolean {

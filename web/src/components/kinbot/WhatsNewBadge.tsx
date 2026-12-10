@@ -1,25 +1,26 @@
 // The sidebar's corner for What's new (boards "25 · What's new · State sheet"): above the footer, a "What's new · v0.2.2" row
 // with a slowly pulsing dot until the notes are read; after that only an icon next to Settings; on the collapsed rail, the
 // icon with the dot. While an update waits for a restart the corner shows only "Restart for X" (Sidebar's UpdateButton),
+// so none of this draws then. And the host: it loads the notes and opens the dialog by itself, once, when it may.
+// The sidebar's corner for What's new (boards "25 · What's new · State sheet"): above the footer, a "What's new · v0.2.2" row
+// with a slowly pulsing dot until the notes are read; after that only an icon next to Settings; on the collapsed rail, the
+// icon with the dot. While an update waits for a restart the corner shows only "Restart for X" (Sidebar's UpdateButton),
 // so none of this draws then. And the host: it loads the notes once and opens the dialog by itself, once, when it may.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { clsx } from "clsx";
 import { SparklesIcon } from "../../icons";
 import { api } from "../../lib/api";
+import { chatDraft } from "../../lib/chatDrafts";
 import { t } from "../../lib/i18n";
-import {
-  isUnseen,
-  requestOnScreen,
-  typingNow,
-  hasUnsentDraft,
-  unseenEntries,
-  wantsToOpen,
-  whatsNewMayOpen,
-} from "../../lib/kinbot/whatsNew";
+import { hasOpenOverlay } from "../../lib/kinbot/overlayExit";
+import { usePresence } from "../../lib/kinbot/presence";
+import { useSystemInfo, watchSystem } from "../../lib/kinbot/systemInfo";
+import { IDLE_MS, isUnseen, typingNow, unseenEntries, wantsToOpen, whatsNewMayOpen } from "../../lib/kinbot/whatsNew";
 import { loadWhatsNew, openedFor, rememberOpened, takeRefocus, useWhatsNew } from "../../lib/kinbot/whatsNewStore";
 import { statsQuestionPending, useStatsPromptMayOpen } from "../../lib/kinbot/usageStatsPrompt";
-import { openDialog, useApp } from "../../store";
+import { botMainThreadKey, openDialog, useApp } from "../../store";
 import { useUpdateNotice } from "../RemoteAccess";
+import { useAwaitsOwner } from "./useAwaitsOwner";
 import { WHATS_NEW_TRIGGER } from "./WhatsNew";
 
 /** What the corner shows: the running version and whether its notes are unread. `unseen` is false until the answer is in. */
@@ -30,25 +31,36 @@ function useBadgeState() {
   return { current, unseen: isUnseen(seen, current) };
 }
 
-/** An update waits for a restart: the corner is its, and What's new waits for the version to come in. (The host polls once for all.) */
-const useRestartPending = () => useWhatsNew((store) => store.restart !== null);
+/**
+ * The corner is What's new's: no update waits for a restart there ("Restart for X", Sidebar's UpdateButton, reads the same answer).
+ * Before the gateway has been asked nobody knows, so neither shows.
+ */
+function useCornerFree() {
+  const update = useUpdateNotice();
+  const asked = useSystemInfo((store) => store.asked);
+  return asked && !update?.installable;
+}
 
 const open = () => openDialog({ kind: "whats-new" });
 
 /** The dot: green, pulsing slowly while the notes are unread (off with reduced motion); it shrinks away when they are read. */
-function Dot() {
-  return <span className="wn-dot" aria-hidden="true" />;
+function Dot({ leaving = false }: { leaving?: boolean }) {
+  return <span className="wn-dot" data-leaving={leaving ? "" : undefined} aria-hidden="true" />;
 }
 
 /** The expanded sidebar's row above the footer: "What's new  v0.2.2  ●". Only while the notes are unread. */
 export function WhatsNewBadge() {
   const { current, unseen } = useBadgeState();
-  const restart = useRestartPending();
-  if (!unseen || !current || restart) return null;
+  const free = useCornerFree();
+  // Read: the dot shrinks and the row fades before it goes.
+  const { mounted, leaving } = usePresence(unseen && free);
+  if (!mounted || !current || !free) return null;
   return (
     <button
       type="button"
       {...{ [WHATS_NEW_TRIGGER]: "" }}
+      data-leaving={leaving ? "" : undefined}
+      inert={leaving}
       onClick={open}
       aria-label={t("whatsNew.badgeUnseen", { version: current })}
       title={t("whatsNew.badge")}
@@ -57,7 +69,7 @@ export function WhatsNewBadge() {
       <SparklesIcon size={16} aria-hidden="true" className="wn-badge-icon" />
       <span className="wn-badge-name">{t("whatsNew.badge")}</span>
       <span className="wn-badge-version">v{current}</span>
-      <Dot />
+      <Dot leaving={leaving} />
     </button>
   );
 }
@@ -68,17 +80,21 @@ export function WhatsNewBadge() {
  */
 export function WhatsNewIconButton({
   large = false,
+  rail = false,
   onlySeen = false,
   className,
 }: {
   large?: boolean;
+  /** The collapsed rail: a green tile. */
+  rail?: boolean;
   /** The footer: the row has the unread notes, so the icon only shows once they are read. */
   onlySeen?: boolean;
   className?: string;
 }) {
   const { current, unseen } = useBadgeState();
-  const restart = useRestartPending();
-  const visible = !restart && !(onlySeen && unseen);
+  const free = useCornerFree();
+  const dot = usePresence(unseen);
+  const visible = free && !(onlySeen && unseen);
   const button = useRef<HTMLButtonElement>(null);
   // "Got it" took the badge away while it had the focus: the icon that replaces it takes it.
   useEffect(() => {
@@ -93,84 +109,140 @@ export function WhatsNewIconButton({
       onClick={open}
       aria-label={unseen && current ? t("whatsNew.badgeUnseen", { version: current }) : t("whatsNew.open")}
       title={t("whatsNew.badge")}
+      data-rail={rail ? "" : undefined}
       className={clsx("wn-icon-button", large ? "size-11" : "size-[34px]", className)}
     >
       <SparklesIcon size={large ? 21 : 16} aria-hidden="true" />
-      {unseen && <Dot />}
+      {dot.mounted && <Dot leaving={dot.leaving} />}
     </button>
   );
 }
 
-/** How long the person must leave the keyboard and pointer alone before the dialog may arrive; the tick looks this often. */
+/** How often the host looks for the calm moment. */
 const TICK_MS = 500;
 
+/** The conversation on screen has something typed, attached or undelivered in its composer. A draft left in another one can wait. */
+function openDraftUnsent(): boolean {
+  const { page, selected, bots, selectedThreadId } = useApp.getState();
+  const bot = selected && !page ? bots[selected] : undefined;
+  if (!bot) return false;
+  const draft = chatDraft(bot, selectedThreadId ?? botMainThreadKey(bot)).getSnapshot();
+  return Boolean(draft.text.trim() || draft.attachments.length || draft.failed.length);
+}
+
 /**
- * Loads What's new once the settings are in, and opens the dialog by itself, once per version, when the person won't lose
- * anything to it: a version marked important is unseen, nothing else is open, the first-run guide and the usage-stats
- * question are done, no approval waits on screen, no draft is unsent, and the keyboard and pointer have been quiet.
+ * Loads What's new once the settings are in (and again, after a failure, when the network or the person comes back), and opens
+ * the dialog by itself, once per version: see `Arrival`.
  */
 export function WhatsNewHost() {
   const seen = useApp((state) => state.settings?.whatsNewSeen);
   const { status, answer } = useWhatsNew();
-  const guideCalm = useStatsPromptMayOpen();
-  const update = useUpdateNotice();
-  const restart = update?.installable ? update.version : null;
-  useEffect(() => useWhatsNew.setState({ restart }), [restart]);
+  useEffect(watchSystem, []);
   // Settings not loaded (undefined) waits; a gateway with no baseline yet (null) asks for the running version alone.
   useEffect(() => {
     if (seen !== undefined) void loadWhatsNew(seen);
   }, [seen]);
+  const failed = status === "error";
+  useEffect(() => {
+    if (!failed || seen === undefined) return;
+    const again = () => {
+      if (!document.hidden) void loadWhatsNew(seen);
+    };
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [failed, seen]);
+
+  // An update waits for its restart: the notes of everything since come together in one dialog after it, not one now and one then.
+  const corner = useCornerFree();
+  const guideCalm = useStatsPromptMayOpen();
+  const unseen = status === "ready" ? unseenEntries(answer, seen) : [];
+  const newest = unseen[0]?.version;
+  return newest && corner && wantsToOpen(unseen, null) ? <Arrival newest={newest} guideCalm={guideCalm} /> : null;
+}
+
+/**
+ * Waits for the moment the dialog may arrive without costing the person anything: nothing else is open, the first-run guide and
+ * the usage-stats question are done, nothing waits on them, the open conversation has no draft, and the hands are off the keyboard
+ * and the pointer. The moment is looked at again after the gateway's answer, which can take a while.
+ */
+function Arrival({ newest, guideCalm }: { newest: string; guideCalm: boolean }) {
+  const awaits = useAwaitsOwner();
+  const now = useRef({ awaits, guideCalm });
+  useLayoutEffect(() => {
+    now.current = { awaits, guideCalm };
+  });
 
   const lastInput = useRef(0);
   useEffect(() => {
-    lastInput.current = performance.now(); // the page just loaded: that counts as the person's last touch
     const touch = () => void (lastInput.current = performance.now());
-    const events = ["keydown", "pointerdown", "touchstart", "wheel"] as const;
+    touch(); // the page just loaded: that counts as the person's last touch
+    // A layout change under a still mouse makes the browser send moves that go nowhere.
+    let at = "";
+    const move = (event: PointerEvent) => {
+      const here = `${event.screenX},${event.screenY}`;
+      if (here !== at) touch();
+      at = here;
+    };
+    const events = ["keydown", "pointerdown", "touchstart", "wheel", "focus"] as const;
     for (const name of events) window.addEventListener(name, touch, { capture: true, passive: true });
+    window.addEventListener("pointermove", move, { capture: true, passive: true });
+    document.addEventListener("visibilitychange", touch);
     return () => {
       for (const name of events) window.removeEventListener(name, touch, { capture: true });
+      window.removeEventListener("pointermove", move, { capture: true });
+      document.removeEventListener("visibilitychange", touch);
     };
   }, []);
 
-  const unseen = status === "ready" ? unseenEntries(answer, seen) : [];
-  // An update waits for its restart: the notes of everything since come together in one dialog after it, not one now and one then.
-  const restartWaiting = useRestartPending();
-  const wants = !restartWaiting && wantsToOpen(unseen, openedFor());
-  const newest = unseen[0]?.version ?? null;
-  const [arming, setArming] = useState(false);
-  const retryAt = useRef(0); // the usage-stats question is open: look again in a while, not every tick
   useEffect(() => {
-    if (!wants || !newest || arming) return;
-    const tick = window.setInterval(() => {
-      if (performance.now() < retryAt.current) return;
-      const calm = whatsNewMayOpen({
-        wants: true,
-        dialogOpen:
-          useApp.getState().dialog !== null || document.querySelector('[role="dialog"], [role="menu"]') !== null,
-        guideBusy: !guideCalm,
+    let live = true;
+    let asking = false;
+    let retryAt = 0; // the usage-stats question is open, or the gateway didn't answer: look again in a while, not every tick
+    const calm = () => {
+      const idleFor = performance.now() - lastInput.current;
+      // The cheap ones first: this runs twice a second, in hidden tabs too.
+      if (document.hidden || idleFor < IDLE_MS) return false;
+      return whatsNewMayOpen({
+        wants: openedFor() !== newest, // another tab may have opened it since
+        dialogOpen: useApp.getState().dialog !== null || hasOpenOverlay(),
+        guideBusy: !now.current.guideCalm,
         statsPending: false,
-        requestOnScreen: requestOnScreen(document),
-        draftInProgress: typingNow(document) || hasUnsentDraft(localStorage),
+        awaitsOwner: now.current.awaits,
+        draftInProgress: typingNow(document) || openDraftUnsent(),
         hidden: document.hidden,
-        idleFor: performance.now() - lastInput.current,
+        idleFor,
       });
-      if (!calm) return;
-      window.clearInterval(tick);
-      setArming(true);
-      // The usage-stats question is asked first when it is due: answer it, then this one has its calm moment.
-      void api
-        .telemetry()
-        .then((state) => !statsQuestionPending(state))
-        .catch(() => true)
-        .then((free) => {
-          setArming(false);
-          if (!free) retryAt.current = performance.now() + 15_000;
-          if (!free || useApp.getState().dialog !== null) return;
-          rememberOpened(newest);
-          openDialog({ kind: "whats-new", auto: true });
-        });
+    };
+    /** The usage-stats question is asked first when it is due, and another device may have read the notes since this page loaded. */
+    const arrive = async () => {
+      const [stats, settings] = await Promise.all([api.telemetry().catch(() => null), api.settings()]);
+      if (!live) return;
+      const read = settings.whatsNewSeen ?? null;
+      const mine = useApp.getState().settings;
+      if (mine && isUnseen(mine.whatsNewSeen, read)) {
+        useApp.setState({ settings: { ...mine, whatsNewSeen: read } });
+        if (!isUnseen(read, newest)) return;
+      }
+      if (stats && statsQuestionPending(stats)) return void (retryAt = performance.now() + 15_000);
+      if (!calm()) return;
+      rememberOpened(newest);
+      openDialog({ kind: "whats-new", auto: true });
+    };
+    const tick = window.setInterval(() => {
+      if (asking || performance.now() < retryAt || !calm()) return;
+      asking = true;
+      void arrive()
+        .catch(() => void (retryAt = performance.now() + 15_000))
+        .finally(() => void (asking = false));
     }, TICK_MS);
-    return () => window.clearInterval(tick);
-  }, [wants, newest, arming, guideCalm]);
+    return () => {
+      live = false;
+      window.clearInterval(tick);
+    };
+  }, [newest]);
   return null;
 }

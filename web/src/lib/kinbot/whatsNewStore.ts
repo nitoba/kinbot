@@ -10,11 +10,9 @@ type Store = {
   status: WhatsNewStatus;
   answer: WhatsNewAnswer | null;
   since: string | null;
-  /** The version an update waits to restart for (Settings → Updates could install it now), else null: the corner is its alone. */
-  restart: string | null;
 };
 
-export const useWhatsNew = create<Store>(() => ({ status: "idle", answer: null, since: null, restart: null }));
+export const useWhatsNew = create<Store>(() => ({ status: "idle", answer: null, since: null }));
 
 let latest = 0;
 /** Ask the gateway for the versions after `since` (null: only the one running). A newer ask wins over an older one still on its way. */
@@ -33,7 +31,9 @@ export async function loadWhatsNew(since: string | null): Promise<void> {
 let refocusUntil = 0;
 export const wantRefocus = () => void (refocusUntil = Date.now() + 5000);
 export function takeRefocus(): boolean {
-  const lost = !document.activeElement || document.activeElement === document.body;
+  const at = document.activeElement;
+  // The badge keeps the focus while it fades out (data-leaving): it is as good as gone.
+  const lost = !at || at === document.body || at.closest("[data-leaving]") !== null;
   const yes = Date.now() < refocusUntil && lost;
   if (yes) refocusUntil = 0;
   return yes;
@@ -53,5 +53,13 @@ export function rememberOpened(version: string) {
     localStorage.setItem(OPENED, version);
   } catch {
     // Private window: it may open again next time, which is only a repeat.
+  }
+}
+/** It had to step aside before it was read (a request came): it may come back once the person has answered. */
+export function forgetOpened() {
+  try {
+    localStorage.removeItem(OPENED);
+  } catch {
+    // As above.
   }
 }

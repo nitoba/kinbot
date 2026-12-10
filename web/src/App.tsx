@@ -76,7 +76,7 @@ import { useFavicon, useMarkState } from "./lib/kinbot/useMarkState";
 import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide takes the place of the whole shell while it is active
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
-import { SessionEnded } from "./components/kinbot/account/SessionEnded"; // (#240) The session ended while the app was open
+import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -201,6 +201,7 @@ export default function App() {
     return (
       <ErrorBoundary>
         <BrowserWindow slug={browserWindow.slug} threadId={browserWindow.threadId} />
+        <AccountOverApp />
       </ErrorBoundary>
     ); // The separate window of the Browser view (#119)
   return (
@@ -217,7 +218,7 @@ export default function App() {
       <FirstRun>
         <Shell />
       </FirstRun>
-      <SessionEnded />
+      <AccountOverApp />
     </ErrorBoundary>
   );
 }

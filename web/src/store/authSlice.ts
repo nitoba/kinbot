@@ -8,7 +8,7 @@ import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot 
 import { isShareId, shareIdFromSearch, withoutShareParam } from "../lib/shareTarget";
 import type { Bot, Machine, Provider } from "../lib/types";
 import { vaultApi } from "../lib/vault";
-import { get, keepBoot, set, storeShared } from "./context";
+import { get, keepBoot, PREVIEWS_KEY, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/kinbot/onboarding";
@@ -54,6 +54,8 @@ let heldShare: string | null = null;
 let sessionConfirmed = false;
 const PENDING_SHARE = "bot.pendingShare";
 let forgetListener: BroadcastChannel | null = null;
+/** This tab, in what the tabs tell each other: a tab also hears its own news. */
+const TAB = Math.random().toString(36).slice(2);
 
 export function boot(): Promise<void> {
   if (booted) return Promise.resolve();
@@ -387,7 +389,15 @@ function startRuntime() {
   window.addEventListener("pagehide", flushCache);
   try {
     forgetListener = new BroadcastChannel(FORGET_CHANNEL);
-    forgetListener.onmessage = () => stopSaving();
+    forgetListener.onmessage = (event: MessageEvent<unknown>) => {
+      const from = (event.data as { signedOut?: unknown } | null)?.signedOut;
+      if (from === TAB) return;
+      stopSaving();
+      if (typeof from !== "string") return;
+      // Signed out in another tab: nothing of the app stays here either, on screen or in memory. The page comes back at the door.
+      set({ auth: "loading" });
+      location.reload();
+    };
     (forgetListener as BroadcastChannel & { unref?: () => void }).unref?.();
   } catch {
     /* a single tab is all there is */
@@ -460,6 +470,17 @@ export async function forgetDeviceCopy() {
   await forgetWorkerCaches();
 }
 
+/** The person signed out here: the other tabs leave the app too. Once the gateway knows, or they would only open it again. */
+export function tellSignedOut() {
+  try {
+    const channel = new BroadcastChannel(FORGET_CHANNEL);
+    channel.postMessage({ signedOut: TAB });
+    channel.close();
+  } catch {
+    /* no other tabs to tell */
+  }
+}
+
 function stopSaving() {
   storeShared.forgetting = true;
   for (const timer of storeShared.cacheTimers.values()) clearTimeout(timer);
@@ -468,6 +489,11 @@ function stopSaving() {
   clearOutbox();
   resetAssetCopies();
   clearHomeBox(); // The Home box's words and files
+  try {
+    localStorage.removeItem(PREVIEWS_KEY); // the last words of each chat
+  } catch {
+    /* storage is off: nothing was kept */
+  }
 }
 
 export async function loadVault() {

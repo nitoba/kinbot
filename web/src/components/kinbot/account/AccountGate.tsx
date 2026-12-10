@@ -7,41 +7,13 @@
 //   an account                            -> the sign-in (the password, the e-mail, the code)
 // Nothing is signed in here, so nothing is saved in the settings: the language is the page's own.
 import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { accountApi } from "../../../lib/kinbot/account/accountApi";
-import { captureLink, dropLink, useLink, watchLinks } from "../../../lib/kinbot/account/accountLink";
+import { captureLink, dropLink, useLink } from "../../../lib/kinbot/account/accountLink";
 import { refreshAccountState, useAccount } from "../../../lib/kinbot/account/accountStore";
 import { t } from "../../../lib/i18n";
 import { Checking, MissingLink, NewPassword, NoConnection, UnreadableAccount, UsedLink } from "./DoorScreens";
 import { SetupStep } from "./SetupStep";
 import { SignInScreen } from "./SignIn";
-
-type Verdict = "checking" | "valid" | "bad" | "unreachable";
-
-/** Whether the link the address carried still works. A link that can't be checked yet is not a bad link. */
-function useLinkVerdict(kind: "setup" | "password", token: string | null): Verdict {
-  const key = token ? `${kind}:${token}` : null;
-  const [answer, setAnswer] = useState<{ key: string; verdict: Verdict } | null>(null);
-  useEffect(() => {
-    if (!token || !key) return;
-    let stopped = false;
-    let retry: number | undefined;
-    const ask = () =>
-      accountApi.link(kind, token).then(
-        ({ valid }) => !stopped && setAnswer({ key, verdict: valid ? "valid" : "bad" }),
-        () => {
-          if (stopped) return;
-          setAnswer({ key, verdict: "unreachable" });
-          retry = window.setTimeout(ask, 4000);
-        },
-      );
-    void ask();
-    return () => {
-      stopped = true;
-      window.clearTimeout(retry);
-    };
-  }, [kind, token, key]);
-  return answer && answer.key === key ? answer.verdict : "checking";
-}
+import { useLinkVerdict } from "./useLinkVerdict";
 
 export function AccountGate({ legacy }: { legacy: ReactNode }) {
   const { state, failure } = useAccount();
@@ -52,7 +24,6 @@ export function AccountGate({ legacy }: { legacy: ReactNode }) {
   useEffect(() => {
     captureLink();
     void refreshAccountState();
-    return watchLinks();
   }, []);
 
   const retry = useCallback(() => void refreshAccountState(), []);

@@ -53,6 +53,9 @@ export function captureLink(): HeldLink | null {
   return found;
 }
 
+/** The link was just used: nothing keeps it past this page. The screen that used it stays up until it is done. */
+export const spendLink = () => store(null);
+
 /** The link is spent or no good: it is forgotten. */
 export function dropLink() {
   store(null);

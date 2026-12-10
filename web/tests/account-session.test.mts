@@ -7,17 +7,23 @@ import { moduleEnv } from "./harness.mts";
 
 const env = await moduleEnv("account-session", (path) =>
   [
+    `export { AccountOverApp } from ${path("components/kinbot/account/AccountOverApp.tsx")};`,
+    `export { Modal } from ${path("components/ui.tsx")};`,
+    `export { useLink, dropLink } from ${path("lib/kinbot/account/accountLink.ts")};`,
+    `export { chooseDoorLanguage, takeDoorLanguage } from ${path("lib/kinbot/account/doorLanguage.ts")};`,
     `export { SessionEnded } from ${path("components/kinbot/account/SessionEnded.tsx")};`,
     `export { watchSession, checkSession, resetSessionWatchForTest } from ${path("lib/kinbot/account/sessionWatch.ts")};`,
     `export { useAccount, resetAccountForTest } from ${path("lib/kinbot/account/accountStore.ts")};`,
     `export { forgetWorkerCaches } from ${path("lib/kinbot/account/workerCaches.ts")};`,
-    `export { useApp } from ${path("store.ts")};`,
+    `export { useApp, forgetDeviceCopy } from ${path("store.ts")};`,
     `export { setLocale } from ${path("lib/i18n.ts")};`,
   ].join("\n"),
 );
 const { h, mount, unmount, click, typeInto, buttonNamed, act, flush } = env;
 const m = env.mod as any;
 Object.defineProperty(globalThis, "location", { configurable: true, value: env.window.location });
+for (const key of ["MutationObserver", "sessionStorage", "history"] as const)
+  Object.defineProperty(globalThis, key, { configurable: true, value: (env.window as any)[key] });
 after(() => env.close());
 
 type Call = { method: string; url: string; body?: any };
@@ -45,6 +51,8 @@ beforeEach(async () => {
   await unmount();
   m.setLocale("en");
   m.resetAccountForTest();
+  m.dropLink();
+  env.window.localStorage.clear();
   m.resetSessionWatchForTest();
   m.useApp.setState({ auth: "ready", connection: "open" });
   calls = [];
@@ -205,6 +213,144 @@ test("a device the gateway doesn't know also gives its e-mail, and Sign out is t
   await overlay(ready({ needs: "sign-in", known: null }));
   assert.ok(q("#acc-ended-email"));
   assert.ok(buttonNamed("Sign out"));
+});
+
+const escape = () => new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+
+test("nothing beside the sign-in can be reached: an open dialog neither, nor one that opens later", async () => {
+  let closed = 0;
+  const dialog = (label: string) => h(m.Modal, { label, onClose: () => closed++ }, h("input", { "aria-label": label }));
+  routes["GET /api/account"] = () => json(200, ready());
+  await mount(h("div", null, dialog("Change the password"), h(m.SessionEnded)));
+  await act(async () => {
+    m.useAccount.setState({ ended: true, state: ready() as never });
+    await flush();
+  });
+  const behind = q('[aria-label="Change the password"]')!;
+  assert.ok(behind.closest("[inert]"));
+  assert.ok(!q('[role="alertdialog"]')!.closest("[inert]"));
+  const later = document.createElement("div");
+  document.body.append(later);
+  await act(async () => void (await wait(5)));
+  assert.ok(later.hasAttribute("inert"), "what opens under it is out of reach too");
+  await act(async () => {
+    q("#acc-ended-password")!.dispatchEvent(escape() as never);
+    env.window.dispatchEvent(escape());
+  });
+  assert.equal(closed, 0, "Escape does not close the dialog behind");
+  await act(async () => {
+    m.useAccount.setState({ ended: false });
+    await flush();
+  });
+  assert.ok(!behind.closest("[inert]"));
+  assert.ok(!later.hasAttribute("inert"));
+  await act(async () => void env.window.dispatchEvent(escape()));
+  assert.equal(closed, 1);
+  later.remove();
+});
+
+test("a device that asked not to stay signed in is not kept for ninety days by signing in again", async () => {
+  env.window.localStorage.setItem("kinbot.account.remember", "0");
+  routes["POST /api/account/sign-in"] = () => json(200, { signedIn: true, needs: null });
+  await overlay();
+  await typeInto(q("#acc-ended-password"), "cafe com 2 paes");
+  await click(buttonNamed("Continue"));
+  assert.equal(calls.find((call) => call.url === "/api/account/sign-in")?.body.remember, false);
+});
+
+test("signed back in from another tab, this one lets the app go on", async () => {
+  await overlay();
+  routes["GET /api/account"] = () => json(200, ready({ signedIn: true, needs: null }));
+  await act(async () => {
+    await m.checkSession(true);
+    await wait(10);
+  });
+  assert.equal(m.useAccount.getState().ended, false);
+  assert.ok(!q('[role="alertdialog"]'));
+  assert.ok(calls.some((call) => call.url === "/api/bots"));
+});
+
+test("the code that didn't go through can be sent again, Back forgets it, and a backup code gets in", async () => {
+  await overlay(ready({ needs: "code" }));
+  routes["POST /api/account/code"] = () => {
+    throw new TypeError("Failed to fetch");
+  };
+  await typeInto(q(".acc-code input"), "418207");
+  const sends = () => calls.filter((call) => call.url === "/api/account/code").length;
+  assert.equal(sends(), 1);
+  await click(buttonNamed("Continue"));
+  assert.equal(sends(), 2, "the six digits go again");
+  await click(buttonNamed("Back"));
+  assert.ok(q("#acc-ended-password"));
+  routes["POST /api/account/sign-in"] = () => json(200, { signedIn: false, needs: "code" });
+  await typeInto(q("#acc-ended-password"), "cafe com 2 paes");
+  await click(buttonNamed("Continue"));
+  assert.equal((q(".acc-code input") as HTMLInputElement).value, "");
+  await click(buttonNamed("Use a backup code"));
+  await click(buttonNamed("Lost the phone and the codes?"));
+  assert.match(text(), /kinbot password --reset-2fa/);
+  await click(buttonNamed("Back"));
+  await typeInto(q("#acc-ended-password"), "cafe com 2 paes");
+  await click(buttonNamed("Continue"));
+  await click(buttonNamed("Use a backup code"));
+  routes["POST /api/account/code"] = () => json(200, { signedIn: true });
+  await typeInto(q("#acc-ended-backup"), "7k2m-94qx");
+  await click(buttonNamed("Continue"));
+  assert.deepEqual(calls.findLast((call) => call.url === "/api/account/code")?.body, {
+    code: "7K2M-94QX",
+    backup: true,
+  });
+  assert.equal(m.useAccount.getState().ended, false);
+});
+
+test("a password link opened over the running app asks for a new password, and can be put away", async () => {
+  routes["POST /api/account/link"] = () => json(200, { valid: true });
+  m.useLink.setState({ link: { kind: "password", token: "p".repeat(24) } });
+  await mount(h("div", null, h("textarea"), h(m.AccountOverApp)));
+  await act(async () => void (await wait(10)));
+  assert.ok(q("#acc-reset-password"));
+  assert.ok(q("textarea")!.closest("[inert]"));
+  await click(buttonNamed("Cancel"));
+  assert.ok(!q("#acc-reset-password"));
+  assert.ok(!q("textarea")!.closest("[inert]"));
+  // One that is no good says so, and the way on is back to the app.
+  routes["POST /api/account/link"] = () => json(200, { valid: false });
+  await act(async () => {
+    m.useLink.setState({ link: { kind: "password", token: "q".repeat(24) } });
+    await wait(10);
+  });
+  await click(buttonNamed("Back to Kinbot"));
+  assert.equal(m.useLink.getState().link, null);
+});
+
+test("the new password signs this device in again, with the e-mail the app knew: the reset forgets the device", async () => {
+  routes["POST /api/account/link"] = () => json(200, { valid: true });
+  routes["POST /api/account/password/reset"] = () => json(200, { ok: true });
+  routes["POST /api/account/sign-in"] = () => json(401, { error: "x", code: "wrong" });
+  m.useAccount.setState({ state: ready({ signedIn: true, person: { email: "nitoba@exemplo.com" } }) as never });
+  m.useLink.setState({ link: { kind: "password", token: "p".repeat(24) } });
+  await mount(h("div", null, h(m.AccountOverApp)));
+  await act(async () => void (await wait(10)));
+  await typeInto(q("#acc-reset-password"), "correct horse battery staple");
+  await typeInto(q("#acc-reset-repeat"), "correct horse battery staple");
+  await click(buttonNamed("Save and sign in"));
+  assert.deepEqual(calls.find((call) => call.url === "/api/account/sign-in")?.body, {
+    password: "correct horse battery staple",
+    remember: true,
+    email: "nitoba@exemplo.com",
+  });
+});
+
+test("forgetting this device takes the chats' last words with it", async () => {
+  env.window.localStorage.setItem("bot.previews", '{"t":{"text":"a secret"}}');
+  await m.forgetDeviceCopy();
+  assert.equal(env.window.localStorage.getItem("bot.previews"), null);
+});
+
+test("the language chosen at the door is handed over once", () => {
+  m.chooseDoorLanguage("pt-BR");
+  assert.equal(m.takeDoorLanguage(), "pt-BR");
+  assert.equal(m.takeDoorLanguage(), null);
 });
 
 test("the overlay speaks Portuguese", async () => {

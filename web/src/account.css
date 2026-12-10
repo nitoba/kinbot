@@ -202,6 +202,11 @@
   color: var(--text-subtle);
 }
 
+/* Folded, it leaves no gap behind: what follows moves up over the one it has. */
+.acc-hint:not([data-open]) + * {
+  margin-top: calc(var(--acc-gap, 13px) * -1);
+}
+
 /* ---------- strength, rules ---------- */
 .acc-meter {
   display: flex;
@@ -240,8 +245,11 @@
 .acc-meter[data-tone="good"] .acc-bars i::after {
   background: var(--bot);
 }
+.acc-meter em:empty {
+  display: none;
+}
 .acc-meter em {
-  width: 88px;
+  white-space: nowrap;
   font-size: 12px;
   font-style: normal;
   text-align: right;
@@ -261,7 +269,7 @@
   gap: 5px;
   padding: 4px 10px;
   border-radius: 9px;
-  background: var(--fill-1);
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
   font-size: 12px;
   color: var(--text-subtle);
   transition:
@@ -270,6 +278,7 @@
 }
 .acc-chips li svg {
   width: 0;
+  margin-right: -5px;
   overflow: hidden;
   transition: width 0.25s var(--acc-spring, ease);
 }
@@ -279,6 +288,7 @@
 }
 .acc-chips li[data-on] svg {
   width: 11px;
+  margin-right: 0;
 }
 
 /* ---------- a banner, the main button, links ---------- */
@@ -614,10 +624,17 @@
   background: var(--bg-app);
   color: var(--fg);
 }
+/* `--w` is the width the crew and the hill are drawn at (every size and place is a share of it): the window's, or less on a
+   window too short for that, so the card and the crew never fight for the same space. */
 .acc-stage {
+  --short: max(0px, 900px - 100svh);
+  --w: min(100vw, 160svh - var(--short) * 0.8);
   position: relative;
+  display: flex;
   min-height: 100%;
-  overflow: hidden;
+  flex-direction: column;
+  align-items: center;
+  padding: max(18px, 11.7svh - var(--short) * 0.35) 14px 24px;
   background: linear-gradient(
     color-mix(in srgb, var(--bg-sidebar) 70%, #000),
     var(--bg-sidebar) 58%,
@@ -626,6 +643,11 @@
 }
 :root:not(.dark) .acc-stage {
   background: linear-gradient(var(--bg-app), var(--bg-sidebar));
+}
+.acc-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
 }
 .acc-sky {
   position: absolute;
@@ -687,45 +709,129 @@
 .acc-hill {
   position: absolute;
   right: -18%;
-  bottom: -310px;
+  bottom: calc(var(--w) * -0.394);
   left: -18%;
-  height: 420px;
+  height: calc(var(--w) * 0.515);
   border-radius: 50%;
-  border-top: 1.5px solid color-mix(in srgb, var(--bot) 36%, transparent);
+  border-top: 1.5px solid color-mix(in srgb, var(--bot) 42%, transparent);
   background: radial-gradient(
     60% 50% at 50% 0,
-    color-mix(in srgb, var(--bot) 16%, var(--bg-sidebar)),
+    color-mix(in srgb, var(--bot) 24%, var(--bg-sidebar)),
     var(--bg-sidebar) 62%
   );
-  box-shadow: 0 -10px 60px color-mix(in srgb, var(--bot) 10%, transparent);
+  box-shadow: 0 -10px 60px color-mix(in srgb, var(--bot) 12%, transparent);
 }
 :root:not(.dark) .acc-hill {
   background: radial-gradient(
     60% 50% at 50% 0,
-    color-mix(in srgb, var(--bot) 9%, var(--bg-elevated)),
+    color-mix(in srgb, var(--bot) 14%, var(--bg-elevated)),
     var(--bg-elevated) 62%
   );
 }
 .acc-crew {
   position: absolute;
-  right: 0;
-  bottom: 58px;
-  left: 0;
-  height: 150px;
+  bottom: 0;
+  left: calc(50% - var(--w) / 2);
+  width: var(--w);
 }
+/* One of them: how big (`--z`), the middle of it across (`--x`) and how high it stands (`--y`), as shares of `--w`. */
 .acc-pal {
   position: absolute;
+  bottom: calc(var(--w) * var(--y));
+  left: calc(var(--w) * (var(--x) - var(--z) / 2));
   display: block;
+  width: calc(var(--w) * var(--z));
+  height: calc(var(--w) * var(--z));
   transform-origin: 50% 92%;
+}
+.acc-pal[data-pal="kinbot"] {
+  --x: 0.183;
+  --y: 0.074;
+  --z: 0.114;
+}
+.acc-pal[data-pal="hex"] {
+  --x: 0.332;
+  --y: 0.085;
+  --z: 0.088;
+}
+.acc-pal[data-pal="squircle"] {
+  --x: 0.447;
+  --y: 0.097;
+  --z: 0.096;
+}
+.acc-pal[data-pal="sphere"] {
+  --x: 0.574;
+  --y: 0.099;
+  --z: 0.11;
+}
+.acc-pal[data-pal="drop"] {
+  --x: 0.709;
+  --y: 0.0955;
+  --z: 0.09;
+}
+.acc-pal[data-pal="tablet"] {
+  --x: 0.82;
+  --y: 0.078;
+  --z: 0.089;
+}
+.acc-pal .kin-face,
+.acc-pal svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+.acc-pal .kin-logo-halo {
+  opacity: 1;
+}
+/* The eyes are cut out of the body: what shows through them is dark in either theme, as the board has it. */
+.acc-pal:not([data-pal="kinbot"])::before {
+  content: "";
+  position: absolute;
+  inset: 25% 22% 24%;
+  border-radius: 42%;
+  background: #0b0d10;
+}
+.acc-pal:is([data-pal="sphere"], [data-pal="squircle"])::before {
+  inset: 19% 18% 20%;
+  border-radius: 34%;
+}
+.acc-pal[data-pal="drop"]::before {
+  inset: 34% 25% 18%;
+}
+.acc-pal .kin-face {
+  position: relative;
+}
+/* Asleep: the crew's closed eyes are soft curves here, and so are Kinbot's when he looks away (his happy arc, turned over). */
+.acc-pal:not([data-up]) .kin-face mask path {
+  display: none;
+}
+.acc-lids {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: #0b0d10;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.acc-pal[data-pal="drop"] .acc-lids {
+  top: 7%;
+}
+:is(.acc-door, .acc-ob, .acc-dialog) .kin-logo[data-mood="sleeping"] .kin-logo-lid {
+  opacity: 0;
+}
+:is(.acc-door, .acc-ob, .acc-dialog) .kin-logo[data-mood="sleeping"] .kin-logo-arc {
+  opacity: 1;
+  transform: scale(1.2, -0.85);
+  transform-box: fill-box;
+  transform-origin: center;
 }
 .acc-say {
   position: absolute;
-  bottom: 142px;
-  left: 17%;
+  bottom: calc(var(--w) * 0.185);
+  left: calc(var(--w) * 0.232);
   z-index: 3;
   display: grid;
   gap: 1px;
-  padding: 9px 14px;
+  padding: 10px 16px;
   border: 1px solid var(--border-strong);
   border-radius: 16px 16px 16px 5px;
   background: var(--bg-elevated);
@@ -733,11 +839,11 @@
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
 }
 .acc-say b {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
 }
 .acc-say span {
-  font-size: 12.5px;
+  font-size: 13px;
   color: var(--fg-muted);
 }
 .acc-lang {
@@ -747,27 +853,43 @@
   z-index: 6;
 }
 .acc-card {
-  position: absolute;
-  top: 44px;
-  left: 50%;
+  --acc-gap: 17px;
+  position: relative;
   z-index: 4;
   display: grid;
-  gap: 14px;
-  width: min(372px, calc(100vw - 28px));
-  margin-left: calc(min(372px, calc(100vw - 28px)) / -2);
-  padding: 26px;
+  flex: none;
+  gap: var(--acc-gap);
+  width: min(clamp(400px, 31.3vw, 520px), 100%);
+  padding: 30px;
   border: 1px solid var(--border-strong);
-  border-radius: 26px;
+  border-radius: 28px;
   background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
   box-shadow:
     0 24px 70px rgb(0 0 0 / 0.28),
     0 0 0 0.5px var(--border);
   backdrop-filter: blur(10px);
 }
+:root:not(.dark) .acc-card {
+  box-shadow:
+    0 24px 60px rgb(0 0 0 / 0.1),
+    0 0 0 0.5px var(--border);
+}
+.acc-card .acc-stack {
+  gap: var(--acc-gap);
+}
+.acc-card .acc-er {
+  margin-bottom: calc(var(--acc-gap) * -1);
+}
+.acc-card .acc-er[data-open] {
+  margin-bottom: 0;
+}
+.acc-card .acc-card-title {
+  font-size: 24px;
+}
 .acc-me {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 18px;
 }
 .acc-card-title {
   font-family: var(--font-display);
@@ -809,7 +931,7 @@
 }
 .acc-hi {
   position: absolute;
-  top: 190px;
+  top: 21svh;
   right: 0;
   left: 0;
   z-index: 3;
@@ -848,7 +970,7 @@
 }
 .acc-confetti {
   position: absolute;
-  top: 210px;
+  top: 23svh;
   left: 50%;
   z-index: 9;
   pointer-events: none;
@@ -874,11 +996,58 @@
 .acc-ob {
   --ob-green: var(--bot);
 }
-.acc-ob .kin-ob-col {
-  width: min(1010px, 100%);
+/* One column in the middle of the panel, about half the window wide: Kinbot's desk, the badge with the fields beside it, and
+   the footer all start and end on its edges. */
+.acc-ob:not([data-narrow]) .kin-ob-col {
+  width: min(clamp(720px, 52.8vw, 1060px) + 48px, 100%);
+  padding-top: clamp(20px, 5svh, 64px);
 }
 .acc-ob .kin-ob-swap {
   min-height: 0;
+}
+/* The desk: everybody stands on its line. The faces are drawn with some room around them, which this takes back. */
+.acc-ob .kin-crew::after,
+.acc-flat .kin-crew::after,
+.acc-dialog-stage .kin-crew::after {
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bot) 45%, transparent) 12% 88%, transparent);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-floor {
+  padding-bottom: 0;
+}
+.acc-ob,
+.acc-flat,
+.acc-dialog-stage {
+  --room: 1;
+}
+.acc-ob[data-narrow],
+.acc-flat,
+.acc-dialog-stage {
+  --room: 0.55;
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-bot {
+  translate: 0 calc(var(--room) * 3px);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-bot[data-bot="0"] {
+  translate: 0 calc(var(--room) * 6px);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-bot[data-bot="1"] {
+  translate: 0 calc(var(--room) * 5px);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-host .kin-logo-halo {
+  opacity: 1;
+}
+/* A phone, and the dialogs: a bigger Kinbot with his words beside him, over the crew's heads. */
+:is(.acc-ob[data-narrow], .acc-flat, .acc-dialog-stage) .kin-crew {
+  min-height: 100px;
+}
+:is(.acc-ob[data-narrow], .acc-flat, .acc-dialog-stage) .kin-crew-host svg {
+  width: 80px;
+  height: 80px;
+}
+:is(.acc-ob[data-narrow], .acc-flat, .acc-dialog-stage) .kin-crew-bubble {
+  left: 94px;
+  max-width: calc(100% - 94px);
 }
 .acc-setup {
   display: flex;
@@ -886,15 +1055,19 @@
   flex: 1;
   flex-direction: column;
   overflow-y: auto;
-  scrollbar-width: thin;
-  padding: 8px 2px 0;
+  scrollbar-width: none;
+  /* Room for what leans out of the column: a field's glow, the badge as it swings. */
+  margin: 0 -14px;
+  padding: 0 14px;
 }
 .acc-setup-grid {
   display: grid;
   flex: 1;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: 32px;
-  padding-top: 6px;
+  grid-template-columns: minmax(0, 37fr) minmax(0, 59fr);
+  gap: 34px;
+}
+.acc-ob:not([data-narrow]) .acc-setup-main {
+  padding-top: 34px;
 }
 .acc-setup-main .kin-ob-lede {
   margin-bottom: 18px;
@@ -927,7 +1100,7 @@
 }
 .acc-lan {
   position: relative;
-  padding-top: 62px;
+  padding-top: 74px;
   perspective: 900px;
   transform-origin: 50% 0;
 }
@@ -937,9 +1110,9 @@
   top: 0;
   left: 50%;
   z-index: 0;
-  width: 20px;
-  height: 76px;
-  margin-left: -10px;
+  width: 22px;
+  height: 90px;
+  margin-left: -11px;
   border-radius: 0 0 4px 4px;
   background: repeating-linear-gradient(135deg, var(--bot) 0 8px, color-mix(in srgb, var(--bot) 70%, #000) 8px 16px);
   opacity: 0.85;
@@ -961,10 +1134,10 @@
 .acc-badge {
   position: relative;
   display: flex;
-  height: 348px;
+  height: clamp(340px, 44svh, 440px);
   flex-direction: column;
   align-items: center;
-  padding: 34px 16px 14px;
+  padding: clamp(40px, 6.5svh, 60px) 20px 16px;
   border: 1.5px solid color-mix(in srgb, var(--bot) 45%, transparent);
   border-radius: 24px;
   text-align: center;
@@ -1014,9 +1187,9 @@
   }
 }
 .acc-av-big {
-  width: 92px;
-  height: 92px;
-  font-size: 42px;
+  width: 102px;
+  height: 102px;
+  font-size: 46px;
 }
 .acc-av-big::after {
   inset: -7px;
@@ -1054,10 +1227,10 @@
 .acc-badge-name {
   min-height: 28px;
   max-width: 100%;
-  margin-top: 13px;
+  margin-top: 20px;
   overflow: hidden;
   font-family: var(--font-display);
-  font-size: 23px;
+  font-size: 25px;
   font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -1066,6 +1239,7 @@
 .acc-badge-name span,
 .acc-strip-text b span {
   display: inline-block;
+  white-space: pre;
   animation: acc-letter 0.28s var(--acc-spring, ease);
 }
 @keyframes acc-letter {
@@ -1093,7 +1267,7 @@
 }
 .acc-dots {
   display: flex;
-  gap: 7px;
+  gap: 15px;
 }
 .acc-dots button {
   width: 22px;
@@ -1162,7 +1336,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.acc-strip-text span {
+.acc-strip-text > span {
   font-size: 13px;
   color: var(--fg-muted);
 }
@@ -1202,27 +1376,95 @@
 }
 
 /* ---------- a phone ---------- */
-@media (max-width: 600px) {
+@media (max-width: 700px) {
+  .acc-stage {
+    --w: min(100vw, 54svh);
+    padding-top: max(66px, 10.7svh);
+  }
   .acc-card {
-    top: 66px;
-    padding: 20px;
+    padding: 22px;
+  }
+  .acc-hill {
+    right: -40%;
+    bottom: calc(100vw * 0.38 - 100vw * 0.84);
+    left: -40%;
+    height: calc(100vw * 0.84);
+    border-top-color: color-mix(in srgb, var(--bot) 55%, transparent);
   }
   .acc-crew {
-    right: -30%;
-    left: -30%;
-    transform: scale(0.62);
-    transform-origin: 50% 100%;
+    /* On a narrower crew (a short phone) the feet stay at the hill's height. */
+    bottom: calc((100vw - var(--w)) * 0.36);
+  }
+  .acc-pal[data-pal="kinbot"] {
+    --x: 0.165;
+    --y: 0.35;
+    --z: 0.262;
+  }
+  .acc-pal[data-pal="hex"] {
+    --x: 0.37;
+    --y: 0.338;
+    --z: 0.13;
+  }
+  .acc-pal[data-pal="squircle"] {
+    --x: 0.51;
+    --y: 0.358;
+    --z: 0.159;
+  }
+  .acc-pal[data-pal="sphere"] {
+    --x: 0.66;
+    --y: 0.37;
+    --z: 0.182;
+  }
+  .acc-pal[data-pal="drop"] {
+    --x: 0.807;
+    --y: 0.352;
+    --z: 0.142;
+  }
+  .acc-pal[data-pal="tablet"] {
+    --x: 0.922;
+    --y: 0.329;
+    --z: 0.141;
+  }
+  .acc-say {
+    bottom: calc(var(--w) * 0.64);
+    left: calc(var(--w) * 0.235);
   }
   .acc-lang {
     top: 12px;
     right: 14px;
   }
-  .acc-say {
-    left: 8%;
-  }
   .acc-hi b {
     font-size: 32px;
   }
+}
+/* a short phone: the crew and the hill sit lower, and the card leaves no room for words */
+@media (max-width: 700px) and (max-height: 720px) {
+  .acc-crew,
+  .acc-hill {
+    translate: 0 14vw;
+  }
+  .acc-say {
+    display: none;
+  }
+}
+/* a tablet, beside the rail: no room for the badge, so the fields take the column */
+@media (max-width: 980px) {
+  .acc-ob:not([data-narrow]) .acc-setup-grid,
+  .acc-ob:not([data-narrow]) .acc-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .acc-ob:not([data-narrow]) .acc-lan {
+    display: none;
+  }
+  .acc-ob:not([data-narrow]) .kin-crew-floor {
+    gap: 0;
+  }
+  .acc-ob:not([data-narrow]) .kin-crew-host svg {
+    width: 96px;
+    height: 96px;
+  }
+}
+@media (max-width: 600px) {
   .acc-two {
     grid-template-columns: 1fr;
   }
@@ -1291,6 +1533,13 @@
     opacity: 0;
     transform: translateY(18px) scale(0.96);
   }
+}
+
+/* "Choose a new password" over the running app */
+.acc-over {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
 }
 
 /* ---------- motion: everything that moves ---------- */
@@ -1469,8 +1718,10 @@
   .acc-door *,
   .acc-door *::before,
   .acc-door *::after,
-  .acc-ob .acc-lan::before,
-  .acc-ob .acc-badge,
+  .acc-ob .acc-setup,
+  .acc-ob .acc-setup *,
+  .acc-ob .acc-setup *::before,
+  .acc-ob .acc-setup *::after,
   .acc-set *,
   .acc-ended,
   .acc-ended * {
@@ -1611,9 +1862,12 @@
 .acc-hero-status [data-tone="good"] {
   color: var(--success-text);
 }
+.acc-set .acc-dots {
+  padding: 4px;
+}
 .acc-set .acc-dots button {
-  width: 24px;
-  height: 24px;
+  width: 20px;
+  height: 20px;
 }
 .acc-ghost {
   display: inline-flex;
@@ -1683,7 +1937,7 @@
   height: 116px;
   place-items: center;
 }
-.acc-ring svg {
+.acc-ring > svg {
   position: absolute;
   inset: 0;
 }
@@ -1739,7 +1993,7 @@
   width: 22px;
   height: 22px;
   place-items: center;
-  border: 1.5px solid var(--border-strong);
+  border: 2px solid color-mix(in srgb, var(--fg) 34%, transparent);
   border-radius: 50%;
   transition:
     background 0.3s,
@@ -2070,6 +2324,43 @@ button.acc-row:active .acc-pillbtn {
 }
 
 /* ---------- dialogs ---------- */
+/* Over the title of the dialogs that make the access: Kinbot and the crew on their desk, under the sky of the first run. */
+.acc-dialog-stage {
+  margin: -24px -24px 4px;
+  padding: 22px 24px 0;
+  background:
+    radial-gradient(75% 130% at 22% 0, color-mix(in srgb, var(--bot) 24%, transparent), transparent 72%),
+    radial-gradient(60% 120% at 92% 100%, color-mix(in srgb, var(--bot) 10%, transparent), transparent 70%);
+}
+.acc-dialog .acc-strip {
+  margin: 0;
+}
+.acc-dialog .acc-strip .acc-dots {
+  display: flex;
+  gap: 11px;
+}
+.acc-dialog .acc-strip .acc-dots button {
+  width: 18px;
+  height: 18px;
+}
+.acc-points {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acc-points li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bot) 5%, transparent);
+  font-size: 14px;
+  line-height: 1.4;
+}
 .acc-dialog {
   display: grid;
   gap: 14px;
@@ -2238,6 +2529,13 @@ button.acc-row:active .acc-pillbtn {
 @media (max-width: 600px) {
   .acc-dialog {
     padding: 20px;
+  }
+  .acc-dialog-stage {
+    margin: -20px -20px 2px;
+    padding: 18px 20px 0;
+  }
+  .acc-dialog .acc-strip .acc-dots {
+    display: none;
   }
   .acc-dialog-actions {
     flex-direction: column-reverse;

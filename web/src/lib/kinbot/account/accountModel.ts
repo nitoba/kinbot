@@ -8,24 +8,29 @@ import type { AccountError } from "./accountApi.ts";
 
 /** What a new password needs here. The gateway takes eight; the design asks for ten, so the page is the stricter one. */
 export const NEW_PASSWORD_LENGTH = 10;
+/** From here a password is a passphrase: its length is what makes it strong, so it needs no number. */
+export const PASSPHRASE_LENGTH = 20;
 export { MAX_ACCOUNT_NAME, MAX_ACCOUNT_PASSWORD, MIN_ACCOUNT_PASSWORD };
 
 export type Strength = 0 | 1 | 2 | 3 | 4;
+
+const mixed = (password: string) =>
+  password.length >= PASSPHRASE_LENGTH || (/[a-z]/i.test(password) && /\d/.test(password));
 
 /** 0 nothing typed, 1 too short, 2 short of a letter or a number, 3 good, 4 great (fourteen or more). */
 export function strengthOf(password: string): Strength {
   if (!password) return 0;
   if (password.length < NEW_PASSWORD_LENGTH) return 1;
-  if (!(/[a-z]/i.test(password) && /\d/.test(password))) return 2;
+  if (!mixed(password)) return 2;
   return password.length < 14 ? 3 : 4;
 }
 
 export type Rules = { length: boolean; mix: boolean; same: boolean };
 
-/** The three chips under the password: ten characters, a letter and a number, and the two the same. */
+/** The three chips under the password: ten characters, a letter and a number (or a passphrase), and the two the same. */
 export const rulesOf = (password: string, repeat: string): Rules => ({
   length: password.length >= NEW_PASSWORD_LENGTH,
-  mix: /[a-z]/i.test(password) && /\d/.test(password),
+  mix: mixed(password),
   same: repeat !== "" && password === repeat,
 });
 
@@ -93,31 +98,27 @@ export function deviceName(device: Pick<AccountDevice, "browser" | "os" | "phone
 /** Devices still signed in that nobody used for a month: "forgotten", in the protection meter's words. */
 export const FORGOTTEN_AFTER = 30 * DAY;
 
-export type Protection = { password: boolean; devices: boolean; twoSteps: boolean; count: number };
+export type Protection = {
+  devices: boolean;
+  twoSteps: boolean;
+  count: number;
+  /** Never "good" before the two steps are on: a password alone is the least there can be. */
+  level: "great" | "good" | "basic" | "weak";
+};
 
-/**
- * The three things the meter counts. The gateway never sees a password's strength again, so the first is the password's age:
- * changed within the last year. The second is that no other signed-in device sits unused for a month. The third is the two steps.
- */
+/** The two things the meter counts: no other signed-in device unused for a month, and the two steps. */
 export function protectionOf(details: AccountDetails, now = Date.now()): Protection {
-  const password = now - Date.parse(details.passwordChangedAt) < 365 * DAY;
   const devices = details.devices.every(
     (device) => !device.signedIn || device.current || now - Date.parse(device.lastSeenAt) < FORGOTTEN_AFTER,
   );
   const twoSteps = details.twoSteps.on;
-  return { password, devices, twoSteps, count: Number(password) + Number(devices) + Number(twoSteps) };
+  return {
+    devices,
+    twoSteps,
+    count: Number(devices) + Number(twoSteps),
+    level: twoSteps ? (devices ? "great" : "good") : devices ? "basic" : "weak",
+  };
 }
-
-export const protectionTitle = (count: number) =>
-  t(
-    (count >= 3
-      ? "account.protect.great"
-      : count === 2
-        ? "account.protect.good"
-        : count === 1
-          ? "account.protect.weak"
-          : "account.protect.none") as "account.protect.great",
-  );
 
 /** Devices that are in now, this one first, then the most recently used. */
 export const connectedDevices = (details: AccountDetails): AccountDevice[] =>

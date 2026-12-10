@@ -1,8 +1,8 @@
 // The small dialogs of Settings › Your account (board "39 · Sua conta"): change the password, change the e-mail, end a device,
 // sign out of the others, and make the account on an install from before accounts. Each asks for what it needs, keeps what was
 // typed when it fails, and says why in the page's words (one per refusal `code`).
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { KeyRoundIcon, MailIcon, UserRoundIcon } from "../../../icons";
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { BotIcon, KeyRoundIcon, MailIcon, UserRoundIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
 import { AccountError, accountApi } from "../../../lib/kinbot/account/accountApi";
 import {
@@ -13,12 +13,18 @@ import {
   passwordOk,
   repeatWrong,
   rulesOf,
+  type BadgeColor,
 } from "../../../lib/kinbot/account/accountModel";
 import { loadDetails, refreshAccountState, setDetails, useAccount } from "../../../lib/kinbot/account/accountStore";
+import { accessPose, pose, type AccessFocus } from "../../../lib/kinbot/account/accessPose";
+import type { CrewPose } from "../../../lib/kinbot/crewReactions";
+import { useCrew } from "../../../lib/kinbot/useCrew";
 import { botTokens } from "../../../lib/kinbot/botTokens";
 import { toast, useApp } from "../../../store";
 import { Modal } from "../../ui";
 import { Checkbox } from "../Checkbox";
+import { OnboardingCrew } from "../OnboardingCrew";
+import { BadgeStrip } from "./BadgeStrip";
 import { AccountField, Alert, GoButton, PasswordField, RuleChips, StrengthMeter, WeakHint } from "./AccountFields";
 
 /** The frame of an account dialog: a title, a line under it, the body and a row of buttons. */
@@ -26,6 +32,8 @@ export function AccountDialog({
   title,
   sub,
   eyebrow,
+  stage,
+  color,
   onClose,
   onDismiss,
   children,
@@ -36,6 +44,10 @@ export function AccountDialog({
   sub?: string;
   /** A small line above the title ("TURN ON · 1 OF 3"). */
   eyebrow?: string | null;
+  /** What stands over the title, on the dialog's own sky: Kinbot and the crew. It also makes the dialog wider. */
+  stage?: ReactNode;
+  /** The colour it wears, when it isn't the account's (one that is being made). */
+  color?: string;
   onClose: () => void;
   /** The click outside and Esc, when they must not close it (the backup codes are shown once). */
   onDismiss?: () => void;
@@ -43,18 +55,25 @@ export function AccountDialog({
   actions: ReactNode;
   onSubmit?: () => void;
 }) {
-  const color = useAccount((store) => store.details?.person.color ?? store.state?.known?.color ?? null);
+  const own = useAccount((store) => store.details?.person.color ?? store.state?.known?.color ?? null);
   return (
-    <Modal label={title} bare onClose={onClose} onDismiss={onDismiss} className="w-[min(460px,94vw)]">
+    <Modal
+      label={title}
+      bare
+      onClose={onClose}
+      onDismiss={onDismiss}
+      className={stage ? "w-[min(540px,94vw)]" : "w-[min(460px,94vw)]"}
+    >
       <form
         className="acc-dialog"
-        style={botTokens(color ?? "green")}
+        style={botTokens(color ?? own ?? "green")}
         onSubmit={(event: FormEvent) => {
           event.preventDefault();
           onSubmit?.();
         }}
         noValidate
       >
+        {stage && <div className="acc-dialog-stage">{stage}</div>}
         {eyebrow && <p className="acc-dialog-eyebrow">{eyebrow}</p>}
         <h2 className="acc-dialog-title">{title}</h2>
         {sub && <p className="acc-dialog-sub">{sub}</p>}
@@ -331,7 +350,27 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
   const [needsToday, setNeedsToday] = useState<boolean | null>(null);
   // Before opening Kinbot to the internet the dialog first says why (board "Antes de abrir para a internet"), and only then asks.
   const [intro, setIntro] = useState(reason === "remote");
+  const [color, setColor] = useState<BadgeColor>("green");
+  const [focus, setFocus] = useState<AccessFocus>(null);
+  const [peek, setPeek] = useState(false);
   const attempt = useAttempt();
+  const rest = useMemo<CrewPose>(() => {
+    if (intro) return pose("curious", t("account.invite.remote.bubble.title"), t("account.invite.remote.bubble.sub"));
+    return (
+      accessPose(focus, { peeking: peek, name: name.trim() }) ??
+      pose("happy", t("account.invite.bubble.title"), t("account.invite.bubble.sub"))
+    );
+  }, [intro, focus, peek, name]);
+  const { view, send } = useCrew(rest);
+  useEffect(() => send({ type: "arrive" }), [send]);
+  const at = (field: AccessFocus) => ({
+    onFocus: () => {
+      setFocus(field);
+      setPeek(false);
+    },
+    onBlur: () => setFocus(null),
+  });
+  const stage = <OnboardingCrew view={view} lamp="ok" narrow />;
 
   // Does today's password exist? The gateway says.
   useEffect(() => {
@@ -355,6 +394,7 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
       await accountApi.create({
         name: name.trim(),
         email: email.trim(),
+        color,
         remember: true,
         ...(confirms ? { appPassword } : {}),
         ...(choosing ? { password } : {}),
@@ -366,6 +406,8 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
       <AccountDialog
         title={t("account.invite.remote.title")}
         sub={t("account.invite.remote.text")}
+        stage={stage}
+        color={color}
         onClose={onClose}
         onSubmit={() => setIntro(false)}
         actions={
@@ -374,12 +416,29 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
             <GoButton>{t("account.invite.create")}</GoButton>
           </>
         }
-      />
+      >
+        <ul className="acc-points">
+          <li>
+            <span className="acc-tile" data-tone="on" aria-hidden="true">
+              <KeyRoundIcon size={18} />
+            </span>
+            {t("account.invite.remote.only")}
+          </li>
+          <li>
+            <span className="acc-tile" data-tone="on" aria-hidden="true">
+              <BotIcon size={18} />
+            </span>
+            {t("account.invite.remote.bots")}
+          </li>
+        </ul>
+      </AccountDialog>
     );
   return (
     <AccountDialog
       title={t("account.invite.dialog.title")}
       sub={t("account.invite.dialog.text")}
+      stage={stage}
+      color={color}
       onClose={onClose}
       onSubmit={submit}
       actions={
@@ -391,8 +450,10 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
         </>
       }
     >
+      <BadgeStrip name={name} color={color} onColor={setColor} />
       <AccountField
         id="acc-create-name"
+        {...at("name")}
         label={t("account.field.name")}
         icon={UserRoundIcon}
         autoComplete="name"
@@ -405,6 +466,7 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
       />
       <AccountField
         id="acc-create-email"
+        {...at("email")}
         label={t("account.field.email")}
         icon={MailIcon}
         type="email"
@@ -421,6 +483,8 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
           <p className="acc-dialog-note">{t("account.invite.confirm")}</p>
           <PasswordField
             id="acc-create-today"
+            {...at("password")}
+            onPeek={setPeek}
             label={t("account.field.appPassword")}
             icon={KeyRoundIcon}
             autoComplete="current-password"
@@ -438,27 +502,33 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
       )}
       {choosing && (
         <>
-          <PasswordField
-            id="acc-create-password"
-            label={t("account.field.password")}
-            icon={KeyRoundIcon}
-            autoComplete="new-password"
-            name="new-password"
-            value={password}
-            onChange={setPassword}
-            state={passwordOk(password) ? "good" : null}
-          />
-          <PasswordField
-            id="acc-create-repeat"
-            label={t("account.field.repeat")}
-            icon={KeyRoundIcon}
-            autoComplete="new-password"
-            name="repeat-password"
-            value={repeat}
-            onChange={setRepeat}
-            state={rulesOf(password, repeat).same ? "good" : repeatWrong(password, repeat) ? "warn" : null}
-            note={repeatWrong(password, repeat) ? t("account.mismatch") : null}
-          />
+          <div className="acc-two">
+            <PasswordField
+              id="acc-create-password"
+              {...at("password")}
+              onPeek={setPeek}
+              label={t("account.field.password")}
+              icon={KeyRoundIcon}
+              autoComplete="new-password"
+              name="new-password"
+              value={password}
+              onChange={setPassword}
+              state={passwordOk(password) ? "good" : null}
+            />
+            <PasswordField
+              id="acc-create-repeat"
+              {...at("repeat")}
+              onPeek={setPeek}
+              label={t("account.field.repeat")}
+              icon={KeyRoundIcon}
+              autoComplete="new-password"
+              name="repeat-password"
+              value={repeat}
+              onChange={setRepeat}
+              state={rulesOf(password, repeat).same ? "good" : repeatWrong(password, repeat) ? "warn" : null}
+              note={repeatWrong(password, repeat) ? t("account.mismatch") : null}
+            />
+          </div>
           <StrengthMeter password={password} />
           <WeakHint password={password} />
           <RuleChips password={password} repeat={repeat} />

@@ -3,6 +3,7 @@
 // "Ended" puts the sign-in over the app and leaves the app mounted under it, so a half-written message is still there.
 import { create } from "zustand";
 import type { AccountDetails, AccountState } from "../../../../../shared/account.mts";
+import type { BadgeColor } from "./accountModel.ts";
 import { AccountError, accountApi, type AccountFailure } from "./accountApi.ts";
 
 type Store = {
@@ -12,9 +13,19 @@ type Store = {
   details: AccountDetails | null;
   /** The session ended while the app was open: the sign-in is over it. */
   ended: boolean;
+  /** What was typed at the door, never a password: choosing the language draws the page again from the start. */
+  draft: DoorDraft;
 };
+export type DoorDraft = { name: string; email: string; color: BadgeColor };
+const blank = (): Store => ({
+  state: null,
+  failure: null,
+  details: null,
+  ended: false,
+  draft: { name: "", email: "", color: "green" },
+});
 
-export const useAccount = create<Store>(() => ({ state: null, failure: null, details: null, ended: false }));
+export const useAccount = create<Store>(blank);
 
 let reading: Promise<AccountState | null> | null = null;
 
@@ -44,6 +55,9 @@ export async function loadDetails(): Promise<AccountDetails> {
   return details;
 }
 
+export const keepDraft = (draft: Partial<DoorDraft>) =>
+  useAccount.setState((store) => ({ draft: { ...store.draft, ...draft } }));
+
 export const setDetails = (details: AccountDetails) => useAccount.setState({ details });
 
 /** The e-mail the sign-in over the app names: the last one the app saw for the person. */
@@ -59,5 +73,5 @@ export const clearEnded = () => useAccount.setState({ ended: false });
 
 export function resetAccountForTest() {
   reading = null;
-  useAccount.setState({ state: null, failure: null, details: null, ended: false });
+  useAccount.setState(blank());
 }

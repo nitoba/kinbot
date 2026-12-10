@@ -138,13 +138,24 @@ test("Edit turns the name into a field that saves on Save and goes back on Escap
 
 test("the protection counts what is on, and its button starts the two steps", async () => {
   await open();
-  assert.match(q('[data-testid="account-protection"] h3')?.textContent ?? "", /Good protection/);
-  assert.equal(q(".acc-ring")?.getAttribute("aria-label"), "2 of 3 protections on");
-  assert.equal(all(".acc-protect-main li[data-on]").length, 2);
+  assert.match(q('[data-testid="account-protection"] h3')?.textContent ?? "", /Basic protection/);
+  assert.equal(q(".acc-ring")?.getAttribute("aria-label"), "1 of 2 protections on");
+  assert.equal(all(".acc-protect-main li[data-on]").length, 1);
   details.twoSteps = { on: true, backupCodesLeft: 8 };
   await unmount();
   await open();
   assert.match(q('[data-testid="account-protection"] h3')?.textContent ?? "", /Great protection/);
+});
+
+test("the search for the two steps has where to land while they are off, and then their own row", async () => {
+  await open();
+  assert.equal(all('[data-setting="account.two-steps"]').length, 1);
+  assert.ok(q('[data-setting="account.two-steps"] [data-testid="account-protection"]'));
+  details.twoSteps = { on: true, backupCodesLeft: 8 };
+  await unmount();
+  await open();
+  assert.equal(all('[data-setting="account.two-steps"]').length, 1);
+  assert.ok(q('[data-setting="account.two-steps"] .acc-row'));
 });
 
 test("the devices are listed with this one first, and an old one can be ended after asking", async () => {
@@ -349,7 +360,7 @@ test("Your account speaks Portuguese, with the design's own words", async () => 
     "Este aparelho",
     "Encerrar",
     "Seus bots continuam trabalhando",
-    "Proteção boa",
+    "Proteção básica",
     "Mudada há 3 dias",
   ])
     assert.ok(words.includes(expected), expected);
@@ -412,6 +423,7 @@ test("making the access on an install with a password confirms it, keeps it, and
   assert.deepEqual(sent("POST", "/api/account")?.body, {
     name: "Nitoba",
     email: "nitoba@exemplo.com",
+    color: "green",
     remember: true,
     appPassword: "a senha de hoje",
   });

@@ -5,7 +5,8 @@
 //   - the gateway's streams closing, and the window coming back (visible, focused, online), which ask GET /api/account.
 // Only an account that is `ready` ends this way. The password from before accounts has its own, older path (boot's `signedOut`).
 import { useApp } from "../../../store";
-import { markEnded, refreshAccountState } from "./accountStore.ts";
+import { markEnded, refreshAccountState, useAccount } from "./accountStore.ts";
+import { resumeSession } from "./sessionActions.ts";
 
 const MIN_GAP_MS = 2_500;
 let lastCheck = 0;
@@ -21,7 +22,10 @@ export async function checkSession(force = false): Promise<void> {
   if (!force && now - lastCheck < MIN_GAP_MS) return;
   lastCheck = now;
   const state = await refreshAccountState();
-  if (state && state.status === "ready" && !state.signedIn && running()) markEnded();
+  if (!state || !running()) return;
+  if (state.status === "ready" && !state.signedIn) markEnded();
+  // Signed back in from another tab: the sign-in over this one has nothing left to ask.
+  else if (state.signedIn && useAccount.getState().ended) resumeSession();
 }
 
 /** A 401 that says `signed-out` from the app's own routes, as a response the caller still gets to read. */

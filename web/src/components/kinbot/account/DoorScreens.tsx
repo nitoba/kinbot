@@ -4,8 +4,11 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { ArrowRightIcon, KeyRoundIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
+import { botTokens } from "../../../lib/kinbot/botTokens";
 import { AccountError, accountApi } from "../../../lib/kinbot/account/accountApi";
-import { dropLink } from "../../../lib/kinbot/account/accountLink";
+import { spendLink } from "../../../lib/kinbot/account/accountLink";
+import { knownEmail } from "../../../lib/kinbot/account/accountStore";
+import { rememberedChoice } from "../../../lib/kinbot/account/rememberChoice";
 import { COMMANDS, errorText, passwordOk, repeatWrong, rulesOf } from "../../../lib/kinbot/account/accountModel";
 import { KinbotMark } from "../KinbotMark";
 import type { KinbotMood } from "../../../lib/kinbot/kinbotMood";
@@ -29,17 +32,20 @@ export function DoorFrame({
   bubble = null,
   awake = 0,
   label,
+  language = true,
 }: {
   children: ReactNode;
   mood?: KinbotMood;
   bubble?: StageBubble | null;
   awake?: number;
   label?: string;
+  /** Over the running app the language is the app's: there is no choice to offer. */
+  language?: boolean;
 }) {
   return (
-    <div className="acc-door">
+    <div className="acc-door" style={botTokens("green")}>
       <AccountStage awake={awake} kinbot={mood} bubble={bubble}>
-        <DoorLanguage />
+        {language && <DoorLanguage />}
         <div className="acc-card" role="region" aria-label={label}>
           {children}
         </div>
@@ -75,13 +81,16 @@ export function UsedLink({
   kind,
   signedUp,
   onSignIn,
+  action,
 }: {
   kind: "setup" | "password";
   signedUp: boolean;
   onSignIn: () => void;
+  /** The button's words, when the way on is not the sign-in. */
+  action?: string;
 }) {
   return (
-    <DoorFrame mood="surprised" label={t("account.used.title")}>
+    <DoorFrame mood="surprised" label={t("account.used.title")} language={!action}>
       <Head
         title={signedUp ? t("account.used.title") : t("account.expired.title")}
         text={signedUp ? t("account.used.text") : t("account.expired.text")}
@@ -91,7 +100,7 @@ export function UsedLink({
         <>
           {kind === "password" && <CommandBox command={COMMANDS.password} />}
           <GoButton type="button" onClick={onSignIn} arrow={<ArrowRightIcon size={16} aria-hidden="true" />}>
-            {t("account.used.signIn")}
+            {action ?? t("account.used.signIn")}
           </GoButton>
         </>
       ) : (
@@ -106,11 +115,14 @@ export function NewPassword({
   token,
   onSaved,
   onBadLink,
+  onCancel,
 }: {
   token: string;
   /** The password is saved. `entered` is true when signing in with it worked at once. */
   onSaved: (entered: boolean) => void;
   onBadLink: () => void;
+  /** Over the running app: the way back to it, with nothing changed. */
+  onCancel?: () => void;
 }) {
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -118,6 +130,8 @@ export function NewPassword({
   const [error, setError] = useState<string | null>(null);
   const [peek, setPeek] = useState(false);
   const [focus, setFocus] = useState(false);
+  // Over the app Kinbot still says whose it is; the reset forgets this device, and then the e-mail is asked too.
+  const [email] = useState(knownEmail);
   const valid = passwordOk(password) && rulesOf(password, repeat).same;
   const mismatch = repeatWrong(password, repeat);
 
@@ -128,9 +142,11 @@ export function NewPassword({
     setError(null);
     try {
       await accountApi.resetPassword(token, password);
-      dropLink();
+      spendLink();
       // Every device was signed out: this one signs in with the new password, if it is one the account knows.
-      const reply = await accountApi.signIn({ password, remember: true }).catch(() => null);
+      const reply = await accountApi
+        .signIn({ password, remember: rememberedChoice(), ...(email ? { email } : {}) })
+        .catch(() => null);
       onSaved(reply?.signedIn === true);
     } catch (cause) {
       setBusy(false);
@@ -147,6 +163,7 @@ export function NewPassword({
       }
       awake={Math.min(5, Math.ceil(password.length / 3))}
       label={t("account.newpass.title")}
+      language={!onCancel}
     >
       <Head title={t("account.newpass.title")} text={t("account.newpass.sub")} />
       <div className="acc-er" data-open={error ? "" : undefined}>
@@ -193,6 +210,11 @@ export function NewPassword({
         <GoButton busy={busy} disabled={!valid} arrow={<ArrowRightIcon size={16} aria-hidden="true" />}>
           {busy ? t("account.newpass.busy") : t("account.newpass.submit")}
         </GoButton>
+        {onCancel && (
+          <div className="acc-row-end">
+            <TextButton onClick={onCancel}>{t("account.cancel")}</TextButton>
+          </div>
+        )}
       </form>
     </DoorFrame>
   );
@@ -241,7 +263,7 @@ export function NoConnection({ onRetry }: { onRetry: () => void }) {
 /** What the gateway is doing while the door decides which screen to show. */
 export function Checking() {
   return (
-    <div className="acc-door" role="status" aria-live="polite">
+    <div className="acc-door" style={botTokens("green")} role="status" aria-live="polite">
       <span className="sr-only">{t("account.link.checking")}</span>
       <AccountStage awake={0} kinbot="idle" bubble={null}>
         {null}

@@ -193,7 +193,8 @@ export function Modal({
     if (modalPanels().at(-1) === panel.current && !panel.current?.contains(document.activeElement))
       (initialFocus?.current ?? openingFocus(elements()) ?? panel.current)?.focus(); // modalPanels() skips a ghost
     const onKey = (e: KeyboardEvent) => {
-      if (modalPanels().at(-1) !== panel.current) return; // modalPanels() skips a ghost
+      // modalPanels() skips a ghost; under an inert page (the sign-in over the app) a dialog is out of reach, keys too
+      if (modalPanels().at(-1) !== panel.current || panel.current?.closest("[inert]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopImmediatePropagation();

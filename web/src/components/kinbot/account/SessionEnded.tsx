@@ -1,17 +1,26 @@
 // The session ended while the app was open (board "39 · Sessão expirou"): the sign-in comes over the app and asks only for the
 // password. The app stays mounted under it, so a message half written is still there when the person comes back, and so is the
-// page they were on. With two steps on, the code follows in the same card. "Sign out" is there for anyone who didn't mean to stay.
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+// page they were on. With two steps on, the code follows in the same card (or a backup code, or the way out of having neither). "Sign out" is there for anyone who didn't mean to stay.
+import { useEffect, useState, type FormEvent } from "react";
 import { createPortal } from "react-dom";
 import { KeyRoundIcon, MailIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
 import { botTokens } from "../../../lib/kinbot/botTokens";
 import { AccountError, accountApi } from "../../../lib/kinbot/account/accountApi";
-import { emailCheck, errorText, startsOver, waitText } from "../../../lib/kinbot/account/accountModel";
-import { clearEnded, knownEmail, refreshAccountState, useAccount } from "../../../lib/kinbot/account/accountStore";
-import { reconnectApp, signOutOrSay } from "../../../lib/kinbot/account/sessionActions";
+import {
+  backupOf,
+  COMMANDS,
+  emailCheck,
+  errorText,
+  startsOver,
+  waitText,
+} from "../../../lib/kinbot/account/accountModel";
+import { knownEmail, refreshAccountState, useAccount } from "../../../lib/kinbot/account/accountStore";
+import { rememberedChoice } from "../../../lib/kinbot/account/rememberChoice";
+import { resumeSession, signOutOrSay } from "../../../lib/kinbot/account/sessionActions";
 import { KinbotMark } from "../KinbotMark";
-import { AccountField, Alert, CodeBoxes, GoButton, PasswordField, TextButton } from "./AccountFields";
+import { AccountField, Alert, CodeBoxes, CommandBox, GoButton, PasswordField, TextButton } from "./AccountFields";
+import { useAlone } from "./useAlone";
 import { useCountdown } from "./useAccountMotion";
 
 export function SessionEnded() {
@@ -20,16 +29,17 @@ export function SessionEnded() {
 }
 
 function Overlay() {
-  const root = useRef<HTMLDivElement>(null);
+  useAlone();
   const needs = useAccount((store) => store.state?.needs ?? null);
   const color = useAccount((store) => store.state?.known?.color ?? store.details?.person.color ?? null);
   const email = knownEmail();
   const [typedEmail, setTypedEmail] = useState(email ?? "");
   const [password, setPassword] = useState("");
-  const [step, setStep] = useState<"password" | "code" | null>(null);
+  const [step, setStep] = useState<"password" | "code" | "backup" | "lost" | null>(null);
   // The gateway may already be waiting for the code (the password was right on another page of this tab).
   const phase = step ?? (needs === "code" ? "code" : "password");
   const [code, setCode] = useState("");
+  const [backup, setBackup] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [wrongCode, setWrongCode] = useState(false);
@@ -39,25 +49,17 @@ function Overlay() {
   // Another device's cookie is not this one's: a device that isn't known also gives its e-mail.
   const askEmail = needs === "sign-in";
 
-  // What the gateway knows about this device decides the fields; the app behind can't be reached while the card is up.
-  useEffect(() => {
-    void refreshAccountState();
-    const page = document.getElementById("root");
-    page?.setAttribute("inert", "");
-    page?.setAttribute("aria-hidden", "true");
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return () => {
-      page?.removeAttribute("inert");
-      page?.removeAttribute("aria-hidden");
-      // Back where they were: the field they were writing in takes the cursor again.
-      if (previous?.isConnected) previous.focus({ preventScroll: true });
-    };
-  }, []);
+  // What the gateway knows about this device decides the fields.
+  useEffect(() => void refreshAccountState(), []);
 
-  const back = useCallback(() => {
-    clearEnded();
-    reconnectApp();
-  }, []);
+  /** To another step of the card, with nothing left of the one before: a code is only good where it was typed. */
+  const go = (next: "password" | "code" | "backup" | "lost") => {
+    setStep(next);
+    setCode("");
+    setBackup("");
+    setWrongCode(false);
+    setError(null);
+  };
 
   const fail = (cause: unknown) => {
     if (cause instanceof AccountError && cause.code === "wait") {
@@ -65,14 +67,15 @@ function Overlay() {
       return setError(null);
     }
     if (startsOver(cause)) {
-      setStep("password");
-      setCode("");
+      go("password");
     }
     setError(
       cause instanceof AccountError && cause.code === "wrong"
         ? phase === "code"
           ? t("account.code.wrong")
-          : t("account.signin.wrong")
+          : phase === "backup"
+            ? t("account.code.wrongBackup")
+            : t("account.signin.wrong")
         : errorText(cause),
     );
   };
@@ -85,11 +88,11 @@ function Overlay() {
     try {
       const reply = await accountApi.signIn({
         password,
-        remember: true,
+        remember: rememberedChoice(),
         ...(typedEmail.trim() ? { email: typedEmail.trim() } : {}),
       });
-      if (reply.signedIn) return back();
-      setStep("code");
+      if (reply.signedIn) return resumeSession();
+      go("code");
     } catch (cause) {
       fail(cause);
     } finally {
@@ -97,17 +100,17 @@ function Overlay() {
     }
   };
 
-  const sendCode = async (typed: string) => {
+  const sendCode = async (typed: string, asBackup = false) => {
     if (busy || waiting) return;
     setBusy(true);
     setError(null);
     setWrongCode(false);
     try {
-      await accountApi.code({ code: typed });
-      back();
+      await accountApi.code(asBackup ? { code: backupOf(typed), backup: true } : { code: typed });
+      resumeSession();
     } catch (cause) {
       fail(cause);
-      if (cause instanceof AccountError && cause.code === "wrong") {
+      if (cause instanceof AccountError && cause.code === "wrong" && !asBackup) {
         setWrongCode(true);
         window.setTimeout(() => setCode(""), 450);
       }
@@ -125,7 +128,7 @@ function Overlay() {
   ) : null;
 
   return createPortal(
-    <div className="acc-ended" ref={root} style={botTokens(color ?? "green")} data-kin-trusted="">
+    <div className="acc-ended" data-alone="" style={botTokens(color ?? "green")} data-kin-trusted="">
       <div
         className="acc-ended-card"
         role="alertdialog"
@@ -137,10 +140,22 @@ function Overlay() {
           <KinbotMark size={52} mood="happy" />
           <div>
             <h2 id="acc-ended-title" className="acc-card-title">
-              {phase === "code" ? t("account.code.title") : t("account.ended.title")}
+              {phase === "code"
+                ? t("account.code.title")
+                : phase === "backup"
+                  ? t("account.code.backup.title")
+                  : phase === "lost"
+                    ? t("account.lost.title")
+                    : t("account.ended.title")}
             </h2>
             <p id="acc-ended-text" className="acc-card-sub">
-              {phase === "code" ? t("account.code.sub") : t("account.ended.text")}
+              {phase === "code"
+                ? t("account.code.sub")
+                : phase === "backup"
+                  ? t("account.code.backup.sub")
+                  : phase === "lost"
+                    ? t("account.lost.text")
+                    : t("account.ended.text")}
             </p>
           </div>
         </div>
@@ -183,8 +198,15 @@ function Overlay() {
               </GoButton>
             </div>
           </form>
-        ) : (
-          <div className="acc-stack">
+        ) : phase === "code" ? (
+          <form
+            className="acc-stack"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (code.length === 6) void sendCode(code);
+            }}
+          >
             <CodeBoxes
               value={code}
               onChange={(value) => {
@@ -197,16 +219,55 @@ function Overlay() {
               disabled={busy || waiting}
               label={t("account.field.codeLabel")}
             />
+            <div className="acc-links">
+              <TextButton onClick={() => go("password")}>{t("account.back")}</TextButton>
+              <TextButton onClick={() => go("backup")}>{t("account.code.backup")}</TextButton>
+            </div>
             <div className="acc-buttons">
               <TextButton onClick={() => void signOutOrSay()}>{t("account.ended.out")}</TextButton>
-              <TextButton
-                onClick={() => {
-                  setStep("password");
-                  setError(null);
-                }}
-              >
-                {t("account.back")}
-              </TextButton>
+              {/* The boxes send themselves; this sends them again when the connection failed. */}
+              <GoButton busy={busy} disabled={code.length !== 6 || waiting || wrongCode}>
+                {t("account.ended.continue")}
+              </GoButton>
+            </div>
+          </form>
+        ) : phase === "backup" ? (
+          <form
+            className="acc-stack"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (backup.trim()) void sendCode(backup, true);
+            }}
+          >
+            <AccountField
+              id="acc-ended-backup"
+              label={t("account.field.code")}
+              icon={KeyRoundIcon}
+              autoComplete="off"
+              autoFocus
+              value={backup}
+              onChange={(value) => {
+                setBackup(value);
+                setError(null);
+              }}
+            />
+            <div className="acc-links">
+              <TextButton onClick={() => go("code")}>{t("account.back")}</TextButton>
+              <TextButton onClick={() => go("lost")}>{t("account.code.lost")}</TextButton>
+            </div>
+            <div className="acc-buttons">
+              <TextButton onClick={() => void signOutOrSay()}>{t("account.ended.out")}</TextButton>
+              <GoButton busy={busy} disabled={!backup.trim() || waiting}>
+                {t("account.ended.continue")}
+              </GoButton>
+            </div>
+          </form>
+        ) : (
+          <div className="acc-stack">
+            <CommandBox command={COMMANDS.resetTwoSteps} />
+            <div className="acc-row-end">
+              <TextButton onClick={() => go("password")}>{t("account.back")}</TextButton>
             </div>
           </div>
         )}

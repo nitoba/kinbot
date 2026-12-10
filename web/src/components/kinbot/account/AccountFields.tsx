@@ -31,6 +31,7 @@ import {
   rulesOf,
   strengthOf,
   NEW_PASSWORD_LENGTH,
+  PASSPHRASE_LENGTH,
   type BadgeColor,
   type Strength,
 } from "../../../lib/kinbot/account/accountModel";
@@ -152,7 +153,14 @@ export function PasswordField({
           data-shown={shown || undefined}
           aria-pressed={shown}
           aria-label={shown ? t("account.password.hide") : t("account.password.show")}
-          onClick={() => {
+          // The cursor stays in the field: Kinbot looks away or winks by where it is.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={(event) => {
+            const input = event.currentTarget.closest(".acc-in")?.querySelector("input");
+            if (event.detail > 0) input?.focus();
+            // Showing the password makes it another kind of field, which would send the cursor to its start.
+            const at = input?.selectionStart ?? null;
+            if (input && at !== null) requestAnimationFrame(() => input.setSelectionRange(at, at));
             setShown(!shown);
             onPeek?.(!shown);
           }}
@@ -187,7 +195,7 @@ export function RuleChips({ password, repeat }: { password: string; repeat: stri
   const rules = rulesOf(password, repeat);
   const items: [boolean, string][] = [
     [rules.length, t("account.rule.length", { count: NEW_PASSWORD_LENGTH })],
-    [rules.mix, t("account.rule.mix")],
+    [rules.mix, t("account.rule.mix", { count: PASSPHRASE_LENGTH })],
     [rules.same, t("account.rule.same")],
   ];
   return (

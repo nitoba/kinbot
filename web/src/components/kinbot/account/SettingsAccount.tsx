@@ -32,7 +32,6 @@ import {
   errorText,
   nameOk,
   protectionOf,
-  protectionTitle,
 } from "../../../lib/kinbot/account/accountModel";
 import { loadDetails, refreshAccountState, setDetails, useAccount } from "../../../lib/kinbot/account/accountStore";
 import { signOutOrSay } from "../../../lib/kinbot/account/sessionActions";
@@ -350,7 +349,7 @@ function Hero({ details }: { details: AccountDetails }) {
   );
 }
 
-/** The ring and the three protections it counts. */
+/** The ring and the two protections it counts. */
 function Protection({
   details,
   narrow,
@@ -364,22 +363,17 @@ function Protection({
 }) {
   const protection = protectionOf(details);
   const items: [boolean, string][] = [
-    [protection.password, t("account.protect.password")],
     [protection.devices, t("account.protect.devices")],
     [protection.twoSteps, t("account.protect.two")],
   ];
   const radius = 52;
   const length = 2 * Math.PI * radius;
-  const tone = protection.count >= 2 ? "good" : protection.count === 1 ? "warn" : "bad";
+  const title = t(`account.protect.${protection.level}`);
+  const tone = protection.twoSteps ? "good" : protection.devices ? "warn" : "bad";
   // On a phone the two steps are a row of the list below; here the card is the desktop's.
   if (narrow) return null;
-  return (
-    <section
-      className="acc-protect"
-      aria-label={protectionTitle(protection.count)}
-      data-tone={tone}
-      data-testid="account-protection"
-    >
+  const card = (
+    <section className="acc-protect" aria-label={title} data-tone={tone} data-testid="account-protection">
       <div className="acc-ring" role="img" aria-label={t("account.protect.aria", { count: protection.count })}>
         <svg viewBox="0 0 120 120" width="116" height="116" aria-hidden="true">
           <circle cx="60" cy="60" r={radius} className="acc-ring-track" />
@@ -389,16 +383,16 @@ function Protection({
             r={radius}
             className="acc-ring-fill"
             strokeDasharray={length}
-            strokeDashoffset={length * (1 - protection.count / 3)}
+            strokeDashoffset={length * (1 - protection.count / 2)}
             transform="rotate(-90 60 60)"
           />
         </svg>
         <span className="acc-ring-icon">
-          {protection.count >= 2 ? <ShieldCheckIcon size={30} /> : <ShieldAlertIcon size={30} />}
+          {protection.twoSteps ? <ShieldCheckIcon size={30} /> : <ShieldAlertIcon size={30} />}
         </span>
       </div>
       <div className="acc-protect-main">
-        <h3>{protectionTitle(protection.count)}</h3>
+        <h3>{title}</h3>
         <ul>
           {items.map(([met, text]) => (
             <li key={text} data-on={met || undefined}>
@@ -425,6 +419,8 @@ function Protection({
       </div>
     </section>
   );
+  // Until the two steps are on this card is where they are turned on, so the search leads here; then they have a row below.
+  return details.twoSteps.on ? card : <Target id="account.two-steps">{card}</Target>;
 }
 
 /** One row of a card: a tile, two lines and what is on the right (a button, a chevron). */
@@ -519,7 +515,7 @@ function SignInRows({
             id="account.two-steps"
             icon={low ? <TriangleAlertIcon size={18} /> : <ShieldCheckIcon size={18} />}
             tone={low ? "warn" : two.on ? "on" : undefined}
-            title={t("account.settings.two")}
+            title={narrow ? t("account.settings.two.short") : t("account.settings.two")}
             sub={
               two.on
                 ? low

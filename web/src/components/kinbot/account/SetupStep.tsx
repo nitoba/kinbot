@@ -8,6 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } fro
 import { ArrowRightIcon, CrownIcon, KeyRoundIcon, MailIcon, UserRoundIcon } from "../../../icons";
 import { botTokens } from "../../../lib/kinbot/botTokens";
 import type { CrewPose } from "../../../lib/kinbot/crewReactions";
+import { accessPose, pose, type AccessFocus } from "../../../lib/kinbot/account/accessPose";
+import { spendLink } from "../../../lib/kinbot/account/accountLink";
+import { keepDraft, useAccount } from "../../../lib/kinbot/account/accountStore";
+import { chooseDoorLanguage } from "../../../lib/kinbot/account/doorLanguage";
 import { useCrew } from "../../../lib/kinbot/useCrew";
 import { useNarrow } from "../../../lib/kinbot/useNarrow";
 import { t } from "../../../lib/i18n";
@@ -36,32 +40,9 @@ import {
   Stays,
   WeakHint,
 } from "./AccountFields";
+import { BadgeStrip, initialOf, Typed } from "./BadgeStrip";
 import { Confetti } from "./SignIn";
 import { useReducedMotion } from "./useAccountMotion";
-
-const IDLE_BOTS = ["idle", "idle", "idle", "idle", "idle"] as const;
-const pose = (host: CrewPose["host"], title: string, sub?: string): CrewPose => ({
-  host,
-  bots: [...IDLE_BOTS],
-  bubble: sub ? { title, sub } : { title },
-});
-
-type Focus = "name" | "email" | "password" | "repeat" | null;
-
-/** The first letter of the name, or null: what goes on the badge's disc. */
-const initialOf = (name: string) => Array.from(name.trim())[0]?.toLocaleUpperCase() ?? null;
-
-/** Letters that arrive on the badge one by one: a letter keeps its place by its key, so only the ones added pop in. */
-function Typed({ text, empty }: { text: string; empty: string }) {
-  if (!text) return <>{empty}</>;
-  return (
-    <>
-      {Array.from(text).map((letter, index) => (
-        <span key={`${index}-${letter}`}>{letter}</span>
-      ))}
-    </>
-  );
-}
 
 /** The badge that hangs from the lanyard: it follows the pointer a little, and swings when the name changes. */
 function Lanyard({
@@ -144,38 +125,6 @@ function Lanyard({
   );
 }
 
-/** On a phone the badge is a strip: the disc, the name and who you will be. */
-function BadgeStrip({
-  name,
-  color,
-  onColor,
-}: {
-  name: string;
-  color: BadgeColor;
-  onColor: (color: BadgeColor) => void;
-}) {
-  const letter = initialOf(name);
-  return (
-    <div className="acc-strip">
-      <div className="acc-av" data-empty={letter ? undefined : ""}>
-        <span key={letter ?? "?"} aria-hidden="true">
-          {letter ?? "?"}
-        </span>
-        <i className="acc-crown" aria-hidden="true">
-          <CrownIcon size={13} />
-        </i>
-      </div>
-      <div className="acc-strip-text">
-        <b>
-          <Typed text={name.trim()} empty={t("account.setup.badge.name")} />
-        </b>
-        <span>{t("account.setup.card")}</span>
-      </div>
-      <ColorDots value={color} onChange={onColor} />
-    </div>
-  );
-}
-
 type Problem = { field: "name" | "email" | "password" | null; text: string };
 
 export function SetupStep({
@@ -191,12 +140,13 @@ export function SetupStep({
 }) {
   const narrow = useNarrow();
   const reduced = useReducedMotion();
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
+  const [draft] = useState(() => useAccount.getState().draft);
+  const [name, setName] = useState(draft.name);
+  const [email, setEmail] = useState(draft.email);
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
-  const [color, setColor] = useState<BadgeColor>("green");
-  const [focus, setFocus] = useState<Focus>(null);
+  const [color, setColor] = useState<BadgeColor>(draft.color);
+  const [focus, setFocus] = useState<AccessFocus>(null);
   const [touched, setTouched] = useState({ email: false });
   const [peek, setPeek] = useState<Record<"password" | "repeat", boolean>>({ password: false, repeat: false });
   const [phase, setPhase] = useState<"form" | "busy" | "done">("form");
@@ -213,27 +163,16 @@ export function SetupStep({
     const who = name.trim();
     if (phase === "done")
       return pose("celebrate", t("account.setup.created.title", { name: who }), t("account.setup.created.sub"));
-    if (focus === "password" || focus === "repeat") {
-      const peeking = peek[focus];
-      return peeking
-        ? pose("wink", t("account.setup.peek.title"), t("account.setup.peek.sub"))
-        : pose(
-            "sleeping",
-            t("account.setup.password.title"),
-            focus === "repeat" ? t("account.setup.repeat.sub") : t("account.setup.password.sub"),
-          );
-    }
-    if (focus === "email")
-      return pose(
-        "curious",
-        who ? t("account.setup.hello", { name: who }) : t("account.setup.email.title"),
-        t("account.setup.email.sub"),
-      );
+    const peeking = (focus === "password" || focus === "repeat") && peek[focus];
+    const field = accessPose(focus, { peeking, name: who });
+    if (field) return field;
     return pose("idle", t("account.setup.leadin"), t("account.setup.leadin.sub"));
   }, [focus, peek, name, phase]);
   const { view, send } = useCrew(rest);
 
   useEffect(() => send({ type: "arrive" }), [send]);
+  // Choosing the language draws the page again: what was typed is still there (the passwords are typed again).
+  useEffect(() => keepDraft({ name, email, color }), [name, email, color]);
 
   const submit = useCallback(
     async (event?: FormEvent) => {
@@ -244,6 +183,7 @@ export function SetupStep({
       setFailed(false);
       try {
         await accountApi.create({ token, name: name.trim(), email: email.trim(), password, color, remember: true });
+        spendLink();
         setPhase("done");
         send({
           type: "finish",
@@ -404,9 +344,19 @@ export function SetupStep({
       data-at="account"
       data-testid="account-setup"
     >
-      {!narrow && <Rail items={setupRail()} current="account" sub={t("account.step.sub")} />}
+      {!narrow && (
+        <Rail items={setupRail()} current="account" sub={t("account.step.sub")} onLanguage={chooseDoorLanguage} />
+      )}
       <main className={clsx("kin-ob-panel", !narrow && "kin-inset")} data-inset={narrow ? undefined : ""}>
-        {narrow && <TopBar at={1} total={setupRail().length} segments={segmentsOf(setupRail().length, 1)} known />}
+        {narrow && (
+          <TopBar
+            at={1}
+            total={setupRail().length}
+            segments={segmentsOf(setupRail().length, 1)}
+            known
+            onLanguage={chooseDoorLanguage}
+          />
+        )}
         <div className="kin-ob-col">
           <OnboardingCrew view={view} lamp="ok" narrow={narrow} />
           <div className="kin-ob-swap acc-swap">{body}</div>

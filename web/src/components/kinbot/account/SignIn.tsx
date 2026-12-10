@@ -11,7 +11,7 @@ import type { CrewPose } from "../../../lib/kinbot/crewReactions";
 import { useCrew } from "../../../lib/kinbot/useCrew";
 import { useNarrow } from "../../../lib/kinbot/useNarrow";
 import { OnboardingCrew } from "../OnboardingCrew";
-import { t, useLocale, setLocale } from "../../../lib/i18n";
+import { t, useLocale } from "../../../lib/i18n";
 import { LANGUAGE_NAMES, type Locale } from "../../../../../shared/i18n/index.mts";
 import { AccountError, accountApi } from "../../../lib/kinbot/account/accountApi";
 import {
@@ -23,28 +23,15 @@ import {
   startsOver,
   waitText,
 } from "../../../lib/kinbot/account/accountModel";
+import { keepDraft, useAccount } from "../../../lib/kinbot/account/accountStore";
+import { chooseDoorLanguage } from "../../../lib/kinbot/account/doorLanguage";
+import { keepChoice, rememberedChoice } from "../../../lib/kinbot/account/rememberChoice";
 import { Checkbox } from "../Checkbox";
 import { Segmented } from "../Segmented";
 import { AccountField, Alert, CodeBoxes, CommandBox, GoButton, PasswordField, TextButton } from "./AccountFields";
 import { AccountStage, type StageBubble } from "./AccountStage";
 import { useCountdown, useReducedMotion } from "./useAccountMotion";
 import { KinbotMark } from "../KinbotMark";
-
-const REMEMBER = "kinbot.account.remember";
-const rememberedChoice = () => {
-  try {
-    return localStorage.getItem(REMEMBER) !== "0";
-  } catch {
-    return true;
-  }
-};
-const keepChoice = (on: boolean) => {
-  try {
-    localStorage.setItem(REMEMBER, on ? "1" : "0");
-  } catch {
-    /* it only means the box starts checked again */
-  }
-};
 
 type Phase = "password" | "code" | "backup" | "forgot" | "lost";
 
@@ -53,7 +40,7 @@ export const LOCALES: readonly { id: Locale; label: string }[] = [
   { id: "en", label: LANGUAGE_NAMES.en },
 ];
 
-/** Português / English, in the corner of the door: it only changes the page's words (nobody is signed in to save a choice). */
+/** Português / English, in the corner of the door. Nobody is signed in yet, so the choice is saved after the sign-in. */
 export function DoorLanguage() {
   const locale = useLocale();
   return (
@@ -62,7 +49,7 @@ export function DoorLanguage() {
       label={t("account.language.label")}
       items={LOCALES}
       value={locale}
-      onChange={(id) => setLocale(id)}
+      onChange={chooseDoorLanguage}
     />
   );
 }
@@ -96,7 +83,7 @@ export function SignInScreen({
   const [phase, setPhase] = useState<Phase>(state.needs === "code" ? "code" : "password");
   const [forceNew, setForceNew] = useState(false);
   const known = state.known && !forceNew ? state.known : null;
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(() => useAccount.getState().draft.email);
   const [password, setPassword] = useState("");
   const [peeking, setPeeking] = useState(false);
   const [remember, setRemember] = useState(rememberedChoice);
@@ -244,7 +231,8 @@ export function SignInScreen({
 
   // What the stage says and who is awake: asleep at the door, awake while typing, listening at the second step.
   const typed = password.length;
-  const awake = phase === "code" || phase === "backup" ? 5 : Math.min(5, Math.ceil(typed / 2));
+  const awake =
+    phase === "code" || phase === "backup" ? 5 : phase === "password" ? Math.min(5, Math.ceil(typed / 2)) : 0;
   // Kinbot looks away once someone starts typing the password, not when the cursor lands there.
   const sleepyKinbot = focused === "password" && phase === "password" && typed > 0;
   const bubble: StageBubble | null = useMemo(() => {
@@ -258,10 +246,11 @@ export function SignInScreen({
       return { title: t("account.code.bubble.title"), sub: t("account.code.bubble.sub") };
     if (phase === "forgot" || phase === "lost")
       return { title: t("account.signin.bubble.sleeping.title"), sub: t("account.signin.bubble.sleeping.sub") };
+    if (peeking && typed > 0) return { title: t("account.setup.peek.title"), sub: t("account.setup.peek.sub") };
     if (sleepyKinbot || typed > 0)
       return { title: t("account.signin.bubble.typing.title"), sub: t("account.signin.bubble.typing.sub") };
     return { title: t("account.signin.bubble.sleeping.title"), sub: t("account.signin.bubble.sleeping.sub") };
-  }, [day, offline, waiting, error, reaction, phase, sleepyKinbot, typed]);
+  }, [day, offline, waiting, error, reaction, phase, peeking, sleepyKinbot, typed]);
   const mood = day
     ? "celebrate"
     : offline
@@ -317,10 +306,13 @@ export function SignInScreen({
 
   const toPassword = () => {
     setPhase("password");
+    setCode("");
+    setBackup("");
     setError(null);
   };
   const toBackup = () => {
     setPhase("backup");
+    setCode("");
     setError(null);
   };
   const codeBoxes = (
@@ -435,8 +427,13 @@ export function SignInScreen({
             {phase === "forgot" || phase === "lost" ? (
               <KinbotMark size={52} mood="idle" />
             ) : known ? (
-              <Badge name={person} color={known.color} />
-            ) : null}
+              <Badge name={person} color={known.color} size={60} />
+            ) : phase === "password" ? null : email.trim() ? (
+              // The password was right on a device Kinbot doesn't know: the e-mail just typed says whose it is.
+              <Badge name={email} color={null} size={60} />
+            ) : (
+              <KinbotMark size={56} mood="idle" />
+            )}
             <div>
               <h1 className="acc-card-title">{title}</h1>
               {sub && <p className="acc-card-sub">{sub}</p>}
@@ -479,7 +476,10 @@ export function SignInScreen({
                   name="email"
                   autoFocus
                   value={email}
-                  onChange={setEmail}
+                  onChange={(value) => {
+                    setEmail(value);
+                    keepDraft({ email: value });
+                  }}
                   state={emailCheck(email) === "ok" ? "good" : null}
                   onFocus={() => setFocused("email")}
                   onBlur={() => setFocused(null)}
@@ -542,6 +542,12 @@ export function SignInScreen({
             <div className="acc-stack">
               {codeBoxes}
               {trustBox}
+              {/* The boxes send themselves. Six digits still there were not sent (the connection failed): send them again. */}
+              {code.length === 6 && !wrongCode && !busy && !day && (
+                <GoButton type="button" disabled={waiting || offline} onClick={() => void sendCode(code, false)}>
+                  {t("account.continue")}
+                </GoButton>
+              )}
               <div className="acc-links">
                 <TextButton onClick={toPassword}>{t("account.back")}</TextButton>
                 <TextButton onClick={toBackup}>{t("account.code.backup")}</TextButton>

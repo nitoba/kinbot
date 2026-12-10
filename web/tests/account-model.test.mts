@@ -44,6 +44,11 @@ test("a password is weak, short of a number, good or great, and the rules say wh
   assert.deepEqual(rulesOf("abc", "abc"), { length: false, mix: false, same: true });
   assert.ok(passwordOk("abcdefghi1"));
   assert.ok(!passwordOk("abcdefghij"));
+  // A passphrase is strong by its length: it needs no number.
+  assert.ok(passwordOk("correct horse battery staple"));
+  assert.equal(strengthOf("correct horse battery"), 4);
+  assert.equal(rulesOf("correct horse battery", "").mix, true);
+  assert.ok(!passwordOk("correct horse staple".slice(0, 19)), "nineteen are not twenty");
   assert.ok(!passwordOk(`${"a1".repeat(70)}`), "longer than the gateway takes");
 });
 
@@ -128,16 +133,23 @@ const details = (over: Partial<AccountDetails> = {}): AccountDetails => ({
   ...over,
 });
 
-test("protection counts a recent password, no forgotten device and the two steps", () => {
+test("protection counts no forgotten device and the two steps, and is not good before the two steps are on", () => {
   const now = Date.parse("2026-12-10T12:00:00Z");
-  assert.equal(protectionOf(details(), now).count, 2);
-  assert.equal(protectionOf(details({ twoSteps: { on: true, backupCodesLeft: 8 } }), now).count, 3);
-  const old = details({ passwordChangedAt: "2024-01-01T00:00:00.000Z" });
-  assert.equal(protectionOf(old, now).password, false);
-  const forgotten = details({
-    devices: [device("a", { current: true }), device("b", { lastSeenAt: "2026-10-01T00:00:00.000Z" })],
-  });
-  assert.equal(protectionOf(forgotten, now).devices, false);
+  const two = { twoSteps: { on: true, backupCodesLeft: 8 } };
+  const devices = [device("a", { current: true }), device("b", { lastSeenAt: "2026-10-01T00:00:00.000Z" })];
+  const seen = (over = {}) => {
+    const { count, level } = protectionOf(details(over), now);
+    return [count, level];
+  };
+  assert.deepEqual(seen(), [1, "basic"]);
+  assert.deepEqual(seen({ devices }), [0, "weak"]);
+  assert.deepEqual(seen({ devices, ...two }), [1, "good"]);
+  assert.deepEqual(seen(two), [2, "great"]);
+  assert.deepEqual(
+    seen({ passwordChangedAt: "2020-01-01T00:00:00.000Z" }),
+    [1, "basic"],
+    "a password's age says nothing",
+  );
   // A device that already ended is not forgotten, it is gone.
   const ended = details({
     devices: [device("a", { current: true }), device("b", { signedIn: false, lastSeenAt: "2026-01-01T00:00:00.000Z" })],

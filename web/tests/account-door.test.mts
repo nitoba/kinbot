@@ -103,6 +103,28 @@ test("the first step is one of six, and its button wakes only when every field i
   assert.ok(!disabled(buttonNamed("Create my access")!));
 });
 
+test("a language picked in the middle keeps what was typed, but never a password", async () => {
+  const step = () => h(m.SetupStep, { token: "x".repeat(24), onBadLink() {}, onDone() {} });
+  await mount(step());
+  await goodForm();
+  await unmount();
+  m.setLocale("pt-BR");
+  await mount(step());
+  assert.equal((q("#acc-name") as HTMLInputElement).value, "Nitoba");
+  assert.equal((q("#acc-email") as HTMLInputElement).value, "nitoba@exemplo.com");
+  assert.equal((q("#acc-new-password") as HTMLInputElement).value, "");
+  assert.match(text(), /letra e número, ou 20 letras/);
+});
+
+test("the setup link is not kept once it made the access", async () => {
+  env.window.sessionStorage.setItem("kinbot.account.link", JSON.stringify({ kind: "setup", token: "tok".repeat(10) }));
+  routes["POST /api/account"] = () => json(201, { signedIn: true, needs: null });
+  await mount(h(m.SetupStep, { token: "tok".repeat(10), onBadLink() {}, onDone() {} }));
+  await goodForm();
+  await click(buttonNamed("Create my access"));
+  assert.equal(env.window.sessionStorage.getItem("kinbot.account.link"), null);
+});
+
 test("the repeat says it is not the same only once it stops being the start of the password", async () => {
   await mount(h(m.SetupStep, { token: "x".repeat(24), onBadLink() {}, onDone() {} }));
   await fill("acc-new-password", "cafe com 2 paes");
@@ -335,7 +357,7 @@ test("a backup code goes to the same route, marked as one, and the lost phone ha
   routes["POST /api/account/code"] = () => json(200, { signedIn: true });
   await enter({ state: known({ needs: "code" }) });
   await click(buttonNamed("Use a backup code"));
-  assert.match(text(), /One of the 8 you saved/);
+  assert.match(text(), /One of those you saved/);
   await fill("acc-backup", "7k2m-9q4x");
   await click(buttonNamed("Sign in"));
   assert.deepEqual(calls.find((call) => call.url === "/api/account/code")?.body, {

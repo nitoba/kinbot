@@ -5,6 +5,7 @@ import { t } from "../../lib/i18n";
 import { CheckIcon, LockIcon, MinusIcon } from "../../icons";
 import type { StepId } from "../../../../shared/onboarding.mts";
 import { ACCOUNT_ROW, reachable, type RailItem } from "../../lib/kinbot/onboardingModel";
+import type { Locale } from "../../../../shared/i18n/index.mts";
 import { LanguagePicker } from "../LanguagePicker";
 import { KinbotMark } from "./KinbotMark";
 
@@ -16,6 +17,7 @@ export function Rail({
   onGo,
   onSkip,
   sub,
+  onLanguage,
 }: {
   items: RailItem[];
   current: StepId | typeof ACCOUNT_ROW;
@@ -23,6 +25,8 @@ export function Rail({
   onSkip?: () => void;
   /** The line under the title, when the page has its own (the first step says only it is required). */
   sub?: string;
+  /** How the first step, with nobody signed in, keeps a language. */
+  onLanguage?: (locale: Locale) => void;
 }) {
   return (
     <aside className="kin-ob-rail" aria-label={t("onboarding.rail.label")}>
@@ -30,7 +34,7 @@ export function Rail({
         <KinbotMark size={28} />
         <span>Kinbot</span>
       </div>
-      <LanguagePicker className="kin-ob-language" />
+      <LanguagePicker className="kin-ob-language" onChoose={onLanguage} />
       <h2 className="kin-ob-rail-title">{t("onboarding.rail.title")}</h2>
       <p className="kin-ob-rail-sub">{sub ?? t("onboarding.rail.sub")}</p>
       <ol className="kin-ob-steps">
@@ -103,6 +107,7 @@ export function TopBar({
   segments,
   known,
   onSkip,
+  onLanguage,
 }: {
   at: number;
   total: number;
@@ -110,13 +115,14 @@ export function TopBar({
   /** Which steps there are is settled; until then there is no progress to draw. */
   known: boolean;
   onSkip?: () => void;
+  onLanguage?: (locale: Locale) => void;
 }) {
   return (
     <header className="kin-ob-top">
       <div className="kin-ob-top-row">
         <KinbotMark size={26} />
         <span className="kin-ob-top-title">{t("onboarding.rail.title")}</span>
-        <LanguagePicker className="kin-ob-language" short />
+        <LanguagePicker className="kin-ob-language" short onChoose={onLanguage} />
         {onSkip && (
           <button type="button" data-skip className="kin-ob-skip" onClick={onSkip}>
             {t("onboarding.top.skip")}

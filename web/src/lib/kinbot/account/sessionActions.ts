@@ -2,9 +2,9 @@
 import { api, signOutTarget } from "../../api";
 import { t } from "../../i18n";
 import { allT3Clients } from "../../t3";
-import { forgetDeviceCopy, refreshBots, toast } from "../../../store";
+import { forgetDeviceCopy, refreshBots, tellSignedOut, toast } from "../../../store";
 import { resumeGatewayEvents } from "../../../store/events";
-import { loadDetails, refreshAccountState, useAccount } from "./accountStore";
+import { clearEnded, loadDetails, refreshAccountState, useAccount } from "./accountStore";
 
 /**
  * Signs out of this device and goes where signing out goes (the sign-in, or Cloudflare's own page behind Access). What this
@@ -20,6 +20,7 @@ export async function signOutOfKinbot(): Promise<void> {
   } catch (cause) {
     if ((cause as { status?: number }).status !== 401) throw cause;
   }
+  tellSignedOut();
   window.location.href = target;
 }
 
@@ -32,6 +33,12 @@ export async function signOutOrSay(): Promise<boolean> {
     toast(t("settings.general.signOutFailed"));
     return false;
   }
+}
+
+/** Signed back in: the sign-in over the app goes, and the app picks up where it was. */
+export function resumeSession(): void {
+  clearEnded();
+  reconnectApp();
 }
 
 /** Signed back in over the running app: its streams were closed by the gateway, so open them again and read what changed. */

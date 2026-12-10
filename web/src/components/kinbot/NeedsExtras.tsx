@@ -1,6 +1,6 @@
 // What waits on you on the Needs you page that is no chat's: every app waiting on a sign-in (one item), a bot or routine
 // the budget paused or warned about, a size or memory past its limit, the bots whose apps are approved without asking (once,
-// #197), and a helper bot a bot asked for. Each is a row in
+// #197) or whose conversation Kinbot isn't sure of (#237), and a helper bot a bot asked for. Each is a row in
 // the list and its card on the right, like any request. They are derived, never stored; they count with the rest.
 import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, type IconComponent } from "../../icons";
 import { type ReactNode, useEffect, useMemo } from "react";
@@ -8,6 +8,7 @@ import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
 import { fmt, t } from "../../lib/i18n";
 import { useHealthNeeds } from "../../lib/kinbot/health";
 import { loadApprovalNotice, useAutomaticBots } from "../../lib/kinbot/approvalNotice";
+import { useLostBots } from "../../lib/kinbot/botHomes";
 import { loadHelperRequests, useHelperRequests } from "../../lib/kinbot/helperBots";
 import { extraId, type NeedExtraKind } from "../../lib/kinbot/home";
 import { signInDetail } from "../../lib/kinbot/signInNeeds";
@@ -15,6 +16,7 @@ import { pauseText, capStanding } from "../../lib/kinbot/spend";
 import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
 import { useApp } from "../../store";
 import { ApprovalNoticeCard } from "./ApprovalNotice";
+import { BotHomesCard } from "./BotHomes";
 import { BudgetNeedCard, budgetName } from "./BudgetNeeds";
 import { HealthCard } from "./HealthNeeds";
 import { HelperBotCard } from "./HelperBotNeeds";
@@ -40,6 +42,7 @@ export const EXTRA_ICON: Record<NeedExtraKind, IconComponent> = {
   health: HeartPulseIcon,
   helper: BotIcon,
   approvals: PlugIcon,
+  homes: BotIcon,
 };
 
 export const EXTRA_LABEL: Record<NeedExtraKind, () => string> = {
@@ -48,6 +51,7 @@ export const EXTRA_LABEL: Record<NeedExtraKind, () => string> = {
   health: () => t("needs.kindLabel.health"),
   helper: () => t("needs.kindLabel.helper"),
   approvals: () => t("needs.kindLabel.approvals"),
+  homes: () => t("needs.kindLabel.homes"),
 };
 
 export function useNeedsExtras(): NeedsExtra[] {
@@ -56,6 +60,7 @@ export function useNeedsExtras(): NeedsExtra[] {
   const health = useHealthNeeds();
   const helpers = useHelperRequests((state) => state.requests);
   const automatic = useAutomaticBots();
+  const lost = useLostBots();
   useEffect(() => void loadHelperRequests(), []);
   useEffect(() => void loadApprovalNotice(), []);
   const bots = useApp((state) => state.bots);
@@ -111,6 +116,15 @@ export function useNeedsExtras(): NeedsExtra[] {
         at: null,
         card: <ApprovalNoticeCard />,
       });
+    if (lost.length)
+      extras.push({
+        id: extraId("homes"),
+        kind: "homes",
+        title: t("needs.homes.title", { count: lost.length }),
+        subtitle: fmt.list(lost.map((bot) => bot.name)),
+        at: null,
+        card: <BotHomesCard />,
+      });
     for (const request of helpers)
       extras.push({
         id: extraId("helper", request.id),
@@ -125,5 +139,5 @@ export function useNeedsExtras(): NeedsExtra[] {
         ),
       });
     return extras;
-  }, [signIns, budget, health, helpers, automatic, bots, tasks]);
+  }, [signIns, budget, health, helpers, automatic, lost, bots, tasks]);
 }

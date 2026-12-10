@@ -1,6 +1,20 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ADOPTED_DATA, readAdopted, type AdoptedBot } from "./adopted-bots.mts";
+import {
+  claimOf,
+  homeOf,
+  memoryBotHomes,
+  NO_HOME,
+  onlyHome,
+  withoutHome,
+  type BotHome,
+  type BotHomeStore,
+  type HomeClaim,
+  type HomeFields,
+  type HomeProblem,
+  type HomeVerdict,
+} from "./bot-homes.mts";
 import { avatarMaterial, type AvatarMaterialName } from "../shared/avatar-material.mts";
 import { shownBotLabel, shownBotName } from "../shared/bot-name.mts";
 import {
@@ -31,8 +45,13 @@ export interface Bot {
   primary: boolean;
   creator: boolean;
   notifications: boolean;
+  /** Its project and main conversation in T3: the gateway's (bot-homes.mts), like the machine and the placements below. */
   projectId: string | null;
   mainThreadId: string | null;
+  /** Why those two aren't known for sure; absent when they are. */
+  homeProblem?: HomeProblem;
+  /** The title of the conversation the owner is asked to confirm. */
+  homeTitle?: string;
   createdAt: string;
   updatedAt?: string;
   /** Made from an existing T3 project: it lives in that project's folder, with its own things in `.bot/`. */
@@ -63,7 +82,7 @@ export type BotPatch = { [key: string]: unknown };
 
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 /** Fields the registry works out from where the Bot lives; never written to bot.json. */
-const DERIVED = ["slug", "workspaceRoot", "adopted", "environmentId", "dataDir"] as const;
+const DERIVED = ["slug", "workspaceRoot", "adopted", "environmentId", "dataDir", "homeProblem", "homeTitle"] as const;
 const withoutDerived = (value: { [key: string]: unknown }) =>
   Object.fromEntries(Object.entries(value).filter(([key]) => !(DERIVED as readonly string[]).includes(key)));
 const failure = (message: string, status = 409) => Object.assign(new Error(message), { status });
@@ -105,10 +124,13 @@ export function createMainBotRegistry({
   onBotChanged = async () => {},
   archivedProjects = async () => new Set<string>(),
   settings: trusted = memoryBotSettings(),
+  homes = memoryBotHomes(),
 }: {
   botsRoot: string;
   /** The model and app approval of each bot: the gateway's file, which no bot can write (#197). */
   settings?: BotSettingsStore;
+  /** Where each bot lives in T3: the gateway's file too (#237). */
+  homes?: BotHomeStore;
   onBotChanged?: (bot: Bot) => Promise<unknown>;
   archivedProjects?: () => Promise<ReadonlySet<string>>;
 }) {
@@ -147,12 +169,33 @@ export function createMainBotRegistry({
   /** What a bot.json still says while the trusted settings can't be read: never used, only kept, so a move that failed finds it at the next start. */
   const kept = new Map<string, Partial<Record<(typeof TRUSTED_FIELDS)[number], unknown>>>();
 
+  let homesProblem = "";
+  /** Every bot's home, or null when they can't be read: then no bot's conversation is known. */
+  async function savedHomes(): Promise<ReadonlyMap<string, BotHome> | null> {
+    try {
+      return await homes.all();
+    } catch (error) {
+      const problem = String((error as Error)?.message ?? error);
+      if (problem !== homesProblem) console.error(`[bots] ${problem}`);
+      homesProblem = problem;
+      return null;
+    }
+  }
+  /** What a bot.json says about a home that isn't known for sure: never used, only kept in the file until it is. */
+  const keptHome = new Map<string, Partial<HomeFields>>();
+  /** The bots whose claim waits for T3, as of the last load, and the ones T3 was asked about and didn't answer. */
+  let unchecked = new Set<string>();
+  const waiting = new Set<string>();
+
   /** The bot's own name and label where they aren't shown as it wrote them: a save gives them back to its file as they were. */
   const written = new Map<string, { key: "name" | "label"; shown: string; own: string }[]>();
 
   async function loadBots() {
     const settings = await trustedSettings();
+    const known = await savedHomes();
+    const taken = new Map<string, BotHome>();
     kept.clear();
+    keptHome.clear();
     written.clear();
     adopted = new Map((await readAdopted(botsRoot)).map((entry) => [entry.slug, entry]));
     unreadable = new Set();
@@ -165,10 +208,24 @@ export function createMainBotRegistry({
       try {
         const file = metadataFile(slug);
         const onDisk = JSON.parse(await fs.readFile(file, "utf8"));
-        const problem = metadataProblem(onDisk);
+        const problem = metadataProblem(
+          onDisk && typeof onDisk === "object" && !Array.isArray(onDisk) ? withoutHome(onDisk) : onDisk,
+        );
         if (problem) throw new Error(problem);
+        // Where it lives in T3 is read from the bot's file only for a bot the gateway doesn't know yet, and then checked (#237).
+        let home = known?.get(slug);
+        if (known && (!home || (home.lost && !home.claim && !home.mainThreadId))) {
+          const claim = claimOf(onDisk) ?? (home?.lost ? { projectId: null, mainThreadId: null } : null);
+          home = { ...NO_HOME, ...(home?.lost ? { lost: true } : {}), ...(claim ? { claim } : {}) };
+          taken.set(slug, home);
+        }
+        const { claim, problem: ownersProblem, title: homeTitle, lost: _lost, ...place } = home ?? (NO_HOME as BotHome);
+        const homeProblem: HomeProblem | undefined = !known
+          ? "unreadable"
+          : (ownersProblem ?? (claim ? (waiting.has(slug) ? "waiting" : "unchecked") : undefined));
+        if (homeProblem) keptHome.set(slug, onlyHome(onDisk));
         // The bot writes this file: what it says about its model or its app approval is never read (#197), but for "ask" below.
-        const meta: Record<string, any> = withoutTrusted(onDisk);
+        const meta: Record<string, any> = withoutHome(withoutTrusted(onDisk));
         if (!settings)
           kept.set(
             slug,
@@ -200,9 +257,10 @@ export function createMainBotRegistry({
           hidden: false,
           primary: false,
           notifications: true,
-          projectId: null,
-          mainThreadId: null,
-          ...meta,
+          ...withoutDerived(meta),
+          ...place,
+          ...(homeProblem ? { homeProblem } : {}),
+          ...(homeTitle !== undefined ? { homeTitle } : {}),
           name,
           label,
           ...settings?.get(slug),
@@ -214,10 +272,7 @@ export function createMainBotRegistry({
           slug,
           workspaceRoot,
           adopted: Boolean(entry),
-          environmentId:
-            typeof meta.activeEnvironmentId === "string" && meta.activeEnvironmentId
-              ? meta.activeEnvironmentId
-              : (entry?.environmentId ?? "local"),
+          environmentId: place.activeEnvironmentId ?? entry?.environmentId ?? "local",
           dataDir: entry ? path.join(workspaceRoot, ADOPTED_DATA) : workspaceRoot,
         });
         reportedUnreadable.delete(slug);
@@ -246,6 +301,22 @@ export function createMainBotRegistry({
       await add(entry.name, null);
     }
     for (const entry of adopted.values()) if (SLUG.test(entry.slug)) await add(entry.slug, entry);
+    if (taken.size)
+      await homes
+        .change((all) => {
+          for (const [slug, home] of taken) all.set(slug, home);
+        })
+        .catch((error) => {
+          const problem = `couldn't save where new bots live: ${error?.message ?? error}`;
+          if (problem !== homesProblem) console.error(`[bots] ${problem}`);
+          homesProblem = problem;
+        });
+    unchecked = new Set(
+      bots
+        .filter(({ homeProblem }) => homeProblem === "unchecked" || homeProblem === "waiting")
+        .map(({ slug }) => slug),
+    );
+    for (const slug of waiting) if (!unchecked.has(slug)) waiting.delete(slug);
     return bots.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.slug.localeCompare(b.slug));
   }
 
@@ -256,6 +327,8 @@ export function createMainBotRegistry({
       ...Object.fromEntries(
         (written.get(bot.slug) ?? []).filter(({ key, shown }) => bot[key] === shown).map(({ key, own }) => [key, own]),
       ),
+      // A copy of where it lives, for a version from before #237 put back, another machine and the bot's own tools.
+      ...keptHome.get(bot.slug),
       // A version from before #197, put back, reads it, and so does another machine: a bot that asked still asks there.
       ...(kept.get(bot.slug) ?? (bot.executorApproval === "ask" ? { executorApproval: "ask" } : {})),
     };
@@ -299,8 +372,20 @@ export function createMainBotRegistry({
   }
 
   /** The bot is gone: its trusted settings go with it. One that stays (an unreadable file) is replaced if the name is used again. */
-  const forget = (slug: string) =>
-    trusted.remove(slug).catch((error) => console.error(`[bots] ${slug}'s settings stayed:`, error));
+  const forget = async (slug: string) => {
+    await trusted.remove(slug).catch((error) => console.error(`[bots] ${slug}'s settings stayed:`, error));
+    await homes
+      .change((all) => void all.delete(slug))
+      .catch((error) => console.error(`[bots] ${slug}'s conversation stayed:`, error));
+  };
+
+  /** Saves where a bot lives, for good or with what is still to settle, and gives the bot back as it is now. */
+  async function setHome(slug: string, home: BotHome): Promise<Bot | null> {
+    await homes.change((all) => void all.set(slug, home));
+    const bot = (await reconcile()).find((candidate) => candidate.slug === slug) ?? null;
+    if (bot) await onBotChanged(bot);
+    return bot;
+  }
 
   async function choose(slug: string): Promise<Bot[]> {
     directory(slug);
@@ -375,6 +460,26 @@ export function createMainBotRegistry({
             console.error(`[bots] ${slug} was made without its model:`, error);
             Object.assign(next, { executorApproval: "ask", model: null });
           }
+        const place = onlyHome(clean);
+        if (!current || Object.keys(place).length)
+          try {
+            await homes.change((all) => {
+              const {
+                claim,
+                problem: waits,
+                title,
+                lost,
+                ...before
+              } = (current && all.get(slug)) || (NO_HOME as BotHome);
+              // A conversation the gateway made or moved it to answers whatever was still to settle.
+              const open = "mainThreadId" in place || !claim ? {} : { claim, problem: waits, title, lost };
+              all.set(slug, { ...before, ...open, ...place });
+            });
+            keptHome.delete(slug);
+          } catch (error) {
+            if (current) throw error;
+            console.error(`[bots] ${slug} was made, but where it lives couldn't be saved:`, error);
+          }
         await persistMetadata(next);
         const updated =
           requestedMain === true ? await choose(slug) : await reconcile(patch.creator === true ? slug : undefined);
@@ -382,6 +487,93 @@ export function createMainBotRegistry({
         const saved = updated.find((bot) => bot.slug === slug)!;
         await onBotChanged(saved);
         return saved;
+      }),
+    /** Whether a bot waits for `settle`, as of the last load. */
+    unsettled: () => unchecked.size > 0,
+    /** The bots whose claim T3 has to bear out. */
+    claims: () =>
+      exclusive(async () => {
+        const bots = await reconcile();
+        const all = await savedHomes();
+        return bots.flatMap(({ slug, workspaceRoot }) => {
+          const home = all?.get(slug);
+          return home?.claim && !home.problem
+            ? // Where a bot is known to live never changes by what a bot.json says, but by the owner.
+              [{ slug, workspaceRoot, claim: home.claim, lost: home.lost === true || home.mainThreadId !== null }]
+            : [];
+        });
+      }),
+    /** T3 answered about a claim (or didn't: null). Nothing happens when the bot's home changed meanwhile. */
+    settle: (slug: string, claim: HomeClaim, verdict: HomeVerdict | null) =>
+      exclusive(async () => {
+        const home = (await homes.all()).get(slug);
+        if (!home?.claim || home.problem || JSON.stringify(home.claim) !== JSON.stringify(claim)) return null;
+        if (!verdict) {
+          if (waiting.has(slug)) return null;
+          waiting.add(slug);
+          return (await loadBots()).find((bot) => bot.slug === slug) ?? null;
+        }
+        if (!verdict.problem) return setHome(slug, verdict.home);
+        if (!home.mainThreadId)
+          return setHome(slug, {
+            ...verdict.home,
+            claim: verdict.claim ?? claim,
+            problem: verdict.problem,
+            ...(verdict.title ? { title: verdict.title } : {}),
+            ...(home.lost ? { lost: true } : {}),
+          });
+        // It lives somewhere already: another machine's word that doesn't hold changes nothing, and one that may asks the owner.
+        const { claim: _claim, ...place } = home;
+        return setHome(
+          slug,
+          verdict.problem === "confirm"
+            ? {
+                ...place,
+                claim: verdict.claim ?? claim,
+                problem: "confirm",
+                ...(verdict.title ? { title: verdict.title } : {}),
+              }
+            : place,
+        );
+      }),
+    /**
+     * The owner's answer about a bot that waits for one: `check` asks T3 again, `keep` takes the claim, `new` starts afresh
+     * here, or leaves a bot that lives somewhere already where it is.
+     */
+    decideHome: (slug: string, choice: "check" | "keep" | "new") =>
+      exclusive(async () => {
+        directory(slug);
+        const home = (await homes.all()).get(slug);
+        if (!home?.claim) throw failure("Nothing is waiting about this bot's conversation.", 404);
+        const { claim, problem, title: _title, lost, ...place } = home;
+        if (choice === "check") return setHome(slug, { ...place, claim, ...(lost ? { lost } : {}) });
+        if (choice === "keep") {
+          if (problem !== "confirm") throw failure("That conversation can't be used.");
+          return setHome(slug, homeOf(claim));
+        }
+        if (!problem) throw failure("Kinbot is still checking this bot's conversation.");
+        if (!place.mainThreadId) return setHome(slug, { projectId: place.projectId, mainThreadId: null });
+        // The owner's word is the latest one: the other machine's isn't news again at the next sync.
+        return setHome(slug, { ...place, placementEpoch: (claim.placementEpoch ?? 0) + 1 });
+      }),
+    /**
+     * Another machine of the cluster sent this bot's bot.json. A later placement than ours is news of a move or a failover: it is
+     * taken as a claim, and where the bot lives stays as it is until that holds.
+     */
+    heard: (slug: string) =>
+      exclusive(async () => {
+        const meta = await readJson(metadataFile(slug), null).catch(() => null);
+        const claim = meta && typeof meta === "object" && !Array.isArray(meta) ? claimOf(meta) : null;
+        const home = (await homes.all()).get(slug);
+        if (
+          !claim ||
+          !home ||
+          (claim.placementEpoch ?? 0) <= Math.max(home.placementEpoch ?? 0, home.claim?.placementEpoch ?? 0)
+        )
+          return;
+        const { problem: _problem, title: _title, ...place } = home;
+        await homes.change((all) => void all.set(slug, { ...place, claim }));
+        unchecked.add(slug);
       }),
     remove: (slug: string) =>
       exclusive(async () => {
@@ -395,7 +587,9 @@ export function createMainBotRegistry({
         if (current.primary && bots.length > 1) throw failure("Choose another main Bot before deleting this Bot.");
         const trash = path.join(botsRoot, ".botapp", "trash");
         await fs.mkdir(trash, { recursive: true });
-        if (current.creator) await persistMetadata({ ...current, creator: false });
+        // Its file leaves with the gateway's own copy of where it lived: the trash is read to draw old mentions.
+        const last = persistMetadata({ ...current, creator: false });
+        await (current.creator ? last : last.catch(() => {}));
         await fs.rename(directory(slug), path.join(trash, `${slug}-${Date.now()}`));
         await forget(slug);
         return reconcile();

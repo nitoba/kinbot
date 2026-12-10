@@ -2348,3 +2348,21 @@ test("a stale temporary file from a crash is replaced, never trusted", async (t)
   assert.deepEqual([...(await w.store.all())], [["alpha", "ask-first"]]);
   assert.equal(await w.gone(`${w.newFile}.migrating`), true);
 });
+
+test("a bot whose conversation isn't known (#237): its level only tightens what is in its own project, and stays pending", async (t) => {
+  const w = await world(t, { retryMs: 60_000 });
+  Object.assign(
+    w.bots.find((bot) => bot.slug === "beta")!,
+    { mainThreadId: null, homeProblem: "thread" },
+  );
+  w.threads.push({ id: "strict-b", projectId: "project-beta", runtimeMode: "approval-required" });
+  await w.store.set("beta", "auto-review");
+  await assert.rejects(w.reconciler.reapply("beta"), /which conversation/);
+  assert.equal(w.pendingSlugs.has("beta"), true, "the app keeps saying it hasn't reached it");
+  const mode = (id: string) => w.threads.find((thread) => thread.id === id)!.runtimeMode;
+  assert.deepEqual(
+    ["main-beta", "routine-b", "launched-b", "strict-b", "user-alpha"].map(mode),
+    ["auto", "auto", "auto", "approval-required", "full-access"],
+    "what may be its conversation is brought down; nothing is brought up, and no other bot's is touched",
+  );
+});

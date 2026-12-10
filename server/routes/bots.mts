@@ -3,6 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { createRouter, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
+import { withoutHome } from "../bot-homes.mts";
 import type { Bot, BotPatch } from "../main-bot.mts";
 import type { TemplateSettings } from "../bot-template.mts";
 import type { InstructionsTarget } from "../instructions.mts";
@@ -325,7 +326,8 @@ export function createBotRoutes({
     const patch = await readBody(req, avatarBodyLimit);
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);
-    const updated = await saveBot(match![1], patch);
+    // Where a bot lives in T3 is the gateway's to say (bot-homes.mts), never a form's.
+    const updated = await saveBot(match![1], patch && typeof patch === "object" ? withoutHome(patch) : patch);
     events.emit("bots", { action: "updated", slug: match![1] });
     return send(res, 200, updated);
   });

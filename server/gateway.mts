@@ -95,6 +95,7 @@ import {
   pickFailoverTarget,
   writeContextSnapshot,
 } from "./bot-placement.mts";
+import { checkHome, createBotHomeStore, prepareBotHomes, type HomeProject, type HomeT3 } from "./bot-homes.mts";
 import { createApprovalNotice, createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
 import {
@@ -281,6 +282,7 @@ import {
   ownsThread,
   createReconnector,
   createSharedConnection,
+  threadNotFound,
   T3_CONNECT_TIMEOUT_MS,
   withLevels,
   withoutLevel,
@@ -1653,6 +1655,21 @@ const projectsClient = new T3Client({ baseUrl: cfg.t3Url, token, beforeRequest: 
 let archivedProjectsCache: { ids: ReadonlySet<string>; expiresAt: number } | undefined;
 // The model and app approval of each bot are the gateway's, in the keys' folder, never the bot's own bot.json's (#197). What an older
 // version kept there is taken in once, before anything reads a bot.
+/** Every bot there is, by its folder, whatever its metadata says. */
+async function botFolders() {
+  const adopted = await readAdopted(cfg.botsRoot);
+  const folders = await fs
+    .readdir(cfg.botsRoot, { withFileTypes: true })
+    .catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? [] : Promise.reject(error)));
+  return [
+    ...folders
+      .filter(
+        (entry) => entry.isDirectory() && SLUG_RE.test(entry.name) && !adopted.some((bot) => bot.slug === entry.name),
+      )
+      .map((entry) => ({ slug: entry.name, dir: path.join(cfg.botsRoot, entry.name) })),
+    ...adopted.map((bot) => ({ slug: bot.slug, dir: bot.path })),
+  ];
+}
 const botSettingsFile = path.join(keysDir, "bot-settings.json");
 const approvalNoticeFile = path.join(keysDir, "bot-approval-notice.json");
 const approvalNotice = createApprovalNotice({ file: approvalNoticeFile, beforeWrite: checkKeys });
@@ -1662,28 +1679,30 @@ await migrateBotSettings({
   mark: path.join(appDir, ".bot-settings-moved"),
   beforeWrite: checkKeys,
   warn: (message) => console.warn(message),
-  bots: async () => {
-    const adopted = await readAdopted(cfg.botsRoot);
-    const folders = await fs
-      .readdir(cfg.botsRoot, { withFileTypes: true })
-      .catch((error: NodeJS.ErrnoException) => (error.code === "ENOENT" ? [] : Promise.reject(error)));
-    return [
-      ...folders
-        .filter(
-          (entry) => entry.isDirectory() && SLUG_RE.test(entry.name) && !adopted.some((bot) => bot.slug === entry.name),
-        )
-        .map((entry) => ({ slug: entry.name, dir: path.join(cfg.botsRoot, entry.name) })),
-      ...adopted.map((bot) => ({ slug: bot.slug, dir: bot.path })),
-    ];
-  },
+  bots: botFolders,
 }).catch((error) =>
   console.warn(
     "[bots] Couldn't move the bots' models and app approvals; every bot's connected apps ask:",
     error instanceof Error ? error.message : error,
   ),
 );
+// And where each bot lives in T3, which says what its level, rules and connectors reach (#237, bot-homes.mts).
+const botHomesFile = path.join(keysDir, "bot-homes.json");
+await prepareBotHomes({
+  file: botHomesFile,
+  mark: path.join(appDir, ".bot-homes-moved"),
+  slugs: async () => (await botFolders()).map(({ slug }) => slug),
+  beforeWrite: checkKeys,
+  warn: (message) => console.warn(message),
+}).catch((error) =>
+  console.warn(
+    "[bots] Couldn't make the list of which conversation is each bot's:",
+    error instanceof Error ? error.message : error,
+  ),
+);
 const mainBots = createMainBotRegistry({
   botsRoot: cfg.botsRoot,
+  homes: createBotHomeStore({ file: botHomesFile, beforeWrite: checkKeys }),
   settings: createBotSettingsStore({ file: botSettingsFile, beforeWrite: checkKeys }),
   archivedProjects: async () => {
     if (archivedProjectsCache && Date.now() < archivedProjectsCache.expiresAt) return archivedProjectsCache.ids;
@@ -3177,6 +3196,55 @@ const projectRoutes = createProjectRoutes({
 });
 // This machine's T3 client, or the one of another machine from the environment pool (its connection is bounded, like the local one)
 const accessClient = (environmentId?: string) => (environmentId ? environmentPool.connect(environmentId) : t3rpc());
+/** T3 as the bots' homes are checked against it (bot-homes.mts), for one pass: each machine's projects are read once. */
+function homeT3(): HomeT3 {
+  const lists = new Map<string, ReturnType<HomeT3["projects"]>>();
+  const read: HomeT3["projects"] = async (environmentId) => {
+    if (!environmentId) return remoteOnly ? [] : t3Projects();
+    const shell = environmentPool.adapter(environmentId).getShellSnapshot(false);
+    return ((await withTimeout(shell, 15_000, "T3 timed out")).projects ?? []) as HomeProject[];
+  };
+  return {
+    localId: () => localEnvironmentId().catch(() => null),
+    projects: (environmentId = "") => {
+      let list = lists.get(environmentId);
+      if (!list) lists.set(environmentId, (list = read(environmentId)));
+      return list;
+    },
+    thread: async (threadId, environmentId) => {
+      const client = await withTimeout(accessClient(environmentId), 15_000, "T3 timed out");
+      const projection = await client
+        .call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })
+        .catch((error: unknown) => {
+          if (threadNotFound(error)) return null;
+          throw error;
+        });
+      return projection?.thread ?? null;
+    },
+  };
+}
+let settlingHomes: Promise<void> | null = null;
+/** Asks T3 about every bot whose home isn't known yet. Never throws: one T3 doesn't answer for is asked about again. */
+function settleHomes(): Promise<void> {
+  return (settlingHomes ??= (async () => {
+    const t3 = homeT3();
+    await Promise.all(
+      (await mainBots.claims()).map(async ({ slug, workspaceRoot, claim, lost }) => {
+        const verdict = await checkHome({ claim, workspaceRoot, lost }, t3).catch(() => null);
+        const bot = await mainBots.settle(slug, claim, verdict);
+        if (!bot) return;
+        if (!verdict) console.warn(`[bots] T3 hasn't answered about ${slug}'s conversation yet.`);
+        events.emit("bots", { action: "updated", slug });
+        // Its level reaches the right conversation now. (A bot still in question stays pending, and says so.)
+        if (verdict) void reapplyLevel(slug);
+      }),
+    );
+  })()
+    .catch((error) => console.error("[bots] checking the bots' conversations failed:", error))
+    .finally(() => (settlingHomes = null)));
+}
+const reapplyLevel = (slug: string) =>
+  accessReconciler.reapply(slug).catch((error) => console.log(`[access] ${slug}: ${error?.message ?? error}`));
 // The access level route and the reconciler that keeps T3's runtime mode on a bot's threads equal to it.
 const accessReconciler = createAccessReconciler({
   store: accessLevels,
@@ -3272,7 +3340,15 @@ const approvalRuleRoutes = createApprovalRuleRoutes({
   },
 });
 // At startup (as soon as T3 answers) and after every reconnect, every bot gets its saved mode again.
-onT3Connected = () => void accessReconciler.reconcileAll();
+onT3Connected = () => {
+  void settleHomes();
+  void accessReconciler.reconcileAll();
+};
+// A bot the gateway doesn't know yet (the first start with bot-homes.json, a folder made by hand, one a cluster peer sent).
+if (remoteOnly) void settleHomes(); // No T3 here to connect to, so nothing else starts it
+setInterval(() => {
+  if (mainBots.unsettled()) void settleHomes();
+}, 5_000).unref();
 t3Reconnector.soon(0);
 const executorSetupRoutes = createExecutorSetupRoutes({
   store: executorSaved,
@@ -4738,6 +4814,22 @@ const server = http.createServer(async (req, res) => {
       await approvalNotice.keep();
       return send(res, 200, { bots: [] }, { "cache-control": "no-store" });
     }
+    // The owner's answer about a bot whose conversation Kinbot isn't sure of (#237).
+    const homeAnswer = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/home$/u.exec(p);
+    if (homeAnswer && req.method === "POST") {
+      requireJson(req);
+      if (!sameOriginRequest(req, originPolicy)) return send(res, 403, { error: "Not from this page." });
+      const choice = (await readBody(req))?.choice;
+      if (choice !== "check" && choice !== "keep" && choice !== "new")
+        return send(res, 400, { error: "choice must be check, keep or new" });
+      const slug = homeAnswer[1]!;
+      await mainBots.decideHome(slug, choice);
+      events.emit("bots", { action: "updated", slug });
+      if (choice === "check") await settleHomes();
+      else void reapplyLevel(slug);
+      if (choice === "new") void provisioner?.runNow();
+      return send(res, 200, { bot: await getBot(slug) }, { "cache-control": "no-store" });
+    }
     if (p === "/api/settings" && req.method === "GET") return send(res, 200, await settingsOrDefaults());
     if (p === "/api/settings" && req.method === "PUT") {
       const patch = await readBody(req);
@@ -5130,6 +5222,8 @@ async function handleClusterApplied(rel: string, write: () => Promise<boolean>) 
   }
   if (!(await write())) return false;
 
+  const sent = /^([a-z0-9][a-z0-9-]{0,62})\/\.bot\/bot\.json$/u.exec(rel);
+  if (sent) await mainBots.heard(sent[1]!).catch((error) => console.error("[bots] a peer's news wasn't taken:", error));
   if (rel === "vault.enc") await vault.reload().catch(() => {});
   if (rel.endsWith("bot.json") || rel.endsWith("AGENTS.md") || rel.includes("/memory/"))
     events.emit("bots", { action: "synced" });

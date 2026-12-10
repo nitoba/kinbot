@@ -645,6 +645,28 @@ test("a T3 call that never answers times out, and the next tick reconnects and r
   assert.equal(current.mainThreadId, t3.requests.find((r) => r.tag === "orchestration.launchThread")!.payload.threadId);
 });
 
+test("provisioner leaves a Bot whose conversation isn't known yet alone (#237)", async (t) => {
+  const { startProvisioner } = await import("./provisioner.mts");
+  const t3 = await stubT3(() => false);
+  const lost = bot({ slug: "ops", projectId: null, mainThreadId: null, homeProblem: "unchecked" });
+  let saves = 0;
+  const provisioner = startProvisioner({
+    t3Url: t3.url,
+    token: "x",
+    intervalMs: 60_000,
+    listBots: async () => [lost, { ...lost, slug: "half", projectId: "p", homeProblem: "thread" }],
+    saveBot: async () => void saves++,
+    getSettings: async () => ({}),
+  });
+  t.after(async () => {
+    provisioner.stop();
+    await t3.close();
+  });
+  await provisioner.runNow();
+  assert.equal(saves, 0);
+  assert.equal(t3.requests.length, 0, "no second project, no second conversation");
+});
+
 test("provisioner skips Bots active on another machine so synced Bots are never clobbered", async (t) => {
   const { startProvisioner } = await import("./provisioner.mts");
   const t3 = await stubT3(() => false);

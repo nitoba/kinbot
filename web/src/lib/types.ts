@@ -26,6 +26,10 @@ export type Bot = {
   notifications: boolean;
   projectId: string | null;
   mainThreadId: string | null;
+  /** Why the gateway isn't sure which project and conversation are the bot's (#237); absent when it is. */
+  homeProblem?: "unchecked" | "waiting" | "unreadable" | "project" | "thread" | "confirm";
+  /** The conversation the owner is asked to confirm. */
+  homeTitle?: string;
   createdAt: string;
   updatedAt?: string;
   model?: ModelSelection | null;

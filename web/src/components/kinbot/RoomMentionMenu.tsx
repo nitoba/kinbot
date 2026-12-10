@@ -7,6 +7,7 @@ import { useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
 import { activityRows, memberStatus, type RoomMentionBot } from "../../lib/kinbot/roomDiscussions";
 import type { MemberView } from "../../lib/rooms";
+import { t } from "../../lib/i18n";
 
 export type MentionSections = { inRoom: RoomMentionBot[]; outside: RoomMentionBot[]; all: RoomMentionBot[] };
 
@@ -48,7 +49,7 @@ export function RoomMentionMenu({
         id={`${id}-opt-${index}`}
         role="option"
         aria-selected={active}
-        aria-label={bot.outside ? `${bot.name}, adds to room` : bot.name}
+        aria-label={bot.outside ? t("mention.adds", { name: bot.name }) : bot.name}
         data-outside={bot.outside ? "" : undefined}
         onMouseEnter={() => onHover(index)}
         onMouseDown={(event) => {
@@ -69,12 +70,12 @@ export function RoomMentionMenu({
             {bot.name}
           </span>
           <span className="truncate text-[12px] text-muted">
-            {bot.outside ? bot.label || "Not in this room yet" : statusOf(bot.slug)}
+            {bot.outside ? bot.label || t("mention.notYet") : statusOf(bot.slug)}
           </span>
         </span>
         {bot.outside && (
           <span className="shrink-0 rounded-md bg-[var(--fill-2)] px-[7px] py-0.5 text-[11px] text-[var(--text-subtle)]">
-            Adds to room
+            {t("mention.addsShort")}
           </span>
         )}
         {active && (
@@ -87,19 +88,19 @@ export function RoomMentionMenu({
     <div
       id={id}
       role="listbox"
-      aria-label="Bot suggestions"
+      aria-label={t("mention.suggestions")}
       className="pop-in scroll-thin absolute bottom-full left-0 z-30 mb-2 max-h-[min(360px,50dvh)] w-[min(360px,100%)] overflow-y-auto rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
     >
       {sections.all.length === 0 && (
         <div className="px-3 py-2 text-[13px] text-muted select-none" role="status">
-          No Bots match
+          {t("mention.none")}
         </div>
       )}
-      {sections.inRoom.length > 0 && <Label>In #{roomName}</Label>}
+      {sections.inRoom.length > 0 && <Label>{t("mention.inRoom", { room: roomName })}</Label>}
       {sections.inRoom.map((bot, index) => row(bot, index))}
-      {sections.outside.length > 0 && <Label>Not in #{roomName}</Label>}
+      {sections.outside.length > 0 && <Label>{t("mention.notInRoom", { room: roomName })}</Label>}
       {sections.outside.map((bot, index) => row(bot, sections.inRoom.length + index))}
-      <div className="mt-1 px-2.5 py-1.5 text-[11px] text-faint">↑↓ move · ↵ pick · Esc close</div>
+      <div className="mt-1 px-2.5 py-1.5 text-[11px] text-faint">{t("mention.keys")}</div>
     </div>
   );
 }

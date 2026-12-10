@@ -4,6 +4,7 @@
 import { MAX_LINE } from "../../lib/kinbot/router";
 import type { MemberView } from "../../lib/rooms";
 import { Avatar } from "../Avatar";
+import { t } from "../../lib/i18n";
 
 export function RoomGoodAt({
   roomName,
@@ -19,8 +20,10 @@ export function RoomGoodAt({
   disabled?: boolean;
 }) {
   return (
-    <section data-good-at aria-label="What each bot is good at" className="rounded-xl border border-line p-3">
-      <h4 className="m-0 text-[13px] font-semibold">{roomName ? `#${roomName} · ` : ""}who answers what</h4>
+    <section data-good-at aria-label={t("goodAt.title")} className="rounded-xl border border-line p-3">
+      <h4 className="m-0 text-[13px] font-semibold">
+        {t("goodAt.who", { prefix: roomName ? `#${roomName} · ` : "" })}
+      </h4>
       <ul className="m-0 mt-2.5 flex list-none flex-col gap-2 p-0">
         {members.map((member) => (
           <li key={member.slug} className="flex items-center gap-2.5">
@@ -29,21 +32,18 @@ export function RoomGoodAt({
               <span className="min-w-0 truncate">{member.name}</span>
             </span>
             <input
-              aria-label={`What ${member.name} is good at`}
+              aria-label={t("goodAt.whatIs", { name: member.name })}
               value={lines[member.slug] ?? ""}
               maxLength={MAX_LINE}
               disabled={disabled}
-              placeholder="What is this bot good at?"
+              placeholder={t("goodAt.ask")}
               onChange={(event) => onChange(member.slug, event.target.value)}
               className="settings-input h-9 min-w-0 flex-1 text-[13px]"
             />
           </li>
         ))}
       </ul>
-      <p className="mt-2 mb-0 text-[11.5px] text-text-subtle">
-        Filled from each bot's role the first time; edit to sharpen. The router reads these lines. You write them; a bot
-        can't change its own.
-      </p>
+      <p className="mt-2 mb-0 text-[11.5px] text-text-subtle">{t("goodAt.hint")}</p>
     </section>
   );
 }

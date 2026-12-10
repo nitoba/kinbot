@@ -9,6 +9,7 @@ import { requestKindOf } from "../../lib/kinbot/needsYou";
 import { Faces } from "./DiscussionParts";
 import { useNow } from "./useNeedsYou";
 import { enterOnce } from "../../lib/kinbot/enter";
+import { t } from "../../lib/i18n";
 
 export function DiscussionCard({ roomId, discussion }: { roomId: string; discussion: DiscussionSummary }) {
   const threads = useApp((s) => s.threads);
@@ -17,7 +18,7 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
   const waiting = pendingRequest(discussion, threads);
   const faces = discussion.members.map((member) => member.slug);
   if (waiting) {
-    const what = requestKindOf(waiting.request.kind) === "approval" ? "Approval" : "Question";
+    const what = requestKindOf(waiting.request.kind) === "approval" ? t("words.approval") : t("words.question");
     return (
       <button
         type="button"
@@ -29,9 +30,9 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
       >
         <HandIcon size={14} aria-hidden="true" className="kin-disc-hand shrink-0 text-[var(--warn-text)]" />
         <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--warn-text)]">
-          {what} waiting in “{discussion.title}”
+          {t("discussionCard.waiting", { what, title: discussion.title })}
         </span>
-        <span className="text-[12.5px] font-semibold text-fg">Review</span>
+        <span className="text-[12.5px] font-semibold text-fg">{t("words.review")}</span>
         <ChevronRightIcon size={14} aria-hidden="true" className="kin-disc-chevron shrink-0 text-[var(--warn-text)]" />
       </button>
     );
@@ -40,7 +41,7 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
     <button
       type="button"
       data-discussion-card={discussion.id}
-      aria-label={`Open the discussion ${discussion.title}`}
+      aria-label={t("discussionCard.open", { title: discussion.title })}
       aria-pressed={open}
       ref={enterOnce}
       onClick={() => openDiscussionPanel(roomId, discussion.id)}

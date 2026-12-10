@@ -7,6 +7,7 @@ import { ChatAttachmentList } from "../ChatAttachments";
 import { MessageTime } from "../Cards";
 import { UserMessageText } from "../UserMessageText";
 import { YouMark } from "./DiscussionParts";
+import { t } from "../../lib/i18n";
 
 export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
   const sent = turn.status !== "queued" && turn.status !== "running";
@@ -15,7 +16,7 @@ export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: stri
       <YouMark size={32} />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[13px] font-medium">You</span>
+          <span className="text-[13px] font-medium">{t("words.you")}</span>
           <span className="text-[11px] text-faint">
             <MessageTime at={turn.at} />
           </span>
@@ -31,11 +32,11 @@ export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: stri
             <UserMessageText text={turn.text} muted plain />
           </div>
         )}
-        {turn.status === "queued" && <p className="chat-model-switch">Queued · the room is answering first</p>}
+        {turn.status === "queued" && <p className="chat-model-switch">{t("roomMessage.queued")}</p>}
         {sent &&
           !!turn.attachments?.length &&
           turn.attachments.every((attachment) => attachment.id.startsWith("pending-")) && (
-            <p className="pt-1 text-[11px] text-faint">No Bot received these files.</p>
+            <p className="pt-1 text-[11px] text-faint">{t("roomMessage.noBot")}</p>
           )}
       </div>
     </div>
@@ -50,11 +51,11 @@ export function NewSinceDivider({ since }: { since: string }) {
     <div
       role="separator"
       data-new-since=""
-      aria-label={time ? `New since ${time}` : "New messages"}
+      aria-label={time ? t("roomMessage.newSince", { time }) : t("roomMessage.newMessages")}
       className="kin-new-since mt-4 flex items-center gap-3 text-[11.5px] font-semibold text-danger-text"
     >
       <span className="h-px flex-1 bg-danger" />
-      <span>{time ? `New since ${time}` : "New messages"}</span>
+      <span>{time ? t("roomMessage.newSince", { time }) : t("roomMessage.newMessages")}</span>
       <span className="h-px flex-1 bg-danger" />
     </div>
   );

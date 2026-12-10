@@ -7,7 +7,7 @@ import path from "node:path";
 import { test } from "node:test";
 import {
   compareVersions,
-  englishOnly,
+  hasFallback,
   parseGo,
   parseWhatsNewFile,
   pickText,
@@ -121,9 +121,11 @@ test("the person's language, English with a flag when there is no translation", 
     important: true,
     items: [{ icon: "bot", title: { en: "A" }, text: { en: "B" } }],
   })!;
-  assert.equal(englishOnly(parsed, "pt-BR"), true);
-  assert.equal(englishOnly(parsed, "en"), false);
-  assert.equal(englishOnly(parseWhatsNewFile(file())!, "pt-BR"), false);
+  assert.equal(hasFallback(parsed, "pt-BR"), true);
+  assert.equal(hasFallback(parsed, "en"), false);
+  assert.equal(hasFallback(parseWhatsNewFile(file())!, "pt-BR"), false);
+  const half = parseWhatsNewFile(file({ items: [item("A"), { icon: "bot", title: { en: "B" }, text: { en: "C" } }] }))!;
+  assert.equal(hasFallback(half, "pt-BR"), true); // one untranslated row is enough to say so
 });
 
 test("versions compare as versions", () => {

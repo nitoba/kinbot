@@ -1,131 +1,142 @@
-// "What's new" (delivery 8, frame "07 · Modal · What's new"): the release the app runs, as a dialog. A hero with the
-// crew's faces and the version, the release's highlights as rows (label, then its sentence), "Full changelog" on GitHub
-// and "Got it". The words come from lib/releaseNotes (plain text, never HTML); the toast after an automatic update opens it.
-import { useEffect, useMemo, useState } from "react";
-import { ExternalLinkIcon, SparklesIcon } from "../../icons";
-import { api, type ReleaseInfo } from "../../lib/api";
-import { parseReleaseNotes } from "../../lib/releaseNotes";
-import { openDialog, useApp } from "../../store";
-import { Avatar } from "../Avatar";
-import { Modal, Pill, Spinner } from "../ui";
+// "What's new" after an update (issue #200; boards "25 · What's new · …"): the dialog that opens by itself once after a version
+// marked important, and from the badge in the sidebar's corner at any time. A hero with the crew and the version, the
+// version's highlights as rows (an icon, a title, a line, an optional "Try it" and picture), "Full changelog on GitHub" and
+// "Got it". After an update that skipped versions it lists them all, the newest open, and ends with a link to GitHub.
+// The words come from the version's file (served by the gateway, in the app's language) or, with no file, from the GitHub
+// release body as plain text (lib/releaseNotes). On a phone the dialog is a bottom sheet (the modal shell's).
+import { useEffect, useId, useMemo, useState } from "react";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { t, useLocale } from "../../lib/i18n";
+import { goTo } from "../../lib/kinbot/whatsNewGo";
+import { isUnseen, RELEASES_URL, viewEntry } from "../../lib/kinbot/whatsNew";
+import { loadWhatsNew, rememberOpened, useWhatsNew, wantRefocus } from "../../lib/kinbot/whatsNewStore";
+import { openDialog, saveSettings, useApp } from "../../store";
+import { Modal } from "../ui";
 import { ModalFooter } from "./ModalFooter";
+import { richButton } from "./richButton";
+import { useClickGuard, CLICK_GUARD_MS } from "./useClickGuard";
+import { EarlierLink, Hero, LoadFailed, NoNotes, Notes, Skeleton, VersionPanel } from "./WhatsNewParts";
 
-/** The release to show: the one running, else the newest one the gateway knows. */
-export async function loadRelease(): Promise<ReleaseInfo | null> {
-  const info = await api.system();
-  return info.current ?? info.latest ?? null;
-}
+/** The sidebar's badge and icon carry this, so the focus has somewhere to come back to when the one that opened the dialog is gone. */
+export const WHATS_NEW_TRIGGER = "data-whats-new-trigger";
 
-/** The faces in the hero: up to three bots, the middle one the largest. */
-function Crew() {
-  const bots = useApp((state) => state.bots);
-  const faces = Object.values(bots)
-    .filter((bot) => !bot.hidden)
-    .slice(0, 3);
-  if (!faces.length) return null;
-  // One face is the big one; two put it second, three put it in the middle.
-  const big = faces.length === 1 ? 0 : 1;
-  return (
-    <div aria-hidden="true" className="flex items-end -space-x-2.5">
-      {faces.map((bot, index) => (
-        <Avatar
-          key={bot.slug}
-          shape={bot.shape}
-          color={bot.color}
-          material={bot.material}
-          picture={bot.avatarImage}
-          size={index === big ? 68 : 44}
-          still
-        />
-      ))}
-    </div>
-  );
-}
-
-export function WhatsNewView({ release }: { release: ReleaseInfo }) {
-  const notes = useMemo(() => parseReleaseNotes(release.notes), [release.notes]);
-  return (
-    <>
-      <div className="flex flex-col items-center gap-2.5 bg-bot-bg px-6 pt-[26px] pb-[18px] text-center">
-        <Crew />
-        <div className="text-[12px] font-semibold text-bot-text">
-          Version {release.version}
-          {notes.stats && <span className="font-normal text-muted"> · {notes.stats}</span>}
-        </div>
-        <h2 id="kin-whats-new-title" className="kin-modal-title !text-[22px]">
-          What's new
-        </h2>
-      </div>
-      <ul
-        aria-label={`Release notes for v${release.version}`}
-        className="flex min-h-0 flex-col gap-3 overflow-y-auto px-6 py-4"
-      >
-        {notes.highlights.map((item, index) => (
-          <li key={index} className="flex items-start gap-3">
-            <span
-              aria-hidden="true"
-              className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-fill-1 text-bot-text"
-            >
-              <SparklesIcon size={15} />
-            </span>
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-[13.5px] font-semibold">{item.label ?? item.text}</span>
-              {item.label && <span className="text-[12.5px] text-muted">{item.text}</span>}
-            </span>
-          </li>
-        ))}
-        {notes.highlights.length === 0 && (
-          <li className="text-[13px] text-muted">{notes.footer ?? "This release has no highlights to show."}</li>
-        )}
-        {notes.highlights.length > 0 && notes.footer && (
-          <li className="text-[12.5px] text-text-subtle">{notes.footer}</li>
-        )}
-      </ul>
-    </>
-  );
-}
-
-const close = () => openDialog(null);
-
-/** What App opens for `{ kind: "whats-new" }`. */
-export function WhatsNew() {
-  const [release, setRelease] = useState<ReleaseInfo | null>(null);
-  const [failed, setFailed] = useState(false);
+/**
+ * A dialog that arrives by itself must not take an Enter or Space meant for something else: for the first moment they are
+ * swallowed (the click guard does the same for the pointer). Nothing happens for a dialog the person opened.
+ */
+function useArrivalKeys(auto: boolean) {
   useEffect(() => {
-    let live = true;
-    loadRelease()
-      .then((next) => live && (next ? setRelease(next) : setFailed(true)))
-      .catch(() => live && setFailed(true));
-    return () => {
-      live = false;
+    if (!auto) return;
+    const since = performance.now();
+    const hold = (event: KeyboardEvent) => {
+      if (performance.now() - since >= CLICK_GUARD_MS) return;
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
     };
+    window.addEventListener("keydown", hold, true);
+    return () => window.removeEventListener("keydown", hold, true);
+  }, [auto]);
+}
+
+/** What App opens for `{ kind: "whats-new" }`; `auto` is set when the app opened it by itself. */
+export function WhatsNew({ auto = false }: { auto?: boolean }) {
+  const locale = useLocale();
+  const seen = useApp((state) => state.settings?.whatsNewSeen ?? null);
+  const { status, answer } = useWhatsNew();
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const titleId = useId();
+  const guard = useClickGuard("whats-new", auto);
+  useArrivalKeys(auto);
+  // Asked again as it opens: the gateway may have restarted on a newer version since the page loaded.
+  useEffect(() => {
+    void loadWhatsNew(useApp.getState().settings?.whatsNewSeen ?? null);
   }, []);
+
+  const views = useMemo(
+    () => (answer ? answer.versions.map((version) => viewEntry(version, locale)) : []),
+    [answer, locale],
+  );
+  const newest = views[0];
+  const several = views.length > 1;
+  const current = answer?.current ?? null;
+
+  const leave = () => {
+    if (current) rememberOpened(current);
+    openDialog(null);
+    // The badge may have turned into the icon while it was open: focus goes there when nothing else has it.
+    window.setTimeout(() => {
+      if (!document.activeElement || document.activeElement === document.body)
+        document.querySelector<HTMLElement>(`[${WHATS_NEW_TRIGGER}]`)?.focus({ preventScroll: true });
+    }, 0);
+  };
+  const done = () => {
+    // Only a dialog that showed the notes counts as read; one that failed to load asks again later.
+    if (status === "ready" && isUnseen(seen, current)) {
+      wantRefocus();
+      void saveSettings({ whatsNewSeen: current }).catch(() => {});
+    }
+    leave();
+  };
+
+  let line: string | null = null;
+  if (several && seen) line = t("whatsNew.since", { from: seen, count: views.length });
+  else if (newest)
+    line = t(newest.when ? "whatsNew.versionOn" : "whatsNew.version", {
+      version: newest.version,
+      date: newest.when ?? "",
+    });
+  const fixesOnly = !several && newest && !newest.rows.length && newest.fixes.length > 0;
+  const title = t(fixesOnly ? "whatsNew.fixesTitle" : "whatsNew.title");
+
+  let body;
+  if (!answer) {
+    body = status === "error" ? <LoadFailed busy={false} onRetry={() => void loadWhatsNew(seen)} /> : <Skeleton />;
+  } else if (several) {
+    body = (
+      <>
+        {views.map((view, index) => (
+          <VersionPanel
+            key={view.version}
+            view={view}
+            open={open[view.version] ?? index === 0}
+            onToggle={() => setOpen((now) => ({ ...now, [view.version]: !(now[view.version] ?? index === 0) }))}
+            onGo={goTo}
+            locale={locale}
+          />
+        ))}
+        <EarlierLink />
+      </>
+    );
+  } else if (!newest || newest.empty) {
+    body = <NoNotes url={newest?.url ?? null} />;
+  } else {
+    body = <Notes view={newest} onGo={goTo} label={t("whatsNew.notesFor", { version: newest.version })} />;
+  }
+
   return (
-    <Modal onClose={close} label="What's new" className="kin-whats-new w-[560px] max-w-full" bare>
-      <div className="flex min-h-0 flex-col">
-        {release ? (
-          <WhatsNewView release={release} />
-        ) : (
-          <div
-            role={failed ? "alert" : "status"}
-            className="grid min-h-40 place-items-center px-6 text-[13px] text-muted"
-          >
-            {failed ? "Couldn't load the release notes. Try again later." : <Spinner size={18} />}
-          </div>
-        )}
-        <ModalFooter>
-          {release ? (
-            <a
-              href={release.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1 text-[12.5px] text-muted hover:text-fg hover:underline"
-            >
-              Full changelog <ExternalLinkIcon size={12} aria-hidden="true" />
+    <Modal onClose={leave} label={t("whatsNew.title")} className="kin-whats-new w-[560px] max-w-full" bare>
+      <div className="rich-tokens wn" style={botTokens("green")} data-tone="bot" {...guard}>
+        <Hero line={line} title={title} titleId={titleId} />
+        <div
+          className="wn-body"
+          data-several={several ? "" : undefined}
+          aria-busy={!answer && status !== "error" ? true : undefined}
+        >
+          {body}
+        </div>
+        <ModalFooter
+          className="wn-foot"
+          note={
+            <a href={newest?.url ?? RELEASES_URL} target="_blank" rel="noopener noreferrer" className="wn-link">
+              {t("whatsNew.fullChangelog")}
             </a>
-          ) : null}
-          <span className="flex-1" />
-          <Pill onClick={close}>Got it</Pill>
+          }
+        >
+          <button type="button" className={richButton("go")} onClick={done}>
+            {t("whatsNew.gotIt")}
+          </button>
         </ModalFooter>
       </div>
     </Modal>

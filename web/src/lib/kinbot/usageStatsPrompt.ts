@@ -35,3 +35,7 @@ export function useStatsPromptMayOpen(): boolean {
   if ((status === "active" || status === "paused") && !sawGuide) setSawGuide(true);
   return statsPromptMayOpen({ loaded, status, sawGuide });
 }
+
+/** The usage-stats question is waiting to be asked: the gateway has a collector, and it hasn't been asked or blocked. */
+export const statsQuestionPending = (state: { asked: boolean; blockedBy?: unknown; endpoint?: unknown }): boolean =>
+  !state.asked && !state.blockedBy && Boolean(state.endpoint);

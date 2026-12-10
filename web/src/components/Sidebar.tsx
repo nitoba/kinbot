@@ -97,6 +97,8 @@ import { SidebarNav } from "./kinbot/SidebarNav";
 import { SidebarBrand } from "./kinbot/SidebarBrand";
 import { SidebarFooter } from "./kinbot/SidebarFooter";
 import { InstallApp } from "./kinbot/InstallApp"; // "Install app"
+import { WhatsNewIconButton } from "./kinbot/WhatsNewBadge"; // What's new's corner (#200)
+import { PRODUCT_NAME } from "../../../shared/brand.mts";
 import { RoomsRail, RoomsSection as RoomsList } from "./kinbot/SidebarRooms";
 import { useHealthMenuItem, useNeedsCount } from "./kinbot/useNeedsYou";
 import { NeedsYouRow } from "./kinbot/NeedsYouRow";
@@ -509,6 +511,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         </RailScroll>
         <div className="flex shrink-0 flex-col items-center gap-2 pt-2 empty:hidden">
           <InstallApp variant="rail" />
+          <WhatsNewIconButton />
           <UpdateButton />
         </div>
         {/* Install app above the update button */}
@@ -765,13 +768,16 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           >
             <Grid2x2PlusIcon size={21} />
           </RoundButton>
-          <UpdateButton large className="me-auto" />
+          <span className="me-auto flex items-center gap-3">
+            <WhatsNewIconButton large />
+            <UpdateButton large />
+          </span>
           <button className="mobile-new-bot" onClick={openCreate} aria-label={t("sidebar.create")}>
             <PlusIcon size={20} aria-hidden="true" /> {t("sidebar.new")}
           </button>
         </div>
       ) : (
-        <SidebarFooter update={<UpdateButton />} />
+        <SidebarFooter update={<UpdateButton pill />} />
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
       {deletingSection && (
@@ -1058,11 +1064,22 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
  * T3 Code's footer update button: shown once Settings → Updates could install a newer release. It opens
  * a popover with what's new in it and an Update button.
  */
-function UpdateButton({ large = false, className }: { large?: boolean; className?: string }) {
+function UpdateButton({
+  large = false,
+  pill = false,
+  className,
+}: {
+  large?: boolean;
+  /** The expanded sidebar's corner: "Restart for 0.2.3", the only thing the corner shows while an update waits (#200). */
+  pill?: boolean;
+  className?: string;
+}) {
   const update = useUpdateNotice();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   if (!update?.installable) return null;
-  const label = `Update to v${update.version}`;
+  const label = pill
+    ? t("whatsNew.restartLabel", { product: PRODUCT_NAME, version: update.version })
+    : `Update to v${update.version}`;
   return (
     <>
       <button
@@ -1075,13 +1092,18 @@ function UpdateButton({ large = false, className }: { large?: boolean; className
         aria-label={label}
         aria-haspopup="dialog"
         aria-expanded={Boolean(anchor)}
-        className={clsx(
-          "update-button grid shrink-0 place-items-center rounded-full bg-accent text-app transition-[filter] hover:brightness-110",
-          large ? "size-11" : "size-[30px]",
-          className,
-        )}
+        className={
+          pill
+            ? clsx("wn-restart", className)
+            : clsx(
+                "update-button grid shrink-0 place-items-center rounded-full bg-accent text-app transition-[filter] hover:brightness-110",
+                large ? "size-11" : "size-[30px]",
+                className,
+              )
+        }
       >
         <CloudDownloadIcon size={large ? 21 : 16} aria-hidden="true" />
+        {pill && <span className="truncate">{t("whatsNew.restart", { version: update.version })}</span>}
       </button>
       {anchor && <UpdatePopover anchor={anchor} release={update.release} onClose={() => setAnchor(null)} />}
     </>

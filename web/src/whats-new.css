@@ -1,0 +1,552 @@
+/* What's new after an update (issue #200; boards "25 · What's new"): the dialog, the sidebar's corner and its dot.
+ * The dialog wears the rich card's tokens (rich.css): the tint is the Kinbot green, the tile, the inset and the buttons are
+ * the card's own. Motion is 120 to 200 ms on elements and up to 320 ms on a panel, all of it behind the durations of
+ * motion.css, so `prefers-reduced-motion` turns it into a plain fade or nothing. */
+
+/* ---- The corner above the sidebar's footer ---- */
+.wn-corner {
+  display: flex;
+  flex-direction: column;
+  padding: 0 12px 8px;
+}
+.wn-badge,
+.wn-restart {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--fill-1);
+  color: var(--fg);
+  font-size: 13.5px;
+  text-align: left;
+}
+.wn-badge:hover {
+  background: var(--bg-hover, var(--fill-2));
+}
+.wn-badge-icon {
+  flex: none;
+  color: var(--success-text);
+}
+.wn-badge-name {
+  font-weight: 600;
+}
+.wn-badge-version {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--text-subtle);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* "Restart for X": the corner's only line while an update waits. */
+.wn-restart {
+  border-color: color-mix(in srgb, var(--success-text) 38%, transparent);
+  background: color-mix(in srgb, var(--success-text) 12%, transparent);
+  font-weight: 600;
+}
+.wn-restart:hover {
+  background: color-mix(in srgb, var(--success-text) 20%, transparent);
+}
+.wn-restart > svg {
+  flex: none;
+  color: var(--success-text);
+}
+
+/* The dot: unread notes. It breathes slowly (an outline that swells and fades), never faster than the eye likes. */
+.wn-dot {
+  position: relative;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--success-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wn-dot::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--success-text);
+    animation: wn-breathe 2.6s ease-out infinite;
+  }
+  .wn-icon-button {
+    animation: kin-pop-in var(--motion-in) var(--ease-kin);
+  }
+}
+@keyframes wn-breathe {
+  0% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2.6);
+  }
+}
+
+/* The icon alone: next to Settings once read, on the rail and in the phone's toolbar with the dot while unread. */
+.wn-icon-button {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-subtle);
+}
+.wn-icon-button:hover {
+  background: var(--bg-hover, var(--fill-1));
+  color: var(--fg);
+}
+.wn-icon-button > .wn-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  box-shadow: 0 0 0 2px var(--bg-sidebar, var(--bg-chat));
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .mobile-home-toolbar .wn-icon-button {
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    background: var(--bg-elevated);
+    color: var(--fg);
+  }
+  .mobile-home-toolbar .wn-icon-button > .wn-dot {
+    top: 9px;
+    right: 9px;
+  }
+}
+
+/* ---- The dialog ---- */
+.wn {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+.wn-hero {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 26px 24px 18px;
+  background:
+    radial-gradient(120% 170% at 0% 0%, var(--tint-bg) 0%, transparent 62%),
+    color-mix(in srgb, var(--tint-bg) 70%, transparent);
+  text-align: center;
+}
+.wn-crew {
+  display: flex;
+  align-items: flex-end;
+  gap: 0;
+}
+.wn-crew > * + * {
+  margin-inline-start: -10px;
+}
+.wn-kicker {
+  min-height: 18px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--tint-text);
+}
+.wn-title {
+  margin: 0;
+  font-size: 22px !important;
+  line-height: 1.25;
+}
+.wn-body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 22px 14px;
+}
+.wn-body[data-several] {
+  padding-top: 14px;
+}
+.wn-notes {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.wn-rows,
+.wn-fixes {
+  display: flex;
+  margin: 0;
+  padding: 0;
+  flex-direction: column;
+  list-style: none;
+}
+.wn-rows {
+  gap: 18px;
+}
+.wn-row {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 14px;
+}
+.wn-tile {
+  color: var(--tint-text);
+}
+.wn-row-text {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.wn-row-title {
+  padding-top: 1px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.wn-row-body {
+  margin: 2px 0 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--fg-muted);
+}
+.wn-try {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--tint-text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.wn-try > svg {
+  transition: translate var(--motion-fast) ease-out;
+}
+.wn-try:hover > svg {
+  translate: 3px 0;
+}
+.wn-try:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wn-try:focus-visible,
+.wn-link:focus-visible,
+.wn-earlier:focus-visible,
+.wn-version-head:focus-visible,
+.wn-badge:focus-visible,
+.wn-restart:focus-visible,
+.wn-icon-button:focus-visible {
+  outline: 2px solid var(--focus, var(--tint));
+  outline-offset: 2px;
+}
+.wn-more {
+  margin: 16px 0 0;
+  padding-inline-start: 50px;
+  font-size: 13.5px;
+  line-height: 20px;
+  color: var(--text-subtle);
+}
+.wn-fixes {
+  gap: 10px;
+}
+.wn-fixes li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.wn-fixes li > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--success-text);
+}
+.wn-chip {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--rich-fill);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+/* A picture: fixed 16:9 with the dialog's corners; it fades in inside its box, so the text never moves. */
+.wn-image {
+  position: relative;
+  margin-top: 12px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--rich-inset);
+}
+.wn-image > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transition: opacity var(--motion-in) ease-out;
+}
+.wn-image[data-state="ready"] > img {
+  opacity: 1;
+}
+.wn-image-failed {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-subtle);
+}
+
+/* Several versions: the open one plain, the closed ones as a boxed line. */
+.wn-version {
+  min-width: 0;
+}
+.wn-version-head {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto 1fr auto;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+  padding: 6px 2px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  text-align: left;
+  cursor: pointer;
+}
+.wn-version-name {
+  font-size: 14.5px;
+  font-weight: 650;
+}
+.wn-version-when {
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.wn-chevron {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  color: var(--text-subtle);
+  transition: rotate var(--motion-fast) ease-out;
+}
+.wn-version[data-open] .wn-chevron {
+  rotate: 180deg;
+}
+.wn-version-line {
+  grid-column: 1 / -1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wn-version:not([data-open]) {
+  border-radius: 12px;
+  background: var(--rich-fill);
+}
+.wn-version:not([data-open]) > .wn-version-head {
+  padding: 12px 16px;
+}
+.wn-version:not([data-open]) > .wn-version-head:hover {
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  border-radius: 12px;
+}
+.wn-fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows var(--motion-in) var(--ease-kin);
+}
+.wn-version:not([data-open]) > .wn-fold {
+  grid-template-rows: 0fr;
+}
+.wn-fold-inner {
+  min-height: 0;
+  overflow: hidden;
+  padding-top: 6px;
+  padding-bottom: 4px;
+}
+.wn-version:not([data-open]) .wn-fold-inner {
+  padding-block: 0;
+}
+.wn-empty {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+.wn-earlier {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 2px;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+.wn-earlier:hover,
+.wn-link:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wn-link {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.wn-link-tint {
+  font-weight: 600;
+  color: var(--tint-text);
+}
+
+/* Not notes: loading (the final shape), couldn't load, no notes. */
+.wn-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.wn-skeleton-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.wn-skeleton-lines {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+.wn-bone {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: var(--rich-fill);
+}
+.wn-bone-tile {
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 12px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wn-bone {
+    animation: wn-bone 1.4s ease-in-out infinite;
+  }
+}
+@keyframes wn-bone {
+  50% {
+    opacity: 0.45;
+  }
+}
+.wn-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 22px 16px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--rich-inset);
+  color: var(--text-subtle);
+  text-align: center;
+}
+.wn-state-plain {
+  background: transparent;
+}
+.wn-state-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.wn-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px 16px;
+  margin-top: 4px;
+}
+.wn-retry-icon[data-spinning] {
+  animation: wn-spin 0.9s linear infinite;
+}
+@keyframes wn-spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* The footer: the changelog link on the left, "Got it" on the right. On a phone the button comes first, full width. */
+.wn-foot {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .wn-hero {
+    padding-top: 18px;
+  }
+  .wn-body {
+    padding-inline: 20px;
+  }
+  /* The sheet's own footer rules are two classes deep: these are three, so the button stays above and the link below. */
+  .kin-modal .wn-foot.kin-modal-foot > .kin-modal-foot-note {
+    order: 2;
+    flex: 1 1 100%;
+    text-align: center;
+  }
+  .kin-modal .wn-foot.kin-modal-foot > .rich-go {
+    order: 1;
+    flex: 1 1 100%;
+  }
+  .wn-try {
+    margin-top: 0;
+  }
+  .wn-try,
+  .wn-earlier,
+  .wn-link {
+    min-height: 44px;
+    align-items: center;
+  }
+  .wn-link {
+    display: inline-flex;
+  }
+  .wn-version-head {
+    min-height: 44px;
+  }
+}
+
+/* The highlights come in one by one (40 ms apart), the open version's panel eases open, the arrow leans into its row. */
+@media (prefers-reduced-motion: no-preference) {
+  .wn-row {
+    animation: wn-rise 160ms var(--ease-kin) backwards;
+    animation-delay: calc(var(--i, 0) * 40ms + 60ms);
+  }
+}
+@keyframes wn-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}

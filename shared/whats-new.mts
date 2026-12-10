@@ -192,11 +192,11 @@ export function pickText(value: Localized, locale: Locale): { text: string; fall
   return own ? { text: own, fallback: false } : { text: value.en, fallback: locale !== "en" };
 }
 
-/** True when a file has English text that the person's language doesn't (so the dialog says "Only in English"). */
-export function englishOnly(file: WhatsNewFile, locale: Locale): boolean {
+/** True when something the dialog would show has no translation for `locale`, so it is English (the dialog says so). */
+export function hasFallback(file: WhatsNewFile, locale: Locale): boolean {
   if (locale === "en") return false;
   const strings = [...file.items.flatMap((item) => [item.title, item.text]), ...file.fixes];
-  return strings.length > 0 && strings.every((value) => !value[locale]);
+  return strings.some((value) => !value[locale]);
 }
 
 // ---------- versions ----------

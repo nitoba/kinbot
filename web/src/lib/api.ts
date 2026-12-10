@@ -1,6 +1,7 @@
 import type { CloudTranscription, CloudTranscriptionPatch } from "./cloudSpeech";
 import type { AdoptableProject, Bot, Machine, Settings, ThreadMeta, ThreadPreview } from "./types";
 import type { AccessLevel } from "../../../shared/access-level.mts";
+import type { WhatsNewAnswer } from "../../../shared/whats-new.mts";
 
 type Session = { authenticated: boolean; passwordRequired: boolean; accessLogin: boolean };
 
@@ -260,6 +261,8 @@ export const api = {
   resetTelemetryId: () => req<TelemetryStatus>("/api/telemetry/reset-id", { method: "POST", body: "{}" }),
   session,
   system: (check = false) => req<SystemInfo>(`/api/system${check ? "?check=1" : ""}`),
+  whatsNew: (since: string | null) =>
+    req<WhatsNewAnswer>(`/api/whats-new${since ? `?since=${encodeURIComponent(since)}` : ""}`), // The versions after `since`, up to the one running (#200)
   setAutoUpdate: (auto: boolean) =>
     req<Pick<SystemInfo, "auto" | "waiting" | "notice">>("/api/system/auto-update", {
       method: "PUT",

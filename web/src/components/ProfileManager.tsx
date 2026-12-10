@@ -69,13 +69,20 @@ type Props = {
   setStartup: (value: boolean) => void;
 };
 
-export function profileDestination(profile: UserProfile, current: string) {
-  // Opened by the default profile, which hands a new one's setup link over on the way (issue #240).
-  if (current === "personal" && profile.id !== "personal")
-    return `/api/profiles/${encodeURIComponent(profile.id)}/open`;
+export function profileDestination(profile: UserProfile) {
   const url = new URL(profile.url);
   if (profile.id === "personal") url.searchParams.set("profiles", "switch");
   return url.href;
+}
+
+/** Opens a profile. The default one hands a new profile's setup link over on the way (issue #240). */
+export async function openProfile(profile: UserProfile, current: string, newTab = false) {
+  // A tab opened after the answer would be taken for a popup.
+  const tab = newTab ? window.open("", "_blank") : null;
+  if (tab) tab.opener = null;
+  let url = profileDestination(profile);
+  if (current === "personal" && profile.id !== "personal") url = await api.profileLink(profile.id).catch(() => url); // its own address still opens it
+  (tab ?? window).location.href = url;
 }
 
 export function ProfileIcon({ profile, small = false }: { profile: UserProfile; small?: boolean }) {
@@ -312,7 +319,12 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             ) : connection?.gateway === "unavailable" ? null : (
                               <a
                                 className="rounded-lg px-2 py-1.5 hover:bg-hover"
-                                href={profileDestination(profile, directory.current)}
+                                href={profileDestination(profile)}
+                                onClick={(event) => {
+                                  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                                  event.preventDefault();
+                                  void openProfile(profile, directory.current);
+                                }}
                               >
                                 {t("words.switch")}
                               </a>
@@ -330,7 +342,11 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             {connection?.gateway !== "unavailable" && (
                               <a
                                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-hover"
-                                href={profileDestination(profile, directory.current)}
+                                href={profileDestination(profile)}
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  void openProfile(profile, directory.current, true);
+                                }}
                                 target="_blank"
                                 rel="noopener"
                               >

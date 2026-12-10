@@ -73,6 +73,8 @@ type FixtureSocket = {
   on(event: string, listener: (raw: unknown) => void): void;
 };
 
+/** The start of a file's address, where T3 puts what it signed. */
+const SIGNED = "/api/assets/fixture.signed";
 export const MODEL: FixtureModel = { instanceId: "fixture", model: "fixture-idle" };
 export const STAMP = "2026-01-01T12:00:00.000Z";
 export const SAMPLES: FixtureSample[] = [
@@ -1129,6 +1131,8 @@ export async function startFakeT3(
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url!, "http://127.0.0.1");
+      // A file's address, in the shape T3 signs one.
+      if (url.pathname.startsWith(SIGNED)) url.pathname = url.pathname.slice(SIGNED.length);
       if (browserFx?.http(req, res, url, () => readText(req))) return; // The stream's download and upload, and the scenario's own controls (#119)
       observeRequest?.({
         path: url.pathname,
@@ -2035,7 +2039,7 @@ export async function startFakeT3(
             return fail(ws, id, "Only images, videos, audio, HTML, and PDF files can be previewed.");
           return exit(ws, id, {
             relativeUrl:
-              "/fixture/" +
+              `${SIGNED}/fixture/` +
               resource.path +
               "?signature=fixture%2Bread%2F" +
               (resource.disposition === "attachment" ? "&download=1" : ""),
@@ -2049,10 +2053,10 @@ export async function startFakeT3(
         ) {
           if (!threads.some((thread) => thread.id === payload.resource.threadId))
             return fail(ws, id, "Unknown fixture thread");
-          return exit(ws, id, { relativeUrl: "/fixture/attachments/sample-file" });
+          return exit(ws, id, { relativeUrl: `${SIGNED}/fixture/attachments/sample-file` });
         }
         if (tag === "assets.createUrl" && attachments.has(payload.resource?.attachmentId))
-          return exit(ws, id, { relativeUrl: `/fixture/attachments/${payload.resource.attachmentId}` });
+          return exit(ws, id, { relativeUrl: `${SIGNED}/fixture/attachments/${payload.resource.attachmentId}` });
         fail(
           ws,
           id,

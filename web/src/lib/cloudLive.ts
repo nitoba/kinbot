@@ -3,6 +3,7 @@
 // {"type":"stop"}; the gateway sends {"type":"committed", item, previous},
 // {"type":"delta"|"done", item, text}, {"type":"limit"} and
 // {"type":"error", message}, then closes once the last phrase is written.
+import { socketProtocols } from "./pageKey.ts";
 import { t } from "./i18n.ts";
 
 export const LIVE_RATE = 24_000;
@@ -93,6 +94,7 @@ export async function startLiveDictation({
   const processor = context.createScriptProcessor(4096, 1, 1);
   const socket = new WebSocket(
     `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/cloud/live?lang=${encodeURIComponent(lang)}`,
+    socketProtocols(),
   );
   socket.binaryType = "arraybuffer";
   const transcript = liveTranscript();

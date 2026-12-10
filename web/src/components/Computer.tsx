@@ -22,8 +22,9 @@ import {
   retryDelay,
   type StreamState,
 } from "../lib/kinbot/browserStream";
-import { BrowserCursor } from "./kinbot/BrowserCursor";
-import { fmt, t } from "../lib/i18n"; // The Bot's cursor (#119)
+import { BrowserCursor } from "./kinbot/BrowserCursor"; // The Bot's cursor (#119)
+import { socketProtocols } from "../lib/pageKey";
+import { fmt, t } from "../lib/i18n";
 
 // The Bot's computer: T3's headless browser on the server, streamed as JPEG frames over
 // /api/preview-stream/ws. Watching is read-only; "Take control" forwards mouse and keys.
@@ -272,6 +273,7 @@ export function ComputerScreen({
         ...(size ? { size } : {}),
         paused: pausedNow.current,
       }),
+      socketProtocols(),
     );
     socket.binaryType = "blob";
     serverPaused.current = pausedNow.current; // the connection's own `paused` query

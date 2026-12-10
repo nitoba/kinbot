@@ -1,4 +1,4 @@
-/** A site's logo, fetched by this gateway so no icon service sees which sites you use. */
+/** A site's logo, fetched by this gateway so no icon service sees which sites you use (drawn by TicketImg). */
 export const siteIconUrl = (domain: string) => `/api/site-icon?domain=${encodeURIComponent(domain)}`;
 
 const APP_DOMAINS: Record<string, string> = {

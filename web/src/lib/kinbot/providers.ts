@@ -14,6 +14,7 @@ import {
   type ProviderInfo,
   type ProviderTask,
 } from "./providersModel";
+import { openEventSource } from "../pageKey.ts";
 import { t } from "../i18n.ts";
 
 type Store = {
@@ -104,7 +105,7 @@ const parse = (event: Event) => {
 function open() {
   if (source || typeof EventSource === "undefined") return;
   clearTimeout(retry);
-  const stream = new EventSource("/api/providers/events");
+  const stream = openEventSource("/api/providers/events");
   source = stream;
   stream.addEventListener("open", () => {
     // The gateway sends the whole list again on every connection.

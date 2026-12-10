@@ -84,8 +84,9 @@ export const GAPS: readonly Gap[] = [
     id: "cookie-ports",
     sources: ["Uma página em outra porta"],
     title: "A page a bot serves on another port receives the owner's sign-in cookie",
-    status: "tracked",
-    issues: [245],
+    status: "closed",
+    issues: [],
+    note: "Done in #245: the cookie opens nothing without a key that only the page of Kinbot's own address keeps, and Kinbot holds both addresses that localhost means. While Kinbot is stopped, its address is anybody's.",
   },
   {
     id: "credentials-off",

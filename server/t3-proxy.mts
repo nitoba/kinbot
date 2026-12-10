@@ -26,6 +26,7 @@ import {
   type PreviewRequest,
   type StreamRegistry,
 } from "./preview-gate.mts";
+import { PAGE_KEY_HEADER } from "./page-key.mts";
 
 /** (#67) What the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
 export type TextMask = {
@@ -49,6 +50,15 @@ const PREVIEW_LINE_MAX = 64 * 1024;
 const PREVIEW_PAGE_MAX = 32 * 1024 * 1024;
 
 // ---------- T3 HTTP proxy ----------
+/** Whether a redirect stays at the address it was asked at. */
+function staysHere(location: string) {
+  try {
+    return new URL(location, "http://here.invalid").origin === "http://here.invalid";
+  } catch {
+    return false;
+  }
+}
+
 export async function proxyT3(
   req: IncomingMessage,
   res: ServerResponse,
@@ -69,6 +79,7 @@ export async function proxyT3(
   delete headers[PREVIEW_HEADER];
   delete headers.host;
   delete headers.cookie;
+  delete headers[PAGE_KEY_HEADER]; // (#245) this gateway's, never another machine's
   delete headers.connection;
   headers.authorization = `Bearer ${target.token}`;
   delete headers["cf-access-jwt-assertion"];
@@ -86,6 +97,8 @@ export async function proxyT3(
     if (!["content-encoding", "content-length", "transfer-encoding", "connection", "set-cookie"].includes(k))
       out[k] = v;
   });
+  // (#245) A page's fetch takes its key along when it follows a redirect, so one that leaves this origin isn't passed on.
+  if (out.location && !staysHere(out.location)) delete out.location;
   // A page of chat history is about 800 kB of JSON, and nothing between here and a phone compresses it.
   if (
     req.method === "GET" &&

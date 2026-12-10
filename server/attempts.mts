@@ -40,12 +40,12 @@ export function createAttempts({
     // While bots are isolated, a bot's process on the loopback could name any client it likes, so every loopback
     // request shares one count (and every 127.x address is the same machine).
     if (isolated()) return "loopback";
-    return (
+    const client =
       String(req.headers["x-forwarded-for"] ?? "")
         .split(",")
         .pop()!
-        .trim() || peer
-    );
+        .trim() || peer;
+    return client === "::1" ? "127.0.0.1" : client.replace(/^::ffff:(?=127\.)/i, ""); // [::1] is the same computer, not five more tries (#245)
   }
 
   /** How long this client still waits, in milliseconds; 0 when it may try. `device`: the device it is known to be. */

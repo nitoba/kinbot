@@ -28,6 +28,7 @@ export const PT_VAULT: Record<keyof typeof EN_VAULT, string> = {
     "Seus bots preenchem senhas de sites sem ler. Tokens de API marcados como legíveis e dados de contato ficam disponíveis para eles.",
   "vaultUi.exportLogins": "Exportar logins (CSV)",
   "vaultUi.exportContacts": "Exportar contatos (CSV)",
+  "vaultUi.exportFailed": "Não deu para exportar o arquivo. Tente de novo.",
   "vaultUi.clipboard": "A área de transferência não está disponível",
   "vaultUi.copied": "Copiado: {what}",
   "words.couldntCopy": "Não deu para copiar",

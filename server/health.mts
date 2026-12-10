@@ -9,6 +9,7 @@ import { checkT3, type T3Range } from "./t3-compat.mts";
 import type { Provider } from "./providers.mts";
 import type { AddressReport } from "./portless.mts"; // The name (issue #88)
 import type { CheckpointEntry, HealthAction, HealthCheck, HealthReport } from "../shared/health.mts";
+import { localhostTakenMessage, type TwinState } from "./loopback-twin.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import { formatDate } from "../shared/i18n/index.mts";
 import { ownerLocale, tr } from "./owner-language.mts";
@@ -64,6 +65,8 @@ export type SourceDeps = {
   access: () => Promise<AccessReport>;
   /** The name https://kinbot.localhost: set up or not, and whether its proxy and route work. Absent: no row. */
   address?: () => Promise<AddressReport>;
+  /** The other address `localhost` means, whether this gateway holds it (#245). */
+  localhost?: () => { state: TwinState; port: number; host: string; profile: string | null };
   /** Whether the file may be named in a fix: while bots are isolated, only one no bot can change. */
   mayUse?: (file: string) => boolean;
 };
@@ -359,6 +362,29 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
  * The name `https://kinbot.localhost` (issue #88). Not set up is a fine choice, so it is a muted row, never counted. Set up but
  * not working is a warning, and says which part broke and that the old address still opens Kinbot.
  */
+/** (#245) Only a problem has a row: another program could be handed the sign-in of whoever opens Kinbot by `localhost`. */
+export async function localhostChecks(d: SourceDeps): Promise<HealthCheck[]> {
+  const at = d.localhost?.();
+  if (at?.state !== "taken") return [];
+  return [
+    {
+      id: "localhost",
+      group: "reach",
+      title: "localhost",
+      state: "problem",
+      message: localhostTakenMessage(at.port, at.host, at.profile),
+      ...guide("Show me how", [
+        "Open a terminal.",
+        d.platform === "win32"
+          ? `Run: netstat -ano | findstr :${at.port}`
+          : `Run: lsof -nP -i :${at.port} -sTCP:LISTEN`,
+        `Close the program listed there that isn't ${PRODUCT_NAME}, or tell the bot that started it to stop.`,
+        "Give it half a minute, then check again.",
+      ]),
+    },
+  ];
+}
+
 export async function addressChecks(d: SourceDeps): Promise<HealthCheck[]> {
   if (!d.address) return [];
   const base = { id: "address", group: "reach", title: tr("healthPage.address") } as const;

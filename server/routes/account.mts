@@ -32,6 +32,7 @@ import { describeAgent, type Device, type LiveSession } from "../account-store.m
 import type { SignInResult } from "../account-auth.mts";
 import { createAttempts } from "../attempts.mts";
 import { loopbackPeer } from "../local-names.mts";
+import { PAGE_KEY_HEADER } from "../page-key.mts";
 import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 
 // What better-auth accepts as an e-mail when signing in (zod's own pattern): anything else could never get back in.
@@ -56,6 +57,8 @@ const MESSAGES: Record<AccountErrorCode, string> = {
   "two-steps-on": "Two steps are already on.",
   "two-steps-off": "Two steps are off.",
   "account-unreadable": "Kinbot can't read its account.",
+  "localhost-taken":
+    "Another program is using this port of localhost. Open Kinbot at 127.0.0.1, with the same port, to sign in.",
   "needs-account": "Create your account before opening Kinbot to the internet.",
 };
 const STATUS: Partial<Record<AccountErrorCode, number>> = {
@@ -68,6 +71,7 @@ const STATUS: Partial<Record<AccountErrorCode, number>> = {
   "no-account": 409,
   "two-steps-on": 409,
   "two-steps-off": 409,
+  "localhost-taken": 409,
   "needs-account": 409,
   "account-unreadable": 503,
 };
@@ -204,6 +208,8 @@ export function createAccountRoutes({
       { signedIn: true, needs: null },
       {
         ...NO_STORE,
+        // (#245) The page keeps it, and sends it with the cookie: a cookie copied by a page on another port isn't enough.
+        [PAGE_KEY_HEADER]: account.issueKey(bound.sessionId),
         "set-cookie": [
           cookies.session(req, reply.token!, remember),
           ...(remember ? cookies.stay(req) : []),

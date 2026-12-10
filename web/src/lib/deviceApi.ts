@@ -1,5 +1,6 @@
 import { dataError } from "./dataError";
 import { environmentPrefix, threadClient, threadTarget, type T3Client } from "./t3";
+import { withTicket } from "./pageKey.ts";
 import { t } from "./i18n.ts";
 
 export type DeviceSession = { threadId: string; hostId: string; deviceId: string; platform: "ios" | "android" };
@@ -113,5 +114,7 @@ export function deviceFrameUrl(threadKey: string, session: DeviceSession, state:
   const host = state.hosts.find((host) => host.id === session.hostId);
   if (!host) throw new Error(t("dev.noHost"));
   const vendor = session.platform === "ios" || host.kind === "simlock" ? "serve-sim" : "serve-emu";
-  return `${environmentPrefix(target.environmentId)}/api/device-hub/vendor/${vendor}/helper/${encodeURIComponent(session.deviceId)}/stream.mjpeg?${new URLSearchParams({ hostId: session.hostId })}`; // i18n-ok
+  return withTicket(
+    `${environmentPrefix(target.environmentId)}/api/device-hub/vendor/${vendor}/helper/${encodeURIComponent(session.deviceId)}/stream.mjpeg?${new URLSearchParams({ hostId: session.hostId })}`, // i18n-ok
+  );
 }

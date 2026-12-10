@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { bothLoopbacks } from "./plugins/bothLoopbacks.ts";
 import { pwaPrecache } from "./plugins/pwaPrecache.ts";
 import { namedServerOptions, overwriteForwarded } from "./plugins/portless.ts";
 
@@ -9,7 +10,7 @@ const gateway = process.env.BOT_GATEWAY ?? "http://127.0.0.1:3780";
 const devCookie = process.env.BOT_SESSION ? { cookie: `bot_session=${process.env.BOT_SESSION}` } : undefined;
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), pwaPrecache()],
+  plugins: [react(), tailwindcss(), pwaPrecache(), bothLoopbacks()],
   server: {
     port: 5180,
     ...namedServerOptions(), // Behind portless (issue #88), PORT, HOST, HMR and CORS come from it

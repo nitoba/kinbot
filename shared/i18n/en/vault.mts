@@ -25,6 +25,7 @@ export const EN_VAULT = {
     "Your Bots can fill website passwords without reading them. API tokens marked as readable and contact info are available to your Bots.",
   "vaultUi.exportLogins": "Export logins (CSV)",
   "vaultUi.exportContacts": "Export contact info (CSV)",
+  "vaultUi.exportFailed": "Could not export the file. Try again.",
   "vaultUi.clipboard": "Clipboard is unavailable",
   "vaultUi.copied": "{what} copied",
   "words.couldntCopy": "Couldn't copy",

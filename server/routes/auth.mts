@@ -2,6 +2,7 @@
 import type { IncomingMessage } from "node:http";
 import { randomBytes } from "node:crypto";
 import { createAttempts } from "../attempts.mts";
+import { PAGE_KEY_HEADER } from "../page-key.mts";
 import { safeEqual } from "../safe-equal.mts";
 import { createRouter, type SendFn } from "./router.mts";
 
@@ -11,6 +12,7 @@ const DEVICE_MAX_AGE_S = 365 * 24 * 3600;
 export function createAuthRoutes({
   cookieName,
   makeSession,
+  pageKey,
   sign,
   passwordRequired,
   passwordMatches,
@@ -23,6 +25,8 @@ export function createAuthRoutes({
 }: {
   cookieName: string;
   makeSession: () => string;
+  /** (#245) The key the page keeps for a session, which it sends with the cookie. */
+  pageKey: (session: string) => string;
   /** Signs the device cookie; the gateway keys it apart from the sessions, so a new password keeps devices known. */
   sign: (value: string) => string;
   passwordRequired: () => Promise<boolean>;
@@ -68,8 +72,14 @@ export function createAuthRoutes({
     }
     attempt.worked();
     const secure = isHttps(req) ? "; Secure" : "";
-    const session = `${cookieName}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${secure}`;
-    return send(res, 200, { ok: true }, { "set-cookie": device ? session : [session, newDeviceCookie(secure)] });
+    const value = makeSession();
+    const session = `${cookieName}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${secure}`;
+    return send(
+      res,
+      200,
+      { ok: true },
+      { "set-cookie": device ? session : [session, newDeviceCookie(secure)], [PAGE_KEY_HEADER]: pageKey(value) },
+    );
   });
 
   router.any("/api/session", async ({ req, res }) => {

@@ -12,6 +12,7 @@ import { RichMarkdown } from "./RichMarkdown";
 import { MachineBadge } from "./MachineBadge";
 import { IconButton, Pill, Spinner } from "./ui";
 import { loadMachines, machineOf, openDialog, selectThread, toast, useApp } from "../store";
+import { openEventSource } from "../lib/pageKey";
 import { t } from "../lib/i18n";
 
 const ACTIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
@@ -45,7 +46,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
   useEffect(() => {
     if (!machine?.canStreamLinked || typeof EventSource === "undefined") return;
     let closed = false;
-    const es = new EventSource(
+    const es = openEventSource(
       `/api/machines/${encodeURIComponent(environmentId)}/threads/${encodeURIComponent(target.threadId)}/stream`,
     );
     es.addEventListener("hello", () => {

@@ -76,8 +76,9 @@ import { useFavicon, useMarkState } from "./lib/kinbot/useMarkState";
 import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide takes the place of the whole shell while it is active
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
-import { AccountOverApp } from "./components/kinbot/account/AccountOverApp";
-import { t as tr } from "./lib/i18n"; // (#240) The session ended while the app was open
+import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
+import { reloadSignedIn, withTicket } from "./lib/pageKey";
+import { t as tr } from "./lib/i18n";
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -157,7 +158,7 @@ export default function App() {
   const auth = useApp((s) => s.auth);
   const announcement = useApp((s) => s.announcement);
   const picture = useApp((s) => (s.selected ? s.bots[s.selected]?.avatarImage : null));
-  useFavicon(picture); // The tab's icon follows the logo's state (a bot's own picture still wins)
+  useFavicon(withTicket(picture)); // The tab's icon follows the logo's state (a bot's own picture still wins)
   useTheme();
   useShortcuts();
   const browserWindow = useMemo(() => parseWindowHash(location.hash), []);
@@ -738,9 +739,13 @@ function Login() {
           e.preventDefault();
           try {
             await api.login(password);
-            location.reload();
-          } catch {
-            setError(tr("app.wrongPassword"));
+            reloadSignedIn();
+          } catch (cause) {
+            setError(
+              (cause as { code?: string }).code === "localhost-taken"
+                ? tr("account.error.localhost-taken")
+                : tr("app.wrongPassword"),
+            );
           }
         }}
         className="flex w-[300px] flex-col items-center"

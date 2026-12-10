@@ -149,6 +149,7 @@ export function errorText(error: unknown): string {
     case "two-steps-on":
     case "two-steps-off":
     case "account-unreadable":
+    case "localhost-taken":
     case "needs-account":
       return t(`account.error.${failure}` as "account.error.wrong");
     case "network":

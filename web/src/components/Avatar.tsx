@@ -11,6 +11,7 @@ import { botColor, type AvatarState } from "../lib/character";
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import { FaceBadge, type FaceSurface } from "./kinbot/FaceBadge"; // Status badge
 import { badgeDiameter, badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/kinbot/faceBadge";
+import { usePicture } from "./TicketImg";
 import { engineState, useFaceReady, useShake } from "../lib/kinbot/faceMotion"; // State motion
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
@@ -37,7 +38,7 @@ export function Avatar({
   state = "idle",
   role,
   className,
-  picture,
+  picture: address,
   definition,
   still = false,
   badge,
@@ -68,6 +69,8 @@ export function Avatar({
   /** The halo and inner shading (faces of 24 px and up). */
   glow?: boolean;
 }) {
+  const photo = usePicture(address);
+  const picture = photo.src; // null while it can't be shown: the face is drawn instead
   const object = useObjectDefinition({ shape, picture, definition });
   const svg = useRef<SVGSVGElement>(null);
   const player = useRef<AvatarPlayer | null>(null);
@@ -108,7 +111,14 @@ export function Avatar({
     >
       {/* Halo and shading */}
       {picture ? (
-        <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" />
+        <img
+          src={picture}
+          onError={photo.onError}
+          width={size}
+          height={size}
+          alt=""
+          className="size-full rounded-full object-cover"
+        />
       ) : object ? (
         <ObjectAvatar
           key={object.id}

@@ -1,5 +1,6 @@
 import { apiRequest } from "./api";
 import { environmentPrefix, threadClient, threadTarget, type StreamHandle, type T3Client } from "./t3";
+import { withTicket } from "./pageKey.ts";
 import { t } from "./i18n.ts";
 
 // The v0.1.5 preview UI contract is distinct from the agent-only automation API.
@@ -281,7 +282,7 @@ export async function closeBrowser(threadKey: string, tabId: string) {
 export function browserHttpUrl(threadKey: string, route: "upload" | "download", tabId: string, id: string) {
   const target = threadTarget(threadKey);
   const query = new URLSearchParams({ threadId: target.threadId, tabId, [route === "upload" ? "chooser" : "id"]: id });
-  return `${environmentPrefix(target.environmentId)}/api/preview-stream/${route}?${query}`; // i18n-ok
+  return withTicket(`${environmentPrefix(target.environmentId)}/api/preview-stream/${route}?${query}`); // i18n-ok
 }
 /**
  * T3's "Clear cookies and cache" removes a profile's whole folder, so every tab and Bot on that profile signs out, and the

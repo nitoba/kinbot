@@ -15,6 +15,7 @@ import { CLI_NAME, PRODUCT_NAME } from "../shared/brand.mts";
 import { CHANNEL_STDIO, openParentChannel, withChannelEnv, type Channel } from "./ipc.mts";
 import { currentRuntime, runtimeArgs } from "./runtime.mts";
 import { descriptorOf, listenRefusing, PORT_FD, PORT_FD_ENV } from "./port-hold.mts";
+import { twinFree } from "./loopback-twin.mts";
 import { forwardedFromThisMachine, localName, ownName, viaLocalProxy } from "./local-names.mts";
 
 /**
@@ -350,8 +351,12 @@ export async function profileConnections({
   return Object.fromEntries(results);
 }
 
-function profileGatewayAvailable(profile: { id: string; port: number }) {
-  return new Promise<boolean>((resolve) => {
+const profileGatewayAvailable = async (profile: { id: string; port: number }) =>
+  (await profileHealth(profile)) !== null;
+
+/** What a profile's own gateway says at `/api/health`, or null when it doesn't answer. */
+export function profileHealth(profile: { id: string; port: number }) {
+  return new Promise<{ localhostTaken?: boolean } | null>((resolve) => {
     // Keep the probe on IPv4 loopback and preserve the profile's Host, even where *.localhost
     // only resolves in the browser. The worker's identity distinguishes it from a port collision.
     const req = get(
@@ -365,7 +370,7 @@ function profileGatewayAvailable(profile: { id: string; port: number }) {
       (res) => {
         if (res.statusCode !== 200) {
           res.resume();
-          resolve(false);
+          resolve(null);
           return;
         }
         let body = "";
@@ -373,22 +378,22 @@ function profileGatewayAvailable(profile: { id: string; port: number }) {
         res.on("data", (chunk) => {
           body += chunk;
           if (body.length > 4096) {
-            resolve(false);
+            resolve(null);
             res.destroy();
           }
         });
         res.once("end", () => {
           try {
             const health = JSON.parse(body);
-            resolve(health?.ok === true && health.profile === profile.id);
+            resolve(health?.ok === true && health.profile === profile.id ? health : null);
           } catch {
-            resolve(false);
+            resolve(null);
           }
         });
-        res.once("error", () => resolve(false));
+        res.once("error", () => resolve(null));
       },
     );
-    req.once("error", () => resolve(false));
+    req.once("error", () => resolve(null));
   });
 }
 
@@ -845,7 +850,8 @@ export async function bindProfilePort(
     if (candidate > 65535) candidate = 3781;
     if (avoidPorts.has(candidate)) continue;
     const bound = await bind(candidate);
-    if (bound) return bound;
+    if (bound && (await twinFree("127.0.0.1", bound.port))) return bound; // its localhost would be another program's (#245)
+    bound?.held.close();
   }
   return (await bind(0))!;
 }

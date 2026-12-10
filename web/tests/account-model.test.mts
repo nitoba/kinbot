@@ -250,6 +250,7 @@ test("a one-use link is a hash of the two kinds and a token, and nothing else is
 test("the service worker's caches about a person are the pictures and the share, never the shell", () => {
   assert.ok(isPersonalCache("bot-icons-scope1"));
   assert.ok(isPersonalCache("bot-share-target"));
+  assert.ok(isPersonalCache("bot-page-key"));
   assert.ok(!isPersonalCache("bot-shell-abc123"));
   assert.ok(!isPersonalCache("bot-shell-state-scope1"));
 });

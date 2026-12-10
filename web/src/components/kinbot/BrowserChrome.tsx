@@ -16,6 +16,7 @@ import {
 } from "../../icons";
 import { useRef, useState, type ReactNode } from "react";
 import { siteIconUrl } from "../../lib/siteIcons";
+import { TicketImg } from "../TicketImg";
 import { domainOf } from "../../lib/kinbot/browserActions";
 import { profileLabel, type BrowserTab } from "../../lib/previewApi";
 import type { Tone } from "../../lib/kinbot/browserState";
@@ -55,13 +56,13 @@ function SiteIcon({ domain, size = 14 }: { domain: string | null; size?: number 
   const [broken, setBroken] = useState<string | null>(null);
   if (!domain || broken === domain) return <GlobeIcon size={size} aria-hidden="true" className="kin-bv-muted" />;
   return (
-    <img
+    <TicketImg
       src={siteIconUrl(domain)}
       alt=""
       width={size}
       height={size}
       className="kin-bv-favicon"
-      onError={() => setBroken(domain)}
+      onBroken={() => setBroken(domain)}
     />
   );
 }

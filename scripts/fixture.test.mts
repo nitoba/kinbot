@@ -515,20 +515,30 @@ test(
   async () => {
     const fixture = await createFixture();
     try {
+      // (#245) The key each session's page keeps, sent with its cookie as the page does.
+      const keys = new Map<string, string>();
       const call = async (
         route: string,
         { method = "GET", body, cookie }: { method?: string; body?: unknown; cookie?: string } = {},
       ) => {
+        const key = cookie && keys.get(cookie);
         const response = await fetch(fixture.url + route, {
           method,
           signal: AbortSignal.timeout(5000),
-          headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+          headers: {
+            "content-type": "application/json",
+            ...(cookie ? { cookie } : {}),
+            ...(key ? { "x-kinbot-key": key } : {}),
+          },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
+        const session = response.headers.get("set-cookie")?.split(";")[0];
+        const given = response.headers.get("x-kinbot-key");
+        if (session && given) keys.set(session, given);
         return {
           status: response.status,
           body: await response.text(),
-          cookie: response.headers.get("set-cookie")?.split(";")[0],
+          cookie: session,
           device: response.headers
             .getSetCookie()
             .map((line) => line.split(";")[0])

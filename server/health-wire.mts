@@ -8,6 +8,7 @@ import { binary } from "./binaries.mts";
 import { createDataWatch } from "./data-watch.mts";
 import {
   addressChecks,
+  localhostChecks,
   backupChecks,
   createHealth,
   providerChecks,
@@ -86,6 +87,7 @@ export function createGatewayHealth({
   access,
   memorySearch,
   address,
+  localhost,
   backup,
   send,
   readBody,
@@ -115,6 +117,7 @@ export function createGatewayHealth({
   memorySearch?: () => Promise<MemorySearchStatus>;
   /** The name https://kinbot.localhost (issue #88). */
   address?: SourceDeps["address"];
+  localhost?: SourceDeps["localhost"];
   /** (#170) The folders a backup needs, and when one stops being enough. Null: no row. */
   backup?: () => BackupReport | null;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -181,6 +184,7 @@ export function createGatewayHealth({
     push,
     access,
     address,
+    localhost,
   };
 
   const sources: Source[] = [
@@ -211,6 +215,12 @@ export function createGatewayHealth({
       "reach",
       () => tr("hl.srcAddress"),
       () => addressChecks(deps),
+    ),
+    fixed(
+      "localhost",
+      "reach",
+      () => "localhost",
+      () => localhostChecks(deps),
     ),
     fixed(
       "push",

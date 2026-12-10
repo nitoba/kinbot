@@ -1,5 +1,6 @@
 import config from "../../../shared/avatar-config.json";
 import { t } from "./i18n.ts";
+import { withTicket } from "./pageKey.ts";
 import type { Bot, ThreadShell, TurnItem } from "./types";
 
 export type ThreadTarget =
@@ -145,7 +146,9 @@ export function subagentTarget(item: TurnItem): ThreadTarget | null {
 
 export function threadLink(target: ThreadTarget) {
   return target.kind === "remote"
-    ? `/api/thread-link?environmentId=${encodeURIComponent(target.environmentId)}&threadId=${encodeURIComponent(target.threadId)}`
+    ? withTicket(
+        `/api/thread-link?environmentId=${encodeURIComponent(target.environmentId)}&threadId=${encodeURIComponent(target.threadId)}`,
+      )
     : `?thread=${encodeURIComponent(target.threadId)}`;
 }
 

@@ -221,6 +221,11 @@ export type EditProfilePatch = {
 };
 
 export const api = {
+  profileLink: (id: string) =>
+    req<{ url: string }>(`/api/profiles/${encodeURIComponent(id)}/open`, {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+    }).then((r) => r.url),
   profiles: (signal?: AbortSignal) => req<ProfileDirectory | null>("/api/profiles", { signal, cache: "no-store" }),
   profileConnections: (signal?: AbortSignal) =>
     req<{ connections: Record<string, ProfileConnection> }>("/api/profile-connections", { signal, cache: "no-store" }),

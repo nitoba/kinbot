@@ -203,7 +203,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.match(t, /~\/\.kinbot\/bots\/atlas/);
   assert.match(t, /~\/\.kinbot\/bots\/\.botapp/, "the one shared folder in the bots' folder, not the folder itself");
   assert.doesNotMatch(t, /~\/\.kinbot\/bots(?!\/)/);
-  assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 2);
+  assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 1);
   assert.match(t, /Hidden: your keys, T3's data, other bots, and 7 more/);
   assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
   assert.match(t, /T3 Code's conversations: its own, and it can message another bot\s*own/);
@@ -424,7 +424,7 @@ test("a folder that appeared elsewhere comes in marked new on the next read, and
   const fresh = [...host.querySelectorAll("[data-new]")];
   assert.equal(fresh.length, 1);
   assert.match(fresh[0]!.textContent.replace(/\u200b/g, ""), /Documents\/clientes/);
-  assert.match(fresh[0]!.textContent, /new · read & write/);
+  assert.match(fresh[0]!.textContent, /new · read only$/);
 });
 
 test("the level row goes to the Details tab, where the level is changed", async () => {

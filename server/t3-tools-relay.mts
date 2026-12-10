@@ -2,11 +2,26 @@
 // T3 hands a session its "t3-code" tools in one message on the session's stdin (`mcp_set_servers`): the address and a bearer that
 // reaches every thread. The wrapper puts this program on that pipe. It gives the bearer to the gateway, and the session gets the
 // gateway's address (`/mcp/t3`) and a bearer of its own instead. Every other byte passes as it came.
-//   t3-tools-relay.mts <info file> <session's folder> <thread id>
+// It also links the thread's attachments into the folder the session sees in place of T3's (#178, `own-files.mts`).
+//   t3-tools-relay.mts <info file> <session's folder> <thread id> <T3's attachments> <the thread's view, or nothing>
+//   t3-tools-relay.mts --folder <folder>                     Claude's name for it
+//   t3-tools-relay.mts --seed <.claude.json> <copy> <folder> the copy a bot's session reads
+//   t3-tools-relay.mts --servers <.claude.json> <copy>       only its MCP servers, of every folder
 // The gateway copies it to `$KINBOT_HOME/bin`, read-only for bots. No imports beyond Node's: it runs from that copy.
 import { randomBytes } from "node:crypto";
-import { readFileSync, realpathSync, writeSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  linkSync,
+  lstatSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+  writeSync,
+} from "node:fs";
 import http from "node:http";
+import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** What the gateway writes for this program, where no bot reads: its address for these tools and the key to open a session with. */
@@ -21,6 +36,8 @@ export type RelaySession = {
   authorization: string;
   /** The person's MCP servers T3 serves itself, at `<endpoint>/up/<name>`, with that same bearer. */
   up: string[];
+  /** The thread's part of `bot-sessions/threads` (`own-files.mts`), or nothing. */
+  view?: string;
 };
 
 type Server = { url?: unknown; headers?: Record<string, unknown> };
@@ -134,17 +151,130 @@ const put = (bytes: Buffer) => {
   }
 };
 
+/** What T3 starts the names of a thread's attachments with: the thread's id, made plain, and then an id of the file's own. */
+export function attachmentSegment(threadId: string): string {
+  const plain = threadId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "")
+    .slice(0, 80)
+    .replace(/[-_]+$/g, "");
+  return plain === "pending" ? "_pending" : plain;
+}
+const FILE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-z])/i;
+
+/** Links the thread's attachments that aren't in its view yet. */
+export function linkAttachments(attachments: string, view: string, threadId: string) {
+  const prefix = `${attachmentSegment(threadId)}-`;
+  if (!attachments || !view || prefix === "-") return;
+  let names: string[] = [];
+  try {
+    names = readdirSync(attachments);
+  } catch {}
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !FILE_ID.test(name.slice(prefix.length)) || name.endsWith(".part")) continue;
+    const from = path.join(attachments, name);
+    const to = path.join(view, "attachments", name);
+    try {
+      if (!lstatSync(from).isFile()) continue;
+      try {
+        linkSync(from, to);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") continue;
+        copyFileSync(from, to);
+        chmodSync(to, 0o600);
+      }
+    } catch {}
+  }
+}
+
+/** The name Claude gives a folder in `~/.claude/projects`: cut at 200 characters, with a hash of the folder's path after it. */
+export function claudeFolder(dir: string): string {
+  const name = dir.replace(/[^a-zA-Z0-9]/g, "-");
+  if (name.length <= 200) return name;
+  let hash = 0;
+  for (let at = 0; at < dir.length; at++) hash = ((hash << 5) - hash + dir.charCodeAt(at)) | 0;
+  return `${name.slice(0, 200)}-${Math.abs(hash).toString(36)}`;
+}
+
+/** What a bot's `.claude.json` gets from the owner's: the sign-in, what was agreed to, and the MCP servers the owner's bots use. */
+const FROM_OWNER = [
+  "primaryApiKey",
+  "customApiKeyResponses",
+  "oauthAccount",
+  "hasAvailableSubscription",
+  "hasCompletedOnboarding",
+  "lastOnboardingVersion",
+  "bypassPermissionsModeAccepted",
+  "hasTrustDialogHooksAccepted",
+  "installMethod",
+  "autoUpdates",
+  "mcpServers",
+];
+type Config = Record<string, unknown>;
+const isConfig = (value: unknown): value is Config => !!value && typeof value === "object" && !Array.isArray(value);
+
+/** Brings a bot's copy of `.claude.json` up to date with the owner's. Throws when the owner's can't be read. */
+export function seedClaudeConfig(ownerFile: string, copyFile: string, folder: string) {
+  const owner: unknown = JSON.parse(readFileSync(ownerFile, "utf8"));
+  if (!isConfig(owner)) throw new Error("not a config");
+  let text = "";
+  let copy: Config = {};
+  try {
+    text = readFileSync(copyFile, "utf8");
+    const held: unknown = JSON.parse(text);
+    if (isConfig(held)) copy = held;
+  } catch {}
+  for (const key of FROM_OWNER)
+    if (owner[key] === undefined) delete copy[key];
+    else copy[key] = owner[key];
+  // Of the folders Claude knows, only the session's own.
+  const known = isConfig(owner.projects) ? owner.projects[folder] : undefined;
+  const projects = isConfig(copy.projects) ? copy.projects : {};
+  if (known !== undefined && projects[folder] === undefined) copy.projects = { ...projects, [folder]: known };
+  // In place, not renamed over: another session of the bot has this very file mounted.
+  if (!text || JSON.stringify(copy) !== compact(text))
+    writeFileSync(copyFile, JSON.stringify(copy, null, 2) + "\n", { mode: 0o600 });
+}
+
+/** Of the owner's `.claude.json` only the MCP servers and what was said of them, for each folder. Throws when it can't be read. */
+export function copyClaudeServers(ownerFile: string, copyFile: string) {
+  const owner: unknown = JSON.parse(readFileSync(ownerFile, "utf8"));
+  if (!isConfig(owner)) throw new Error("not a config");
+  const servers = (of: unknown) =>
+    Object.fromEntries(Object.entries(isConfig(of) ? of : {}).filter(([key]) => /^mcp|mcp[a-z]*servers$/i.test(key)));
+  const projects = Object.entries(isConfig(owner.projects) ? owner.projects : {});
+  const copy = { ...servers(owner), projects: Object.fromEntries(projects.map(([dir, of]) => [dir, servers(of)])) };
+  let held = "";
+  try {
+    held = readFileSync(copyFile, "utf8");
+  } catch {}
+  if (JSON.stringify(copy) !== held) writeFileSync(copyFile, JSON.stringify(copy), { mode: 0o600 });
+}
+const compact = (text: string) => {
+  try {
+    return JSON.stringify(JSON.parse(text));
+  } catch {
+    return null;
+  }
+};
+
 async function main() {
-  const [infoFile = "", cwd = "", threadId = ""] = process.argv.slice(2);
+  const [infoFile = "", cwd = "", threadId = "", attachments = "", view = ""] = process.argv.slice(2);
+  linkAttachments(attachments, view, threadId);
   const token = randomBytes(32).toString("hex");
   let session: RelaySession | undefined;
   async function line(bytes: Buffer) {
+    // T3 names a message's files in it, by their path: they are there by the time the session reads it.
+    if (view && bytes.includes('"user"') && bytes.includes("attachments")) linkAttachments(attachments, view, threadId);
     if (!bytes.includes("control_request") || !(bytes.includes(T3) || bytes.includes(SET_SERVERS))) return put(bytes);
     const info = readInfo(infoFile);
     const changed = rewriteLine(bytes.toString("utf8"), info?.url ?? null, token);
     if (!changed) return put(bytes);
     if (changed.t3 && info) {
-      session = { token, cwd, threadId, ...changed.t3 };
+      session = { token, cwd, threadId, view, ...changed.t3 };
       // Once more if it is refused or down: a gateway that is restarting answers in a moment. The session starts whatever it says.
       const until = Date.now() + REGISTER_MS;
       while (!(await register(info, session, Math.max(1, until - Date.now()))) && Date.now() + 250 < until)
@@ -178,4 +308,8 @@ const self = (() => {
   }
 })();
 // `--check`: whether this starts at all, which the wrapper asks before it puts a session's stdin through it.
-if (self && process.argv[2] !== "--check") void main().catch(() => process.exit(1));
+if (self && process.argv[2] === "--folder") process.stdout.write(claudeFolder(process.argv[3] ?? ""));
+else if (self && process.argv[2] === "--seed")
+  seedClaudeConfig(process.argv[3]!, process.argv[4]!, process.argv[5] ?? "");
+else if (self && process.argv[2] === "--servers") copyClaudeServers(process.argv[3]!, process.argv[4]!);
+else if (self && process.argv[2] !== "--check") void main().catch(() => process.exit(1));

@@ -104,6 +104,7 @@ import { AllChatsRow } from "./kinbot/AllChatsRow";
 import { RoutinesRow } from "./kinbot/RoutinesRow";
 import { HomeRow } from "./kinbot/HomeRow";
 import { setThreadArchived } from "../lib/kinbot/chatActions";
+import { t } from "../lib/i18n";
 import { RAIL_WIDTH, useSidebarMotion } from "../lib/kinbot/sidebarMotion"; // The rail animates its width
 import { enterOnce } from "../lib/kinbot/enter"; // Rows fade up once, not on every reorder
 
@@ -114,7 +115,7 @@ function preview(bot: Bot, status: BotStatus) {
     return { text: latest?.text ?? "Finished", tone: "muted" as const, icon: <CheckIcon size={15} />, at: latest?.at };
   if (status === "waiting")
     return {
-      text: `Waiting for you${latest ? `: ${latest.text}` : ""}`,
+      text: `${t("sidebar.waitingSaid")}${latest ? `: ${latest.text}` : ""}`,
       tone: "attention" as const,
       icon: null,
       at: latest?.at,
@@ -642,7 +643,11 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                       </span>
                       <span className="pinned-name w-full truncate px-1 text-center text-[12px] text-fg/90">
                         {b.name}
-                        {role && <span className="pinned-role-label block text-[10px] text-muted">{role}</span>}
+                        {role && (
+                          <span className="pinned-role-label block text-[10px] text-muted">
+                            {t(role === "Main Bot" ? "sidebar.role.main" : "sidebar.role.creator")}
+                          </span>
+                        )}
                       </span>
                     </RosterButton>
                     <button
@@ -753,12 +758,16 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
 
       {wide ? (
         <div className="mobile-home-toolbar flex shrink-0 items-center gap-3 px-4 py-3">
-          <RoundButton className="size-11" onClick={() => openDialog("connect-apps")} aria-label="Connect apps">
+          <RoundButton
+            className="size-11"
+            onClick={() => openDialog("connect-apps")}
+            aria-label={t("sidebar.connectApps")}
+          >
             <Grid2x2PlusIcon size={21} />
           </RoundButton>
           <UpdateButton large className="me-auto" />
-          <button className="mobile-new-bot" onClick={openCreate} aria-label="Create">
-            <PlusIcon size={20} aria-hidden="true" /> New
+          <button className="mobile-new-bot" onClick={openCreate} aria-label={t("sidebar.create")}>
+            <PlusIcon size={20} aria-hidden="true" /> {t("sidebar.new")}
           </button>
         </div>
       ) : (
@@ -832,9 +841,9 @@ function WorkRow({ large, compact, current }: { large?: boolean; compact?: boole
     <button
       type="button"
       onClick={openWork}
-      aria-label="Work"
-      aria-description={count ? `${count} waiting for you` : undefined}
-      title={compact ? "Work" : undefined}
+      aria-label={t("sidebar.work")}
+      aria-description={count ? t("sidebar.waitingForYou", { count }) : undefined}
+      title={compact ? t("sidebar.work") : undefined}
       aria-current={current ? "page" : undefined}
       className={clsx(
         "relative flex min-w-0 items-center rounded-[10px] text-left transition-colors",
@@ -852,7 +861,7 @@ function WorkRow({ large, compact, current }: { large?: boolean; compact?: boole
       >
         <BriefcaseBusinessIcon size={large ? 20 : 17} aria-hidden="true" />
       </span>
-      {!compact && <span className="min-w-0 flex-1 text-[13.5px]">Work</span>}
+      {!compact && <span className="min-w-0 flex-1 text-[13.5px]">{t("sidebar.work")}</span>}
       {count > 0 && (
         <span
           key={count}
@@ -892,9 +901,9 @@ function MapRow({ large, current }: { large: boolean; current: boolean }) {
         <MapIcon size={large ? 20 : 17} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13.5px] leading-5">Bot Map</span>
+        <span className="block truncate text-[13.5px] leading-5">{t("sidebar.map")}</span>
         <span className="block truncate text-[12.5px] leading-[18px] text-muted">
-          {count} Bot{count === 1 ? "" : "s"}
+          {t("sidebar.botCount", { count })}
         </span>
       </span>
     </button>
@@ -1153,11 +1162,11 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
       y={y}
       onClose={onClose}
       items={[
-        { label: "Get Kinbot for mobile", icon: <SmartphoneIcon size={14} />, onSelect: () => openDialog("mobile") },
+        { label: t("sidebar.menu.mobile"), icon: <SmartphoneIcon size={14} />, onSelect: () => openDialog("mobile") },
         {
-          label: "Usage",
+          label: t("sidebar.menu.usage"),
           icon: <GaugeIcon size={14} />,
-          detail: usagePeak === null ? undefined : `${usagePeak}% used`,
+          detail: usagePeak === null ? undefined : t("sidebar.menu.used", { percent: usagePeak }),
           chevron: true,
           onSelect: () => {
             useApp.setState({ settingsPane: "usage" });
@@ -1165,10 +1174,10 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
           },
         },
         health,
-        { label: "Settings", icon: <SettingsIcon size={14} />, onSelect: () => openDialog("settings") }, // Health, with how many need a look
+        { label: t("sidebar.settings"), icon: <SettingsIcon size={14} />, onSelect: () => openDialog("settings") }, // Health, with how many need a look
         "divider",
         {
-          label: "Log out",
+          label: t("sidebar.menu.logout"),
           icon: <LogOutIcon size={14} />,
           onSelect: async () => {
             const target = await signOutTarget();

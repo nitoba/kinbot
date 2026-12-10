@@ -95,7 +95,8 @@ test("a file field never shows: it is hidden and a button of ours opens it", () 
 });
 
 test("a <details> has the app's chevron: `kin-disclosure`, or a summary that draws its own", () => {
-  const OWN = ["automated-details", "avatar-import", "release-changelog"]; // chevrons in AutomatedCard.css, avatar-editor.css and ReleaseNotes
+  // Chevrons in AutomatedCard.css, avatar-editor.css, ReleaseNotes and (the first run's two) onboarding.css.
+  const OWN = ["automated-details", "avatar-import", "release-changelog", "kin-ob-others", "kin-ob-recap"];
   for (const { file, code } of sources) {
     for (const tag of tags(code, "details")) {
       if (/kin-disclosure/.test(tag.text) || OWN.some((own) => tag.text.includes(own))) continue;

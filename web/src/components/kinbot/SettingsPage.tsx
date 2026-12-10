@@ -24,6 +24,7 @@ import { onOtherProfile } from "../SettingsDialog";
 import { Spinner } from "../ui";
 import { SectionBody } from "./SettingsSections";
 import { SearchBox, SectionList, SideNav } from "./SettingsNav";
+import { ProfileLink } from "./SettingsProfile";
 import { SettingsHeadSlots, SettingsView } from "./SettingRows";
 import { t } from "../../lib/i18n";
 import { CloudState, useCloudTranscription } from "./SettingsYou";
@@ -80,8 +81,8 @@ function useRemoteWay(wanted: boolean) {
 function Head({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <header className="mb-6">
-      <h1 className="font-display text-[22px] leading-7 font-semibold">{title}</h1>
-      <p className="mt-0.5 text-[13.5px] text-text-subtle">{subtitle}</p>
+      <h1 className="font-display text-[30px] leading-9 font-semibold">{title}</h1>
+      <p className="mt-1 text-[14.5px] text-text-subtle">{subtitle}</p>
     </header>
   );
 }
@@ -129,7 +130,9 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     ).length;
   }, [bots, settings]);
   const remoteWay = useRemoteWay(narrow && !picked);
-  const valueOf = (id: SectionId) => sectionValue(id, { fullAccessBots: full, remoteWay });
+  const botCount = Object.values(bots).filter((bot) => !bot.hidden).length;
+  const valueOf = (id: SectionId) =>
+    sectionValue(id, { fullAccessBots: full, remoteWay, theme: settings?.theme, bots: botCount });
 
   // Connectors writes what needs the person under its name, and puts its "+" beside it.
   const ownHead = shown?.id === "connectors";
@@ -220,7 +223,17 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
               {result.sections.length === 0 ? (
                 <Empty query={query} />
               ) : (
-                <SectionList sections={result.sections} onPick={choose} value={valueOf} />
+                <SectionList
+                  sections={result.sections}
+                  onPick={choose}
+                  value={valueOf}
+                  searching={query.trim() !== ""}
+                  profile={
+                    query.trim() ? null : (
+                      <ProfileLink name={settings?.userName ?? ""} onOpen={() => choose("general")} />
+                    )
+                  }
+                />
               )}
             </>
           )}
@@ -230,15 +243,17 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   }
   return (
     <div data-page="settings" data-kin-trusted="" style={tint} className="kin-settings flex min-w-0 flex-1 bg-chat">
-      <SideNav sections={result.sections} active={shown?.id ?? null} onPick={choose} search={search} />
-      <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
-        {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
-        <div
-          className={clsx(
-            "mx-auto w-full px-10 py-8",
-            editingTheme ? "max-w-[1180px]" : ownHead ? "max-w-[880px]" : "max-w-[800px]",
-          )}
-        >
+      <SideNav
+        sections={result.sections}
+        active={shown?.id ?? null}
+        onPick={choose}
+        search={search}
+        searching={query.trim() !== ""}
+      />
+      {/* Keyed by section, so each one opens at its top. */}
+      <div key={shown?.id ?? "none"} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
+        {/* The block is 800 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
+        <div className={clsx("mx-auto w-full px-10 py-8", editingTheme ? "max-w-[1180px]" : "max-w-[880px]")}>
           {banner}
           {/* A section arrives with the page's usual fade-up each time another is picked. */}
           <div key={shown?.id ?? "none"} className="fade-up">

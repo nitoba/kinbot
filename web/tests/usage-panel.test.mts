@@ -6,6 +6,8 @@ const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
   build: { ssr: true, write: false, rollupOptions: { input: "virtual:usage-helpers" } },
+  // The helpers word things through lib/i18n, which reads React: bundled, so the data: URL needs no resolution.
+  ssr: { noExternal: true },
   plugins: [
     {
       name: "usage-helpers",

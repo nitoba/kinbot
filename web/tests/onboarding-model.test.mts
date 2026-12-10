@@ -53,17 +53,22 @@ const task = (patch: Record<string, unknown> = {}) =>
     ...patch,
   }) as ProviderInfo["task"];
 
-test("the rail has seven rows: done, current, next, and the T3 row says what it is doing", () => {
+test("the usual path is five steps: T3 only when it doesn't answer, the apps only when there is something to bring", () => {
   const items = rail(state({ at: "providers", outcomes: { t3: "done" } }), live({ connected: ["Claude"] }));
-  assert.equal(Object.keys(items).length, 7);
+  assert.deepEqual(Object.keys(items), ["providers", "bot", "app", "notify", "ready"]);
   assert.deepEqual(
-    Object.keys(items),
-    ["t3", "providers", "bot", "connect", "app", "notify", "ready"],
-    "the optional step is the fourth",
+    Object.values(items).map((item) => item.number),
+    [1, 2, 3, 4, 5],
   );
-  assert.deepEqual([items.t3!.status, items.providers!.status, items.bot!.status], ["done", "current", "next"]);
-  assert.equal(items.t3!.sub, "Connected");
-  assert.equal(items.t3!.tone, "good");
+  assert.deepEqual([items.providers!.status, items.bot!.status], ["current", "next"]);
+  const tools = rail(state({ at: "providers", outcomes: { t3: "done" } }), live({ toolsFound: 2 }));
+  assert.deepEqual(Object.keys(tools), ["providers", "bot", "connect", "app", "notify", "ready"]);
+  // A step the person is on, or did, stays on the path whatever the search says.
+  assert.ok(rail(state({ at: "connect", outcomes: { t3: "done" } }), live({ toolsFound: 0 })).connect);
+  assert.ok(rail(state({ at: "app", outcomes: { t3: "done", connect: "done" } }), live({ toolsFound: 0 })).connect);
+});
+
+test("the T3 row says what it is doing", () => {
   assert.equal(rail(state(), live({ t3: "connecting" })).t3!.sub, "Checking…");
   const down = rail(state(), live({ t3: "down" }));
   assert.equal(down.t3!.sub, "Not answering");
@@ -73,8 +78,8 @@ test("the rail has seven rows: done, current, next, and the T3 row says what it 
 test("steps after T3 are locked while T3 doesn't answer, and the AI step says why", () => {
   const items = rail(state(), live({ t3: "down" }));
   assert.deepEqual(
-    ["providers", "bot", "connect", "app", "notify", "ready"].map((id) => items[id as "bot"]!.status),
-    Array(6).fill("locked"),
+    ["providers", "bot", "app", "notify", "ready"].map((id) => items[id as "bot"]!.status),
+    Array(5).fill("locked"),
   );
   assert.equal(items.providers!.sub, "Needs T3 Code");
   assert.equal(lockedBy("t3", live({ t3: "down" })), null);
@@ -121,21 +126,24 @@ test("done rows carry what they settled: the provider's name, the bot's, the ins
 });
 
 test("the phone's progress and Home's words", () => {
-  assert.deepEqual(progressOf(state({ at: "providers" })), { at: 2, total: 7 });
-  assert.equal(leftLabel(state({ outcomes: { t3: "done", providers: "done" } })), "5 steps left");
+  assert.deepEqual(progressOf(state({ at: "providers" }), live()), { at: 1, total: 5 });
+  assert.deepEqual(progressOf(state({ at: "providers" }), live({ toolsFound: 1 })), { at: 1, total: 6 });
+  assert.equal(leftLabel(state({ at: "bot", outcomes: { t3: "done", providers: "done" } }), live()), "4 steps left");
   assert.equal(
     leftLabel(
       state({
+        at: "ready",
         outcomes: { t3: "done", providers: "done", bot: "done", connect: "skipped", app: "done", notify: "skipped" },
       }),
+      live(),
     ),
     "1 step left",
   );
   assert.match(
-    nextLine(state({ outcomes: { t3: "done", providers: "done", bot: "done" } }), live()),
+    nextLine(state({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }), live()),
     /Next: connect your tools \(optional\)\./,
   );
-  assert.match(nextLine(state({ outcomes: { t3: "done" } }), live()), /connect an AI account/);
+  assert.match(nextLine(state({ at: "providers", outcomes: { t3: "done" } }), live()), /connect an AI account/);
   assert.match(
     nextLine(state({ outcomes: { t3: "done" } }), live({ connected: ["Claude"] })),
     /check your AI accounts/,

@@ -195,15 +195,9 @@ html {
 
 /* ---- The gallery ---- */
 .kin-gallery-head {
-  margin: 4px 0 10px;
+  margin: 20px 0 10px;
   color: var(--text-subtle);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-}
-.kin-gallery-head:not(:first-child) {
-  margin-top: 18px;
+  font-size: 12.5px;
 }
 .kin-gallery-grid {
   display: grid;
@@ -224,50 +218,61 @@ html {
   position: relative;
   min-width: 0;
 }
+/* A colour: one card with the swatch and its name inside. The one you wear has the accent's edge and a tint of it. */
 .kin-gcard {
-  display: block;
+  display: flex;
   width: 100%;
+  height: 100%;
   min-width: 0;
-  border-radius: 14px;
+  flex-direction: column;
+  border: 1.5px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  padding: 8px;
+  transition:
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease;
 }
-.kin-gcard-label {
+.kin-gcard:hover {
+  border-color: var(--border-strong);
+}
+.kin-gcard-foot {
   display: flex;
   min-width: 0;
+  flex: 1;
   align-items: center;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
+  padding: 8px 4px 2px;
+}
+.kin-gcard-label {
+  display: block;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 18px;
+  overflow-wrap: anywhere;
 }
 .kin-gcard-note {
   display: block;
-  margin-top: 3px;
   color: var(--text-subtle);
   font-size: 11.5px;
+  line-height: 16px;
 }
 .kin-gcard-check {
-  display: grid;
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: 999px;
-  background: var(--bot, var(--accent));
-  color: var(--on-bot, #0b0d10);
+  flex: none;
+  color: var(--bot-text, var(--accent));
 }
-/* The selected card has a 2 px border in the accent, like the theme picker above it. */
-.kin-gcard[data-picked="true"] .kin-thumb {
+.kin-gcard[data-picked="true"] {
   border-color: var(--bot, var(--accent));
-  box-shadow: 0 0 0 1px var(--bot, var(--accent));
+  background: color-mix(in srgb, var(--bot, var(--accent)) 12%, var(--surface-raised));
 }
-.kin-gcard:focus-visible .kin-thumb {
+.kin-gcard:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .kin-gcard-menu {
   position: absolute;
-  top: 4px;
-  right: 4px;
+  top: 12px;
+  right: 12px;
   opacity: 0;
   transition: opacity var(--motion-fast);
 }
@@ -281,24 +286,27 @@ html {
   opacity: 1;
 }
 @media (pointer: coarse), (max-width: 760px) {
-  /* No hover to reveal it: the menu sits at the end of the label line, clear of the thumbnail. */
+  /* No hover to reveal it: the menu ends the name's line, which is as tall as the menu, so it never reaches the swatch. */
+  .kin-gcard-foot {
+    min-height: 52px;
+    padding-right: 38px;
+  }
   .kin-gcard-menu {
     top: auto;
-    right: -4px;
-    bottom: 12px;
+    right: 2px;
+    bottom: 8px;
     opacity: 1;
   }
   .kin-gcard-menu button {
+    width: 44px;
+    height: 44px;
     background: transparent;
     backdrop-filter: none;
-  }
-  .kin-gcard-label {
-    padding-right: 26px;
   }
 }
 .kin-gnew {
   display: flex;
-  min-height: 118px;
+  min-height: 104px;
   flex-direction: column;
   align-items: center;
   justify-content: center;

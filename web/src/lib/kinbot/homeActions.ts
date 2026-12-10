@@ -5,6 +5,7 @@ import { selectThread, toast, useApp } from "../../store";
 import { chatDraft } from "../chatDrafts";
 import type { Bot } from "../types";
 import { makeChat, nameNewChat } from "./chatActions";
+import { t } from "../i18n";
 import { clearHomeBox } from "./homeBox";
 
 /**
@@ -19,7 +20,12 @@ export async function askBot(bot: Bot, text: string, files: File[] = []) {
   const uploads = draft.addFiles(files);
   clearHomeBox();
   if (useApp.getState().page === "home") selectThread(bot, threadId);
-  else toast(`Started a chat with ${bot.name}.`, { href: "#", label: "Open", open: () => selectThread(bot, threadId) });
+  else
+    toast(t("home.ask.started", { bot: bot.name }), {
+      href: "#",
+      label: t("home.ask.open"),
+      open: () => selectThread(bot, threadId),
+    });
   void (async () => {
     await uploads;
     // A file that didn't upload has left the draft with its own toast: the rest waits in the chat for the user.

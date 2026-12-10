@@ -63,6 +63,10 @@ const checked = (name: string) =>
     .filter((radio) => radio.getAttribute("aria-checked") === "true")
     .map((radio) => radio.textContent!.trim());
 const group = (name: string) => document.querySelector(`[role="radiogroup"][aria-label="${name}'s access"]`)!;
+const names = (name: string) =>
+  [...group(name).querySelectorAll('[role="radio"][aria-checked="true"]')].map((radio) =>
+    radio.getAttribute("aria-label"),
+  );
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
 
 test("a button outside a footer is 36 px with radius 8, not the 32 px round pill", async () => {
@@ -168,8 +172,11 @@ test("Settings → Permissions: a bot on the default has its effective level sel
     bots: { atlas: bot("atlas", "Atlas"), dev: bot("dev", "Dev", { accessLevel: "full-access" }) },
   });
   await env.mount(h(mod.AccessPerBot));
-  assert.deepEqual(checked("Atlas"), ["Auto-reviewdefault"], "the default level is selected and says so");
-  assert.deepEqual(checked("Dev"), ["Full access"], "a level of its own is selected and is not 'default'");
+  // The segment shows the short word; the name a screen reader hears is the level's, and says it is the default.
+  assert.deepEqual(checked("Atlas"), ["Reviewdefault"], "the default level is selected and says so");
+  assert.deepEqual(names("Atlas"), ["Auto-review is the default"]);
+  assert.deepEqual(checked("Dev"), ["Full"], "a level of its own is selected and is not 'default'");
+  assert.deepEqual(names("Dev"), ["Full access"]);
 });
 
 test("a bare dialog adds no head of its own: the caller draws the title and the ×", async () => {

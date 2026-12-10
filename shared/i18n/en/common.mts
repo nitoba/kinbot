@@ -12,5 +12,5 @@ export const EN_COMMON = {
   "time.dAgo": "{n}d ago",
   "language.label": "Language",
   "language.auto": "Automatic (follow the browser)",
-  "language.helper": "The language of the app and of what Kinbot writes for you: notifications, approvals and errors.",
+  "language.helper": "The whole app changes right away, notifications included.",
 };

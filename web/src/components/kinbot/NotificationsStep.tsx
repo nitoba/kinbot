@@ -85,12 +85,15 @@ export function NotificationsStep({
   onStage,
   onDone,
   compact = false,
+  flat = false,
   details = false,
 }: {
   onStage?: (stage: NotifyStage) => void;
   /** Called once the device is on, for a host that moves to the next step. */
   onDone?: () => void;
   compact?: boolean;
+  /** Inside a card that already says what this is (the first run): no box of its own, and "off" is only the button. */
+  flat?: boolean;
   /** Settings also says what the browser allows and how many devices get the push. */
   details?: boolean;
 }) {
@@ -110,6 +113,24 @@ export function NotificationsStep({
         <Spinner />
       </div>
     );
+  if (flat && stage === "off")
+    return (
+      <div data-notify-stage="off" className="kin-swap flex w-full flex-col items-center gap-2.5 text-center">
+        <Pill
+          // i18n-ok: class names
+          className="h-11 gap-2 rounded-xl bg-bot! px-5 text-on-bot!"
+          loading={busy === "on"}
+          disabled={busy !== null}
+          onClick={() => void setup.turnOn()}
+        >
+          <BellIcon size={16} aria-hidden="true" /> {t("notify.turnOn")}
+        </Pill>
+        <span className="text-[12.5px] text-text-subtle">{t("notify.askOnce")}</span>
+        <p role="alert" className={problem ? "kin-swap text-[12.5px] text-danger-text" : "sr-only"}>
+          {problem}
+        </p>
+      </div>
+    );
   const copy = notifyCopy(stage);
   const Icon = ICON[stage];
   const permission = t(`notify.perm.${state.permission}`);
@@ -117,8 +138,10 @@ export function NotificationsStep({
     <div
       data-notify-stage={stage}
       className={clsx(
-        "flex items-start gap-3.5 rounded-[16px] border border-line bg-surface-raised",
-        compact ? "p-3.5" : "p-4",
+        "flex items-start gap-3.5",
+        flat
+          ? "kin-swap w-full max-w-[440px]"
+          : clsx("rounded-[16px] border border-line bg-surface-raised", compact ? "p-3.5" : "p-4"),
       )}
     >
       <span

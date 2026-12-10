@@ -21,7 +21,7 @@ import {
   seesImages,
   type ProviderTurn,
 } from "./fixture-share.mts"; // (#73) What the provider receives, and the share-photos scenario
-import { PROVIDERS_SCENARIO, createProviderFixture } from "./fixture-providers.mts"; // The providers scenario's states and RPCs
+import { ACCOUNTS_SCENARIO, PROVIDERS_SCENARIO, createProviderFixture } from "./fixture-providers.mts"; // The providers scenario's states and RPCs
 import { seedSpend } from "./fixture-spend.mts";
 import { SKILLS_PROVIDER_SKILLS, SKILLS_SAMPLES } from "./fixture-skills.mts";
 
@@ -306,8 +306,11 @@ export async function startFakeT3(
   validateScenario(scenario);
   const roomsLike = scenario === "rooms" || scenario === "room-discussions" || scenario === "context";
   const providerFx =
-    scenario === PROVIDERS_SCENARIO || scenario === "fresh-install" || scenario === "health"
-      ? createProviderFixture()
+    scenario === PROVIDERS_SCENARIO ||
+    scenario === ACCOUNTS_SCENARIO ||
+    scenario === "fresh-install" ||
+    scenario === "health"
+      ? createProviderFixture(scenario)
       : null; // Provider states, sign-in and install flows
   const samples = samplesFor(scenario);
   const landing = scenario === "landing" ? landingData() : null;

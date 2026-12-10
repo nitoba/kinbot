@@ -14,11 +14,10 @@ import {
   ListChecksIcon,
   ShieldCheckIcon,
   ShieldOffIcon,
+  WandSparklesIcon,
   ZapIcon,
 } from "../../icons";
 import {
-  ACCESS_DESCRIPTION,
-  ACCESS_LABEL,
   ACCESS_LEVELS,
   effectiveAccessLevel,
   globalRuntimeMode,
@@ -37,15 +36,16 @@ import { useRuleActions } from "./ruleActions";
 import { BotRulesSection } from "./ApprovalRulesList";
 import { describeScope, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
 import { ModalFooter } from "./ModalFooter";
+import { accessDescription, accessLabel, accessShort } from "../../lib/kinbot/accessWords";
+import { botTokens } from "../../lib/kinbot/botTokens";
 
 const ICON: Record<AccessLevel, typeof HandIcon> = {
   "ask-first": HandIcon,
-  "auto-review": ShieldCheckIcon,
+  "auto-review": WandSparklesIcon,
   "full-access": ZapIcon,
 };
 
 /** The bot's level, what it resolves to, and the one way to change it (Full access asks first). */
-// i18n-todo:start (the access level pickers and the Full access question, not yet translated)
 export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   const settings = useApp((state) => state.settings);
   const globalMode = globalRuntimeMode(settings);
@@ -61,13 +61,17 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
     setBusy(true);
     try {
       await setAccessLevel(bot, level, confirmed);
-      toast(level ? `${bot.name}: ${ACCESS_LABEL[level]}` : `${bot.name} follows the default`);
+      toast(
+        level
+          ? t("access.changed", { bot: bot.name, level: accessLabel(level) })
+          : t("access.followsDefault", { bot: bot.name }),
+      );
       void onSaved?.();
       return true;
     } catch (error) {
       // This page didn't know the bot wasn't at Full access (another tab changed it): ask now.
       if (needsConfirmation(error)) setConfirming({ level });
-      else toast(error instanceof Error ? error.message : "Couldn't change the access level");
+      else toast(error instanceof Error ? error.message : t("access.changeFailed"));
       return false;
     } finally {
       setBusy(false);
@@ -98,12 +102,12 @@ export function AccessSection({ bot }: { bot: Bot }) {
   return (
     <div data-kin-trusted="" className="kin-access mb-5">
       <div className="mb-1.5 flex items-center gap-2 px-1 text-[12.5px] text-muted">
-        Access
+        {t("access.heading")}
         {access.effective === "full-access" && <FullAccessBadge />}
       </div>
       <div
         role="radiogroup"
-        aria-label={`${bot.name}'s access`}
+        aria-label={t("access.of", { bot: bot.name })}
         className="flex flex-col gap-0.5 rounded-2xl bg-card p-1"
       >
         {ACCESS_LEVELS.map((level) => {
@@ -124,8 +128,8 @@ export function AccessSection({ bot }: { bot: Bot }) {
             >
               <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
               <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] leading-5">{ACCESS_LABEL[level]}</span>
-                <span className="block text-[12.5px] leading-[18px] text-muted">{ACCESS_DESCRIPTION[level]}</span>
+                <span className="block text-[13.5px] leading-5">{accessLabel(level)}</span>
+                <span className="block text-[12.5px] leading-[18px] text-muted">{accessDescription(level)}</span>
               </span>
               {selected && <CheckIcon size={15} aria-hidden="true" className="mt-0.5 shrink-0" />}
             </button>
@@ -141,10 +145,10 @@ export function AccessSection({ bot }: { bot: Bot }) {
             onClick={() => access.choose(null)}
             className="underline underline-offset-2 hover:text-fg disabled:opacity-60"
           >
-            Use default ({ACCESS_LABEL[access.globalLevel]})
+            {t("access.useDefault", { level: accessLabel(access.globalLevel) })}
           </button>
         ) : (
-          <span>Following the default ({ACCESS_LABEL[access.globalLevel]}).</span>
+          <span>{t("access.followingDefault", { level: accessLabel(access.globalLevel) })}</span>
         )}
       </div>
       <BotRulesSection bot={bot} />
@@ -153,23 +157,46 @@ export function AccessSection({ bot }: { bot: Bot }) {
   );
 }
 
-/** What each level means, in three cards under the list (board "07 · Settings · Permissions"). */
-export function LevelCards() {
+/** The tile colour each level wears on the cards ("34 · Settings · Permissions"): amber asks, the bot's colour reviews, red doesn't ask. */
+const LEVEL_TONE: Record<AccessLevel, string> = {
+  "ask-first": "warn",
+  "auto-review": "bot",
+  "full-access": "danger",
+};
+
+/**
+ * What each level means, in three cards (board "34 · Settings · Permissions"). The card of the level a bot gets when it has none of
+ * its own says "Default". They explain; the level of each bot is set below, and the default beside it.
+ */
+export function LevelCards({ current }: { current: AccessLevel }) {
   return (
-    <div className="kin-access-levels mb-7 grid grid-cols-3 gap-2.5 max-md:grid-cols-1">
+    <ul className="kin-access-levels mb-8 grid grid-cols-3 gap-3 max-md:grid-cols-1">
       {ACCESS_LEVELS.map((level) => {
         const Icon = ICON[level];
         return (
-          <div key={level} data-level={level} className="rounded-xl bg-fill-1 px-3.5 py-3">
-            <div className="flex items-center gap-2 text-[13px] font-medium">
-              <Icon size={14} aria-hidden="true" className={level === "full-access" ? "text-warn-text" : undefined} />
-              {ACCESS_LABEL[level]}
+          <li
+            key={level}
+            data-level={level}
+            data-current={level === current || undefined}
+            data-tone={LEVEL_TONE[level]}
+            className="kin-level-card rounded-[20px] border border-line bg-surface-raised p-4"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <span className="kin-level-tile grid size-11 place-items-center rounded-[14px]">
+                <Icon size={22} aria-hidden="true" />
+              </span>
+              {level === current && (
+                <span className="kin-level-tag rounded-full px-2.5 py-0.5 text-[12px] font-medium">
+                  {t("access.default.tag")}
+                </span>
+              )}
             </div>
-            <p className="mt-1.5 text-[12.5px] leading-[18px] text-text-subtle">{ACCESS_DESCRIPTION[level]}</p>
-          </div>
+            <div className="mt-3 text-[16px] leading-5 font-semibold">{accessLabel(level)}</div>
+            <p className="mt-1 text-[13px] leading-[19px] text-text-subtle">{accessDescription(level)}</p>
+          </li>
         );
       })}
-    </div>
+    </ul>
   );
 }
 
@@ -179,14 +206,17 @@ export function AccessPerBot({ action }: { action?: ReactNode }) {
   const shown = Object.values(bots).filter((bot) => !bot.hidden);
   if (!shown.length) return null;
   return (
-    <section aria-labelledby="kin-access-title" className="kin-access-per-bot mb-4">
+    <section aria-labelledby="kin-access-title" className="kin-access-per-bot mb-8">
       <div className="mb-2.5 flex min-h-8 items-end gap-3 pl-0.5">
-        <h3 id="kin-access-title" className="flex-1 text-[14px] leading-5 font-medium">
-          Access per bot
-        </h3>
+        <div className="min-w-0 flex-1">
+          <h3 id="kin-access-title" className="text-[15.5px] leading-6 font-semibold">
+            {t("access.perBot")}
+          </h3>
+          <p className="text-[12.5px] text-text-subtle">{t("access.perBot.hint")}</p>
+        </div>
         {action}
       </div>
-      <ul className="flex flex-col overflow-hidden rounded-[16px] border border-line bg-card">
+      <ul className="flex flex-col overflow-hidden rounded-[20px] border border-line bg-surface-raised">
         {shown.map((bot) => (
           <li key={bot.slug} className="border-b border-line last:border-b-0">
             <AccessRow bot={bot} />
@@ -200,24 +230,29 @@ export function AccessPerBot({ action }: { action?: ReactNode }) {
 function AccessRow({ bot }: { bot: Bot }) {
   const access = useBotAccess(bot);
   return (
-    <div className="flex min-h-[66px] flex-wrap items-center gap-x-3.5 gap-y-1.5 px-4 py-3">
-      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} state="idle" />
+    <div
+      style={botTokens(bot.color)}
+      className="flex min-h-[72px] flex-wrap items-center gap-x-3.5 gap-y-1.5 px-4 py-3"
+    >
+      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />
       <span className="min-w-0 flex-1 basis-32">
-        <span className="flex items-center gap-2 text-[13.5px]">
+        <span className="flex items-center gap-2 text-[14.5px] font-medium text-bot-text">
           <span className="truncate">{bot.name}</span>
           {access.effective === "full-access" && <FullAccessBadge />}
         </span>
         <span className="block truncate text-[12.5px] text-muted">
-          {access.own ? ACCESS_DESCRIPTION[access.own] : `Default · ${ACCESS_LABEL[access.globalLevel]}`}
+          {access.own
+            ? accessDescription(access.own)
+            : t("access.defaultFor", { level: accessLabel(access.globalLevel) })}
         </span>
         <NotApplied bot={bot} />
       </span>
       {/* One track with the bot's level filled. A bot on the default has no level of its own, but it does have one in
-          effect, so that one is selected and says it is the default (board "07 · Settings · Permissions"). */}
+          effect, so that one is selected and says it is the default (board "34 · Settings · Permissions"). */}
       <div
         role="radiogroup"
-        aria-label={`${bot.name}'s access`}
-        className="flex shrink-0 gap-0.5 rounded-lg bg-fill-1 p-[3px]"
+        aria-label={t("access.of", { bot: bot.name })}
+        className="kin-level-track flex shrink-0 gap-0.5 rounded-xl bg-fill-1 p-[3px]"
       >
         {ACCESS_LEVELS.map((level) => {
           const selected = access.effective === level;
@@ -228,20 +263,22 @@ function AccessRow({ bot }: { bot: Bot }) {
               type="button"
               role="radio"
               aria-checked={selected}
+              // The segment shows a short word; its name is the level's, and says when it is only the default.
+              aria-label={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
               disabled={access.busy}
               onClick={() => access.choose(level)}
-              title={byDefault ? `${ACCESS_LABEL[level]} is the default` : undefined}
+              title={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
               className={clsx(
-                "flex min-h-8 items-center gap-1.5 rounded-md px-3 text-[12.5px] transition-colors disabled:opacity-60 max-sm:min-h-11",
+                "flex min-h-9 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] transition-colors disabled:opacity-60 max-md:min-h-11",
                 selected
                   ? level === "full-access"
                     ? "bg-warn-bg text-warn-text"
-                    : "bg-active text-fg"
+                    : "bg-surface-raised text-fg shadow-sm"
                   : "text-muted hover:bg-hover hover:text-fg",
               )}
             >
-              {ACCESS_LABEL[level]}
-              {byDefault && <span className="text-[10.5px] font-normal opacity-70">default</span>}
+              {accessShort(level)}
+              {byDefault && <span className="text-[10.5px] font-normal opacity-70">{t("access.default")}</span>}
             </button>
           );
         })}
@@ -256,7 +293,7 @@ function NotApplied({ bot }: { bot: Bot }) {
   if (!bot.accessPending) return null;
   return (
     <p role="status" className="kin-access-pending mt-1.5 px-1 text-[12.5px] text-warn-text">
-      Not applied yet, retrying.
+      {t("access.notApplied")}
     </p>
   );
 }
@@ -264,16 +301,12 @@ function NotApplied({ bot }: { bot: Bot }) {
 export function FullAccessBadge() {
   return (
     <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn-text">
-      <ZapIcon size={10} aria-hidden="true" /> Full access
+      <ZapIcon size={10} aria-hidden="true" /> {accessLabel("full-access")}
     </span>
   );
 }
 
-const STOPS_ASKING = [
-  "Shell commands and deploys",
-  "Editing and deleting files in its folder and your projects",
-  "Sending email and calendar invites",
-];
+const stopsAsking = () => [t("access.stops.commands"), t("access.stops.files"), t("access.stops.mail")];
 
 /** "Give Atlas full access?": what stops asking, and what the bot is only told to ask about (the Always Ask rules). */
 export function FullAccessConfirm({
@@ -288,45 +321,39 @@ export function FullAccessConfirm({
   const rules = useApp((state) => state.settings?.rules?.alwaysAsk) ?? [];
   const never = useApprovalRules((state) => rulesOf(state, bot.slug)).filter((rule) => rule.effect === "never");
   return (
-    <Modal onClose={onClose} title={`Give ${bot.name} full access?`} className="w-[480px] max-w-full">
+    <Modal onClose={onClose} title={t("access.confirm.title", { bot: bot.name })} className="w-[480px] max-w-full">
       <div className="flex flex-col gap-4 p-4 text-[13.5px]">
         {bot.shape && bot.color && (
           <div className="kin-state-in flex justify-center" aria-hidden="true">
             <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={56} state="idle" />
           </div>
         )}
-        <p className="leading-5 text-muted">
-          {bot.name} will run commands, edit files and use connected apps without asking you first, in every chat and
-          room.
-        </p>
-        <Block title="Stops asking" items={STOPS_ASKING} icon={<CircleCheckIcon size={14} aria-hidden="true" />} />
+        <p className="leading-5 text-muted">{t("access.confirm.lede", { bot: bot.name })}</p>
         <Block
-          title="Still blocked — your Never rules (Kinbot enforces these)"
-          items={
-            never.length
-              ? never.map((rule) => describeScope(rule.scope))
-              : ["No Never rules yet. Add some in Settings → Permissions."]
-          }
+          title={t("access.confirm.stops")}
+          items={stopsAsking()}
+          icon={<CircleCheckIcon size={14} aria-hidden="true" />}
+        />
+        <Block
+          title={t("access.confirm.never")}
+          items={never.length ? never.map((rule) => describeScope(rule.scope)) : [t("access.confirm.neverNone")]}
           icon={<BanIcon size={14} aria-hidden="true" />}
           warn
         />
         <Block
-          title="Told to ask anyway — your Always Ask rules"
-          items={rules.length ? rules : ["No rules yet. Add some in Settings → Permissions."]}
+          title={t("access.confirm.ask")}
+          items={rules.length ? rules : [t("access.confirm.askNone")]}
           icon={<HandIcon size={14} aria-hidden="true" />}
           warn
         />
-        <p className="text-[12.5px] text-muted">
-          Never rules are enforced by Kinbot. The Always Ask list is only an instruction {bot.name} follows; nothing
-          stops it if it doesn't, so only give full access to a bot you trust.
-        </p>
+        <p className="text-[12.5px] text-muted">{t("access.confirm.note", { bot: bot.name })}</p>
       </div>
-      <ModalFooter note={`Change anytime in ${bot.name} › Permissions`}>
+      <ModalFooter note={t("access.confirm.footer", { bot: bot.name })}>
         <Pill variant="soft" onClick={onClose}>
-          Cancel
+          {t("access.confirm.cancel")}
         </Pill>
         <Pill onClick={onConfirm} className="kin-state-btn bg-warn text-on-warn">
-          <ShieldOffIcon size={14} aria-hidden="true" /> Give full access
+          <ShieldOffIcon size={14} aria-hidden="true" /> {t("access.confirm.give")}
         </Pill>
       </ModalFooter>
     </Modal>
@@ -354,7 +381,6 @@ function Block({ title, items, warn, icon }: { title: string; items: string[]; w
   );
 }
 
-// i18n-todo:end
 /**
  * The "Always for <bot>" control on an approval card: remember this answer for the bot ("Always allow" or "Never allow", with
  * the scope it would cover said in words), or raise the bot's access so it stops asking for this kind of request.

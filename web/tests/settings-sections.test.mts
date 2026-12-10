@@ -131,11 +131,11 @@ const radio = (group: string, name: string) =>
 
 // ---------- Appearance ----------
 
-test("Appearance: every pick saves at once, and the page is the board's four groups", async () => {
+test("Appearance: every pick saves at once, and the page is the board's groups", async () => {
   await section("AppearanceSection");
   assert.deepEqual(
     $$("section[aria-label]").map((group) => group.getAttribute("aria-label")),
-    ["Theme", "Themes", "Shape and type", "Buttons and links", "This device"],
+    ["Theme", "Themes", "Details", "This device"],
   );
   assert.deepEqual(
     $$("[role=radiogroup][aria-label=Theme] [role=radio]").map((el) => el.textContent!.trim()),

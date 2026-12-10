@@ -7,19 +7,21 @@ import { openDialog, useApp } from "../../store";
 import { AccountMenu } from "../Sidebar";
 import { RoundButton } from "../ui";
 import { InstallApp } from "./InstallApp";
+import { t } from "../../lib/i18n";
 
-const CONNECTION: Record<string, { text: string; dot: string }> = {
-  open: { text: "T3 connected", dot: "bg-success" },
-  connecting: { text: "T3 connecting…", dot: "bg-attention" },
-  closed: { text: "T3 disconnected", dot: "bg-danger" },
-};
+const CONNECTION = {
+  open: { text: "sidebar.t3.open", dot: "bg-success" },
+  connecting: { text: "sidebar.t3.connecting", dot: "bg-attention" },
+  closed: { text: "sidebar.t3.closed", dot: "bg-danger" },
+} as const;
 
 export function SidebarFooter({ update }: { update?: ReactNode }) {
   const settings = useApp((s) => s.settings);
   const connection = useApp((s) => s.connection);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const name = settings?.userName || "You";
+  const name = settings?.userName || t("sidebar.you");
   const status = CONNECTION[connection] ?? CONNECTION.closed;
+  const text = t(status.text);
   return (
     <>
       <InstallApp variant="row" />
@@ -30,7 +32,7 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
             const box = event.currentTarget.getBoundingClientRect();
             setMenu({ x: box.left, y: box.top - 150 });
           }}
-          aria-label="Open account menu"
+          aria-label={t("sidebar.account")}
           className="-ml-3.5 flex h-full min-w-0 flex-1 items-center gap-3 rounded-xl pl-3.5 text-left hover:bg-hover"
         >
           <span className="relative grid size-7 shrink-0 place-items-center rounded-full bg-pill-soft text-[12px] font-medium">
@@ -45,7 +47,7 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
                 aria-hidden="true"
               />
               <span key={status.text} className="kin-swap truncate">
-                {status.text}
+                {text}
               </span>
             </span>
           </span>
@@ -53,8 +55,8 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
         <RoundButton
           className="kin-gear rounded-[8px]! border-0 bg-transparent"
           onClick={() => openDialog("settings")}
-          title="Settings"
-          aria-label="Settings"
+          title={t("sidebar.settings")}
+          aria-label={t("sidebar.settings")}
         >
           <SettingsIcon size={16} aria-hidden="true" />
         </RoundButton>

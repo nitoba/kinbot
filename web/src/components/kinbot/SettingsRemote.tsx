@@ -24,14 +24,15 @@ import { Pill, Switch } from "../ui";
 import { Target } from "./SettingRows";
 import { Group, IconTile, Notice, Panel, StatusPill } from "./SettingsKit";
 import { Skeleton } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 const ACCESS_GUIDE = "https://github.com/nitoba/kinbot/blob/main/docs/cloudflare-access.md";
-const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong");
+const message = (error: unknown) => (error instanceof Error ? error.message : t("remote.wentWrong"));
 
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Link copied");
+    toast(t("remote.copied"));
   } catch {
     toast(text);
   }
@@ -61,13 +62,14 @@ export function AddressLine({ url, scan = true }: { url: string; scan?: boolean 
         <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
           {url}
         </a>
-        <Pill variant="soft" className="h-7! px-2.5!" aria-label="Copy link" onClick={() => void copy(url)}>
-          <CopyIcon size={13} aria-hidden="true" /> Copy
+        {/* i18n-ok: class names */}
+        <Pill variant="soft" className="h-7! px-2.5!" aria-label={t("remote.copyLink")} onClick={() => void copy(url)}>
+          <CopyIcon size={13} aria-hidden="true" /> {t("remote.copy")}
         </Pill>
         {scan && (
           <button
             type="button"
-            aria-label="Show QR code"
+            aria-label={t("remote.qr")}
             aria-pressed={qr}
             onClick={() => setQr((value) => !value)}
             className={clsx(
@@ -82,7 +84,7 @@ export function AddressLine({ url, scan = true }: { url: string; scan?: boolean 
       {qr && (
         <div className="kin-swap mt-3 flex items-center gap-3 text-[12.5px] leading-5 text-text-subtle">
           <QrCode url={url} className="size-32" />
-          <p>Scan with your phone to open {PRODUCT_NAME}, then add it to your Home Screen.</p>
+          <p>{t("remote.scan", { product: PRODUCT_NAME })}</p>
         </div>
       )}
     </div>
@@ -135,21 +137,21 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
   if (state.password.fromEnv)
     return (
       <div className="flex items-center gap-2 text-success-text">
-        <KeyRoundIcon size={14} aria-hidden="true" /> Password set by BOT_PASSWORD in .env
+        <KeyRoundIcon size={14} aria-hidden="true" /> {t("remote.envPassword")}
       </div>
     );
   if (set && !changing)
     return (
       <div className="flex items-center gap-2">
         <span className="flex flex-1 items-center gap-2 text-success-text">
-          <KeyRoundIcon size={14} aria-hidden="true" /> Password set · changing it signs out every other device
+          <KeyRoundIcon size={14} aria-hidden="true" /> {t("remote.passwordSet")}
         </span>
         <button
           type="button"
           onClick={() => setChanging(true)}
           className="text-[12.5px] text-text-subtle underline-offset-2 hover:text-fg hover:underline"
         >
-          Change
+          {t("remote.change")}
         </button>
       </div>
     );
@@ -167,8 +169,8 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
       <input
         type="password"
         autoComplete="new-password"
-        aria-label={set ? "New password" : "Password"}
-        placeholder={set ? "New password" : "Password"}
+        aria-label={set ? t("remote.newPassword") : t("remote.password")}
+        placeholder={set ? t("remote.newPassword") : t("remote.password")}
         minLength={8}
         required
         value={password}
@@ -176,19 +178,15 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
         className="settings-input w-48"
       />
       <Pill type="submit" variant="soft" disabled={busy || password.length < 8}>
-        {busy ? "Saving…" : "Save"}
+        {busy ? t("remote.saving") : t("remote.save")}
       </Pill>
       {set && (
         <Pill type="button" variant="ghost" onClick={() => setChanging(false)}>
-          Cancel
+          {t("remote.cancel")}
         </Pill>
       )}
       <span className="basis-full text-text-subtle">
-        {set
-          ? "Changing it signs out every other device."
-          : state.localOnly
-            ? "Require a password to open this profile."
-            : "Set a password before turning the Cloudflare link on: anyone with a public link sees the sign-in page first."}
+        {set ? t("remote.signsOut") : state.localOnly ? t("remote.require") : t("remote.before")}
       </span>
     </form>
   );
@@ -196,7 +194,7 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
 
 function RemoteSkeleton() {
   return (
-    <div role="status" aria-label="Loading remote access" className="shimmer-container flex flex-col gap-4">
+    <div role="status" aria-label={t("remote.loading")} className="shimmer-container flex flex-col gap-4">
       {[0, 1, 2].map((index) => (
         <Panel key={index}>
           <div className="flex min-h-[66px] items-center gap-3.5 px-4 py-3">
@@ -256,11 +254,11 @@ export function RemoteAccessSection() {
   if (!state)
     return ways(
       error ? (
-        <Notice tone="danger" title="Couldn't load remote access">
+        <Notice tone="danger" title={t("remote.loadFailed")}>
           <span role="alert">{error}</span>
           <div className="mt-2">
             <Pill variant="soft" onClick={() => void load()}>
-              Try again
+              {t("remote.tryAgain")}
             </Pill>
           </div>
         </Notice>
@@ -280,10 +278,7 @@ export function RemoteAccessSection() {
     return ways(
       <>
         {errorNotice}
-        <Group
-          title="Local sign-in"
-          hint="This profile is available on this device. Remote access is configured in the Personal profile."
-        >
+        <Group title={t("remote.local")} hint={t("remote.localText")}>
           <Panel>
             <div className="px-4 py-3.5 text-[12.5px]">
               <PasswordLine state={state} busy={busy === "password"} onSave={savePassword} />
@@ -298,35 +293,34 @@ export function RemoteAccessSection() {
   const check = () => void act("check", api.access);
 
   // Tailscale: what stands in the way, or the link when it's on.
-  let tsDesc: ReactNode = `A private https link that only ${ts.login ?? "you"} can open, from devices on your tailnet.`;
+  let tsDesc: ReactNode = t("remote.tsPrivate", { who: ts.login ?? t("remote.you") });
   let tsControl: ReactNode = null;
   const tsOn = ts.fromEnv || (ts.enabled && !!ts.url && !!ts.https);
   if (ts.fromEnv) {
-    tsDesc = "Set up in .env (TAILNET_PORT).";
+    tsDesc = t("remote.envTs");
+    // i18n-ok: a brand
     tsControl = <Switch checked disabled label="Tailscale" onChange={() => {}} />;
   } else if (!ts.installed) {
-    tsDesc = "Tailscale isn't installed on this machine.";
-    tsControl = <OutLink href="https://tailscale.com/download">Get Tailscale</OutLink>;
+    tsDesc = t("remote.tsMissing");
+    tsControl = <OutLink href="https://tailscale.com/download">{t("remote.getTs")}</OutLink>;
   } else if (ts.needsLogin) {
-    tsDesc = "Tailscale is signed out on this machine.";
+    tsDesc = t("remote.tsSignedOut");
     tsControl = ts.authUrl ? (
-      <OutLink href={ts.authUrl}>Sign in</OutLink>
+      <OutLink href={ts.authUrl}>{t("remote.signIn")}</OutLink>
     ) : (
-      <span className="text-[12.5px] text-text-subtle">Open Tailscale and sign in</span>
+      <span className="text-[12.5px] text-text-subtle">{t("remote.openTs")}</span>
     );
   } else if (!ts.running) {
-    tsDesc = "Tailscale isn't running on this machine. Start it, then check again.";
+    tsDesc = t("remote.tsStopped");
   } else if (!ts.https) {
-    tsDesc = `HTTPS certificates are off for your tailnet. ${PRODUCT_NAME} needs them to work as an app on your phone.`;
-    tsControl = <OutLink href="https://login.tailscale.com/admin/dns">Turn on HTTPS</OutLink>;
+    tsDesc = t("remote.tsNoHttps", { product: PRODUCT_NAME });
+    tsControl = <OutLink href="https://login.tailscale.com/admin/dns">{t("remote.https")}</OutLink>;
   } else if (ts.enabled && ts.url) {
-    tsDesc =
-      ts.serving === false
-        ? "Tailscale isn't serving this link right now. Turn it off and on again."
-        : `Only ${ts.users.join(", ")} can open it, from devices on your tailnet.`;
+    tsDesc = ts.serving === false ? t("remote.tsNotServing") : t("remote.tsOnly", { who: ts.users.join(", ") });
     tsControl = (
       <Switch
         checked
+        // i18n-ok: a brand
         label="Tailscale"
         busy={busy === "tailscale"}
         disabled={busy !== null}
@@ -337,6 +331,7 @@ export function RemoteAccessSection() {
     tsControl = (
       <Switch
         checked={false}
+        // i18n-ok: a brand
         label="Tailscale"
         busy={busy === "tailscale"}
         disabled={busy !== null}
@@ -348,8 +343,8 @@ export function RemoteAccessSection() {
     <button
       type="button"
       onClick={check}
-      aria-label="Check again"
-      title="Check again"
+      aria-label={t("remote.checkAgain")}
+      title={t("remote.checkAgain")}
       className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg"
     >
       <RefreshCwIcon size={14} aria-hidden="true" />
@@ -363,13 +358,12 @@ export function RemoteAccessSection() {
     if (!service.enabled) {
       serviceDesc = (
         <>
-          One permanent link that outlives any one machine. Turn it on here and on your other machine, such as a NAS and
-          a Mac, and Tailscale opens whichever is up.
+          {t("remote.serviceText")}
           {!service.tagged && (
             <span className="mt-1 block">
-              Tailscale only lets tagged machines host a Service. Tag this machine in the Tailscale admin console first.
+              {t("remote.needsTag")}
               <span className="mt-2 flex text-fg">
-                <OutLink href="https://login.tailscale.com/admin/machines">Machines</OutLink>
+                <OutLink href="https://login.tailscale.com/admin/machines">{t("remote.machines")}</OutLink>
               </span>
             </span>
           )}
@@ -378,20 +372,19 @@ export function RemoteAccessSection() {
     } else if (!service.serving) {
       serviceDesc = (
         <>
-          Tailscale isn't serving the shared link from this machine right now. Turn it off and on again.
+          {t("remote.sharedNotServing")}
           {service.url && <AddressLine url={service.url} scan={false} />}
         </>
       );
     } else if (!service.approved) {
       serviceDesc = (
         <>
-          Waiting for Tailscale. Add a Service named <code>{label}</code> in the admin console and approve this machine
-          as a host, then check again.
+          {t("remote.waitingBefore")} <code>{label}</code> {t("remote.waitingAfter")}
           {service.url && <AddressLine url={service.url} scan={false} />}
           <span className="mt-2 flex flex-wrap items-center gap-2 text-fg">
-            <OutLink href="https://login.tailscale.com/admin/services">Services</OutLink>
+            <OutLink href="https://login.tailscale.com/admin/services">{t("remote.services")}</OutLink>
             <Pill variant="soft" disabled={busy !== null} onClick={check}>
-              {busy === "check" ? "Checking…" : "Check again"}
+              {busy === "check" ? t("remote.checking") : t("remote.checkAgain")}
             </Pill>
           </span>
         </>
@@ -399,8 +392,7 @@ export function RemoteAccessSection() {
     } else {
       serviceDesc = (
         <>
-          This machine answers at the shared link. Turn it on on your other machine too, and the link keeps working when
-          either one is off.
+          {t("remote.sharedOn")}
           {service.url && <AddressLine url={service.url} scan={false} />}
         </>
       );
@@ -410,11 +402,7 @@ export function RemoteAccessSection() {
 
   // Cloudflare link: a public trycloudflare.com address behind a password.
   const turningOn = busy === "tunnel" && !tunnel.enabled;
-  const cfDesc = tunnel.error ? (
-    <span className="text-danger-text">{tunnel.error}</span>
-  ) : (
-    "Public link that works anywhere, protected by a password. No Cloudflare account needed."
-  );
+  const cfDesc = tunnel.error ? <span className="text-danger-text">{tunnel.error}</span> : t("remote.cfText");
   const cf = state.cloudflareAccess;
 
   return ways(
@@ -422,12 +410,13 @@ export function RemoteAccessSection() {
       {errorNotice}
       <WayCard
         icon={<ShieldIcon size={17} />}
+        // i18n-ok: a brand
         title="Tailscale"
         on={tsOn}
         badge={
           tsOn ? (
             <StatusPill tone="ok" dot>
-              On
+              {t("remote.on")}
             </StatusPill>
           ) : undefined
         }
@@ -445,13 +434,13 @@ export function RemoteAccessSection() {
             {service && (
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1 text-text-subtle">
-                  <div className="text-[13px] font-medium text-fg">Shared failover URL (Tailscale Service)</div>
+                  <div className="text-[13px] font-medium text-fg">{t("remote.failover")}</div>
                   {serviceDesc}
                 </div>
                 <Switch
                   checked={service.enabled}
                   onChange={(on) => void act("service", () => api.tailscaleService(on))}
-                  label="Shared failover URL"
+                  label={t("remote.failoverShort")}
                   busy={busy === "service"}
                   disabled={busy !== null}
                 />
@@ -462,14 +451,14 @@ export function RemoteAccessSection() {
       </WayCard>
       <WayCard
         icon={<CloudIcon size={17} />}
-        title="Cloudflare link"
+        title={t("remote.cfLink")}
         on={tunnel.enabled}
         badge={
           turningOn ? (
-            <StatusPill tone="wait">{tunnel.available ? "Turning on…" : "Downloading cloudflared…"}</StatusPill>
+            <StatusPill tone="wait">{tunnel.available ? t("remote.turningOn") : t("remote.downloading")}</StatusPill>
           ) : tunnel.enabled ? (
             <StatusPill tone="ok" dot>
-              On
+              {t("remote.on")}
             </StatusPill>
           ) : undefined
         }
@@ -477,7 +466,7 @@ export function RemoteAccessSection() {
         control={
           <Switch
             checked={tunnel.enabled || turningOn}
-            label="Cloudflare link"
+            label={t("remote.cfLink")}
             busy={busy === "tunnel"}
             disabled={busy !== null || (!tunnel.enabled && !state.password.set)}
             onChange={(on) => void act("tunnel", () => api.tunnel(on))}
@@ -488,9 +477,7 @@ export function RemoteAccessSection() {
           {tunnel.url && (
             <>
               <AddressLine url={tunnel.url} scan={!state.landingOnly && tunnel.enabled} />
-              <p className="text-text-subtle">
-                Anyone with this link sees the sign-in page. It changes each time {PRODUCT_NAME} restarts.
-              </p>
+              <p className="text-text-subtle">{t("remote.anyone", { product: PRODUCT_NAME })}</p>
             </>
           )}
           <PasswordLine state={state} busy={busy === "password"} onSave={savePassword} />
@@ -498,44 +485,35 @@ export function RemoteAccessSection() {
       </WayCard>
       <WayCard
         icon={<GlobeIcon size={17} />}
-        title="Your own domain"
+        title={t("remote.domain")}
         on={!!cf}
         badge={
           cf ? (
             <StatusPill tone="ok" dot>
-              On
+              {t("remote.on")}
             </StatusPill>
           ) : undefined
         }
-        desc={
-          cf
-            ? `${cf.emails.join(", ")} can sign in with Google on your domain.`
-            : "Use bot.yourname.com with Google sign-in through Cloudflare Access."
-        }
-        control={cf ? undefined : <OutLink href={ACCESS_GUIDE}>Guide</OutLink>}
+        desc={cf ? t("remote.google", { emails: cf.emails.join(", ") }) : t("remote.domainText")}
+        control={cf ? undefined : <OutLink href={ACCESS_GUIDE}>{t("remote.guide")}</OutLink>}
       >
         {cf?.url ? (
           <AddressLine url={cf.url} />
         ) : cf ? undefined : (
           <>
-            Needs a Cloudflare account and 10 minutes.{" "}
+            {t("remote.needsAccount")}{" "}
             <a
               href={ACCESS_GUIDE}
               target="_blank"
               rel="noopener noreferrer"
               className="text-fg underline-offset-2 hover:underline"
             >
-              Follow the guide →
+              {t("remote.followGuide")}
             </a>
           </>
         )}
       </WayCard>
-      {tunnel.enabled && (
-        <Notice icon={<TriangleAlertIcon size={16} />}>
-          Anyone with the Cloudflare link and password can use your bots, including their logins in the Vault. Use a
-          long password.
-        </Notice>
-      )}
+      {tunnel.enabled && <Notice icon={<TriangleAlertIcon size={16} />}>{t("remote.warning")}</Notice>}
     </>,
   );
 }

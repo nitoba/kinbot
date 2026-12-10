@@ -21,7 +21,8 @@ import { onboard } from "../../lib/kinbot/onboarding";
 import { LANGUAGE_NAMES, type Locale } from "../../../../shared/i18n/index.mts";
 import { t } from "../../lib/i18n";
 import { chooseLanguage } from "../LanguagePicker";
-import { Setting, SelectSetting, SettingsCard, SwitchSetting, TextSetting } from "./SettingRows";
+import { entryOf, Setting, SelectSetting, SettingsCard, SwitchSetting } from "./SettingRows";
+import { NameCard } from "./SettingsProfile";
 import { useFieldSave } from "./useFieldSave";
 
 export function GeneralSection({ settings }: { settings: Settings }) {
@@ -29,33 +30,25 @@ export function GeneralSection({ settings }: { settings: Settings }) {
   const voice = useVoiceSettings();
   return (
     <>
-      <SettingsCard title="You">
-        <TextSetting
-          id="general.name"
-          label="Your name"
-          value={settings.userName}
-          placeholder="Enter your name"
-          save={(userName) => saveSettings({ userName })}
-        />
+      <NameCard name={settings.userName} />
+      <SettingsCard title={t("settings.general.group.language")}>
         <LanguageSetting settings={settings} />
         <TimeZoneSetting settings={settings} />
       </SettingsCard>
-      <SettingsCard title="Voice">
+      <SettingsCard title={t("settings.general.group.dictation")} hint={t("settings.general.group.dictationHint")}>
         <VoiceLanguageSetting lang={voice.lang} />
         {available && (
           <SwitchSetting
             id="general.t3-transcription"
-            label="Transcribe on T3 Code"
+            label={entryOf("general.t3-transcription").label}
             checked={voice.t3}
             save={async (t3) => void saveVoiceSettings({ t3 })}
           />
         )}
         <CloudTranscriptionSettings />
       </SettingsCard>
-      <SettingsCard title="Setup">
+      <SettingsCard title={t("settings.general.group.device")}>
         <SetupGuideSetting />
-      </SettingsCard>
-      <SettingsCard title="Account">
         <SignOutSetting />
       </SettingsCard>
     </>
@@ -99,9 +92,13 @@ function TimeZoneSetting({ settings }: { settings: Settings }) {
       {automatic ? (
         <span className="text-[13px] text-text-subtle">{zone}</span>
       ) : (
-        <Select label="Time Zone" value={zone} onChange={change} options={options} />
+        <Select label={t("settings.general.timezone.label")} value={zone} onChange={change} options={options} />
       )}
-      <Switch checked={automatic} label="Set Time Zone Automatically" onChange={(auto) => change(auto ? "" : zone)} />
+      <Switch
+        checked={automatic}
+        label={t("settings.general.timezone.auto")}
+        onChange={(auto) => change(auto ? "" : zone)}
+      />
     </Setting>
   );
 }
@@ -110,7 +107,7 @@ function VoiceLanguageSetting({ lang }: { lang: string }) {
   return (
     <SelectSetting
       id="general.voice-language"
-      label="Voice language"
+      label={entryOf("general.voice-language").label}
       value={lang}
       options={voiceLanguageOptions()}
       save={async (next) => void saveVoiceSettings({ lang: next, voice: null })}
@@ -123,7 +120,7 @@ function SetupGuideSetting() {
   return (
     <Setting id="general.setup-guide">
       <Pill variant="soft" onClick={() => void onboard({ op: "restart" })}>
-        Set up again
+        {t("settings.general.setupStart")}
       </Pill>
     </Setting>
   );
@@ -141,13 +138,19 @@ function SignOutSetting() {
       location.href = target;
     } catch {
       setSigningOut(false);
-      toast("Couldn't sign out. Try again.");
+      toast(t("settings.general.signOutFailed"));
     }
   };
   return (
     <Setting id="general.sign-out">
-      <Pill variant="soft" disabled={signingOut} onClick={() => void signOut()}>
-        {signingOut ? "Signing out…" : "Sign Out"}
+      <Pill
+        variant="soft"
+        disabled={signingOut}
+        onClick={() => void signOut()}
+        // i18n-ok: class names
+        className="bg-danger-bg! text-danger-text!"
+      >
+        {signingOut ? t("settings.general.signingOut") : t("settings.general.signOut")}
       </Pill>
     </Setting>
   );
@@ -184,7 +187,7 @@ function CloudTranscriptionSettings() {
   if (failed)
     return (
       <Setting id="general.cloud-transcription">
-        <span className="text-[12.5px] text-danger-text">Couldn't load this setting from the gateway.</span>
+        <span className="text-[12.5px] text-danger-text">{t("settings.general.cloud.loadFailed")}</span>
       </Setting>
     );
   if (!state) return null;
@@ -203,10 +206,10 @@ function CloudTranscriptionSettings() {
     <>
       <Setting id="general.cloud-transcription" field={provider}>
         <Select<"" | CloudProvider>
-          label="Cloud transcription"
+          label={entryOf("general.cloud-transcription").label}
           value={chosen ?? ""}
           options={[
-            ["", "Off"],
+            ["", t("settings.general.cloud.off")],
             ["openai", "OpenAI"],
             ["gemini", "Gemini"],
           ]}
@@ -223,22 +226,24 @@ function CloudTranscriptionSettings() {
             <input
               type="password"
               autoComplete="off"
-              aria-label={`${PROVIDER_LABELS[chosen]} API key`}
+              aria-label={t("settings.general.cloud.keyOf", { provider: PROVIDER_LABELS[chosen] })}
               value={key}
               onChange={(event) => setKey(event.target.value)}
               onKeyDown={(event) => event.key === "Enter" && saveKey()}
-              placeholder={state.hasKey[chosen] ? "Stored" : "API key"}
+              placeholder={
+                state.hasKey[chosen] ? t("settings.general.cloud.stored") : entryOf("general.cloud-key").label
+              }
               className="settings-input w-44"
             />
             <Pill variant="soft" disabled={!key.trim() || apiKey.state.kind === "saving"} onClick={saveKey}>
-              Save
+              {t("settings.general.cloud.save")}
             </Pill>
             {state.hasKey[chosen] && state.provider !== chosen && (
               <Pill
                 variant="ghost"
                 onClick={() => void apiKey.run(() => apply({ apiKey: { provider: chosen, value: "" } }))}
               >
-                Remove
+                {t("settings.general.cloud.remove")}
               </Pill>
             )}
           </div>
@@ -247,7 +252,7 @@ function CloudTranscriptionSettings() {
       {chosen && state.provider === chosen && (
         <Setting id="general.cloud-model" field={model}>
           <Select
-            label="Transcription model"
+            label={entryOf("general.cloud-model").label}
             value={state.models[chosen]}
             onChange={(next) => void model.run(() => apply({ model: next }))}
             options={state.options[chosen].map((name) => [name, MODEL_LABELS[name] ?? name] as const)}

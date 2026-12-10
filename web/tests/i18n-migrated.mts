@@ -7,6 +7,8 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/Onboarding.tsx",
   "web/src/components/kinbot/OnboardingParts.tsx",
   "web/src/components/kinbot/OnboardingSteps.tsx",
+  "web/src/components/kinbot/OnboardingAccounts.tsx",
+  "web/src/components/kinbot/OnboardingReady.tsx",
   "web/src/components/kinbot/OnboardingConnect.tsx",
   "web/src/components/kinbot/OnboardingCrew.tsx",
   "web/src/components/kinbot/OnboardingFirstBot.tsx",

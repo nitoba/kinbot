@@ -1,20 +1,23 @@
 // The first-run guide as a page of its own ("09 · Onboarding", docs/design/ROUND-APP.md R6). While the guide is active it
-// takes the place of the whole app: a rail of the six steps on the left (a top bar with a progress bar on a phone), the step in
+// takes the place of the whole app: a rail of the steps on the left (a top bar with a progress bar on a phone), the step in
 // a rounded panel on the right, Kinbot hosting and the crew watching above it. The guide's state is lib/kinbot/onboarding.ts;
 // what is true now (T3, providers, the app, notifications) is read live and never kept; the faces are the crew reducer's.
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { CheckIcon, LockIcon, MinusIcon, WifiOffIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
-import { STEPS, stepIndex, type StepId } from "../../../../shared/onboarding.mts";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import type { StepId } from "../../../../shared/onboarding.mts";
 import { restOf, TIMING } from "../../lib/kinbot/crewReactions";
 import { acknowledgeElsewhere, onboard, useOnboarding } from "../../lib/kinbot/onboarding";
 import {
   canPause,
+  pathOf,
   progressOf,
   providerEvent,
   railOf,
   reachable,
+  stepBefore,
   type RailItem,
 } from "../../lib/kinbot/onboardingModel";
 import { useProviders } from "../../lib/kinbot/providers";
@@ -29,7 +32,9 @@ import { OnboardingCrew } from "./OnboardingCrew";
 import { ConnectStep } from "./OnboardingConnect";
 import { FirstBotStep } from "./OnboardingFirstBot";
 import { Step, type StepContext } from "./OnboardingParts";
-import { AppStep, NotifyStep, ProvidersStep, ReadyStep, T3Step } from "./OnboardingSteps";
+import { AppStep, NotifyStep, T3Step } from "./OnboardingSteps";
+import { ProvidersStep } from "./OnboardingAccounts";
+import { ReadyStep } from "./OnboardingReady";
 
 const BODIES: Record<StepId, () => React.JSX.Element> = {
   t3: T3Step,
@@ -73,7 +78,9 @@ function Guide({
 }) {
   const narrow = useNarrow();
   const online = useOnline();
-  const { live, setNotifying } = useOnboardingLive(state.botSlug);
+  const { live, setNotifying } = useOnboardingLive(state.botSlug, { tools: true });
+  // The page takes the colour of the bot being made, and keeps the colour of the one that was.
+  const [tint, setTint] = useState<string | null>(null);
   const person = useApp((s) => s.settings?.userName);
   const bot = useApp((s) => (state.botSlug ? s.bots[state.botSlug] : undefined));
   const { shown, leaving } = useShown(state.at);
@@ -84,6 +91,20 @@ function Guide({
   );
   const { view, send } = useCrew(rest);
   const rail = railOf(state, live);
+
+  // The T3 Code step is only for a T3 that doesn't answer: one that answers settles it, with nothing to press. A person who
+  // saw it down is left on the card that says it is back.
+  const sawDown = useRef(false);
+  if (live.t3 === "down") sawDown.current = true;
+  useEffect(() => {
+    if (!elsewhere && state.at === "t3" && live.t3 === "open" && !sawDown.current)
+      void onboard({ op: "complete", step: "t3" });
+  }, [elsewhere, state.at, live.t3]);
+
+  // With no tool anywhere to bring, "Connect your apps" is passed over on the way out of the first bot.
+  const passOver = async (step: StepId) => {
+    if (step === "bot" && live.toolsFound === 0) await onboard({ op: "skip", step: "connect" });
+  };
 
   // The crew arrives with the page, and celebrates on the last step.
   useEffect(() => send({ type: "arrive" }), [send]);
@@ -106,21 +127,24 @@ function Guide({
     narrow,
     send,
     setNotifying,
+    setTint,
     next: (step, botSlug) => {
       send({ type: "step-done" });
       void onboard({ op: "complete", step, ...(botSlug ? { botSlug } : {}) });
+      void passOver(step);
     },
     skip: (step, sub) => {
       send({ type: "skip", ...(sub ? { sub } : {}) });
       void onboard({ op: "skip", step });
+      void passOver(step);
     },
     go: (step) => {
       send({ type: "click" });
       void onboard({ op: "go", at: step });
     },
     back: () => {
-      const previous = STEPS[Math.max(0, stepIndex(state.at) - 1)]!;
-      context.go(previous);
+      const previous = stepBefore(state, live);
+      if (previous) context.go(previous);
     },
   };
 
@@ -151,6 +175,8 @@ function Guide({
     <Step.Provider value={context}>
       <div
         className="kin-ob"
+        style={botTokens(tint ?? bot?.color ?? "green")}
+        data-at={shown}
         data-narrow={narrow || undefined}
         data-testid="onboarding"
         onPointerDown={down}
@@ -161,7 +187,7 @@ function Guide({
           <Rail items={rail} onGo={context.go} onSkip={canPause(state.at) ? pause : undefined} current={state.at} />
         )}
         <main className={clsx("kin-ob-panel", !narrow && "kin-inset")} data-inset={narrow ? undefined : ""}>
-          {narrow && <TopBar state={state} onSkip={canPause(state.at) ? pause : undefined} />}
+          {narrow && <TopBar state={state} live={live} onSkip={canPause(state.at) ? pause : undefined} />}
           {!online && (
             <div className="kin-ob-offline" role="status">
               <WifiOffIcon size={15} aria-hidden="true" />
@@ -298,8 +324,16 @@ function Rail({
   );
 }
 
-function TopBar({ state, onSkip }: { state: Parameters<typeof progressOf>[0]; onSkip?: () => void }) {
-  const { at, total } = progressOf(state);
+function TopBar({
+  state,
+  live,
+  onSkip,
+}: {
+  state: Parameters<typeof progressOf>[0];
+  live: Parameters<typeof progressOf>[1];
+  onSkip?: () => void;
+}) {
+  const { at, total } = progressOf(state, live);
   return (
     <header className="kin-ob-top">
       <div className="kin-ob-top-row">
@@ -321,7 +355,7 @@ function TopBar({ state, onSkip }: { state: Parameters<typeof progressOf>[0]; on
         aria-valuenow={at}
       >
         <div className="kin-ob-segs">
-          {STEPS.map((id, index) => (
+          {pathOf(state, live).map((id, index) => (
             <span key={id} data-state={index + 1 < at ? "done" : index + 1 === at ? "current" : "next"} />
           ))}
         </div>

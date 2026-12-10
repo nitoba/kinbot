@@ -461,9 +461,36 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-ob-bullets svg {
   color: var(--success-text);
 }
+.kin-ob-samples {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface-raised);
+  padding: 24px 16px;
+}
 .kin-ob-preview {
-  margin-bottom: 12px;
-  background: var(--bg-app);
+  display: flex;
+  width: min(440px, 100%);
+  align-items: center;
+  gap: 14px;
+  border-radius: 18px;
+  background: var(--fill-2);
+  padding: 14px 16px;
+}
+.kin-ob-preview[data-kind="done"] {
+  opacity: 0.6;
+}
+.kin-ob-preview .kin-ob-card-main {
+  min-width: 0;
+  flex: 1;
+}
+.kin-ob-preview > .kin-ob-quiet {
+  flex: none;
+  align-self: flex-start;
 }
 .kin-ob-preview-icon {
   display: grid;
@@ -511,10 +538,6 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-ob-bot-card {
   display: flex;
   gap: 24px;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-raised);
-  padding: 20px;
 }
 .kin-ob-bot-form {
   display: flex;
@@ -523,22 +546,23 @@ li[data-status="locked"] .kin-ob-step-title {
   flex-direction: column;
   gap: 16px;
 }
-.kin-ob-bot-card [aria-label="Preview"] {
-  width: 188px;
-  padding-inline: 10px;
+/* The live preview: big, in the colour being picked. Selected by role: its name is translated. */
+.kin-ob-bot-card > [role="group"] {
+  width: 280px;
+  align-self: stretch;
+  justify-content: center;
+  border: 1.5px solid var(--bot);
+  border-radius: 24px;
+  background:
+    radial-gradient(70% 55% at 50% 34%, color-mix(in srgb, var(--bot) 30%, transparent) 0%, transparent 75%),
+    var(--surface-raised);
+  box-shadow: none;
+  padding: 28px 16px;
 }
-.kin-ob[data-narrow] .kin-ob-bot-card [aria-label="Preview"] {
-  display: none;
-}
-.kin-ob-bot-form [aria-label="Colour"] {
-  gap: 0;
-}
-.kin-ob-bot-form [aria-label="Shape"] {
-  gap: 6px;
-}
-.kin-ob-bot-form [aria-label="Shape"] button {
-  width: 44px;
-  height: 44px;
+.kin-ob-bot-form button[data-shape] {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
 }
 .kin-ob-bot-form [data-roles] {
   display: flex;
@@ -817,7 +841,11 @@ li[data-status="locked"] .kin-ob-step-title {
 }
 .kin-ob[data-narrow] .kin-ob-bot-card {
   flex-direction: column;
-  padding: 14px;
+  gap: 16px;
+}
+.kin-ob[data-narrow] .kin-ob-bot-card > [role="group"] {
+  width: 100%;
+  padding: 20px 16px;
 }
 .kin-ob[data-narrow] .kin-ob-card {
   padding: 14px;
@@ -1075,4 +1103,307 @@ li[data-status="locked"] .kin-ob-step-title {
   min-height: 44px;
   min-width: 44px;
   padding-inline: 8px;
+}
+
+/* ---------- 35 · First run (issue #211) ----------
+   The page glows in the bot's colour, the column is wider, and each step's choices are big cards. */
+.kin-ob .kin-ob-panel {
+  background:
+    radial-gradient(70% 42% at 50% 0%, color-mix(in srgb, var(--bot) 13%, transparent) 0%, transparent 72%),
+    var(--bg-chat);
+  transition: background-color 200ms ease;
+}
+.kin-ob-col {
+  width: min(808px, 100%);
+}
+.kin-ob:not([data-narrow]) .kin-ob-title {
+  margin-top: 6px;
+  font-size: 32px;
+}
+/* A desktop has the rail for "where am I"; the line over the title stays for a screen reader. */
+.kin-ob:not([data-narrow]) .kin-ob-eyebrow {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* accounts */
+.kin-ob-accounts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.kin-ob-accounts[data-count="1"],
+.kin-ob[data-narrow] .kin-ob-accounts {
+  grid-template-columns: minmax(0, 1fr);
+}
+.kin-ob-account {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  border: 1.5px solid var(--border);
+  border-radius: 22px;
+  background:
+    radial-gradient(90% 100% at 0% 0%, color-mix(in srgb, var(--tint) 16%, transparent) 0%, transparent 68%),
+    var(--surface-raised);
+  padding: 20px;
+}
+.kin-ob-account[data-ready] {
+  border-color: var(--bot);
+}
+.kin-ob-account[data-failed] {
+  border-color: var(--danger);
+}
+.kin-ob-account-tile {
+  display: grid;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--tint) 20%, transparent);
+  color: var(--tint);
+}
+.kin-ob-account-action,
+.kin-ob-account-state {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 14px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.kin-ob-account-state {
+  background: var(--fill-2);
+  color: var(--text-subtle);
+}
+.kin-ob-account-state[data-tone="good"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-ob-others {
+  margin-top: 14px;
+}
+.kin-ob-others > summary {
+  display: flex;
+  min-height: 56px;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  gap: 12px;
+  border-radius: 16px;
+  background: var(--fill-2);
+  padding: 10px 16px;
+}
+.kin-ob-others > summary::-webkit-details-marker {
+  display: none;
+}
+.kin-ob-others-icons {
+  display: flex;
+  flex: none;
+}
+.kin-ob-others-icons > span {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  margin-left: -4px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--surface-raised);
+}
+.kin-ob-others-icons > span:first-child {
+  margin-left: 0;
+}
+.kin-ob-others-chevron {
+  flex: none;
+  color: var(--text-subtle);
+}
+.kin-ob-others[open] .kin-ob-others-chevron {
+  transform: rotate(180deg);
+}
+.kin-ob-others > .kin-ob-list {
+  margin-top: 10px;
+}
+
+/* ready */
+.kin-ob[data-at="ready"] .kin-ob-title,
+.kin-ob[data-at="ready"] .kin-ob-lede,
+.kin-ob[data-at="ready"] .kin-ob-eyebrow {
+  text-align: center;
+}
+.kin-ob[data-at="ready"] .kin-ob-body {
+  position: relative;
+}
+.kin-ob-requests {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 4px 0 0;
+  list-style: none;
+}
+.kin-ob[data-narrow] .kin-ob-requests {
+  grid-template-columns: minmax(0, 1fr);
+}
+.kin-ob-requests li {
+  display: flex;
+}
+.kin-ob-requests button {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background:
+    radial-gradient(100% 80% at 0% 0%, color-mix(in srgb, var(--tint) 16%, transparent) 0%, transparent 70%),
+    var(--surface-raised);
+  padding: 16px;
+  text-align: left;
+}
+.kin-ob-requests button:hover:not(:disabled) {
+  border-color: var(--border-strong);
+}
+.kin-ob-requests button:disabled:not([aria-busy]) {
+  opacity: 0.5;
+}
+.kin-ob-request-tile {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 8px;
+  place-items: center;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--tint) 20%, transparent);
+  color: var(--tint);
+}
+.kin-ob-requests b {
+  font-size: 14.5px;
+  font-weight: 600;
+}
+.kin-ob-requests button > span:not(.kin-ob-request-tile) {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-subtle);
+}
+.kin-ob-requests em {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--bot-text);
+}
+.kin-ob-recap {
+  margin-top: 16px;
+  text-align: center;
+}
+.kin-ob-recap > summary {
+  display: inline-flex;
+  min-height: 36px;
+  cursor: pointer;
+  list-style: none;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.kin-ob-recap > summary::-webkit-details-marker {
+  display: none;
+}
+.kin-ob-recap[open] > summary svg {
+  transform: rotate(180deg);
+}
+.kin-ob-recap > .kin-ob-summary {
+  margin-top: 8px;
+  text-align: left;
+}
+.kin-ob[data-narrow] .kin-ob-recap > summary {
+  min-height: 44px;
+}
+.kin-ob-confetti {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-ob-account,
+  .kin-ob-requests button {
+    transition:
+      transform 140ms ease,
+      border-color 140ms ease;
+  }
+  .kin-ob-requests button:hover:not(:disabled),
+  .kin-ob-account:hover {
+    transform: translateY(-2px);
+  }
+  .kin-ob-requests button:active:not(:disabled) {
+    transform: scale(0.98);
+  }
+  .kin-ob-others-chevron,
+  .kin-ob-recap > summary svg {
+    transition: transform 160ms ease;
+  }
+  .kin-ob-others[open] > .kin-ob-list,
+  .kin-ob-recap[open] > .kin-ob-summary {
+    animation: kin-ob-open 180ms ease;
+  }
+  .kin-ob-confetti {
+    position: absolute;
+    inset: 0 0 auto;
+    display: block;
+    height: 0;
+    pointer-events: none;
+  }
+  .kin-ob-confetti i {
+    position: absolute;
+    top: 0;
+    left: calc(8% + var(--i) * 12%);
+    width: 12px;
+    height: 6px;
+    border-radius: 3px;
+    background: #ffb224;
+    opacity: 0;
+    animation: kin-ob-confetti 1400ms ease-out calc(var(--i) * 60ms) both;
+  }
+  .kin-ob-confetti i:nth-child(4n + 2) {
+    background: #ff3f9e;
+  }
+  .kin-ob-confetti i:nth-child(4n + 3) {
+    background: #3b8cff;
+  }
+  .kin-ob-confetti i:nth-child(4n) {
+    background: #00c972;
+  }
+}
+@keyframes kin-ob-open {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@keyframes kin-ob-confetti {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) rotate(0deg);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(150px) rotate(calc(var(--i) * 70deg));
+  }
 }

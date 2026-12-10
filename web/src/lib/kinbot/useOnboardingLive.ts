@@ -2,8 +2,9 @@
 // never kept anywhere else: the T3 link (the connection and the offline flag the sidebar's footer reads), the providers' list
 // (R3), whether the app is installed (R4) and the first bot. Notifications (R5) live in the step's own device read, so the step
 // reports them (`setNotifying`).
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../store";
+import { importable, importApi } from "./connectorsAdd";
 import { useInstall } from "./install";
 import { noLive, type Live, type T3Link } from "./onboardingModel";
 import { useProviders } from "./providers";
@@ -14,7 +15,24 @@ export function t3LinkOf(connection: "connecting" | "open" | "closed", offline: 
   return connection === "closed" && offline ? "down" : "connecting";
 }
 
-export function useOnboardingLive(botSlug: string | undefined) {
+/** One look at what other apps on this computer could bring. Only the guide asks (`on`): Home's card doesn't need it. */
+function useToolsFound(on: boolean) {
+  const [found, setFound] = useState<number | null>(null);
+  useEffect(() => {
+    if (!on) return;
+    const request = new AbortController();
+    importApi.sources(request.signal).then(
+      ({ sources, unavailable }) =>
+        setFound(unavailable ? 0 : sources.reduce((sum, source) => sum + importable(source).length, 0)),
+      () => {},
+    );
+    return () => request.abort();
+  }, [on]);
+  return found;
+}
+
+export function useOnboardingLive(botSlug: string | undefined, { tools = false }: { tools?: boolean } = {}) {
+  const toolsFound = useToolsFound(tools);
   const connection = useApp((state) => state.connection);
   const offline = useApp((state) => state.offline);
   const list = useProviders((state) => state.list);
@@ -30,8 +48,9 @@ export function useOnboardingLive(botSlug: string | undefined) {
       installed: kind === "installed",
       notifying,
       botName: bot?.name ?? null,
+      toolsFound,
     }),
-    [connection, offline, list, kind, notifying, bot?.name],
+    [connection, offline, list, kind, notifying, bot?.name, toolsFound],
   );
   return { live, setNotifying };
 }

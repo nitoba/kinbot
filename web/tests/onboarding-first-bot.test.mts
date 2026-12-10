@@ -155,6 +155,7 @@ const show = async () => {
   await env.mount(h(Onboarding));
   await settle();
 };
+const passedOver = { op: "skip", step: "connect" };
 const nameIt = (name: string) => typeInto(document.querySelector(".kin-ob-bot-form input"), name);
 
 test("the form stays up while its own bot is being made: the bot is published before the step is done", async () => {
@@ -177,8 +178,9 @@ test("the form stays up while its own bot is being made: the bot is published be
   assert.deepEqual(posted, [], "nothing is completed yet");
   await env.act(async () => (release(), await flush(), await flush()));
   await settle();
-  assert.deepEqual(posted, [{ op: "complete", step: "bot", botSlug: "atlas" }]);
-  assert.equal(title(), "Connect your apps");
+  // No other app here has a tool to bring, so "Connect your apps" is passed over.
+  assert.deepEqual(posted, [{ op: "complete", step: "bot", botSlug: "atlas" }, passedOver]);
+  assert.equal(title(), "Install the app");
 });
 
 test("when the access level can't be set the error shows in the form, and the crew isn't marked done", async () => {
@@ -195,7 +197,7 @@ test("when the access level can't be set the error shows in the form, and the cr
   accessStatus = 200;
   await click(primary());
   await settle();
-  assert.deepEqual(posted, [{ op: "complete", step: "bot", botSlug: "atlas" }]);
+  assert.deepEqual(posted, [{ op: "complete", step: "bot", botSlug: "atlas" }, passedOver]);
   assert.equal(Object.keys(bots).length, 1);
 });
 
@@ -216,7 +218,7 @@ test('Continue on the "already here" card completes the step with no slug', asyn
   await show();
   await click(buttonNamed("Continue"));
   await settle();
-  assert.deepEqual(posted, [{ op: "complete", step: "bot" }]);
+  assert.deepEqual(posted, [{ op: "complete", step: "bot" }, passedOver]);
 });
 
 test("a bot T3 gave no conversation is said in a toast like the dialog does, and the last step doesn't claim a chat", async () => {
@@ -225,14 +227,18 @@ test("a bot T3 gave no conversation is said in a toast like the dialog does, and
   await nameIt("Atlas");
   await click(primary());
   await settle();
-  assert.deepEqual(posted, [{ op: "complete", step: "bot", botSlug: "atlas" }], "the bot exists, so the guide goes on");
+  assert.deepEqual(
+    posted,
+    [{ op: "complete", step: "bot", botSlug: "atlas" }, passedOver],
+    "the bot exists, so the guide goes on",
+  );
   assert.match(String(useApp.getState().toast), /T3 didn't start its conversation/);
   // The last step, with this bot.
   server = { ...server, at: "ready", outcomes: { ...server.outcomes, bot: "done", app: "skipped", notify: "skipped" } };
   await env.unmount();
   resetOnboardingForTest();
   await show();
-  assert.equal(title(), "You're ready");
+  assert.equal(title(), "You're ready, Maria!");
   assert.doesNotMatch(text(document.body), /waiting in its first chat/);
   assert.match(text(document.querySelector(".kin-ob-lede")), /Atlas is made, but T3 didn't start its first chat/);
   assert.ok(document.querySelector(".kin-ob-warn-chat"), "a card says what to do");
@@ -247,4 +253,13 @@ test("a bot with its chat is still waiting in it", async () => {
   assert.match(text(document.querySelector(".kin-ob-lede")), /Atlas is waiting in its first chat/);
   assert.ok(!document.querySelector(".kin-ob-warn-chat"));
   assert.match(text(primary()), /Say hi to Atlas/);
+});
+
+test('"Not now" skips the first bot: nothing is made, and the guide goes on', async () => {
+  await show();
+  await click(buttonNamed("Not now"));
+  await settle();
+  assert.deepEqual(posted, [{ op: "skip", step: "bot" }, passedOver]);
+  assert.deepEqual(Object.keys(bots), []);
+  assert.equal(title(), "Install the app");
 });

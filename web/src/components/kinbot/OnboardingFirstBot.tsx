@@ -110,11 +110,20 @@ function Form() {
     create();
   };
   const label = roleLabel(draft);
+  // The whole page glows in the colour being picked.
+  const { setTint } = step;
+  const color = draft.avatar.color;
+  useEffect(() => {
+    setTint(color);
+    return () => setTint(null);
+  }, [color, setTint]);
   return (
     <StepFrame
       step="bot"
       footer={{
         back: true,
+        // "Not now" (#138): a first bot can wait. Gone once the bot exists and only its access is left to set.
+        ...(created ? {} : { secondary: { label: t("onboarding.app.notNow"), onClick: () => step.skip("bot") } }),
         primary: {
           label: created
             ? t("onboarding.bot.setAccess")
@@ -127,7 +136,7 @@ function Form() {
     >
       <div className="kin-ob-bot" style={botTokens(draft.avatar.color)} onKeyDown={onKeyDown}>
         <div className="kin-ob-bot-card">
-          <PreviewCard draft={draft}>
+          <PreviewCard draft={draft} size={148}>
             {label ? (
               <span className="kin-ob-chip">{label}</span>
             ) : (

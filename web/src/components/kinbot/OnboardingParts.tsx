@@ -5,9 +5,9 @@ import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { ArrowLeftIcon, ArrowRightIcon } from "../../icons";
 import { createContext, useContext, useEffect, useRef, type ReactNode } from "react";
-import { STEPS, stepIndex, type OnboardingState, type StepId } from "../../../../shared/onboarding.mts";
+import type { OnboardingState, StepId } from "../../../../shared/onboarding.mts";
 import type { CrewEvent } from "../../lib/kinbot/crewReactions";
-import { copyOf, type Live } from "../../lib/kinbot/onboardingModel";
+import { copyOf, progressOf, stepBefore, type Live } from "../../lib/kinbot/onboardingModel";
 import { Pill, Spinner } from "../ui";
 
 /** What the page gives each step: where things stand, what is true now, and the ways to move on and to make the crew react. */
@@ -23,6 +23,8 @@ export type StepContext = {
   back: () => void;
   go: (step: StepId) => void;
   setNotifying: (on: boolean) => void;
+  /** The colour the page glows with: the bot being made, or null for the usual one. */
+  setTint: (color: string | null) => void;
 };
 
 export const Step = createContext<StepContext | null>(null);
@@ -56,7 +58,7 @@ export function StepFooter({ back, secondary, note, primary }: FooterProps) {
   const step = useStep();
   return (
     <footer className="kin-ob-footer">
-      {back && (
+      {back && stepBefore(step.state, step.live) && (
         <Pill variant="soft" className="kin-ob-back" onClick={step.back}>
           <ArrowLeftIcon size={14} aria-hidden="true" />
           <span>{t("onboarding.back")}</span>
@@ -90,20 +92,24 @@ export function StepFooter({ back, secondary, note, primary }: FooterProps) {
   );
 }
 
-/** A step: its eyebrow, title and lede (`lede` overrides the table's), the body, and the footer pinned to the bottom. */
+/** A step: its eyebrow, title and lede (`title` and `lede` override the table's), the body, and the footer pinned to the bottom. */
 export function StepFrame({
   step,
   eyebrow,
+  heading,
   lede,
   footer,
   children,
 }: {
   step: StepId;
   eyebrow?: ReactNode;
+  heading?: string;
   lede?: ReactNode;
   footer: FooterProps;
   children: ReactNode;
 }) {
+  const { state, live } = useStep();
+  const progress = progressOf(state, live);
   const title = useRef<HTMLHeadingElement>(null);
   // A new step puts the reader at its title, which a screen reader then announces; the page doesn't jump.
   useEffect(() => title.current?.focus({ preventScroll: true }), []);
@@ -112,10 +118,10 @@ export function StepFrame({
     <section className="kin-ob-step" data-step={step} aria-labelledby="kin-ob-title">
       <div className="kin-ob-body">
         <p className="kin-ob-eyebrow" data-ready={step === "ready" || undefined}>
-          {eyebrow ?? t("onboarding.eyebrow", { at: stepIndex(step) + 1, total: STEPS.length })}
+          {eyebrow ?? t("onboarding.eyebrow", progress)}
         </p>
         <h1 id="kin-ob-title" ref={title} tabIndex={-1} className="kin-ob-title">
-          {copy.title}
+          {heading ?? copy.title}
         </h1>
         {(lede ?? copy.lede) && <p className="kin-ob-lede">{lede ?? copy.lede}</p>}
         {children}

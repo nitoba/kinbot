@@ -29,7 +29,20 @@ const TONE: Record<Tone, string> = {
   busy: "bg-fill-2 text-fg",
 };
 
-const modelsText = (count: number | null) => (count === null ? "" : count === 1 ? "1 model" : `${count} models`);
+const modelsText = (count: number | null) => (count === null ? "" : t("models.count", { count }));
+
+/** The line under a provider's name: how an install is going, why it failed, how many models, or (in the guide) what it uses. */
+export function providerText(provider: ProviderInfo, models: number | null, guide: boolean): string {
+  const row = rowOf(provider);
+  const installing = guide && provider.task?.kind === "install" && isActive(provider.task);
+  const percent = installing ? percentOf(provider.task?.progress ?? null) : null;
+  const sub =
+    (installing && percent !== null ? t("provider.installingPct", { percent }) : null) ??
+    row.detail ??
+    (models ? modelsText(models) : provider.version ? t("provider.version", { version: provider.version }) : "");
+  const detail = sub || (guide && row.status === "not-installed" ? t("provider.notOnComputer") : "");
+  return guide ? withHint(provider, row, detail) : detail;
+}
 
 /** An install or sign-in this long is "slow": the onboarding says it is still working, not that it is stuck. */
 export const SLOW_AFTER_MS = 45_000;
@@ -52,13 +65,7 @@ const ProviderRow = memo(function ProviderRow({
   const row = rowOf(provider);
   const installing = guide && provider.task?.kind === "install" && isActive(provider.task);
   const percent = installing ? percentOf(provider.task?.progress ?? null) : null;
-  const sub =
-    (installing && percent !== null ? t("provider.installingPct", { percent }) : null) ??
-    row.detail ??
-    (models ? modelsText(models) : provider.version ? t("provider.version", { version: provider.version }) : "") ??
-    "";
-  const detail = sub || (guide && row.status === "not-installed" ? t("provider.notOnComputer") : "");
-  const text = guide ? withHint(provider, row, detail) : detail;
+  const text = providerText(provider, models, !!guide);
   return (
     <div
       data-provider={provider.id}
@@ -90,7 +97,7 @@ const ProviderRow = memo(function ProviderRow({
           <div
             className="kin-ob-bar"
             role="progressbar"
-            aria-label={`Installing ${provider.name}`}
+            aria-label={t("onboarding.account.installing", { name: provider.name })}
             aria-valuenow={percent}
           >
             <span style={{ transform: `scaleX(${percent / 100})` }} />
@@ -124,7 +131,7 @@ const ProviderRow = memo(function ProviderRow({
   );
 });
 
-export function ProvidersList({ guide = false }: { guide?: boolean } = {}) {
+export function ProvidersList({ guide = false, only }: { guide?: boolean; only?: (id: string) => boolean } = {}) {
   useWatchProviders();
   const slowAt = useSlowClock(guide);
   const list = useProviders((state) => state.list);
@@ -165,7 +172,7 @@ export function ProvidersList({ guide = false }: { guide?: boolean } = {}) {
   if (list.length === 0) return <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">{t("provider.none")}</p>;
   return (
     <>
-      {list.map((provider) => (
+      {list.filter((provider) => !only || only(provider.id)).map((provider) => (
         <ProviderRow
           key={provider.id}
           provider={provider}

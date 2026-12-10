@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
@@ -123,5 +123,36 @@ test("joinPeer bootstraps vault key and bidirectional sync resolves bot.json con
   } finally {
     await rm(nas.root, { recursive: true });
     await rm(m5.root, { recursive: true });
+  }
+});
+
+test("a settings.json from another machine may lower this one's default access, never raise it (#224)", async () => {
+  const node = await makeNode("node-access-");
+  try {
+    const sync = createNodeSync({ botsRoot: node.root, ...node });
+    const file = path.join(node.appDir, "settings.json");
+    const local = async () => JSON.parse(await readFile(file, "utf8"));
+    const receive = (value: unknown, mtimeMs: number) =>
+      sync.applyIncomingFile(".botapp/settings.json", Buffer.from(JSON.stringify(value)), mtimeMs);
+    const base = Date.now() + 60_000;
+    // Nothing saved here yet: the default is Auto-review, and stays. Everything else is taken.
+    assert.equal(await receive({ autoReview: false, userName: "Ana" }, base), true);
+    assert.deepEqual(await local(), { autoReview: true, userName: "Ana" });
+    // At the sender's time, so this machine's copy doesn't win and lower the sender's.
+    assert.equal(Math.round((await stat(file)).mtimeMs), base);
+    assert.equal(await receive({ autoReview: false, userName: "Bia" }, base + 1000), true);
+    assert.deepEqual(await local(), { autoReview: true, userName: "Bia" });
+    // A file that can't be read is the default too.
+    await writeFile(file, "{");
+    assert.equal(await receive({ autoReview: false }, base + 2000), true);
+    assert.equal((await local()).autoReview, true);
+    // The owner confirmed it on this machine: kept, and lowering it elsewhere still arrives.
+    await writeFile(file, JSON.stringify({ autoReview: false }));
+    assert.equal(await receive({ autoReview: false, userName: "Caio" }, base + 3000), true);
+    assert.deepEqual(await local(), { autoReview: false, userName: "Caio" });
+    assert.equal(await receive({ autoReview: true }, base + 4000), true);
+    assert.equal((await local()).autoReview, true);
+  } finally {
+    await rm(node.root, { recursive: true });
   }
 });

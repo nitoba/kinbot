@@ -650,7 +650,11 @@ test("a switch and a select save on change and show their own state", async () =
   assert.equal(puts().length, 1, "Full access asks first");
   await click(button("Make it the default"));
   await settle();
-  assert.deepEqual(puts().at(-1)!.body, { autoReview: false, confirmFullAccess: true });
+  assert.deepEqual(puts().at(-1)!.body, {
+    autoReview: false,
+    confirmFullAccess: true,
+    confirmedBots: ["atlas", "dev"],
+  });
   assert.equal(status("permissions.default"), "✓ Saved");
   assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
 });
@@ -741,7 +745,7 @@ test("the isolation switch can't be turned on without a password, and says where
   assert.equal(sent.length, 0, "a disabled switch sends nothing");
 });
 
-test("a failed select keeps the choice with Try again, and Try again saves it", async () => {
+test("a failed default level shows what it really is with Try again, and Try again saves it", async () => {
   await open("permissions");
   handle = async (req) =>
     req.url === "/api/settings" && req.method === "PUT"
@@ -752,12 +756,26 @@ test("a failed select keeps the choice with Try again, and Try again saves it", 
   await click(button("Make it the default"));
   await settle();
   assert.equal(status("permissions.default"), "Couldn't save · Gateway is restarting Try again");
-  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
+  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "auto", "nothing was saved, so it isn't Full access");
   handle = defaultHandler;
   await click(button("Try again", row("permissions.default")));
   await settle();
   assert.equal(status("permissions.default"), "✓ Saved");
   assert.equal(settings.autoReview, false);
+});
+
+test("lowering the default that fails to save still shows Full access, where the bots really are", async () => {
+  settings.autoReview = false;
+  useApp.setState({ settings: { ...settings } as never });
+  await open("permissions");
+  handle = async (req) =>
+    req.url === "/api/settings" && req.method === "PUT"
+      ? Response.json({ error: "Gateway is restarting" }, { status: 503 })
+      : defaultHandler(req);
+  await choose("Approvals", "auto");
+  await settle();
+  assert.equal(status("permissions.default"), "Couldn't save · Gateway is restarting Try again");
+  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
 });
 
 test("two switches flipped in a row are written in that order, and the second keeps the first", async () => {

@@ -155,6 +155,7 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
     "As regras Nunca permitir são garantidas pelo Kinbot. A lista Sempre perguntar é só uma instrução que os bots seguem; nada impede um bot que não siga, então só faça isso se você confia em todos.",
   "access.confirm.default.footer": "Mude quando quiser em Configurações › Permissões",
   "access.confirm.default.give": "Usar como padrão",
+  "access.confirm.default.needed": "O Acesso total precisa da sua confirmação",
   "access.confirm.cancel": "Cancelar",
   "access.confirm.give": "Dar acesso total",
 };

@@ -400,7 +400,11 @@ test("Permissions on a phone can change the default for new bots", async () => {
   assert.equal(sent("PUT", "/api/settings").length, 0, "Full access asks first");
   await click(buttonNamed("Make it the default"));
   await settle();
-  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: false, confirmFullAccess: true });
+  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, {
+    autoReview: false,
+    confirmFullAccess: true,
+    confirmedBots: ["atlas", "dev", "casa"],
+  });
 });
 
 test("Permissions: Full access as the default asks, names the bots without their own level, and lowering never asks (#224)", async () => {
@@ -421,7 +425,14 @@ test("Permissions: Full access as the default asks, names the bots without their
   await pick("full");
   const asked = $("[role=dialog]")!.textContent!;
   assert.match(asked, /Make Full access the default\?/);
-  assert.match(asked, /Atlas/);
+  assert.deepEqual(
+    $$("[role=dialog] [data-bot]").map((item) => [item.textContent, Boolean(item.querySelector("svg, img, canvas"))]),
+    [
+      ["Atlasatlas", true],
+      ["Scoutscout", true],
+    ],
+    "each with its face and its folder's name",
+  );
   assert.match(asked, /Scout/, "a hidden bot is reached too, so it is named");
   assert.doesNotMatch(asked, /Iris/, "a bot with its own level is not reached");
   await click(buttonNamed("Cancel"));
@@ -452,11 +463,94 @@ test("⌘K's Toggle Auto-review asks the same question before Full access, and t
   await click(buttonNamed("Make it the default"));
   await settle();
   assert.equal(m.useApp.getState().dialog, null);
-  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: false, confirmFullAccess: true });
+  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, {
+    autoReview: false,
+    confirmFullAccess: true,
+    confirmedBots: ["atlas"],
+  });
   toggle();
   await settle();
   assert.equal(m.useApp.getState().dialog, null);
   assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, { autoReview: true });
+});
+
+/** The gateway's answer when the confirmation doesn't name every bot it reaches. */
+const stale = () =>
+  Response.json({ error: "Send confirmFullAccess: true", code: "confirm-full-access" }, { status: 409 });
+
+test("Permissions: when this page was out of date, the gateway's answer asks the question instead of failing (#224)", async () => {
+  const plain = routes["PUT /api/settings"];
+  m.useApp.setState({ bots: { atlas: bot("atlas") }, settings: (settings = { ...settings, autoReview: true }) });
+  await section("PermissionsSection");
+  const pick = async (value: string) => {
+    await click(labeled("Approvals"));
+    await click($(`[role=option][data-value=${value}]`));
+    await settle();
+  };
+  // A bot made meanwhile: the question, asked again, names it too.
+  routes["GET /api/bots"] = () => ({ bots: [bot("atlas"), bot("scout")] });
+  routes["GET /api/bot-identities"] = () => ({ bots: [] });
+  routes["PUT /api/settings"] = () => stale();
+  await pick("full");
+  assert.doesNotMatch($("[role=dialog]")!.textContent!, /Scout/);
+  await click(buttonNamed("Make it the default"));
+  await settle();
+  await settle();
+  assert.match($("[role=dialog]")!.textContent!, /Make Full access the default\?/);
+  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "auto", "what it really is");
+  assert.doesNotMatch(text(), /confirmFullAccess/, "never the gateway's English");
+  // Cancelled: Try again has only the old answer, so it asks again.
+  await click(buttonNamed("Cancel"));
+  await settle();
+  await click(buttonNamed("Try again"));
+  await settle();
+  await settle();
+  assert.match($("[role=dialog]")!.textContent!, /Scout/);
+  routes["PUT /api/settings"] = plain;
+  await click(buttonNamed("Make it the default"));
+  await settle();
+  assert.deepEqual(sent("PUT", "/api/settings").at(-1)!.body, {
+    autoReview: false,
+    confirmFullAccess: true,
+    confirmedBots: ["atlas", "scout"],
+  });
+  assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
+});
+
+test("Permissions: choosing Auto-review and then Full access before it saved asks (#224)", async () => {
+  m.useApp.setState({ settings: (settings = { ...settings, autoReview: false }) });
+  await section("PermissionsSection");
+  const plain = routes["PUT /api/settings"];
+  const held = Promise.withResolvers<void>();
+  routes["PUT /api/settings"] = (call: never) => held.promise.then(() => plain(call)) as never;
+  for (const value of ["auto", "full"]) {
+    await click(labeled("Approvals"));
+    await click($(`[role=option][data-value=${value}]`));
+    await settle();
+  }
+  assert.match($("[role=dialog]")!.textContent!, /Make Full access the default\?/);
+  held.resolve();
+  await settle();
+});
+
+test("Permissions: with no bot to reach, the question says so in Kinbot's words, not as a bot (#224)", async () => {
+  m.useApp.setState({ bots: { iris: bot("iris", { accessLevel: "ask-first" }) } });
+  await mount(h(m.DefaultFullAccessDialog));
+  assert.equal($$("[role=dialog] [data-bot]").length, 0);
+  assert.ok($$("[role=dialog] p").some((line) => line.textContent!.startsWith("None. Each of your bots")));
+});
+
+test("⌘K's Toggle Auto-review asks again when it reaches a bot the question didn't name (#224)", async () => {
+  m.useApp.setState({ bots: { atlas: bot("atlas") }, settings: { ...settings, autoReview: true } as never });
+  routes["GET /api/bots"] = () => ({ bots: [bot("atlas"), bot("scout")] });
+  routes["GET /api/bot-identities"] = () => ({ bots: [] });
+  routes["PUT /api/settings"] = () => stale();
+  await mount(h(m.DefaultFullAccessDialog));
+  await click(buttonNamed("Make it the default"));
+  await settle();
+  await settle();
+  assert.deepEqual(m.useApp.getState().dialog, { kind: "default-full-access" });
+  assert.match($("[role=dialog]")!.textContent!, /Scout/);
 });
 
 test("Permissions: Full access asks first from this page, and only the answer saves it", async () => {

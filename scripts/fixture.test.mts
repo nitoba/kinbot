@@ -4315,20 +4315,46 @@ test(
       assert.ok(reached.includes("gamma") && !reached.includes("alpha"), JSON.stringify(reached));
       for (const confirmFullAccess of ["true", 1, false, null])
         assert.equal(
-          (await fixture.request("/api/settings", "PUT", { autoReview: false, confirmFullAccess })).status,
+          (
+            await fixture.request("/api/settings", "PUT", {
+              autoReview: false,
+              confirmFullAccess,
+              confirmedBots: reached,
+            })
+          ).status,
           409,
         );
+      // Confirmed, but not for every bot it reaches: Gamma wasn't in the question, or the list isn't one.
+      for (const confirmedBots of [reached.filter((slug: string) => slug !== "gamma"), undefined, "gamma"]) {
+        const short = await fixture.request("/api/settings", "PUT", {
+          autoReview: false,
+          confirmFullAccess: true,
+          confirmedBots,
+        });
+        assert.equal(short.status, 409);
+        assert.ok(short.body.bots.some((bot: { slug: string }) => bot.slug === "gamma"));
+      }
       assert.equal((await fixture.request("/api/settings", "PUT", { autoReview: "false" })).status, 400);
       const untouched = (await fixture.request("/api/settings")).body;
       assert.equal(untouched.autoReview, true);
       assert.notEqual(untouched.timezone, "Asia/Tokyo");
       assert.equal((await modes())["thread-gamma"], "auto", "nothing was raised");
       assert.equal(
-        (await fixture.request("/api/settings", "PUT", { autoReview: false, confirmFullAccess: true })).status,
+        (
+          await fixture.request("/api/settings", "PUT", {
+            autoReview: false,
+            confirmFullAccess: true,
+            confirmedBots: reached,
+          })
+        ).status,
         200,
       );
       const savedNow = (await fixture.request("/api/settings")).body;
-      assert.equal("confirmFullAccess" in savedNow, false, "the confirmation is never saved");
+      assert.equal(
+        "confirmFullAccess" in savedNow || "confirmedBots" in savedNow,
+        false,
+        "the confirmation is never saved",
+      );
       // Already there, or something else saved: nothing to confirm.
       assert.equal((await fixture.request("/api/settings", "PUT", { autoReview: false })).status, 200);
       assert.equal((await fixture.request("/api/settings", "PUT", { timezone: "" })).status, 200);

@@ -4,7 +4,7 @@ import { useState } from "react";
 import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import { CheckCheckIcon, ChevronLeftIcon, ChevronRightIcon, HandIcon } from "../../icons";
 import { t } from "../../lib/i18n";
-import { setDefaultAccess } from "../../lib/kinbot/accessActions";
+import { needsConfirmation, setDefaultAccess } from "../../lib/kinbot/accessActions";
 import { accessLabel } from "../../lib/kinbot/accessWords";
 import { fastDrawingModel } from "../../lib/avatarDrawing";
 import { useProviders } from "../../lib/kinbot/providers";
@@ -60,13 +60,23 @@ function Rules({
 function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolean }) {
   const field = useFieldSave();
   const saved = globalRuntimeMode(settings) === "full-access" ? "full" : "auto";
-  const [picked, setPicked] = useState<"auto" | "full" | null>(null);
+  // What is being saved. Once it is saved, or isn't, the control says what the default really is.
+  const [picked, setPicked] = useState<{ value: "auto" | "full" } | null>(null);
+  const shown = picked?.value ?? saved;
   const [confirming, setConfirming] = useState(false);
-  const save = (next: "auto" | "full", confirmed = false) => {
-    setPicked(next);
+  const save = (next: "auto" | "full", confirmed?: string[]) => {
+    const mine = { value: next };
+    setPicked(mine);
     void field
-      .run(() => setDefaultAccess(next === "full" ? "full-access" : "auto-review", confirmed))
-      .then((ok) => ok && setPicked(null));
+      .run(() =>
+        setDefaultAccess(next === "full" ? "full-access" : "auto-review", confirmed).catch((error) => {
+          if (!needsConfirmation(error)) throw error;
+          // This page was out of date (the default, or the bots it reaches): ask, instead of a Try again that can't work.
+          setConfirming(true);
+          throw new Error(t("access.confirm.default.needed"));
+        }),
+      )
+      .then(() => setPicked((current) => (current === mine ? null : current)));
   };
   return (
     <div
@@ -80,22 +90,22 @@ function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolea
       </span>
       <Select
         label={entryOf("permissions.default").label}
-        value={picked ?? saved}
+        value={shown}
         options={[
           ["auto", accessLabel("auto-review")],
           ["full", accessLabel("full-access")],
         ]}
         onChange={(next) => {
-          if (next === "full" && saved !== "full") setConfirming(true);
+          if (next === "full" && shown !== "full") setConfirming(true);
           else save(next);
         }}
       />
       {confirming && (
         <DefaultFullAccessConfirm
           onClose={() => setConfirming(false)}
-          onConfirm={() => {
+          onConfirm={(bots) => {
             setConfirming(false);
-            save("full", true);
+            save("full", bots);
           }}
         />
       )}

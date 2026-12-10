@@ -20,9 +20,22 @@ export async function setAccessLevel(bot: Bot, level: AccessLevel | null, confir
   }
 }
 
-/** Saves the default level. `confirmed`: the person answered the Full access question, which the gateway wants for a raise. */
-export const setDefaultAccess = (level: "auto-review" | "full-access", confirmed = false) =>
-  saveSettings({ autoReview: level !== "full-access", ...(confirmed ? { confirmFullAccess: true } : {}) });
+/**
+ * Saves the default level. `confirmed`: the bots the Full access question named, once the person answered it. The gateway wants
+ * them for a raise, and answers {@link needsConfirmation} when it reaches one more; the bots are read again by then, so asking
+ * again names them all.
+ */
+export async function setDefaultAccess(level: "auto-review" | "full-access", confirmed?: string[]) {
+  try {
+    await saveSettings({
+      autoReview: level !== "full-access",
+      ...(confirmed ? { confirmFullAccess: true, confirmedBots: confirmed } : {}),
+    });
+  } catch (error) {
+    if (needsConfirmation(error)) await refreshBots().catch(() => {});
+    throw error;
+  }
+}
 
 /**
  * The gateway wants the Full access confirmation (this page was out of date about the bot's level). Only the access

@@ -296,7 +296,7 @@ export const api = {
       body: JSON.stringify(file),
     }),
   deleteTheme: (id: string) => req<{ removed: string }>(`/api/themes/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  saveSettings: (patch: Partial<Settings> & { confirmFullAccess?: true }) =>
+  saveSettings: (patch: Partial<Settings> & { confirmFullAccess?: true; confirmedBots?: string[] }) =>
     req<Settings>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
   cloudTranscription: () => req<CloudTranscription>("/api/voice/cloud", { cache: "no-store" }),
   saveCloudTranscription: (patch: CloudTranscriptionPatch) =>

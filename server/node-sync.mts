@@ -10,6 +10,7 @@ import { existsSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, stat, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
+import { raisesDefaultToFull } from "../shared/access-level.mts";
 import { safeOrigin } from "./machines.mts";
 
 export type ClusterPeer = {
@@ -111,6 +112,24 @@ async function walkDir(dir: string, prefix: string, out: string[]) {
     if (entry.isDirectory()) await walkDir(full, rel, out);
     else if (entry.isFile() && isAllowedSyncPath(rel)) out.push(rel);
   }
+}
+
+/**
+ * Full access as the default is confirmed by the owner on the machine whose bots it reaches (their levels aren't synced, so the
+ * list confirmed elsewhere isn't this one's, #224). A settings.json from another machine may lower this one's default, never raise it.
+ */
+function keepDefaultAccess(incoming: Buffer, local: Buffer | undefined): Buffer {
+  const parse = (bytes: Buffer | undefined): { autoReview?: boolean } | null => {
+    try {
+      const parsed: unknown = JSON.parse(bytes?.toString("utf8") ?? "");
+      return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const next = parse(incoming);
+  if (!next || !raisesDefaultToFull(parse(local), next)) return incoming;
+  return Buffer.from(JSON.stringify({ ...next, autoReview: true }, null, 2) + "\n");
 }
 
 export function createNodeSync({
@@ -368,7 +387,10 @@ export function createNodeSync({
     if (!shouldWrite) return false;
     await mkdir(path.dirname(full), { recursive: true });
     const tmp = `${full}.${process.pid}.sync.tmp`;
-    await writeFile(tmp, bytes, { mode: 0o600 });
+    await writeFile(tmp, rel === ".botapp/settings.json" ? keepDefaultAccess(bytes, local?.bytes) : bytes, {
+      mode: 0o600,
+    });
+    // The sender's time even then: a newer one would push this machine's default back to it.
     const time = new Date(mtimeMs);
     await utimes(tmp, time, time);
     await rename(tmp, full);

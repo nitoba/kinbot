@@ -150,6 +150,7 @@ export const EN_SETTINGS_PAGES = {
     "Never allow rules are enforced by Kinbot. The Always ask list is only an instruction the bots follow; nothing stops one that doesn't, so only do this if you trust all of them.",
   "access.confirm.default.footer": "Change anytime in Settings › Permissions",
   "access.confirm.default.give": "Make it the default",
+  "access.confirm.default.needed": "Full access needs your confirmation",
   "access.confirm.cancel": "Cancel",
   "access.confirm.give": "Give full access",
 } as const;

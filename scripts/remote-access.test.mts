@@ -75,8 +75,10 @@ test(
   { timeout: 120_000 },
   async () => {
     await withPeer(async ({ fixture, peerMode }) => {
-      const setDefault = (autoReview: boolean) =>
-        fixture.request("/api/settings", "PUT", { autoReview, confirmFullAccess: true });
+      const setDefault = async (autoReview: boolean) => {
+        const confirmedBots = (await fixture.request("/api/bots")).body.bots.map((bot: { slug: string }) => bot.slug);
+        return fixture.request("/api/settings", "PUT", { autoReview, confirmFullAccess: true, confirmedBots });
+      };
       // Adopted with the default at Full access: its main thread there is made at full-access, not at a fixed mode.
       assert.equal((await setDefault(false)).status, 200);
       const adopted = await fixture.request("/api/bots/adopt", "POST", {
@@ -116,8 +118,10 @@ test(
   { timeout: 120_000 },
   async () => {
     await withPeer(async ({ fixture, peerMode }) => {
-      const setDefault = (autoReview: boolean) =>
-        fixture.request("/api/settings", "PUT", { autoReview, confirmFullAccess: true });
+      const setDefault = async (autoReview: boolean) => {
+        const confirmedBots = (await fixture.request("/api/bots")).body.bots.map((bot: { slug: string }) => bot.slug);
+        return fixture.request("/api/settings", "PUT", { autoReview, confirmFullAccess: true, confirmedBots });
+      };
       assert.equal((await setDefault(true)).status, 200);
       const beta = await fixture.request("/api/bots/adopt", "POST", { projectId: "project-beta", environmentId: PEER });
       assert.equal(beta.status, 200, JSON.stringify(beta.body));

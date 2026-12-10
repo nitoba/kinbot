@@ -343,7 +343,14 @@ export function FullAccessConfirm({
 }
 
 /** The same question for the default: it names the bots it reaches now, the ones with no level of their own. */
-export function DefaultFullAccessConfirm({ onClose, onConfirm }: { onClose: () => void; onConfirm: () => void }) {
+export function DefaultFullAccessConfirm({
+  onClose,
+  onConfirm,
+}: {
+  onClose: () => void;
+  /** With the slugs of the bots the question named. */
+  onConfirm: (bots: string[]) => void;
+}) {
   const bots = useApp((state) => state.bots);
   const reached = botsOnDefault(Object.values(bots));
   const rules = useApprovalRules((state) => state.rules);
@@ -359,7 +366,17 @@ export function DefaultFullAccessConfirm({ onClose, onConfirm }: { onClose: () =
       reaches={
         <Block
           title={t("access.confirm.default.reaches")}
-          items={reached.length ? reached.map((bot) => bot.name) : [t("access.confirm.default.reachesNone")]}
+          // The bot writes its own name; its face and its folder's name tell two alike apart.
+          items={reached.map((bot) => (
+            <span key={bot.slug} className="flex min-w-0 items-center gap-2 py-0.5" data-bot={bot.slug}>
+              {bot.shape && bot.color && (
+                <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={20} />
+              )}
+              <span className="min-w-0 truncate">{bot.name}</span>
+              <span className="min-w-0 truncate text-[12px] text-text-subtle">{bot.slug}</span>
+            </span>
+          ))}
+          none={t("access.confirm.default.reachesNone")}
           icon={<ZapIcon size={14} aria-hidden="true" />}
           warn
         />
@@ -369,7 +386,7 @@ export function DefaultFullAccessConfirm({ onClose, onConfirm }: { onClose: () =
       footer={t("access.confirm.default.footer")}
       give={t("access.confirm.default.give")}
       onClose={onClose}
-      onConfirm={onConfirm}
+      onConfirm={() => onConfirm(reached.map((bot) => bot.slug))}
     />
   );
 }
@@ -380,11 +397,15 @@ export function DefaultFullAccessDialog() {
   return (
     <DefaultFullAccessConfirm
       onClose={closeDialog}
-      onConfirm={() => {
+      onConfirm={(bots) => {
         closeDialog();
-        void setDefaultAccess("full-access", true).then(
+        void setDefaultAccess("full-access", bots).then(
           () => toast(t("access.isDefault", { level: accessLabel("full-access") })),
-          (error) => toast(error instanceof Error ? error.message : t("access.changeFailed")),
+          (error) => {
+            // It reaches a bot the question didn't name: ask again.
+            if (needsConfirmation(error)) openDialog({ kind: "default-full-access" });
+            else toast(error instanceof Error ? error.message : t("access.changeFailed"));
+          },
         );
       }}
     />
@@ -452,7 +473,20 @@ function FullAccessQuestion({
   );
 }
 
-function Block({ title, items, warn, icon }: { title: string; items: string[]; warn?: boolean; icon?: ReactNode }) {
+function Block({
+  title,
+  items,
+  none,
+  warn,
+  icon,
+}: {
+  title: string;
+  items: ReactNode[];
+  /** Said in Kinbot's words, not as an item, when there is none. */
+  none?: string;
+  warn?: boolean;
+  icon?: ReactNode;
+}) {
   return (
     <div className={clsx("rounded-xl px-3 py-2.5", warn ? "border border-warn/30 bg-warn-bg" : "bg-card")}>
       <div
@@ -464,13 +498,17 @@ function Block({ title, items, warn, icon }: { title: string; items: string[]; w
         {icon}
         {title}
       </div>
-      <ul className="flex flex-col gap-0.5 text-[13px] leading-5">
-        {items.map((item, index) => (
-          <li key={index} className="break-words">
-            {item}
-          </li>
-        ))}
-      </ul>
+      {none && !items.length ? (
+        <p className="text-[13px] leading-5">{none}</p>
+      ) : (
+        <ul className="flex flex-col gap-0.5 text-[13px] leading-5">
+          {items.map((item, index) => (
+            <li key={index} className="break-words">
+              {item}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

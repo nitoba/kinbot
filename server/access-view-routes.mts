@@ -18,6 +18,7 @@ export function createAccessViewRoutes({
   uncovered,
   vault,
   executorFor,
+  containersFor,
   since,
   masking,
   now = Date.now,
@@ -32,6 +33,8 @@ export function createAccessViewRoutes({
   uncovered?: (bot: { slug: string }) => Promise<string | null>;
   vault: () => Promise<{ logins: number; tokens: number }>;
   executorFor: (slug: string) => boolean;
+  /** (#168) Whether the owner lets this bot use Podman and Docker. */
+  containersFor?: (slug: string) => Promise<boolean>;
   since: () => string | null;
   masking: () => { running: boolean; known: number };
   now?: () => number;
@@ -53,6 +56,7 @@ export function createAccessViewRoutes({
               platform,
               vault: await vault(),
               executor: executorFor(bot.slug),
+              containers: (await containersFor?.(bot.slug)) ?? false,
             });
         return (send(res, 200, answer, noStore), true);
       }

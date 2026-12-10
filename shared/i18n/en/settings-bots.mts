@@ -74,6 +74,18 @@ export const EN_SETTINGS_BOTS = {
   // Details › Access
   "access.sshKeys": "This bot can read your SSH keys (~/.ssh)",
   "access.project.yours": "Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either",
+  "access.containers": "Podman and Docker",
+  "access.containers.off": "Hidden from this bot.",
+  "access.containers.on":
+    "Allowed: {bot} can leave the sandbox from its next session, and use your SSH keys, saved passwords, screen and sound.",
+  "access.containers.project": "Your own T3 sessions in this project can't use them either, unless you allow this bot.",
+  "access.containers.failed": "Couldn't change that",
+  "access.containers.confirm": "Let {bot} use Podman and Docker?",
+  "access.containers.confirm.out":
+    "{bot} will be able to leave the sandbox. A container runs outside it and can read and change anything of yours, Kinbot's keys and your passwords included. Even with no container, {bot} will be able to use your SSH keys, your saved passwords, your screen and your sound.",
+  "access.containers.confirm.when":
+    "Only for {bot}, and from its next session. You can turn it off here anytime; a session already open keeps it until it ends.",
+  "access.containers.confirm.allow": "Let it leave the sandbox",
   "access.uncovered": "Not isolated",
   "access.uncovered.text": "Bots on {provider} aren't covered yet. {name} runs as you here.",
   "access.conversations.own": "T3 Code's conversations: its own, and it can message another bot",
@@ -94,6 +106,7 @@ export const EN_SETTINGS_BOTS = {
   "access.hidden.short.history": "Claude and Codex history",
   "access.hidden.short.owner-memory": "your notes",
   "access.hidden.short.session": "session sockets",
+  "access.hidden.short.containers": "Podman and Docker",
   "access.hidden.kinbot-keys": "Kinbot's keys and settings",
   "access.hidden.kinbot-data": "Kinbot's database, logs and deleted bots",
   "access.hidden.t3-data": "T3 Code's data and transcripts",
@@ -103,6 +116,7 @@ export const EN_SETTINGS_BOTS = {
   "access.hidden.history": "Your own Claude and Codex history",
   "access.hidden.owner-memory": "Your ai-memory notes",
   "access.hidden.session": "The desktop session's control sockets",
+  "access.hidden.containers": "Podman and Docker",
   "rules.yours": "Your rules",
   "rules.yours.hint":
     "For every bot, even with full access. They are instructions the bots follow; Kinbot doesn't enforce them.",

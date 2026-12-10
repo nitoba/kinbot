@@ -72,6 +72,7 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/ExecutorConnectCard.tsx",
   "web/src/components/kinbot/AlwaysPopover.tsx",
   "web/src/components/kinbot/AccessLevel.tsx",
+  "web/src/components/kinbot/ContainerAccess.tsx",
   "web/src/components/RunControls.tsx",
   "web/src/lib/kinbot/needsYou.ts",
   "web/src/lib/kinbot/resolvedToday.ts",

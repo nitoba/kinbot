@@ -478,8 +478,10 @@ export function firstMatch(result: SearchResult, section: SectionId, env: Env): 
 /** The right-hand value a section shows in the phone's list (board "07 · Settings · Mobile list"), from facts the app already holds. */
 export function sectionValue(
   id: SectionId,
-  facts: { fullAccessBots: number; remoteWay?: string | null },
+  facts: { fullAccessBots: number; remoteWay?: string | null; theme?: "system" | "dark" | "light"; bots?: number },
 ): { text: string; tone?: "warn" } | null {
+  if (id === "appearance" && facts.theme) return { text: t(`settings.appearance.theme.${facts.theme}`) };
+  if (id === "bots" && facts.bots) return { text: t("sidebar.botCount", { count: facts.bots }) };
   if (id === "permissions" && facts.fullAccessBots > 0)
     return { text: t("settings.value.fullAccess", { count: facts.fullAccessBots }), tone: "warn" };
   if (id === "remote-access" && facts.remoteWay) return { text: facts.remoteWay };

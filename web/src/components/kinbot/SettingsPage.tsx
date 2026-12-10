@@ -130,7 +130,9 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     ).length;
   }, [bots, settings]);
   const remoteWay = useRemoteWay(narrow && !picked);
-  const valueOf = (id: SectionId) => sectionValue(id, { fullAccessBots: full, remoteWay });
+  const botCount = Object.values(bots).filter((bot) => !bot.hidden).length;
+  const valueOf = (id: SectionId) =>
+    sectionValue(id, { fullAccessBots: full, remoteWay, theme: settings?.theme, bots: botCount });
 
   // Connectors writes what needs the person under its name, and puts its "+" beside it.
   const ownHead = shown?.id === "connectors";
@@ -246,7 +248,8 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         search={search}
         searching={query.trim() !== ""}
       />
-      <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
+      {/* Keyed by section, so each one opens at its top. */}
+      <div key={shown?.id ?? "none"} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
         {/* The block is 720 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
         <div
           className={clsx(

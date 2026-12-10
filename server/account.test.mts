@@ -618,8 +618,8 @@ test("isolation going on: this device gets new tokens, the old ones and the othe
   const other = kit.visit();
   await other.post("/api/account/sign-in", { email: ANA.email, password: ANA.password });
   const req = { headers: { cookie: page.cookie() }, socket: {} } as unknown as http.IncomingMessage;
-  for (const line of kit.account.renew(req)) {
-    const [name, ...rest] = line.split(";")[0].split("=");
+  for (const set of kit.account.renew(req)) {
+    const [name, ...rest] = set.split(";")[0].split("=");
     page.jar.set(name, rest.join("="));
   }
   for (const [who, expected] of [

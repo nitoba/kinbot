@@ -1,5 +1,6 @@
 import { isRecord, providerRecords } from "./providerData";
 import { apiRequest } from "./api";
+import { t } from "./i18n.ts";
 
 export type UsageWindow = { id: string; label: string; percent: number; resetsAt: string | null };
 export type ProviderUsage = {
@@ -77,14 +78,10 @@ export function parseProviderUsage(value: unknown): ProviderUsage[] {
 /** The native reset wording: the time left, in its largest whole unit. */
 export function resetsIn(iso: string, now = Date.now()) {
   const minutes = Math.ceil((Date.parse(iso) - now) / 60_000);
-  if (minutes <= 0) return "Resets soon";
-  const [count, unit] =
-    minutes >= 2880
-      ? [Math.round(minutes / 1440), "day"]
-      : minutes >= 90
-        ? [Math.round(minutes / 60), "hour"]
-        : [minutes, "minute"];
-  return `Resets in ${count} ${unit}${count === 1 ? "" : "s"}`;
+  if (minutes <= 0) return t("usage.resetsSoon");
+  if (minutes >= 2880) return t("usage.resetsInDays", { count: Math.round(minutes / 1440) });
+  if (minutes >= 90) return t("usage.resetsInHours", { count: Math.round(minutes / 60) });
+  return t("usage.resetsInMinutes", { count: minutes });
 }
 
 export const peakUsage = (providers: ProviderUsage[]) => {
@@ -239,8 +236,8 @@ export function limitGroups(providers: readonly ProviderUsage[]): UsageLimitCard
       }
     }
   const cards: UsageLimitCard[] = [];
-  if (session.length) cards.push({ title: "Session limits", rows: session });
-  if (weekly.length) cards.push({ title: "Weekly limits", rows: weekly });
-  for (const [provider, rows] of others) cards.push({ title: `${provider} limits`, rows });
+  if (session.length) cards.push({ title: t("usage.sessionLimits"), rows: session });
+  if (weekly.length) cards.push({ title: t("usage.weeklyLimits"), rows: weekly });
+  for (const [provider, rows] of others) cards.push({ title: t("usage.providerLimits", { provider }), rows });
   return cards;
 }

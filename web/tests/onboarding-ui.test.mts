@@ -228,16 +228,23 @@ test("a gateway with no guide leaves the page loaded with no state", async () =>
 
 // ---------- the page ----------
 
-test("the rail lists the seven steps and the page opens on the current one", async () => {
+test("the rail lists the five steps of the usual path and the page opens on the current one", async () => {
   await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
   assert.equal(title(), "Connect an AI account");
   assert.deepEqual(
-    [...document.querySelectorAll(".kin-ob-rail li")].map((li) => li.getAttribute("data-status")),
-    ["done", "current", "next", "next", "next", "next", "next"],
+    [...document.querySelectorAll(".kin-ob-rail li")].map((li) => li.getAttribute("data-step")),
+    ["providers", "bot", "app", "notify", "ready"],
   );
   assert.equal(railItem("providers").getAttribute("aria-current"), "step");
-  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 2 OF 7/);
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
   assert.ok(buttonNamed("Skip setup for now"));
+});
+
+test("with a tool another app holds, Connect your apps is on the path", async () => {
+  foundSources = foundTools();
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.ok(railItem("connect"));
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 6/);
 });
 
 test("Continue waits for one AI account, says so, and goes on once there is one", async () => {
@@ -271,10 +278,7 @@ test("skipping the AI step locks the first bot, and the locked card leads back o
   await settle();
   await click(buttonNamed("Skip this step too"));
   await settle();
-  assert.equal(title(), "Connect your apps", "the optional step for the person's tools comes after the first bot");
-  await click(buttonNamed("Skip this step"));
-  await settle();
-  assert.equal(title(), "Install the app");
+  assert.equal(title(), "Install the app", "with no tool to bring, the apps step is passed over");
   assert.match(text(railItem("bot")), /Skipped/);
 });
 
@@ -290,7 +294,7 @@ test("Escape closes the provider sign-in dialog opened from the guide", async ()
     target.dispatchEvent(new env.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
     await flush();
   });
-  assert.equal(dialog(), null, "Escape reached the dialog's own listener and closed it");
+  assert.ok(!dialog(), "Escape reached the dialog's own listener and closed it");
   assert.equal(title(), "Connect an AI account", "and the guide stays where it was");
 });
 
@@ -363,12 +367,24 @@ test("a send that arrives after the crew's page is gone arms nothing", async () 
   }
 });
 
-test("T3 connecting shows the wait, and answering turns it into a card that lets Continue through", async () => {
+test("a T3 that answers is no step at all: the guide settles it and goes to the AI account", async () => {
   useApp.setState({ connection: "connecting", offline: false });
   await open({}, []);
   assert.match(text(document.body), /Connecting to T3 Code/);
   assert.ok(primary().disabled);
   await env.act(async () => (useApp.setState({ connection: "open" }), await flush()));
+  await settle();
+  assert.deepEqual(posted, [{ op: "complete", step: "t3" }]);
+  assert.equal(title(), "Connect an AI account");
+  assert.ok(!railItem("t3"));
+});
+
+test("a T3 that didn't answer and came back says so, and lets Continue through", async () => {
+  useApp.setState({ connection: "closed", offline: true });
+  await open({}, []);
+  await env.act(async () => (useApp.setState({ connection: "open", offline: false }), await flush()));
+  await settle();
+  assert.deepEqual(posted, [], "the person saw it down: they press Continue themselves");
   assert.match(text(document.body), /T3 Code is connected/);
   assert.ok(!primary().disabled);
   await click(primary());
@@ -376,17 +392,15 @@ test("T3 connecting shows the wait, and answering turns it into a card that lets
   assert.equal(title(), "Connect an AI account");
 });
 
-test("Back goes to the step before; a settled step can be reopened from the rail", async () => {
-  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+test("Back goes to the step before on the path; a settled step can be reopened from the rail", async () => {
+  await open({ at: "app", outcomes: { t3: "done", providers: "done", bot: "skipped" } }, [provider()]);
   await click(buttonNamed("Back"));
   await settle();
-  assert.equal(title(), "Connect to T3 Code");
-  await click(primary());
+  assert.equal(title(), "Meet your first bot", "past the apps step, which isn't on this path");
+  await click(railItem("providers").querySelector("button"));
   await settle();
   assert.equal(title(), "Connect an AI account");
-  await click(railItem("t3").querySelector("button"));
-  await settle();
-  assert.equal(title(), "Connect to T3 Code");
+  assert.ok(!buttonNamed("Back"), "the first step of the path has nothing before it");
 });
 
 test("Skip setup for now pauses the guide", async () => {
@@ -419,7 +433,7 @@ test("the last step names what is set and what was skipped, and says hi to the b
     },
     [provider()],
   );
-  assert.equal(title(), "You're ready");
+  assert.equal(title(), "You're ready, Maria!");
   assert.match(text(document.querySelector(".kin-ob-eyebrow")), /ALL SET/);
   const rows = [...document.querySelectorAll(".kin-ob-sumrow")];
   assert.deepEqual(
@@ -428,7 +442,7 @@ test("the last step names what is set and what was skipped, and says hi to the b
   );
   assert.match(text(rows[1]), /Claude\s*maria@example\.com/);
   assert.match(text(rows[5]), /Settings › Notifications/);
-  assert.match(text(document.querySelector(".kin-crew-tag")), /NEW · ATLAS/);
+  assert.match(text(document.querySelector(".kin-crew[data-party] .kin-crew-tag")), /new here/);
   assert.match(text(document.querySelector(".kin-crew-line")), /You did it, Maria!/);
   await click(buttonNamed("Say hi to Atlas"));
   await settle();
@@ -492,22 +506,22 @@ test("any step's primary label is the same: Create <name> on the first-bot step"
 test("the ready step has no Back and no Skip, on a desktop and on a phone", async () => {
   withLongBot();
   await readyAt();
-  assert.equal(buttonNamed("Back"), undefined);
-  assert.equal(buttonNamed("Skip setup for now"), undefined);
-  assert.equal(document.querySelector("[data-skip]"), null);
-  assert.equal(document.querySelector(".kin-ob-rail-foot"), null);
+  assert.ok(!buttonNamed("Back"));
+  assert.ok(!buttonNamed("Skip setup for now"));
+  assert.ok(!document.querySelector("[data-skip]"));
+  assert.ok(!document.querySelector(".kin-ob-rail-foot"));
   await env.unmount();
   phone = true;
   await readyAt();
   assert.ok(document.querySelector('[data-testid="onboarding"][data-narrow]'));
-  assert.equal(buttonNamed("Back"), undefined);
-  assert.equal(buttonNamed("Skip"), undefined);
-  assert.equal(document.querySelector(".kin-ob-top .kin-ob-skip"), null);
+  assert.ok(!buttonNamed("Back"));
+  assert.ok(!buttonNamed("Skip"));
+  assert.ok(!document.querySelector(".kin-ob-top .kin-ob-skip"));
   assert.ok(document.querySelector(".kin-ob-top"), "the progress stays");
 });
 
 test("the earlier steps keep Back and Skip", async () => {
-  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  await open({ at: "app", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
   assert.ok(buttonNamed("Back"));
   assert.ok(buttonNamed("Skip setup for now"));
   await env.unmount();
@@ -547,14 +561,21 @@ test("the AI accounts step says what each provider that isn't connected uses, an
   assert.equal(line("claudeAgent"), "Claude Pro or Max");
 });
 
-test("the T3 step says the version the gateway read, or nothing it doesn't know", async () => {
+// The T3 card is on the page only after T3 didn't answer.
+const backFromDown = async () => {
+  useApp.setState({ connection: "closed", offline: true });
   await open({ at: "t3" }, [provider()]);
+  await env.act(async () => (useApp.setState({ connection: "open", offline: false }), await flush()));
+};
+
+test("the T3 step says the version the gateway read, or nothing it doesn't know", async () => {
+  await backFromDown();
   assert.match(text(document.querySelector('[data-t3="open"]')), /Kinbot talks to it on this computer\./);
   await env.unmount();
   useApp.setState({
     machines: [{ environmentId: "here", label: "Here", route: "local", t3Version: "0.0.27" }],
   });
-  await open({ at: "t3" }, [provider()]);
+  await backFromDown();
   assert.match(text(document.querySelector('[data-t3="open"]')), /Version 0\.0\.27 · running on this computer/);
   useApp.setState({ machines: null });
 });
@@ -582,7 +603,7 @@ test("Home's card appears only while the guide is paused, counts what is left an
   const card = document.querySelector("[data-testid=finish-setup]")!;
   assert.ok(card);
   assert.match(text(card), /Finish setting up/);
-  assert.match(text(card), /5 steps left/);
+  assert.match(text(card), /4 steps left/);
   await click(buttonNamed("Continue setup", card));
   await settle();
   assert.deepEqual(posted, [{ op: "resume" }]);
@@ -785,4 +806,172 @@ test("the crew speaks to the step: it found tools, and it hops when they are add
   foundSources = foundTools();
   await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
   assert.match(text(document.querySelector(".kin-crew-bubble")), /Found your tools!\s*Want your bots to use them\?/);
+});
+
+// ---------- 35 · First run (issue #211) ----------
+
+const chatgpt = () =>
+  provider({ id: "codex", driver: "codex", name: "ChatGPT", signedIn: false, account: null, version: null });
+const gemini = () =>
+  provider({
+    id: "antigravity",
+    driver: "antigravity",
+    name: "Gemini",
+    installed: false,
+    signedIn: false,
+    account: null,
+    version: null,
+    canInstall: true,
+  });
+
+test("Claude and ChatGPT come first as cards; the other accounts wait behind Other accounts", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [gemini(), provider(), chatgpt()]);
+  assert.deepEqual(
+    [...document.querySelectorAll(".kin-ob-accounts [data-provider]")].map((el) => el.getAttribute("data-provider")),
+    ["claudeAgent", "codex"],
+  );
+  const others = document.querySelector<HTMLDetailsElement>(".kin-ob-others")!;
+  assert.equal(others.open, false, "closed while nothing in it is connected or busy");
+  assert.ok(others.querySelector('[data-provider="antigravity"]'), "and everything else is in there");
+  await click(others.querySelector("summary"));
+  assert.equal(others.open, true);
+  assert.deepEqual(posted, [], "looking moves nothing");
+});
+
+const readyBot = () =>
+  useApp.setState({
+    bots: {
+      atlas: {
+        slug: "atlas",
+        name: "Atlas",
+        label: "Personal assistant",
+        shape: "squircle",
+        color: "green",
+        model: null,
+        projectId: "p-atlas",
+        mainThreadId: "t-atlas",
+        primary: true,
+      },
+    },
+  });
+const done = { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" } as const;
+
+test("the last step offers three first requests, and none is sent until its card is pressed", async () => {
+  readyBot();
+  await open({ at: "ready", botSlug: "atlas", outcomes: done }, [provider()]);
+  const cards = [...document.querySelectorAll<HTMLButtonElement>("[data-request]")];
+  assert.deepEqual(
+    cards.map((card) => card.getAttribute("data-request")),
+    ["week", "mail", "trip"],
+  );
+  assert.ok(cards.every((card) => /Ask Atlas/.test(text(card))));
+  assert.deepEqual(posted, [], "opening the page finishes nothing");
+});
+
+test("with no bot there is nothing to ask: no request cards", async () => {
+  await open({ at: "ready", outcomes: done }, [provider()]);
+  assert.equal(document.querySelectorAll("[data-request]").length, 0);
+});
+
+test("a gateway that can't save the T3 step asks once and stays on it, with Continue to press", async () => {
+  failPosts = true;
+  await open({}, []);
+  await settle();
+  await settle();
+  assert.deepEqual(posted, [{ op: "complete", step: "t3" }], "once, not over and over");
+  assert.equal(title(), "Connect to T3 Code");
+  assert.ok(!primary().disabled);
+});
+
+test("a first bot step that can't be saved doesn't skip past the step after it", async () => {
+  await open({ at: "bot", outcomes: { t3: "done", providers: "done" } }, [provider()]);
+  failPosts = true;
+  await click(buttonNamed("Not now"));
+  await settle();
+  await settle();
+  assert.deepEqual(posted, [{ op: "skip", step: "bot" }]);
+  assert.equal(title(), "Meet your first bot");
+});
+
+test("the number of steps is settled before the first one is drawn, and a search that fails counts as nothing to bring", async () => {
+  foundSources = foundTools();
+  const real = globals.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/mcp/import/sources") await held;
+    return real(url, init);
+  }) as typeof fetch;
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.equal(title(), "", "no step and no total while the search runs");
+  assert.equal(document.querySelectorAll(".kin-ob-rail li").length, 0);
+  await env.act(async () => (release(), await flush(), await flush()));
+  await settle();
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 6/);
+  await env.unmount();
+  sourcesStatus = 500;
+  globals.fetch = real;
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
+});
+
+test("a search of the other apps that takes too long stops holding the guide, and its late answer changes nothing", async () => {
+  foundSources = foundTools();
+  const real = globals.fetch;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/mcp/import/sources") await held;
+    return real(url, init);
+  }) as typeof fetch;
+  await open({ at: "providers", outcomes: { t3: "done" } }, [provider()]);
+  await env.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 1_700))));
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
+  await env.act(async () => (release(), await flush(), await flush()));
+  await settle();
+  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /STEP 1 OF 5/);
+});
+
+const installing = (seconds: number) =>
+  provider({
+    installed: false,
+    signedIn: false,
+    account: null,
+    canInstall: true,
+    task: {
+      kind: "install",
+      via: "t3",
+      phase: "running",
+      step: "downloading",
+      progress: { downloadedBytes: 10, totalBytes: 100 },
+      interaction: null,
+      message: null,
+      startedAt: new Date(Date.now() - seconds * 1_000).toISOString(),
+      expiresAt: null,
+    },
+  });
+
+const claudeCard = () => text(document.querySelector('.kin-ob-account[data-provider="claudeAgent"]'));
+
+test("an install of Claude or ChatGPT that takes over 45 s says it is still working", async () => {
+  await open({ at: "providers", outcomes: { t3: "done" } }, [installing(5)]);
+  assert.doesNotMatch(claudeCard(), /[Ss]till/);
+  await env.unmount();
+  await open({ at: "providers", outcomes: { t3: "done" } }, [installing(60)]);
+  assert.match(claudeCard(), /[Ss]till/);
+});
+
+test("a phone's first bot leaves the whole screen to the form: no crew, and Not now beside Create", async () => {
+  phone = true;
+  await open({ at: "bot", outcomes: { t3: "done", providers: "done" } }, [provider()]);
+  assert.ok(!document.querySelector(".kin-crew"));
+  assert.ok(document.querySelector(".kin-ob-bot"));
+  assert.ok(buttonNamed("Not now", document.querySelector(".kin-ob-footer")!));
+});
+
+test("notifications: what one looks like and the state of this device are one card", async () => {
+  await open({ at: "notify", outcomes: { t3: "done", providers: "done", bot: "done", app: "done" } }, [provider()]);
+  const card = document.querySelector(".kin-ob-notify")!;
+  assert.ok(card.querySelector(".kin-ob-samples"));
+  assert.ok(card.querySelector("[data-notify-stage], [role=status]"));
 });

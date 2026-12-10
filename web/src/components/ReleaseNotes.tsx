@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { ChevronRightIcon, ExternalLinkIcon } from "../icons";
 import { avatarUrl, parseReleaseNotes, profileUrl, type ReleaseNotes } from "../lib/releaseNotes";
 import { timeAgo } from "../lib/projects";
+import { t } from "../lib/i18n";
 
 export interface ReleaseSummary {
   version: string;
@@ -49,14 +50,17 @@ export function GitHubAvatar({ login, size = 20, className }: { login: string; s
 function Contributors({ logins, total }: { logins: string[]; total: number }) {
   if (!logins.length) return null;
   return (
-    <div className="release-contributors mt-3 flex flex-wrap items-center gap-1.5" aria-label="Contributors">
+    <div
+      className="release-contributors mt-3 flex flex-wrap items-center gap-1.5"
+      aria-label={t("release.contributors")}
+    >
       {logins.map((login) => (
         <a
           key={login}
           href={profileUrl(login)}
           {...external}
           title={`@${login}`}
-          aria-label={`@${login} on GitHub`}
+          aria-label={t("release.onGithub", { login })}
           className="rounded-full outline-offset-2 transition-opacity hover:opacity-80"
         >
           <GitHubAvatar login={login} size={24} />
@@ -74,7 +78,7 @@ function Changelog({ notes, url }: { notes: ReleaseNotes; url: string }) {
     <details className="release-changelog group mt-3 border-t border-line pt-2">
       <summary className="flex cursor-pointer list-none items-center gap-1 py-1 text-[12.5px] font-medium text-muted hover:text-fg [&::-webkit-details-marker]:hidden">
         <ChevronRightIcon size={14} aria-hidden="true" className="transition-transform group-open:rotate-90" />
-        Full changelog <span className="font-normal">· {notes.totalChanges}</span>
+        {t("release.changelog")} <span className="font-normal">· {notes.totalChanges}</span>
       </summary>
       <ul className="mt-1 space-y-2 pb-1">
         {notes.changes.map((change, i) => (
@@ -111,7 +115,7 @@ function Changelog({ notes, url }: { notes: ReleaseNotes; url: string }) {
       {hidden > 0 && (
         <p className="pb-1 pl-[26px] text-[12px] text-muted">
           <a href={url} {...external} className="hover:underline">
-            {hidden} more on GitHub
+            {t("release.more", { count: hidden })}
           </a>
         </p>
       )}
@@ -136,7 +140,7 @@ export function ReleaseNotesView({
   return (
     <section
       className={clsx("release-notes min-w-0 text-[13px]", className)}
-      aria-label={`Release notes for v${release.version}`}
+      aria-label={t("release.notesFor", { version: release.version })}
     >
       {title && <div className="mb-1 text-[12.5px] text-muted">{title}</div>}
       <p className="release-header flex flex-wrap items-baseline gap-x-1.5 text-[13.5px]">
@@ -165,7 +169,7 @@ export function ReleaseNotesView({
         {...external}
         className="release-github mt-3 inline-flex items-center gap-1 text-[12.5px] text-muted hover:text-fg hover:underline"
       >
-        View on GitHub
+        {t("release.view")}
         <ExternalLinkIcon size={12} aria-hidden="true" />
       </a>
     </section>

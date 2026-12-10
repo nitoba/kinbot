@@ -5,6 +5,7 @@ import { toast, useApp } from "../store";
 import { Group, Row } from "./SettingsParts";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { PRODUCT_NAME } from "../../../shared/brand.mts";
+import { t } from "../lib/i18n";
 import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
 import { useStatsPromptMayOpen } from "../lib/kinbot/usageStatsPrompt"; // When the question may open
 
@@ -15,8 +16,8 @@ const SUMMARY = `Once a day, a random install ID, the ${PRODUCT_NAME}, T3 Code a
 // blockedText is exported for Settings › Usage stats (components/kinbot/SettingsSystem.tsx)
 export function blockedText(blockedBy: TelemetryStatus["blockedBy"]) {
   return blockedBy === "DO_NOT_TRACK"
-    ? `Off because DO_NOT_TRACK is set on the computer running ${PRODUCT_NAME}.`
-    : `Off because KINBOT_TELEMETRY=0 is set on the computer running ${PRODUCT_NAME}.`; // Product name
+    ? t("stats.blocked.dnt", { product: PRODUCT_NAME })
+    : t("stats.blocked.env", { product: PRODUCT_NAME }); // Product name
 }
 
 /** The exact JSON of the next ping, gathered on request. */

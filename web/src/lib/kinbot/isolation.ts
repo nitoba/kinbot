@@ -1,6 +1,8 @@
 // The "Isolate bots from Kinbot's secrets" setting (Settings → Permissions): the gateway's state for it and the
 // sentence that says what the state means. The calls are in `isolationApi.ts`; the switch is `server/isolation-control.mts`.
 
+import { t } from "../i18n.ts";
+
 /** What `GET /api/isolation` answers. `active` is whether T3 launches the wrapper now, `null` when T3 didn't answer. */
 export type IsolationStatus = {
   supported: boolean;
@@ -21,23 +23,21 @@ export type IsolationNote = { tone: "ok" | "warn" | "error" | "info"; text: stri
 
 /** The line under the switch. `loadError` is why the state couldn't be read at all. */
 export function isolationNote(status: IsolationStatus | null, loadError: string | null): IsolationNote {
-  if (loadError) return { tone: "error", text: `Couldn't read the state of this setting: ${loadError}` };
-  if (!status) return { tone: "info", text: "Checking this machine…" };
-  if (!status.supported) return { tone: "info", text: `Not available here. ${status.reason ?? ""}`.trim() };
-  if (status.error) return { tone: "error", text: `Not applied: ${status.error}` };
+  if (loadError) return { tone: "error", text: t("isolation.readFailed", { reason: loadError }) };
+  if (!status) return { tone: "info", text: t("isolation.checking") };
+  if (!status.supported)
+    return { tone: "info", text: t("isolation.unavailable", { reason: status.reason ?? "" }).trim() };
+  if (status.error) return { tone: "error", text: t("isolation.notApplied", { reason: status.error }) };
   if (needsPassword(status))
     return {
       tone: "warn",
-      text: "Needs a Kinbot password first. Set one in Settings → Remote access → Password: while bots are isolated, Kinbot asks for it on this computer too.",
+      text: t("isolation.needsPassword"),
     };
-  if (!status.enabled)
-    return { tone: "info", text: "Off. Bots run Claude Code as you, with access to Kinbot's files." };
-  if (status.active === null)
-    return { tone: "warn", text: "On. T3 Code isn't answering, so Kinbot can't confirm it is using the sandbox." };
-  if (!status.active)
-    return { tone: "warn", text: "On, but T3 Code isn't launching the sandbox. Turn it off and on again to apply it." };
+  if (!status.enabled) return { tone: "info", text: t("isolation.off") };
+  if (status.active === null) return { tone: "warn", text: t("isolation.noAnswer") };
+  if (!status.active) return { tone: "warn", text: t("isolation.notLaunching") };
   return {
     tone: "ok",
-    text: "On. Claude Code sessions that start now run in the sandbox; a session already running keeps going without it, so restart running bot threads (also after updating Kinbot). Kinbot asks for your password on this computer too. A bot that ran before could have copied your Kinbot password, the vault key and Kinbot's tokens: replace the keys below, and change your Kinbot password (Kinbot can't tell if it was copied).",
+    text: t("isolation.on"),
   };
 }

@@ -1,32 +1,20 @@
-// The bodies of the onboarding's steps ("09 · Onboarding"), one per step; step 3 is OnboardingFirstBot.tsx. Each draws
+// The bodies of the onboarding's T3 Code, app and notification steps ("35 · First run"). The others have files of their own:
+// OnboardingAccounts.tsx, OnboardingFirstBot.tsx, OnboardingConnect.tsx and OnboardingReady.tsx. Each draws
 // what the step needs from what is true now (`useStep().live`) and puts its footer under it. Nothing here keeps a fact of its
 // own: connected, installed and notifying are read live, and a click goes through the page's `next`, `skip` and `send`.
 import { t } from "../../lib/i18n";
-import {
-  CheckIcon,
-  DownloadIcon,
-  InfoIcon,
-  MessageCircleIcon,
-  MinusIcon,
-  ServerIcon,
-  ServerOffIcon,
-  SmartphoneIcon,
-} from "../../icons";
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { CheckIcon, DownloadIcon, ServerIcon, ServerOffIcon, SmartphoneIcon } from "../../icons";
+import { useEffect, useRef, useState } from "react";
 import { useInstall } from "../../lib/kinbot/install";
-import { summaryOf, t3Line } from "../../lib/kinbot/onboardingModel";
-import { useProviders } from "../../lib/kinbot/providers";
-import { statusOf } from "../../lib/kinbot/providersModel";
+import { t3Line } from "../../lib/kinbot/onboardingModel";
 import { allT3Clients } from "../../lib/t3";
-import { openHome, select, useApp } from "../../store";
-import { modelDisplayName } from "../ModelPicker";
+import { useApp } from "../../store";
+import { Avatar } from "../Avatar";
 import { Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
 import { NotificationsStep } from "./NotificationsStep";
 import { Card, StepFrame, useStep } from "./OnboardingParts";
-import { ProvidersList } from "./ProvidersList";
 import { KinbotMark } from "./KinbotMark";
-import { onboard } from "../../lib/kinbot/onboarding";
 
 /** How often a T3 that doesn't answer is asked again, and what the page says while it waits. */
 const RETRY_S = 10;
@@ -134,54 +122,6 @@ export function T3Step() {
           </div>
         </>
       )}
-    </StepFrame>
-  );
-}
-
-// ---------- 2 · AI accounts ----------
-
-export function ProvidersStep() {
-  const step = useStep();
-  const { connected, providersKnown } = step.live;
-  // Hovering a provider's row, or "Skip this step", is something the crew watches.
-  const row = useRef(-1);
-  const over = (event: PointerEvent<HTMLElement>) => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>("[data-provider]");
-    if (!target) return;
-    const index = [...(target.parentElement?.children ?? [])].indexOf(target);
-    if (index === row.current) return;
-    row.current = index;
-    step.send({ type: "hover-row", row: index });
-  };
-  const count = connected.length;
-  return (
-    <StepFrame
-      step="providers"
-      footer={{
-        back: true,
-        secondary: {
-          label: t("onboarding.providers.skip"),
-          onClick: () => step.skip("providers", t("onboarding.providers.skipNote")),
-        },
-        note:
-          count > 0 ? (
-            <span data-tone="good">{t("onboarding.providers.connectedNote", { count })}</span>
-          ) : (
-            t("onboarding.providers.connectOne")
-          ),
-        primary: {
-          label: t("onboarding.continue"),
-          onClick: () => step.next("providers"),
-          disabled: !providersKnown || count === 0,
-        },
-      }}
-    >
-      <div className="kin-ob-list" onPointerOver={over} onPointerLeave={() => (row.current = -1)}>
-        <ProvidersList guide />
-      </div>
-      <p className="kin-ob-hint">
-        <InfoIcon size={14} aria-hidden="true" /> {t("onboarding.providers.hint")}
-      </p>
     </StepFrame>
   );
 }
@@ -309,6 +249,7 @@ export function AppStep() {
 
 export function NotifyStep() {
   const step = useStep();
+  const made = useApp((s) => (step.state.botSlug ? s.bots[step.state.botSlug] : undefined));
   const bot = step.live.botName ?? t("onboarding.notify.yourBot");
   const [stage, setStage] = useState<string>("off");
   const first = useRef(true);
@@ -345,92 +286,36 @@ export function NotifyStep() {
             },
       }}
     >
-      <Card className="kin-ob-preview" role="img" aria-label={t("onboarding.notify.preview")}>
-        <span className="kin-ob-preview-icon">
-          <KinbotMark size={28} />
-        </span>
-        <div className="kin-ob-card-main">
-          <p className="kin-ob-quiet">{t("onboarding.notify.previewMeta")}</p>
-          <p className="kin-ob-card-title">{t("onboarding.notify.previewTitle", { bot })}</p>
-          <p className="kin-ob-card-text">{t("onboarding.notify.previewText")}</p>
+      {/* What a notification looks like: a sample, with your bot's face. */}
+      <div className="kin-ob-notify">
+        <div className="kin-ob-samples" role="img" aria-label={t("onboarding.notify.preview")}>
+          {(["asks", "done"] as const).map((kind) => (
+            <div key={kind} className="kin-ob-preview" data-kind={kind}>
+              <span className="kin-ob-preview-icon">
+                {made ? (
+                  <Avatar shape={made.shape} color={made.color} picture={made.avatarImage} size={32} state="waiting" />
+                ) : (
+                  <KinbotMark size={30} />
+                )}
+              </span>
+              <div className="kin-ob-card-main">
+                <p className="kin-ob-card-title">
+                  {kind === "asks"
+                    ? t("onboarding.notify.previewTitle", { bot })
+                    : t("onboarding.notify.doneTitle", { bot })}
+                </p>
+                <p className="kin-ob-card-text">
+                  {kind === "asks" ? t("onboarding.notify.previewText") : t("onboarding.notify.doneText")}
+                </p>
+              </div>
+              <span className="kin-ob-quiet">
+                {kind === "asks" ? t("onboarding.notify.previewMeta") : t("onboarding.notify.doneMeta")}
+              </span>
+            </div>
+          ))}
         </div>
-      </Card>
-      <NotificationsStep compact onStage={report} />
-    </StepFrame>
-  );
-}
-
-// ---------- 6 · Ready ----------
-
-export function ReadyStep() {
-  const step = useStep();
-  const { state, live } = step;
-  // The bot this guide made; with none (Set up again on an install that has bots) the main bot is the one to say hi to.
-  const bot = useApp((s) =>
-    state.botSlug ? s.bots[state.botSlug] : Object.values(s.bots).find((entry) => entry.primary),
-  );
-  const providers = useApp((s) => s.providers);
-  const list = useProviders((s) => s.list);
-  const connectedProvider = list?.find((provider) => statusOf(provider) === "connected");
-  const rows = summaryOf(
-    state,
-    { ...live, botName: bot?.name ?? null },
-    {
-      account: connectedProvider?.account?.email ?? connectedProvider?.account?.label ?? null,
-      botRole: bot?.label || null,
-      botModel: bot?.model ? modelDisplayName(bot.model, providers) : null,
-    },
-  );
-  // The page asks the crew to celebrate when it gets here.
-  const name = bot?.name ?? null;
-  // T3 made the bot but never started its conversation (the dialog toasts the same): there is no chat to say hi in.
-  const chatless = bot?.mainThreadId === null;
-  const finish = () => {
-    step.send({ type: "click" });
-    void onboard({ op: "finish" });
-    if (bot && !chatless) select(bot.slug);
-    else openHome();
-  };
-  return (
-    <StepFrame
-      step="ready"
-      eyebrow={t("onboarding.ready.eyebrow")}
-      lede={
-        name
-          ? chatless
-            ? t("onboarding.ready.chatless", { name })
-            : t("onboarding.ready.waiting", { name })
-          : t("onboarding.ready.noBot")
-      }
-      footer={{
-        note: t("onboarding.ready.note"),
-        primary: {
-          label: name && !chatless ? t("onboarding.ready.hi", { name }) : t("onboarding.ready.home"),
-          onClick: finish,
-          icon: name && !chatless ? <MessageCircleIcon size={15} aria-hidden="true" /> : undefined,
-          arrow: !name || chatless,
-        },
-      }}
-    >
-      {chatless && (
-        <Card tone="warn" className="kin-ob-warn-chat">
-          <p className="kin-ob-card-title">{t("onboarding.ready.warn", { name: name ?? "" })}</p>
-          <p className="kin-ob-card-text">{t("onboarding.ready.warnText")}</p>
-        </Card>
-      )}
-      <Card className="kin-ob-summary" aria-label={t("onboarding.ready.summary")}>
-        {rows.map((row) => (
-          <div key={row.id} className="kin-ob-sumrow" data-status={row.status}>
-            {row.status === "done" ? (
-              <CheckIcon size={14} aria-hidden="true" />
-            ) : (
-              <MinusIcon size={14} aria-hidden="true" />
-            )}
-            <b>{row.name}</b>
-            <span>{row.text}</span>
-          </div>
-        ))}
-      </Card>
+        <NotificationsStep flat onStage={report} />
+      </div>
     </StepFrame>
   );
 }

@@ -9,12 +9,13 @@ import { HomeRow } from "./HomeRow";
 import { NeedsYouRow } from "./NeedsYouRow";
 import { RoutinesRow } from "./RoutinesRow";
 import { WorkRow } from "./WorkRow";
+import { t } from "../../lib/i18n";
 
 export function SidebarNav({ compact = false, extra }: { compact?: boolean; extra?: ReactNode }) {
   const page = useApp((state) => state.page);
   return (
     <nav
-      aria-label="Navigation"
+      aria-label={t("sidebar.navigation")}
       className={clsx("kin-nav", compact ? "flex flex-col items-center gap-0.5 pt-1" : "grid")}
     >
       <HomeRow compact={compact} current={page === "home"} />

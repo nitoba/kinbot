@@ -24,14 +24,15 @@ const EVERYTHING: Env = {
   "cloud-model": true,
 };
 
-test("sixteen sections in the design's four groups, in its order", () => {
+test("sixteen sections in the design's four groups and the closed Advanced one, in its order", () => {
   assert.deepEqual(
     GROUPS.map((group) => [group.label, SECTIONS.filter((section) => section.group === group.id).map((s) => s.label)]),
     [
       ["You", ["General", "Appearance", "Notifications", "Voice"]],
-      ["Bots", ["Bots", "Permissions", "Models", "Room router"]],
-      ["Access", ["Connectors", "Vault", "Machines", "Remote access", "Computer"]],
-      ["System", ["Updates", "Usage stats", "Beta"]],
+      ["Bots", ["Bots", "Permissions", "Models"]],
+      ["Access", ["Connectors", "Vault", "Remote access"]],
+      ["System", ["Updates"]],
+      ["Advanced", ["Room router", "Machines", "Computer", "Usage stats", "Beta"]],
     ],
   );
   assert.equal(SECTION_IDS.length, 16);
@@ -263,4 +264,12 @@ test("Connectors has the apps and the MCP servers, and Computer keeps a link to 
   );
   assert.deepEqual([...found.rows.get("connectors")!], ["connectors.mcp"]);
   assert.deepEqual([...found.rows.get("computer")!], ["computer.connectors"]);
+});
+
+const ids = (query: string) => searchSettings(query, EVERYTHING).sections.map((section) => section.id);
+
+test("a group's name finds its sections, and a password is found in the Vault", () => {
+  for (const id of ["room-router", "machines", "computer", "usage-stats", "beta"] as const)
+    assert.ok(ids("advanced").includes(id) && ids("Adv").includes(id), id);
+  assert.ok(ids("password").includes("vault"));
 });

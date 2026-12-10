@@ -113,10 +113,18 @@ export function rosterFace(state: RosterState): "waiting" | "failed" | "working"
 
 /** What a screen reader hears after the bot's name; rest (asleep or ready) is only the line, in the description. */
 export const ROSTER_SPOKEN: Record<RosterState, string> = {
-  waiting: ", waiting for you",
-  failed: ", something went wrong",
-  working: ", working",
-  unread: ", unread",
+  get waiting() {
+    return t("sidebar.spoken.waiting");
+  },
+  get failed() {
+    return t("sidebar.spoken.failed");
+  },
+  get working() {
+    return t("sidebar.spoken.working");
+  },
+  get unread() {
+    return t("sidebar.spoken.unread");
+  },
   sleeping: "",
   idle: "",
 };

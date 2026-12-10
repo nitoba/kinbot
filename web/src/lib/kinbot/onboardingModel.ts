@@ -3,7 +3,7 @@
 // whether T3 answers, which providers can run a bot, whether the app is installed, whether notifications are on. The rail, the
 // locks, the copy and the footer's rules are functions of the two, so the page draws and decides nothing.
 import { t } from "../i18n.ts";
-import { STEPS, stepIndex, stepsLeft, type OnboardingState, type StepId } from "../../../../shared/onboarding.mts";
+import { STEPS, type OnboardingState, type StepId } from "../../../../shared/onboarding.mts";
 import type { CrewEvent } from "./crewReactions.ts";
 import { canRun, isActive, type ProviderInfo } from "./providersModel.ts";
 
@@ -21,6 +21,8 @@ export type Live = {
   notifying: boolean;
   /** The first bot's name, when it exists. */
   botName: string | null;
+  /** How many tools other apps on this computer hold that could be imported; null until the search is over (0 if it failed), and where nobody asked. */
+  toolsFound: number | null;
 };
 
 export const noLive: Live = {
@@ -30,6 +32,7 @@ export const noLive: Live = {
   installed: false,
   notifying: false,
   botName: null,
+  toolsFound: null,
 };
 
 export type StepCopy = { title: string; lede: string };
@@ -111,9 +114,22 @@ export const canPause = (step: StepId) => step !== "ready";
 export const t3Line = (version: string | null | undefined) =>
   version ? t("onboarding.t3.version", { version }) : t("onboarding.t3.local");
 
-/** The six rows of the left rail (the top bar's progress on a phone reads `status` too). */
+/**
+ * The steps the person walks ("35 · First run"): five on the usual path. T3 Code shows only when it doesn't answer (or while
+ * the person is on it), and "Connect your apps" only when another app on this computer has a tool to bring, or they are on it
+ * or did it already.
+ */
+export function pathOf(state: OnboardingState, live: Live): StepId[] {
+  return STEPS.filter((id) => {
+    if (id === "t3") return state.at === "t3" || live.t3 === "down";
+    if (id === "connect") return state.at === "connect" || state.outcomes.connect === "done" || !!live.toolsFound;
+    return true;
+  });
+}
+
+/** The rows of the left rail, numbered along the path (the top bar's progress on a phone reads it too). */
 export function railOf(state: OnboardingState, live: Live): RailItem[] {
-  return STEPS.map((id) => {
+  return pathOf(state, live).map((id, index) => {
     const outcome = state.outcomes[id];
     const status: RailStatus =
       outcome === "done"
@@ -129,7 +145,7 @@ export function railOf(state: OnboardingState, live: Live): RailItem[] {
     const bad = id === "t3" && live.t3 === "down" && status !== "done";
     return {
       id,
-      number: stepIndex(id) + 1,
+      number: index + 1,
       title: railTitle(id),
       status,
       sub,
@@ -142,14 +158,20 @@ export function railOf(state: OnboardingState, live: Live): RailItem[] {
 export const reachable = (item: RailItem) => item.status !== "locked";
 
 /** The mobile top bar's "2 of 6" and the segments before the current one. */
-export const progressOf = (state: OnboardingState) => ({
-  at: stepIndex(state.at) + 1,
-  total: STEPS.length,
-});
+export const progressOf = (state: OnboardingState, live: Live) => {
+  const path = pathOf(state, live);
+  return { at: path.indexOf(state.at) + 1, total: path.length };
+};
+
+/** The step before this one on the path, or null on the first. */
+export const stepBefore = (state: OnboardingState, live: Live): StepId | null => {
+  const path = pathOf(state, live);
+  return path[path.indexOf(state.at) - 1] ?? null;
+};
 
 /** What Home's card says. */
 export function nextLine(state: OnboardingState, live: Live): string {
-  const next = STEPS.find((step) => !state.outcomes[step]) ?? "ready";
+  const next = pathOf(state, live).find((step) => !state.outcomes[step]) ?? "ready";
   switch (next) {
     case "t3":
       return t("onboarding.next.t3");
@@ -168,9 +190,8 @@ export function nextLine(state: OnboardingState, live: Live): string {
   }
 }
 
-export const leftLabel = (state: OnboardingState) => {
-  return t("onboarding.stepsLeft", { count: stepsLeft(state) });
-};
+export const leftLabel = (state: OnboardingState, live: Live) =>
+  t("onboarding.stepsLeft", { count: pathOf(state, live).filter((step) => !state.outcomes[step]).length });
 
 /** The words for a provider the crew cheers: "Claude's in. Nice!". */
 export const cheer = (name: string) => ({ title: t("crew.cheer.title", { name }), sub: t("crew.cheer.sub") });

@@ -2,9 +2,17 @@
 import { NetworkIcon } from "../../icons";
 import { openBotMap } from "../../store";
 import { NavRow } from "./NavRow";
+import { t } from "../../lib/i18n";
 
 export function BotMapRow({ large, compact, current }: { large?: boolean; compact?: boolean; current: boolean }) {
   return (
-    <NavRow icon={NetworkIcon} label="Bot map" large={large} compact={compact} current={current} onClick={openBotMap} />
+    <NavRow
+      icon={NetworkIcon}
+      label={t("sidebar.map")}
+      large={large}
+      compact={compact}
+      current={current}
+      onClick={openBotMap}
+    />
   );
 }

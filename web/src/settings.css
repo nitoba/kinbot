@@ -198,3 +198,339 @@ button[aria-checked="true"] > .kin-theme-pick > i::after {
     padding: 7px 5px;
   }
 }
+
+/* ---- 34 · Settings (issue #211): the page in the Home and request cards' language ----
+   Raised cards with a quiet edge, rows that start with an icon tile, a nav whose open section is a soft pill. */
+.kin-settings .settings-card {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-raised);
+}
+.kin-settings .kin-set-row {
+  transition: background-color var(--motion-fast, 140ms) ease;
+}
+.kin-settings .kin-set-row:hover:not([data-match]) {
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+}
+.kin-settings .kin-icon-tile {
+  border-radius: 12px;
+  transition:
+    background-color var(--motion-fast, 140ms) ease,
+    color var(--motion-fast, 140ms) ease;
+}
+.kin-settings .kin-set-row:hover .kin-icon-tile {
+  color: var(--fg);
+}
+/* The nav: the open section is a soft pill, with no edge bar. */
+.kin-settings-nav .kin-nav-item {
+  transition: background-color var(--motion-fast, 140ms) ease;
+}
+.kin-settings-nav .kin-nav-item[aria-current="page"] {
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  box-shadow: none;
+}
+.kin-settings-nav .kin-nav-item::before {
+  display: none;
+}
+/* "Advanced": the group opens and closes its height (and the chevron turns) in 160 ms. */
+.kin-advanced {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.kin-advanced[data-open] {
+  grid-template-rows: 1fr;
+}
+.kin-advanced > .kin-advanced-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.kin-advanced-chevron[data-open] {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-advanced {
+    transition: grid-template-rows 160ms ease;
+  }
+  .kin-advanced-chevron {
+    transition: transform 160ms ease;
+  }
+}
+
+/* The profile card: your colour is a glow in its corner, the way the Home cards wear a bot's. */
+.kin-profile-card {
+  background:
+    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--bot) 16%, transparent) 0%, transparent 62%),
+    var(--surface-raised);
+}
+button.kin-profile-card {
+  transition:
+    transform var(--motion-fast, 140ms) ease,
+    border-color var(--motion-fast, 140ms) ease;
+}
+button.kin-profile-card:active {
+  transform: scale(0.985);
+}
+.kin-profile-initial {
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--bot) 70%, transparent);
+}
+
+/* Appearance: the light/dark/system choice as three cards with a radio, and the preview window above them. */
+.kin-mode-card {
+  transition:
+    border-color var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease,
+    transform var(--motion-fast, 140ms) ease;
+}
+.kin-mode-card:hover {
+  border-color: var(--border-strong);
+}
+.kin-mode-card[data-picked="true"] {
+  border-color: var(--bot);
+  background: color-mix(in srgb, var(--bot) 9%, var(--surface-raised));
+}
+.kin-mode-radio {
+  display: grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1.5px solid color-mix(in srgb, var(--fg) 42%, transparent);
+  border-radius: 999px;
+  transition:
+    background-color var(--motion-fast, 140ms) ease,
+    border-color var(--motion-fast, 140ms) ease;
+}
+.kin-mode-card[data-picked="true"] .kin-mode-radio {
+  border-color: transparent;
+  background: var(--bot);
+  color: var(--on-bot);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-mode-card[data-picked="true"] .kin-mode-radio > svg {
+    animation: kin-mode-pop 180ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+}
+@keyframes kin-mode-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.kin-look {
+  transition: background-color 200ms ease;
+}
+
+/* Buttons that give under the finger. */
+.kin-press {
+  transition:
+    transform var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease,
+    color var(--motion-fast, 140ms) ease;
+}
+.kin-press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Permissions: the three levels. Amber asks, the bot's colour reviews, red doesn't ask. */
+.kin-level-card {
+  transition:
+    border-color var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease;
+}
+.kin-level-card[data-current] {
+  border-color: var(--bot);
+  background: color-mix(in srgb, var(--bot) 9%, var(--surface-raised));
+}
+.kin-level-card[data-tone="warn"] .kin-level-tile {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-level-card[data-tone="bot"] .kin-level-tile {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+.kin-level-card[data-tone="danger"] .kin-level-tile {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-level-tag {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+
+/* Models: an account's card wears its colour in the corner. */
+.kin-account {
+  min-height: 122px;
+  background:
+    radial-gradient(90% 130% at 0% 0%, color-mix(in srgb, var(--tint) 13%, transparent) 0%, transparent 64%),
+    var(--surface-raised);
+}
+.kin-account-tile {
+  background: color-mix(in srgb, var(--tint) 18%, transparent);
+  color: var(--tint);
+}
+.kin-add-plus[data-open] {
+  transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-account-fill {
+    transition: width 200ms ease;
+  }
+  .kin-add-plus {
+    transition: transform 160ms ease;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kin-press,
+  .kin-level-card {
+    transition: none;
+  }
+  .kin-press:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+/* Updates: the card that says what is ready, with your bots in it. */
+.kin-update-hero {
+  background: var(--surface-raised);
+}
+.kin-update-hero[data-on] {
+  border-color: var(--bot);
+  background:
+    radial-gradient(80% 120% at 0% 0%, color-mix(in srgb, var(--bot) 18%, transparent) 0%, transparent 65%),
+    var(--surface-raised);
+}
+/* The gateway reports no percentage while it installs, so the bar only says it is working. */
+.kin-update-bar {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--fill-2);
+}
+.kin-update-bar > span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--bot);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-update-hero {
+    animation: kin-set-enter 180ms ease;
+  }
+  .kin-update-bar > span {
+    animation: kin-update-slide 1.4s ease-in-out infinite;
+  }
+}
+@keyframes kin-set-enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes kin-update-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(260%);
+  }
+}
+
+/* Your name reads as the card's title until you put the cursor in it. */
+.kin-profile-name {
+  background: transparent;
+  border: 1px solid transparent;
+  text-overflow: ellipsis;
+  transition:
+    border-color var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease;
+}
+.kin-profile-name:hover {
+  border-color: var(--border);
+}
+.kin-profile-name:focus {
+  border-color: var(--border-strong);
+  background: var(--fill-1);
+}
+
+/* The level of a bot: a track you can see, with the chosen level raised out of it. */
+.kin-settings .kin-level-track {
+  background: var(--fill-1);
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+.kin-settings .kin-level-track > [aria-checked="true"]:not(.bg-warn-bg) {
+  background: color-mix(in srgb, var(--fg) 13%, transparent);
+}
+
+/* Colours, as the board's strip of small cards: the swatch, the name, and the check on the one you wear. */
+.kin-settings .kin-gallery-grid {
+  grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
+  gap: 10px;
+}
+.kin-settings .kin-gallery-grid .kin-thumb {
+  aspect-ratio: 160 / 84;
+}
+/* At this size the swatch says the colours; the drawing of a window inside it would be noise. */
+.kin-settings .kin-gallery-grid .kin-thumb-main > * {
+  display: none;
+}
+.kin-settings .kin-gallery-grid .kin-thumb-rail {
+  gap: 4px;
+  padding: 8px 0 0 6px;
+}
+.kin-settings .kin-gallery-grid .kin-thumb-dot {
+  width: 12px;
+  height: 5px;
+}
+.kin-settings .kin-gallery-grid .kin-thumb-main::after {
+  content: "";
+  width: 18px;
+  height: 18px;
+  margin: auto 8px 8px auto;
+  border-radius: 999px;
+  background: var(--tp-accent, var(--bot));
+}
+@media (max-width: 760px) {
+  .kin-settings .kin-gallery-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* A light page: a bot's name and the bot-coloured words are its colour made dark enough to read, as Home does. */
+:root:not(.dark) .kin-settings[style*="--bot-fill"],
+:root:not(.dark) .kin-settings [style*="--bot-fill"],
+:root:not(.dark) .kin-ob[style*="--bot-fill"],
+:root:not(.dark) .kin-ob [style*="--bot-fill"] {
+  --bot-text: color-mix(in srgb, var(--bot-ink) 56%, black);
+}
+
+/* What a row chooses from a list: every one the same width, on a ground you can see. */
+.kin-settings .settings-select {
+  justify-content: space-between;
+  padding-right: 12px;
+}
+.kin-settings .settings-select,
+.kin-settings .model-trigger {
+  border-color: var(--border);
+  background: var(--fill-2);
+  transition: background-color var(--motion-fast, 140ms) ease;
+}
+.kin-settings .settings-select:hover:not(:disabled),
+.kin-settings .model-trigger:hover {
+  background: color-mix(in srgb, var(--fg) 5%, var(--fill-2));
+}
+@media (min-width: 761px) {
+  .kin-settings .kin-set-row .settings-select,
+  .kin-settings .kin-set-row .model-trigger {
+    width: 252px;
+    height: 40px;
+  }
+  .kin-settings .backup-model-actions {
+    flex: none;
+  }
+  .kin-settings .backup-model-actions > .model-trigger {
+    flex: none;
+    order: 1;
+  }
+}

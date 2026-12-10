@@ -14,5 +14,5 @@ export const PT_COMMON: Record<keyof typeof EN_COMMON, string> = {
   "time.dAgo": "há {n} d",
   "language.label": "Idioma",
   "language.auto": "Automático (seguir o navegador)",
-  "language.helper": "O idioma do aplicativo e do que o Kinbot escreve para você: notificações, aprovações e erros.",
+  "language.helper": "O aplicativo inteiro muda na hora, inclusive os avisos.",
 };

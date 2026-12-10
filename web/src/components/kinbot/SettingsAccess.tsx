@@ -11,6 +11,7 @@ import { Pill } from "../ui";
 import { ActionRow, FieldStatus, Setting, SettingsCard, TextSetting } from "./SettingRows";
 import { Panel, StatusPill } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
+import { t } from "../../lib/i18n";
 
 function InfoRow({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -26,10 +27,9 @@ export function desktopAddressProblem(value: string): string | null {
   if (!value) return null;
   try {
     const url = new URL(value);
-    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password)
-      return "Use an http or https address, without a username or password.";
+    if (!["http:", "https:"].includes(url.protocol) || url.username || url.password) return t("computer.addressScheme");
   } catch {
-    return "Enter a full web address, like https://my-server.ts.net:6080/vnc.html.";
+    return t("computer.addressFull");
   }
   return null;
 }
@@ -40,7 +40,7 @@ function UseT3Browser() {
     <span className="flex flex-wrap items-center justify-end gap-2">
       <FieldStatus field={field} />
       <Pill variant="soft" onClick={() => void field.run(() => saveSettings({ desktop: null }))}>
-        Use T3's browser
+        {t("computer.useT3")}
       </Pill>
     </span>
   );
@@ -53,20 +53,26 @@ function ComputerCard() {
   return (
     <>
       {state.kind === "error" && <EnvironmentError retry={retry} />}
-      <SettingsCard title="This computer">
+      <SettingsCard title={t("computer.thisComputer")}>
         <Setting id="computer.info">
           <StatusPill tone={connection === "open" ? "ok" : "warn"} dot>
-            {connection === "open" ? "Connected" : connection === "connecting" ? "Connecting" : "Disconnected"}
+            {connection === "open"
+              ? t("computer.connected")
+              : connection === "connecting"
+                ? t("computer.connecting")
+                : t("computer.disconnected")}
           </StatusPill>
         </Setting>
-        <InfoRow title={state.kind === "ready" ? state.value.label : "Server"}>This computer</InfoRow>
-        <InfoRow title="Bots folder">{botsRoot || "Not reported"}</InfoRow>
-        <InfoRow title="Agent runtime">
+        <InfoRow title={state.kind === "ready" ? state.value.label : t("computer.server")}>
+          {t("computer.thisComputer")}
+        </InfoRow>
+        <InfoRow title={t("computer.botsFolder")}>{botsRoot || t("computer.notReported")}</InfoRow>
+        <InfoRow title={t("computer.runtime")}>
           {state.kind === "loading"
-            ? "Loading…"
+            ? t("computer.loading")
             : state.kind === "ready"
               ? `T3 Code ${state.value.serverVersion}`
-              : "Unavailable"}
+              : t("computer.unavailable")}
         </InfoRow>
       </SettingsCard>
     </>
@@ -94,12 +100,10 @@ function DesktopCard({ desktop }: { desktop: Settings["desktop"] }) {
           </span>
           <div className="min-w-0 flex-1">
             <div className="text-[14px] leading-5 font-semibold">
-              {desktop ? "Bots use a remote desktop" : "Bots use T3's browser"}
+              {desktop ? t("computer.usesRemote") : t("computer.usesT3")}
             </div>
             <p className="mt-1 text-[12.5px] leading-[18px] text-text-subtle [overflow-wrap:anywhere]">
-              {desktop
-                ? `The Computer view shows ${host}.`
-                : "Add a remote desktop address below to show a desktop your bots share, such as noVNC on a virtual screen, in the Computer view."}
+              {desktop ? t("computer.shows", { host }) : t("computer.addRemote")}
             </p>
           </div>
           {desktop && <UseT3Browser />}
@@ -111,13 +115,14 @@ function DesktopCard({ desktop }: { desktop: Settings["desktop"] }) {
 
 function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
   return (
-    <SettingsCard title="Connection">
+    <SettingsCard title={t("computer.connection")}>
       <TextSetting
         id="computer.desktop"
-        label="Remote desktop address"
+        label={t("computer.address")}
         type="url"
         className="w-72 max-w-full font-mono"
         value={desktop?.url ?? ""}
+        // i18n-ok: an example address
         placeholder="https://my-server.ts.net:6080/vnc.html?autoconnect=1&resize=scale"
         check={desktopAddressProblem}
         save={(url) =>
@@ -126,12 +131,12 @@ function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
       />
       <TextSetting
         id="computer.desktop-how"
-        label="How Bots drive the remote desktop"
+        label={t("computer.how")}
         multiline
         className="w-72 max-w-full"
         value={desktop?.howTo ?? ""}
-        placeholder="How Bots drive it, e.g. Chrome over CDP at http://127.0.0.1:9333; other apps with DISPLAY=:20 xdotool and scrot."
-        check={() => (desktop ? null : "Add the remote desktop address first.")}
+        placeholder={t("computer.howPlaceholder")}
+        check={() => (desktop ? null : t("computer.addFirst"))}
         save={(howTo) =>
           changeSettings((settings) => (settings?.desktop ? { desktop: { url: settings.desktop.url, howTo } } : null))
         }

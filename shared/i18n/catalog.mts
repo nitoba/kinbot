@@ -28,6 +28,22 @@ import { EN_ROUTINES } from "./en/routines.mts";
 import { PT_ROUTINES } from "./pt-BR/routines.mts";
 import { EN_SETTINGS } from "./en/settings.mts";
 import { PT_SETTINGS } from "./pt-BR/settings.mts";
+import { EN_SETTINGS_ROWS } from "./en/settings-rows.mts";
+import { PT_SETTINGS_ROWS } from "./pt-BR/settings-rows.mts";
+import { EN_SETTINGS_BOTS } from "./en/settings-bots.mts";
+import { PT_SETTINGS_BOTS } from "./pt-BR/settings-bots.mts";
+import { EN_SETTINGS_SYSTEM } from "./en/settings-system.mts";
+import { PT_SETTINGS_SYSTEM } from "./pt-BR/settings-system.mts";
+import { EN_SIDEBAR } from "./en/sidebar.mts";
+import { PT_SIDEBAR } from "./pt-BR/sidebar.mts";
+import { EN_SETTINGS_YOU } from "./en/settings-you.mts";
+import { PT_SETTINGS_YOU } from "./pt-BR/settings-you.mts";
+import { EN_SETTINGS_ACCESS } from "./en/settings-access.mts";
+import { PT_SETTINGS_ACCESS } from "./pt-BR/settings-access.mts";
+import { EN_USAGE } from "./en/usage.mts";
+import { PT_USAGE } from "./pt-BR/usage.mts";
+import { EN_SETTINGS_PAGES } from "./en/settings-pages.mts";
+import { PT_SETTINGS_PAGES } from "./pt-BR/settings-pages.mts";
 import { EN_TOOLS } from "./en/tools.mts";
 import { PT_TOOLS } from "./pt-BR/tools.mts";
 import { EN_SIGNIN } from "./en/signin.mts";
@@ -56,6 +72,14 @@ export const EN = {
   ...EN_SIGNIN,
   ...EN_TOOLS,
   ...EN_SETTINGS,
+  ...EN_SETTINGS_ROWS,
+  ...EN_SETTINGS_PAGES,
+  ...EN_USAGE,
+  ...EN_SETTINGS_ACCESS,
+  ...EN_SETTINGS_YOU,
+  ...EN_SIDEBAR,
+  ...EN_SETTINGS_SYSTEM,
+  ...EN_SETTINGS_BOTS,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -77,6 +101,14 @@ const PT: Record<MessageKey, string> = {
   ...PT_SIGNIN,
   ...PT_TOOLS,
   ...PT_SETTINGS,
+  ...PT_SETTINGS_ROWS,
+  ...PT_SETTINGS_PAGES,
+  ...PT_USAGE,
+  ...PT_SETTINGS_ACCESS,
+  ...PT_SETTINGS_YOU,
+  ...PT_SIDEBAR,
+  ...PT_SETTINGS_SYSTEM,
+  ...PT_SETTINGS_BOTS,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

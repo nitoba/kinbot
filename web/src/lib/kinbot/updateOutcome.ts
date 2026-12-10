@@ -1,6 +1,7 @@
 // What Settings → Updates and the toast say when an update didn't stay (docs/self-hosting.md, "Updates that undo
 // themselves"). The gateway keeps the last run of the guarded update; this turns it into one sentence the person can act on.
 import type { LastUpdate, UpdateNotice } from "../api";
+import { t } from "../i18n.ts";
 
 /** A reason ends in one full stop, whatever the gateway wrote. */
 const sentence = (text: string) => `${text.trim().replace(/[.\s]+$/, "")}.`;
@@ -16,12 +17,12 @@ export type Outcome = { kind: "undone" | "waiting" | "failed"; title: string; de
  */
 export function updateOutcome(last: LastUpdate | null | undefined, running: string): Outcome | null {
   if (!last || last.from !== running || last.to === running) return null;
-  const reason = sentence(last.reason ?? "it didn't work");
+  const reason = sentence(last.reason ?? t("update.didntWork"));
   if (last.phase === "rolledBack") {
     return {
       kind: "undone",
-      title: "Update undone",
-      detail: `${reason} Kinbot is on v${running} again${last.restored ? ", with your data as it was before the update" : ""}.`,
+      title: t("update.undone"),
+      detail: t(last.restored ? "update.undone.restored" : "update.undone.detail", { reason, version: running }),
     };
   }
   if (last.phase === "deferred") {
@@ -29,19 +30,23 @@ export function updateOutcome(last: LastUpdate | null | undefined, running: stri
     if (last.code === "t3-incompatible")
       return {
         kind: "waiting",
-        title: `v${last.to} is waiting`,
-        detail: `${reason} Kinbot stays on v${running} until then.`,
+        title: t("update.waiting", { version: last.to }),
+        detail: t("update.waiting.detail", { reason, version: running }),
       };
     if (last.code === "t3-down")
       return {
         kind: "waiting",
-        title: `v${last.to} is waiting`,
-        detail: `${reason} Kinbot stays on v${running} and tries again when T3 Code answers.`,
+        title: t("update.waiting", { version: last.to }),
+        detail: t("update.waiting.t3", { reason, version: running }),
       };
     return {
       kind: "failed",
-      title: `v${last.to} wasn't installed`,
-      detail: `${capitalized(last.reason ?? "it didn't work")} Kinbot stays on v${running} and won't try v${last.to} again on its own. Update from Settings → Updates when you want to try again.`,
+      title: t("update.failed", { version: last.to }),
+      detail: t("update.failed.detail", {
+        reason: capitalized(last.reason ?? t("update.didntWork")),
+        running,
+        next: last.to,
+      }),
     };
   }
   return null;
@@ -49,11 +54,14 @@ export function updateOutcome(last: LastUpdate | null | undefined, running: stri
 
 /** The toast after an automatic update that didn't stay. */
 export function undoneToast(notice: UpdateNotice): string {
-  const v = `v${notice.version}`;
+  const next = notice.version;
+  const version = notice.from;
   const reason = notice.reason ? sentence(notice.reason) : null;
   if (notice.kind === "rolledBack")
-    return `Update undone: ${reason ?? `${v} didn't start.`} You're on v${notice.from}.`;
+    return t("update.toast.undone", { reason: reason ?? t("update.toast.didntStart", { version: next }), version });
   if (notice.kind === "deferred")
-    return `Update waiting: ${reason ?? `${v} isn't ready for this setup.`} You're on v${notice.from}.`;
-  return `Couldn't update to ${v} automatically${reason ? `: ${reason}` : "."} You're on v${notice.from}.`;
+    return t("update.toast.waiting", { reason: reason ?? t("update.toast.notReady", { version: next }), version });
+  return reason
+    ? t("update.toast.failedBecause", { next, reason, version })
+    : t("update.toast.failed", { next, version });
 }

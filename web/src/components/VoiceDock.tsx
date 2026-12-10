@@ -17,6 +17,7 @@ import {
   type VoiceState,
 } from "../lib/voiceChat";
 import type { Bot } from "../lib/types";
+import { t } from "../lib/i18n";
 import "./VoiceDock.css";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 
@@ -53,7 +54,7 @@ export function useVoiceSettings(): VoiceSettings {
 }
 /** "" follows the browser's language. */
 export const voiceLanguageOptions = () => [
-  ["", `Browser default (${defaultVoiceLang()})`] as const,
+  ["", t("sidebar.voiceDefault", { language: defaultVoiceLang() })] as const,
   ...VOICE_LANGUAGES.map((l) => [l.code, l.label] as const),
 ];
 export const VOICE_LANGUAGES = [

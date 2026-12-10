@@ -5,20 +5,21 @@ import { useState } from "react";
 import { useCountUp } from "../../lib/kinbot/themeMotion";
 import type { Settings } from "../../lib/types";
 import { saveSettings } from "../../store";
-import { Setting, SegmentedSetting, SettingsCard } from "./SettingRows";
+import { entryOf, Setting, SegmentedSetting, SettingsCard } from "./SettingRows";
+import { t } from "../../lib/i18n";
 import { Segmented } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 
 const SIZES = [90, 100, 110, 125] as const;
-const CORNERS: readonly (readonly [NonNullable<Settings["corners"]>, string])[] = [
-  ["sharp", "Sharp"],
-  ["soft", "Soft"],
-  ["round", "Round"],
+const cornerOptions = (): readonly (readonly [NonNullable<Settings["corners"]>, string])[] => [
+  ["sharp", t("settings.appearance.corners.sharp")],
+  ["soft", t("settings.appearance.corners.soft")],
+  ["round", t("settings.appearance.corners.round")],
 ];
-const FONTS: readonly (readonly [NonNullable<Settings["font"]>, string])[] = [
+const fonts = (): readonly (readonly [NonNullable<Settings["font"]>, string])[] => [
   ["geist", "Geist"],
   ["inter", "Inter"],
-  ["system", "System"],
+  ["system", t("settings.appearance.font.system")],
 ];
 
 /** Interface size: the page scales like a zoom, and the % beside the label counts to the new size. */
@@ -35,7 +36,7 @@ function InterfaceSize({ value }: { value: NonNullable<Settings["uiScale"]> }) {
         </span>
       )}
       <Segmented
-        label="Interface size"
+        label={entryOf("appearance.size").label}
         value={String(shown)}
         options={SIZES.map((size) => [String(size), `${size}%`] as const)}
         onChange={(next) => {
@@ -55,16 +56,16 @@ export function ShapeRows({ settings }: { settings: Settings }) {
       <InterfaceSize value={settings.uiScale ?? 100} />
       <SegmentedSetting
         id="appearance.corners"
-        label="Corners"
+        label={entryOf("appearance.corners").label}
         value={settings.corners ?? "soft"}
-        options={CORNERS}
+        options={cornerOptions()}
         save={(corners) => saveSettings({ corners })}
       />
       <SegmentedSetting
         id="appearance.font"
-        label="Font"
+        label={entryOf("appearance.font").label}
         value={settings.font ?? "geist"}
-        options={FONTS}
+        options={fonts()}
         save={(font) => saveSettings({ font })}
       />
     </>
@@ -73,7 +74,7 @@ export function ShapeRows({ settings }: { settings: Settings }) {
 
 export function ShapeAndType({ settings }: { settings: Settings }) {
   return (
-    <SettingsCard title="Shape and type" hint="Kept on this Kinbot for every device.">
+    <SettingsCard title={t("settings.appearance.details")} hint={t("settings.appearance.details.hint")}>
       <ShapeRows settings={settings} />
     </SettingsCard>
   );

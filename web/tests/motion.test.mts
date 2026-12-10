@@ -93,7 +93,7 @@ test("selected never changes the font weight, so a row's width does not shift", 
   }
   assert.match(
     read("components/kinbot/SettingsNav.tsx"),
-    /text-left text-\[13\.5px\] font-medium"/,
+    /text-left text-\[14px\] font-medium( [^"]*)?"/,
     "the weight is on the base",
   );
 });

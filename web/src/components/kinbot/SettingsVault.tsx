@@ -42,6 +42,7 @@ import {
   RowsSkeleton,
   type MenuItem,
 } from "./SettingsKit";
+import { t } from "../../lib/i18n";
 
 type Sheet =
   | null
@@ -66,15 +67,19 @@ function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) 
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const items: MenuItem[] = [
-    { icon: <KeyRoundIcon size={14} />, label: "Login", onSelect: () => onPick({ kind: "new", type: "login" }) },
+    {
+      icon: <KeyRoundIcon size={14} />,
+      label: t("vault.login"),
+      onSelect: () => onPick({ kind: "new", type: "login" }),
+    },
     {
       icon: <UserRoundIcon size={14} />,
-      label: "Contact info",
+      label: t("vault.contact"),
       onSelect: () => onPick({ kind: "new", type: "contact" }),
     },
     {
       icon: <FileUpIcon size={14} />,
-      label: "Import from CSV…",
+      label: t("vault.importCsv"),
       separated: true,
       onSelect: () => onPick({ kind: "import" }),
     },
@@ -83,15 +88,16 @@ function AddMenu({ onPick }: { onPick: (sheet: Exclude<Sheet, null>) => void }) 
     <>
       <Pill
         ref={anchor}
-        aria-label="Add item"
+        aria-label={t("vault.addItem")}
         aria-haspopup="menu"
         aria-expanded={open}
+        // i18n-ok: class names
         className="bg-bot! text-on-bot!"
         onClick={() => setOpen((value) => !value)}
       >
-        <PlusIcon size={15} aria-hidden="true" /> Add item
+        <PlusIcon size={15} aria-hidden="true" /> {t("vault.addItem")}
       </Pill>
-      {open && <MenuPopup anchor={anchor} label="Add item" items={items} onClose={() => setOpen(false)} />}
+      {open && <MenuPopup anchor={anchor} label={t("vault.addItem")} items={items} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -115,20 +121,20 @@ function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: (byPer
     card.current?.scrollIntoView?.({ block: "nearest" });
   }, []);
   return (
-    <section ref={card} aria-label="Revealed password" className="mb-6">
+    <section ref={card} aria-label={t("vault.revealed")} className="mb-6">
       {/* Said once when it opens: the countdown below changes every second and isn't read out. */}
       <span role="status" aria-live="polite" className="sr-only">
-        {revealed.title} password revealed. It hides in {REVEAL_SECONDS} seconds.
+        {t("vault.revealedSaid", { title: revealed.title, seconds: REVEAL_SECONDS })}
       </span>
       <Panel>
         <div className="px-3.5 py-3">
           <div className="mb-2 flex items-center gap-2 text-[12.5px] font-semibold">
             <EyeIcon size={14} aria-hidden="true" className="text-text-subtle" />
-            <span className="min-w-0 flex-1 truncate">Revealed · {revealed.title} password</span>
-            <span className="font-normal text-text-subtle tabular-nums">Hides in {left} s</span>
+            <span className="min-w-0 flex-1 truncate">{t("vault.revealedTitle", { title: revealed.title })}</span>
+            <span className="font-normal text-text-subtle tabular-nums">{t("vault.hidesIn", { seconds: left })}</span>
             <button
               type="button"
-              aria-label="Hide password"
+              aria-label={t("vault.hide")}
               onClick={() => onHide(true)}
               className="grid size-6 place-items-center rounded-md text-text-subtle hover:bg-hover"
             >
@@ -137,8 +143,9 @@ function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: (byPer
           </div>
           <div className="flex items-center gap-2 rounded-lg bg-app px-3 py-1.5">
             <code className="min-w-0 flex-1 font-mono text-[13px] break-all">{revealed.password}</code>
-            <Pill variant="soft" className="h-8! px-3!" onClick={() => copy(revealed.password, "Password")}>
-              <CopyIcon size={13} aria-hidden="true" /> Copy
+            {/* i18n-ok: class names */}
+            <Pill variant="soft" className="h-8! px-3!" onClick={() => copy(revealed.password, t("vault.password"))}>
+              <CopyIcon size={13} aria-hidden="true" /> {t("vault.copy")}
             </Pill>
           </div>
         </div>
@@ -149,9 +156,9 @@ function RevealedCard({ revealed, onHide }: { revealed: Revealed; onHide: (byPer
 
 async function copyPassword(item: VaultLogin) {
   try {
-    copy((await vaultApi.reveal(item.id)).password ?? "", "Password");
+    copy((await vaultApi.reveal(item.id)).password ?? "", t("vault.password"));
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : "Couldn't copy password");
+    toast(cause instanceof Error ? cause.message : t("vault.copyFailed"));
   }
 }
 
@@ -171,9 +178,7 @@ export function VaultSection() {
     // Hide held the focus and is gone: back to the eye that opened the card. A timeout leaves the focus where it is.
     if (byPerson)
       requestAnimationFrame(() =>
-        document
-          .querySelector<HTMLElement>(`[data-item="${id}"] [aria-label^="Reveal"]`)
-          ?.focus({ preventScroll: true }),
+        document.querySelector<HTMLElement>(`[data-item="${id}"] [data-reveal]`)?.focus({ preventScroll: true }),
       );
   };
 
@@ -183,7 +188,7 @@ export function VaultSection() {
         useApp.setState({ vault });
         setError("");
       },
-      (cause: unknown) => setError(cause instanceof Error ? cause.message : "Couldn't load Vault"),
+      (cause: unknown) => setError(cause instanceof Error ? cause.message : t("vault.loadFailed")),
     );
   useEffect(() => {
     let active = true;
@@ -193,7 +198,7 @@ export function VaultSection() {
         if (active) useApp.setState({ vault });
       })
       .catch((cause: unknown) => {
-        if (active) setError(cause instanceof Error ? cause.message : "Couldn't load Vault");
+        if (active) setError(cause instanceof Error ? cause.message : t("vault.loadFailed"));
       });
     return () => {
       active = false;
@@ -237,7 +242,7 @@ export function VaultSection() {
         until: Date.now() + REVEAL_SECONDS * 1000,
       });
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't reveal password");
+      toast(cause instanceof Error ? cause.message : t("vault.revealFailed"));
     }
   };
   const loading = items === null && !error;
@@ -250,10 +255,10 @@ export function VaultSection() {
         <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-lg border border-line bg-fill-1 px-3 focus-within:border-line-strong">
           <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
           <input
-            aria-label="Search Vault"
+            aria-label={t("vault.search")}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={items ? `Search ${total} ${total === 1 ? "item" : "items"}` : "Search Vault"}
+            placeholder={items ? t("vault.searchCount", { count: total }) : t("vault.search")}
             className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-text-placeholder"
           />
           {query && (
@@ -261,7 +266,7 @@ export function VaultSection() {
               type="button"
               onClick={() => setQuery("")}
               className="text-text-subtle hover:text-fg"
-              aria-label="Clear search"
+              aria-label={t("vault.clearSearch")}
             >
               <XIcon size={13} aria-hidden="true" />
             </button>
@@ -271,18 +276,18 @@ export function VaultSection() {
       </div>
 
       {error && (
-        <Notice tone="danger" title="Couldn't load Vault">
+        <Notice tone="danger" title={t("vault.loadFailed")}>
           <span role="alert">{error}</span>
           <div className="mt-2">
             <Pill variant="soft" onClick={() => void load()}>
-              Retry
+              {t("vault.retry")}
             </Pill>
           </div>
         </Notice>
       )}
       {loading && (
-        <Group title="Logins">
-          <RowsSkeleton rows={3} label="Loading Vault" />
+        <Group title={t("vault.logins")}>
+          <RowsSkeleton rows={3} label={t("vault.loading")} />
         </Group>
       )}
       {none && (
@@ -293,16 +298,16 @@ export function VaultSection() {
           <IconTile>
             <KeyRoundIcon size={17} />
           </IconTile>
-          Nothing saved yet. Add a login or contact info with Add item.
+          {t("vault.empty")}
         </div>
       )}
       {items !== null && !none && found === 0 && (
         <p role="status" className="px-1 py-6 text-center text-[13px] text-text-subtle">
-          No matches.
+          {t("vault.noMatches")}
         </p>
       )}
       {matches.logins.length > 0 && (
-        <Group title="Logins">
+        <Group title={t("vault.logins")}>
           <Panel>
             {matches.logins.map((item) => (
               <ListRow
@@ -318,13 +323,14 @@ export function VaultSection() {
                     {item.title}
                   </button>
                 }
-                sub={item.username || item.domain || "No username"}
+                sub={item.username || item.domain || t("vault.noUsername")}
                 end={
                   <>
                     {item.hasPassword && (
                       <button
                         type="button"
-                        aria-label={`Reveal ${item.title} password`}
+                        data-reveal
+                        aria-label={t("vault.reveal", { title: item.title })}
                         onClick={() => void reveal(item)}
                         className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg"
                       >
@@ -332,15 +338,20 @@ export function VaultSection() {
                       </button>
                     )}
                     <MoreMenu
-                      label={`${item.title} options`}
+                      label={t("vault.optionsOf", { title: item.title })}
                       items={[
-                        { label: "Open", onSelect: () => setSheet({ kind: "view", id: item.id }) },
-                        { label: "Edit", onSelect: () => setSheet({ kind: "edit", id: item.id }) },
+                        { label: t("vault.open"), onSelect: () => setSheet({ kind: "view", id: item.id }) },
+                        { label: t("vault.edit"), onSelect: () => setSheet({ kind: "edit", id: item.id }) },
                         ...(item.username
-                          ? [{ label: "Copy username", onSelect: () => copy(item.username!, "Username") }]
+                          ? [
+                              {
+                                label: t("vault.copyUsername"),
+                                onSelect: () => copy(item.username!, t("vault.username")),
+                              },
+                            ]
                           : []),
                         ...(item.hasPassword
-                          ? [{ label: "Copy password", onSelect: () => void copyPassword(item) }]
+                          ? [{ label: t("vault.copyPassword"), onSelect: () => void copyPassword(item) }]
                           : []),
                       ]}
                     />
@@ -352,7 +363,7 @@ export function VaultSection() {
         </Group>
       )}
       {matches.contacts.length > 0 && (
-        <Group title="Contact info">
+        <Group title={t("vault.contact")}>
           <Panel>
             {matches.contacts.map((item) => (
               <ListRow
@@ -368,7 +379,7 @@ export function VaultSection() {
                     {item.title}
                   </button>
                 }
-                sub={contactSummary(item) || "Contact info"}
+                sub={contactSummary(item) || t("vault.contact")}
                 end={
                   <>
                     {item.kind && (
@@ -377,10 +388,10 @@ export function VaultSection() {
                       </span>
                     )}
                     <MoreMenu
-                      label={`${item.title} options`}
+                      label={t("vault.optionsOf", { title: item.title })}
                       items={[
-                        { label: "Open", onSelect: () => setSheet({ kind: "view", id: item.id }) },
-                        { label: "Edit", onSelect: () => setSheet({ kind: "edit", id: item.id }) },
+                        { label: t("vault.open"), onSelect: () => setSheet({ kind: "view", id: item.id }) },
+                        { label: t("vault.edit"), onSelect: () => setSheet({ kind: "edit", id: item.id }) },
                       ]}
                     />
                   </>
@@ -398,18 +409,16 @@ export function VaultSection() {
             download
             className="inline-flex items-center gap-1 underline-offset-2 hover:text-fg hover:underline"
           >
-            <DownloadIcon size={12} aria-hidden="true" /> Export logins (CSV)
+            <DownloadIcon size={12} aria-hidden="true" /> {t("vault.exportLogins")}
           </a>
           <a
             href={exportUrl("contact")}
             download
             className="inline-flex items-center gap-1 underline-offset-2 hover:text-fg hover:underline"
           >
-            <DownloadIcon size={12} aria-hidden="true" /> Export contact info (CSV)
+            <DownloadIcon size={12} aria-hidden="true" /> {t("vault.exportContact")}
           </a>
-          <span className="basis-full">
-            One exception to “only use”: API tokens marked as readable, and contact info, are available to your Bots.
-          </span>
+          <span className="basis-full">{t("vault.exception")}</span>
         </div>
       )}
 

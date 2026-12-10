@@ -7,38 +7,22 @@ import { Pill, Switch } from "../ui";
 import { useNotifySetup } from "./NotificationsStep";
 import { Setting } from "./SettingRows";
 import { Group, IconTile, ListRow, Notice, Panel, RowsSkeleton, StatusPill } from "./SettingsKit";
+import { t } from "../../lib/i18n";
 
-const WALL = {
-  blocked: {
-    title: "Notifications are blocked in this browser",
-    text: "Allow them in the address bar (lock icon › Notifications), then come back.",
-  },
-  insecure: {
-    title: "Notifications need a secure address",
-    text: "Open Kinbot through its HTTPS address (Tailscale or a Cloudflare link), or from this computer at 127.0.0.1.",
-  },
-  unsupported: {
-    title: "This browser can't notify a closed app",
-    text: "Use Chrome, Edge or Brave, or install Kinbot as an app. On iPhone and iPad, add Kinbot to the Home Screen first.",
-  },
-} as const;
-
-/** What the browser says about notifications for this site. */
-const PERMISSION = {
-  granted: "Allowed",
-  denied: "Blocked",
-  default: "Not asked yet",
-  unsupported: "Not available",
-} as const;
+/** What stands between this browser and a notification, in words. */
+const wallOf = (stage: "blocked" | "insecure" | "unsupported") => ({
+  title: t(`notify.wall.${stage}.title`),
+  text: t(`notify.wall.${stage}.text`),
+});
 
 const looksLikePhone = () => /iPhone|iPad|Android|Mobile/i.test(navigator.userAgent);
 
 export function NotificationsSection() {
   const setup = useNotifySetup();
   const { state, busy, problem, test } = setup;
-  if (!state) return <RowsSkeleton rows={2} label="Checking notifications" />;
+  if (!state) return <RowsSkeleton rows={2} label={t("notify.checking")} />;
   const stage = state.stage;
-  const wall = stage === "blocked" || stage === "insecure" || stage === "unsupported" ? WALL[stage] : null;
+  const wall = stage === "blocked" || stage === "insecure" || stage === "unsupported" ? wallOf(stage) : null;
   const Device = looksLikePhone() ? SmartphoneIcon : LaptopIcon;
   const others = Math.max(0, (state.devices ?? 0) - (stage === "on" ? 1 : 0));
   return (
@@ -49,20 +33,20 @@ export function NotificationsSection() {
           {stage === "blocked" && (
             <div className="mt-2">
               <Pill variant="soft" disabled={busy !== null} onClick={() => void setup.refresh()}>
-                Check again
+                {t("notify.checkAgain")}
               </Pill>
             </div>
           )}
         </Notice>
       )}
-      <Group title="This device">
+      <Group title={t("notify.thisDevice")}>
         <Panel>
           <Setting id="notifications.device">
             <Switch
               checked={stage === "on"}
               disabled={busy !== null || (stage !== "on" && stage !== "off")}
               onChange={(on) => void (on ? setup.turnOn() : setup.turnOff())}
-              label="Push notifications on this device"
+              label={t("notify.switch")}
               busy={busy === "on" || busy === "off"}
             />
           </Setting>
@@ -72,7 +56,7 @@ export function NotificationsSection() {
         </p>
       </Group>
       <Group
-        title="Devices"
+        title={t("notify.devices")}
         action={
           stage === "on" && (
             <Pill
@@ -81,7 +65,7 @@ export function NotificationsSection() {
               disabled={busy !== null}
               onClick={() => void setup.sendTest()}
             >
-              <SendIcon size={14} aria-hidden="true" /> Send a test
+              <SendIcon size={14} aria-hidden="true" /> {t("notify.sendTest")}
             </Pill>
           )
         }
@@ -94,30 +78,32 @@ export function NotificationsSection() {
                 <Device size={17} />
               </IconTile>
             }
-            title="This browser"
+            title={t("notify.thisBrowser")}
             sub={
               <>
                 {stage === "on" ? (
-                  "Getting push, even with the tab closed"
+                  t("notify.getting")
                 ) : stage === "blocked" ? (
-                  <span className="text-warn-text">Blocked</span>
+                  <span className="text-warn-text">{t("notify.blockedWord")}</span>
                 ) : stage === "off" ? (
-                  "Off · your browser asks once when you turn it on"
+                  t("notify.offAsk")
                 ) : (
-                  "Can't receive push"
+                  t("notify.cant")
                 )}
-                <span className="block">Browser permission: {PERMISSION[state.permission]}</span>
+                <span className="block">
+                  {t("notify.browserPermission", { state: t(`notify.permission.${state.permission}`) })}
+                </span>
               </>
             }
             end={
               stage === "on" ? (
                 <>
                   <StatusPill tone="ok" dot>
-                    On
+                    {t("notify.on")}
                   </StatusPill>
                   <button
                     type="button"
-                    aria-label="Turn off notifications on this device"
+                    aria-label={t("notify.turnOff")}
                     disabled={busy !== null}
                     onClick={() => void setup.turnOff()}
                     className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-50"
@@ -126,7 +112,7 @@ export function NotificationsSection() {
                   </button>
                 </>
               ) : stage === "blocked" ? (
-                <StatusPill tone="warn">Blocked</StatusPill>
+                <StatusPill tone="warn">{t("notify.blockedWord")}</StatusPill>
               ) : undefined
             }
           />
@@ -138,8 +124,8 @@ export function NotificationsSection() {
                   <SmartphoneIcon size={17} />
                 </IconTile>
               }
-              title={`${others} other ${others === 1 ? "device" : "devices"}`}
-              sub="Registered at the gateway. Turn one off from the device itself."
+              title={t("notify.others", { count: others })}
+              sub={t("notify.registered")}
             />
           )}
         </Panel>

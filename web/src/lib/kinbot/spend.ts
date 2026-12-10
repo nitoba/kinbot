@@ -1,13 +1,18 @@
 // The app's reading of spend and caps (issues #55 and #56): words for a cost, the standing of a cap, and which bots
 // the budget has paused. Everything here is pure; `spendStore.ts` fetches the data and the components draw it.
-import { capKey, capPercent, pauseReason, type CapState } from "../../../../shared/spend-cap.mts";
+import { capKey, capPercent, type CapState, type PauseCause } from "../../../../shared/spend-cap.mts";
 import { costState, type CapView, type Spend, type SpendView } from "../../../../shared/spend.mts";
+import { fmt, getLocale, t } from "../i18n.ts";
 import { formatTokens } from "../usageApi.ts";
 
 export type { CapView, Spend, SpendView };
 
-/** `$0.42`, `$12.30`, `$1,204`, and `<$0.01` for something real but tiny. */
+/** `US$ 0,42`, without the cents from a thousand up. */
+const dollarsPt = (value: number) => fmt.money(value, "USD", value >= 1000 ? { maximumFractionDigits: 0 } : undefined);
+
+/** `$0.42`, `$12.30`, `$1,204`, and `<$0.01` for something real but tiny; `US$ 0,42` in Portuguese. */
 export function formatUsd(usd: number): string {
+  if (getLocale() === "pt-BR") return usd > 0 && usd < 0.005 ? `<${dollarsPt(0.01)}` : dollarsPt(usd);
   if (usd > 0 && usd < 0.005) return "<$0.01";
   if (usd >= 1000) return `$${Math.round(usd).toLocaleString("en-US")}`;
   return `$${usd.toFixed(2)}`;
@@ -21,27 +26,30 @@ export type SpendText = { money: string; tokens: string; detail: string | null }
  * guessed. A mix shows the priced part with a plus sign and says the rest is unpriced.
  */
 export function spendText(spend: Spend): SpendText {
-  const tokens = `${formatTokens(spend.tokens)} tokens`;
+  const tokens = t("spend.tokens", { n: formatTokens(spend.tokens) });
   switch (costState(spend)) {
     case "none":
-      return { money: "$0.00", tokens: "0 tokens", detail: null };
+      return { money: formatUsd(0), tokens: t("spend.tokens", { n: "0" }), detail: null };
     case "known":
       return { money: formatUsd(spend.usd), tokens, detail: null };
     case "partial":
       return {
         money: `${formatUsd(spend.usd)}+`,
         tokens,
-        detail: `${formatTokens(spend.unpricedTokens)} tokens cost unknown`,
+        detail: t("spend.tokensUnknown", { n: formatTokens(spend.unpricedTokens) }),
       };
     case "unknown":
-      return { money: "Cost unknown", tokens, detail: null };
+      return { money: t("spend.costUnknown"), tokens, detail: null };
   }
 }
+
+/** Whether nothing of a spend has a price. */
+export const costUnknown = (spend: Spend) => costState(spend) === "unknown";
 
 /** One line: "$1.20 · 340k tokens", or "340k tokens · cost unknown". */
 export function spendLine(spend: Spend): string {
   const text = spendText(spend);
-  if (text.money === "Cost unknown") return `${text.tokens} · cost unknown`;
+  if (costUnknown(spend)) return `${text.tokens} · ${t("spend.costUnknownLower")}`;
   return `${text.money} · ${text.tokens}${text.detail ? ` · ${text.detail}` : ""}`;
 }
 
@@ -54,18 +62,24 @@ export const routineCapKey = (task: string) => capKey({ kind: "routine", task })
  */
 export const capNotCounting = (cap: CapView): boolean => cap.spentUsd === 0 && cap.unpricedTokens > 0;
 
+/** Why a cap stopped work, in the person's language (the push says it in `pauseReason`'s English). */
+export function pauseText(cause: PauseCause): string {
+  if (cause.kind === "budget") return t("spend.paused.budget");
+  return t(cause.why === "stalled" ? "spend.paused.stalled" : "spend.paused.heavy");
+}
+
 /** The cap's standing in words, for its row. */
 export function capStanding(cap: CapView): { percent: number; tone: "ok" | "warn" | "paused"; text: string } {
   const percent = capPercent(cap.spentUsd, cap.limitUsd);
   // Some of the period has no price, so the spend is at least what is shown: the plus a mixed cost carries everywhere else.
   const atLeast = cap.unpricedTokens > 0 && cap.spentUsd > 0 ? "+" : "";
-  const of = `${formatUsd(cap.spentUsd)}${atLeast} of ${formatUsd(cap.limitUsd)}`;
+  const of = t("spend.of", { spent: `${formatUsd(cap.spentUsd)}${atLeast}`, limit: formatUsd(cap.limitUsd) });
   const { state } = cap;
   if (state.phase === "ok" && capNotCounting(cap))
-    return { percent, tone: "warn", text: `Not counting: this usage has no price · ${of}` };
-  if (state.phase === "paused") return { percent, tone: "paused", text: `${pauseReason(state.cause)} · ${of}` };
-  if (state.phase === "continued") return { percent, tone: "warn", text: `Continuing past the limit · ${of}` };
-  if (state.phase === "warned") return { percent, tone: "warn", text: `${percent}% used · ${of}` };
+    return { percent, tone: "warn", text: t("spend.notCounting", { of }) };
+  if (state.phase === "paused") return { percent, tone: "paused", text: `${pauseText(state.cause)} · ${of}` };
+  if (state.phase === "continued") return { percent, tone: "warn", text: t("spend.continuing", { of }) };
+  if (state.phase === "warned") return { percent, tone: "warn", text: t("spend.used", { percent, of }) };
   return { percent, tone: "ok", text: `${of} · ${percent}%` };
 }
 
@@ -76,7 +90,7 @@ export type PausedCap = CapView & { state: Extract<CapState, { phase: "paused" }
  * null when it isn't paused. Amber, like the card that explains it.
  */
 export function pausedLine(cap: CapView | null | undefined): { text: string; tone: "waiting" } | null {
-  return isCapPaused(cap) ? { text: pauseReason(cap.state.cause), tone: "waiting" } : null;
+  return isCapPaused(cap) ? { text: pauseText(cap.state.cause), tone: "waiting" } : null;
 }
 export const isCapPaused = (cap: CapView | null | undefined): cap is PausedCap => cap?.state.phase === "paused";
 
@@ -119,7 +133,9 @@ export function budgetNeeds(view: SpendView | null): BudgetNeed[] {
 
 /** What a person types for a limit: dollars, with or without a sign. null is "no limit"; undefined is not a number. */
 export function parseLimit(text: string): number | null | undefined {
-  const clean = text.trim().replace(/^\$/, "").replace(/,/g, "");
+  const bare = text.trim().replace(/^(?:US)?\$\s*/i, "");
+  // "12,50" is twelve and a half, the way it is written in Portuguese; "1,250" is a thousand.
+  const clean = /^\d+,\d{1,2}$/.test(bare) ? bare.replace(",", ".") : bare.replace(/,/g, "");
   if (clean === "") return null;
   if (!/^\d+(\.\d{1,2})?$/.test(clean)) return undefined;
   const value = Number(clean);

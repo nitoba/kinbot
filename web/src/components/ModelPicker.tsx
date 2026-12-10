@@ -4,6 +4,7 @@ import clsx from "clsx";
 import { ChevronRightIcon } from "../icons";
 import { useState, type ReactNode, type Ref } from "react";
 import { buildTraitsTriggerDisplay, getSelectedTraits, getTriggerDisplayModelName } from "../lib/modelTraits";
+import { t } from "../lib/i18n";
 import type { ModelSelection, Provider } from "../lib/types";
 import { useApp } from "../store";
 import { ModelSheet } from "./kinbot/ModelSheet"; // The dialog moved to Kinbot's Model picker (delivery 8)
@@ -20,7 +21,7 @@ export function modelDisplayName(value: ModelSelection | null | undefined, provi
 
 export function ModelLabel({
   value,
-  fallback = "Choose a model",
+  fallback = t("model.choose"),
   wrap = false,
 }: {
   value: ModelSelection | null;
@@ -78,7 +79,7 @@ export function ModelPicker({
   triggerRef,
   triggerClassName,
   describedBy,
-  title = "Model",
+  title = t("model.title"),
   note,
   confirmStep,
 }: {

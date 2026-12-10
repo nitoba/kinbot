@@ -1,0 +1,1166 @@
+/* The Routines and Work pages (boards "30 · Routines" and "31 · Work", issue #209). Everything reads the tokens of the
+ * rich card (rich.css) or the bot's own (`botTokens`), so a bot's colour and the light and dark themes need no rule of
+ * their own. Motion is 120-200 ms from motion.css's variables, which `prefers-reduced-motion` sets to 0 s; the
+ * keyframes that never stop (the band of an unknown progress, the dots of a run) say so under the same query. */
+
+/* A field's or a switch's fill: seen on the page's colour, on a card and on a phone's grey alike, in both themes. */
+:root {
+  --rw-fill: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+
+/* ================= Work ================= */
+
+.work-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.6fr) minmax(0, 1.1fr);
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 1100px) {
+  .work-grid {
+    gap: 16px;
+  }
+}
+.work-column {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+.work-column-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.work-column-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+}
+.work-empty {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--fill-1);
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.work-empty > svg {
+  flex-shrink: 0;
+  color: var(--text-subtle);
+}
+
+/* The cards: the rich card's skin, narrower, and a link as a whole. */
+.work-card {
+  display: block;
+  max-width: none;
+  margin: 0;
+  color: inherit;
+  text-align: left;
+  text-decoration: none;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    translate var(--motion-fast) var(--ease-kin, ease-out),
+    scale var(--motion-fast) ease-out;
+}
+a.work-card:hover {
+  border-color: var(--tint);
+  translate: 0 -2px;
+}
+a.work-card:active {
+  translate: 0 0;
+  scale: 0.995;
+}
+a.work-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.work-card[data-tone="danger"] {
+  border-color: var(--danger);
+}
+/* A card that needs you is short: what it asks is one line, the whole of it on its thread. */
+.work-card[data-column="needs"] .rich-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.work-when {
+  flex-shrink: 0;
+  padding-top: 2px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+.work-head {
+  align-items: flex-start;
+  padding: 14px 16px 10px;
+}
+.work-card-face {
+  display: block;
+  border-radius: 20px 20px 0 0;
+}
+.work-foot {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 16px 14px;
+}
+/* Dismiss and Try again: one line, however narrow the column. */
+.work-foot-actions {
+  flex-wrap: nowrap;
+  justify-content: flex-end;
+  padding-top: 0;
+}
+.work-foot-actions .work-btn {
+  flex: 0 1 auto;
+  padding-inline: 12px;
+}
+.work-foot-actions .work-btn > .kin-icon {
+  display: none;
+}
+.work-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+.work-line > :first-child {
+  min-width: 0;
+  flex: 1;
+}
+/* The machine went away: what it says is read whole, and its chip takes a line of its own where there is no room. */
+.work-line[data-away] {
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.work-line[data-away] > :first-child {
+  flex: 0 1 auto;
+}
+.work-line[data-away] > .work-machine {
+  margin-left: auto;
+}
+.work-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 16px 16px;
+}
+.work-btn {
+  display: inline-flex;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--rich-fill, var(--fill-2));
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    filter var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.work-btn:hover {
+  background: color-mix(in srgb, var(--fg) 10%, var(--fill-1));
+}
+.work-btn.rich-primary {
+  border-color: transparent;
+  background: var(--tint);
+  color: var(--tint-ink);
+}
+.work-btn.rich-primary:hover {
+  background: var(--tint);
+  filter: brightness(1.08);
+}
+.work-btn:active {
+  scale: 0.97;
+}
+.work-btn-quiet {
+  border-color: var(--border-strong);
+  background: transparent;
+}
+.work-machine {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 8px;
+}
+.work-machine[data-tone="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+@media (max-width: 760px) {
+  .work-btn {
+    min-height: 44px;
+  }
+  .work-foot {
+    padding-bottom: 16px;
+  }
+}
+
+/* The clock: a number and what it counts. */
+.work-elapsed {
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  align-items: flex-end;
+  padding-top: 2px;
+  font-size: 15px;
+  line-height: 18px;
+  font-weight: 700;
+}
+.work-elapsed-label {
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--fg-muted);
+}
+
+/* The bar: a fraction the item said, or a band that goes back and forth when it said none. */
+.work-bar {
+  display: block;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--rich-fill);
+}
+.work-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--tint);
+  transition: width var(--motion-in) var(--ease-kin, ease-out);
+}
+.work-bar[data-indeterminate] .work-bar-fill {
+  width: 38%;
+  translate: 0 0;
+}
+.work-bar[data-frozen] .work-bar-fill {
+  background: var(--text-subtle);
+}
+@keyframes work-bar-sweep {
+  to {
+    translate: 163% 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .work-bar[data-indeterminate]:not([data-frozen]) .work-bar-fill {
+    animation: work-bar-sweep 1.5s ease-in-out infinite alternate;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .work-bar[data-indeterminate] .work-bar-fill {
+    translate: 82% 0;
+  }
+}
+
+/* Done: one raised panel, a row for each run. */
+.work-done-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--surface-raised);
+}
+.work-day {
+  margin: 0;
+  padding: 8px 12px 4px;
+  font-size: 12.5px;
+  line-height: 16px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+.work-day:not(:first-child) {
+  padding-top: 14px;
+}
+.work-done-row {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  color: inherit;
+  text-decoration: none;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.work-done-row:hover {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.work-done-row:active {
+  scale: 0.99;
+}
+.work-done-row:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.work-done-row[data-outcome="failed"] {
+  background: var(--danger-bg);
+}
+.work-more {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.work-more:hover {
+  color: var(--fg);
+}
+
+/* The range and the phone's tabs. */
+.work-range,
+.work-tabs {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--rw-fill);
+}
+.work-range-item {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.work-range-item:hover {
+  color: var(--fg);
+}
+.work-range-item[aria-pressed="true"] {
+  background: var(--bg-chat);
+  color: var(--fg);
+}
+.work-tabs {
+  display: flex;
+  width: 100%;
+}
+.work-tab {
+  display: flex;
+  min-height: 44px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.work-tab[data-active] {
+  background: var(--bg-chat);
+  color: var(--fg);
+}
+@media (max-width: 760px) {
+  .work-range-item {
+    min-height: 44px;
+  }
+}
+
+/* ================= Routines ================= */
+
+/* The header's "New routine": a quiet button on a screen, the accent's round "+" on a phone. */
+.routines-new {
+  display: inline-flex;
+  min-height: 40px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border-radius: 12px;
+  background: var(--fill-2);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.routines-new:hover:not(:disabled) {
+  background: var(--active);
+}
+.routines-new:active:not(:disabled) {
+  scale: 0.96;
+}
+.routines-new:disabled {
+  opacity: 0.5;
+}
+.routines-new-solid {
+  background: var(--bot);
+  color: var(--on-bot);
+  font-weight: 600;
+}
+.routines-new-solid:hover:not(:disabled) {
+  background: var(--bot);
+  filter: brightness(1.08);
+}
+@media (max-width: 767px) {
+  .routines-new:not(.routines-new-solid) {
+    width: 44px;
+    height: 44px;
+    justify-content: center;
+    padding: 0;
+    border-radius: 999px;
+    background: var(--bot, var(--accent));
+    color: var(--on-bot);
+  }
+}
+.routines-offline {
+  margin: 12px 20px 0;
+}
+
+/* ---- The week ---- */
+/* The box the queries below measure: a container can't style itself by its own width. */
+.week-frame {
+  container-type: inline-size;
+  flex-shrink: 0;
+}
+.week {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px 14px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--surface-raised);
+}
+.week-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.week-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.week-day {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 10px 3px 12px;
+  border-radius: 18px;
+  text-align: center;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.week-day[data-today] {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.week-day-name {
+  font-size: 13px;
+  line-height: 16px;
+  color: var(--fg-muted);
+}
+.week-day[data-today] .week-day-name {
+  color: var(--fg);
+  font-weight: 500;
+}
+.week-day-num {
+  margin-bottom: 4px;
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.week-chips {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.week-dots {
+  display: none;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  min-height: 8px;
+}
+.week-dot-run {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bot);
+  animation: week-pop var(--motion-in) var(--ease-kin, ease-out) both;
+}
+.week-dot-run[data-state="failed"] {
+  background: var(--danger);
+}
+.week-dot-run[data-state="missed"] {
+  background: var(--warn);
+}
+.week-dot-run[data-state="waiting"] {
+  background: var(--warn);
+}
+.week-dot-run[data-state="running"] {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--bot);
+}
+.week-dot-run[data-state="planned"],
+.week-dot-run[data-state="next"] {
+  opacity: 0.6;
+}
+@keyframes week-pop {
+  from {
+    opacity: 0;
+    scale: 0.4;
+  }
+}
+.week-chip {
+  display: flex;
+  min-width: 0;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--bot) 15%, transparent);
+  color: var(--bot-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+  animation: week-pop var(--motion-in) var(--ease-kin, ease-out) both;
+}
+.week-chip:hover {
+  background: color-mix(in srgb, var(--bot) 24%, transparent);
+}
+.week-chip:active {
+  scale: 0.96;
+}
+.week-chip[data-state="failed"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.week-chip[data-state="missed"],
+.week-chip[data-state="waiting"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.week-chip-time {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.week-chip > .week-mark {
+  min-width: 0;
+  min-height: 0;
+  flex-shrink: 0;
+}
+.week-chip[data-state="ok"] .week-mark {
+  color: var(--success-text);
+}
+.week-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--bot);
+}
+.week-ring {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  box-shadow: inset 0 0 0 1.5px currentColor;
+}
+.week-mark[data-live] {
+  animation: week-breathe 1.6s ease-in-out infinite;
+}
+@keyframes week-breathe {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .week-mark[data-live],
+  .week-chip,
+  .week-dot-run {
+    animation: none;
+  }
+}
+.week-chip-face {
+  display: grid;
+  flex-shrink: 0;
+}
+/* The 12-hour clock of English ("7:30 AM") is wider than Portuguese's ("7:30"): where the strip is tight, the chip keeps
+ * its bot's colour and drops the face, so the time is never cut. */
+@container (max-width: 739px) {
+  :root:lang(en) .week-chip-face {
+    display: none;
+  }
+  .week-chip {
+    gap: 4px;
+    padding: 0 5px;
+    font-size: 12.5px;
+  }
+  .week-days {
+    gap: 2px;
+  }
+  .week-day {
+    padding-inline: 2px;
+  }
+  .week {
+    padding-inline: 10px;
+  }
+  .week-head {
+    padding-inline: 8px;
+  }
+}
+/* A narrow strip (a phone, or a list with the editor beside it): a day is its number and a dot for each run. */
+@container (max-width: 579px) {
+  .week-chips {
+    display: none;
+  }
+  .week-dots {
+    display: flex;
+  }
+  .week {
+    padding: 12px;
+    border-radius: 20px;
+    gap: 8px;
+  }
+  .week-day {
+    padding: 8px 2px 10px;
+    gap: 2px;
+  }
+  .week-day-name {
+    font-size: 12.5px;
+  }
+  .week-day-num {
+    margin-bottom: 2px;
+    font-size: 18px;
+  }
+}
+
+/* ---- Rows ---- */
+.routine-row {
+  background: var(--fill-1);
+}
+.routine-row:hover {
+  background: color-mix(in srgb, var(--fg) 5%, var(--fill-1));
+}
+.routine-row[data-selected] {
+  background: color-mix(in srgb, var(--bot) 11%, var(--fill-1));
+}
+/* The last seven runs: round, all the same size, and only the colour says how each went (its name says it too). The places
+ * of the runs still to come are grey. */
+.kin-health .kin-health-dot,
+.kin-health-empty {
+  display: block;
+  width: 9px;
+  height: 9px;
+  border: 0;
+  border-radius: 999px;
+  box-shadow: none;
+  rotate: none;
+}
+.kin-health .kin-health-dot:not([data-state="running"]) {
+  background: color-mix(in srgb, var(--success-text) 65%, var(--success));
+}
+.kin-health .kin-health-dot[data-state="failed"] {
+  background: var(--danger);
+}
+.kin-health .kin-health-dot[data-state="missed"] {
+  background: var(--warn);
+}
+.kin-health .kin-health-dot[data-state="skipped"] {
+  background: var(--text-subtle);
+}
+.kin-health-empty {
+  background: color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+/* ---- The editor ---- */
+.routine-editor-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 18px 12px;
+  background: radial-gradient(130% 200% at 0% 0%, var(--bot-bg) 0%, transparent 62%);
+}
+.routine-run {
+  display: inline-flex;
+  min-height: 38px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.routine-run:hover:not(:disabled) {
+  background: var(--hover);
+}
+.routine-run:active:not(:disabled) {
+  scale: 0.96;
+}
+.routine-run:disabled {
+  opacity: 0.5;
+}
+@media (max-width: 767px) {
+  .routine-run {
+    min-height: 44px;
+  }
+}
+.routine-tabs,
+.routine-segment {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 14px;
+  background: var(--rw-fill);
+}
+.routine-tab,
+.routine-segment-item {
+  display: flex;
+  min-height: 36px;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  border-radius: 11px;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.routine-tab:hover,
+.routine-segment-item:hover {
+  color: var(--fg);
+}
+.routine-tab[aria-selected="true"],
+.routine-segment-item[aria-checked="true"] {
+  background: var(--bg-chat);
+  color: var(--fg);
+}
+@media (max-width: 767px) {
+  .routine-tab,
+  .routine-segment-item {
+    min-height: 44px;
+  }
+}
+.routine-block {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.routine-block-title {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.routine-block-title > svg {
+  color: var(--fg-muted);
+}
+.routine-day {
+  height: 46px;
+}
+@media (max-width: 767px) {
+  .routine-day {
+    height: 48px;
+  }
+}
+.routine-error {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--danger-text);
+}
+.routine-error::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--danger);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .routine-error {
+    animation: week-pop var(--motion-in) var(--ease-kin, ease-out);
+  }
+}
+.routine-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--fg-muted);
+}
+.routine-preview:empty {
+  display: none;
+}
+.routine-model.model-trigger {
+  min-height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-chat);
+}
+.routine-readonly {
+  display: flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--rw-fill);
+  font-size: 14px;
+}
+.routine-address {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--rw-fill);
+}
+.routine-address-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 5px 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-chat);
+}
+.routine-copy {
+  min-height: 32px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--fill-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.routine-copy:hover {
+  background: var(--active);
+}
+@media (max-width: 767px) {
+  .routine-copy {
+    min-height: 44px;
+  }
+}
+
+/* More options: closed until someone wants the technical part. The body opens by growing its row, and nothing in it is
+ * reachable (`inert`, then `visibility`) while it is shut. */
+.routine-more {
+  border-radius: 16px;
+  background: var(--rw-fill);
+}
+.routine-more-problem {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  color: var(--warn-text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+/* Inside it the fields sit on the page's own colour, or they would vanish into the panel. */
+.routine-more .routine-readonly,
+.routine-more .kin-cap-input {
+  background: var(--bg-chat);
+}
+.routine-more-toggle {
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-radius: 16px;
+  text-align: left;
+}
+.routine-more-toggle:hover {
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.routine-more-caret {
+  transition: rotate var(--motion-fast) ease-out;
+}
+.routine-more[data-open] .routine-more-caret {
+  rotate: 180deg;
+}
+.routine-more-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--motion-in) var(--ease-kin, ease-out);
+}
+.routine-more[data-open] .routine-more-body {
+  grid-template-rows: 1fr;
+}
+.routine-more-inner {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+  padding: 0 14px;
+  visibility: hidden;
+  transition:
+    padding var(--motion-in) var(--ease-kin, ease-out),
+    visibility 0s linear var(--motion-in);
+}
+.routine-more[data-open] .routine-more-inner {
+  padding: 2px 14px 14px;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.routine-trash,
+.routine-delete-row {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.routine-delete-row {
+  display: flex;
+  width: 100%;
+  height: 48px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-color: transparent;
+  font-size: 14px;
+}
+.routine-trash:hover:not(:disabled),
+.routine-delete-row:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--danger-text);
+}
+.routine-trash:disabled,
+.routine-delete-row:disabled {
+  opacity: 0.5;
+}
+.routine-editor-foot {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}
+.routine-cancel,
+.routine-save {
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-size: 14px;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    filter var(--motion-fast) ease-out,
+    scale var(--motion-fast) ease-out;
+}
+.routine-cancel {
+  border: 1px solid var(--border-strong);
+  font-weight: 500;
+}
+.routine-cancel:hover {
+  background: var(--hover);
+}
+.routine-save {
+  background: var(--bot);
+  color: var(--on-bot);
+  font-weight: 600;
+}
+.routine-save:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.routine-save:disabled {
+  opacity: 0.5;
+}
+.routine-cancel:active,
+.routine-save:active:not(:disabled) {
+  scale: 0.97;
+}
+@media (max-width: 767px) {
+  .routine-cancel,
+  .routine-save {
+    min-height: 48px;
+    flex: 1;
+  }
+}
+
+/* The state rows above the blocks: red for a failure, amber for a wait, the bot's own for the rest. */
+.routine-state[data-state-tone="danger"] {
+  border-color: var(--danger);
+}
+.routine-state[data-state-tone="warn"] {
+  border-color: var(--warn);
+}
+.routine-state {
+  margin-block: 0;
+  max-width: none;
+}
+.routine-state .rich-row-main {
+  flex-wrap: wrap;
+}
+.routine-state .rich-head-text {
+  flex: 1 1 160px;
+}
+/* The editor is narrow: the answers go under the words, at the right. */
+.routine-state .rich-row-aside {
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* ---- History: a timeline ---- */
+.run-timeline {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin: 0 -8px;
+  padding: 10px 8px;
+  border-radius: 14px;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.run-row:hover:has(.run-row-open) {
+  background: var(--fill-1);
+}
+.run-row:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: 40px;
+  bottom: -10px;
+  left: 23px;
+  width: 1.5px;
+  background: var(--border);
+}
+.run-row-icon {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  animation: week-pop var(--motion-in) var(--ease-kin, ease-out) both;
+}
+.run-row[data-state="failed"] .run-row-icon {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.run-row[data-state="missed"] .run-row-icon,
+.run-row[data-state="waiting"] .run-row-icon {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.run-row[data-state="quiet"] .run-row-icon,
+.run-row[data-state="skipped"] .run-row-icon,
+.run-row[data-state="queued"] .run-row-icon,
+.run-row[data-state="cancelled"] .run-row-icon,
+.run-row[data-state="dispatched"] .run-row-icon,
+.run-row[data-state="unknown"] .run-row-icon {
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.run-row[data-state="running"] .run-row-icon,
+.run-row[data-state="starting"] .run-row-icon {
+  background: var(--bot-bg);
+  color: var(--bot-text);
+}
+.run-row-open {
+  display: grid;
+  min-width: 44px;
+  min-height: 44px;
+  align-self: center;
+  place-items: center;
+  color: var(--fg-muted);
+}
+.run-row-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+}
+.run-row-open > svg {
+  transition: translate var(--motion-fast) var(--ease-kin, ease-out);
+}
+.run-row:hover .run-row-open > svg {
+  translate: 2px 0;
+  color: var(--fg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .run-row-icon {
+    animation: none;
+  }
+  .run-row:hover .run-row-open > svg {
+    translate: none;
+  }
+}
+
+/* The first-time ideas: the rich option row, in each bot's colour. */
+.routine-idea {
+  min-height: 60px;
+}
+.routine-idea .rich-option-trail {
+  color: var(--fg-muted);
+}

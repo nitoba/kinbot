@@ -8,6 +8,7 @@ const src = new URL("../src/lib/", import.meta.url).pathname;
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
+  ssr: { noExternal: true },
   build: { ssr: true, write: false, rollupOptions: { input: "virtual:spend" } },
   plugins: [
     {
@@ -119,6 +120,7 @@ test("the budget's pauses are listed for the face and the chat; Needs you adds t
 test("a limit is typed as dollars; nothing typed means no limit; anything else is refused", () => {
   assert.equal(parseLimit("20"), 20);
   assert.equal(parseLimit(" $1,250.50 "), 1250.5);
+  assert.equal(parseLimit("12,50"), 12.5, "a decimal comma is not a thousand");
   assert.equal(parseLimit(""), null);
   for (const bad of ["abc", "0", "-5", "1.234", "2e3", "5000000"]) assert.equal(parseLimit(bad), undefined, bad);
 });

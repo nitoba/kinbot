@@ -22,6 +22,7 @@ import {
   replaceDescriptorCurrentValue,
   selectionForModel,
 } from "../../lib/modelTraits";
+import { t } from "../../lib/i18n";
 import { useProviders, useWatchProviders } from "../../lib/kinbot/providers";
 import { lockedLabel, lockedProviders, rowOf, type FlowKind } from "../../lib/kinbot/providersModel";
 import type { ModelSelection, Provider, ProviderModel } from "../../lib/types";
@@ -159,7 +160,7 @@ export function ModelSheet({
       await confirmStep.onConfirm(stepSelection);
       onClose();
     } catch (cause) {
-      setStepError(cause instanceof Error ? cause.message : "Couldn’t apply this change");
+      setStepError(cause instanceof Error ? cause.message : t("model.applyFailed"));
     } finally {
       setStepBusy(false);
     }
@@ -181,8 +182,8 @@ export function ModelSheet({
   };
 
   const chips: { id: ModelTab; label: string; icon: Provider | "star" | null }[] = [
-    { id: "all", label: "All", icon: null },
-    { id: "favorites", label: "Favorites", icon: "star" },
+    { id: "all", label: t("model.all"), icon: null },
+    { id: "favorites", label: t("model.favorites"), icon: "star" },
     ...providers.map((p) => ({ id: p.instanceId, label: p.displayName, icon: p })),
   ];
 
@@ -210,10 +211,10 @@ export function ModelSheet({
           </div>
           <ModalFooter>
             <Pill disabled={stepBusy || !!confirmStep.unavailable} onClick={() => void runStep()}>
-              {stepBusy ? (confirmStep.busyLabel ?? "Saving…") : confirmStep.actionLabel}
+              {stepBusy ? (confirmStep.busyLabel ?? t("model.saving")) : confirmStep.actionLabel}
             </Pill>
             <Pill variant="soft" disabled={stepBusy} onClick={backToModels}>
-              Back
+              {t("model.back")}
             </Pill>
           </ModalFooter>
         </>
@@ -226,12 +227,12 @@ export function ModelSheet({
               className="model-search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search models"
-              aria-label="Search models"
+              placeholder={t("model.search")}
+              aria-label={t("model.search")}
             />
           </div>
           {providers.length > 0 && (
-            <div className="kin-chips" role="tablist" aria-label="Providers">
+            <div className="kin-chips" role="tablist" aria-label={t("model.providers")}>
               {chips.map(({ id, label, icon }) => (
                 <button
                   key={id}
@@ -255,7 +256,7 @@ export function ModelSheet({
               ))}
             </div>
           )}
-          <div className="model-list kin-model-list" role="radiogroup" aria-label="Models">
+          <div className="model-list kin-model-list" role="radiogroup" aria-label={t("model.models")}>
             {items.map(({ model, instanceId, driver, displayName }) => {
               const selected = instanceId === value?.instanceId && model.slug === value?.model;
               const fav = favorites.has(favoriteKey(instanceId, model.slug));
@@ -296,8 +297,8 @@ export function ModelSheet({
                       e.stopPropagation();
                       toggleFavorite(instanceId, model.slug);
                     }}
-                    aria-label={fav ? "Remove from favorites" : "Add to favorites"}
-                    title={fav ? "Remove from favorites" : "Add to favorites"}
+                    aria-label={t(fav ? "model.favRemove" : "model.favAdd")}
+                    title={t(fav ? "model.favRemove" : "model.favAdd")}
                   >
                     <StarIcon size={14} className={fav ? "kin-icon-solid" : ""} />
                   </button>
@@ -305,8 +306,8 @@ export function ModelSheet({
               );
             })}
             {locked.length > 0 && (
-              <div role="group" aria-label="Not connected" className="kin-model-locked flex flex-col pt-1">
-                <div className="px-3 pt-2 pb-1 text-[12px] font-medium text-text-subtle">Not connected</div>
+              <div role="group" aria-label={t("model.notConnected")} className="kin-model-locked flex flex-col pt-1">
+                <div className="px-3 pt-2 pb-1 text-[12px] font-medium text-text-subtle">{t("model.notConnected")}</div>
                 {locked.map((provider) => {
                   const kind = rowOf(provider).action?.kind ?? "sign-in";
                   return (
@@ -342,13 +343,13 @@ export function ModelSheet({
             {activeTab === "favorites" && items.length === 0 && !query.trim() && (
               <div className="kin-model-empty">
                 <StarIcon size={24} aria-hidden="true" />
-                <span className="font-medium text-fg">No favorite models yet</span>
-                <span>Star any model in a provider's list to quickly find it here.</span>
+                <span className="font-medium text-fg">{t("model.noFavorites")}</span>
+                <span>{t("model.noFavoritesHint")}</span>
               </div>
             )}
             {query.trim() && items.length === 0 && locked.length === 0 && (
               <div className="kin-model-empty">
-                <span>No models found for “{query}”</span>
+                <span>{t("model.none", { query })}</span>
               </div>
             )}
           </div>

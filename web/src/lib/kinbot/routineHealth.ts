@@ -13,6 +13,7 @@ import { isDismissed, type Dismissed } from "../../../../shared/needs-dismissed.
 import type { Bot, ScheduledTask } from "../types.ts";
 import { routineOwner, type RoutineRecord } from "../routineAlerts.ts";
 import type { NeedsItem } from "./needsYou.ts";
+import { labels } from "./labels.ts";
 import { pastText } from "./routines.ts";
 
 export { HEALTH_DOTS };
@@ -21,23 +22,16 @@ export type { DotState, HealthDot };
 export type RoutineHealth = { dots: HealthDot[]; missed: string | null; missedCount: number };
 
 /** What a run's state says in words: the History tab's line, a dot's accessible name. */
-export const STATE_LABEL: Record<DotState, string> = {
-  ok: "Ran",
-  quiet: "Quiet · nothing to report",
-  failed: "Failed",
-  missed: "Missed",
-  duplicated: "Ran twice",
-  running: "Running now",
-  skipped: "Skipped",
-};
+export const STATE_LABEL = labels(
+  ["ok", "quiet", "failed", "missed", "duplicated", "running", "skipped"] as const satisfies readonly DotState[],
+  (state) => `routines.state.${state}`,
+);
 
 /** The sentence under a state in the History tab. */
-export const STATE_NOTE: Partial<Record<DotState, string>> = {
-  failed: "The run didn't finish.",
-  missed: "Its time passed and nothing ran.",
-  duplicated: "It ran twice for the same time.",
-  skipped: "The last run was still going.",
-};
+export const STATE_NOTE: Partial<Record<DotState, string>> = labels(
+  ["failed", "missed", "duplicated", "skipped"] as const,
+  (state) => `routines.stateNote.${state}`,
+);
 
 /** "Failed · Yesterday 3:15 AM": one dot, in words. */
 export const dotLabel = (dot: Pick<HealthDot, "state" | "at">, now: number, zone: string) =>

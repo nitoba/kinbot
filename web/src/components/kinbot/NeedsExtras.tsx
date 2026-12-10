@@ -4,13 +4,12 @@
 import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, type IconComponent } from "../../icons";
 import { type ReactNode, useEffect, useMemo } from "react";
 import { HELPER_BOTS_COPY } from "../../../../shared/helper-bots.mts";
-import { pauseReason } from "../../../../shared/spend-cap.mts";
 import { fmt, t } from "../../lib/i18n";
 import { useHealthNeeds } from "../../lib/kinbot/health";
 import { loadHelperRequests, useHelperRequests } from "../../lib/kinbot/helperBots";
 import { extraId, type NeedExtraKind } from "../../lib/kinbot/home";
 import { signInDetail } from "../../lib/kinbot/signInNeeds";
-import { capStanding } from "../../lib/kinbot/spend";
+import { pauseText, capStanding } from "../../lib/kinbot/spend";
 import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
 import { useApp } from "../../store";
 import { BudgetNeedCard, budgetName } from "./BudgetNeeds";
@@ -80,7 +79,7 @@ export function useNeedsExtras(): NeedsExtra[] {
         id: extraId("limit", need.key),
         kind: "limit",
         title: paused
-          ? `${name} · ${pauseReason(state.cause)}`
+          ? `${name} · ${pauseText(state.cause)}`
           : t("needs.percentOfLimit", { name, percent: capStanding(need.cap).percent }),
         subtitle: capStanding(need.cap).text.split(" · ").at(-1) ?? null,
         at: need.at || null,

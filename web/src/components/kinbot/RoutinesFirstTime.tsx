@@ -1,10 +1,12 @@
-// The Routines page before there is one ("06 · Routines · First time" in docs/design): what a routine is, four
-// ideas to start from, each with the face of a bot it would go to, and the way to a blank one.
+// The Routines page before there is one ("30 · Routines · First time" in docs/design): what a routine is, ideas to start
+// from (each a row that fills the form in), each with the face of the bot it would go to, and the way to a blank one.
 import { PlusIcon } from "../../icons";
+import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { ROUTINE_IDEAS, type RoutineIdea } from "../../lib/kinbot/routineDraft";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
+import { OptionRow } from "./OptionRow";
 
 export function RoutinesFirstTime({
   bots,
@@ -30,50 +32,48 @@ export function RoutinesFirstTime({
           />
         </span>
       )}
-      <h2 className="font-display mt-5 text-[24px] leading-8 font-semibold">Let your bots work on a schedule</h2>
-      <p className="mt-2 max-w-[520px] text-[14px] leading-[1.5] text-muted">
-        A routine is a message a bot gets on its own, every day, week or when something happens. It answers in its own
-        chat and pings you only if you want.
-      </p>
+      <h2 className="font-display mt-5 text-[24px] leading-8 font-semibold">{t("routines.first.title")}</h2>
+      <p className="mt-2 max-w-[520px] text-[14px] leading-[1.5] text-muted">{t("routines.first.body")}</p>
       {first ? (
         <>
-          <div className="mt-6 grid w-full max-w-[620px] gap-2 text-left sm:grid-cols-2">
+          <div className="mt-6 flex w-full max-w-[560px] flex-col gap-2 text-left">
             {ROUTINE_IDEAS.map((idea, index) => {
               const bot = bots[index % bots.length];
               return (
-                <button
-                  key={idea.id}
-                  type="button"
-                  style={botTokens(bot.color)}
-                  onClick={() => onIdea(idea, bot)}
-                  className="kin-lift flex items-center gap-3 rounded-xl border border-line bg-fill-1 px-3 py-3 hover:bg-fill-2"
-                >
-                  <Avatar
-                    shape={bot.shape}
-                    color={bot.color}
-                    material={bot.material}
-                    picture={bot.avatarImage}
-                    size={28}
+                <span key={idea.id} style={botTokens(bot.color)} className="rich-tokens block">
+                  <OptionRow
+                    lead={
+                      <Avatar
+                        shape={bot.shape}
+                        color={bot.color}
+                        material={bot.material}
+                        picture={bot.avatarImage}
+                        size={24}
+                        still
+                      />
+                    }
+                    title={idea.label}
+                    description={`${bot.name} · ${idea.when}`}
+                    trailing={<PlusIcon size={16} aria-hidden="true" />}
+                    onClick={() => onIdea(idea, bot)}
+                    className="routine-idea"
                   />
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[12px] text-bot-text">{idea.when}</span>
-                    <span className="block text-[13px]">{idea.label}</span>
-                  </span>
-                </button>
+                </span>
               );
             })}
           </div>
           <button
             type="button"
             onClick={onNew}
-            className="mt-6 flex h-9 items-center gap-1.5 rounded-lg bg-accent px-3.5 text-[13px] font-semibold text-on-bot"
+            style={botTokens(first.color)}
+            className="routines-new routines-new-solid mt-6"
           >
-            <PlusIcon size={14} aria-hidden="true" />
-            New routine
+            <PlusIcon size={17} aria-hidden="true" />
+            {t("routines.first.blank")}
           </button>
         </>
       ) : (
-        <p className="mt-6 text-[13px] text-muted">Create a bot first, then give it routines.</p>
+        <p className="mt-6 text-[13px] text-muted">{t("routines.needBot")}</p>
       )}
     </div>
   );

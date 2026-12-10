@@ -51,7 +51,7 @@ export function monthGrid(year: number, month: number, firstDay: number): Array<
 }
 
 /** The first day of the week for the page's language: 1 (Monday) or 0 (Sunday). Safari has no week info and gets Sunday. */
-export function firstWeekday(language = typeof navigator === "undefined" ? "en-US" : navigator.language): number {
+export function firstWeekday(language: string): number {
   try {
     const locale = new Intl.Locale(language) as Intl.Locale & {
       getWeekInfo?: () => { firstDay: number };

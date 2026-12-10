@@ -3,7 +3,8 @@
 // nothing else: a typed item whose `column` is a small state machine, built by pure functions from the Work overview's
 // rows (`WorkRow`), what each row's own shell and subagent said (`RowFacts`) and the machines list. Nothing here reads
 // the store or the clock; the page hands both in.
-import { t } from "../i18n.ts";
+import { fmt, t } from "../i18n.ts";
+import { labels } from "./labels.ts";
 import type { ModelSelection, Bot, Machine, Subagent, ThreadShell } from "../types.ts";
 import type { WorkRow } from "../workOverview.ts";
 import type { Dismissed } from "./needsDismissed.ts";
@@ -18,14 +19,11 @@ const DAY = 24 * HOUR;
 /** What opened it. `chat` is the bot's own conversation (main thread, chats): the user's, not work a bot opened. */
 export type BoardKind = "subagent" | "worktree" | "delegated" | "routine" | "room" | "chat";
 
-export const KIND_LABEL: Record<BoardKind, string> = {
-  subagent: "Subagent",
-  worktree: "Worktree",
-  delegated: "Delegated",
-  routine: "Routine",
-  room: "Room",
-  chat: "Chat",
-};
+/** What opened it, in plain words: a helper, another bot's request, a project copy (not subagent, delegated, worktree). */
+export const KIND_LABEL = labels(
+  ["subagent", "worktree", "delegated", "routine", "room", "chat"] as const satisfies readonly BoardKind[],
+  (kind) => `work.kind.${kind}`,
+);
 
 /** What the app can read about a row beyond what `WorkRow` says. Nothing in it is invented: absent means unknown. */
 export type RowFacts = {
@@ -40,6 +38,8 @@ export type RowFacts = {
   machine: { id: string; label: string } | null;
   /** "#infra": the room it answers in. */
   room: string | null;
+  /** The title of the conversation that opened it: what the work is for. */
+  parent?: string | null;
   startedAt: string | null;
   /** Why it failed, in the words its own record gave. */
   error: string | null;
@@ -69,6 +69,8 @@ export type FactsInput = {
   taskId?: string;
   /** The room the thread answers in, as "#name". */
   room: string | null;
+  /** The title of the conversation that opened it. */
+  parent?: string | null;
   modelName: (selection: ModelSelection) => string;
   machineLabel: (environmentId: string) => string;
 };
@@ -120,6 +122,7 @@ export function rowFacts(input: FactsInput): RowFacts {
       ? { id: environmentId, label: agent?.remoteChild?.label ?? machineLabel(environmentId) }
       : null,
     room: input.room,
+    ...(input.parent ? { parent: input.parent } : {}),
     startedAt: shell?.activityRunStartedAt ?? shell?.latestRunStartedAt ?? agent?.startedAt ?? null,
     error: firstLine(shell?.lastError) || (agent?.status === "failed" ? firstLine(agent.result, 60) : "") || null,
     ...(input.taskId ? { taskId: input.taskId } : {}),
@@ -184,19 +187,23 @@ export function columnOf(row: WorkRow, now: number, dismissed?: Dismissed): Boar
 // ---- Time ----
 
 export type BoardRange = "today" | "week" | "month";
-export const RANGES: { id: BoardRange; label: string; since: string }[] = [
-  { id: "today", label: "Today", since: "from today" },
-  { id: "week", label: "7 days", since: "from the last 7 days" },
-  { id: "month", label: "30 days", since: "from the last 30 days" },
-];
+export const RANGES: { id: BoardRange; readonly label: string; readonly since: string }[] = (
+  ["today", "week", "month"] as const
+).map((id) => ({
+  id,
+  get label() {
+    return t(`work.range.${id}`);
+  },
+  get since() {
+    return t(`work.since.${id}`);
+  },
+}));
 
 /** The earliest time a range shows: the start of today (this machine's day), or that many days back. */
 export function rangeStart(range: BoardRange, now: number) {
   if (range === "week") return now - 7 * DAY;
   if (range === "month") return now - 30 * DAY;
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  return start.getTime();
+  return dayStart(now);
 }
 
 /** How many older parent threads the board loads at a time for 7 and 30 days. */
@@ -230,48 +237,63 @@ export function olderParents(
   return { ids: ids.slice(0, limit), left: Math.max(0, ids.length - limit) };
 }
 
-/** "just now", "2 min", "1 h", "3 d": how long a card has waited. */
-export function ageText(at: string, now: number) {
+/** How long ago, as a unit and a count: the one reading both "2 min" and "há 2 min". */
+function ageOf(at: string, now: number): { unit: "now" | "min" | "h" | "d"; n: number } {
   const ms = Math.max(0, now - Date.parse(at));
-  if (ms < MIN) return "just now";
-  if (ms < HOUR) return `${Math.floor(ms / MIN)} min`;
-  if (ms < DAY) return `${Math.floor(ms / HOUR)} h`;
-  return `${Math.floor(ms / DAY)} d`;
+  if (ms < MIN) return { unit: "now", n: 0 };
+  if (ms < HOUR) return { unit: "min", n: Math.floor(ms / MIN) };
+  if (ms < DAY) return { unit: "h", n: Math.floor(ms / HOUR) };
+  return { unit: "d", n: Math.floor(ms / DAY) };
 }
 
-/** "Last seen 12 min ago on mac-studio". */
-export function lastSeenText(at: string, label: string, now: number) {
-  const age = ageText(at, now);
-  return age === "just now" ? `Last seen just now on ${label}` : `Last seen ${age} ago on ${label}`;
+/** "just now", "2 min", "1 h", "3 d" ("agora", "há 2 min"): how long a card has waited. */
+export function ageText(at: string, now: number) {
+  const { unit, n } = ageOf(at, now);
+  return unit === "now" ? t("time.justNow") : t(`work.age.${unit}`, { n });
 }
 
-/** A running clock: "41 s", "3m 12s", "1h 4m". */
+/** "Last seen 12 min ago": the card's chip beside it names the machine. */
+export function lastSeenText(at: string, now: number) {
+  const { unit, n } = ageOf(at, now);
+  return unit === "now" ? t("work.lastSeenNow") : t("work.lastSeen", { age: t(`work.ago.${unit}`, { n }) });
+}
+
+/** A running clock: "41 s", then whole minutes ("21 min", "1 h 4 min"): a page of clocks shouldn't tick every second. */
 export function elapsedText(ms: number) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
-  if (seconds < 60) return `${seconds} s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ${String(seconds % 60).padStart(2, "0")}s`;
-  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
+  if (seconds < 60) return t("work.seconds", { n: seconds });
+  return minutesText(Math.floor(seconds / 60));
 }
 
-/** How long a finished run took: "<1 min", "17 min", "1 h 4 min". */
-export function durationText(ms: number) {
-  const minutes = Math.round(ms / MIN);
-  if (minutes < 1) return t("time.lessThanMin");
+function minutesText(minutes: number) {
   if (minutes < 60) return t("time.min", { n: minutes });
   const rest = minutes % 60;
   return rest ? t("time.hMin", { h: Math.floor(minutes / 60), m: rest }) : t("time.h", { h: Math.floor(minutes / 60) });
 }
 
-/** When a card finished: the clock time today, the weekday within a week, the date after that. */
-export function finishedText(at: string, now: number) {
-  const date = new Date(at);
-  const startOfToday = new Date(now);
-  startOfToday.setHours(0, 0, 0, 0);
-  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-  if (date.getTime() >= startOfToday.getTime()) return time;
-  if (date.getTime() >= now - 6 * DAY) return `${date.toLocaleDateString([], { weekday: "short" })} ${time}`;
-  return date.toLocaleDateString([], { month: "short", day: "numeric" });
+/** How long a finished run took: "<1 min", "17 min", "1 h 4 min". */
+export function durationText(ms: number) {
+  const minutes = Math.round(ms / MIN);
+  return minutes < 1 ? t("time.lessThanMin") : minutesText(minutes);
+}
+
+/** The time a card finished. Its day is the heading over it. */
+export const finishedText = (at: string) => fmt.date(new Date(at), "time");
+
+/** Midnight of an instant's day, on this machine's clock. */
+function dayStart(ms: number) {
+  const day = new Date(ms);
+  day.setHours(0, 0, 0, 0);
+  return day.getTime();
+}
+
+/** "Today", "Yesterday", "Dec 5": the heading of a day of finished work. */
+export function dayLabel(day: number, now: number) {
+  const today = dayStart(now);
+  if (day === today) return t("work.day.today");
+  // Yesterday is the day that held the moment before today began: a clock change makes it 23 or 25 hours long.
+  if (day === dayStart(today - 1)) return t("work.day.yesterday");
+  return fmt.date(new Date(day), "monthDay");
 }
 
 // ---- Progress: only what the item said ----
@@ -279,19 +301,37 @@ export function finishedText(at: string, now: number) {
 export type BoardProgress = {
   /** The item's own words ("6 of ~10 routes"). */
   text: string;
-  /** 0 to 1 when the words hold a count ("6 of ~10", "64/112"); null otherwise, and then there is no bar. */
+  /** 0 to 1 when the words hold a count ("6 of ~10", "64/112"); null otherwise, and then the bar says no amount. */
   fraction: number | null;
 };
 
-const COUNT = /(\d+)\s*(?:of|\/)\s*~?\s*(\d+)/i;
+// "6 of ~10 routes", "64/112", and the Portuguese a bot writes: "6 de umas 10 páginas", "Lendo o 7º de 12".
+const COUNT = /(?<![\d.,/-])(\d+)\s*º?\s*(of|de|\/)\s*(?:~|umas?\s+|cerca de\s+|about\s+)?\s*(\d+)(?![\d/]|[.,]\d)/i;
+// The words a date follows: "on 5/12", "em 5/12", "dia 5 de 12".
+const BEFORE_DATE =
+  /(?:^|[^\p{L}])(?:on|by|until|since|before|after|em|no|dia|até|desde|antes|depois|para)\s+(?:dia\s+|de\s+)?$/iu;
+
+/** A fraction, when the line holds a count and not a date ("5/12", "dia 5 de 12", "10 de 2026") or a nonsense ("15 of 10"). */
+function countOf(line: string): number | null {
+  const match = COUNT.exec(line);
+  if (!match) return null;
+  const [at, total] = [Number(match[1]), Number(match[3])];
+  if (!(total > 0) || at > total) return null;
+  const yearLike = match[3].length === 4 && total >= 1900 && total <= 2100;
+  if (yearLike || BEFORE_DATE.test(line.slice(0, match.index))) return null;
+  if (match[2] === "/") {
+    // "05/12" is how a date is written; "5/12" alone says nothing either way, so it needs a word around it to be a count.
+    if (/^0\d$/.test(match[1]) || /^0\d$/.test(match[3])) return null;
+    const around = line.slice(0, match.index) + line.slice(match.index + match[0].length);
+    if (total <= 12 && !/\p{L}{2,}/u.test(around)) return null;
+  }
+  return at / total;
+}
 
 /** A progress line from an item's own status text. No text, no progress: nothing is guessed. */
 export function parseProgress(text: string | null | undefined): BoardProgress | null {
   const line = firstLine(text);
-  if (!line) return null;
-  const match = COUNT.exec(line);
-  const total = match ? Number(match[2]) : 0;
-  return { text: line, fraction: total > 0 ? Math.min(1, Math.max(0, Number(match?.[1]) / total)) : null };
+  return line ? { text: line, fraction: countOf(line) } : null;
 }
 
 // ---- The board ----
@@ -323,20 +363,10 @@ export type DoneCard = Extract<BoardItem, { column: "done" }>;
 
 export type Board = { needs: NeedsCard[]; working: WorkingCard[]; done: DoneCard[] };
 
-export const ASK_LABEL: Record<NeedsKind, string> = {
-  approval: "Approval",
-  question: "Question",
-  failed: "Failed",
-  stuck: "Stuck",
-  missed: "Missed",
-};
-const ASK_TITLE: Record<NeedsKind, string> = {
-  approval: "Wants your approval",
-  question: "Has a question",
-  failed: "Run failed",
-  stuck: "May be stuck",
-  missed: "Run missed", // the board is made of threads; a missed run has none, so only Needs you draws it
-};
+const ASKS = ["approval", "question", "failed", "stuck", "missed"] as const satisfies readonly NeedsKind[];
+export const ASK_LABEL = labels(ASKS, (ask) => `needs.kindLabel.${ask}`);
+// The board is made of threads; a missed run has none, so only Needs you draws it.
+const ASK_TITLE = labels(ASKS, (ask) => `needs.defaultTitle.${ask}`);
 
 const byNewest = (a: { at: string | null; id: string }, b: { at: string | null; id: string }) =>
   (b.at ?? "").localeCompare(a.at ?? "") || a.id.localeCompare(b.id);
@@ -344,18 +374,17 @@ const byNewest = (a: { at: string | null; id: string }, b: { at: string | null; 
 /** What a finished card says after the bot's name: where it ran and how long, or how it failed. */
 function doneMeta(row: Extract<WorkRow, { group: "done" }>, facts: RowFacts) {
   const where = facts.room ?? KIND_LABEL[facts.kind];
-  if (row.status === "Failed") return [`${where} failed`, facts.error].filter(Boolean).join(" · ");
-  if (row.status === "Cancelled") return `${where} · Stopped`;
+  if (row.status === "Failed") return [t("work.meta.failed", { where }), facts.error].filter(Boolean).join(" · ");
+  if (row.status === "Cancelled") return `${where} · ${t("work.meta.stopped")}`;
   const started = facts.startedAt ? Date.parse(facts.startedAt) : NaN;
   const took = Date.parse(row.at) - started;
   return [where, Number.isFinite(took) && took >= 0 ? durationText(took) : null].filter(Boolean).join(" · ");
 }
 
-/** What a card that is working runs on: a worktree's branch, else the model. */
-function workingMeta(facts: RowFacts) {
-  return [KIND_LABEL[facts.kind], facts.kind === "worktree" ? (facts.branch ?? facts.model) : facts.model]
-    .filter(Boolean)
-    .join(" · ");
+/** What a card that is working is for: what opened it, and the conversation (or the room, or the branch) it belongs to. */
+function workingMeta(row: WorkRow, facts: RowFacts) {
+  const parent = facts.parent && facts.parent !== row.title && facts.parent !== row.bot.name ? facts.parent : null;
+  return [KIND_LABEL[facts.kind], facts.room ?? parent ?? facts.branch].filter(Boolean).join(" · ");
 }
 
 export type BoardInput = {
@@ -400,8 +429,10 @@ export function buildBoard({ rows, machines, now, range, requestInfo, dismissed 
         at: ask.at,
         requestId: ask.requestId,
         taskId: ask.taskId,
-        title: requestInfo?.(row)?.title ?? ASK_TITLE[ask.kind],
-        meta: row.title,
+        // A failed run is known by its name, and what matters under it is why; a request by what it asks, and where.
+        ...(ask.kind === "failed"
+          ? { title: row.title, meta: facts.error ?? ASK_TITLE.failed }
+          : { title: requestInfo?.(row)?.title ?? ASK_TITLE[ask.kind], meta: row.title }),
       });
     } else if (row.group === "working") {
       board.working.push({
@@ -410,7 +441,7 @@ export function buildBoard({ rows, machines, now, range, requestInfo, dismissed 
         at: row.at,
         progress: parseProgress(facts.progress),
         title: row.title,
-        meta: workingMeta(facts),
+        meta: workingMeta(row, facts),
       });
     } else if (row.group === "done" && Date.parse(row.at) >= since) {
       board.done.push({
@@ -426,7 +457,13 @@ export function buildBoard({ rows, machines, now, range, requestInfo, dismissed 
   // A failed run is red and comes first in the column; approvals and questions follow, newest first.
   board.needs.sort((a, b) => Number(b.ask === "failed") - Number(a.ask === "failed") || byNewest(a, b));
   board.working.sort(byNewest);
-  board.done.sort(byNewest);
+  // Done goes day by day, newest first, with each day's failures on top: what went wrong is read before what went well.
+  board.done.sort(
+    (a, b) =>
+      dayStart(Date.parse(b.at)) - dayStart(Date.parse(a.at)) ||
+      Number(b.outcome === "failed") - Number(a.outcome === "failed") ||
+      byNewest(a, b),
+  );
   return board;
 }
 
@@ -434,6 +471,18 @@ export function buildBoard({ rows, machines, now, range, requestInfo, dismissed 
 
 /** Done shows this many at first and this many more at a time. */
 export const DONE_PAGE = 6;
+
+/** A list already in order, cut into its days. */
+export function doneDays(done: readonly DoneCard[]) {
+  const days: { day: number; cards: DoneCard[] }[] = [];
+  for (const card of done) {
+    const day = dayStart(Date.parse(card.at));
+    const last = days[days.length - 1];
+    if (last?.day === day) last.cards.push(card);
+    else days.push({ day, cards: [card] });
+  }
+  return days;
+}
 
 /** The first `pages` pages of Done, and how many are left. */
 export function pageDone(done: readonly DoneCard[], pages: number) {

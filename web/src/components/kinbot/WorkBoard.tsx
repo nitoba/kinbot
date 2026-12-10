@@ -1,11 +1,15 @@
-// The Work page (delivery 7; "06 · Work" in docs/design). What the bots opened, in three columns: Needs you,
-// Working and Done. On a phone one column at a time, behind three tabs. The range switch bounds Done; what is live
+// The Work page (delivery 7; "31 · Work" in docs/design). What the bots opened, in three columns that weigh differently:
+// Needs you (short cards with one button), Working (large cards in the bot's colour) and Done (compact rows by day, each
+// day's failures first). On a phone one column at a time, behind three tabs. The range switch bounds Done; what is live
 // is never hidden by it.
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowLeftIcon, LayoutGridIcon } from "../../icons";
-import { useApp } from "../../store";
+import { ArrowLeftIcon, ChevronDownIcon, LayoutGridIcon } from "../../icons";
+import { t } from "../../lib/i18n";
+import { select, useApp } from "../../store";
 import {
+  dayLabel,
+  doneDays,
   OLDER_PAGE,
   pageDone,
   RANGES,
@@ -14,9 +18,19 @@ import {
   type BoardRange,
 } from "../../lib/kinbot/workBoard";
 import { Avatar } from "../Avatar";
+import { useOrderGuard } from "./useClickGuard";
 import { useWorkBoard } from "./useWorkBoard";
 import { loadMoreHistory, showRange, useWorkHistory } from "./workHistory";
-import { BoardSkeleton, Column, COLUMN_LABEL, DoneCardView, NeedsCardView, WorkingCardView } from "./WorkBoardCards";
+import {
+  BoardSkeleton,
+  Column,
+  COLUMN_LABEL,
+  DoneCardView,
+  EmptyLine,
+  NeedsCardView,
+  TAB_LABEL,
+  WorkingCardView,
+} from "./WorkBoardCards";
 
 const COLUMNS: BoardColumn[] = ["needs", "working", "done"];
 const sinceOf = (range: BoardRange) => RANGES.find((candidate) => candidate.id === range);
@@ -41,9 +55,9 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
   // Older parents load a page at a time: when the range holds more, the column says what it shows.
   const older = history.range === range && history.left > 0 && (
     <span className="block px-1 py-2 text-[12.5px] text-muted">
-      Showing subagents from the last {history.limit} threads.{" "}
+      {t("work.older.showing", { limit: history.limit })}{" "}
       <button type="button" onClick={loadMoreHistory} className="text-fg underline-offset-2 hover:underline">
-        Load {Math.min(OLDER_PAGE, history.left)} more
+        {t("work.older.more", { n: Math.min(OLDER_PAGE, history.left) })}
       </button>
     </span>
   );
@@ -51,6 +65,15 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
   const loading = !loaded && connection !== "open";
   const [picked, setPicked] = useState<BoardColumn | null>(null);
   const done = pageDone(board.done, pages);
+  // The board is live: while a press is on its way to a button, the card under it can give its place to another.
+  const guards: Record<BoardColumn, ReturnType<typeof useOrderGuard>> = {
+    needs: useOrderGuard(board.needs.map((item) => `${item.id}:${item.ask}`)),
+    working: useOrderGuard(board.working.map((item) => item.id)),
+    done: useOrderGuard(
+      done.shown.map((item) => item.id),
+      range,
+    ),
+  };
   const counts: Record<BoardColumn, number> = {
     needs: board.needs.length,
     working: board.working.length,
@@ -67,39 +90,45 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
     working: board.working.map((item) => <WorkingCardView key={item.id} item={item} now={now} />),
     done: (
       <>
-        {done.shown.map((item) => (
-          <DoneCardView key={item.id} item={item} now={now} />
-        ))}
-        {done.remaining > 0 && (
-          <button
-            type="button"
-            onClick={() => setPaging({ range, pages: pages + 1 })}
-            className="min-h-10 px-1 py-2 text-left text-[12.5px] text-muted hover:text-fg"
-          >
-            Show {done.more} more {sinceOf(range)?.since}
-          </button>
-        )}
+        <div className="work-done-list">
+          {doneDays(done.shown).map(({ day, cards }) => (
+            <Fragment key={day}>
+              {/* Today alone needs no heading: it is the range's own name. */}
+              {range !== "today" && <h3 className="work-day">{dayLabel(day, now)}</h3>}
+              {cards.map((item) => (
+                <DoneCardView key={item.id} item={item} />
+              ))}
+            </Fragment>
+          ))}
+          {done.remaining > 0 && (
+            <button type="button" onClick={() => setPaging({ range, pages: pages + 1 })} className="work-more">
+              {t("work.showMore", { n: done.more })}
+              <ChevronDownIcon size={14} aria-hidden="true" />
+            </button>
+          )}
+        </div>
         {older}
       </>
     ),
   };
   const empty: Record<BoardColumn, ReactNode> = {
-    needs: "Nothing is waiting on you.",
-    working: "Nothing is running.",
+    needs: t("work.empty.needs"),
+    working: t("work.empty.working"),
     done: (
       <>
-        Nothing has finished {sinceOf(range)?.since}.{older}
+        {t("work.empty.done", { since: sinceOf(range)?.since ?? "" })}
+        {older}
       </>
     ),
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <div className="work-page flex min-h-0 min-w-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5">
         {narrow ? (
           <button
             className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-            aria-label="Back"
+            aria-label={t("work.back")}
             onClick={onBack}
           >
             <ArrowLeftIcon size={20} aria-hidden="true" />
@@ -113,19 +142,15 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">Work</h1>
-          {!narrow && (
-            <p className="truncate text-[12.5px] text-muted">
-              What your bots opened: subagents, delegated threads and worktrees
-            </p>
-          )}
+          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("work.title")}</h1>
+          <p className="truncate text-[12.5px] text-muted">{t("work.subtitle")}</p>
         </div>
         {!narrow && <RangeSwitch range={range} onPick={setRange} />}
       </header>
 
       {narrow && (
         <div className="shrink-0 px-4 pt-3 pb-2.5">
-          <div role="tablist" aria-label="Column" className="flex gap-0.5 rounded-xl bg-fill-1 p-[3px]">
+          <div role="tablist" aria-label={t("work.columns")} className="work-tabs">
             {COLUMNS.map((column) => (
               <button
                 key={column}
@@ -135,17 +160,13 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
                 aria-selected={tab === column}
                 aria-controls="work-panel"
                 onClick={() => setPicked(column)}
+                data-active={tab === column ? "" : undefined}
                 className={clsx(
-                  "flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-[9px] text-[13.5px] font-semibold",
-                  tab === column
-                    ? "bg-fill-2 text-fg"
-                    : column === "needs" && counts.needs
-                      ? "text-warn-text"
-                      : "text-muted",
+                  "work-tab min-h-11",
+                  tab !== column && column === "needs" && counts.needs ? "text-warn-text" : undefined,
                 )}
               >
-                {COLUMN_LABEL[column]}{" "}
-                <span className="tabular text-[12px] font-normal text-muted">{counts[column]}</span>
+                {TAB_LABEL[column]} <span className="tabular text-[12px] font-normal text-muted">{counts[column]}</span>
               </button>
             ))}
           </div>
@@ -155,13 +176,9 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
 
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
         {loading ? (
-          <div className={clsx("grid gap-3.5", !narrow && "grid-cols-3")}>
+          <div className={clsx(!narrow && "work-grid")}>
             {(narrow ? [tab] : COLUMNS).map((column) => (
-              <section
-                key={column}
-                aria-label={COLUMN_LABEL[column]}
-                className="rounded-xl border border-line bg-sidebar p-2.5"
-              >
+              <section key={column} aria-label={COLUMN_LABEL[column]} className="work-column">
                 <BoardSkeleton />
               </section>
             ))}
@@ -169,13 +186,19 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
         ) : nothing ? (
           <NothingRunning />
         ) : narrow ? (
-          <div role="tabpanel" id="work-panel" aria-labelledby={`work-tab-${tab}`} className="flex flex-col gap-2.5">
-            {counts[tab] === 0 ? <p className="px-1 py-2 text-[13px] text-muted">{empty[tab]}</p> : body[tab]}
+          <div
+            role="tabpanel"
+            id="work-panel"
+            aria-labelledby={`work-tab-${tab}`}
+            className="work-column-body"
+            {...guards[tab]}
+          >
+            {counts[tab] === 0 ? <EmptyLine>{empty[tab]}</EmptyLine> : body[tab]}
           </div>
         ) : (
-          <div className="grid min-h-full grid-cols-3 gap-3.5">
+          <div className="work-grid min-h-full">
             {COLUMNS.map((column) => (
-              <Column key={column} column={column} count={counts[column]} empty={empty[column]}>
+              <Column key={column} column={column} count={counts[column]} empty={empty[column]} guard={guards[column]}>
                 {body[column]}
               </Column>
             ))}
@@ -196,21 +219,14 @@ function RangeSwitch({
   className?: string;
 }) {
   return (
-    <div
-      role="group"
-      aria-label="Time range"
-      className={clsx("inline-flex shrink-0 gap-0.5 rounded-lg bg-fill-1 p-[3px]", className)}
-    >
+    <div role="group" aria-label={t("work.range")} className={clsx("work-range", className)}>
       {RANGES.map(({ id, label }) => (
         <button
           key={id}
           type="button"
           aria-pressed={range === id}
           onClick={() => onPick(id)}
-          className={clsx(
-            "min-h-7 rounded-md px-3 text-[12.5px] font-medium max-sm:min-h-11",
-            range === id ? "bg-fill-2 text-fg" : "text-muted hover:text-fg",
-          )}
+          className="work-range-item max-sm:min-h-11"
         >
           {label}
         </button>
@@ -219,7 +235,7 @@ function RangeSwitch({
   );
 }
 
-/** Nothing live and nothing finished in the range: say so, with a bot's face. */
+/** Nothing live and nothing finished in the range: the bots are resting; "Ask for something" goes to a chat. */
 function NothingRunning() {
   const bot = useApp((state) => Object.values(state.bots).find((candidate) => !candidate.hidden));
   return (
@@ -230,14 +246,17 @@ function NothingRunning() {
           color={bot.color}
           material={bot.material}
           picture={bot.avatarImage}
-          size={48}
+          size={64}
           state="sleeping"
         />
       )}
-      <h2 className="font-display text-[14px] font-semibold">Nothing running</h2>
-      <p className="text-[12.5px] leading-5 text-muted">
-        When a bot starts a subagent, delegates or opens a worktree, it shows up here.
-      </p>
+      <h2 className="font-display mt-1 text-[16px] font-semibold">{t("work.rest.title")}</h2>
+      <p className="text-[13px] leading-5 text-muted">{t("work.rest.body")}</p>
+      {bot && (
+        <button type="button" onClick={() => select(bot.slug)} className="work-btn mt-2 h-9 px-4 text-[13px]">
+          {t("work.rest.ask")}
+        </button>
+      )}
     </div>
   );
 }
